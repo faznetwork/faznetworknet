@@ -229,3 +229,74 @@ test("ingest with an empty snapshot stamps nobody", async () => {
   const stamps = recorded.filter((q) => q.sql.includes("SET last_seen_at=NOW()"));
   assert.equal(stamps.length, 0);
 });
+
+// ---------------- full 360 page (views/customer-profile.ejs) ----------------
+// The full page is a SEPARATE template from the admin.ejs modal and was missed
+// by the first fix: its own api() aborted at 8s and it rendered plain "Offline"
+// with no duration. These tests pin the full-page fix: 30s profile/live
+// fetches, the same formatOfflineDuration helper, and "Offline · 2h 15m" in
+// the Real-time Session card, the live poll, and the hero line.
+const fs = require("node:fs");
+const FULL_PAGE = fs.readFileSync(path.resolve(__dirname, "../views/customer-profile.ejs"), "utf8");
+
+function extractHelper(source, name) {
+  const start = source.indexOf(`const ${name}=`);
+  assert.ok(start >= 0, `${name} helper missing from customer-profile.ejs`);
+  let i = source.indexOf("=>", start);
+  assert.ok(i >= 0);
+  i = source.indexOf("{", i);
+  let depth = 0;
+  for (let j = i; j < source.length; j++) {
+    if (source[j] === "{") depth++;
+    else if (source[j] === "}") { depth--; if (depth === 0) return source.slice(start, j + 1); }
+  }
+  throw new Error(`could not extract ${name}`);
+}
+
+function loadFullPageFormat() {
+  const code = extractHelper(FULL_PAGE, "formatOfflineDuration");
+  return new Function(`${code}; return formatOfflineDuration;`)();
+}
+
+function countOccurrences(haystack, needle) {
+  return haystack.split(needle).length - 1;
+}
+
+test("full page api() accepts an options timeout and keeps the 8000 default", () => {
+  assert.ok(FULL_PAGE.includes("Number(o.timeout)>0?Number(o.timeout):8000"));
+  assert.ok(FULL_PAGE.includes("Request timed out after '+(timeoutMs/1000)+' seconds.'"));
+});
+
+test("full page profile + live-session fetches use timeout:30000 and nothing else does", () => {
+  assert.ok(FULL_PAGE.includes("'/profile',{timeout:30000}"));
+  assert.ok(FULL_PAGE.includes("'/live-session',{timeout:30000}"));
+  assert.equal(countOccurrences(FULL_PAGE, "timeout:30000"), 2);
+});
+
+test("full page formatOfflineDuration matches the modal helper", () => {
+  const fmt = loadFullPageFormat();
+  const ago = (mins) => new Date(Date.now() - mins * 60 * 1000).toISOString();
+  assert.equal(fmt(ago(2 * 60 + 15)), "2h 15m");
+  assert.equal(fmt(ago(3 * 24 * 60 + 4 * 60)), "3d 4h");
+  assert.equal(fmt(ago(45)), "45m");
+  assert.equal(fmt(new Date(Date.now() - 30 * 1000).toISOString()), "just now");
+  assert.equal(fmt(null), "");
+  assert.equal(fmt(""), "");
+  assert.equal(fmt("not-a-date"), "");
+  assert.equal(fmt(new Date(Date.now() + 60 * 1000).toISOString()), "");
+});
+
+test("full page renders offline duration in session card, live poll and hero", () => {
+  assert.ok(FULL_PAGE.includes("offlineText()+' · IP '"), "hero line");
+  assert.equal(countOccurrences(FULL_PAGE, "$('uptime').textContent=online?(l.uptime||'Connected'):offlineText();"), 2, "render + poll uptime");
+  assert.equal(countOccurrences(FULL_PAGE, "offlineText()+' · no active PPPoE session'"), 2, "render + poll trafficStatus");
+});
+
+test("full page offlineText falls back to plain Offline when lastSeenAt is null", () => {
+  const start = FULL_PAGE.indexOf("const offlineText=");
+  assert.ok(start >= 0, "offlineText helper missing");
+  const helper = FULL_PAGE.slice(start, FULL_PAGE.indexOf("};", start) + 2);
+  assert.ok(helper.includes("state?.live?.lastSeenAt"));
+  assert.ok(helper.includes("'Offline · '+d"));
+  assert.ok(helper.includes("return d?'Offline · '+d:'Offline'"));
+});
