@@ -43,16 +43,16 @@ test("profile sync does not swallow RouterOS API failure or write metadata befor
   assert.doesNotMatch(body, /getHotspotProfiles\(\)\.catch\(/);
 });
 
-test("Hotspot profile listing has no metadata-generated fallback and returns an error on RouterOS failure", () => {
+test("Hotspot profile listing serves panel profiles when RouterOS is unreachable", () => {
   const body = functionBody(
     hotspotSource,
     "async function profiles(req,res)",
     "function previewProfileScript("
   );
-  assert.match(body, /mikrotikService\.getHotspotProfiles\(\)/);
-  assert.match(body, /catch\(e\)\{return errorResponse\(res,e\);\}/);
-  assert.doesNotMatch(body, /getHotspotProfiles\(\)\.catch\(\(\)=>\[\]\)/);
-  assert.doesNotMatch(body, /Object\.entries\(meta\)\.map/);
+  assert.match(body, /routerAvailable/);
+  assert.match(body, /buildPanelProfileRow/);
+  assert.match(body, /routerOnly/);
+  assert.doesNotMatch(body, /Promise\.all\(\[mikrotikService\.getHotspotProfiles\(\),readProfileMetadata\(\)\]\)/);
 });
 
 test("successful RouterOS deletion always awaits PostgreSQL metadata persistence before success response", () => {

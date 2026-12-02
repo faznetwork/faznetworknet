@@ -32,7 +32,7 @@ test('voucher reprint and generated voucher cards shrink and wrap safely on narr
   const print=read('views/reseller-voucher-print.ejs');
   const generator=read('views/reseller-vouchers.ejs');
   assert.ok(print.includes('.voucher-grid{grid-template-columns:minmax(0,1fr)}'));
-  assert.match(print,/grid-template-columns:minmax\(0,1fr\) 70px/);
+  assert.match(print,/\.voucher-body\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1\.25fr\)/);
   assert.match(print,/overflow-wrap:anywhere/);
   assert.match(print,/word-break:break-word/);
   assert.match(generator,/\.pos-voucher\{[^}]*grid-template-columns:minmax\(64px,80px\) minmax\(0,1fr\)/);

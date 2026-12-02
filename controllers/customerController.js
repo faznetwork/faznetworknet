@@ -880,7 +880,7 @@ async function profile(req,res){
       vlan_id:networkDetails?.vlan_id??null,mikrotik_ip_pool:clean(networkDetails?.mikrotik_ip_pool,100),
       commission_type:clean(networkDetails?.commission_type,20),commission_rate:networkDetails?.commission_rate==null?null:Number(networkDetails.commission_rate)
     };
-    return res.json({success:true,customer,live:{online:Boolean(session),ip:session?.address||customer.remote_address||"",mac:session?.callerId||customer.caller_id||"",uptime:session?.uptime||"",bytesIn:session?.bytesIn||"0",bytesOut:session?.bytesOut||""},macLock,plans,payments,source:dbUser&&mtSecret?"database+mikrotik":mtSecret?"mikrotik":"database"});
+    return res.json({success:true,customer,live:{online:Boolean(session),ip:session?.address||customer.remote_address||"",mac:session?.callerId||customer.caller_id||"",uptime:session?.uptime||"",bytesIn:session?.bytesIn||"0",bytesOut:session?.bytesOut||"",lastSeenAt:dbUser?.last_seen_at||null},macLock,plans,payments,source:dbUser&&mtSecret?"database+mikrotik":mtSecret?"mikrotik":"database"});
   }catch(error){return errorResponse(res,error);}
 }
 
@@ -1424,7 +1424,7 @@ async function resolveCustomer360(idValue,tenantScope){
   const liveStatus=session?"online":"offline";
   return {
     customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
-    live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null},
+    live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
     plans:plans.map(x=>({...x,price:Number(x.price||0),durationMonths:Number(x.durationMonths||1),rateLimit:clean(x.rateLimit,100)})),
@@ -1433,15 +1433,15 @@ async function resolveCustomer360(idValue,tenantScope){
 }
 async function getCustomerProfileById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
 async function getCustomerLiveSession(req,res){
-  const offlineLive=(mac="",reason="",sync="offline",routerStatus="unreachable")=>({
-    status:"offline",isLive:false,online:false,router_status:routerStatus,ip:"",mac:clean(mac,100),uptime:"",
+  const offlineLive=(mac="",reason="",sync="offline",routerStatus="unreachable",lastSeenAt=null)=>({
+    status:"offline",isLive:false,online:false,router_status:routerStatus,ip:"",mac:clean(mac,100),uptime:"",lastSeenAt:lastSeenAt||null,
     bytesIn:"0",bytesOut:"0",traffic:{bytesIn:0,bytesOut:0},stale:false,
     source:"target-router-active-list",checkedAt:new Date().toISOString(),live_sync:sync,
     ...(reason?{diagnostic:reason}: {})
   });
   try{
     const key=clean(req.params.id,100);
-    const result=await db.query("SELECT id,username,router_id FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+    const result=await db.query("SELECT id,username,router_id,last_seen_at FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
     const q=await db.query("SELECT caller_id FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[customer.username]);
@@ -1470,9 +1470,9 @@ async function getCustomerLiveSession(req,res){
     }
     if(!session){
       if(!proberResult.sessions){
-        return res.json({success:true,live:offlineLive(storedMac,"Target router live status is temporarily unavailable.","unavailable"),liveStatusAvailable:false,statusSource:"target-router-unavailable"});
+        return res.json({success:true,live:offlineLive(storedMac,"Target router live status is temporarily unavailable.","unavailable",undefined,customer.last_seen_at),liveStatusAvailable:false,statusSource:"target-router-unavailable"});
       }
-      return res.json({success:true,live:{...offlineLive(storedMac,"","offline","reachable"),live_sync:"ok"},liveStatusAvailable:true,statusSource:"target-router-active-list"});
+      return res.json({success:true,live:{...offlineLive(storedMac,"","offline","reachable",customer.last_seen_at),live_sync:"ok"},liveStatusAvailable:true,statusSource:"target-router-active-list"});
     }
     const liveIp=clean(session.address,100);
     // Pool of the live IP from the panel's saved IP pools (no router call):

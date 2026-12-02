@@ -284,6 +284,12 @@ async function ingestLiveSessions(req, res) {
             [session.callerId,session.username]
           );
         }
+        // Last-seen stamp for the Customer 360 offline duration: only real
+        // observed sessions. A disconnected user keeps their last stamp.
+        await client.query(
+          "UPDATE customers SET last_seen_at=NOW(),updated_at=NOW() WHERE LOWER(BTRIM(username))=LOWER(BTRIM($1))",
+          [session.username]
+        );
       }
       await client.query("COMMIT");
     } catch (error) {

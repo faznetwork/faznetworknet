@@ -2,7 +2,7 @@
 const db=require("../db");
 const CACHE_TTL_MS=30_000;
 const DEFAULTS={
- company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
+ company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
  support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"FAZ NETWORK, Bangladesh",
  btrc_license_number:"",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved.",
  billing_cycle_type:"same_date_monthly",grace_period_days:"0",expiry_action:"quarantine",
@@ -29,6 +29,7 @@ function normalize(map){
  out.company_name=String(out.company_name||DEFAULTS.company_name).slice(0,160);
  out.public_base_url=String(out.public_base_url||"").slice(0,500);
  out.logo_url=String(out.logo_url||"").slice(0,1000);
+ out.voucher_logo_url=String(map.portal_logo_url||out.logo_url||"").slice(0,1000);
  out.favicon_url=String(out.favicon_url||"").slice(0,1000);
  out.admin_avatar_url=String(out.admin_avatar_url||"").slice(0,1000);
  out.support_phone=String(out.support_phone||"").slice(0,40);
@@ -46,13 +47,14 @@ async function load(force=false){
  refreshPromise=(async()=>{try{
   const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
   const map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
+  try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
   cached=normalize(map);expiresAt=Date.now()+CACHE_TTL_MS;return cached;
  }catch(error){if(cached){expiresAt=Date.now()+CACHE_TTL_MS;return cached;}cached=normalize({});expiresAt=Date.now()+CACHE_TTL_MS;return cached;}finally{refreshPromise=null;}})();
  return refreshPromise;
 }
 function invalidate(){expiresAt=0;}
 async function getBrandSettings(){const s=await load();return {
- company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
+ company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,
  btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
 };}

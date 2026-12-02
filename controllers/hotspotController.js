@@ -73,7 +73,80 @@ function serverProfilePayload(body={}){
 }
 async function createServerProfile(req,res){try{const body=req.body&&typeof req.body==="object"?req.body:{},name=clean(body.name,100);if(!name||name.toLowerCase()==="default")return res.status(400).json({success:false,message:"Choose a custom name; the built-in default profile cannot be created."});const profile=await mikrotikService.createHotspotServerProfile({name,...serverProfilePayload(body)});return res.status(201).json({success:true,message:"Hotspot server profile created on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
 async function updateServerProfile(req,res){try{const id=clean(req.params?.id,100),body=req.body&&typeof req.body==="object"?req.body:{};if(!id)return res.status(400).json({success:false,message:"Hotspot server profile ID is required."});const profile=await mikrotikService.updateHotspotServerProfile(id,serverProfilePayload(body));return res.json({success:true,message:"Hotspot server profile updated on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
-async function profiles(req,res){try{const [routerProfiles,meta]=await Promise.all([mikrotikService.getHotspotProfiles(),readProfileMetadata()]);if(!Array.isArray(routerProfiles))throw new Error("MikroTik returned an invalid Hotspot profile list.");return res.set("Cache-Control","no-store").json({success:true,profiles:routerProfiles.filter(p=>p.name&&String(p.name).toLowerCase()!=="default").map(p=>{const m=meta[p.name]||{};let v;try{v=m.validityValue!==undefined&&m.validityUnit?normalizeProfileValidity(m.validityValue,m.validityUnit):parseStoredValidity(p);}catch(_){v=parseStoredValidity(p);}const quota=Number(m.limitBytesTotal||m.limit_bytes_total||v.limitBytesTotal||0),dataOnly=!v.validity&&quota>0;return {...p,profile_id:String(m.id||m.profileId||m.profile_id||m.packageId||m.package_id||m.packageName||m.package_name||m.alias||p.name),price:Number(m.price||0),validityValue:dataOnly?0:v.value,validityUnit:dataOnly?"gb":v.unit,validityLabel:dataOnly?(v.validityLabel||"Data quota"):m.validityLabel||v.validityLabel,limitBytesTotal:quota};})});}catch(e){return errorResponse(res,e);}}
+// Panel is the master for Hotspot profiles: the list is built from panel
+// metadata first. The router is only merged in best-effort, so the panel
+// keeps listing saved profiles while MikroTik is offline.
+function buildPanelProfileRow(name, m) {
+  let v;
+  try {
+    v = m.validityValue !== undefined && m.validityUnit
+      ? normalizeProfileValidity(m.validityValue, m.validityUnit)
+      : { value: 0, unit: "", validity: "", validityLabel: m.validityLabel || "", limitBytesTotal: Number(m.limitBytesTotal || m.limit_bytes_total || 0) };
+  } catch (_) {
+    v = { value: 0, unit: "", validity: "", validityLabel: m.validityLabel || "", limitBytesTotal: Number(m.limitBytesTotal || m.limit_bytes_total || 0) };
+  }
+  const quota = Number(m.limitBytesTotal || m.limit_bytes_total || v.limitBytesTotal || 0);
+  const dataOnly = !v.validity && quota > 0;
+  return {
+    name,
+    profile_id: String(m.id || m.profileId || m.profile_id || m.packageId || m.package_id || m.packageName || m.package_name || m.alias || name),
+    price: Number(m.price || 0),
+    validityValue: dataOnly ? 0 : v.value,
+    validityUnit: dataOnly ? "gb" : v.unit,
+    validityLabel: dataOnly ? (v.validityLabel || "Data quota") : (m.validityLabel || v.validityLabel),
+    validity: dataOnly ? "" : v.validity,
+    sessionTimeout: dataOnly ? "" : v.validity,
+    limitBytesTotal: quota,
+    rateLimit: m.rateLimit !== undefined ? m.rateLimit : (m.rate_limit !== undefined ? m.rate_limit : ""),
+    sharedUsers: m.sharedUsers !== undefined ? m.sharedUsers : (m.shared_users !== undefined ? m.shared_users : 1)
+  };
+}
+function enrichRouterProfileRow(p, m) {
+  let v;
+  try { v = m.validityValue !== undefined && m.validityUnit ? normalizeProfileValidity(m.validityValue, m.validityUnit) : parseStoredValidity(p); }
+  catch (_) { v = parseStoredValidity(p); }
+  const quota = Number(m.limitBytesTotal || m.limit_bytes_total || v.limitBytesTotal || 0);
+  const dataOnly = !v.validity && quota > 0;
+  return { ...p, profile_id: String(m.id || m.profileId || m.profile_id || m.packageId || m.package_id || m.packageName || m.package_name || m.alias || p.name), price: Number(m.price || 0), validityValue: dataOnly ? 0 : v.value, validityUnit: dataOnly ? "gb" : v.unit, validityLabel: dataOnly ? (v.validityLabel || "Data quota") : (m.validityLabel || v.validityLabel), limitBytesTotal: quota };
+}
+async function profiles(req,res) {
+  try {
+    const meta = await readProfileMetadata();
+    let routerProfiles = [];
+    let routerAvailable = true;
+    try {
+      const fetched = await mikrotikService.getHotspotProfiles();
+      if (!Array.isArray(fetched)) throw new Error("MikroTik returned an invalid Hotspot profile list.");
+      routerProfiles = fetched;
+    } catch (routerError) {
+      routerAvailable = false;
+      console.warn("[Hotspot API] MikroTik profile list unavailable; serving panel profiles.", routerError?.message || routerError);
+    }
+    const routerByName = new Map();
+    for (const p of routerProfiles) {
+      if (!p || !p.name || String(p.name).toLowerCase() === "default") continue;
+      routerByName.set(String(p.name), p);
+    }
+    const rows = [];
+    const seen = new Set();
+    for (const name of Object.keys(meta || {})) {
+      if (!name || String(name).trim().toLowerCase() === "default") continue;
+      const m = meta[name] || {};
+      const routerRow = routerByName.get(name);
+      rows.push(routerRow ? enrichRouterProfileRow(routerRow, m) : buildPanelProfileRow(name, m));
+      seen.add(name);
+    }
+    for (const [name, p] of routerByName) {
+      if (seen.has(name)) continue;
+      let v;
+      try { v = parseStoredValidity(p); } catch (_) { v = { value: 0, unit: "", validity: "", validityLabel: "", limitBytesTotal: 0 }; }
+      const quota = Number(v.limitBytesTotal || 0);
+      const dataOnly = !v.validity && quota > 0;
+      rows.push({ ...p, profile_id: String(p.name), price: 0, validityValue: dataOnly ? 0 : v.value, validityUnit: dataOnly ? "gb" : v.unit, validityLabel: dataOnly ? (v.validityLabel || "Data quota") : v.validityLabel, limitBytesTotal: quota, routerOnly: true });
+    }
+    return res.set("Cache-Control", "no-store").json({ success: true, routerAvailable, profiles: rows });
+  } catch (e) { return errorResponse(res, e); }
+}
 function previewProfileScript(req,res){
  try{
   const body=req.body||{};
@@ -95,10 +168,18 @@ async function createProfile(req,res){try{
  if(!Number.isFinite(price)||price<0)return res.status(400).json({success:false,message:"Price must be zero or greater."});
  if(!Number.isSafeInteger(sharedUsers)||sharedUsers<1)return res.status(400).json({success:false,message:"Shared users must be a positive whole number."});
  const onLogin=buildHotspotOnLoginScript({name,sharedUsers,validityValue:v.value,validityUnit:v.unit});
- const result=await mikrotikService.createHotspotProfile({name,rateLimit,sharedUsers,sessionTimeout:v.validity,clearSessionTimeout:v.unit==="gb",keepaliveTimeout:"",onLogin},SLOW_ROUTER_TIMEOUTS);
- const meta=await readProfileMetadata();meta[name]={...(meta[name]||{}),price,rateLimit,validityValue:v.value,validityUnit:v.unit,validityLabel:v.validityLabel,limitBytesTotal:v.limitBytesTotal,updatedAt:new Date().toISOString()};await writeProfileMetadata(meta);
+ // Panel first: the panel database is the master, so the profile is saved
+ // here before the router is touched. A router failure must never lose it.
+ const meta=await readProfileMetadata();meta[name]={...(meta[name]||{}),price,rateLimit,sharedUsers,validityValue:v.value,validityUnit:v.unit,validityLabel:v.validityLabel,limitBytesTotal:v.limitBytesTotal,updatedAt:new Date().toISOString()};await writeProfileMetadata(meta);
  const popSync=await syncPopPackagesBestEffort();
- return res.json({success:true,message:"Hotspot profile created and metadata saved.",profile:{...result,rateLimit,sharedUsers,price,...v,onLogin},...popSync});
+ let result={name},routerSyncWarning=null;
+ try{
+  result=await mikrotikService.createHotspotProfile({name,rateLimit,sharedUsers,sessionTimeout:v.validity,clearSessionTimeout:v.unit==="gb",keepaliveTimeout:"",onLogin},SLOW_ROUTER_TIMEOUTS);
+ }catch(routerError){
+  routerSyncWarning="Hotspot profile saved in the panel, but MikroTik is unreachable — run Sync when MikroTik is back to push it to the router.";
+  console.warn("[Hotspot API] MikroTik profile create deferred:",routerError?.message||routerError);
+ }
+ return res.json({success:true,message:routerSyncWarning?"Hotspot profile saved in the panel. "+routerSyncWarning:"Hotspot profile created and metadata saved.",profile:{...result,rateLimit,sharedUsers,price,...v,onLogin},...(routerSyncWarning?{routerSyncWarning}:{}),...popSync});
 }catch(e){return errorResponse(res,e);}}
 async function updateProfile(req,res){try{
  const body=req.body&&typeof req.body==="object"?req.body:{};
@@ -108,10 +189,18 @@ async function updateProfile(req,res){try{
  if(!Number.isFinite(price)||price<0)return res.status(400).json({success:false,message:"Price must be zero or greater."});
  if(!Number.isSafeInteger(sharedUsers)||sharedUsers<1)return res.status(400).json({success:false,message:"Shared users must be a positive whole number."});
  const onLogin=buildHotspotOnLoginScript({name,sharedUsers,validityValue:v.value,validityUnit:v.unit});
- const result=await mikrotikService.updateHotspotProfile({name,rateLimit,sharedUsers,sessionTimeout:v.validity,clearSessionTimeout:v.unit==="gb",keepaliveTimeout:"",onLogin},SLOW_ROUTER_TIMEOUTS);
- const meta=await readProfileMetadata();meta[name]={...(meta[name]||{}),price,rateLimit,validityValue:v.value,validityUnit:v.unit,validityLabel:v.validityLabel,limitBytesTotal:v.limitBytesTotal,updatedAt:new Date().toISOString()};await writeProfileMetadata(meta);
+ // Panel first: the panel database is the master, so the profile is saved
+ // here before the router is touched. A router failure must never lose it.
+ const meta=await readProfileMetadata();meta[name]={...(meta[name]||{}),price,rateLimit,sharedUsers,validityValue:v.value,validityUnit:v.unit,validityLabel:v.validityLabel,limitBytesTotal:v.limitBytesTotal,updatedAt:new Date().toISOString()};await writeProfileMetadata(meta);
  const popSync=await syncPopPackagesBestEffort();
- return res.json({success:true,message:"Hotspot profile updated and metadata saved.",profile:{...result,rateLimit,sharedUsers,price,...v,onLogin},...popSync});
+ let result={name},routerSyncWarning=null;
+ try{
+  result=await mikrotikService.updateHotspotProfile({name,rateLimit,sharedUsers,sessionTimeout:v.validity,clearSessionTimeout:v.unit==="gb",keepaliveTimeout:"",onLogin},SLOW_ROUTER_TIMEOUTS);
+ }catch(routerError){
+  routerSyncWarning="Hotspot profile saved in the panel, but MikroTik is unreachable — run Sync when MikroTik is back to push it to the router.";
+  console.warn("[Hotspot API] MikroTik profile update deferred:",routerError?.message||routerError);
+ }
+ return res.json({success:true,message:routerSyncWarning?"Hotspot profile saved in the panel. "+routerSyncWarning:"Hotspot profile updated and metadata saved.",profile:{...result,rateLimit,sharedUsers,price,...v,onLogin},...(routerSyncWarning?{routerSyncWarning}:{}),...popSync});
 }catch(e){return errorResponse(res,e);}}
 async function syncProfiles(req,res){
  try{
