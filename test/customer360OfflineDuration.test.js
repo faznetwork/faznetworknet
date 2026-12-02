@@ -4,7 +4,8 @@
 // last time the PPPoE live-session ingest observed the username online.
 // Rules pinned here:
 //  - last_seen_at is stamped ONLY for usernames present in a real session
-//    snapshot (ingestLiveSessions); a disconnected user keeps their stamp.
+//    snapshot (ingestLiveSessions, or the background prober now the collector
+//    is dead); a disconnected user keeps their stamp.
 //  - resolveCustomer360 / profile() / getCustomerLiveSession return
 //    live.lastSeenAt when offline, and null (plain "Offline") when the
 //    customer has never been seen online — no timestamp is ever invented.
@@ -299,4 +300,115 @@ test("full page offlineText falls back to plain Offline when lastSeenAt is null"
   assert.ok(helper.includes("state?.live?.lastSeenAt"));
   assert.ok(helper.includes("'Offline · '+d"));
   assert.ok(helper.includes("return d?'Offline · '+d:'Offline'"));
+});
+
+// ---------------- prober stamps last_seen_at (collector is dead) ----------------
+// The external session collector last pushed 2026-10-24, so pppoe_live_sessions
+// is stale and ingestLiveSessions never runs. The background prober is now the
+// only live source: after each successful poll it stamps last_seen_at for every
+// username in its live session snapshot. Best-effort: a DB failure only logs.
+function loadProber(fakeDb) {
+  const file = path.resolve(__dirname, "../services/routerStatusProber.js");
+  return loadModule(file, { "../db": fakeDb });
+}
+
+function fakeProberDb(recorded, failWith) {
+  return {
+    async query(sql, params) {
+      recorded.push({ sql: String(sql).replace(/\s+/g, " ").trim(), params: params || [] });
+      if (failWith) throw new Error(failWith);
+      return { rows: [], rowCount: 0 };
+    }
+  };
+}
+
+function fakeProberClient(sessions) {
+  return {
+    async getSystemResources() { return { uptime: "1d", cpuLoad: 5 }; },
+    async getInterfaces() { return []; },
+    async getActiveSessions() { return sessions; },
+    async testConnection() { return { ok: true }; },
+    async close() {}
+  };
+}
+
+const PROBER_SESSIONS = [
+  { username: " 10015 ", address: "10.20.0.238", uptime: "2h40m", service: "pppoe" },
+  { username: "10016", address: "10.20.0.239", uptime: "1h", service: "pppoe" },
+  { username: "10015", address: "10.20.0.240", uptime: "5m", service: "pppoe" },
+  { username: "", address: "10.20.0.241", uptime: "1m", service: "pppoe" },
+  { username: "radius-user", address: "10.20.0.242", uptime: "1m", service: "hotspot" }
+];
+
+test("prober extractSessionUsernames trims, lowercases, dedupes and keeps PPPoE only", () => {
+  const prober = loadProber(fakeProberDb([], null));
+  assert.deepEqual(prober.extractSessionUsernames(PROBER_SESSIONS), ["10015", "10016"]);
+  assert.deepEqual(prober.extractSessionUsernames(null), []);
+  assert.deepEqual(prober.extractSessionUsernames("nope"), []);
+  assert.deepEqual(prober.extractSessionUsernames([]), []);
+});
+
+test("prober stamp writes one batched UPDATE, never NULL, never DELETE", async () => {
+  const recorded = [];
+  const prober = loadProber(fakeProberDb(recorded, null));
+  const result = await prober.stampCustomerLastSeen(["10015", " 10016 ", "10015"]);
+  assert.equal(result.stamped, 2);
+  assert.equal(result.skipped, false);
+  assert.equal(recorded.length, 1);
+  assert.ok(recorded[0].sql.includes("SET last_seen_at = NOW()"));
+  assert.ok(recorded[0].sql.includes("LOWER(BTRIM(username)) = ANY($1)"));
+  assert.ok(!recorded[0].sql.includes("last_seen_at = NULL"));
+  assert.ok(!recorded[0].sql.includes("DELETE"));
+  assert.deepEqual(recorded[0].params, [["10015", "10016"]]);
+});
+
+test("prober stamp with an empty snapshot makes no DB call", async () => {
+  const recorded = [];
+  const prober = loadProber(fakeProberDb(recorded, null));
+  const result = await prober.stampCustomerLastSeen([]);
+  assert.equal(result.stamped, 0);
+  assert.equal(recorded.length, 0);
+  const result2 = await prober.stampCustomerLastSeen(prober.extractSessionUsernames(null));
+  assert.equal(result2.stamped, 0);
+  assert.equal(recorded.length, 0);
+});
+
+test("prober stamp swallows a DB failure instead of throwing", async () => {
+  const recorded = [];
+  const prober = loadProber(fakeProberDb(recorded, "connection refused"));
+  const result = await prober.stampCustomerLastSeen(["10015"]);
+  assert.equal(result.stamped, 0);
+  assert.equal(result.skipped, true);
+  assert.equal(recorded.length, 1);
+});
+
+test("probeOnce stamps last_seen_at from a successful poll and keeps the router online", async () => {
+  const recorded = [];
+  const prober = loadProber(fakeProberDb(recorded, null));
+  prober.startRouterStatusProber({ client: fakeProberClient(PROBER_SESSIONS), intervalMs: 3600000 });
+  try {
+    await prober.probeOnce();
+    const snapshot = prober.getRouterStatusSnapshot();
+    assert.equal(snapshot.state, "online");
+    assert.ok(Array.isArray(snapshot.data.sessions));
+    assert.equal(recorded.length, 1);
+    assert.deepEqual(recorded[0].params, [["10015", "10016"]]);
+  } finally {
+    await prober.stopRouterStatusProber();
+  }
+});
+
+test("probeOnce with a failed session list stamps nothing but stays online", async () => {
+  const recorded = [];
+  const client = fakeProberClient(null);
+  client.getActiveSessions = async () => { throw new Error("session query failed"); };
+  const prober = loadProber(fakeProberDb(recorded, null));
+  prober.startRouterStatusProber({ client, intervalMs: 3600000 });
+  try {
+    await prober.probeOnce();
+    assert.equal(prober.getRouterStatusSnapshot().state, "online");
+    assert.equal(recorded.length, 0);
+  } finally {
+    await prober.stopRouterStatusProber();
+  }
 });

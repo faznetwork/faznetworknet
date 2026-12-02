@@ -19,10 +19,17 @@
  *   success is older than the staleness window. A slow probe never
  *   flips the badge to Offline on its own.
  *
- * No database writes: all state lives in this module. The prober uses its
+ * One best-effort database write per successful poll: after a successful
+ * probe, customers.last_seen_at is stamped for every username in the live
+ * session snapshot (the external session collector is dead since Oct 2026,
+ * so the prober is now the only live source for the Customer 360 offline
+ * duration). A stamp failure only logs and never affects the verdict or the
+ * snapshot. All other state lives in this module. The prober uses its
  * own MikroTikService instance (its own API session and operation queue),
  * so a long probe never blocks interactive router operations.
  */
+
+const db = require('../db');
 
 const DEFAULT_PROBE_INTERVAL_MS = 30000;
 const DEFAULT_PROBE_TIMEOUT_MS = 30000;
@@ -98,6 +105,40 @@ function firstErrorMessage(results) {
   return 'Router resource and identity queries failed.';
 }
 
+function extractSessionUsernames(sessions) {
+  if (!Array.isArray(sessions)) return [];
+  const seen = new Set();
+  for (const item of sessions) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.service !== undefined && item.service !== null
+      && String(item.service).toLowerCase() !== 'pppoe') continue;
+    const name = typeof item.username === 'string' ? item.username.trim().toLowerCase() : '';
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+  }
+  return [...seen];
+}
+
+async function stampCustomerLastSeen(usernames, dbOverride) {
+  const names = [...new Set((Array.isArray(usernames) ? usernames : [])
+    .filter((name) => typeof name === 'string' && name.trim())
+    .map((name) => name.trim().toLowerCase()))];
+  if (!names.length) return { stamped: 0, skipped: true };
+  try {
+    const database = dbOverride || db;
+    if (!database || typeof database.query !== 'function') return { stamped: 0, skipped: true };
+    await database.query(
+      'UPDATE customers SET last_seen_at = NOW(), updated_at = NOW() WHERE LOWER(BTRIM(username)) = ANY($1)',
+      [names]
+    );
+    return { stamped: names.length, skipped: false };
+  } catch (error) {
+    // Best-effort only: a DB failure must never break the probe or the server.
+    console.warn('[Router Status] last_seen_at stamp failed:', error && error.message ? error.message : String(error));
+    return { stamped: 0, skipped: true, error: error && error.message ? error.message : String(error) };
+  }
+}
+
 async function probeOnce() {
   if (inFlight) return inFlight;
   inFlight = (async () => {
@@ -156,6 +197,14 @@ async function probeOnce() {
       state.lastSuccessAt = Date.now();
       state.lastError = null;
       state.consecutiveFailures = 0;
+      // The external session collector is dead (last push Oct 2026), so the
+      // prober is now the only live source that can stamp last_seen_at for
+      // the Customer 360 offline duration. Best-effort and fire-and-forget:
+      // stampCustomerLastSeen never throws, so it cannot affect the verdict,
+      // the snapshot, or the next poll.
+      if (Array.isArray(sessions) && sessions.length) {
+        void stampCustomerLastSeen(extractSessionUsernames(sessions));
+      }
     } catch (error) {
       state.lastFailureAt = Date.now();
       state.lastError = error && error.message ? error.message : String(error);
@@ -206,6 +255,8 @@ module.exports = {
   stopRouterStatusProber,
   getRouterStatusSnapshot,
   probeOnce,
+  extractSessionUsernames,
+  stampCustomerLastSeen,
   DEFAULT_PROBE_INTERVAL_MS,
   DEFAULT_PROBE_TIMEOUT_MS,
   DEFAULT_STALE_WINDOW_MS
