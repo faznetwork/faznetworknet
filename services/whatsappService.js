@@ -19,6 +19,7 @@ let socketOwner = false;
 let socketOwnerToken = null;
 let socketHeartbeatTimer = null;
 let freshQrResetPending = false;
+let lastGoodWaVersion;
 const SOCKET_LEASE_KEY = 20261017;
 const SOCKET_LOCK_STALE_MS = 90_000;
 const SOCKET_HEARTBEAT_MS = 20_000;
@@ -29,6 +30,38 @@ const tableReadyByDatabase = new WeakMap();
 
 function getBaileys() {
   return require("@whiskeysockets/baileys");
+}
+
+// WhatsApp rejects the WhatsApp Web client version bundled with Baileys
+// (connection closed, statusCode 405) since ~1 Dec 2026. Fetch the live
+// version on every connect — web.whatsapp.com first, then the Baileys repo —
+// and pass it to makeWASocket. The fetch helpers never throw: on failure
+// they return the bundled version with isLatest false, so check isLatest
+// and fall back to the last good version instead of the stale bundled one.
+async function fetchLiveWaVersion(baileys) {
+  const fetchers = [
+    ["web.whatsapp.com", baileys.fetchLatestWaWebVersion],
+    ["Baileys repo", baileys.fetchLatestBaileysVersion]
+  ];
+  for (const [source, fetchLatest] of fetchers) {
+    if (typeof fetchLatest !== "function") continue;
+    try {
+      const result = await fetchLatest();
+      if (result && result.isLatest && Array.isArray(result.version)) {
+        lastGoodWaVersion = result.version;
+        console.log("[WhatsApp] Using WhatsApp Web version " + result.version.join(".") + " (from " + source + ").");
+        return result.version;
+      }
+    } catch (error) {
+      console.warn("[WhatsApp] Version lookup failed (" + source + "):", error.message);
+    }
+  }
+  if (lastGoodWaVersion) {
+    console.warn("[WhatsApp] Version lookup failed; reusing last good version " + lastGoodWaVersion.join(".") + ".");
+    return lastGoodWaVersion;
+  }
+  console.warn("[WhatsApp] Version lookup failed; using Baileys bundled version (WhatsApp may reject it with 405).");
+  return undefined;
 }
 
 function normalizePhone(value) {
@@ -557,7 +590,9 @@ async function connect(options = {}) {
     const { state, saveCreds } = await createDatabaseAuthState({ database: db, baileys });
     activeCreds = state.creds;
     authConfigured = state.creds?.registered === true;
+    const waVersion = await fetchLiveWaVersion(baileys);
     socket = makeWASocket({
+      ...(waVersion ? { version: waVersion } : {}),
       auth: state,
       printQRInTerminal: false,
       keepAliveIntervalMs: 20000,
