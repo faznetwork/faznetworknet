@@ -8,7 +8,7 @@
 // - Billing renders as a compact list (date, amount, method, TrxID, status)
 //   from the same state.payments data (LIMIT 50, query untouched); the full
 //   table is gone and is not rendered twice.
-// - Warm Stone / Alabaster palette: page background #f6f7f5 (or #f5f5f4),
+// - Warm Stone / Sage-Neutral palette: page background #ebeeea,
 //   crisp white cards, subtle #e5e7eb borders, Deep Emerald & Slate accents.
 //   No blue-gray page background remains in the admin views. The sidebar /
 //   header brand theme and the emerald tints were already correct and are
@@ -66,9 +66,9 @@ test("compact billing rows show date, amount, method, TrxID and status", () => {
   assert.doesNotMatch(profile, /<details class="customer-info-panel"/);
 });
 
-test("warm stone palette: page #f6f7f5, white cards, #e5e7eb borders", () => {
-  assert.match(profile, /body\{background:#f6f7f5/, "360 page background is warm stone");
-  assert.match(admin, /background-color: #f6f7f5/, "admin page background is warm stone");
+test("warm stone palette: page #ebeeea, white cards, #e5e7eb borders", () => {
+  assert.match(profile, /body\{background:#ebeeea/, "360 page background is warm stone");
+  assert.match(admin, /background-color: #ebeeea/, "admin page background is warm stone");
   assert.match(profile, /#e5e7eb/, "360 borders are warm gray");
   assert.match(admin, /#e5e7eb/, "admin borders are warm gray");
   assert.match(admin, /#f5f5f4/, "admin secondary surfaces are warm stone");
