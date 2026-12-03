@@ -2836,9 +2836,9 @@
     <div class="modal-content border-0 shadow-lg">
       <div class="modal-header bg-light border-bottom">
         <div class="d-flex align-items-center gap-3 flex-grow-1">
-          <div id="cpCustomerPhotoWrap" class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold" style="width:52px;height:52px;overflow:hidden;flex:0 0 auto"><img id="cpCustomerPhoto" class="d-none" style="width:52px;height:52px;object-fit:cover" alt="Customer photo"><span id="cpCustomerPhotoInitials">?</span></div>
+          <div id="cpCustomerPhotoWrap" role="button" tabindex="0" title="Change customer photo" aria-label="Change customer photo" class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold" style="width:52px;height:52px;overflow:hidden;flex:0 0 auto;position:relative;cursor:pointer"><img id="cpCustomerPhoto" class="d-none" style="width:52px;height:52px;object-fit:cover" alt="Customer photo"><span id="cpCustomerPhotoInitials">?</span><span id="cpCustomerPhotoCamera" class="position-absolute bottom-0 end-0 bg-white text-primary rounded-circle d-flex align-items-center justify-content-center border" style="width:18px;height:18px;font-size:10px" title="Change customer photo"><i class="bi bi-camera-fill"></i></span></div><input type="file" id="cpAvatarFileInput" accept="image/*" class="d-none">
           <div><h5 class="modal-title mb-1 fw-bold" id="modalCustomerTitle">Customer Profile</h5><div class="small text-muted">360° ISP Customer Management Hub</div></div>
-          <button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
+          <span id="cpCustomerVerifiedBadge" class="badge bg-success rounded-pill px-3 py-2 d-none">Verified</span><button id="cpVerifyCustomerBtn" type="button" class="btn btn-sm btn-warning text-nowrap d-none"><i class="bi bi-shield-check me-1"></i>Verify Customer</button><button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
         </div>
         <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
@@ -2920,16 +2920,16 @@
           </div>
           <div class="tab-pane fade" id="cp-tab-info">
             <div class="card border-0 shadow-sm"><div class="card-body"><div class="row g-3">
+            <div class="col-12"><div class="d-flex align-items-start gap-3 mb-1"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-person-vcard fs-5"></i></span><div><h6 class="fw-bold mb-0">Personal &amp; Compliance</h6><div class="small text-muted">Identity and contact details for this customer.</div></div></div></div>
               <div class="col-md-6"><label class="form-label fw-semibold">Full Legal Name</label><input id="cpFullName" class="form-control"></div>
               <div class="col-md-5"><label class="form-label fw-semibold">Primary Phone <span id="cpPhoneVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label><div class="input-group"><input id="cpPhone" class="form-control"><button id="cpPhoneVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpPhoneVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpPhoneVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpPhoneVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpPhoneVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpPhoneVerifyStatus" class="form-text"></div></div></div>
               <div class="col-md-1 d-flex align-items-end"><a id="cpWhatsapp" class="btn btn-success w-100" target="_blank" rel="noopener" title="WhatsApp"><i class="bi bi-whatsapp"></i></a></div>
-              <div class="col-12"><div class="border rounded-3 p-3 p-md-4 bg-light-subtle"><div class="d-flex align-items-start gap-3 mb-3"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-chat-dots fs-5"></i></span><div><h6 class="fw-bold mb-1">Customer Contact &amp; Notifications</h6><div class="small text-muted">Save contact details now. Messages are sent only when the matching channel is configured in the main Notification Settings.</div></div></div><div class="row g-3">
+              
                 <div class="col-md-6"><label class="form-label fw-semibold" for="cpEmail">Email Address <span id="cpEmailVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label><div class="input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input id="cpEmail" type="email" maxlength="254" class="form-control" placeholder="customer@example.com"><button id="cpEmailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpEmailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpEmailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpEmailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpEmailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpEmailVerifyStatus" class="form-text"></div></div></div>
                 <div class="col-md-6"><label class="form-label fw-semibold" for="cpWhatsappNumber">WhatsApp Number <span class="badge text-bg-light border">Optional override</span></label><div class="input-group"><span class="input-group-text text-success"><i class="bi bi-whatsapp"></i></span><input id="cpWhatsappNumber" type="tel" maxlength="40" class="form-control" placeholder="Leave blank to use Primary Phone"></div><div class="form-text">If left blank, a valid Primary Phone is used as the default WhatsApp contact.</div></div>
 
 
-                <div class="col-12"><div id="cpNotificationReadiness" class="alert alert-info py-2 mb-0 small"><i class="bi bi-info-circle me-1"></i>Contact details are stored independently of sender configuration. Unconfigured channels will not send messages.</div></div>
-              </div></div></div>
+                
               <div class="col-md-4"><label class="form-label fw-semibold">Alternative / Emergency Phone</label><input id="cpAltPhone" class="form-control"></div>
               <div class="col-md-8"><label class="form-label fw-semibold">Installation Address</label><input id="cpAddress" class="form-control"><a id="cpAddressMapLink" class="btn btn-sm btn-outline-success mt-2 d-none" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill me-1"></i>Open in Google Maps</a></div>
               <div class="col-md-4"><label class="form-label fw-semibold">OLT / PON Port</label><input id="cpOltPon" class="form-control" placeholder="OLT-1 / PON-3"></div>
@@ -2959,6 +2959,53 @@
   </div>
 </div>
 
+<div class="modal fade" id="cpVerifyCustomerModal" tabindex="-1" aria-labelledby="cpVerifyCustomerModalTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title fw-bold" id="cpVerifyCustomerModalTitle"><i class="bi bi-shield-check me-2"></i>Verify Customer</h5>
+          <div class="small text-muted">One-time verification for this customer. Once verified, this prompt never shows again.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Phone (WhatsApp) <span id="cpvPhoneDone" class="badge text-bg-success d-none">Verified</span></label>
+          <div class="fw-semibold mb-2" id="cpvPhoneText">—</div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button id="cpvPhoneSendBtn" type="button" class="btn btn-outline-success btn-sm">Send code</button>
+            <button id="cpvPhotoBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="bi bi-camera me-1"></i>Upload customer photo</button>
+          </div>
+          <div id="cpvPhoneCodeBox" class="mt-2 d-none">
+            <div class="input-group input-group-sm">
+              <input id="cpvPhoneCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+              <button id="cpvPhoneConfirmBtn" type="button" class="btn btn-success">Confirm</button>
+              <button id="cpvPhoneResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button>
+            </div>
+            <div id="cpvPhoneStatus" class="form-text"></div>
+          </div>
+        </div>
+        <div id="cpvEmailRow" class="d-none">
+          <label class="form-label fw-semibold">Email <span id="cpvEmailDone" class="badge text-bg-success d-none">Verified</span></label>
+          <div class="fw-semibold mb-2 text-break" id="cpvEmailText">—</div>
+          <button id="cpvEmailSendBtn" type="button" class="btn btn-outline-success btn-sm">Send code</button>
+          <div id="cpvEmailCodeBox" class="mt-2 d-none">
+            <div class="input-group input-group-sm">
+              <input id="cpvEmailCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+              <button id="cpvEmailConfirmBtn" type="button" class="btn btn-success">Confirm</button>
+              <button id="cpvEmailResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button>
+            </div>
+            <div id="cpvEmailStatus" class="form-text"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
         // Keep core admin helpers available before any dependent UI code executes.
         window.setPageTitleSafe = window.setPageTitleSafe || function(title) {
@@ -8033,7 +8080,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const bytes=(v)=>{const n=Number(v||0);if(!Number.isFinite(n)||n<=0)return '0 B';const u=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1);return (n/Math.pow(1024,i)).toFixed(i>=3?1:i?1:0)+' '+u[i];};
                 const remaining=days===null?'—':days<0?'Expired '+Math.abs(days)+' day'+(Math.abs(days)===1?'':'s')+' ago':days===0?'Expires today':'Remaining: '+days+' day'+(days===1?'':'s');
                 const selectedPlan=plans.find(p=>String(p.profileName||'').toLowerCase()===String(customer.profile||'').toLowerCase())||plans.find(p=>String(p.name||'').toLowerCase()===String(customer.package_name||'').toLowerCase());
-                setText('modalCustomerTitle',(customer.fullName||customer.full_name||name)+' · '+(customer.username||name));
+                setText('modalCustomerTitle',(customer.fullName||customer.full_name||name)+' · '+(customer.username||name));modalEl.dataset.customerVerifiedAt=customer.phone_verified_at||'';modalEl.dataset.customerEmailVerifiedAt=customer.email_verified_at||'';const cpVerified=Boolean(customer.phone_verified_at);const cpVerifyBtn=modalEl.querySelector('#cpVerifyCustomerBtn'),cpVerifiedBadge=modalEl.querySelector('#cpCustomerVerifiedBadge');if(cpVerifyBtn)cpVerifyBtn.classList.toggle('d-none',cpVerified);if(cpVerifiedBadge)cpVerifiedBadge.classList.toggle('d-none',!cpVerified);
                 const cpPhotoImg=modalEl.querySelector('#cpCustomerPhoto'),cpPhotoInitials=modalEl.querySelector('#cpCustomerPhotoInitials');
                 if(cpPhotoImg&&cpPhotoInitials){const cpPhotoUrl=String(customer.photo_url||'').trim();if(cpPhotoUrl){cpPhotoImg.src=cpPhotoUrl;cpPhotoImg.classList.remove('d-none');cpPhotoInitials.classList.add('d-none');}else{cpPhotoImg.removeAttribute('src');cpPhotoImg.classList.add('d-none');cpPhotoInitials.classList.remove('d-none');cpPhotoInitials.textContent=identityInitials(customer.fullName||customer.full_name||name);}}
                 setText('cpNidNumber',customer.nid||'—');
@@ -8089,7 +8136,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 console.error('[Customer Hub] Profile load failed:',error);
                 // Keep the hub open even if the profile API or optional data is unavailable.
                 // The user can still see a clear error instead of a silently closing modal.
-                modalEl.dataset.username=name;
+                modalEl.dataset.username=name;modalEl.querySelector('#cpVerifyCustomerBtn')?.classList.add('d-none');modalEl.querySelector('#cpCustomerVerifiedBadge')?.classList.add('d-none');
                 modalEl.dataset.loaded='0';
                 const title=modalEl.querySelector('#modalCustomerTitle');
                 if(title)title.textContent='Customer 360 · '+name;
@@ -8175,7 +8222,30 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             daysInput?.addEventListener('input',()=>{if(autoExpire&&daysInput.value!==daysInput.dataset.initialValue)autoExpire.checked=false;});
             hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');hubLoading(b,true,'Syncing Customer...');try{const d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}finally{hubLoading(b,false,'Sync Customer to MikroTik');}});
              hub()?.querySelector('#cpSaveBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)return;const b=m.querySelector('#cpSaveBtn');hubLoading(b,true,'Saving & Syncing...');try{const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,disabled:requestedStatus==='suspended'||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000});if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to save customer profile.');}finally{hubLoading(b,false,'Save & Sync');}});
-            hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');hubLoading(b,true,'Renewing...');try{const d=await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}finally{hubLoading(b,false,'Renew +1 Month');}});
+                        // ---- Customer 360 one-time verification + clickable avatar (items 1-2) ----
+            const cpvModalEl=()=>document.getElementById('cpVerifyCustomerModal');
+            function cpvTargetFromRaw(channel,raw){if(channel==='phone'){const d=String(raw||'').replace(/[^0-9]/g,'');if(/^8801[3-9]\d{8}$/.test(d))return d;if(/^01[3-9]\d{8}$/.test(d))return '88'+d;return '';}return String(raw||'').trim().toLowerCase();}
+            function makeHubOneTimeVerify(channel,ids){
+                const st={token:'',target:'',timer:null,cooldownUntil:0,done:false};
+                const el=id=>document.getElementById(id);
+                const setDone=()=>{el(ids.doneBadge)?.classList.toggle('d-none',!st.done);el(ids.codeBox)?.classList.toggle('d-none',st.done);el(ids.sendBtn)?.classList.toggle('d-none',st.done);if(st.done&&el(ids.status))el(ids.status).textContent='Verified.';};
+                const startCooldown=s=>{st.cooldownUntil=Date.now()+s*1000;if(st.timer)clearInterval(st.timer);const tick=()=>{const left=Math.ceil((st.cooldownUntil-Date.now())/1000),resend=el(ids.resendBtn);if(left<=0){clearInterval(st.timer);st.timer=null;if(resend){resend.disabled=false;resend.textContent='Resend code';}return;}if(resend){resend.disabled=true;resend.textContent='Resend in '+left+'s';}};tick();st.timer=setInterval(tick,1000);};
+                const send=async()=>{const t=st.target,status=el(ids.status);if(!t){if(status)status.textContent=channel==='phone'?'No valid phone number stored for this customer.':'No email address stored for this customer.';return;}st.token='';if(status)status.textContent='Sending code...';try{const data=await jsonFetch('/api/customers/verify/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:t})});if(!data||data.success===false)throw new Error(data?.message||'Could not send the code.');el(ids.codeBox)?.classList.remove('d-none');if(status)status.textContent='Code sent. Enter the 6-digit code.';startCooldown(Number(data.retryAfterSeconds)||60);el(ids.codeInput)?.focus();}catch(e){if(status)status.textContent=e.message||'Could not send the code.';}};
+                const confirm=async()=>{const code=String(el(ids.codeInput)?.value||'').trim(),status=el(ids.status),m=hub();if(!/^\d{6}$/.test(code)){if(status)status.textContent='Enter the 6-digit code.';return;}if(status)status.textContent='Checking code...';try{const checked=await jsonFetch('/api/customers/verify/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:st.target,code})});if(!checked||checked.success===false)throw new Error(checked?.message||'Invalid code.');const customerId=m?.dataset.customerId||m?.dataset.username||'';const done=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/verify/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',token:checked.verificationToken||''})});if(!done||done.success===false)throw new Error(done?.message||'Could not stamp the verification.');st.done=true;st.token='';setDone();if(typeof showCustomerActionToast==='function')showCustomerActionToast('Customer verified.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);}catch(e){if(status)status.textContent=e.message||'Invalid code.';}};
+                el(ids.sendBtn)?.addEventListener('click',send);
+                el(ids.confirmBtn)?.addEventListener('click',confirm);
+                el(ids.resendBtn)?.addEventListener('click',send);
+                return{setTarget(v,done){st.target=cpvTargetFromRaw(channel,v);st.done=Boolean(done);const text=el(ids.targetText);if(text)text.textContent=v||'—';setDone();}};
+            }
+            const hubOneTimePhoneVerify=makeHubOneTimeVerify('phone',{targetText:'cpvPhoneText',sendBtn:'cpvPhoneSendBtn',codeBox:'cpvPhoneCodeBox',codeInput:'cpvPhoneCode',confirmBtn:'cpvPhoneConfirmBtn',resendBtn:'cpvPhoneResendBtn',status:'cpvPhoneStatus',doneBadge:'cpvPhoneDone'});
+            const hubOneTimeEmailVerify=makeHubOneTimeVerify('email',{targetText:'cpvEmailText',sendBtn:'cpvEmailSendBtn',codeBox:'cpvEmailCodeBox',codeInput:'cpvEmailCode',confirmBtn:'cpvEmailConfirmBtn',resendBtn:'cpvEmailResendBtn',status:'cpvEmailStatus',doneBadge:'cpvEmailDone'});
+            hub()?.querySelector('#cpVerifyCustomerBtn')?.addEventListener('click',()=>{const m=hub();if(!m)return;const phone=m.querySelector('#cpPhone')?.value||'',email=m.querySelector('#cpEmail')?.value||'';hubOneTimePhoneVerify.setTarget(phone,Boolean(m.dataset.customerVerifiedAt));const emailRow=document.getElementById('cpvEmailRow');const hasEmail=Boolean(String(email).trim());if(emailRow){emailRow.classList.toggle('d-none',!hasEmail);if(hasEmail)hubOneTimeEmailVerify.setTarget(email,Boolean(m.dataset.customerEmailVerifiedAt));}const modal=cpvModalEl();if(!modal)return;if(window.bootstrap?.Modal)window.bootstrap.Modal.getOrCreateInstance(modal).show();else{modal.style.display='block';modal.classList.add('show');}});
+            const cpAvatarInput=()=>document.getElementById('cpAvatarFileInput');
+            hub()?.querySelector('#cpCustomerPhotoWrap')?.addEventListener('click',()=>cpAvatarInput()?.click());
+            hub()?.querySelector('#cpCustomerPhotoWrap')?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();cpAvatarInput()?.click();}});
+            cpAvatarInput()?.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username||'';if(!customerId)return;const form=new FormData();form.append('photo',file);try{const res=await fetch('/api/customers/'+encodeURIComponent(customerId)+'/identity-photos',{method:'POST',credentials:'include',body:form});const data=await res.json().catch(()=>({}));if(!res.ok||data.success===false)throw new Error(data.error||data.message||'Photo upload failed.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(err){alert(err.message||'Photo upload failed.');}});
+            document.getElementById('cpvPhotoBtn')?.addEventListener('click',()=>cpAvatarInput()?.click());
+hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');hubLoading(b,true,'Renewing...');try{const d=await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}finally{hubLoading(b,false,'Renew +1 Month');}});
         }
 
         if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initializeCustomerHub,{once:true});else initializeCustomerHub();

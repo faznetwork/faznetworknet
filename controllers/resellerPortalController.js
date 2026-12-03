@@ -259,6 +259,14 @@ async function renewCustomer(req, res) {
       };
       const prepared = await resellerFinanceService.prepareCustomerCharge(client, billingInput);
       const billing = await resellerFinanceService.postCustomerCharge(client, billingInput, prepared);
+      // Record the renewal in the shared payment history so Customer 360's
+      // Record of Payment shows it like any other cash renewal. The trx_id
+      // derives from the idempotency key, so a replayed request can never
+      // create a second row.
+      await client.query(
+        "INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE) ON CONFLICT (trx_id) DO NOTHING",
+        ['CASH-RESELLER-' + idempotencyKey, price, customer.username, customer.phone]
+      );
       await client.query(
         `UPDATE customers SET expiration_date=$1::date,paid_until=$1::date,billing_status='paid',
            last_paid_at=NOW(),provisioning_status='pending',updated_at=NOW() WHERE id=$2`,

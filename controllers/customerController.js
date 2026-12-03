@@ -132,6 +132,17 @@ async function getCustomerRouterService() {
   return require("../services/mikrotikService").getMikroTikService();
 }
 
+// Canonical 0-form BD mobile (017...) for payment matching. The 360 query
+// compares the digits of sender_phone against both the 0-form and the
+// 880-form, so a row stored in either form matches. Returns "" when the
+// phone is not a valid 11-digit BD mobile.
+function normalizeBdPhone0(phone){
+  let digits=String(phone||"").replace(/[^0-9]/g,"");
+  if(digits.length===13&&digits.startsWith("880"))digits="0"+digits.slice(3);
+  else if(digits.startsWith("00880"))digits="0"+digits.slice(5);
+  return /^01[3-9]\d{8}$/.test(digits)?digits:"";
+}
+
 function formatBdPhoneNumber(phone) {
   if (!phone) return "—";
   let cleanPhone = String(phone).replace(/[^0-9]/g, "");
@@ -907,7 +918,7 @@ async function profile(req,res){
     const remainingDays=expiration?Math.ceil((Date.parse(expiration+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
     let plans=[],payments=[];
     try{const q=await db.query("SELECT id,plan_name,profile_name,price,duration_months,rate_limit,remote_address FROM packages ORDER BY price ASC,plan_name ASC");plans=q.rows.map(x=>({id:x.id,name:clean(x.plan_name,120),profileName:clean(x.profile_name,120),price:Number(x.price||0),durationMonths:Number(x.duration_months||1),rateLimit:clean(x.rate_limit,100),remoteAddress:clean(x.remote_address,100)}));}catch(error){console.warn("[Customer plans warning]:",error.message);}
-    try{const q=await db.query(`SELECT trx_id,amount,channel AS gateway,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR COALESCE(sender_phone,'')=$2 ORDER BY created_at DESC LIMIT 3`,[username,clean(dbUser?.phone,40)]);payments=q.rows.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),gateway:clean(x.gateway,30),date:x.created_at,status:clean(x.status,30)}));}catch(error){console.warn("[Customer payments warning]:",error.message);}
+    try{const q=await db.query(`SELECT trx_id,amount,channel AS gateway,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash') ORDER BY created_at DESC LIMIT 50`,[username,normalizeBdPhone0(dbUser?.phone)]);payments=q.rows.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),gateway:clean(x.gateway,30),date:x.created_at,status:clean(x.status,30)}));}catch(error){console.warn("[Customer payments warning]:",error.message);}
     const storedMac=clean(pppoeRow?.caller_id||dbUser?.router_mac||"",100);
     // Locked MAC = the panel's stored MAC (pppoe_users.caller_id). The live
     // secret is not read here: a slow secret read must never discard a live
@@ -920,7 +931,7 @@ async function profile(req,res){
       id:dbUser?.id||null,username:clean(mtSecret?.name||dbUser?.username||username,100),
       full_name:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
       fullName:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
-      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),nid:clean(dbUser?.nid,100),photo_url:clean(dbUser?.photo_url,500)||null,nid_front_url:clean(dbUser?.nid_front_url,500)||null,nid_back_url:clean(dbUser?.nid_back_url,500)||null,
+      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),email:clean(dbUser?.email,254)||null,whatsapp_phone:clean(dbUser?.whatsapp_phone,40)||null,phone_verified_at:dbUser?.phone_verified_at||null,email_verified_at:dbUser?.email_verified_at||null,nid:clean(dbUser?.nid,100),photo_url:clean(dbUser?.photo_url,500)||null,nid_front_url:clean(dbUser?.nid_front_url,500)||null,nid_back_url:clean(dbUser?.nid_back_url,500)||null,
       profile:profileName||clean(pppoeRow?.profile,100)||"—",package_name:clean(dbUser?.package_name||profileName||pppoeRow?.profile||"—",120),password:clean(mtSecret?.password||pppoeRow?.password||dbUser?.password||"",255),
       expiration_date:expiration||null,expirationDate:expiration||null,billing_cycle:clean(dbUser?.billing_cycle||"monthly",30),billing_duration_days:dbUser?.billing_duration_days==null?null:Number(dbUser.billing_duration_days),billing_expiry_override:Boolean(dbUser?.billing_expiry_override),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,paid_until:paidUntil||null,
       disabled:Boolean(mtSecret?.disabled??pppoeRow?.disabled),remote_address:clean(mtSecret?.remoteAddress||pppoeRow?.remote_address||dbUser?.remote_address,100),caller_id:clean(mtSecret?.callerId||pppoeRow?.caller_id||dbUser?.caller_id,100),
@@ -1100,8 +1111,14 @@ async function markPaid(req,res){
     await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
     await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[paidUntil,username]);
     await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,paidUntil,comment,username]);
+    const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
+    const paidTrxId="CASH-"+Date.now()+"-"+(customer?.id||username);
+    const paidPhone=clean(customer?.phone||routerUser?.phone||"",40);
+    // Record the payment like renew() does: without this row the renewal
+    // never appears in Customer 360's Record of Payment.
+    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[paidTrxId,paidAmount,username,paidPhone]);
     const paidCustomer=customer||{id:null,package_name:routerUser?.profile||activeProfile};
-    if(paidCustomer.id)await logAuditAction({customerId:paidCustomer.id,adminId:getAdminId(req),action:"RENEW",details:{message:"Bill marked as paid; restored package profile and reset active session",paidUntil,package:paidCustomer.package_name,profile:activeProfile},ipAddress:getIpAddress(req)});
+    if(paidCustomer.id)await logAuditAction({customerId:paidCustomer.id,adminId:getAdminId(req),action:"RENEW",details:{message:"Bill marked as paid; restored package profile and reset active session",paidUntil,package:paidCustomer.package_name,profile:activeProfile,amount:paidAmount,method:"cash",trxId:paidTrxId},ipAddress:getIpAddress(req)});
     require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"payment",customer:customer||routerUser,to:paidCustomer.phone||routerUser?.phone||paidCustomer.mobile||paidCustomer.account_phone||paidCustomer.mobile_number||paidCustomer.contact_no,username,message:"Your FAZ NETWORK bill is marked paid. Service active until "+paidUntil+".",variables:{name:paidCustomer.full_name||paidCustomer.fullName||username,username,amount:paidCustomer.monthly_bill,gateway:"manual collection",new_expiry_date:paidUntil}});
     return res.json({success:true,username,paidUntil,profile:activeProfile,message:`Bill marked as paid. Package profile restored until ${paidUntil}; active session reset.`});
   }catch(error){return errorResponse(res,error);}
@@ -1466,7 +1483,7 @@ async function resolveCustomer360(idValue,tenantScope){
              WHERE LOWER(username)=LOWER($1)
              ORDER BY received_at DESC LIMIT 1`,[username]),
     db.query("SELECT id,plan_name AS name,profile_name AS profileName,pool_name AS poolName,price,duration_months AS durationMonths,rate_limit AS rateLimit,remote_address AS remoteAddress FROM packages ORDER BY price ASC,plan_name ASC"),
-    db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR COALESCE(sender_phone,'')=$2 ORDER BY created_at DESC LIMIT 50",[username,clean(customer.phone,40)]),
+    db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash') ORDER BY created_at DESC LIMIT 50",[username,normalizeBdPhone0(customer.phone)]),
     db.query("SELECT caller_id FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username])
   ]);
   const secret=routerRecordResult.rows?.[0]||null;
@@ -2037,6 +2054,29 @@ async function checkVerificationCode(req, res) {
   } catch (error) { return errorResponse(res, error); }
 }
 
+async function completeCustomerVerification(req, res) {
+  try {
+    const channel = String(req.body?.channel || "").trim().toLowerCase();
+    const token = String(req.body?.token || "").trim();
+    if (channel !== "whatsapp" && channel !== "email") {
+      return res.status(400).json({ success: false, message: "Choose WhatsApp or email verification." });
+    }
+    if (!token) return res.status(400).json({ success: false, message: "Verification token is required." });
+    const id = clean(req.params.id, 100);
+    const found = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    const row = found.rows[0] || null;
+    if (!row) return res.status(404).json({ success: false, message: "Customer not found." });
+    const target = channel === "whatsapp" ? normalizeVerificationPhone(row.phone) : normalizeVerificationEmail(row.email);
+    if (!target) return res.status(400).json({ success: false, message: channel === "whatsapp" ? "Customer has no valid phone number to verify." : "Customer has no email address to verify." });
+    const ok = await consumeVerificationToken(db, { channel, target, token });
+    if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired verification token. Send a new code and try again." });
+    const column = channel === "whatsapp" ? "phone_verified_at" : "email_verified_at";
+    const updated = await db.query("UPDATE customers SET " + column + "=NOW(), updated_at=NOW() WHERE id=$1 RETURNING phone_verified_at, email_verified_at", [row.id]);
+    const stamped = updated.rows[0] || {};
+    return res.json({ success: true, message: "Customer verified.", phone_verified_at: stamped.phone_verified_at || null, email_verified_at: stamped.email_verified_at || null });
+  } catch (error) { return errorResponse(res, error); }
+}
+
 // Atomically consumes a single-use verification token. Returns true only
 // when the token hash matches a live row for this channel+target. The code
 // check already set consumed_at on the row, so single-use is enforced by
@@ -2123,4 +2163,4 @@ async function uploadIdentityPhotos(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, completeCustomerVerification, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
