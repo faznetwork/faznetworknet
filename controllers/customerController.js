@@ -1240,6 +1240,16 @@ async function removeCustomer(req,res){
         }
       }
 
+      if(customerId){
+        // Usage rows are keyed by customer_id, which is NOT NULL. The live
+        // database still carries ON DELETE SET NULL on these FKs (schema.sql
+        // says CASCADE, but live drifted), so deleting the customer row
+        // without removing these rows first fails with a not-null violation.
+        // Delete them explicitly so the delete never depends on the FK
+        // action alone; the CASCADE migration is the second layer.
+        await client.query("DELETE FROM customer_usage_counters WHERE customer_id=$1",[customerId]);
+        await client.query("DELETE FROM customer_usage_daily WHERE customer_id=$1",[customerId]);
+      }
       await client.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[username]);
       await client.query("DELETE FROM customers WHERE LOWER(username)=LOWER($1)",[username]);
 
