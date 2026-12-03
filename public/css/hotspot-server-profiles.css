@@ -9,7 +9,7 @@
 .hs-server-detail strong{display:block;margin-top:4px;overflow-wrap:anywhere;font-size:13px;font-weight:650}
 .hs-server-auth{display:flex;flex-wrap:wrap;gap:6px}
 .hs-server-auth .badge{padding:7px 9px;border:1px solid #cceedd;border-radius:999px;background:#effaf4;color:#08734f;font-size:10px;font-weight:750}
-.hs-server-auth .badge.is-off{border-color:#e7ebef;background:#f8fafc;color:#94a3b8}
+.hs-server-auth .badge.is-off{border-color:#e7ebef;background:#f6f7f5;color:#94a3b8}
 .hs-server-login-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .hs-server-tabs{gap:7px;border-bottom:1px solid #e5eaf0;padding-bottom:10px}
 .hs-server-tabs .nav-link{border:1px solid transparent;border-radius:10px;color:#64748b;font-size:12px;font-weight:750}

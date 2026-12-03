@@ -1,7 +1,8 @@
 "use strict";
 // Customer 360 Hub polish (built 2026-12-04):
-// - Balanced 2-column layout: Personal & Compliance and Network & Fiber
-//   Credentials sit side-by-side on desktop (equal heights), stacked on mobile.
+// - Balanced 3-column layout: Personal & Compliance, Network & Fiber
+//   Credentials and Billing & Payment History sit side-by-side on desktop
+//   (equal heights, zero empty space), stacked on mobile.
 // - Merged Phone / WhatsApp row: one row labelled "Phone / WhatsApp" with the
 //   primary phone; a secondary WhatsApp note shows ONLY when a different
 //   WhatsApp number is stored (digit-normalized comparison). The old page
@@ -21,11 +22,18 @@ const path = require("node:path");
 const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");
 const controller = fs.readFileSync(path.join(__dirname, "..", "controllers", "customerController.js"), "utf8");
 
-test("360 layout: Personal & Compliance and Network & Fiber Credentials share a balanced 2-column desktop grid", () => {
+test("360 layout: Personal & Compliance, Network & Fiber Credentials and Billing share a balanced 3-column desktop grid", () => {
   assert.match(profile, /Personal &amp; Compliance/);
   assert.match(profile, /Network &amp; Fiber Credentials/);
-  assert.match(profile, /@media\(min-width:768px\)\{\.customer-info-accordions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);align-items:stretch\}/);
-  // Mobile still stacks the two cards.
+  assert.match(profile, /@media\(min-width:768px\)\{\.customer-info-accordions\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);align-items:stretch\}/);
+  // Mobile still stacks the three panels.
+  // Billing & Payment History is the third grid item (compact list panel).
+  const gridStart = profile.indexOf('<div class="customer-info-accordions">');
+  const shellClose = profile.indexOf("</div></div></section>", gridStart);
+  const segment = profile.slice(gridStart, shellClose);
+  assert.ok(segment.indexOf("Personal &amp; Compliance") >= 0 && segment.indexOf("Network &amp; Fiber Credentials") > segment.indexOf("Personal &amp; Compliance") && segment.indexOf("Billing &amp; Payment History") > segment.indexOf("Network &amp; Fiber Credentials"), "all three panels sit inside the 3-column grid, in order");
+  assert.match(profile, /id="billingCompactList"/, "billing renders as a compact list");
+  assert.doesNotMatch(profile, /<tbody id="ledger">/, "full billing table is gone");
   assert.match(profile, /@media\(max-width:767\.98px\)\{\.customer-info-accordions\{display:flex;flex-direction:column/);
   // Both accordions stay functional details/summary blocks.
   assert.equal((profile.match(/<details class="customer-info-accordion/g) || []).length, 2);

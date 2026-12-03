@@ -27,7 +27,7 @@ test('dashboard KPI cards use neutral surfaces and semantic pastel icon accents'
   const cardRule = adminTemplate.match(/\.dashboard-kpi-card\{([^}]+)\}/);
   assert.ok(cardRule, 'Dashboard KPI card rule must exist');
   assert.match(cardRule[1], /background:#fff/);
-  assert.match(cardRule[1], /border:1px solid #e2e8f0/);
+  assert.match(cardRule[1], /border:1px solid #e5e7eb/, 'KPI card border follows the warm stone palette');
   assert.doesNotMatch(cardRule[1], /linear-gradient/);
   assert.ok(adminTemplate.includes('.kpi-gradient-emerald .dashboard-kpi-icon{background:#ecfdf5;color:#059669'));
 });
