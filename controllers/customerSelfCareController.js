@@ -2,6 +2,7 @@ const crypto=require("crypto");
 const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
+const customerUsageService=require("../services/customerUsageService");
 const COOKIE="faz_customer_session",SESSION_SECONDS=43200;
 const rootSecret=String(process.env.CUSTOMER_SESSION_SECRET||"").trim();
 const secret=()=>rootSecret?crypto.createHmac("sha256",rootSecret).update("faznetwork:customer-self-care:session-v1").digest("hex"):"";
@@ -22,7 +23,7 @@ function phone(v){let n=String(v??"").replace(/[^\d]/g,"");if(n.startsWith("880"
 function validPhone(v){return /^01\d{9}$/.test(phone(v));}
 function normalizeMac(value){const compact=String(value??"").trim().replace(/[:-]/g,"");return /^[0-9a-fA-F]{12}$/.test(compact)?compact.match(/.{2}/g).join(":").toUpperCase():"";}
 async function passwordMatches(input,stored){const p=String(input??""),s=String(stored??"");if(!p||!s)return false;if(p===s)return true;if(/^\$2[aby]\$/.test(s)){try{return await require("bcryptjs").compare(p,s)}catch(_){return false}}return false;}
-function normalizeExpiryDate(value){if(!value)return "";if(value instanceof Date){if(Number.isNaN(value.getTime()))return "";return value.toISOString().slice(0,10);}const raw=String(value).trim();if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);const m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!m)return "";const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]),d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"):"";}
+function normalizeExpiryDate(value){if(!value)return "";if(value instanceof Date){if(Number.isNaN(value.getTime()))return "";return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);}const raw=String(value).trim();if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);const m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!m)return "";const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]),d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"):"";}
 function daysLeft(v){if(!v)return null;const d=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return null;const t=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());return Math.ceil((Date.parse(d+"T00:00:00Z")-Date.parse(t+"T00:00:00Z"))/86400000);}
 function gb(v){return Number((Math.max(0,Number(v)||0)/1073741824).toFixed(2));}
 async function login(req,res){
@@ -119,4 +120,18 @@ async function renew(req,res){
   return res.status(503).json({success:false,message:"Payment verification or renewal could not be completed. Please retry with your transaction ID."});
  }
 }
-module.exports={login,logout,profile,renew,readToken,issueToken};
+async function usage(req,res){
+ res.set("Cache-Control","no-store, private");
+ const s=readToken(req);if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
+ if(s.type!=="pppoe")return res.status(400).json({success:false,message:"Usage history is available for PPPoE subscribers."});
+ try{
+  const q=await db.query("SELECT id,username,expiration_date,billing_cycle,billing_duration_days,connection_date FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+  const customer=q.rows[0];
+  if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
+  // Same shared usage service as the admin 360 endpoint: one cycle
+  // definition, one date handling, one aggregation.
+  const data=await customerUsageService.getCustomerUsage(db.query,customer);
+  return res.json({success:true,...data});
+ }catch(e){console.error("[Customer self-care usage]",e);return res.status(503).json({success:false,message:"Unable to load usage history right now."});}
+}
+module.exports={login,logout,profile,renew,usage,readToken,issueToken};

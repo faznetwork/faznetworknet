@@ -557,8 +557,11 @@ class MikroTikService {
       const interfaces=await connection.write("/interface/print");
       const interfaceRows=Array.isArray(interfaces)?interfaces:[];
       const candidates=[this._str(session.interface),"<pppoe-"+name+">",name].filter(Boolean);
-      const iface=candidates.map(candidate=>interfaceRows.find(row=>this._str(row.name).toLowerCase()===candidate.toLowerCase())).find(Boolean)
-        ||interfaceRows.find(row=>this._str(row.name).toLowerCase().includes(name.toLowerCase())&&this._bool(row.running)&&this._str(row.type).toLowerCase().includes("pppoe"));
+      // Exact interface match only. /ppp/active/print carries no interface
+      // field and no byte counters, so a substring fallback could match
+      // ANOTHER customer's interface (username "1001" matching
+      // "<pppoe-10010>") and feed its counters into this customer.
+      const iface=candidates.map(candidate=>interfaceRows.find(row=>this._str(row.name).toLowerCase()===candidate.toLowerCase())).find(Boolean);
       let rxBitsPerSecond=0,txBitsPerSecond=0,interfaceName=this._str(iface?.name);
       if(interfaceName){
         try{
@@ -569,7 +572,8 @@ class MikroTikService {
         }catch(error){console.warn("[MikroTik live traffic] monitor-traffic unavailable for "+interfaceName+": "+error.message);}
       }
       const rate=value=>value>=1000000?(value/1000000).toFixed(2)+" Mbps":value>=1000?(value/1000).toFixed(1)+" Kbps":Math.round(value)+" bps";
-      return {online:true,username:name,interface:interfaceName,download:rate(txBitsPerSecond),upload:rate(rxBitsPerSecond),rxBitsPerSecond,txBitsPerSecond,bytesIn:this._number(iface?.["rx-byte"]??session["bytes-in"]),bytesOut:this._number(iface?.["tx-byte"]??session["bytes-out"]),downloadBytes:this._number(iface?.["tx-byte"]??session["bytes-out"]),uploadBytes:this._number(iface?.["rx-byte"]??session["bytes-in"]),uptime:this._str(session.uptime),ip:this._str(session.address),mac:this._str(session["caller-id"]),sessionId:this._str(session[".id"]),timestamp:new Date().toISOString()};
+      if(!iface)return {online:true,username:name,interface:"",download:rate(txBitsPerSecond),upload:rate(rxBitsPerSecond),rxBitsPerSecond,txBitsPerSecond,bytesIn:null,bytesOut:null,bytesAvailable:false,downloadBytes:null,uploadBytes:null,uptime:this._str(session.uptime),ip:this._str(session.address),mac:this._str(session["caller-id"]),sessionId:this._str(session[".id"]),timestamp:new Date().toISOString()};
+      return {online:true,username:name,interface:interfaceName,download:rate(txBitsPerSecond),upload:rate(rxBitsPerSecond),rxBitsPerSecond,txBitsPerSecond,bytesIn:this._number(iface["rx-byte"]),bytesOut:this._number(iface["tx-byte"]),bytesAvailable:true,downloadBytes:this._number(iface["tx-byte"]),uploadBytes:this._number(iface["rx-byte"]),uptime:this._str(session.uptime),ip:this._str(session.address),mac:this._str(session["caller-id"]),sessionId:this._str(session[".id"]),timestamp:new Date().toISOString()};
     });
   }
 

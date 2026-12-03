@@ -2915,7 +2915,7 @@
                   <div class="col-md-6"><label class="form-label fw-semibold">Package</label><div id="cpPackageLabel" class="form-control bg-light">—</div></div>
                 </div>
               </div></div></div>
-              <div class="col-lg-5"><div class="card border-0 shadow-sm"><div class="card-body"><h6 class="fw-bold mb-3">Recent Payments</h6><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Date</th><th>Amount</th><th>Gateway</th><th>TrxID</th></tr></thead><tbody id="cpPaymentsBody"></tbody></table></div></div></div></div>
+              <div class="col-lg-5"><div class="card border-0 shadow-sm"><div class="card-body"><h6 class="fw-bold mb-3">Recent Payments</h6><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Date</th><th>Amount</th><th>Gateway</th><th>TrxID</th></tr></thead><tbody id="cpPaymentsBody"></tbody></table></div></div></div><div class="card border-0 shadow-sm mt-3"><div class="card-body"><h6 class="fw-bold mb-1">Usage — Current Cycle</h6><div id="cpUsagePeriod" class="small text-muted mb-3">—</div><div class="row g-2 text-center"><div class="col-4"><div class="small text-muted">Download</div><div id="cpUsageDownload" class="fw-bold">—</div></div><div class="col-4"><div class="small text-muted">Upload</div><div id="cpUsageUpload" class="fw-bold">—</div></div><div class="col-4"><div class="small text-muted">Total</div><div id="cpUsageTotal" class="fw-bold">—</div></div></div><div id="cpUsageMonthlyList" class="small text-muted mt-3"></div></div></div></div>
             </div>
           </div>
           <div class="tab-pane fade" id="cp-tab-info">
@@ -8017,6 +8017,22 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             if(hours>0)return hours+'h '+rest+'m';
             return mins+'m';
         }
+        async function loadCustomer360Usage(customerId){
+            const modalEl=document.getElementById('editCustomerModal');if(!modalEl||!customerId)return;
+            const fmtBytes=(v)=>{const n=Number(v||0);if(!Number.isFinite(n)||n<=0)return '0 B';const u=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1);return (n/Math.pow(1024,i)).toFixed(i>=3?2:1)+' '+u[i];};
+            const setUsageText=(id,value)=>{const el=modalEl.querySelector('#'+id);if(el)el.textContent=value;};
+            setUsageText('cpUsageDownload','Loading…');setUsageText('cpUsageUpload','Loading…');setUsageText('cpUsageTotal','Loading…');setUsageText('cpUsagePeriod','Loading usage…');
+            try{
+                const d=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/usage-records',{timeout:15000});
+                if(!d||d.success===false)throw new Error(d?.message||'Usage response is empty.');
+                const cycle=d.cycle||{},summary=d.summary||{},monthly=Array.isArray(d.monthly)?d.monthly:[];
+                setUsageText('cpUsageDownload',fmtBytes(summary.downloadBytes));setUsageText('cpUsageUpload',fmtBytes(summary.uploadBytes));setUsageText('cpUsageTotal',fmtBytes(summary.totalBytes));
+                setUsageText('cpUsagePeriod',(cycle.startDate&&cycle.endDate?FazDate.formatDate(cycle.startDate)+' – '+FazDate.formatDate(cycle.endDate):'Current cycle')+' · '+Number(summary.recordedDays||0)+' days recorded');
+                const list=modalEl.querySelector('#cpUsageMonthlyList');
+                if(list)list.innerHTML=monthly.length?'<div class="fw-semibold mb-1">Monthly history</div>'+monthly.slice(0,6).map(r=>'<div class="d-flex justify-content-between gap-2"><span>'+escapeHtml(r.month)+'</span><span class="text-end">'+escapeHtml(fmtBytes(r.totalBytes))+' ('+escapeHtml(fmtBytes(r.downloadBytes))+' down / '+escapeHtml(fmtBytes(r.uploadBytes))+' up)</span></div>').join(''):'<span class="text-muted">No monthly history yet.</span>';
+            }catch(e){setUsageText('cpUsageDownload','—');setUsageText('cpUsageUpload','—');setUsageText('cpUsageTotal','—');setUsageText('cpUsagePeriod','Usage is temporarily unavailable.');const list=modalEl.querySelector('#cpUsageMonthlyList');if(list)list.textContent='';}
+        }
+
         async function openCustomerProfile(username,prefetchedData){
             const name=String(username||'').trim();
             const modalEl=document.getElementById('editCustomerModal');
@@ -8128,6 +8144,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 setText('cpPackageLabel',customer.package_name||customer.profile||'—');
                 const wa=modalEl.querySelector('#cpWhatsapp');if(wa){const rawWa=String(customer.whatsapp_phone||customer.phone||'').trim();let phone=rawWa.replace(/\D/g,'');if(phone.startsWith('00880'))phone=phone.slice(2);if(phone.startsWith('0'))phone='88'+phone;if(phone&&!phone.startsWith('880'))phone='880'+phone;const valid=/^8801[3-9]\d{8}$/.test(phone);wa.href=valid?'https://wa.me/'+phone:'#';wa.classList.toggle('disabled',!valid);wa.setAttribute('aria-disabled',String(!valid));wa.title=valid?'Open WhatsApp chat':'A valid Bangladesh mobile number is required';}
                 const paymentBody=modalEl.querySelector('#cpPaymentsBody');if(paymentBody)paymentBody.innerHTML=payments.length?payments.map(p=>'<tr><td>'+escapeHtml(p.date?FazDate.formatDate(p.date):'—')+'</td><td>৳'+Number(p.amount||0).toFixed(2)+'</td><td>'+escapeHtml(p.gateway||'—')+'</td><td>'+escapeHtml(p.trxId||'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="text-center text-muted py-3">No recent payments.</td></tr>';
+                loadCustomer360Usage(customer.id||name);
                 modalEl.dataset.username=customer.username||name;
                 modalEl.dataset.customerId=customer.id||'';
                 modalEl.dataset.loaded='1';

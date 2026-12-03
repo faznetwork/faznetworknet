@@ -1605,45 +1605,19 @@ async function getCustomerLiveSession(req,res){
   }
 }
 
-function usageDate(value){return value instanceof Date?value.toISOString().slice(0,10):String(value||"").slice(0,10);}
-function shiftUsageDate(value,days){
-  const d=new Date(String(value).slice(0,10)+"T00:00:00Z");
-  if(!Number.isFinite(d.getTime()))return usageDate(new Date());
-  d.setUTCDate(d.getUTCDate()+days);
-  return d.toISOString().slice(0,10);
-}
-function previousCycleStart(expiryDate,cycle,durationDays){
-  if(cycle==="custom_days"&&Number(durationDays)>0)return shiftUsageDate(expiryDate,-Number(durationDays));
-  const d=new Date(String(expiryDate).slice(0,10)+"T00:00:00Z");
-  if(!Number.isFinite(d.getTime()))return shiftUsageDate(usageDate(new Date()),-30);
-  const day=d.getUTCDate();
-  d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-1);
-  const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
-  d.setUTCDate(Math.min(day,last));
-  return d.toISOString().slice(0,10);
-}
+const customerUsageService=require("../services/customerUsageService");
 async function getCustomerUsageRecords(req,res){
   try{
     const key=clean(req.params.id,100);
     const result=await db.query("SELECT id,username,expiration_date,billing_cycle,billing_duration_days,connection_date FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
-    const todayParts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
-    const today=todayParts.find(p=>p.type==="year").value+"-"+todayParts.find(p=>p.type==="month").value+"-"+todayParts.find(p=>p.type==="day").value;
-    const expiry=usageDate(customer.expiration_date)||today;
-    const cycle=String(customer.billing_cycle||"monthly");
-    const cycleStart=previousCycleStart(expiry,cycle,customer.billing_duration_days);
-    const ninetyDaysAgo=shiftUsageDate(today,-90);
-    const fromDate=cycleStart<ninetyDaysAgo?cycleStart:ninetyDaysAgo;
-    const q=await db.query(
-      "SELECT usage_date,download_bytes,upload_bytes FROM customer_usage_daily WHERE customer_id=$1 AND usage_date >= $2::date AND usage_date <= $3::date ORDER BY usage_date DESC",
-      [customer.id,fromDate,today]
-    );
-    const rows=q.rows.map(row=>({date:usageDate(row.usage_date),downloadBytes:String(row.download_bytes||0),uploadBytes:String(row.upload_bytes||0),totalBytes:(BigInt(row.download_bytes||0)+BigInt(row.upload_bytes||0)).toString()}));
-    const cycleThrough=expiry<today?expiry:today;
-    const current=rows.filter(row=>row.date>=cycleStart&&row.date<=cycleThrough);
-    const sum=(arr,key)=>arr.reduce((total,row)=>total+BigInt(row[key]||0),0n).toString();
-    return res.json({success:true,customer:{id:customer.id,username:customer.username},cycle:{type:cycle,durationDays:customer.billing_duration_days||null,startDate:cycleStart,endDate:expiry,throughDate:today},summary:{downloadBytes:sum(current,"downloadBytes"),uploadBytes:sum(current,"uploadBytes"),totalBytes:(BigInt(sum(current,"downloadBytes"))+BigInt(sum(current,"uploadBytes"))).toString(),recordedDays:current.length},daily:rows});
+    // Shared with Customer Self-Care (services/customerUsageService.js):
+    // one cycle definition, one date handling, one aggregation. The
+    // service returns cycle summary + daily detail + monthly aggregates
+    // + per-billing-cycle aggregates over all retained history.
+    const usage=await customerUsageService.getCustomerUsage(db.query,customer);
+    return res.json({success:true,...usage});
   }catch(error){console.warn("[Customer usage records] Failed:",error.message);return res.status(500).json({success:false,message:"Unable to load usage records."});}
 }
 

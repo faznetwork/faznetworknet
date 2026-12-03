@@ -1,0 +1,186 @@
+'use strict';
+// services/customerUsageService.js — SHARED usage computation for Customer 360
+// (GET /api/customers/:id/usage-records) and Customer Self-Care
+// (GET /api/customer/usage). One implementation, one cycle definition, so the
+// two surfaces can never disagree.
+//
+// Audit notes (2026-12-03, live DB + code):
+// - usageDate() used toISOString() (UTC). node-pg returns DATE columns as
+//   local-midnight Dates, so on a Dhaka-timezone server every date shifted
+//   back one day (live proof: stored usage_date 2026-12-03 came back as
+//   2026-12-02T18:00:00.000Z). Dates are now read as Asia/Dhaka calendar
+//   dates, the same pattern normalizeDate() already uses.
+// - previousCycleStart() treated every non-custom cycle as monthly, so
+//   15_days / 30_days cycles got a 1-month window. It now mirrors
+//   nextBillingExpiryDate()'s cycle set: monthly / 15_days / 30_days /
+//   custom_days.
+// - The daily table (customer_usage_daily) is the source of truth. Renewal
+//   never touches it, so monthly + per-cycle aggregates are computed from
+//   it directly; no summary table is needed.
+
+function usageDate(value) {
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    // node-pg returns DATE columns as local-midnight Dates. Reading the
+    // Asia/Dhaka calendar parts recovers the stored calendar date on any
+    // server timezone (Dhaka midnight -> same day; UTC midnight -> 06:00
+    // Dhaka, same day). toISOString() (UTC) shifted it back one day on
+    // Dhaka-timezone servers — never use it for calendar dates.
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value);
+    const get = (type) => parts.find((p) => p.type === type)?.value || '';
+    return get('year') + '-' + get('month') + '-' + get('day');
+  }
+  const raw = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) return usageDate(d);
+    return '';
+  }
+  return raw.slice(0, 10);
+}
+
+function dhakaToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  return get('year') + '-' + get('month') + '-' + get('day');
+}
+
+function shiftUsageDate(value, days) {
+  const d = new Date(String(value).slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(d.getTime())) return usageDate(new Date());
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function shiftUsageMonths(value, months) {
+  const d = new Date(String(value).slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(d.getTime())) return usageDate(new Date());
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString().slice(0, 10);
+}
+
+function cycleLengthDays(cycle, durationDays) {
+  const c = String(cycle || 'monthly').trim().toLowerCase();
+  if (c === '15_days') return 15;
+  if (c === '30_days') return 30;
+  if (c === 'custom_days' && Number(durationDays) > 0) return Number(durationDays);
+  return null; // monthly: calendar months, not a fixed day count
+}
+
+function previousCycleStart(expiryDate, cycle, durationDays) {
+  const days = cycleLengthDays(cycle, durationDays);
+  if (days !== null) return shiftUsageDate(expiryDate, -days);
+  const d = new Date(String(expiryDate).slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(d.getTime())) return shiftUsageDate(usageDate(new Date()), -30);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString().slice(0, 10);
+}
+
+// Billing-cycle windows stepped back from the expiry date. Window 0 is the
+// current cycle (start = previousCycleStart, end = expiry). Older windows
+// step back one cycle length at a time. Monthly cycles step by calendar
+// month (same day-of-month, clamped); fixed-day cycles step by days.
+function cycleWindows(expiryDate, cycle, durationDays, count = 12) {
+  const windows = [];
+  const days = cycleLengthDays(cycle, durationDays);
+  let end = String(expiryDate).slice(0, 10);
+  for (let k = 0; k < count; k++) {
+    const start = days !== null ? shiftUsageDate(end, -days) : shiftUsageMonths(end, -1);
+    windows.push({ startDate: start, endDate: end, current: k === 0 });
+    end = start;
+  }
+  return windows;
+}
+
+function sumBytes(rows, key) {
+  return rows.reduce((total, row) => total + BigInt(row[key] || 0), 0n).toString();
+}
+
+// The single usage computation. query is a (sql, params) => {rows} function
+// (db.query in production, a fake in tests). customer needs id, username,
+// expiration_date, billing_cycle, billing_duration_days.
+// Returns { customer, cycle, summary, daily, monthly, cycles }.
+async function getCustomerUsage(query, customer) {
+  const today = dhakaToday();
+  const expiry = usageDate(customer.expiration_date) || today;
+  const cycle = String(customer.billing_cycle || 'monthly');
+  const cycleStart = previousCycleStart(expiry, cycle, customer.billing_duration_days);
+  const ninetyDaysAgo = shiftUsageDate(today, -90);
+  const fromDate = cycleStart < ninetyDaysAgo ? cycleStart : ninetyDaysAgo;
+  // One bounded read (400 days) feeds every view: daily detail, monthly
+  // aggregates and per-cycle aggregates. The daily table is append-only
+  // per customer+date (renewal never touches it), so history is preserved.
+  const historyStart = shiftUsageDate(today, -400);
+  const q = await query(
+    'SELECT usage_date,download_bytes,upload_bytes FROM customer_usage_daily WHERE customer_id=$1 AND usage_date >= $2::date AND usage_date <= $3::date ORDER BY usage_date DESC',
+    [customer.id, historyStart, today]
+  );
+  const all = (q.rows || []).map((row) => ({
+    date: usageDate(row.usage_date),
+    downloadBytes: String(row.download_bytes || 0),
+    uploadBytes: String(row.upload_bytes || 0),
+    totalBytes: (BigInt(row.download_bytes || 0) + BigInt(row.upload_bytes || 0)).toString(),
+  }));
+  const daily = all.filter((row) => row.date >= fromDate && row.date <= today);
+  const cycleThrough = expiry < today ? expiry : today;
+  const current = all.filter((row) => row.date >= cycleStart && row.date <= cycleThrough);
+  const summary = {
+    downloadBytes: sumBytes(current, 'downloadBytes'),
+    uploadBytes: sumBytes(current, 'uploadBytes'),
+    totalBytes: (BigInt(sumBytes(current, 'downloadBytes')) + BigInt(sumBytes(current, 'uploadBytes'))).toString(),
+    recordedDays: current.length,
+  };
+  // Calendar-month aggregates over all retained history, newest first.
+  const byMonth = new Map();
+  for (const row of all) {
+    const month = row.date.slice(0, 7);
+    if (!byMonth.has(month)) byMonth.set(month, []);
+    byMonth.get(month).push(row);
+  }
+  const monthly = [...byMonth.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([month, rows]) => ({
+      month,
+      downloadBytes: sumBytes(rows, 'downloadBytes'),
+      uploadBytes: sumBytes(rows, 'uploadBytes'),
+      totalBytes: (BigInt(sumBytes(rows, 'downloadBytes')) + BigInt(sumBytes(rows, 'uploadBytes'))).toString(),
+      days: rows.length,
+    }));
+  // Per-billing-cycle aggregates, newest first. Empty past cycles are
+  // dropped (a customer offline before their first daily row has no
+  // history for those cycles); the current cycle is always shown.
+  const cycles = cycleWindows(expiry, cycle, customer.billing_duration_days, 12)
+    .map((w) => {
+      const end = w.endDate < today ? w.endDate : today;
+      const rows = all.filter((row) => row.date >= w.startDate && row.date <= end);
+      return {
+        startDate: w.startDate,
+        endDate: w.endDate,
+        downloadBytes: sumBytes(rows, 'downloadBytes'),
+        uploadBytes: sumBytes(rows, 'uploadBytes'),
+        totalBytes: (BigInt(sumBytes(rows, 'downloadBytes')) + BigInt(sumBytes(rows, 'uploadBytes'))).toString(),
+        days: rows.length,
+        current: w.current,
+      };
+    })
+    .filter((c) => c.current || c.days > 0);
+  return {
+    customer: { id: customer.id, username: customer.username },
+    cycle: { type: cycle, durationDays: customer.billing_duration_days || null, startDate: cycleStart, endDate: expiry, throughDate: today },
+    summary,
+    daily,
+    monthly,
+    cycles,
+  };
+}
+
+module.exports = { usageDate, dhakaToday, shiftUsageDate, shiftUsageMonths, previousCycleStart, cycleWindows, getCustomerUsage };
