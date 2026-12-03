@@ -290,9 +290,11 @@ test("profile page: one-time Verify Customer button, Verified badge, verify moda
   assert.match(profile, /\/verify\/complete/);
   assert.match(profile, /\/api\/customers\/verify\/send/);
   assert.match(profile, /\/api\/customers\/verify\/check/);
-  // Avatar upload: file picker + existing identity-photos endpoint, slot `photo`.
+  // Avatar upload: file picker + existing identity-photos endpoint, slot `photo`
+  // (via the shared uploadIdentitySlot uploader, same 60s timeout as NID).
   assert.match(profile, /accept="image\/\*"/);
-  assert.match(profile, /form\.append\('photo',file\)/);
+  assert.match(profile, /async function uploadHeroAvatar\(file\)\{return uploadIdentitySlot\('photo',file\);\}/);
+  assert.match(profile, /form\.append\(slot,file\)/);
   assert.match(profile, /\/identity-photos/);
   // One-time visibility: button shows only while unverified, badge only once verified.
   assert.match(profile, /\$\('verifyCustomerBtn'\)\?\.classList\.toggle\('d-none',Boolean\(c\.phone_verified_at\)\)/);
