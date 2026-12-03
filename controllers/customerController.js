@@ -303,6 +303,15 @@ async function createCustomer(req, res) {
   const whatsappDigits=whatsappRaw.replace(/[^0-9]/g,"");
   customer.whatsappPhone=whatsappDigits?(/^(?:8801[3-9]\d{8}|01[3-9]\d{8})$/.test(whatsappDigits)?whatsappDigits:null):null;
   if(whatsappRaw&&!customer.whatsappPhone)return res.status(400).json({success:false,message:"Enter a valid Bangladesh WhatsApp number or leave it blank."});
+  // No WhatsApp override was sent (the Add Customer form has no separate
+  // WhatsApp field): the primary phone is the WhatsApp contact.
+  if(!customer.whatsappPhone)customer.whatsappPhone=customer.phone&&customer.phone!=="—"?customer.phone:null;
+  const locationLatitude=parseCoordinate(body.latitude,-90,90),locationLongitude=parseCoordinate(body.longitude,-180,180),locationUrlParsed=parseLocationUrl(body.locationUrl??body.location_url);
+  if(locationLatitude.invalid||locationLongitude.invalid)return res.status(400).json({success:false,message:"Enter a valid location (latitude -90 to 90, longitude -180 to 180)."});
+  if(locationUrlParsed.invalid)return res.status(400).json({success:false,message:"Enter a valid Google Maps link."});
+  customer.latitude=locationLatitude.present?locationLatitude.value:null;
+  customer.longitude=locationLongitude.present?locationLongitude.value:null;
+  customer.locationUrl=locationUrlParsed.present?locationUrlParsed.value:null;
   const safeContactLink=(value,kind)=>{if(!value)return null;const v=String(value).trim();if(kind==="telegram"&&/^@[A-Za-z0-9_]{5,32}$/.test(v))return v;if(kind==="telegram"&&/^t\.me\/[A-Za-z0-9_]{5,32}\/?$/i.test(v))return "https://"+v;if(!/^https:\/\//i.test(v))return null;try{const u=new URL(v);const host=u.hostname.toLowerCase();if(kind==="telegram"&&![ "t.me","www.t.me","telegram.me","www.telegram.me"].includes(host))return null;if(kind==="facebook"&&![ "facebook.com","www.facebook.com","m.facebook.com","fb.me","www.messenger.com","messenger.com"].includes(host))return null;return u.toString();}catch(_){return null;}};
   const telegramRaw=customer.telegramLink,facebookRaw=customer.facebookLink;
   customer.telegramLink=safeContactLink(telegramRaw,"telegram");customer.facebookLink=safeContactLink(facebookRaw,"facebook");
@@ -346,11 +355,15 @@ async function createCustomer(req, res) {
       if (isReseller && (selectedPop.pppoe_enabled !== true || !String(selectedPop.pppoe_ip_pool || '').trim())) return { kind: "pppoe_not_configured" };
       customer.popId = selectedPopResult.rows[0].id;
       const existing = await client.query(
-        `SELECT id, username, phone FROM customers
+        `SELECT id, username, phone, full_name FROM customers
          WHERE LOWER(username)=LOWER($1) OR phone=$2 LIMIT 1`,
         [customer.username, customer.phone]
       );
       if (existing.rows.length) return { kind: "duplicate", match: existing.rows[0] };
+      // The exact-match check above misses the same number typed in the
+      // other format (017... vs 88017...). Compare canonical 880 forms.
+      const phoneMatch = await findCustomerByPhone(client, customer.phone, null);
+      if (phoneMatch) return { kind: "duplicate_phone", match: phoneMatch };
       // Mandatory verification: the phone must be verified before any
       // customer is created, and an email (when entered) must be verified
       // too. Tokens are single-use and bound to this exact phone/email.
@@ -371,8 +384,8 @@ async function createCustomer(req, res) {
           monthly_bill, nid, installation_address, area_zone, fiber_box, onu_mac, remarks, expiration_date,
           alternative_phone, olt_pon_port, distribution_box, onu_serial, fiber_drop_core, billing_cycle,
           billing_duration_days, billing_expiry_override, billing_status, paid_until, provisioning_status, status,
-          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW())
+          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,NOW(),NOW())
          RETURNING id, username`,
         [
           customer.fullName, customer.phone, customer.connectionDate, customer.username,
@@ -382,7 +395,7 @@ async function createCustomer(req, res) {
           customer.alternativePhone || null, null, customer.distributionBox || null, customer.onuSerial || null, customer.fiberDropCore || null,
           customer.billingCycle, customer.billingCycle==="custom_days"?customer.billingDurationDays:null, customer.billingExpiryOverride, customer.billingStatus,
           (dateStatus(customer.expirationDate)==="expired"&&!customer.billingExpiryOverride)?"expired":customer.disabled?"inactive":"active",
-          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt
+          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt,customer.latitude,customer.longitude,customer.locationUrl
         ]
       );
       if (!inserted.rows.length) throw new Error("Customer insert did not return the created record.");
@@ -419,13 +432,20 @@ async function createCustomer(req, res) {
     }
     if (creation.kind === "forbidden_pop") return res.status(403).json({ success: false, message: "The selected POP is not assigned to your reseller account." });
     if (creation.kind === "pppoe_not_configured") return res.status(409).json({ success: false, code: 'PPPOE_SERVICE_NOT_CONFIGURED', message: "The selected POP does not have an active PPPoE service and PPPoE IP Pool. Contact your administrator before creating this subscriber." });
+    if (creation.kind === "duplicate_phone") {
+      const match = creation.match;
+      return res.status(409).json({
+        success: false,
+        message: "This phone number already belongs to an existing customer (" + (match.full_name || match.username) + ", " + match.username + ")."
+      });
+    }
     if (creation.kind === "duplicate") {
       const match = creation.match;
       return res.status(409).json({
         success: false,
         message: String(match.username).toLowerCase() === customer.username.toLowerCase()
           ? "A customer with this PPPoE username already exists."
-          : "A customer with this phone number already exists."
+          : "This phone number already belongs to an existing customer (" + (match.full_name || match.username) + ", " + match.username + ")."
       });
     }
     const inserted = { rows: [creation.inserted] };
@@ -516,6 +536,11 @@ async function createCustomer(req, res) {
       } } : {})
     });
   } catch (error) {
+    if (error && (error.code === "23505" || /duplicate key/i.test(String(error.message || "")))) {
+      const phoneMatch = await findCustomerByPhone(db, customer.phone, null).catch(() => null);
+      if (phoneMatch) return res.status(409).json({ success: false, message: "This phone number already belongs to an existing customer (" + (phoneMatch.full_name || phoneMatch.username) + ", " + phoneMatch.username + ")." });
+      return res.status(409).json({ success: false, message: "A customer with this PPPoE username already exists." });
+    }
     return errorResponse(res, error);
   }
 }
@@ -904,7 +929,7 @@ async function profile(req,res){
       fiber_drop_core:dbUser?.fiber_drop_core||"",remarks:dbUser?.remarks||"",connection_date:dbUser?.connection_date||null,
       pop_name:clean(networkDetails?.pop_name,100),reseller_name:clean(networkDetails?.reseller_name,100),
       vlan_id:networkDetails?.vlan_id??null,mikrotik_ip_pool:clean(networkDetails?.mikrotik_ip_pool,100),
-      commission_type:clean(networkDetails?.commission_type,20),commission_rate:networkDetails?.commission_rate==null?null:Number(networkDetails.commission_rate)
+      commission_type:clean(networkDetails?.commission_type,20),commission_rate:networkDetails?.commission_rate==null?null:Number(networkDetails.commission_rate),latitude:dbUser?.latitude==null?null:Number(dbUser.latitude),longitude:dbUser?.longitude==null?null:Number(dbUser.longitude),location_url:clean(dbUser?.location_url,1000)||null
     };
     return res.json({success:true,customer,live:{online:Boolean(session),ip:session?.address||customer.remote_address||"",mac:session?.callerId||customer.caller_id||"",uptime:session?.uptime||"",bytesIn:session?.bytesIn||"0",bytesOut:session?.bytesOut||"",lastSeenAt:dbUser?.last_seen_at||null},macLock,plans,payments,source:dbUser&&mtSecret?"database+mikrotik":mtSecret?"mikrotik":"database"});
   }catch(error){return errorResponse(res,error);}
@@ -1304,7 +1329,9 @@ async function updateCustomer(req,res){
     if(emailRaw&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw))return res.status(400).json({success:false,message:"Enter a valid customer email address."});
     const whatsappRaw=hasOwn("whatsappPhone")?clean(body.whatsappPhone,40):hasOwn("whatsapp_phone")?clean(body.whatsapp_phone,40):clean(row.whatsapp_phone,40);
     const whatsappDigits=whatsappRaw.replace(/[^0-9]/g,"");
-    const whatsappPhone=whatsappDigits?(/^(?:8801[3-9]\d{8}|01[3-9]\d{8})$/.test(whatsappDigits)?whatsappDigits:""):null;
+    let whatsappPhone=whatsappDigits?(/^(?:8801[3-9]\d{8}|01[3-9]\d{8})$/.test(whatsappDigits)?whatsappDigits:""):null;
+    // No WhatsApp number stored or sent: the primary phone is the contact.
+    if(!whatsappPhone){const fallbackPhone=formatBdPhoneNumber(phone);whatsappPhone=fallbackPhone==="—"?null:fallbackPhone;}
     const telegramRaw=hasOwn("telegramLink")?clean(body.telegramLink,255):hasOwn("telegram_link")?clean(body.telegram_link,255):clean(row.telegram_link,255);
     const facebookRaw=hasOwn("facebookLink")?clean(body.facebookLink,500):hasOwn("facebook_link")?clean(body.facebook_link,500):clean(row.facebook_link,500);
     const safeContactLink=(value,kind)=>{if(!value)return null;const v=String(value).trim();if(kind==="telegram"&&/^@[A-Za-z0-9_]{5,32}$/.test(v))return v;if(kind==="telegram"&&/^t\.me\/[A-Za-z0-9_]{5,32}\/?$/i.test(v))return "https://"+v;if(!/^https:\/\//i.test(v))return null;try{const u=new URL(v);const host=u.hostname.toLowerCase();if(kind==="telegram"&&!["t.me","www.t.me","telegram.me","www.telegram.me"].includes(host))return null;if(kind==="facebook"&&!["facebook.com","www.facebook.com","m.facebook.com","fb.me","www.messenger.com","messenger.com"].includes(host))return null;return u.toString();}catch(_){return null;}};
@@ -1336,6 +1363,12 @@ async function updateCustomer(req,res){
     const disabled=requestedAccountStatus?requestedAccountStatus==="suspended":body.disabled===undefined?["inactive","suspended"].includes(String(row.status||"").toLowerCase()):["true","yes","1"].includes(String(body.disabled).toLowerCase());
     const billingStatus=String(body.billingStatus||body.billing_status||row.billing_status||"unpaid").toLowerCase()==="paid"?"paid":"unpaid";
     const address=clean(body.installationAddress||body.address||row.installation_address,1000),areaZone=clean(body.areaZone||body.area_zone||row.area_zone,150);
+    const updateLatitude=parseCoordinate(body.latitude,-90,90),updateLongitude=parseCoordinate(body.longitude,-180,180),updateLocationUrl=parseLocationUrl(body.locationUrl??body.location_url);
+    if(updateLatitude.invalid||updateLongitude.invalid)return res.status(400).json({success:false,message:"Enter a valid location (latitude -90 to 90, longitude -180 to 180)."});
+    if(updateLocationUrl.invalid)return res.status(400).json({success:false,message:"Enter a valid Google Maps link."});
+    const latitude=updateLatitude.present?updateLatitude.value:(row.latitude==null?null:Number(row.latitude));
+    const longitude=updateLongitude.present?updateLongitude.value:(row.longitude==null?null:Number(row.longitude));
+    const locationUrl=updateLocationUrl.present?updateLocationUrl.value:(row.location_url||null);
     const distributionBox=clean(body.distributionBox||body.distribution_box||body.fiberBox||row.distribution_box||row.fiber_box,150),routerMac=clean(body.routerMac||row.router_mac,100);
     const remoteAddressInput=String(body.remoteAddress??body.remote_address??"").trim();
     if((hasOwn("remoteAddress")||hasOwn("remote_address"))&&remoteAddressInput){
@@ -1347,6 +1380,8 @@ async function updateCustomer(req,res){
     const usernameChanged=String(row.username).toLowerCase()!==username.toLowerCase(),packageChanged=String(row.profile||"").toLowerCase()!==profileName.toLowerCase();
     const duplicate=await db.query("SELECT id FROM customers WHERE id<>$1 AND (LOWER(username)=LOWER($2) OR phone=$3) LIMIT 1",[row.id,username,phone]);
     if(duplicate.rows.length)return res.status(409).json({success:false,message:"Another customer already uses this username or phone number."});
+    const updatePhoneMatch=await findCustomerByPhone(db,phone,row.id);
+    if(updatePhoneMatch)return res.status(409).json({success:false,message:"This phone number already belongs to an existing customer ("+(updatePhoneMatch.full_name||updatePhoneMatch.username)+", "+updatePhoneMatch.username+")."});
     const comment=buildExpirationComment(fullName,phone,expirationDate,remarks),expired=dateStatus(expirationDate)==="expired",previousUsername=clean(row.username,100);
     const nextBillingStatus=expired?"unpaid":billingStatus;
     // Migration overrides preserve the chosen date without automatically moving a
@@ -1394,7 +1429,7 @@ async function updateCustomer(req,res){
         emailVerifiedAt = null;
       }
     }
-    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt]);
+    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
@@ -1474,7 +1509,7 @@ async function resolveCustomer360(idValue,tenantScope){
   const bytesOut=session?String(session.bytesOut??0):"0";
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
+    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -1844,6 +1879,68 @@ function normalizeVerificationPhone(value) {
   return null;
 }
 
+
+// Coordinates: { present:false } = not sent (keep the stored value on
+// update, NULL on create); { present:true, value } = sent; invalid = bad.
+function parseCoordinate(value, min, max) {
+  if (value === undefined || value === null) return { present: false };
+  const raw = String(value).trim();
+  if (!raw) return { present: true, value: null };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return { present: true, invalid: true };
+  return { present: true, value: n };
+}
+function parseLocationUrl(value) {
+  if (value === undefined || value === null) return { present: false };
+  const raw = String(value).trim().slice(0, 1000);
+  if (!raw) return { present: true, value: null };
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return { present: true, invalid: true };
+    const host = u.hostname.toLowerCase();
+    if (host !== "google.com" && host !== "maps.google.com" && !host.endsWith(".google.com") && host !== "goo.gl" && host !== "maps.app.goo.gl") return { present: true, invalid: true };
+    return { present: true, value: u.toString() };
+  } catch (_) { return { present: true, invalid: true }; }
+}
+
+// Finds a customer by phone in EITHER format (017... or 88017...): both
+// sides are compared in the canonical 880 form. excludeKey is a customer
+// id or username to ignore (editing the same customer). popIds limits the
+// search to a tenant's POPs (null = no filter).
+async function findCustomerByPhone(queryFn, phone, excludeKey, popIds) {
+  const canonical = normalizeVerificationPhone(phone);
+  if (!canonical) return null;
+  const params = [canonical];
+  const conditions = ["n.phone880 = $1"];
+  const exclude = excludeKey !== undefined && excludeKey !== null && String(excludeKey).trim() !== "" ? String(excludeKey).trim() : "";
+  if (exclude) { params.push(exclude); conditions.push("NOT (n.id::text = $" + params.length + " OR LOWER(n.username) = LOWER($" + params.length + "))"); }
+  if (Array.isArray(popIds)) { params.push(popIds); conditions.push("($" + params.length + "::bigint[] IS NULL OR n.pop_id = ANY($" + params.length + "::bigint[]))"); }
+  const runQuery = typeof queryFn === "function" ? queryFn : queryFn.query.bind(queryFn);
+  const rows = await runQuery(
+    `SELECT n.id, n.full_name, n.username, n.phone FROM (
+       SELECT id, full_name, username, phone, pop_id,
+         CASE
+           WHEN digits LIKE '880%' THEN digits
+           WHEN digits LIKE '01%' THEN '880' || substr(digits, 2)
+           WHEN digits LIKE '1%' AND length(digits) = 10 THEN '880' || digits
+           ELSE digits
+         END AS phone880
+       FROM (SELECT id, full_name, username, phone, pop_id, regexp_replace(phone, '[^0-9]', '', 'g') AS digits FROM customers) s
+     ) n WHERE ` + conditions.join(" AND ") + ` LIMIT 1`,
+    params
+  );
+  return rows.rows?.[0] || null;
+}
+
+async function checkPhone(req, res) {
+  const phone = normalizeVerificationPhone(req.query?.phone);
+  if (!phone) return res.status(400).json({ success: false, message: "Enter a valid Bangladesh mobile number (01XXXXXXXXX)." });
+  const excludeKey = String(req.query?.excludeId || req.query?.exclude || "").trim();
+  const match = await findCustomerByPhone(db, req.query.phone, excludeKey || null, tenantPopIds(req));
+  if (!match) return res.json({ success: true, exists: false });
+  return res.json({ success: true, exists: true, customer: { id: match.id, full_name: match.full_name, username: match.username } });
+}
+
 function normalizeVerificationEmail(value) {
   const email = String(value || "").trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
@@ -2026,4 +2123,4 @@ async function uploadIdentityPhotos(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

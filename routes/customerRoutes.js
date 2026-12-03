@@ -20,6 +20,7 @@ router.post('/provision',requireAdminOnly,controller.createCustomer);
 router.post('/customers',requireAdminOnly,controller.createCustomer);
 router.post('/verify/send',requireAdminOnly,controller.sendVerificationCode);
 router.post('/verify/check',requireAdminOnly,controller.checkVerificationCode);
+router.get('/check-phone',requireAdminOnly,controller.checkPhone);
 router.get('/profile',requireCustomerOwnership,controller.profile);
 router.get('/:id/audit-logs',requireCustomerOwnership,controller.getAuditLogs);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);

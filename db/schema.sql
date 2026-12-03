@@ -105,6 +105,9 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS email VARCHAR(254);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS whatsapp_phone VARCHAR(40);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS telegram_link VARCHAR(255);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS facebook_link VARCHAR(500);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION NULL;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION NULL;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS location_url TEXT NULL;
 
 -- General application settings (non-customer configuration).
 CREATE TABLE IF NOT EXISTS app_settings (
