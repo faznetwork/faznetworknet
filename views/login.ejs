@@ -1,15 +1,17 @@
 <!DOCTYPE html>
 <html lang="en">
+<% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || 'FAZ NETWORK'); %>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Admin Login | FAZ NETWORK</title>
+<title>Admin Login | <%= brandName %></title>
 <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-900 flex items-center justify-center p-4">
 <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-8">
   <div class="text-center">
-    <div class="text-3xl font-black">FAZ <span class="text-cyan-600">NETWORK</span></div>
+    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="mx-auto mb-3" style="max-height:48px;max-width:220px;object-fit:contain"><% } %>
+    <div class="text-3xl font-black"><%= brandName %></div>
     <p class="mt-2 text-sm text-slate-500">ISP Administration Portal</p>
   </div>
   <form method="post" action="/login" class="mt-8 space-y-5">
@@ -27,7 +29,7 @@
     </div>
     <button class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-bold text-white hover:bg-cyan-700">Sign in to Admin</button>
   </form>
-  <a href="/" class="mt-5 block text-center text-sm font-semibold text-slate-500 hover:text-cyan-600">← Back to FAZ NETWORK website</a>
+  <a href="/" class="mt-5 block text-center text-sm font-semibold text-slate-500 hover:text-cyan-600">← Back to <%= brandName %> website</a>
 </div>
 </body>
 </html>

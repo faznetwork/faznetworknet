@@ -10,9 +10,9 @@
 //   table is gone and is not rendered twice.
 // - Warm Stone / Sage-Neutral palette: page background #ebeeea,
 //   crisp white cards, subtle #e5e7eb borders, Deep Emerald & Slate accents.
-//   No blue-gray page background remains in the admin views. The sidebar /
-//   header brand theme and the emerald tints were already correct and are
-//   untouched.
+//   No blue-gray page background remains in the admin views. The sidebar is
+//   Matte Charcoal now (see brandCharcoalSidebar.test.js); the emerald tints
+//   elsewhere were already correct and are untouched.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -73,8 +73,9 @@ test("warm stone palette: page #ebeeea, white cards, #e5e7eb borders", () => {
   assert.match(admin, /#e5e7eb/, "admin borders are warm gray");
   assert.match(admin, /#f5f5f4/, "admin secondary surfaces are warm stone");
   assert.match(profile, /\.customer-info-panel\{[^}]*background:#fff/, "billing panel is a crisp white card");
-  // Emerald brand accents are untouched.
-  assert.match(profile, /linear-gradient\(135deg,#0a3d2e,#0d4d3a\)/, "360 hero stays deep emerald");
+  // 360 hero is Matte Charcoal now (sidebar + hero palette change); emerald
+  // tints elsewhere are untouched.
+  assert.match(profile, /linear-gradient\(135deg,#18181b,#1c1917\)/, "360 hero is matte charcoal");
   assert.match(admin, /#ecfdf5/, "emerald tints stay in the admin panel");
 });
 

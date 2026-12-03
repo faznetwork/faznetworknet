@@ -19,7 +19,9 @@
 </head>
 <body>
   <main>
-    <h1>FAZ NETWORK</h1>
+    <% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || 'FAZ NETWORK'); %>
+    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" style="max-height:44px;max-width:200px;object-fit:contain;margin-bottom:12px"><% } %>
+    <h1><%= brandName %></h1>
     <p>Reseller portal sign in</p>
     <form id="loginForm">
       <label for="email">Email or legacy username</label>

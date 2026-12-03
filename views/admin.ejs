@@ -129,7 +129,7 @@
         @media(max-width:767.98px){.sticky-device-actions{margin-left:-1rem;margin-right:-1rem;padding:12px 1rem calc(12px + env(safe-area-inset-bottom));}.sticky-device-actions button{min-height:44px;flex:1 1 auto;}}
         .sidebar {
             width: var(--sidebar-width);
-            background-color: var(--primary-color);
+            background-color: #18181b;
             color: #fff;
             position: fixed;
             top: 0;
@@ -143,7 +143,7 @@
             padding: 20px;
             font-size: 20px;
             font-weight: bold;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-bottom: 1px solid #27272a;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -168,7 +168,7 @@
             outline: none;
         }
         .lang-switcher select option {
-            background-color: var(--primary-color);
+            background-color: #18181b;
             color: #fff;
         }
 
@@ -178,7 +178,7 @@
             margin: 10px 0 30px 0;
         }
         .menu-item a, .menu-item .dropdown-toggle {
-            color: #a7f3d0;
+            color: #f4f4f5;
             padding: 12px 20px;
             display: flex;
             align-items: center;
@@ -192,10 +192,14 @@
             font-size: 14px;
         }
         .menu-item a:hover,
-        .menu-item a.active,
         .menu-item .dropdown-toggle:hover {
-            background-color: rgba(16, 185, 129, 0.2);
+            background-color: #27272a;
             color: #fff;
+        }
+        .menu-item a.active {
+            background-color: #27272a;
+            color: #fff;
+            box-shadow: inset 3px 0 0 #f5f5f4;
         }
         .menu-item i { margin-right: 12px; font-size: 17px; }
 
@@ -204,7 +208,7 @@
         }
 
         .submenu {
-            background-color: rgba(0, 0, 0, 0.25);
+            background-color: rgba(255, 255, 255, 0.03);
             list-style: none;
             padding: 0;
             display: block;
@@ -220,8 +224,8 @@
         .dropdown-toggle .arrow-icon { transition: transform .18s ease; }
         .dropdown-toggle[aria-expanded="true"] .arrow-icon { transform: rotate(180deg); }
         .general-settings-submenu a { padding-left: 48px; }
-        .general-settings-submenu a.active { color: #fff; background: rgba(16,185,129,.28); box-shadow: inset 3px 0 #6ee7b7; }
-        .general-settings-submenu a:focus-visible { outline: 2px solid #a7f3d0; outline-offset: -2px; }
+        .general-settings-submenu a.active { color: #fff; background: #27272a; box-shadow: inset 3px 0 #f5f5f4; }
+        .general-settings-submenu a:focus-visible { outline: 2px solid #f5f5f4; outline-offset: -2px; }
         @media (prefers-reduced-motion: reduce) {
             .submenu, .dropdown-toggle .arrow-icon { transition: none; }
         }
@@ -963,8 +967,8 @@
             .drawer-account {
                 flex: 0 0 auto;
                 padding: 8px 12px 4px;
-                border-top: 1px solid rgba(255,255,255,.16);
-                background: var(--primary-color);
+                border-top: 1px solid #27272a;
+                background: #1c1917;
             }
 
             .drawer-account-user {
@@ -2257,7 +2261,7 @@
             <!-- VIEW 1: DASHBOARD — Enterprise NOC -->
             <section id="view-main-dashboard" class="admin-view dashboard-view">
               <section class="business-overview" aria-labelledby="businessOverviewTitle">
-                <div class="business-overview-heading"><div><div class="business-overview-kicker">FAZ NETWORK · Business Snapshot</div><h2 id="businessOverviewTitle" class="business-overview-title">Business &amp; Financial Overview</h2><p class="business-overview-description">Revenue, subscribers, network footprint and service operations</p></div><div id="businessOverviewUpdated" class="small text-muted">Loading business metrics…</div></div>
+                <div class="business-overview-heading"><div><div class="business-overview-kicker"><%= brandSettings.company_name || "FAZ NETWORK" %> · Business Snapshot</div><h2 id="businessOverviewTitle" class="business-overview-title">Business &amp; Financial Overview</h2><p class="business-overview-description">Revenue, subscribers, network footprint and service operations</p></div><div id="businessOverviewUpdated" class="small text-muted">Loading business metrics…</div></div>
                 <div id="businessOverviewGrid" class="business-kpi-grid" aria-live="polite" aria-busy="true">
                   <article class="business-kpi business-kpi-navy"><div class="business-kpi-top"><span class="business-kpi-label">Monthly income</span><span class="business-kpi-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="monthlyIncome">—</strong><span class="business-kpi-badge" data-business-badge="monthlyIncome">Current month</span></article>
                   <article class="business-kpi business-kpi-forest"><div class="business-kpi-top"><span class="business-kpi-label">Yearly income</span><span class="business-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="yearlyIncome">—</strong><span class="business-kpi-badge" data-business-badge="yearlyIncome">Year to date</span></article>
@@ -2291,7 +2295,7 @@
             <section id="view-hotspot-dashboard" class="admin-view dashboard-view hidden" style="display:none" aria-labelledby="dashboardOverviewTitle">
               <section class="dashboard-overview mb-4" aria-labelledby="dashboardOverviewTitle">
                 <div class="dashboard-overview-heading">
-                  <div><div class="dashboard-overview-eyebrow">FAZ NETWORK · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Overview Statistics</h2><p class="small text-muted mb-0">Interactive Hotspot accounts and recharge totals · BDT (৳)</p></div>
+                  <div><div class="dashboard-overview-eyebrow"><%= brandSettings.company_name || "FAZ NETWORK" %> · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Overview Statistics</h2><p class="small text-muted mb-0">Interactive Hotspot accounts and recharge totals · BDT (৳)</p></div>
                   <button type="button" class="btn btn-sm btn-outline-success" id="refreshDashboardOverview"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh</button>
                 </div>
                 <div id="dashboardKpiGrid" class="dashboard-kpi-grid" aria-live="polite" aria-busy="true"></div>
@@ -2382,7 +2386,7 @@
                   <div class="col-md-6"><label class="form-label" for="setCompanyName">Company / ISP Name</label><input id="setCompanyName" class="form-control" maxlength="160" required></div>
                   <div class="col-md-6"><label class="form-label" for="setPublicBaseUrl">Public Website Base URL</label><input id="setPublicBaseUrl" type="url" class="form-control" placeholder="https://example.com"></div>
                   <div class="col-md-6"><label class="form-label" for="setLogoUrl">Global Company Logo URL</label><input id="setLogoUrl" type="text" class="form-control"><div class="input-group mt-2"><input id="setLogoFile" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><button id="setLogoUpload" class="btn btn-outline-success" type="button">Upload</button></div><img id="setLogoPreview" alt="Company logo preview" class="mt-2 rounded" style="display:none;max-height:56px;max-width:180px;object-fit:contain"></div>
-                  <div class="col-md-6"><label class="form-label" for="setFaviconUrl">Favicon URL</label><input id="setFaviconUrl" type="url" class="form-control"></div><div class="col-md-6"><label class="form-label" for="setAvatarFile">Admin Profile Picture</label><div class="input-group"><input id="setAvatarFile" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><button id="setAvatarUpload" class="btn btn-outline-success" type="button">Upload</button></div><img id="setAvatarPreview" alt="Admin avatar preview" class="mt-2 rounded-circle" style="display:none;width:56px;height:56px;object-fit:cover"></div>
+                  <div class="col-md-6"><label class="form-label" for="setFaviconUrl">Favicon URL</label><input id="setFaviconUrl" type="url" class="form-control"><div class="input-group mt-2"><input id="setFaviconFile" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><button id="setFaviconUpload" class="btn btn-outline-success" type="button">Upload</button></div><img id="setFaviconPreview" alt="Favicon preview" class="mt-2 rounded" style="display:none;width:32px;height:32px;object-fit:contain"></div><div class="col-md-6"><label class="form-label" for="setAvatarFile">Admin Profile Picture</label><div class="input-group"><input id="setAvatarFile" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><button id="setAvatarUpload" class="btn btn-outline-success" type="button">Upload</button></div><img id="setAvatarPreview" alt="Admin avatar preview" class="mt-2 rounded-circle" style="display:none;width:56px;height:56px;object-fit:cover"></div>
                   <div class="col-md-6"><label class="form-label" for="setSupportPhone">Support Phone / Helpline</label><input id="setSupportPhone" class="form-control" maxlength="40" inputmode="tel"></div>
                   <div class="col-md-6"><label class="form-label" for="setWhatsapp">WhatsApp Number (international digits)</label><input id="setWhatsapp" class="form-control" maxlength="24" inputmode="tel"></div>
                   <div class="col-md-12"><label class="form-label" for="setOfficeAddress">Physical Office Address</label><textarea id="setOfficeAddress" class="form-control" rows="2" maxlength="1000"></textarea></div>
@@ -5932,8 +5936,9 @@ async function deletePlan(id,name){
         async function saveSystemSettings(payload,buttonId,resultId){const d=await generalSettingsPost('/api/settings/update',payload,buttonId,resultId,'Saving settings…');systemSettingsLoaded=false;generalSettingsLoaded=false;await loadSystemSettings(true);return d;}
         document.getElementById('setSmsMode')?.addEventListener('change',()=>{toggleSmsProviderFields();if(document.getElementById('setSmsMode').value==='provider_preset')document.getElementById('smsProviderPreset')?.dispatchEvent(new Event('change'));});
         function toggleEmailProviderFields(){const smtp=document.getElementById('emailSmtpFields');if(smtp)smtp.style.display='';}
-        async function uploadBrandImage(kind,inputId,previewId){const file=document.getElementById(inputId)?.files?.[0];if(!file)return generalSettingsResult('systemBrandResult','Choose an image first.',false);const fd=new FormData();fd.append('image',file);try{const response=await fetch('/api/settings/brand-assets/'+kind,{method:'POST',body:fd,credentials:'same-origin'});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||'Upload failed.');const field=document.getElementById(kind==='logo'?'setLogoUrl':null);if(field)field.value=data.url;const preview=document.getElementById(previewId);if(preview){preview.src=data.url+'?v='+Date.now();preview.style.display='';}if(kind==='logo')document.querySelectorAll('.admin-topbar-brand img').forEach(img=>img.src=data.url);if(kind==='avatar'){const user=document.querySelector('.admin-topbar-user');if(user){const old=user.querySelector('img');if(old)old.src=data.url;else{const img=document.createElement('img');img.src=data.url;img.alt='Admin profile';img.className='rounded-circle';img.style.cssText='width:30px;height:30px;object-fit:cover';user.querySelector('.small')?.prepend(img);}}}generalSettingsResult('systemBrandResult','Image uploaded. Save brand settings to apply it throughout the website.',true);}catch(error){generalSettingsResult('systemBrandResult',error.message||'Image upload failed.',false);}}
+        async function uploadBrandImage(kind,inputId,previewId){const file=document.getElementById(inputId)?.files?.[0];if(!file)return generalSettingsResult('systemBrandResult','Choose an image first.',false);const fd=new FormData();fd.append('image',file);try{const response=await fetch('/api/settings/brand-assets/'+kind,{method:'POST',body:fd,credentials:'same-origin'});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||'Upload failed.');const field=document.getElementById(kind==='logo'?'setLogoUrl':kind==='favicon'?'setFaviconUrl':null);if(field)field.value=data.url;const preview=document.getElementById(previewId);if(preview){preview.src=data.url+'?v='+Date.now();preview.style.display='';}if(kind==='logo')document.querySelectorAll('.admin-topbar-brand img').forEach(img=>img.src=data.url);if(kind==='avatar'){const user=document.querySelector('.admin-topbar-user');if(user){const old=user.querySelector('img');if(old)old.src=data.url;else{const img=document.createElement('img');img.src=data.url;img.alt='Admin profile';img.className='rounded-circle';img.style.cssText='width:30px;height:30px;object-fit:cover';user.querySelector('.small')?.prepend(img);}}}generalSettingsResult('systemBrandResult','Image uploaded. Save brand settings to apply it throughout the website.',true);}catch(error){generalSettingsResult('systemBrandResult',error.message||'Image upload failed.',false);}}
 document.getElementById('setLogoUpload')?.addEventListener('click',()=>uploadBrandImage('logo','setLogoFile','setLogoPreview'));document.getElementById('setAvatarUpload')?.addEventListener('click',()=>uploadBrandImage('avatar','setAvatarFile','setAvatarPreview'));
+document.getElementById('setFaviconUpload')?.addEventListener('click',()=>uploadBrandImage('favicon','setFaviconFile','setFaviconPreview'));
 document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await saveSystemSettings({company_name:document.getElementById('setCompanyName').value,public_base_url:document.getElementById('setPublicBaseUrl').value,logo_url:document.getElementById('setLogoUrl').value,favicon_url:document.getElementById('setFaviconUrl').value,support_phone:document.getElementById('setSupportPhone').value,whatsapp_number:document.getElementById('setWhatsapp').value,office_address:document.getElementById('setOfficeAddress').value,btrc_license_number:document.getElementById('setBtrcLicense').value,footer_copyright:document.getElementById('setCopyright').value},'systemBrandSaveBtn','systemBrandResult');}catch(_){}});
         document.getElementById('systemBillingForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await saveSystemSettings({grace_period_days:document.getElementById('setGraceDays').value},'systemBillingSaveBtn','systemBillingResult');}catch(_){}});
         (function(){var input=document.getElementById('setGraceDays'),minus=document.getElementById('graceMinus'),plus=document.getElementById('gracePlus'),preview=document.getElementById('gracePreviewText');if(!input||!minus||!plus||!preview)return;function clamp(v){v=parseInt(v,10);if(isNaN(v))v=0;return Math.max(0,Math.min(7,v));}function dhakaToday(){var p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',day:'2-digit',month:'2-digit',year:'numeric'}).formatToParts(new Date()),o={};p.forEach(function(x){o[x.type]=x.value;});return new Date(Date.UTC(+o.year,+o.month-1,+o.day));}function fmt(d){return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d);}window.updateGracePreview=function(){var g=clamp(input.value);input.value=g;minus.disabled=g<=0;plus.disabled=g>=7;var start=dhakaToday(),cut=new Date(start.getTime()+g*86400000);preview.innerHTML=g===0?'Example &mdash; validity ends <strong>'+fmt(start)+'</strong> &rarr; line cut <strong>'+fmt(cut)+'</strong> at 12:00 AM (Asia/Dhaka).':'Example &mdash; validity ends <strong>'+fmt(start)+'</strong> &rarr; line stays on for <strong>'+g+' day'+(g>1?'s':'')+'</strong>, cut <strong>'+fmt(cut)+'</strong> at 12:00 AM (Asia/Dhaka).';};minus.addEventListener('click',function(){input.value=clamp(input.value)-1;window.updateGracePreview();});plus.addEventListener('click',function(){input.value=clamp(input.value)+1;window.updateGracePreview();});input.addEventListener('input',window.updateGracePreview);input.addEventListener('change',window.updateGracePreview);window.updateGracePreview();})();
@@ -7190,7 +7195,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                         '<div class="text-center py-3">' +
                         '<div class="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle" style="width:64px;height:64px;background:#d1fae5;color:#065f46"><i class="bi bi-check-lg fs-2"></i></div>' +
                         '<div class="text-success fw-bold text-uppercase small mb-2">Voucher issued successfully</div>' +
-                        '<h3 class="h5 mb-1">FAZ NETWORK</h3><p class="text-muted small mb-3">Fast Network · Hotspot Voucher</p>' +
+                        '<h3 class="h5 mb-1">' + escapeHtml(document.body.dataset.voucherBrand || 'FAZ NETWORK') + '</h3><p class="text-muted small mb-3">Fast Network · Hotspot Voucher</p>' +
                         '<div class="border rounded-3 p-3 mb-3" style="background:#f0fdf4;border-color:#a7f3d0!important"><div class="small text-muted mb-1">Voucher PIN</div><div class="font-monospace fw-bold" style="font-size:clamp(2rem,8vw,3rem);letter-spacing:.12em;overflow-wrap:anywhere" id="issuedVoucherPin">' + escapeHtml(pin) + '</div></div>' +
                         '<div class="row g-2 text-start small mb-3"><div class="col-6"><div class="text-muted">Package</div><div class="fw-semibold">' + escapeHtml(profileName) + '</div></div><div class="col-6"><div class="text-muted">Paid Amount</div><div class="fw-semibold">৳' + amount + '</div></div><div class="col-12"><div class="text-muted">TrxID</div><div class="font-monospace">' + escapeHtml(receiptTrx) + '</div></div>' +
                         (validity ? '<div class="col-12"><div class="text-muted">Validity</div><div class="fw-semibold">' + escapeHtml(validity) + '</div></div>' : '') + '</div>' +
