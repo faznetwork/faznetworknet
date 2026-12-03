@@ -100,6 +100,24 @@ CREATE TABLE IF NOT EXISTS customers (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Customer identity media (profile photo + NID front/back) lives in
+-- PostgreSQL as bytea so it survives Render redeploys/restarts: the
+-- panel filesystem is ephemeral and disk files under public/uploads/
+-- were wiped on redeploy while the DB URL stayed. The customers row
+-- keeps only the stable serving URL /api/customers/<id>/media/<slot>.
+CREATE TABLE IF NOT EXISTS public.customer_identity_media (
+  id BIGSERIAL PRIMARY KEY,
+  customer_id BIGINT NOT NULL REFERENCES public.customers(id) ON DELETE CASCADE,
+  slot VARCHAR(20) NOT NULL CHECK (slot IN ('photo', 'nid_front', 'nid_back')),
+  mime TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  size_bytes INT NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(customer_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_identity_media_customer ON public.customer_identity_media(customer_id);
+
 -- Customer contact channels are optional and independent from sender configuration.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS email VARCHAR(254);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS whatsapp_phone VARCHAR(40);

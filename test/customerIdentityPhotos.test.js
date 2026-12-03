@@ -1,4 +1,11 @@
 "use strict";
+// Customer identity photos are stored PERMANENTLY in PostgreSQL
+// (customer_identity_media, bytea) — never on the panel filesystem.
+// Render's filesystem is ephemeral: files written under
+// public/uploads/customers/ vanished on every redeploy/restart while the
+// DB kept the dead /uploads/... URL. The customers row now keeps only the
+// stable serving URL /api/customers/<id>/media/<slot>, served by
+// GET /api/customers/:id/media/:slot.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -23,112 +30,132 @@ function mockRes() {
 }
 function installDbMock(row) {
   const original = db.query;
+  const originalWithTransaction = db.withTransaction;
   const seen = [];
-  db.query = async (sql, params = []) => {
+  // Track the row like real Postgres: UPDATE ... RETURNING returns the
+  // whole row, so untouched URL columns keep their stored values.
+  const state = row ? { ...row } : null;
+  const answer = async (sql, params = []) => {
     seen.push({ sql, params });
-    if (sql.startsWith("SELECT * FROM customers")) return { rows: row ? [row] : [] };
+    if (sql.startsWith("SELECT * FROM customers")) return { rows: state ? [{ ...state }] : [] };
+    if (sql.startsWith("INSERT INTO customer_identity_media")) return { rows: [] };
+    if (sql.startsWith("DELETE FROM customer_identity_media")) return { rows: [] };
     if (sql.startsWith("UPDATE customers SET")) {
       const cols = [...sql.matchAll(/(\w+)=\$\d+/g)].map((m) => m[1]);
-      const out = {};
-      cols.forEach((col, i) => { out[col] = params[i]; });
-      return { rows: [out] };
+      if (state) cols.forEach((col, i) => { state[col] = params[i]; });
+      return { rows: [{ photo_url: state?.photo_url ?? null, nid_front_url: state?.nid_front_url ?? null, nid_back_url: state?.nid_back_url ?? null }] };
     }
     throw new Error("Unexpected identity photo query: " + sql);
   };
-  return { original, seen };
+  db.query = answer;
+  db.withTransaction = async (callback) => callback({ query: answer });
+  return { original, originalWithTransaction, seen };
+}
+function restoreDbMock(installed) {
+  db.query = installed.original;
+  db.withTransaction = installed.originalWithTransaction;
 }
 function pngFile() { return { buffer: tinyPng, mimetype: "image/png", originalname: "photo.png", size: tinyPng.length }; }
 
-test("identity photo upload stores the file, updates the row and returns the URLs", async () => {
+test("identity photo upload stores bytes in PostgreSQL and returns stable API URLs (never /uploads/...)", async () => {
   cleanTmp();
   const row = { id: 42, username: "cust42", photo_url: null, nid_front_url: null, nid_back_url: null };
-  const { original, seen } = installDbMock(row);
+  const installed = installDbMock(row);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "42" }, files: { photo: [pngFile()], nid_front: [pngFile()] }, body: {} }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.payload.success, true);
-    assert.match(res.payload.photo_url, /^\/uploads\/customers\/42-photo-\d+\.png$/);
-    assert.match(res.payload.nid_front_url, /^\/uploads\/customers\/42-nid_front-\d+\.png$/);
+    assert.equal(res.payload.photo_url, "/api/customers/42/media/photo");
+    assert.equal(res.payload.nid_front_url, "/api/customers/42/media/nid_front");
     assert.equal(res.payload.nid_back_url, null);
-    assert.ok(fs.existsSync(path.join(tmpDir, path.basename(res.payload.photo_url))), "photo file must land under the customers upload dir");
-    assert.ok(fs.existsSync(path.join(tmpDir, path.basename(res.payload.nid_front_url))), "NID front file must land under the customers upload dir");
-    const update = seen.find((entry) => entry.sql.startsWith("UPDATE customers SET"));
+    assert.equal(fs.readdirSync(tmpDir).length, 0, "no file may be written to disk");
+    const upserts = installed.seen.filter((entry) => entry.sql.startsWith("INSERT INTO customer_identity_media"));
+    assert.equal(upserts.length, 2, "one media upsert per uploaded slot");
+    assert.deepEqual(upserts[0].params.slice(0, 3), [42, "photo", "image/png"]);
+    assert.ok(Buffer.isBuffer(upserts[0].params[3]) && upserts[0].params[3].equals(tinyPng), "photo bytes stored");
+    assert.equal(upserts[0].params[4], tinyPng.length);
+    assert.deepEqual(upserts[1].params.slice(0, 3), [42, "nid_front", "image/png"]);
+    const update = installed.seen.find((entry) => entry.sql.startsWith("UPDATE customers SET"));
     assert.ok(update.sql.includes("photo_url=$1"));
     assert.equal(update.params[0], res.payload.photo_url);
-  } finally { db.query = original; cleanTmp(); }
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
-test("identity photo upload rejects non-image content with 415 and writes nothing", async () => {
+test("identity photo upload rejects non-image content with 415 and stores nothing", async () => {
   cleanTmp();
   const row = { id: 42, username: "cust42", photo_url: null, nid_front_url: null, nid_back_url: null };
-  const { original, seen } = installDbMock(row);
+  const installed = installDbMock(row);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "42" }, files: { photo: [{ buffer: notAnImage, mimetype: "image/png", originalname: "photo.png", size: notAnImage.length }] }, body: {} }, res);
     assert.equal(res.statusCode, 415);
     assert.equal(res.payload.success, false);
     assert.equal(fs.readdirSync(tmpDir).length, 0, "no file may be written for invalid image content");
-    assert.ok(!seen.some((entry) => entry.sql.startsWith("UPDATE customers SET")), "row must not be updated on invalid image");
-  } finally { db.query = original; cleanTmp(); }
+    assert.ok(!installed.seen.some((entry) => entry.sql.startsWith("INSERT INTO customer_identity_media")), "no media row may be stored on invalid image");
+    assert.ok(!installed.seen.some((entry) => entry.sql.startsWith("UPDATE customers SET")), "row must not be updated on invalid image");
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
 test("identity photo upload requires at least one photo or removal", async () => {
   cleanTmp();
   const row = { id: 42, username: "cust42", photo_url: null, nid_front_url: null, nid_back_url: null };
-  const { original, seen } = installDbMock(row);
+  const installed = installDbMock(row);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "42" }, files: {}, body: {} }, res);
     assert.equal(res.statusCode, 400);
     assert.equal(res.payload.success, false);
-    assert.ok(!seen.some((entry) => entry.sql.startsWith("UPDATE customers SET")));
-  } finally { db.query = original; cleanTmp(); }
+    assert.ok(!installed.seen.some((entry) => entry.sql.startsWith("UPDATE customers SET")));
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
 test("identity photo upload returns 404 for an unknown customer", async () => {
   cleanTmp();
-  const { original } = installDbMock(null);
+  const installed = installDbMock(null);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "999" }, files: { photo: [pngFile()] }, body: {} }, res);
     assert.equal(res.statusCode, 404);
     assert.equal(res.payload.success, false);
-  } finally { db.query = original; cleanTmp(); }
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
-test("identity photo upload replaces the old file and deletes it", async () => {
+test("identity photo upload replaces a legacy disk file and deletes it, URL stays the stable API URL", async () => {
   cleanTmp();
   const oldName = "42-photo-111.png";
   fs.writeFileSync(path.join(tmpDir, oldName), tinyPng);
   const row = { id: 42, username: "cust42", photo_url: "/uploads/customers/" + oldName, nid_front_url: null, nid_back_url: null };
-  const { original } = installDbMock(row);
+  const installed = installDbMock(row);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "42" }, files: { photo: [pngFile()] }, body: {} }, res);
     assert.equal(res.statusCode, 200);
-    assert.ok(res.payload.photo_url !== "/uploads/customers/" + oldName, "new photo URL must differ from the old one");
-    assert.ok(!fs.existsSync(path.join(tmpDir, oldName)), "replaced photo file must be deleted");
-    assert.ok(fs.existsSync(path.join(tmpDir, path.basename(res.payload.photo_url))), "new photo file must exist");
-  } finally { db.query = original; cleanTmp(); }
+    assert.equal(res.payload.photo_url, "/api/customers/42/media/photo", "re-upload keeps the same stable URL");
+    assert.ok(!fs.existsSync(path.join(tmpDir, oldName)), "replaced legacy photo file must be deleted");
+    assert.equal(fs.readdirSync(tmpDir).length, 0, "no new file may be written to disk");
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
-test("identity photo removal clears the URL and deletes the file", async () => {
+test("identity photo removal clears the URL, deletes the media row and the legacy file", async () => {
   cleanTmp();
   const oldName = "42-nid_front-111.png";
   fs.writeFileSync(path.join(tmpDir, oldName), tinyPng);
   const row = { id: 42, username: "cust42", photo_url: null, nid_front_url: "/uploads/customers/" + oldName, nid_back_url: null };
-  const { original, seen } = installDbMock(row);
+  const installed = installDbMock(row);
   try {
     const res = mockRes();
     await controller.uploadIdentityPhotos({ params: { id: "42" }, files: {}, body: { remove_nid_front: "1" } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.payload.nid_front_url, null);
-    assert.ok(!fs.existsSync(path.join(tmpDir, oldName)), "removed NID front file must be deleted");
-    const update = seen.find((entry) => entry.sql.startsWith("UPDATE customers SET"));
+    assert.ok(!fs.existsSync(path.join(tmpDir, oldName)), "removed legacy NID front file must be deleted");
+    const mediaDelete = installed.seen.find((entry) => entry.sql.startsWith("DELETE FROM customer_identity_media"));
+    assert.ok(mediaDelete, "media row delete must run on removal");
+    assert.deepEqual(mediaDelete.params, [42, "nid_front"]);
+    const update = installed.seen.find((entry) => entry.sql.startsWith("UPDATE customers SET"));
     assert.ok(update.sql.includes("nid_front_url=$1"));
     assert.equal(update.params[0], null);
-  } finally { db.query = original; cleanTmp(); }
+  } finally { restoreDbMock(installed); cleanTmp(); }
 });
 
 test("identity photo upload errors map to 413 on oversize and 415 on a rejected file", () => {
@@ -150,23 +177,32 @@ test("identity photo upload middleware caps files at 2 MB and three files", () =
   assert.equal(typeof controller.uploadIdentityPhotos, "function");
   assert.equal(typeof controller.identityPhotoUpload, "function");
   assert.equal(typeof controller.identityPhotoUploadError, "function");
+  assert.equal(typeof controller.getCustomerMedia, "function");
 });
 
 test("identity photo route is registered behind the customer ownership check", () => {
   const routes = fs.readFileSync(path.join(__dirname, "..", "routes", "customerRoutes.js"), "utf8");
   assert.match(routes, /router\.post\(['"]\/:id\/identity-photos['"],\s*requireCustomerOwnership,\s*controller\.identityPhotoUpload,\s*controller\.identityPhotoUploadError,\s*controller\.uploadIdentityPhotos\)/);
+  assert.match(routes, /router\.get\(['"]\/:id\/media\/:slot['"],\s*requireCustomerOwnership,\s*controller\.getCustomerMedia\)/);
 });
 
-test("identity photo columns exist in the migration and the schema", () => {
+test("identity photo columns and media table exist in the migration and the schema", () => {
   const migration = fs.readFileSync(path.join(__dirname, "..", "migrations", "20261203_customer_identity_photos.sql"), "utf8");
   assert.match(migration, /photo_url TEXT/);
   assert.match(migration, /nid_front_url TEXT/);
   assert.match(migration, /nid_back_url TEXT/);
   assert.match(migration, /IF NOT EXISTS/);
+  const mediaMigration = fs.readFileSync(path.join(__dirname, "..", "migrations", "20261203_customer_identity_media.sql"), "utf8");
+  assert.match(mediaMigration, /CREATE TABLE IF NOT EXISTS public\.customer_identity_media/);
+  assert.match(mediaMigration, /REFERENCES public\.customers\(id\) ON DELETE CASCADE/);
+  assert.match(mediaMigration, /UNIQUE\(customer_id, slot\)/);
+  assert.match(mediaMigration, /data BYTEA NOT NULL/);
+  assert.match(mediaMigration, /size_bytes INT NOT NULL CHECK \(size_bytes > 0 AND size_bytes <= 2097152\)/);
   const schema = fs.readFileSync(path.join(__dirname, "..", "db", "schema.sql"), "utf8");
   assert.match(schema, /photo_url TEXT/);
   assert.match(schema, /nid_front_url TEXT/);
   assert.match(schema, /nid_back_url TEXT/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS public\.customer_identity_media/);
 });
 
 test("add customer form has the identity card, three slots and the shared camera modal", () => {

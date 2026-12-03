@@ -1209,6 +1209,11 @@ async function removeCustomer(req,res){
       });
     }
 
+    // Legacy disk files behind a stale /uploads/... URL are collected
+    // inside the transaction (before the customer row is gone) and
+    // unlinked best-effort after it commits. Media rows stored in
+    // PostgreSQL disappear with the customer row via ON DELETE CASCADE.
+    let legacyIdentityPaths = [];
     await db.withTransaction(async(client)=>{
       await client.query(
         "DELETE FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1)",
@@ -1250,6 +1255,14 @@ async function removeCustomer(req,res){
         await client.query("DELETE FROM customer_usage_counters WHERE customer_id=$1",[customerId]);
         await client.query("DELETE FROM customer_usage_daily WHERE customer_id=$1",[customerId]);
       }
+      if(customerId){
+        const mediaUrls = await client.query("SELECT photo_url, nid_front_url, nid_back_url FROM customers WHERE id=$1 LIMIT 1",[customerId]);
+        const mediaRow = mediaUrls.rows[0] || {};
+        for(const column of Object.values(IDENTITY_PHOTO_SLOTS)){
+          const mediaUrl = String(mediaRow[column] || "");
+          if(isCustomerPhotoUrl(mediaUrl)) legacyIdentityPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(mediaUrl)));
+        }
+      }
       await client.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[username]);
       await client.query("DELETE FROM customers WHERE LOWER(username)=LOWER($1)",[username]);
 
@@ -1258,6 +1271,8 @@ async function removeCustomer(req,res){
         [username,customerId]
       );
     });
+
+    for (const legacyPath of legacyIdentityPaths) await fs.promises.unlink(legacyPath).catch(() => {});
 
     return res.json({
       success:true,
@@ -1813,13 +1828,23 @@ async function changeCustomerPackage(req,res){
 
 
 // ---- Customer identity photos (customer photo + NID front/back) ----
-// Uploaded files live under public/uploads/customers/ and only their
-// /uploads/customers/<id>-<slot>-<timestamp>.<ext> URLs are stored in
-// the customers row. Replaced files are deleted; only URLs matching the
-// expected per-customer pattern are ever unlinked.
+// Photos are stored PERMANENTLY in PostgreSQL (customer_identity_media,
+// bytea) — never on the panel filesystem. Render's filesystem is
+// ephemeral: files written under public/uploads/customers/ vanished on
+// every redeploy/restart while the DB kept the dead /uploads/... URL.
+// The customers row keeps only the stable serving URL
+// /api/customers/<id>/media/<slot>. Legacy /uploads/... URLs still
+// stored for a customer are unlinked best-effort when the slot is
+// replaced or the customer is deleted; only URLs matching the expected
+// per-customer pattern are ever unlinked.
 const IDENTITY_PHOTO_DIR = process.env.CUSTOMER_PHOTO_UPLOAD_DIR || path.join(__dirname, "..", "public", "uploads", "customers");
 fs.mkdirSync(IDENTITY_PHOTO_DIR, { recursive: true });
 const IDENTITY_PHOTO_SLOTS = { photo: "photo_url", nid_front: "nid_front_url", nid_back: "nid_back_url" };
+const IDENTITY_MEDIA_MIME = { ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+const IDENTITY_MEDIA_SLOTS = ["photo", "nid_front", "nid_back"];
+function identityMediaUrl(customerId, slot) {
+  return "/api/customers/" + customerId + "/media/" + slot;
+}
 const IDENTITY_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
 function detectIdentityImage(buffer) {
@@ -2104,42 +2129,47 @@ async function uploadIdentityPhotos(req, res) {
     const provided = Object.keys(IDENTITY_PHOTO_SLOTS).filter((slot) => Array.isArray(files[slot]) && files[slot][0]);
     if (!provided.length && !removals.length) return res.status(400).json({ success: false, message: "Choose a customer photo or NID photo to upload." });
     const updates = {};
-    const writtenPaths = [];
     const oldPaths = [];
     try {
-      for (const slot of provided) {
-        const file = files[slot][0];
-        const ext = detectIdentityImage(file.buffer);
-        if (!ext) {
-          const error = new Error("Image content is invalid. Upload a JPG, PNG, or WEBP file.");
-          error.status = 415;
-          throw error;
+      // Media bytes + URL columns update atomically: a failed upload
+      // rolls back both, so the row never points at bytes that do not
+      // exist (and vice versa). No file is ever written to disk.
+      const updated = await db.withTransaction(async (client) => {
+        for (const slot of provided) {
+          const file = files[slot][0];
+          const ext = detectIdentityImage(file.buffer);
+          if (!ext) {
+            const error = new Error("Image content is invalid. Upload a JPG, PNG, or WEBP file.");
+            error.status = 415;
+            throw error;
+          }
+          await client.query(
+            "INSERT INTO customer_identity_media (customer_id, slot, mime, data, size_bytes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,NOW(),NOW()) ON CONFLICT (customer_id, slot) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, size_bytes=EXCLUDED.size_bytes, updated_at=NOW()",
+            [row.id, slot, IDENTITY_MEDIA_MIME[ext], file.buffer, file.buffer.length]
+          );
+          updates[IDENTITY_PHOTO_SLOTS[slot]] = identityMediaUrl(row.id, slot);
+          const oldUrl = String(row[IDENTITY_PHOTO_SLOTS[slot]] || "");
+          if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
         }
-        const name = row.id + "-" + slot + "-" + Date.now() + ext;
-        const dest = path.join(IDENTITY_PHOTO_DIR, name);
-        await fs.promises.writeFile(dest, file.buffer, { flag: "wx", mode: 0o644 });
-        writtenPaths.push(dest);
-        updates[IDENTITY_PHOTO_SLOTS[slot]] = "/uploads/customers/" + name;
-        const oldUrl = String(row[IDENTITY_PHOTO_SLOTS[slot]] || "");
-        if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
-      }
-      for (const slot of removals) {
-        const column = IDENTITY_PHOTO_SLOTS[slot];
-        if (updates[column] !== undefined) continue;
-        updates[column] = null;
-        const oldUrl = String(row[column] || "");
-        if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
-      }
-      const columns = Object.keys(updates);
-      const setClause = columns.map((column, i) => column + "=$" + (i + 1)).join(", ");
-      const params = columns.map((column) => updates[column]);
-      params.push(row.id);
-      const updated = await db.query("UPDATE customers SET " + setClause + ", updated_at=NOW() WHERE id=$" + (columns.length + 1) + " RETURNING photo_url, nid_front_url, nid_back_url", params);
+        for (const slot of removals) {
+          const column = IDENTITY_PHOTO_SLOTS[slot];
+          if (updates[column] !== undefined) continue;
+          updates[column] = null;
+          await client.query("DELETE FROM customer_identity_media WHERE customer_id=$1 AND slot=$2", [row.id, slot]);
+          const oldUrl = String(row[column] || "");
+          if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
+        }
+        const columns = Object.keys(updates);
+        const setClause = columns.map((column, i) => column + "=$" + (i + 1)).join(", ");
+        const params = columns.map((column) => updates[column]);
+        params.push(row.id);
+        const result = await client.query("UPDATE customers SET " + setClause + ", updated_at=NOW() WHERE id=$" + (columns.length + 1) + " RETURNING photo_url, nid_front_url, nid_back_url", params);
+        return result.rows[0] || {};
+      });
       for (const oldPath of oldPaths) await fs.promises.unlink(oldPath).catch(() => {});
-      const out = updated.rows[0] || {};
+      const out = updated;
       return res.json({ success: true, photo_url: out.photo_url || null, nid_front_url: out.nid_front_url || null, nid_back_url: out.nid_back_url || null });
     } catch (error) {
-      for (const writtenPath of writtenPaths) await fs.promises.unlink(writtenPath).catch(() => {});
       if (error.status) return res.status(error.status).json({ success: false, error: error.message });
       throw error;
     }
@@ -2147,4 +2177,29 @@ async function uploadIdentityPhotos(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, completeCustomerVerification, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+// Serves one identity-media slot straight from PostgreSQL. The URL is
+// stable per customer+slot (/api/customers/<id>/media/<slot>), so it
+// survives redeploys and restarts; a replaced photo keeps the same URL
+// and is therefore served with no-cache (the bytes are re-read).
+async function getCustomerMedia(req, res) {
+  const id = clean(req.params.id, 100);
+  const slot = String(req.params.slot || "");
+  if (!id) return res.status(400).json({ success: false, message: "Customer ID or username is required." });
+  if (!IDENTITY_MEDIA_SLOTS.includes(slot)) return res.status(404).json({ success: false, message: "Unknown media slot." });
+  try {
+    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    if (!current.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
+    const media = await db.query("SELECT mime, data, size_bytes FROM customer_identity_media WHERE customer_id=$1 AND slot=$2 LIMIT 1", [current.rows[0].id, slot]);
+    const mediaRow = media.rows[0] || null;
+    if (!mediaRow || !mediaRow.data) return res.status(404).json({ success: false, message: "No image saved for this slot." });
+    const body = Buffer.isBuffer(mediaRow.data) ? mediaRow.data : Buffer.from(mediaRow.data);
+    res.setHeader("Content-Type", String(mediaRow.mime || "application/octet-stream"));
+    res.setHeader("Content-Length", String(mediaRow.size_bytes || body.length));
+    res.setHeader("Cache-Control", "private, max-age=0, must-revalidate");
+    res.setHeader("Content-Disposition", "inline");
+    return res.send(body);
+  } catch (error) { return errorResponse(res, error); }
+}
+
+
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
