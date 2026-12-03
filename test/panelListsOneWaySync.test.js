@@ -127,8 +127,8 @@ test("ipPool list derives subnet/gateway from the saved ranges when the row lack
 
 // ---------------- customerController.listCustomers ----------------
 const CUSTOMERS=[
-  {id:7,username:"10001",full_name:"Muslim Uddin",phone:"01723250330",expiration_date:"2026-12-25",status:"active",profile:"45 Mbps",pppoe_profile:"45 Mbps",pppoe_comment:"",remarks:""},
-  {id:8,username:"10002",full_name:"Test User",phone:"01800000000",expiration_date:"2026-12-25",status:"active",profile:"45 Mbps",pppoe_profile:"45 Mbps",pppoe_comment:"",remarks:""}
+  {id:7,username:"10001",full_name:"Muslim Uddin",phone:"01723250330",expiration_date:"2026-12-25",status:"active",profile:"45 Mbps",pppoe_profile:"45 Mbps",pppoe_comment:"",remarks:"",photo_url:"/api/customers/7/media/photo",phone_verified_at:"2026-12-03T10:00:00.000Z"},
+  {id:8,username:"10002",full_name:"Test User",phone:"01800000000",expiration_date:"2026-12-25",status:"active",profile:"45 Mbps",pppoe_profile:"45 Mbps",pppoe_comment:"",remarks:"",photo_url:null,phone_verified_at:null}
 ];
 function loadCustomerController(fixture){
   const f=fixture||{};
@@ -180,4 +180,17 @@ test("customer list never trusts a stale prober snapshot as live",async()=>{
   assert.equal(calls.liveSessions,0);
   assert.equal(res.body.liveSync,"unavailable");
   assert.ok(res.body.users.every(u=>u.online===false));
+});
+
+test("customer list returns each customer's photo URL and phone verification stamp",async()=>{
+  const {controller}=loadCustomerController({customers:CUSTOMERS,snapshot:{state:"checking",online:null,lastSeenAt:null,data:null}});
+  const res=recorder();
+  await controller.listCustomers(customerReq(),res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.success,true);
+  const byUsername=new Map(res.body.users.map(u=>[u.username,u]));
+  assert.equal(byUsername.get("10001").photo_url,"/api/customers/7/media/photo");
+  assert.equal(byUsername.get("10001").phone_verified_at,"2026-12-03T10:00:00.000Z");
+  assert.equal(byUsername.get("10002").photo_url,null);
+  assert.equal(byUsername.get("10002").phone_verified_at,null);
 });
