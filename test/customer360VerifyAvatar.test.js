@@ -316,16 +316,19 @@ test("360 modal: one-time Verify Customer button, Verified badge, verify modal a
   assert.match(admin, /cpVerifiedBadge\.classList\.toggle\('d-none',!cpVerified\)/);
 });
 
-test("Contact section removed; Email + WhatsApp live inside Personal & Compliance on both 360 surfaces", () => {
+test("Contact section removed; Email + merged Phone / WhatsApp live inside Personal & Compliance on both 360 surfaces", () => {
   const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");
   assert.ok(!profile.includes("Contact & Notification Channels"), "profile page must not contain the Contact section");
   const profileHeading = profile.indexOf("<span>Personal &amp; Compliance</span>");
   assert.ok(profileHeading > 0, "profile page must have a Personal & Compliance section");
   const profileEmail = profile.indexOf('<div class="label">Email</div><div id="contactEmail"');
-  const profileWa = profile.indexOf('<div class="label">WhatsApp</div><div id="contactWhatsapp"');
-  assert.ok(profileEmail > profileHeading && profileWa > profileHeading, "profile Email + WhatsApp must sit inside Personal & Compliance");
-  // WhatsApp falls back to the primary phone when no override is stored.
-  assert.match(profile, /\['contactWhatsapp',c\.whatsapp_phone\|\|c\.phone\]/);
+  const profileWa = profile.indexOf('<div class="label">Phone / WhatsApp</div><div id="phone2"');
+  assert.ok(profileEmail > profileHeading && profileWa > profileHeading, "profile Email + merged Phone / WhatsApp must sit inside Personal & Compliance");
+  // Merged row: no separate WhatsApp row and no fallback to the primary phone.
+  assert.doesNotMatch(profile, /contactWhatsapp/);
+  assert.doesNotMatch(profile, /c\.whatsapp_phone\|\|c\.phone/);
+  // A secondary WhatsApp note shows only when a different number is stored (digit-normalized).
+  assert.match(profile, /waNorm\(c\.whatsapp_phone\)!==waNorm\(c\.phone\)/);
 
   const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
   assert.ok(!admin.includes("Customer Contact &amp; Notifications"), "360 modal must not contain the Contact section");

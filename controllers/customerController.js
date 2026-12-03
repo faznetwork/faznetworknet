@@ -918,7 +918,7 @@ async function profile(req,res){
     const remainingDays=expiration?Math.ceil((Date.parse(expiration+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
     let plans=[],payments=[];
     try{const q=await db.query("SELECT id,plan_name,profile_name,price,duration_months,rate_limit,remote_address FROM packages ORDER BY price ASC,plan_name ASC");plans=q.rows.map(x=>({id:x.id,name:clean(x.plan_name,120),profileName:clean(x.profile_name,120),price:Number(x.price||0),durationMonths:Number(x.duration_months||1),rateLimit:clean(x.rate_limit,100),remoteAddress:clean(x.remote_address,100)}));}catch(error){console.warn("[Customer plans warning]:",error.message);}
-    try{const q=await db.query(`SELECT trx_id,amount,channel AS gateway,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash') ORDER BY created_at DESC LIMIT 50`,[username,normalizeBdPhone0(dbUser?.phone)]);payments=q.rows.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),gateway:clean(x.gateway,30),date:x.created_at,status:clean(x.status,30)}));}catch(error){console.warn("[Customer payments warning]:",error.message);}
+    try{const q=await db.query(`SELECT trx_id,amount,channel AS gateway,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash' AND (matched_username IS NULL OR matched_username='')) ORDER BY created_at DESC LIMIT 50`,[username,normalizeBdPhone0(dbUser?.phone)]);payments=q.rows.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),gateway:clean(x.gateway,30),date:x.created_at,status:clean(x.status,30)}));}catch(error){console.warn("[Customer payments warning]:",error.message);}
     const storedMac=clean(pppoeRow?.caller_id||dbUser?.router_mac||"",100);
     // Locked MAC = the panel's stored MAC (pppoe_users.caller_id). The live
     // secret is not read here: a slow secret read must never discard a live
@@ -1508,7 +1508,7 @@ async function resolveCustomer360(idValue,tenantScope){
              WHERE LOWER(username)=LOWER($1)
              ORDER BY received_at DESC LIMIT 1`,[username]),
     db.query("SELECT id,plan_name AS name,profile_name AS profileName,pool_name AS poolName,price,duration_months AS durationMonths,rate_limit AS rateLimit,remote_address AS remoteAddress FROM packages ORDER BY price ASC,plan_name ASC"),
-    db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash') ORDER BY created_at DESC LIMIT 50",[username,normalizeBdPhone0(customer.phone)]),
+    db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash' AND (matched_username IS NULL OR matched_username='')) ORDER BY created_at DESC LIMIT 50",[username,normalizeBdPhone0(customer.phone)]),
     db.query("SELECT caller_id FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username])
   ]);
   const secret=routerRecordResult.rows?.[0]||null;

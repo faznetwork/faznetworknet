@@ -42,7 +42,8 @@ function mockDispatcher() {
   return () => { notificationDispatcher.dispatchNotification = original; };
 }
 // JS mirror of the new 360 payments predicate (username OR normalized-phone
-// for non-cash channels). The fake db applies it so the resolver test proves
+// for non-cash channels, phone arm only for rows not already matched to
+// something else). The fake db applies it so the resolver test proves
 // the intended semantics; the SQL-capture assertions prove the code path.
 function norm0(p) {
   const d = String(p || "").replace(/[^0-9]/g, "");
@@ -53,7 +54,7 @@ function txMatches360(tx, username, phone0) {
   if (String(tx.matched_username || "").toLowerCase() === String(username).toLowerCase()) return true;
   if (!phone0) return false;
   const sender = norm0(tx.sender_phone);
-  return tx.channel !== "cash" && (sender === phone0 || sender === "880" + phone0.slice(1));
+  return tx.channel !== "cash" && !tx.matched_username && (sender === phone0 || sender === "880" + phone0.slice(1));
 }
 const customerRow = {
   id: 7, username: "user1", full_name: "Test User", phone: "8801712345678",
@@ -143,6 +144,8 @@ test("360 Record of Payment: cash renewal shows, hotspot cash noise does not, MF
     { trx_id: "CASH-1795000000000-7", channel: "cash", status: "PAID", matched_username: "user1", sender_phone: "01712345678", amount: 500, created_at: "2026-12-02T10:00:00Z" },
     { trx_id: "DKB7C03UFH", channel: "bkash", status: "unmatched", matched_username: null, sender_phone: "8801712345678", amount: 500, created_at: "2026-12-03T10:00:00Z" },
     { trx_id: "ADM-MANUAL-90", channel: "cash", status: "processed", matched_username: "DRUYYKQE", sender_phone: "01712345678", amount: 500, created_at: "2026-12-04T10:00:00Z" },
+    { trx_id: "DJQ2KAPMP0", channel: "bkash", status: "processed", matched_username: "CA:3E:69:AD:93:A4", sender_phone: "01712345678", amount: 20, created_at: "2026-10-26T10:00:00Z" },
+    { trx_id: "DJH449T0K2", channel: "bkash", status: "processed", matched_username: "01814237287", sender_phone: "01712345678", amount: 20, created_at: "2026-10-16T10:00:00Z" },
     { trx_id: "CASH-1794000000000-7", channel: "cash", status: "PAID", matched_username: "user1", sender_phone: "01712345678", amount: 500, created_at: "2026-11-02T10:00:00Z" },
   ];
   try {
@@ -168,11 +171,14 @@ test("360 Record of Payment: cash renewal shows, hotspot cash noise does not, MF
     assert.ok(shown.includes("CASH-1794000000000-7"), "older cash renewal must show in 360");
     assert.ok(shown.includes("DKB7C03UFH"), "unmatched bKash claim by phone must still show");
     assert.ok(!shown.includes("ADM-MANUAL-90"), "hotspot cash row matching only by phone must NOT pollute the PPPoE history");
+    assert.ok(!shown.includes("DJQ2KAPMP0"), "hotspot bKash already matched to a MAC must NOT pollute the PPPoE history");
+    assert.ok(!shown.includes("DJH449T0K2"), "hotspot bKash already matched to another phone must NOT pollute the PPPoE history");
     const payQuery = calls.find((c) => c.sql.includes("FROM transactions WHERE LOWER"));
     assert.ok(payQuery, "360 must query transactions");
     assert.match(payQuery.sql, /REGEXP_REPLACE/);
     assert.match(payQuery.sql, /channel<>'cash'/);
     assert.match(payQuery.sql, /LIMIT 50/);
+    assert.match(payQuery.sql, /matched_username IS NULL/, "phone arm must only pull rows not already matched to something else");
     assert.equal(payQuery.params[1], "01712345678", "stored 880-form phone must be passed as 0-form for matching");
   } finally {
     db.query = originalQuery;
@@ -199,6 +205,7 @@ test("360 modal profile() uses the same fixed payments query (LIMIT 50, normaliz
     assert.match(payQuery.sql, /REGEXP_REPLACE/);
     assert.match(payQuery.sql, /channel<>'cash'/);
     assert.match(payQuery.sql, /LIMIT 50/);
+    assert.match(payQuery.sql, /matched_username IS NULL/, "modal phone arm must only pull rows not already matched to something else");
     assert.doesNotMatch(payQuery.sql, /LIMIT 3/);
     assert.equal(payQuery.params[1], "01712345678");
   } finally {
