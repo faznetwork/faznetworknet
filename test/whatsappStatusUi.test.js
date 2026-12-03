@@ -48,3 +48,21 @@ test("Unlink confirmation warns it deletes the login and a QR re-scan is needed"
     "the old vague Unlink wording must be gone"
   );
 });
+
+test("Unlink button only shows when a device is linked", () => {
+  assert.ok(
+    adminEjs.includes('id="whatsappUnlinkBtn" class="btn btn-outline-danger" style="display:none"'),
+    "Unlink must start hidden so it never shows before the first status refresh"
+  );
+  assert.ok(
+    adminEjs.includes("unlinkBtn.style.display=account?'':'none'"),
+    "the status refresh must show Unlink only when a linked account exists"
+  );
+});
+
+test("unlinked panel tells the user to link a device", () => {
+  assert.ok(
+    adminEjs.includes("No WhatsApp device is linked. Press Connect / Reconnect and scan the QR code to link a device."),
+    "when no device is linked the panel must say to link one"
+  );
+});
