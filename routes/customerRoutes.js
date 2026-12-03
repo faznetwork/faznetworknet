@@ -32,6 +32,7 @@ router.post('/:id/mac-unlock',requireCustomerOwnership,controller.unlockCustomer
 router.post('/:id/toggle-status',requireCustomerOwnership,controller.toggleCustomerStatus);
 router.post('/:id/renew',requireCustomerOwnership,controller.renewCustomerById);
 router.put('/:id/change-package',requireCustomerOwnership,controller.changeCustomerPackage);
+router.post('/:id/identity-photos',requireCustomerOwnership,controller.identityPhotoUpload,controller.identityPhotoUploadError,controller.uploadIdentityPhotos);
 router.get('/customers/:id',requireCustomerOwnership,controller.getCustomer);
 router.put('/customers/:id',requireCustomerOwnership,controller.updateCustomer);
 router.post('/update',requireCustomerOwnership,(req,res)=>{req.params.id=String(req.body?.id||req.body?.username||'').trim();return controller.updateCustomer(req,res);});

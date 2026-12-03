@@ -2577,6 +2577,27 @@
                 </div>
             </div>
 
+
+            <div class="modal fade" id="identityCameraModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg">
+                        <div class="modal-header"><h5 class="modal-title fw-bold"><i class="bi bi-camera me-1"></i>Take Photo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                        <div class="modal-body text-center">
+                            <video id="identityCameraVideo" class="w-100 rounded-3 bg-dark" autoplay playsinline style="max-height:320px;object-fit:cover"></video>
+                            <canvas id="identityCameraCanvas" class="d-none"></canvas>
+                            <img id="identityCameraShot" class="img-fluid rounded-3 d-none" style="max-height:320px" alt="Captured photo">
+                            <div id="identityCameraError" class="alert alert-warning small mt-3 d-none"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" id="identityCameraRetake" disabled>Retake</button>
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-success" id="identityCameraCapture"><i class="bi bi-camera me-1"></i>Capture</button>
+                            <button type="button" class="btn btn-success d-none" id="identityCameraUse"><i class="bi bi-check2 me-1"></i>Use Photo</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- VIEW 2: ADD CUSTOMER -->
             <section id="view-add-customer" class="admin-view" style="display:none">
                 <div class="customer-add-shell">
@@ -2626,6 +2647,39 @@
                                         <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-calendar3"></i></span><input type="text" class="form-control" id="connectionDate" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" autocomplete="off" maxlength="10" aria-describedby="customerDateFormatHelp" required></div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <div class="card card-custom mb-4" id="customerIdentityCard">
+                            <div class="card-custom-header"><i class="bi bi-person-badge text-success fs-5"></i><div><div class="fw-semibold">Identity Verification</div><small class="text-muted fw-normal">Customer photo and NID front/back — upload from device or capture with camera</small></div></div>
+                            <div class="card-body p-4">
+                                <div class="row g-4">
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="photo">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-person me-1"></i>Customer Photo</div>
+                                            <div class="mb-2"><img id="identityPhotoPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="Customer photo"><span id="identityPhotoPlaceholder" class="text-muted d-block py-4"><i class="bi bi-person fs-1"></i><span class="d-block small">No photo yet</span></span></div>
+                                            <input type="file" id="identityPhotoInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="photo"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="photo"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="photo"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="nid_front">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-card-image me-1"></i>NID Front</div>
+                                            <div class="mb-2"><img id="identityNidFrontPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="NID front"><span id="identityNidFrontPlaceholder" class="text-muted d-block py-4"><i class="bi bi-card-image fs-1"></i><span class="d-block small">No NID front yet</span></span></div>
+                                            <input type="file" id="identityNidFrontInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="nid_front"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="nid_front"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="nid_front"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="nid_back">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-card-image me-1"></i>NID Back</div>
+                                            <div class="mb-2"><img id="identityNidBackPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="NID back"><span id="identityNidBackPlaceholder" class="text-muted d-block py-4"><i class="bi bi-card-image fs-1"></i><span class="d-block small">No NID back yet</span></span></div>
+                                            <input type="file" id="identityNidBackInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="nid_back"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="nid_back"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="nid_back"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>JPG, PNG or WEBP, up to 2 MB each. Photos are saved with the customer when you press Save &amp; Provision Customer.</div>
                             </div>
                         </div>
 
@@ -2763,7 +2817,7 @@
     <div class="modal-content border-0 shadow-lg">
       <div class="modal-header bg-light border-bottom">
         <div class="d-flex align-items-center gap-3 flex-grow-1">
-          <div class="rounded-circle bg-primary-subtle text-primary p-2"><i class="bi bi-person-badge fs-4"></i></div>
+          <div id="cpCustomerPhotoWrap" class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold" style="width:52px;height:52px;overflow:hidden;flex:0 0 auto"><img id="cpCustomerPhoto" class="d-none" style="width:52px;height:52px;object-fit:cover" alt="Customer photo"><span id="cpCustomerPhotoInitials">?</span></div>
           <div><h5 class="modal-title mb-1 fw-bold" id="modalCustomerTitle">Customer Profile</h5><div class="small text-muted">360° ISP Customer Management Hub</div></div>
           <button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
         </div>
@@ -2864,6 +2918,7 @@
               <div class="col-md-4"><label class="form-label fw-semibold">ONU MAC</label><input id="cpOnuMac" class="form-control"></div>
               <div class="col-md-6"><label class="form-label fw-semibold">ONU Serial</label><input id="cpOnuSerial" class="form-control"></div>
               <div class="col-md-6"><label class="form-label fw-semibold">Fiber Drop Core</label><input id="cpFiberCore" class="form-control" placeholder="Blue / Orange / Green"></div>
+                <div class="col-12"><div class="border rounded-3 p-3 bg-light-subtle"><div class="d-flex align-items-center gap-2 mb-3"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-person-badge fs-5"></i></span><div><h6 class="fw-bold mb-0">Identity Verification</h6><div class="small text-muted">Customer photo and NID images saved from the Add / Edit Customer form.</div></div></div><div class="row g-3"><div class="col-md-4"><div class="small text-muted">NID Number</div><div id="cpNidNumber" class="fw-semibold">—</div></div><div class="col-md-4"><div class="small text-muted">NID Front</div><div><a id="cpNidFrontLink" href="#" target="_blank" rel="noopener" class="d-none"><img id="cpNidFrontImg" class="img-fluid rounded-3 border" style="max-height:140px" alt="NID front"></a><span id="cpNidFrontEmpty" class="text-muted">—</span></div></div><div class="col-md-4"><div class="small text-muted">NID Back</div><div><a id="cpNidBackLink" href="#" target="_blank" rel="noopener" class="d-none"><img id="cpNidBackImg" class="img-fluid rounded-3 border" style="max-height:140px" alt="NID back"></a><span id="cpNidBackEmpty" class="text-muted">—</span></div></div></div></div></div>
             </div></div></div>
           </div>
           <div class="tab-pane fade" id="cp-tab-tech">
@@ -7959,6 +8014,12 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const remaining=days===null?'—':days<0?'Expired '+Math.abs(days)+' day'+(Math.abs(days)===1?'':'s')+' ago':days===0?'Expires today':'Remaining: '+days+' day'+(days===1?'':'s');
                 const selectedPlan=plans.find(p=>String(p.profileName||'').toLowerCase()===String(customer.profile||'').toLowerCase())||plans.find(p=>String(p.name||'').toLowerCase()===String(customer.package_name||'').toLowerCase());
                 setText('modalCustomerTitle',(customer.fullName||customer.full_name||name)+' · '+(customer.username||name));
+                const cpPhotoImg=modalEl.querySelector('#cpCustomerPhoto'),cpPhotoInitials=modalEl.querySelector('#cpCustomerPhotoInitials');
+                if(cpPhotoImg&&cpPhotoInitials){const cpPhotoUrl=String(customer.photo_url||'').trim();if(cpPhotoUrl){cpPhotoImg.src=cpPhotoUrl;cpPhotoImg.classList.remove('d-none');cpPhotoInitials.classList.add('d-none');}else{cpPhotoImg.removeAttribute('src');cpPhotoImg.classList.add('d-none');cpPhotoInitials.classList.remove('d-none');cpPhotoInitials.textContent=identityInitials(customer.fullName||customer.full_name||name);}}
+                setText('cpNidNumber',customer.nid||'—');
+                const cpNidThumb=(imgId,linkId,emptyId,url)=>{const img=modalEl.querySelector('#'+imgId),link=modalEl.querySelector('#'+linkId),empty=modalEl.querySelector('#'+emptyId);if(!img||!link||!empty)return;const u=String(url||'').trim();if(u){img.src=u;link.href=u;link.classList.remove('d-none');empty.classList.add('d-none');}else{img.removeAttribute('src');link.classList.add('d-none');empty.classList.remove('d-none');}};
+                cpNidThumb('cpNidFrontImg','cpNidFrontLink','cpNidFrontEmpty',customer.nid_front_url);
+                cpNidThumb('cpNidBackImg','cpNidBackLink','cpNidBackEmpty',customer.nid_back_url);
                 setText('cpPopName',customer.pop_name||'Unassigned POP');setText('cpResellerName',customer.reseller_name||'Direct / No reseller');
                 setText('cpVlanId',customer.vlan_id==null?'—':String(customer.vlan_id));setText('cpMikrotikPool',customer.mikrotik_ip_pool||'—');
                 const commissionType=String(customer.commission_type||'').toLowerCase();setText('cpCommissionType',commissionType==='percentage'?'Percentage':commissionType==='fixed'?'Fixed':'—');
@@ -8012,6 +8073,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 modalEl.dataset.loaded='0';
                 const title=modalEl.querySelector('#modalCustomerTitle');
                 if(title)title.textContent='Customer 360 · '+name;
+                const cpPhotoImgErr=modalEl.querySelector('#cpCustomerPhoto'),cpPhotoInitialsErr=modalEl.querySelector('#cpCustomerPhotoInitials');if(cpPhotoImgErr){cpPhotoImgErr.removeAttribute('src');cpPhotoImgErr.classList.add('d-none');}if(cpPhotoInitialsErr){cpPhotoInitialsErr.classList.remove('d-none');cpPhotoInitialsErr.textContent=identityInitials(name);}
                 const pill=modalEl.querySelector('#modalCustomerLivePill');
                 if(pill){pill.className='badge bg-secondary rounded-pill px-3 py-2';pill.textContent='○ Status unavailable';}
                 const liveBadge=modalEl.querySelector('#cpLiveStatus');
@@ -8048,7 +8110,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             const expirationIso=dateInputToIso(customer.expirationDate||customer.expiration_date)||addCalendarMonths(activationIso,1);
             set('connectionDate',formatDateForInput(connectionIso));set('activationDate',formatDateForInput(activationIso));
             set('expirationDate',formatDateForInput(expirationIso));
-            set('password',customer.password||'');set('nidNumber',customer.nid||'');
+            set('password',customer.password||'');set('nidNumber',customer.nid||'');setIdentityPhotos(customer);
             set('installationAddress',customer.installationAddress||customer.installation_address||'');set('areaZone',customer.areaZone||customer.area_zone||'');
             set('fiberBox',customer.distributionBox||customer.distribution_box||customer.fiberBox||customer.fiber_box||customer.splitterBox||'');
             set('customerEmail',customer.email||'');set('customerWhatsappPhone',customer.whatsapp_phone||customer.whatsappPhone||'');
@@ -8647,6 +8709,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const dateInput=document.getElementById('connectionDate');
                 if(dateInput) setCustomerDateValue(dateInput,localDateValue());
                 applyCustomerPackagePrice();
+                if(identityPhotosPreserveAfterReset){identityPhotosPreserveAfterReset=false;}else{clearIdentityPhotos();}
             },0);
         });
 
@@ -8875,13 +8938,22 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 if (!response.ok || data.success === false) {
                     throw new Error(data.message || data.error || ('Server returned HTTP ' + response.status));
                 }
+                const photoCustomerKey = (data.customer && data.customer.id) || editId || '';
+                let identityPhotoWarning = '';
+                if (photoCustomerKey) {
+                    identityPhotoWarning = await uploadIdentityPhotos(photoCustomerKey);
+                    if (identityPhotoWarning) identityPhotosPreserveAfterReset = true;
+                } else if (identityPhotosHaveChanges()) {
+                    identityPhotoWarning = 'The saved customer id is missing, so the identity photos were not uploaded.';
+                    identityPhotosPreserveAfterReset = true;
+                }
 
                 // A successful API response means the customer record is saved. If RouterOS is
                 // temporarily unavailable, keep the saved record and show its pending status instead
                 // of treating the save as a failure (which could cause duplicate retries).
-                alert(data.message || (editId
+                alert((data.message || (editId
                     ? 'Customer updated successfully in MikroTik.'
-                    : 'Customer saved and provisioned successfully in MikroTik.'));
+                    : 'Customer saved and provisioned successfully in MikroTik.')) + (identityPhotoWarning ? '\n\nIdentity photos were not uploaded: ' + identityPhotoWarning : ''));
 
                 form.reset();
                 form.querySelectorAll('#connectionDate, #activationDate, #expirationDate').forEach(input => { if (input._flatpickr) input._flatpickr.clear(); });
@@ -8907,6 +8979,201 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         }
 
         document.getElementById('addCustomerForm')?.addEventListener('submit', handleCustomerSubmit);
+        // ---- Customer identity photos: upload from device or capture with camera ----
+        const IDENTITY_PHOTO_SLOTS = ['photo', 'nid_front', 'nid_back'];
+        const IDENTITY_PHOTO_COLUMNS = { photo: 'photo_url', nid_front: 'nid_front_url', nid_back: 'nid_back_url' };
+        const IDENTITY_PHOTO_LABELS = { photo: 'Customer photo', nid_front: 'NID front', nid_back: 'NID back' };
+        const identityPhotoState = {
+            photo: { file: null, url: '', removed: false, objectUrl: null },
+            nid_front: { file: null, url: '', removed: false, objectUrl: null },
+            nid_back: { file: null, url: '', removed: false, objectUrl: null }
+        };
+        let identityPhotosPreserveAfterReset = false;
+        function identityInitials(name) {
+            const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+            const initials = ((parts[0] || '').charAt(0) + (parts[1] ? parts[1].charAt(0) : (parts[0] || '').charAt(1))).toUpperCase();
+            return initials || '?';
+        }
+        function identitySlotEls(slot) {
+            const prefix = slot === 'photo' ? 'identityPhoto' : slot === 'nid_front' ? 'identityNidFront' : 'identityNidBack';
+            return {
+                preview: document.getElementById(prefix + 'Preview'),
+                placeholder: document.getElementById(prefix + 'Placeholder'),
+                input: document.getElementById(prefix + 'Input'),
+                removeBtn: document.querySelector('[data-identity-remove="' + slot + '"]')
+            };
+        }
+        function identitySlotLabel(slot) { return IDENTITY_PHOTO_LABELS[slot] || slot; }
+        function identityRevokeObjectUrl(slot) {
+            const st = identityPhotoState[slot];
+            if (st.objectUrl) { try { URL.revokeObjectURL(st.objectUrl); } catch (_) {} st.objectUrl = null; }
+        }
+        function renderIdentitySlot(slot) {
+            const st = identityPhotoState[slot], els = identitySlotEls(slot);
+            const src = st.objectUrl || st.url || '';
+            if (els.preview) {
+                if (src) { els.preview.src = src; els.preview.classList.remove('d-none'); }
+                else { els.preview.removeAttribute('src'); els.preview.classList.add('d-none'); }
+            }
+            if (els.placeholder) els.placeholder.classList.toggle('d-none', Boolean(src));
+            if (els.removeBtn) els.removeBtn.classList.toggle('d-none', !(st.file || st.url));
+        }
+        function setIdentitySlotFile(slot, file) {
+            if (!file) return;
+            if (!/^image\/(jpeg|png|webp)$/.test(file.type || '')) { alert(identitySlotLabel(slot) + ': upload a JPG, PNG, or WEBP image.'); return; }
+            if (file.size > 2 * 1024 * 1024) { alert(identitySlotLabel(slot) + ': image must be 2 MB or smaller.'); return; }
+            identityRevokeObjectUrl(slot);
+            identityPhotoState[slot] = { file: file, url: '', removed: false, objectUrl: URL.createObjectURL(file) };
+            renderIdentitySlot(slot);
+        }
+        function removeIdentitySlot(slot) {
+            const st = identityPhotoState[slot];
+            identityRevokeObjectUrl(slot);
+            identityPhotoState[slot] = { file: null, url: '', removed: Boolean(st.url), objectUrl: null };
+            const els = identitySlotEls(slot);
+            if (els.input) els.input.value = '';
+            renderIdentitySlot(slot);
+        }
+        function setIdentityPhotos(customer) {
+            for (const slot of IDENTITY_PHOTO_SLOTS) {
+                const column = IDENTITY_PHOTO_COLUMNS[slot];
+                const url = String((customer && customer[column]) || '').trim();
+                identityRevokeObjectUrl(slot);
+                identityPhotoState[slot] = { file: null, url: url, removed: false, objectUrl: null };
+                const els = identitySlotEls(slot);
+                if (els.input) els.input.value = '';
+                renderIdentitySlot(slot);
+            }
+        }
+        function clearIdentityPhotos() {
+            for (const slot of IDENTITY_PHOTO_SLOTS) {
+                identityRevokeObjectUrl(slot);
+                identityPhotoState[slot] = { file: null, url: '', removed: false, objectUrl: null };
+                const els = identitySlotEls(slot);
+                if (els.input) els.input.value = '';
+                renderIdentitySlot(slot);
+            }
+        }
+        function identityPhotosHaveChanges() {
+            return IDENTITY_PHOTO_SLOTS.some((slot) => identityPhotoState[slot].file || identityPhotoState[slot].removed);
+        }
+        async function uploadIdentityPhotos(customerKey) {
+            const form = new FormData();
+            let hasChange = false;
+            for (const slot of IDENTITY_PHOTO_SLOTS) {
+                const st = identityPhotoState[slot];
+                if (st.file) { form.append(slot, st.file); hasChange = true; }
+                if (st.removed) { form.append('remove_' + slot, '1'); hasChange = true; }
+            }
+            if (!hasChange) return '';
+            try {
+                const response = await fetch('/api/customers/' + encodeURIComponent(customerKey) + '/identity-photos', { method: 'POST', credentials: 'include', body: form });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.success === false) return data.error || data.message || ('Photo upload failed (HTTP ' + response.status + ').');
+                for (const slot of IDENTITY_PHOTO_SLOTS) {
+                    const column = IDENTITY_PHOTO_COLUMNS[slot];
+                    identityPhotoState[slot] = { file: null, url: String(data[column] || ''), removed: false, objectUrl: null };
+                    renderIdentitySlot(slot);
+                }
+                return '';
+            } catch (error) { return error?.message || 'Photo upload failed.'; }
+        }
+        IDENTITY_PHOTO_SLOTS.forEach((slot) => {
+            const els = identitySlotEls(slot);
+            if (els.input) els.input.addEventListener('change', () => { const f = els.input.files && els.input.files[0]; if (f) setIdentitySlotFile(slot, f); els.input.value = ''; });
+            const uploadBtn = document.querySelector('[data-identity-upload="' + slot + '"]');
+            if (uploadBtn) uploadBtn.addEventListener('click', () => { if (els.input) els.input.click(); });
+            const cameraBtn = document.querySelector('[data-identity-camera="' + slot + '"]');
+            if (cameraBtn) cameraBtn.addEventListener('click', () => openIdentityCamera(slot));
+            if (els.removeBtn) els.removeBtn.addEventListener('click', () => removeIdentitySlot(slot));
+            renderIdentitySlot(slot);
+        });
+        // ---- Camera capture (one shared modal) ----
+        let identityCameraStream = null;
+        let identityCameraSlot = null;
+        let identityCameraShotBlob = null;
+        function identityCameraEls() {
+            return {
+                video: document.getElementById('identityCameraVideo'),
+                canvas: document.getElementById('identityCameraCanvas'),
+                shot: document.getElementById('identityCameraShot'),
+                error: document.getElementById('identityCameraError'),
+                capture: document.getElementById('identityCameraCapture'),
+                use: document.getElementById('identityCameraUse'),
+                retake: document.getElementById('identityCameraRetake')
+            };
+        }
+        function stopIdentityCamera() {
+            if (identityCameraStream) { identityCameraStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} }); identityCameraStream = null; }
+            const els = identityCameraEls();
+            if (els.video) els.video.srcObject = null;
+        }
+        async function openIdentityCamera(slot) {
+            identityCameraSlot = slot;
+            identityCameraShotBlob = null;
+            const els = identityCameraEls();
+            const modalEl = document.getElementById('identityCameraModal');
+            if (!modalEl || !els.video) return;
+            els.shot.classList.add('d-none');
+            els.video.classList.remove('d-none');
+            els.error.classList.add('d-none');
+            els.error.textContent = '';
+            els.capture.classList.remove('d-none');
+            els.use.classList.add('d-none');
+            els.retake.disabled = true;
+            if (window.bootstrap?.Modal) window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            else { modalEl.style.display = 'block'; modalEl.classList.add('show'); }
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Camera is not available in this browser. Use Upload instead.');
+                stopIdentityCamera();
+                identityCameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+                els.video.srcObject = identityCameraStream;
+                await els.video.play();
+            } catch (error) {
+                els.error.textContent = error?.message || 'Camera could not be started. Use Upload instead.';
+                els.error.classList.remove('d-none');
+                els.capture.classList.add('d-none');
+            }
+        }
+        function identityCameraCapture() {
+            const els = identityCameraEls();
+            if (!els.video || !els.canvas || !els.video.videoWidth) return;
+            els.canvas.width = els.video.videoWidth;
+            els.canvas.height = els.video.videoHeight;
+            els.canvas.getContext('2d').drawImage(els.video, 0, 0);
+            els.canvas.toBlob((blob) => {
+                if (!blob) { els.error.textContent = 'Could not capture the photo. Try again.'; els.error.classList.remove('d-none'); return; }
+                identityCameraShotBlob = blob;
+                els.shot.src = URL.createObjectURL(blob);
+                els.shot.classList.remove('d-none');
+                els.video.classList.add('d-none');
+                els.capture.classList.add('d-none');
+                els.use.classList.remove('d-none');
+                els.retake.disabled = false;
+            }, 'image/jpeg', 0.9);
+        }
+        function identityCameraUsePhoto() {
+            if (!identityCameraShotBlob || !identityCameraSlot) return;
+            const file = new File([identityCameraShotBlob], 'camera-' + identityCameraSlot + '.jpg', { type: 'image/jpeg' });
+            setIdentitySlotFile(identityCameraSlot, file);
+            const modalEl = document.getElementById('identityCameraModal');
+            if (window.bootstrap?.Modal && modalEl) window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            stopIdentityCamera();
+        }
+        function identityCameraRetake() {
+            const els = identityCameraEls();
+            identityCameraShotBlob = null;
+            els.shot.classList.add('d-none');
+            els.video.classList.remove('d-none');
+            els.capture.classList.remove('d-none');
+            els.use.classList.add('d-none');
+            els.retake.disabled = true;
+        }
+        document.getElementById('identityCameraCapture')?.addEventListener('click', identityCameraCapture);
+        document.getElementById('identityCameraUse')?.addEventListener('click', identityCameraUsePhoto);
+        document.getElementById('identityCameraRetake')?.addEventListener('click', identityCameraRetake);
+        document.getElementById('identityCameraModal')?.addEventListener('hidden.bs.modal', () => { stopIdentityCamera(); identityCameraShotBlob = null; });
+
         bindCustomerPopSearch();
         loadCustomerPopOptions('', false).catch(error => {
             console.error('[CUSTOMER POP UI] Initial POP selector setup failed:', error);

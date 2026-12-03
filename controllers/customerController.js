@@ -6,6 +6,9 @@ const resellerFinanceService = require("../services/resellerFinanceService");
 const {logAuditAction,getAdminId,getIpAddress}=require("../utils/auditLogger");
 const {evaluateCustomerBillingStatus}=require("../utils/billingStatus");
 const {normalizeMacAddress}=require("../utils/macAddress");
+const fs=require("fs");
+const path=require("path");
+const multer=require("multer");
 
 // The tunnel path to the router is slow: the RouterOS handshake alone can
 // exceed the service's 10s defaults. Router-touching ACTIONS pass this 30s
@@ -869,7 +872,7 @@ async function profile(req,res){
       id:dbUser?.id||null,username:clean(mtSecret?.name||dbUser?.username||username,100),
       full_name:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
       fullName:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
-      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),
+      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),nid:clean(dbUser?.nid,100),photo_url:clean(dbUser?.photo_url,500)||null,nid_front_url:clean(dbUser?.nid_front_url,500)||null,nid_back_url:clean(dbUser?.nid_back_url,500)||null,
       profile:profileName||clean(pppoeRow?.profile,100)||"—",package_name:clean(dbUser?.package_name||profileName||pppoeRow?.profile||"—",120),password:clean(mtSecret?.password||pppoeRow?.password||dbUser?.password||"",255),
       expiration_date:expiration||null,expirationDate:expiration||null,billing_cycle:clean(dbUser?.billing_cycle||"monthly",30),billing_duration_days:dbUser?.billing_duration_days==null?null:Number(dbUser.billing_duration_days),billing_expiry_override:Boolean(dbUser?.billing_expiry_override),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,paid_until:paidUntil||null,
       disabled:Boolean(mtSecret?.disabled??pppoeRow?.disabled),remote_address:clean(mtSecret?.remoteAddress||pppoeRow?.remote_address||dbUser?.remote_address,100),caller_id:clean(mtSecret?.callerId||pppoeRow?.caller_id||dbUser?.caller_id,100),
@@ -1423,7 +1426,7 @@ async function resolveCustomer360(idValue,tenantScope){
   const bytesOut=session?String(session.bytesOut??0):"0";
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
+    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -1724,4 +1727,101 @@ async function changeCustomerPackage(req,res){
   }catch(error){return errorResponse(res,error);}
 }
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+
+// ---- Customer identity photos (customer photo + NID front/back) ----
+// Uploaded files live under public/uploads/customers/ and only their
+// /uploads/customers/<id>-<slot>-<timestamp>.<ext> URLs are stored in
+// the customers row. Replaced files are deleted; only URLs matching the
+// expected per-customer pattern are ever unlinked.
+const IDENTITY_PHOTO_DIR = process.env.CUSTOMER_PHOTO_UPLOAD_DIR || path.join(__dirname, "..", "public", "uploads", "customers");
+fs.mkdirSync(IDENTITY_PHOTO_DIR, { recursive: true });
+const IDENTITY_PHOTO_SLOTS = { photo: "photo_url", nid_front: "nid_front_url", nid_back: "nid_back_url" };
+const IDENTITY_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+
+function detectIdentityImage(buffer) {
+  if (!buffer || buffer.length < 3) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return ".jpg";
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return ".png";
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return ".webp";
+  return null;
+}
+
+function isCustomerPhotoUrl(value) {
+  return /^\/uploads\/customers\/\d+-(photo|nid_front|nid_back)-\d+\.(jpg|jpeg|png|webp)$/.test(String(value || ""));
+}
+
+const identityPhotoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: IDENTITY_PHOTO_MAX_BYTES, files: 3 },
+  fileFilter(_req, file, cb) {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if ([".jpg", ".jpeg", ".png", ".webp"].includes(ext) && ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) return cb(null, true);
+    cb(Object.assign(new Error("Upload a JPG, PNG, or WEBP image (maximum 2 MB)."), { status: 415 }));
+  }
+}).fields([
+  { name: "photo", maxCount: 1 },
+  { name: "nid_front", maxCount: 1 },
+  { name: "nid_back", maxCount: 1 }
+]);
+
+function identityPhotoUploadError(err, _req, res, next) {
+  if (!err) return next();
+  return res.status(err.code === "LIMIT_FILE_SIZE" ? 413 : (err.status || 400)).json({ success: false, error: err.code === "LIMIT_FILE_SIZE" ? "Image must be 2 MB or smaller." : err.message });
+}
+
+async function uploadIdentityPhotos(req, res) {
+  const id = clean(req.params.id, 100);
+  if (!id) return res.status(400).json({ success: false, message: "Customer ID or username is required." });
+  try {
+    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    if (!current.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
+    const row = current.rows[0];
+    const files = req.files || {};
+    const removals = Object.keys(IDENTITY_PHOTO_SLOTS).filter((slot) => String(req.body?.["remove_" + slot] || "") === "1");
+    const provided = Object.keys(IDENTITY_PHOTO_SLOTS).filter((slot) => Array.isArray(files[slot]) && files[slot][0]);
+    if (!provided.length && !removals.length) return res.status(400).json({ success: false, message: "Choose a customer photo or NID photo to upload." });
+    const updates = {};
+    const writtenPaths = [];
+    const oldPaths = [];
+    try {
+      for (const slot of provided) {
+        const file = files[slot][0];
+        const ext = detectIdentityImage(file.buffer);
+        if (!ext) {
+          const error = new Error("Image content is invalid. Upload a JPG, PNG, or WEBP file.");
+          error.status = 415;
+          throw error;
+        }
+        const name = row.id + "-" + slot + "-" + Date.now() + ext;
+        const dest = path.join(IDENTITY_PHOTO_DIR, name);
+        await fs.promises.writeFile(dest, file.buffer, { flag: "wx", mode: 0o644 });
+        writtenPaths.push(dest);
+        updates[IDENTITY_PHOTO_SLOTS[slot]] = "/uploads/customers/" + name;
+        const oldUrl = String(row[IDENTITY_PHOTO_SLOTS[slot]] || "");
+        if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
+      }
+      for (const slot of removals) {
+        const column = IDENTITY_PHOTO_SLOTS[slot];
+        if (updates[column] !== undefined) continue;
+        updates[column] = null;
+        const oldUrl = String(row[column] || "");
+        if (isCustomerPhotoUrl(oldUrl)) oldPaths.push(path.join(IDENTITY_PHOTO_DIR, path.basename(oldUrl)));
+      }
+      const columns = Object.keys(updates);
+      const setClause = columns.map((column, i) => column + "=$" + (i + 1)).join(", ");
+      const params = columns.map((column) => updates[column]);
+      params.push(row.id);
+      const updated = await db.query("UPDATE customers SET " + setClause + ", updated_at=NOW() WHERE id=$" + (columns.length + 1) + " RETURNING photo_url, nid_front_url, nid_back_url", params);
+      for (const oldPath of oldPaths) await fs.promises.unlink(oldPath).catch(() => {});
+      const out = updated.rows[0] || {};
+      return res.json({ success: true, photo_url: out.photo_url || null, nid_front_url: out.nid_front_url || null, nid_back_url: out.nid_back_url || null });
+    } catch (error) {
+      for (const writtenPath of writtenPaths) await fs.promises.unlink(writtenPath).catch(() => {});
+      if (error.status) return res.status(error.status).json({ success: false, error: error.message });
+      throw error;
+    }
+  } catch (error) { return errorResponse(res, error); }
+}
+
+
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
