@@ -2639,8 +2639,8 @@
                                         <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-person"></i></span><input type="text" class="form-control" id="fullName" placeholder="e.g. John Doe" autocomplete="name" required></div>
                                     </div>
                                     <div class="col-lg-4">
-                                        <label for="phoneNumber" class="form-label">Phone Number <span class="text-danger">*</span></label>
-                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-telephone"></i></span><input type="tel" class="form-control" id="phoneNumber" placeholder="e.g. 01700000000" autocomplete="tel" required></div>
+                                        <label for="phoneNumber" class="form-label">Phone Number <span class="text-danger">*</span> <span id="phoneVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-telephone"></i></span><input type="tel" class="form-control" id="phoneNumber" placeholder="e.g. 01700000000" autocomplete="tel" required><button id="phoneVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="phoneVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="phoneVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="phoneVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="phoneVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="phoneVerifyStatus" class="form-text"></div></div>
                                     </div>
                                     <div class="col-lg-3">
                                         <label for="connectionDate" class="form-label">Connection Date <span class="text-danger">*</span></label>
@@ -2752,7 +2752,7 @@
                             <div class="card-custom-header"><i class="bi bi-bell text-success fs-5"></i><div><div class="fw-semibold">Contact &amp; Notification Channels</div><small class="text-muted fw-normal">One shared set of customer contact details used by Customer 360 and Edit Customer</small></div></div>
                             <div class="card-body p-4">
                                 <div class="row g-4">
-                                    <div class="col-md-6"><label for="customerEmail" class="form-label">Email Address</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input type="email" class="form-control" id="customerEmail" maxlength="254" placeholder="customer@example.com" autocomplete="email"></div></div>
+                                    <div class="col-md-6"><label for="customerEmail" class="form-label">Email Address <span id="emailVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input type="email" class="form-control" id="customerEmail" maxlength="254" placeholder="customer@example.com" autocomplete="email"><button id="emailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="emailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="emailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="emailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="emailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="emailVerifyStatus" class="form-text"></div></div></div>
                                     <div class="col-md-6"><label for="customerWhatsappPhone" class="form-label">WhatsApp Number</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-whatsapp"></i></span><input type="tel" class="form-control" id="customerWhatsappPhone" maxlength="40" placeholder="Leave blank to use primary phone" autocomplete="tel"></div><div class="form-text">Optional override; primary phone remains the default.</div></div>
 
 
@@ -2902,10 +2902,10 @@
           <div class="tab-pane fade" id="cp-tab-info">
             <div class="card border-0 shadow-sm"><div class="card-body"><div class="row g-3">
               <div class="col-md-6"><label class="form-label fw-semibold">Full Legal Name</label><input id="cpFullName" class="form-control"></div>
-              <div class="col-md-5"><label class="form-label fw-semibold">Primary Phone</label><input id="cpPhone" class="form-control"></div>
+              <div class="col-md-5"><label class="form-label fw-semibold">Primary Phone <span id="cpPhoneVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label><div class="input-group"><input id="cpPhone" class="form-control"><button id="cpPhoneVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpPhoneVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpPhoneVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpPhoneVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpPhoneVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpPhoneVerifyStatus" class="form-text"></div></div></div>
               <div class="col-md-1 d-flex align-items-end"><a id="cpWhatsapp" class="btn btn-success w-100" target="_blank" rel="noopener" title="WhatsApp"><i class="bi bi-whatsapp"></i></a></div>
               <div class="col-12"><div class="border rounded-3 p-3 p-md-4 bg-light-subtle"><div class="d-flex align-items-start gap-3 mb-3"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-chat-dots fs-5"></i></span><div><h6 class="fw-bold mb-1">Customer Contact &amp; Notifications</h6><div class="small text-muted">Save contact details now. Messages are sent only when the matching channel is configured in the main Notification Settings.</div></div></div><div class="row g-3">
-                <div class="col-md-6"><label class="form-label fw-semibold" for="cpEmail">Email Address</label><div class="input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input id="cpEmail" type="email" maxlength="254" class="form-control" placeholder="customer@example.com"></div></div>
+                <div class="col-md-6"><label class="form-label fw-semibold" for="cpEmail">Email Address <span id="cpEmailVerifiedBadge" class="badge text-bg-success d-none">Verified</span></label><div class="input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input id="cpEmail" type="email" maxlength="254" class="form-control" placeholder="customer@example.com"><button id="cpEmailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpEmailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpEmailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpEmailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpEmailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpEmailVerifyStatus" class="form-text"></div></div></div>
                 <div class="col-md-6"><label class="form-label fw-semibold" for="cpWhatsappNumber">WhatsApp Number <span class="badge text-bg-light border">Optional override</span></label><div class="input-group"><span class="input-group-text text-success"><i class="bi bi-whatsapp"></i></span><input id="cpWhatsappNumber" type="tel" maxlength="40" class="form-control" placeholder="Leave blank to use Primary Phone"></div><div class="form-text">If left blank, a valid Primary Phone is used as the default WhatsApp contact.</div></div>
 
 
@@ -8032,7 +8032,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const bill=modalEl.querySelector('#cpBillingStatus');if(bill)bill.value=String(customer.billing_status||'Unpaid').toLowerCase();
                 const disabled=Boolean(customer.disabled);const toggle=modalEl.querySelector('#cpSecretToggle');if(toggle){toggle.checked=!disabled;toggle.dataset.username=customer.username||name;}
                 const accountStatus=modalEl.querySelector('#cpAccountStatus');if(accountStatus)accountStatus.value=['active','suspended','expired'].includes(String(customer.status||'').toLowerCase())?String(customer.status).toLowerCase():(disabled?'suspended':(safeDate&&safeDate<today?'expired':'active'));
-                setVal('cpFullName',customer.fullName||customer.full_name||'');setVal('cpPhone',customer.phone||'');setVal('cpEmail',customer.email||'');setVal('cpWhatsappNumber',customer.whatsapp_phone||customer.whatsappPhone||'');setVal('cpAltPhone',customer.alternative_phone||'');
+                setVal('cpFullName',customer.fullName||customer.full_name||'');setVal('cpPhone',customer.phone||'');setVal('cpEmail',customer.email||'');setVal('cpWhatsappNumber',customer.whatsapp_phone||customer.whatsappPhone||'');hubPhoneVerification.setOriginal(customer.phone||'',customer.phone_verified_at);hubEmailVerification.setOriginal(customer.email||'',customer.email_verified_at);setVal('cpAltPhone',customer.alternative_phone||'');
                 const contactStatus=modalEl.querySelector('#cpNotificationReadiness');if(contactStatus){const validPhone=/^(?:\+?8801[3-9]\d{8}|01[3-9]\d{8})$/.test(String(customer.whatsapp_phone||customer.phone||'').replace(/[\s()-]/g,''));contactStatus.className='alert '+((customer.email||validPhone)?'alert-success':'alert-info')+' py-2 mb-0 small';contactStatus.innerHTML='<i class="bi '+((customer.email||validPhone)?'bi-check-circle':'bi-info-circle')+' me-1"></i>'+((customer.email||validPhone)?'Contact details saved. Actual delivery still depends on the corresponding sender being configured.':'Add a valid email or phone number. Sender configuration is managed separately.');}
                 setVal('cpAddress',customer.installation_address||'');setVal('cpOltPon',customer.olt_pon_port||'');setVal('cpDistribution',customer.distribution_box||'');
                 setVal('cpOnuMac',customer.onu_mac||'');setVal('cpOnuSerial',customer.onu_serial||'');setVal('cpFiberCore',customer.fiber_drop_core||'');
@@ -8113,7 +8113,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             set('password',customer.password||'');set('nidNumber',customer.nid||'');setIdentityPhotos(customer);
             set('installationAddress',customer.installationAddress||customer.installation_address||'');set('areaZone',customer.areaZone||customer.area_zone||'');
             set('fiberBox',customer.distributionBox||customer.distribution_box||customer.fiberBox||customer.fiber_box||customer.splitterBox||'');
-            set('customerEmail',customer.email||'');set('customerWhatsappPhone',customer.whatsapp_phone||customer.whatsappPhone||'');
+            set('customerEmail',customer.email||'');set('customerWhatsappPhone',customer.whatsapp_phone||customer.whatsappPhone||'');phoneVerification.setOriginal(customer.phone||customer.rawPhone||'',customer.phone_verified_at);emailVerification.setOriginal(customer.email||'',customer.email_verified_at);
             set('alternativePhone',customer.alternativePhone||customer.alternative_phone||'');set('oltPonPort',customer.oltPonPort||customer.olt_pon_port||'');
             set('onuMac',customer.onuMac||customer.onu_mac||'');set('onuSerial',customer.onuSerial||customer.onu_serial||'');set('fiberDropCore',customer.fiberDropCore||customer.fiber_drop_core||'');
             set('customerBillingCycle',customer.billingCycle||customer.billing_cycle||'monthly');set('customerBillingDays',customer.billingDurationDays??customer.billing_duration_days??'');
@@ -8152,7 +8152,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             expiryInput?.addEventListener('change',()=>{if(autoExpire&&expiryInput.value!==expiryInput.dataset.initialValue)autoExpire.checked=false;});
             daysInput?.addEventListener('input',()=>{if(autoExpire&&daysInput.value!==daysInput.dataset.initialValue)autoExpire.checked=false;});
             hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');hubLoading(b,true,'Syncing Customer...');try{const d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}finally{hubLoading(b,false,'Sync Customer to MikroTik');}});
-             hub()?.querySelector('#cpSaveBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)return;const b=m.querySelector('#cpSaveBtn');hubLoading(b,true,'Saving & Syncing...');try{const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,disabled:requestedStatus==='suspended'||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}const d=await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000});if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to save customer profile.');}finally{hubLoading(b,false,'Save & Sync');}});
+             hub()?.querySelector('#cpSaveBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)return;const b=m.querySelector('#cpSaveBtn');hubLoading(b,true,'Saving & Syncing...');try{const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,disabled:requestedStatus==='suspended'||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000});if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to save customer profile.');}finally{hubLoading(b,false,'Save & Sync');}});
             hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');hubLoading(b,true,'Renewing...');try{const d=await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}finally{hubLoading(b,false,'Renew +1 Month');}});
         }
 
@@ -8669,6 +8669,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         async function showAddCustomerForm() {
             purgeStuckBackdrops(); switchView('add-customer');
             const form=document.getElementById('addCustomerForm'); if(form){form.reset();form.classList.remove('was-validated');}
+            phoneVerification.reset();emailVerification.reset();
             const today=localDateValue(), connection=document.getElementById('connectionDate'), activation=document.getElementById('activationDate'), expiration=document.getElementById('expirationDate'), editId=document.getElementById('customerEditId');
             setCustomerDateValue(connection,today);setCustomerDateValue(activation,today);setCustomerDateValue(expiration,addCalendarMonths(today,1));if(editId)editId.value='';
             document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));updateCustomerValidityStatus();await loadCustomerPackages();
@@ -8901,7 +8902,9 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     billingExpiryOverride: !Boolean(document.getElementById('customerAutoExpire')?.checked),
                     billing_expiry_override: !Boolean(document.getElementById('customerAutoExpire')?.checked),
                     disabled: !Boolean(document.getElementById('customerAccountEnabled')?.checked),
-                    remarks: String(valueOf('customerRemarks')).trim()
+                    remarks: String(valueOf('customerRemarks')).trim(),
+                    phoneVerificationToken: phoneVerification.state.token || undefined,
+                    emailVerificationToken: emailVerification.state.token || undefined
                 };
 
                 const requiredFields = [
@@ -8920,6 +8923,14 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
                 if (missingField) {
                     throw new Error('Customer form field is missing or empty: ' + missingField[0]);
+                }
+
+                if (!phoneVerification.isVerified()) {
+                    throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');
+                }
+                const emailValue = String(payload.email || '').trim();
+                if (emailValue && !emailVerification.isVerified()) {
+                    throw new Error('Verify the email address first. Send the code and enter it before saving.');
                 }
 
                 const endpoint = editId
@@ -8956,6 +8967,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     : 'Customer saved and provisioned successfully in MikroTik.')) + (identityPhotoWarning ? '\n\nIdentity photos were not uploaded: ' + identityPhotoWarning : ''));
 
                 form.reset();
+                phoneVerification.reset();emailVerification.reset();
                 form.querySelectorAll('#connectionDate, #activationDate, #expirationDate').forEach(input => { if (input._flatpickr) input._flatpickr.clear(); });
                 form.classList.remove('was-validated');
                 const editField = document.getElementById('customerEditId');
@@ -8978,6 +8990,111 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             }
         }
 
+
+        // ---- Customer contact verification: WhatsApp OTP for phone, email OTP for email ----
+        // Verification is mandatory: the phone must be verified before a customer can be
+        // created, and an email (when entered) must be verified too. A changed phone/email
+        // needs a fresh code; an unchanged value keeps the stored stamp (legacy NULL included).
+        function makeVerificationController(channel, ids) {
+            const state = { verified: false, token: '', target: '', original: '', originalVerified: false, cooldownUntil: 0, timer: null };
+            const els = {};
+            ['verifyBtn', 'badge', 'box', 'codeInput', 'confirmBtn', 'resendBtn', 'status'].forEach(k => { els[k] = document.getElementById(ids[k]); });
+            const input = () => document.getElementById(ids.input);
+            function targetFromRaw(rawValue) {
+                if (channel === 'phone') {
+                    const digits = String(rawValue || '').replace(/[^0-9]/g, '');
+                    if (/^8801[3-9]\d{8}$/.test(digits)) return digits;
+                    if (/^01[3-9]\d{8}$/.test(digits)) return '88' + digits;
+                    return '';
+                }
+                return String(rawValue || '').trim().toLowerCase();
+            }
+            function target() { return targetFromRaw(input()?.value || ''); }
+            function render() {
+                const t = target();
+                const showVerified = (state.verified && state.target && state.target === t) || (state.original && state.original === t && state.originalVerified);
+                if (els.badge) els.badge.classList.toggle('d-none', !showVerified);
+                if (els.verifyBtn) els.verifyBtn.classList.toggle('d-none', showVerified);
+                if (els.box) els.box.classList.toggle('d-none', showVerified);
+                if (els.status && showVerified) els.status.textContent = 'Verified.';
+            }
+            function clear() {
+                state.verified = false; state.token = ''; state.target = '';
+                if (state.timer) { clearInterval(state.timer); state.timer = null; }
+                if (els.codeInput) els.codeInput.value = '';
+                if (els.resendBtn) { els.resendBtn.disabled = false; els.resendBtn.textContent = 'Resend code'; }
+                render();
+            }
+            function startCooldown(seconds) {
+                state.cooldownUntil = Date.now() + seconds * 1000;
+                if (state.timer) clearInterval(state.timer);
+                const tick = () => {
+                    const left = Math.ceil((state.cooldownUntil - Date.now()) / 1000);
+                    if (left <= 0) { clearInterval(state.timer); state.timer = null; if (els.resendBtn) { els.resendBtn.disabled = false; els.resendBtn.textContent = 'Resend code'; } return; }
+                    if (els.resendBtn) { els.resendBtn.disabled = true; els.resendBtn.textContent = 'Resend in ' + left + 's'; }
+                };
+                tick();
+                state.timer = setInterval(tick, 1000);
+            }
+            async function send() {
+                const t = target();
+                if (!t) { if (els.status) els.status.textContent = channel === 'phone' ? 'Enter a valid Bangladesh mobile number first.' : 'Enter a valid email address first.'; return; }
+                state.verified = false; state.token = ''; state.target = t;
+                if (els.status) els.status.textContent = 'Sending code...';
+                try {
+                    const res = await fetch('/api/customers/verify/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: t }) });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || data.success === false) throw new Error(data.message || 'Could not send the code.');
+                    if (els.box) els.box.classList.remove('d-none');
+                    if (els.status) els.status.textContent = 'Code sent. Enter the 6-digit code.';
+                    startCooldown(Number(data.retryAfterSeconds) || 60);
+                    els.codeInput?.focus();
+                } catch (error) {
+                    if (els.status) els.status.textContent = error.message || 'Could not send the code.';
+                }
+            }
+            async function confirm() {
+                const code = String(els.codeInput?.value || '').trim();
+                if (!/^\d{6}$/.test(code)) { if (els.status) els.status.textContent = 'Enter the 6-digit code.'; return; }
+                if (els.status) els.status.textContent = 'Checking code...';
+                try {
+                    const res = await fetch('/api/customers/verify/check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: state.target || target(), code }) });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || data.success === false) throw new Error(data.message || 'Invalid code.');
+                    state.verified = true; state.token = data.verificationToken || '';
+                    render();
+                } catch (error) {
+                    if (els.status) els.status.textContent = error.message || 'Invalid code.';
+                }
+            }
+            function isVerified() {
+                const t = target();
+                if (state.verified && state.target && state.target === t) return true;
+                if (state.original && state.original === t) return true;
+                return false;
+            }
+            function setOriginal(rawValue, verifiedAt) {
+                state.original = targetFromRaw(rawValue);
+                state.originalVerified = Boolean(verifiedAt);
+                state.verified = false; state.token = ''; state.target = '';
+                render();
+            }
+            function reset() { state.original = ''; state.originalVerified = false; clear(); }
+            els.verifyBtn?.addEventListener('click', send);
+            els.confirmBtn?.addEventListener('click', confirm);
+            els.resendBtn?.addEventListener('click', send);
+            input()?.addEventListener('input', () => {
+                const t = target();
+                if (state.verified && state.target === t) return;
+                if (state.original && state.original === t) { state.verified = false; state.target = ''; render(); return; }
+                if (state.verified) clear(); else render();
+            });
+            return { state, isVerified, setOriginal, reset, render };
+        }
+        const phoneVerification = makeVerificationController('phone', { input: 'phoneNumber', verifyBtn: 'phoneVerifyBtn', badge: 'phoneVerifiedBadge', box: 'phoneVerifyBox', codeInput: 'phoneVerifyCode', confirmBtn: 'phoneVerifyConfirmBtn', resendBtn: 'phoneVerifyResendBtn', status: 'phoneVerifyStatus' });
+        const emailVerification = makeVerificationController('email', { input: 'customerEmail', verifyBtn: 'emailVerifyBtn', badge: 'emailVerifiedBadge', box: 'emailVerifyBox', codeInput: 'emailVerifyCode', confirmBtn: 'emailVerifyConfirmBtn', resendBtn: 'emailVerifyResendBtn', status: 'emailVerifyStatus' });
+        const hubPhoneVerification = makeVerificationController('phone', { input: 'cpPhone', verifyBtn: 'cpPhoneVerifyBtn', badge: 'cpPhoneVerifiedBadge', box: 'cpPhoneVerifyBox', codeInput: 'cpPhoneVerifyCode', confirmBtn: 'cpPhoneVerifyConfirmBtn', resendBtn: 'cpPhoneVerifyResendBtn', status: 'cpPhoneVerifyStatus' });
+        const hubEmailVerification = makeVerificationController('email', { input: 'cpEmail', verifyBtn: 'cpEmailVerifyBtn', badge: 'cpEmailVerifiedBadge', box: 'cpEmailVerifyBox', codeInput: 'cpEmailVerifyCode', confirmBtn: 'cpEmailVerifyConfirmBtn', resendBtn: 'cpEmailVerifyResendBtn', status: 'cpEmailVerifyStatus' });
         document.getElementById('addCustomerForm')?.addEventListener('submit', handleCustomerSubmit);
         // ---- Customer identity photos: upload from device or capture with camera ----
         const IDENTITY_PHOTO_SLOTS = ['photo', 'nid_front', 'nid_back'];

@@ -800,7 +800,7 @@ function normalizeWhatsAppJid(value) {
   return normalizePhone(value) + "@s.whatsapp.net";
 }
 
-async function sendMessage({ to, message, event = "manual", userType = null } = {}) {
+async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false } = {}) {
   const history = require("./messageHistoryService");
   let result = null, failure = null;
   const body = String(message || "").slice(0, 4000);
@@ -816,7 +816,7 @@ async function sendMessage({ to, message, event = "manual", userType = null } = 
     throw error;
   } finally {
     await history.recordMessage({
-      channel: "whatsapp", to, message: body, event,
+      channel: "whatsapp", to, message: sensitive ? "[sensitive message payload omitted]" : body, event,
       status: failure ? "failed" : "sent",
       error: failure ? String(failure.message || failure) : null,
       gateway: "baileys",

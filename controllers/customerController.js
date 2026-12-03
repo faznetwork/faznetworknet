@@ -9,6 +9,7 @@ const {normalizeMacAddress}=require("../utils/macAddress");
 const fs=require("fs");
 const path=require("path");
 const multer=require("multer");
+const crypto = require("crypto");
 
 // The tunnel path to the router is slow: the RouterOS handshake alone can
 // exceed the service's 10s defaults. Router-touching ACTIONS pass this 30s
@@ -350,6 +351,19 @@ async function createCustomer(req, res) {
         [customer.username, customer.phone]
       );
       if (existing.rows.length) return { kind: "duplicate", match: existing.rows[0] };
+      // Mandatory verification: the phone must be verified before any
+      // customer is created, and an email (when entered) must be verified
+      // too. Tokens are single-use and bound to this exact phone/email.
+      const phoneTarget = normalizeVerificationPhone(customer.phone);
+      const emailTarget = customer.email ? normalizeVerificationEmail(customer.email) : null;
+      const phoneVerifiedAt = phoneTarget && (await consumeVerificationToken(client, { channel: "whatsapp", target: phoneTarget, token: req.body?.phoneVerificationToken })) ? new Date() : null;
+      if (!phoneVerifiedAt) return { kind: "verification_required", field: "phone" };
+      let emailVerifiedAt = null;
+      if (emailTarget) {
+        emailVerifiedAt = (await consumeVerificationToken(client, { channel: "email", target: emailTarget, token: req.body?.emailVerificationToken })) ? new Date() : null;
+        if (!emailVerifiedAt) return { kind: "verification_required", field: "email" };
+      }
+
 
       const inserted = await client.query(
         `INSERT INTO customers
@@ -357,8 +371,8 @@ async function createCustomer(req, res) {
           monthly_bill, nid, installation_address, area_zone, fiber_box, onu_mac, remarks, expiration_date,
           alternative_phone, olt_pon_port, distribution_box, onu_serial, fiber_drop_core, billing_cycle,
           billing_duration_days, billing_expiry_override, billing_status, paid_until, provisioning_status, status,
-          email, whatsapp_phone, telegram_link, facebook_link, pop_id, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,NOW(),NOW())
+          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW())
          RETURNING id, username`,
         [
           customer.fullName, customer.phone, customer.connectionDate, customer.username,
@@ -368,7 +382,7 @@ async function createCustomer(req, res) {
           customer.alternativePhone || null, null, customer.distributionBox || null, customer.onuSerial || null, customer.fiberDropCore || null,
           customer.billingCycle, customer.billingCycle==="custom_days"?customer.billingDurationDays:null, customer.billingExpiryOverride, customer.billingStatus,
           (dateStatus(customer.expirationDate)==="expired"&&!customer.billingExpiryOverride)?"expired":customer.disabled?"inactive":"active",
-          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId
+          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt
         ]
       );
       if (!inserted.rows.length) throw new Error("Customer insert did not return the created record.");
@@ -386,6 +400,15 @@ async function createCustomer(req, res) {
       return { kind: "created", inserted: inserted.rows[0], billing };
     });
 
+    if (creation.kind === "verification_required") {
+      return res.status(400).json({
+        success: false,
+        code: "VERIFICATION_REQUIRED",
+        message: creation.field === "email"
+          ? "Verify the email address first. Send the code and enter it before saving."
+          : "Verify the phone number first. Send the WhatsApp code and enter it before saving."
+      });
+    }
     if (creation.kind === "inactive_pop") {
       return res.status(400).json({
         success: false,
@@ -1346,7 +1369,32 @@ async function updateCustomer(req,res){
       if(packageChanged){try{await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);}catch(error){console.warn("[CUSTOMER UPDATE] Package change kick warning:",error.message);}}
     }
     const nextStatus=expired?"expired":effectiveDisabled?(requestedAccountStatus==="suspended"?"suspended":"inactive"):"active";
-    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment]);
+    // Mandatory contact verification: a changed phone/email needs a fresh
+    // single-use token; unchanged values keep the stored stamp (NULL for
+    // legacy customers is fine — editing them is not blocked).
+    const newPhone880 = normalizeVerificationPhone(phone);
+    const storedPhone880 = normalizeVerificationPhone(row.phone);
+    const phoneChanged = newPhone880 !== storedPhone880;
+    const newEmailLower = String(emailRaw || "").trim().toLowerCase();
+    const storedEmailLower = String(row.email || "").trim().toLowerCase();
+    const emailChanged = newEmailLower !== storedEmailLower;
+    let phoneVerifiedAt = row.phone_verified_at || null;
+    let emailVerifiedAt = row.email_verified_at || null;
+    if (phoneChanged) {
+      const ok = await consumeVerificationToken(db, { channel: "whatsapp", target: newPhone880, token: body.phoneVerificationToken });
+      if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_REQUIRED", message: "Verify the phone number first. Send the WhatsApp code and enter it before saving." });
+      phoneVerifiedAt = new Date();
+    }
+    if (emailChanged) {
+      if (newEmailLower) {
+        const ok = await consumeVerificationToken(db, { channel: "email", target: newEmailLower, token: body.emailVerificationToken });
+        if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_REQUIRED", message: "Verify the email address first. Send the code and enter it before saving." });
+        emailVerifiedAt = new Date();
+      } else {
+        emailVerifiedAt = null;
+      }
+    }
+    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
@@ -1426,7 +1474,7 @@ async function resolveCustomer360(idValue,tenantScope){
   const bytesOut=session?String(session.bytesOut??0):"0";
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
+    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -1750,6 +1798,160 @@ function isCustomerPhotoUrl(value) {
   return /^\/uploads\/customers\/\d+-(photo|nid_front|nid_back)-\d+\.(jpg|jpeg|png|webp)$/.test(String(value || ""));
 }
 
+
+// ---------------------------------------------------------------------------
+// Customer contact verification (WhatsApp OTP for phone, email OTP for
+// email). A customer may only be created once the phone is verified, and an
+// email is verified whenever one is entered. Codes are 6 digits, valid for
+// 10 minutes, stored as HMAC-SHA256 (never plain). A successful check issues
+// a single-use verification token (sha256 only, 30 minutes) that
+// create/update consume to stamp phone_verified_at / email_verified_at.
+// ---------------------------------------------------------------------------
+const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
+const VERIFICATION_TOKEN_TTL_MS = 30 * 60 * 1000;
+const VERIFICATION_MAX_SENDS_PER_HOUR = 3;
+const VERIFICATION_SEND_COOLDOWN_MS = 60 * 1000;
+const VERIFICATION_MAX_ATTEMPTS = 5;
+
+function verificationHashSecret() {
+  return process.env.OTP_HASH_SECRET || process.env.ADMIN_SESSION_SECRET || process.env.SESSION_SECRET || "";
+}
+
+function hashVerificationCode(channel, target, code) {
+  return crypto.createHmac("sha256", verificationHashSecret()).update(channel + ":" + target + ":" + code).digest("hex");
+}
+
+function hashVerificationToken(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex");
+}
+
+function safeEqualHex(a, b) {
+  try {
+    const left = Buffer.from(String(a || ""), "hex");
+    const right = Buffer.from(String(b || ""), "hex");
+    if (left.length !== right.length) return false;
+    return crypto.timingSafeEqual(left, right);
+  } catch (_) {
+    return false;
+  }
+}
+
+function normalizeVerificationPhone(value) {
+  const digits = String(value || "").replace(/[^0-9]/g, "");
+  if (/^8801[3-9]\d{8}$/.test(digits)) return digits;
+  if (/^01[3-9]\d{8}$/.test(digits)) return "88" + digits;
+  if (/^1[3-9]\d{8}$/.test(digits)) return "880" + digits;
+  return null;
+}
+
+function normalizeVerificationEmail(value) {
+  const email = String(value || "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+function verificationCodeMessage(code) {
+  return "FAZ NETWORK verification code: " + code + ". It expires in 10 minutes.";
+}
+
+async function sendVerificationCode(req, res) {
+  try {
+    const channel = String(req.body?.channel || "").trim().toLowerCase();
+    if (channel !== "whatsapp" && channel !== "email") {
+      return res.status(400).json({ success: false, message: "Choose WhatsApp or email verification." });
+    }
+    const target = channel === "whatsapp" ? normalizeVerificationPhone(req.body?.target) : normalizeVerificationEmail(req.body?.target);
+    if (!target) {
+      return res.status(400).json({ success: false, message: channel === "whatsapp" ? "Enter a valid Bangladesh mobile number (01XXXXXXXXX)." : "Enter a valid email address." });
+    }
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const sends = await db.query(
+      "SELECT created_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND created_at>$3 ORDER BY created_at DESC",
+      [channel, target, hourAgo]
+    );
+    if (sends.rows.length >= VERIFICATION_MAX_SENDS_PER_HOUR) {
+      return res.status(429).json({ success: false, code: "VERIFICATION_RATE_LIMITED", message: "Too many codes sent. Wait a while and try again." });
+    }
+    const last = sends.rows[0];
+    if (last && Date.now() - new Date(last.created_at).getTime() < VERIFICATION_SEND_COOLDOWN_MS) {
+      const waitSeconds = Math.ceil((VERIFICATION_SEND_COOLDOWN_MS - (Date.now() - new Date(last.created_at).getTime())) / 1000);
+      return res.status(429).json({ success: false, code: "VERIFICATION_RATE_LIMITED", retryAfterSeconds: waitSeconds, message: "Wait " + waitSeconds + " seconds before requesting another code." });
+    }
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashVerificationCode(channel, target, code);
+    const expiresAt = new Date(Date.now() + VERIFICATION_CODE_TTL_MS);
+    // A new code invalidates any earlier live code for the same target.
+    await db.query(
+      "UPDATE customer_verifications SET consumed_at=NOW() WHERE channel=$1 AND target=$2 AND consumed_at IS NULL",
+      [channel, target]
+    );
+    const inserted = await db.query(
+      "INSERT INTO customer_verifications (channel, target, code_hash, expires_at) VALUES ($1,$2,$3,$4) RETURNING id",
+      [channel, target, codeHash, expiresAt]
+    );
+    const rowId = inserted.rows[0]?.id;
+    try {
+      if (channel === "whatsapp") {
+        await require("../services/whatsappService").sendMessage({ to: target, message: verificationCodeMessage(code), event: "customer_verification", sensitive: true });
+      } else {
+        const sent = await require("../services/emailService").sendEmail({ to: target, subject: "FAZ NETWORK verification code", text: verificationCodeMessage(code), html: "<p>" + verificationCodeMessage(code) + "</p>", event: "customer_verification", sensitive: true });
+        if (!sent || sent.success === false) throw new Error((sent && sent.error) || "Email could not be sent. Check the email settings and try again.");
+      }
+    } catch (sendError) {
+      if (rowId) await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1", [rowId]);
+      return res.status(503).json({ success: false, code: "VERIFICATION_SEND_FAILED", message: sendError.message || "The verification code could not be sent. Try again." });
+    }
+    return res.json({ success: true, message: "Verification code sent.", retryAfterSeconds: VERIFICATION_SEND_COOLDOWN_MS / 1000 });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function checkVerificationCode(req, res) {
+  try {
+    const channel = String(req.body?.channel || "").trim().toLowerCase();
+    const code = String(req.body?.code || "").trim();
+    if ((channel !== "whatsapp" && channel !== "email") || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ success: false, message: "Enter the 6-digit verification code." });
+    }
+    const target = channel === "whatsapp" ? normalizeVerificationPhone(req.body?.target) : normalizeVerificationEmail(req.body?.target);
+    if (!target) return res.status(400).json({ success: false, message: "Invalid or expired code." });
+    const found = await db.query(
+      "SELECT id, code_hash, attempts, expires_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",
+      [channel, target]
+    );
+    const row = found.rows[0] || null;
+    if (!row) return res.status(400).json({ success: false, message: "Invalid or expired code." });
+    if (Number(row.attempts) >= VERIFICATION_MAX_ATTEMPTS) {
+      await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1", [row.id]);
+      return res.status(400).json({ success: false, message: "Too many wrong attempts. Request a new code." });
+    }
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ success: false, message: "Invalid or expired code." });
+    }
+    if (!safeEqualHex(hashVerificationCode(channel, target, code), row.code_hash)) {
+      const attempts = Number(row.attempts) + 1;
+      await db.query("UPDATE customer_verifications SET attempts=$1, consumed_at=CASE WHEN $1>=$2 THEN NOW() ELSE consumed_at END WHERE id=$3", [attempts, VERIFICATION_MAX_ATTEMPTS, row.id]);
+      return res.status(400).json({ success: false, attemptsRemaining: Math.max(0, VERIFICATION_MAX_ATTEMPTS - attempts), message: attempts >= VERIFICATION_MAX_ATTEMPTS ? "Too many wrong attempts. Request a new code." : "Invalid code. Try again." });
+    }
+    const token = crypto.randomBytes(32).toString("hex");
+    await db.query(
+      "UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=$1, token_expires_at=$2 WHERE id=$3",
+      [hashVerificationToken(token), new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS), row.id]
+    );
+    return res.json({ success: true, message: "Verified.", verificationToken: token, expiresInSeconds: VERIFICATION_TOKEN_TTL_MS / 1000 });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+// Atomically consumes a single-use verification token. Returns true only
+// when the token hash matches a live row for this channel+target. The code
+// check already set consumed_at on the row, so single-use is enforced by
+// nulling the token hash itself on consume, not by consumed_at.
+async function consumeVerificationToken(client, { channel, target, token }) {
+  if (!target || !token) return false;
+  const result = await client.query(
+    "UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=NULL, token_expires_at=NULL WHERE verification_token_hash=$1 AND channel=$2 AND target=$3 AND token_expires_at>NOW() RETURNING id",
+    [hashVerificationToken(token), channel, target]
+  );
+  return result.rows.length > 0;
+}
 const identityPhotoUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: IDENTITY_PHOTO_MAX_BYTES, files: 3 },
@@ -1824,4 +2026,4 @@ async function uploadIdentityPhotos(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, sendVerificationCode, checkVerificationCode, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

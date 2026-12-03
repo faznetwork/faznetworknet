@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS customers (
   photo_url TEXT NULL,
   nid_front_url TEXT NULL,
   nid_back_url TEXT NULL,
+  phone_verified_at TIMESTAMPTZ NULL,
+  email_verified_at TIMESTAMPTZ NULL,
   installation_address TEXT,
   fiber_box VARCHAR(150),
   onu_mac VARCHAR(100),
