@@ -109,6 +109,6 @@ test("Admin Brand & Identity form wires the avatar URL field and the sidebar liv
   assert.ok(admin.includes("setAvatarUrl:s.admin_avatar_url"), "settings load must populate the avatar URL field");
   assert.ok(admin.includes("kind==='avatar'?'setAvatarUrl'"), "avatar upload must update its text input");
   assert.ok(admin.includes("admin_avatar_url:document.getElementById('setAvatarUrl').value"), "Save must send admin_avatar_url");
-  assert.ok(admin.includes('span[data-key="brand"]'), "logo upload must update the sidebar brand header live");
+  assert.ok(admin.includes("document.querySelector('.sidebar-header .brand-lockup')"), "logo upload must update the sidebar brand header live");
   assert.ok(admin.includes("brandSpan.prepend(img)"), "sidebar logo img must be created when none exists yet");
 });

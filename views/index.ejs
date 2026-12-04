@@ -105,9 +105,13 @@ footer .border-t{border-color:#e2e8f0!important}
 #packages .bg-white\/\[0\.04\],#packages .bg-white\/5{background:#f1f5f9!important}
 #packages .text-emerald-300{color:#065f46!important}
 @media(max-width:767px){
- header>div{flex-wrap:wrap;gap:10px;padding-top:12px;padding-bottom:12px}
+ header>div{flex-wrap:wrap;gap:10px;padding-top:8px;padding-bottom:8px}
  header .brand-word{font-size:1.15rem;max-width:54%;overflow-wrap:anywhere}
- header nav.hidden{display:flex!important;order:3;width:100%;justify-content:center;gap:clamp(12px,5vw,24px);padding-top:8px;border-top:1px solid #e2e8f0;font-size:13px}
+ #landingNav{display:none}
+ #landingCtas{display:none}
+ header.mobile-nav-open #landingNav{display:flex!important;order:3;width:100%;flex-direction:column;align-items:stretch;gap:0;padding-top:8px;border-top:1px solid #e2e8f0;font-size:14px}
+ header.mobile-nav-open #landingNav a{display:block;padding:10px 4px;border-bottom:1px solid #f1f5f9}
+ header.mobile-nav-open #landingCtas{display:flex!important;order:4;width:100%;flex-wrap:wrap;gap:8px;padding-top:10px}
  header>div>div:last-child{margin-left:auto;gap:6px}
  #customerLoginBtn{white-space:nowrap;padding:9px 10px;font-size:12px}
  header a[href="/login"]{display:none!important}
@@ -206,7 +210,8 @@ footer .border-t{border-color:#cbd5e1!important}
 @media(max-width:767px){.online-payment-cta{padding:8px 9px;font-size:11px}header>div>div:last-child{flex-wrap:wrap}}
 .brand-logo-img{width:130px;height:100px;object-fit:contain}
 .brand-has-logo .brand-name-text{display:none}
-header .mx-auto{min-height:132px}
+header .mx-auto{min-height:116px}
+@media(max-width:767px){header .mx-auto{min-height:0}.brand-logo-img{height:64px;width:auto;max-width:110px}}
 
 </style>
 <script src="/js/date-format.js"></script>
@@ -286,19 +291,23 @@ header .mx-auto{min-height:132px}
 </head>
 <body class="text-slate-100">
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 lg:px-8">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
-    <nav class="hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex">
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex">
       <a href="#packages" class="hover:text-cyan-600">Packages</a>
       <a href="#coverage" class="hover:text-cyan-600">Coverage</a>
       <a href="#support" class="hover:text-cyan-600">Support</a>
     </nav>
-    <div class="flex items-center gap-2">
+    <div id="landingCtas" class="flex items-center gap-2">
       <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
       <button id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-cyan-700">Customer Login</button>
     </div>
   </div>
 </header>
+<script>
+(function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a,#landingCtas button').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
+</script>
 
 <main>
 <section class="overflow-hidden bg-slate-950 text-white">
