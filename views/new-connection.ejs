@@ -1,0 +1,161 @@
+<%
+const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
+const brandName=String(brand.company_name||"FAZ NETWORK");
+const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:"FAZ NETWORK, Bangladesh"));
+const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?helpline:"01339932887"));
+const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
+const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const safePackages=Array.isArray(typeof packages!=="undefined"?packages:[])?packages:[];
+const selectedPackageValue=String(typeof selectedPackage!=="undefined"?selectedPackage:"");
+const selectedPkg=safePackages.find(pkg=>String(pkg.id)===selectedPackageValue)||safePackages.find(pkg=>String(pkg.plan_name||pkg.profile_name||"").trim().toLowerCase()===selectedPackageValue.toLowerCase());
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="Request a new FAZ NETWORK home internet connection.">
+<title>New Connection Request | <%= esc(brandName) %></title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:dark;--bg:#070b14;--mint:#67f5c0;--cyan:#65dcff}*{scroll-behavior:smooth}body{font-family:Inter,sans-serif;background:var(--bg);color:#f8fafc}h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 8% 8%,rgba(16,185,129,.16),transparent 35%),radial-gradient(ellipse at 92% 12%,rgba(34,211,238,.14),transparent 32%),radial-gradient(ellipse at 80% 78%,rgba(139,92,246,.12),transparent 34%),#070b14}header{background:rgba(7,11,20,.82)!important;border-color:rgba(255,255,255,.09)!important}header a,header nav a{color:#d5e2f2}header a:hover,header nav a:hover{color:var(--mint)}.brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}.brand-has-logo .brand-name-text{display:none}@media(max-width:640px){.brand-logo-img{height:64px;max-width:110px}}.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(103,245,192,.25);border-radius:12px;padding:9px 13px;background:rgba(16,185,129,.09);color:#9bf6d2!important;font-size:12px;font-weight:800;white-space:nowrap}.online-payment-cta:hover{background:rgba(16,185,129,.16)}#customerLoginBtn{background:linear-gradient(110deg,#10b981,#22d3ee)!important;color:#06131b!important;box-shadow:0 0 26px rgba(34,211,238,.18)}header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:flex-start;gap:0;padding:8px 16px 14px;background:rgba(7,11,20,.97);border-bottom:1px solid rgba(255,255,255,.09)}header.mobile-nav-open #landingNav a{padding:10px 4px;width:100%}.form-card{background:linear-gradient(145deg,rgba(17,28,45,.96),rgba(9,16,28,.96));border:1px solid rgba(255,255,255,.105);border-radius:23px;box-shadow:0 18px 55px rgba(0,0,0,.18)}.form-label{display:block;margin-bottom:7px;font-size:12px;font-weight:700;letter-spacing:.04em;color:#c6d4e4}.form-input{width:100%;min-height:48px;border:1px solid rgba(255,255,255,.15);border-radius:12px;background:#07111e;color:#fff;outline:none;padding:12px 14px;font:400 14px Inter,system-ui,sans-serif}.form-input:focus{border-color:rgba(103,245,192,.55);box-shadow:0 0 0 3px rgba(16,185,129,.15)}.form-input::placeholder{color:#64748b}select.form-input option{background:#0e1828;color:#f8fafc}.cta-primary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:1px solid rgba(103,245,192,.2);border-radius:12px;padding:14px 16px;background:linear-gradient(105deg,#6bf0ba,#67dfff);color:#06141c;font-size:13px;font-weight:800;cursor:pointer;transition:transform .2s ease,filter .2s ease}.cta-primary:hover{transform:translateY(-1px);filter:brightness(1.08)}.cta-primary:disabled{opacity:.6;cursor:not-allowed;transform:none}.eyebrow{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(103,245,192,.23);border-radius:999px;background:rgba(16,185,129,.08);padding:9px 14px;color:#9bf6d2;font-size:10px;font-weight:800;letter-spacing:.19em}.gradient-text{background:linear-gradient(100deg,#7cf7c5 10%,#63dfff 52%,#b9a3ff 95%);-webkit-background-clip:text;background-clip:text;color:transparent}footer{background:rgba(6,10,18,.95)!important;border-color:rgba(255,255,255,.09)!important}footer p{color:#7f91a8!important}@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+</style>
+</head>
+<body class="text-slate-100">
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
+    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex">
+      <a href="/#packages" class="hover:text-cyan-600">Packages</a>
+      <a href="/#coverage" class="hover:text-cyan-600">Coverage</a>
+      <a href="/#support" class="hover:text-cyan-600">Support</a>
+    </nav>
+    <div id="landingCtas" class="flex items-center gap-2">
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
+      <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-cyan-700">Customer Login</a>
+    </div>
+  </div>
+</header>
+<script>
+(function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
+</script>
+
+<main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
+  <div class="text-center">
+    <span class="eyebrow">NEW CONNECTION</span>
+    <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Get <span class="gradient-text">connected.</span></h1>
+    <p class="mx-auto mt-4 max-w-xl text-base leading-7 text-slate-300">Tell us where you need internet and which package you want. Our team will call you back to confirm availability and schedule the installation.</p>
+  </div>
+
+  <% if(!safePackages.length){ %>
+  <div class="form-card mt-10 p-8 text-center">
+    <h2 class="text-xl font-extrabold">No packages are published right now</h2>
+    <p class="mt-3 text-sm leading-6 text-slate-300">Please call our helpline and our team will help you directly.</p>
+    <p class="mt-5 text-lg font-extrabold text-white">Helpline: <a class="text-emerald-300" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a></p>
+    <p class="mt-6"><a href="/#packages" class="text-sm font-bold text-cyan-300 hover:text-cyan-200">← Back to packages</a></p>
+  </div>
+  <% } else { %>
+  <div class="form-card mt-10 p-6 sm:p-8" id="requestFormCard">
+    <form id="newConnectionForm" novalidate>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <div>
+          <label class="form-label" for="reqName">Name</label>
+          <input id="reqName" name="name" class="form-input" type="text" maxlength="150" autocomplete="name" placeholder="Your full name" required>
+        </div>
+        <div>
+          <label class="form-label" for="reqPhone">Phone Number</label>
+          <input id="reqPhone" name="phone" class="form-input" type="tel" maxlength="20" autocomplete="tel" placeholder="01712345678" required>
+        </div>
+      </div>
+      <div class="mt-5">
+        <label class="form-label" for="reqAddress">Address</label>
+        <textarea id="reqAddress" name="address" class="form-input" rows="2" maxlength="1000" autocomplete="street-address" placeholder="House, road, area — full address where the connection is needed" required></textarea>
+      </div>
+      <div class="mt-5 grid gap-5 sm:grid-cols-2">
+        <div>
+          <label class="form-label" for="reqArea">Area / Zone</label>
+          <input id="reqArea" name="area" class="form-input" type="text" maxlength="150" placeholder="Your area or zone" required>
+        </div>
+        <div>
+          <label class="form-label" for="reqPackage">Package</label>
+          <select id="reqPackage" name="package" class="form-input" required>
+            <option value="">Choose a package</option>
+            <% safePackages.forEach(pkg=>{ const name=String(pkg.plan_name||pkg.profile_name||"Home").trim(); const speed=String(pkg.rate_limit||"").trim(); const price=Number(pkg.price); const duration=Math.max(1,Number(pkg.duration_months||1)); %>
+            <option value="<%= pkg.id %>"<%= selectedPkg&&String(selectedPkg.id)===String(pkg.id)?" selected":"" %>><%= esc(name) %><% if(speed){ %> — <%= esc(speed) %><% } %> — ৳<%= price.toLocaleString("en-BD",{maximumFractionDigits:0}) %> / <%= duration %> month<%= duration===1?"":"s" %></option>
+            <% }) %>
+          </select>
+        </div>
+      </div>
+      <div id="requestFormError" class="mt-5 hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800" role="alert"></div>
+      <button type="submit" class="cta-primary mt-6" id="requestSubmitBtn">Submit Request <span>↗</span></button>
+      <p class="mt-4 text-center text-xs leading-5 text-slate-400">By submitting, you agree to be contacted on the phone number above about this connection request. Helpline: <a class="font-bold text-slate-300" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a></p>
+    </form>
+  </div>
+  <div class="form-card mt-10 hidden p-8 text-center" id="requestSuccessCard">
+    <div class="mx-auto grid h-14 w-14 place-items-center rounded-full border border-emerald-400/30 bg-emerald-400/10 text-2xl text-emerald-300">✓</div>
+    <h2 class="mt-5 text-2xl font-extrabold">Request received</h2>
+    <p class="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-300">Thank you. Our team will call you back soon to confirm availability and schedule the installation.</p>
+    <p class="mt-4 text-sm text-slate-400">Request reference: <strong class="text-white" id="requestRef"></strong></p>
+    <p class="mt-6"><a href="/#packages" class="cta-primary mx-auto max-w-xs">Back to packages</a></p>
+  </div>
+  <% } %>
+</main>
+
+<footer class="border-t py-8">
+  <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 lg:px-8">
+    <p class="text-xs"><%= esc(copyrightText) %></p>
+    <p class="text-xs"><%= esc(safeOfficeAddress) %> · Helpline <%= esc(safeHelpline) %></p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var form=document.getElementById('newConnectionForm');
+  if(!form)return;
+  var errorBox=document.getElementById('requestFormError');
+  var submitBtn=document.getElementById('requestSubmitBtn');
+  function showErrors(messages){
+    errorBox.innerHTML=messages.map(function(m){return '<div>'+m.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>';}).join('');
+    errorBox.classList.remove('hidden');
+  }
+  form.addEventListener('submit',async function(event){
+    event.preventDefault();
+    errorBox.classList.add('hidden');
+    errorBox.innerHTML='';
+    submitBtn.disabled=true;
+    submitBtn.textContent='Sending…';
+    var payload={
+      name:document.getElementById('reqName').value.trim(),
+      phone:document.getElementById('reqPhone').value.trim(),
+      address:document.getElementById('reqAddress').value.trim(),
+      area:document.getElementById('reqArea').value.trim(),
+      package:document.getElementById('reqPackage').value
+    };
+    try{
+      var response=await fetch('/api/public/connection-requests',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
+      var data=await response.json().catch(function(){return {};});
+      if(!response.ok||!data.success){
+        var messages=Array.isArray(data.errors)&&data.errors.length?data.errors.map(function(e){return e.message||'Please check the form.';}):[data.message||'Unable to save your request. Please try again.'];
+        showErrors(messages);
+        submitBtn.disabled=false;
+        submitBtn.innerHTML='Submit Request <span>↗</span>';
+        return;
+      }
+      document.getElementById('requestRef').textContent='#'+data.id;
+      document.getElementById('requestFormCard').classList.add('hidden');
+      document.getElementById('requestSuccessCard').classList.remove('hidden');
+      window.scrollTo({top:0,behavior:'smooth'});
+    }catch(error){
+      showErrors(['Unable to save your request. Please try again or call the helpline.']);
+      submitBtn.disabled=false;
+      submitBtn.innerHTML='Submit Request <span>↗</span>';
+    }
+  });
+})();
+</script>
+</body>
+</html>

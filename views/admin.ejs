@@ -1988,6 +1988,9 @@
             <li class="menu-item">
                 <a href="/admin/dashboard" class="active" data-view-target="view-main-dashboard"><i class="bi bi-speedometer2"></i> <span data-key="dashboard">Dashboard</span></a>
             </li>
+            <li class="menu-item">
+                <a href="/admin/connection-requests" data-view-target="view-connection-requests"><i class="bi bi-person-plus"></i> <span>Connection Requests</span></a>
+            </li>
 
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
@@ -2328,6 +2331,12 @@
                 <div class="col-12"><div id="rbacTicketResult" class="small" role="status"></div><button class="btn btn-success" type="submit" id="rbacTicketSubmit">Create ticket</button></div>
               </form></div></div>
               <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Ticket</th><th>Customer</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Created</th><th>Action</th></tr></thead><tbody id="rbacTicketsBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading tickets…</td></tr></tbody></table></div></div>
+            </section>
+            <!-- VIEW: CONNECTION REQUESTS -->
+            <section id="view-connection-requests" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Connection Requests</h2><p class="text-muted mb-0">New connection leads from the public request form.</p></div><div class="d-flex gap-2 align-items-center"><select id="connectionRequestStatusFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter by status"><option value="all">All statuses</option><option value="pending">Pending</option><option value="contacted">Contacted</option><option value="installed">Installed</option><option value="cancelled">Cancelled</option></select><button class="btn btn-outline-success btn-sm" onclick="window.loadConnectionRequests(document.getElementById('connectionRequestStatusFilter')?.value || 'all')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div></div>
+              <div class="card card-custom mb-4" id="connectionRequestDetailsCard" style="display:none"><div class="card-custom-header"><i class="bi bi-person-lines-fill text-success"></i><span>Request details</span></div><div class="card-body" id="connectionRequestDetails"></div></div>
+              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Name</th><th>Phone</th><th>Address</th><th>Area</th><th>Package</th><th>Status</th><th>Submitted</th><th>Action</th></tr></thead><tbody id="connectionRequestsBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading requests…</td></tr></tbody></table></div></div>
             </section>
             <!-- VIEW: SECURITY AUDIT LOGS -->
             <section id="view-audit-logs" class="admin-view" style="display:none">
@@ -6317,6 +6326,102 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 return true;
             } catch (error) {
                 body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(error.message || 'Unable to load support tickets.') + '</td></tr>';
+                return false;
+            }
+        };
+
+
+        window.loadConnectionRequests = async function(status = 'all') {
+            const validStatuses = ['all', 'pending', 'contacted', 'installed', 'cancelled'];
+            const filter = validStatuses.includes(String(status || '').toLowerCase()) ? String(status || 'all').toLowerCase() : 'all';
+            const section = document.getElementById('view-connection-requests');
+            const body = document.getElementById('connectionRequestsBody');
+            const filterSelect = document.getElementById('connectionRequestStatusFilter');
+            if (!section || !body) return false;
+            if (typeof window.switchView === 'function') window.switchView('connection-requests');
+            setPageTitleSafe('Connection Requests');
+            if (filterSelect) {
+                filterSelect.value = filter;
+                if (!filterSelect.dataset.connectionRequestsBound) {
+                    filterSelect.dataset.connectionRequestsBound = '1';
+                    filterSelect.addEventListener('change', () => { window.loadConnectionRequests(filterSelect.value || 'all'); });
+                }
+            }
+            body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading requests…</td></tr>';
+            try {
+                const data = await window.jsonFetch('/api/admin/connection-requests?status=' + encodeURIComponent(filter));
+                const requests = Array.isArray(data.requests) ? data.requests : [];
+                const statusLabels = {pending:'Pending',contacted:'Contacted',installed:'Installed',cancelled:'Cancelled'};
+                body.innerHTML = requests.length ? requests.map(request => {
+                    const id = Number(request.id);
+                    const statusOptions = ['pending','contacted','installed','cancelled'].map(s =>
+                        '<option value="' + s + '"' + (request.status === s ? ' selected' : '') + '>' + statusLabels[s] + '</option>'
+                    ).join('');
+                    const badgeClass = request.status === 'installed' ? 'text-bg-success' : request.status === 'cancelled' ? 'text-bg-secondary' : request.status === 'contacted' ? 'text-bg-info' : 'text-bg-warning';
+                    return '<tr><td><strong>' + escapeHtml(request.name || '—') + '</strong></td>' +
+                        '<td class="text-nowrap">' + escapeHtml(request.phone || '—') + '</td>' +
+                        '<td>' + escapeHtml(request.address || '—') + '</td>' +
+                        '<td>' + escapeHtml(request.area || '—') + '</td>' +
+                        '<td>' + escapeHtml(request.package_name || '—') + (request.package_price != null ? '<div class="small text-muted">৳' + escapeHtml(String(request.package_price)) + '</div>' : '') + '</td>' +
+                        '<td><span class="badge ' + badgeClass + '">' + escapeHtml(statusLabels[request.status] || request.status || 'pending') + '</span><select class="form-select form-select-sm mt-1" aria-label="Request status" data-request-status="' + id + '">' + statusOptions + '</select></td>' +
+                        '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</td>' +
+                        '<td><button type="button" class="btn btn-sm btn-outline-success text-nowrap" data-request-view="' + id + '">View</button></td></tr>';
+                }).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No connection requests in this status.</td></tr>';
+                body.querySelectorAll('[data-request-status]').forEach(select => {
+                    select.addEventListener('change', async () => {
+                        const id = Number(select.dataset.requestStatus);
+                        const nextStatus = select.value;
+                        select.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({status: nextStatus})});
+                            await window.loadConnectionRequests(filter);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to update request.');
+                            select.disabled = false;
+                        }
+                    });
+                });
+                body.querySelectorAll('[data-request-view]').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        const id = Number(button.dataset.requestView);
+                        try {
+                            const data = await window.jsonFetch('/api/admin/connection-requests/' + id);
+                            const request = data.request || {};
+                            const card = document.getElementById('connectionRequestDetailsCard');
+                            const details = document.getElementById('connectionRequestDetails');
+                            if (!card || !details) return;
+                            details.innerHTML = '<dl class="row mb-0">'
+                                + '<dt class="col-sm-3">Name</dt><dd class="col-sm-9">' + escapeHtml(request.name || '—') + '</dd>'
+                                + '<dt class="col-sm-3">Phone</dt><dd class="col-sm-9">' + escapeHtml(request.phone || '—') + '</dd>'
+                                + '<dt class="col-sm-3">Address</dt><dd class="col-sm-9">' + escapeHtml(request.address || '—') + '</dd>'
+                                + '<dt class="col-sm-3">Area</dt><dd class="col-sm-9">' + escapeHtml(request.area || '—') + '</dd>'
+                                + '<dt class="col-sm-3">Package</dt><dd class="col-sm-9">' + escapeHtml(request.package_name || '—') + (request.package_speed ? ' · ' + escapeHtml(request.package_speed) : '') + (request.package_price != null ? ' · ৳' + escapeHtml(String(request.package_price)) : '') + '</dd>'
+                                + '<dt class="col-sm-3">Status</dt><dd class="col-sm-9">' + escapeHtml(request.status || 'pending') + '</dd>'
+                                + '<dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</dd>'
+                                + '<dt class="col-sm-3">Notes</dt><dd class="col-sm-9">' + escapeHtml(request.notes || '—') + '</dd></dl>'
+                                + '<div class="mt-3"><label class="form-label" for="connectionRequestNotes">Notes</label><textarea id="connectionRequestNotes" class="form-control" rows="2" maxlength="2000">' + escapeHtml(request.notes || '') + '</textarea></div>'
+                                + '<div class="mt-3 d-flex gap-2"><button type="button" class="btn btn-success btn-sm" id="connectionRequestSaveNotes">Save notes</button><span class="small align-self-center" id="connectionRequestNotesResult" role="status"></span></div>';
+                            card.style.display = 'block';
+                            document.getElementById('connectionRequestSaveNotes').addEventListener('click', async (event) => {
+                                const saveButton = event.currentTarget;
+                                const result = document.getElementById('connectionRequestNotesResult');
+                                saveButton.disabled = true;
+                                try {
+                                    await window.jsonFetch('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({notes: document.getElementById('connectionRequestNotes').value})});
+                                    if (result) { result.className = 'small text-success align-self-center'; result.textContent = 'Notes saved.'; }
+                                } catch (error) {
+                                    if (result) { result.className = 'small text-danger align-self-center'; result.textContent = error.message || 'Unable to save notes.'; }
+                                } finally { saveButton.disabled = false; }
+                            });
+                            card.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to load request details.');
+                        }
+                    });
+                });
+                return true;
+            } catch (error) {
+                body.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + escapeHtml(error.message || 'Unable to load connection requests.') + '</td></tr>';
                 return false;
             }
         };
@@ -10666,6 +10771,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/audit-logs': { view: 'audit' },
                     '/admin/live-logs': { view: 'live-logs' },
                     '/admin/network/maps': { view: 'maps' },
+                    '/admin/connection-requests': { view: 'connection-requests' },
                     '/admin/support/tickets': { view: 'support', category: 'all' },
                     '/admin/settings': { view: 'settings', section: 'brand' },
                     '/admin/settings/general': { view: 'settings', section: 'brand' },
@@ -10769,6 +10875,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'staff') return '/admin/staff';
                 if (normalized.view === 'audit') return '/admin/audit-logs';
                 if (normalized.view === 'maps') return '/admin/network/maps';
+                if (normalized.view === 'connection-requests') return '/admin/connection-requests';
                 if (normalized.view === 'support') return normalized.category === 'software' ? '/admin/support/software' : normalized.category === 'website' ? '/admin/support/website' : '/admin/support/tickets';
                 if (normalized.view === 'hr') return normalized.section === 'departments' ? '/admin/hr/departments' : normalized.section === 'added' ? '/admin/hr/employees/added' : '/admin/hr/employees';
                 if (normalized.view === 'network-diagram') return '/admin/network/diagram';
@@ -10865,6 +10972,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                         return true;
                     case 'maps': return callIfAvailable('loadGoogleMapTracking');
                     case 'support': return callIfAvailable('loadSupportTickets', [r.category || 'all']);
+                    case 'connection-requests': return callIfAvailable('loadConnectionRequests');
                     case 'hr': return callIfAvailable('loadHRModule', [r.section]);
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);

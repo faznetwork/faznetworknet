@@ -1,0 +1,139 @@
+'use strict';
+// New Connection Request leads: validation + storage for the public
+// /new-connection form. Package choice is always validated against the
+// real packages rows passed in by the caller - never invented here.
+const { normalizePhone, isValidBdWhatsAppPhone } = require('./notificationDispatcher');
+
+const STATUSES = ['pending', 'contacted', 'installed', 'cancelled'];
+
+function clean(value, max) {
+  return String(value ?? '').trim().slice(0, max);
+}
+
+function findPackage(packages, raw) {
+  const list = Array.isArray(packages) ? packages : [];
+  const wanted = String(raw ?? '').trim();
+  if (!wanted) return null;
+  if (/^\d+$/.test(wanted)) {
+    const byId = list.find((pkg) => String(pkg.id) === wanted);
+    if (byId) return byId;
+  }
+  const lowered = wanted.toLowerCase();
+  return list.find((pkg) => String(pkg.plan_name || pkg.profile_name || '').trim().toLowerCase() === lowered) || null;
+}
+
+function validateConnectionRequest(input, packages) {
+  const errors = [];
+  const name = clean(input && input.name, 150);
+  const address = clean(input && input.address, 1000);
+  const area = clean(input && input.area, 150);
+  const phone = normalizePhone(input && input.phone);
+  if (!name) errors.push({ field: 'name', message: 'Name is required.' });
+  if (!input || !String(input.phone ?? '').trim()) {
+    errors.push({ field: 'phone', message: 'Phone number is required.' });
+  } else if (!isValidBdWhatsAppPhone(phone)) {
+    errors.push({ field: 'phone', message: 'Enter a valid Bangladesh mobile number (e.g. 01712345678).' });
+  }
+  if (!address) errors.push({ field: 'address', message: 'Address is required.' });
+  if (!area) errors.push({ field: 'area', message: 'Area / Zone is required.' });
+  const pkg = findPackage(packages, input && input.package);
+  if (!pkg) errors.push({ field: 'package', message: 'Choose a package from the list.' });
+  if (errors.length) return { ok: false, errors, value: null };
+  return {
+    ok: true,
+    errors: [],
+    value: {
+      name,
+      phone,
+      address,
+      area,
+      package_id: pkg.id,
+      package_name: String(pkg.plan_name || pkg.profile_name || '').trim(),
+      package_speed: pkg.rate_limit == null ? null : String(pkg.rate_limit).trim(),
+      package_price: pkg.price == null ? null : Number(pkg.price),
+    },
+  };
+}
+
+function validationError(errors) {
+  const error = new Error((errors && errors[0] && errors[0].message) || 'Connection request validation failed.');
+  error.statusCode = 400;
+  error.validationErrors = errors;
+  return error;
+}
+
+async function createConnectionRequest(database, input, packages) {
+  const checked = validateConnectionRequest(input, packages);
+  if (!checked.ok) throw validationError(checked.errors);
+  const v = checked.value;
+  const result = await database.query(
+    'INSERT INTO connection_requests(name,phone,address,area,package_id,package_name,package_speed,package_price,status) ' +
+    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
+    [v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending']
+  );
+  return result.rows[0];
+}
+
+async function listConnectionRequests(database, status) {
+  const filter = String(status || 'all').toLowerCase();
+  if (filter !== 'all' && !STATUSES.includes(filter)) {
+    throw validationError([{ field: 'status', message: 'Unknown status filter.' }]);
+  }
+  if (filter === 'all') {
+    const result = await database.query(
+      'SELECT * FROM connection_requests ORDER BY created_at DESC LIMIT 500'
+    );
+    return result.rows;
+  }
+  const result = await database.query(
+    'SELECT * FROM connection_requests WHERE status=$1 ORDER BY created_at DESC LIMIT 500',
+    [filter]
+  );
+  return result.rows;
+}
+
+async function getConnectionRequest(database, id) {
+  const result = await database.query(
+    'SELECT * FROM connection_requests WHERE id=$1 LIMIT 1',
+    [Number(id)]
+  );
+  return result.rows[0] || null;
+}
+
+async function updateConnectionRequest(database, id, patch) {
+  const updates = {};
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'status')) {
+    const status = String(patch.status || '').toLowerCase();
+    if (!STATUSES.includes(status)) {
+      throw validationError([{ field: 'status', message: 'Status must be pending, contacted, installed or cancelled.' }]);
+    }
+    updates.status = status;
+  }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'notes')) {
+    updates.notes = clean(patch.notes, 2000);
+  }
+  if (!Object.keys(updates).length) {
+    throw validationError([{ field: 'patch', message: 'Nothing to update.' }]);
+  }
+  const sets = [];
+  const values = [];
+  if (updates.status !== undefined) { values.push(updates.status); sets.push('status=$' + values.length); }
+  if (updates.notes !== undefined) { values.push(updates.notes); sets.push('notes=$' + values.length); }
+  values.push(Number(id));
+  const result = await database.query(
+    'UPDATE connection_requests SET ' + sets.join(', ') + ', updated_at=NOW() WHERE id=$' + values.length + ' RETURNING *',
+    values
+  );
+  return result.rows[0] || null;
+}
+
+module.exports = {
+  STATUSES,
+  clean,
+  findPackage,
+  validateConnectionRequest,
+  createConnectionRequest,
+  listConnectionRequests,
+  getConnectionRequest,
+  updateConnectionRequest,
+};

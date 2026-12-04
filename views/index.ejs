@@ -358,7 +358,7 @@ header .mx-auto{min-height:116px}
           <div class="speed-display"><span class="speed-value"><%= esc(speedCallout) %></span><span class="speed-label"><%= match?"HIGH-SPEED BROADBAND":"PLAN SPEED" %></span></div>
           <div class="price-row"><div><span class="price-value">৳<%= price.toLocaleString("en-BD",{maximumFractionDigits:0}) %></span><span class="price-period"> / <%= duration %> month<%= duration===1?"":"s" %></span></div><span class="price-badge">MONTHLY</span></div>
           <ul class="feature-list"><li><span>✓</span> Fiber connectivity where available</li><li><span>✓</span> Streaming, study &amp; work ready</li><li><span>✓</span> Local customer support</li></ul>
-          <button type="button" class="cta-primary" data-open-support>Get Connected <span>↗</span></button>
+          <a href="/new-connection?package=<%= pkg.id %>" class="cta-primary" style="text-decoration:none">Get Connected <span>↗</span></a>
         </article>
       <% }) %>
     </div>
