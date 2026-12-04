@@ -1,4 +1,5 @@
 const db=require("../db");
+const brandMedia=require("../controllers/brandMediaController");
 const {normalizeProfileValidity,parseStoredValidity}=require("../services/hotspotProfileConfig");
 const credentials=require("../services/deviceCredentials");
 const routerDeviceService=require("../services/routerDeviceService");
@@ -235,13 +236,22 @@ async function updateSettings(req,res){
  try{
   const input=req.body?.settings&&typeof req.body.settings==="object"?req.body.settings:(req.body||{});
   const updates=[];
+  const BRAND_IMAGE_SLOTS={logo_url:"logo",favicon_url:"favicon",admin_avatar_url:"admin_avatar"};
+  const guardedKept=[];
   for(const [key,rule] of Object.entries(SETTINGS_RULES)){
    if(!Object.prototype.hasOwnProperty.call(input,key))continue;
    const raw=input[key];
    if(rule.secret&&String(raw??"").trim()==="")continue;
-   updates.push([key,validateSettingValue(key,raw,rule)]);
+   const value=validateSettingValue(key,raw,rule);
+   if(value===""&&BRAND_IMAGE_SLOTS[key]){
+    const slot=BRAND_IMAGE_SLOTS[key];
+    const stored=await db.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key]);
+    const asset=await db.query("SELECT 1 FROM brand_assets WHERE slot=$1 LIMIT 1",[slot]);
+    if(asset.rows&&asset.rows.length&&brandMedia.isBrandMediaUrl(String(stored.rows[0]?.value||""))){guardedKept.push(key);continue;}
+   }
+   updates.push([key,value]);
   }
-  if(!updates.length)throw new Error("No supported settings were supplied.");
+  if(!updates.length&&!guardedKept.length)throw new Error("No supported settings were supplied.");
   for(const [key,value] of updates)await upsertSetting(key,value);
   appSettingsService.invalidate();
   const all=await appSettingsService.getAllSettings();
@@ -250,7 +260,8 @@ async function updateSettings(req,res){
   safe.personal_payment_webhook_secret_configured=Boolean(all.personal_payment_webhook_secret);safe.email_apps_script_token_configured=Boolean(all.email_apps_script_token);
   safe.sms_api_key_configured=Boolean(all.sms_api_key);
   safe.sms_device_token_configured=Boolean(all.sms_device_token);safe.smtp_password_configured=Boolean(all.smtp_password);
-  return res.set("Cache-Control","no-store").json({success:true,message:"System settings saved. Cached branding/settings refreshed.",settings:safe,updatedKeys:updates.map(([key])=>key)});
+  const message=guardedKept.length?("System settings saved. Kept the saved brand image ("+guardedKept.join(", ")+") — upload a new image to replace it."):("System settings saved. Cached branding/settings refreshed.");
+   return res.set("Cache-Control","no-store").json({success:true,message,settings:safe,updatedKeys:updates.map(([key])=>key)});
  }catch(error){return errorResponse(res,error,400);}
 }
 async function publicSettings(req,res){
