@@ -1,0 +1,277 @@
+"use strict";
+// P0 #2/#3: public information pages, footer/BTRC, jargon removal,
+// /self-care redirect, legacy /login.html redirect, and SEO.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ejs = require("ejs");
+
+const root = path.join(__dirname, "..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+
+const BRAND = {
+  company_name: "FAZ NETWORK",
+  logo_url: "/api/brand-media/logo",
+  favicon_url: "/api/brand-media/favicon",
+  support_phone: "01339932887",
+  whatsapp_number: "8801339932887",
+  office_address: "FAZ NETWORK, Bangladesh",
+  btrc_license_number: "TEST-BTRC-123",
+  footer_copyright: "© {year} {company_name}. All Rights Reserved.",
+};
+
+const PAGES = [
+  { view: "about", heading: "About Us", file: "views/about.ejs" },
+  { view: "coverage", heading: "Coverage Area", file: "views/coverage.ejs" },
+  { view: "contact", heading: "Contact & Support", file: "views/contact.ejs" },
+  { view: "privacy", heading: "Privacy Policy", file: "views/privacy.ejs" },
+  { view: "terms", heading: "Terms & Conditions", file: "views/terms.ejs" },
+  { view: "refund", heading: "Refund & Cancellation Policy", file: "views/refund.ejs" },
+];
+
+const FOOTER_LINKS = ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund", "/self-care"];
+
+const JARGON = [
+  "PPPoE Home Fiber",
+  "PPPoE Subscriber",
+  "PPPoE username",
+  "Your PPPoE password",
+  "RouterOS device MAC",
+  "Connected to MikroTik",
+  "PPPoE Broadband Bill Payment",
+  "PPPoE Subscriber Username",
+  "renew your PPPoE line",
+];
+
+function render(view, locals) {
+  return ejs.render(read("views/" + view + ".ejs"), {
+    brandSettings: BRAND,
+    ...locals,
+  }, { filename: path.join(root, "views", view + ".ejs") });
+}
+
+test("new public pages render with their headings, footer links and BTRC licence", () => {
+  for (const page of PAGES) {
+    const locals = page.view === "coverage"
+      ? { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' }
+      : {};
+    const html = render(page.view, locals);
+    assert.ok(html.includes(page.heading), page.view + " is missing its heading");
+    for (const link of FOOTER_LINKS) {
+      assert.ok(html.includes('href="' + link + '"'), page.view + " footer is missing " + link);
+    }
+    assert.ok(html.includes("BTRC Licence: TEST-BTRC-123"), page.view + " footer must show the BTRC licence when configured");
+    assert.ok(html.includes("#f8fafc"), page.view + " must use the offwhite page background");
+    assert.ok(!html.includes("#070b14"), page.view + " must not reintroduce the dark background");
+    for (const jargon of ["PPPoE", "RouterOS", "MikroTik", "Dual-WAN", "Starlink"]) {
+      assert.ok(!html.includes(jargon), page.view + " exposes internal jargon: " + jargon);
+    }
+  }
+});
+
+test("footer hides the BTRC licence line when no licence is configured", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = ejs.render(read("views/about.ejs"), { brandSettings: noBtrc }, { filename: path.join(root, "views", "about.ejs") });
+  assert.ok(!html.includes("BTRC Licence:"), "BTRC line must not render without a licence number");
+});
+
+test("coverage renders exactly the areas from the database and no invented area", async () => {
+  const db = require("../db");
+  const controller = require("../controllers/publicPagesController");
+  const originalQuery = db.query;
+  db.query = async (sql) => {
+    assert.ok(String(sql).includes("area_zone"), "coverage must read areas from customers.area_zone");
+    assert.ok(String(sql).includes("connection_requests"), "coverage must also read areas from connection_requests");
+    return { rows: [{ area: "Dhanmondi" }, { area: "Uttara" }] };
+  };
+  let captured = null;
+  const res = { render(view, locals) { captured = { view, locals }; } };
+  try {
+    await controller.renderCoverage({}, res);
+  } finally {
+    db.query = originalQuery;
+  }
+  assert.equal(captured.view, "coverage");
+  assert.deepEqual(captured.locals.areas.map((a) => a.name), ["Dhanmondi", "Uttara"]);
+  assert.equal(captured.locals.areas[0].href, "/new-connection?area=Dhanmondi");
+  const html = render("coverage", captured.locals);
+  assert.ok(html.includes("Dhanmondi"));
+  assert.ok(html.includes("Uttara"));
+  assert.ok(html.includes('href="/new-connection?area=Dhanmondi"'));
+  assert.ok(html.includes('id="coverageCheckInput"'));
+  assert.ok(!html.includes("Banani"), "coverage must not invent areas");
+  assert.ok(!html.includes("Mirpur"), "coverage must not invent areas");
+});
+
+test("coverage shows an honest empty state when the database has no areas", async () => {
+  const db = require("../db");
+  const controller = require("../controllers/publicPagesController");
+  const originalQuery = db.query;
+  db.query = async () => ({ rows: [] });
+  let captured = null;
+  const res = { render(view, locals) { captured = { view, locals }; } };
+  try {
+    await controller.renderCoverage({}, res);
+  } finally {
+    db.query = originalQuery;
+  }
+  assert.deepEqual(captured.locals.areas, []);
+  const html = render("coverage", captured.locals);
+  assert.ok(html.includes("No published area list yet"));
+  assert.ok(html.includes('href="/new-connection"'));
+  assert.ok(!html.includes("Dhanmondi"));
+});
+
+test("public page controllers render their views", () => {
+  const controller = require("../controllers/publicPagesController");
+  for (const [fn, view] of [
+    ["renderAbout", "about"],
+    ["renderContact", "contact"],
+    ["renderPrivacy", "privacy"],
+    ["renderTerms", "terms"],
+    ["renderRefund", "refund"],
+  ]) {
+    let captured = null;
+    controller[fn]({}, { render(v, locals) { captured = { view: v, locals }; } });
+    assert.equal(captured.view, view, fn + " must render " + view);
+    assert.ok(String(captured.locals.title).length > 0);
+  }
+});
+
+test("new-connection prefills the area from ?area", async () => {
+  const db = require("../db");
+  const controller = require("../controllers/connectionRequestController");
+  const originalQuery = db.query;
+  const PACKAGES = [
+    { id: 1, plan_name: "Home 500", profile_name: "Home 500", rate_limit: "45 Mbps", price: 500, duration_months: 1 },
+  ];
+  db.query = async (sql) => {
+    if (String(sql).startsWith("SELECT id,plan_name")) return { rows: PACKAGES };
+    throw new Error("unexpected query: " + sql);
+  };
+  let captured = null;
+  const res = { render(view, locals) { captured = { view, locals }; } };
+  try {
+    await controller.renderNewConnectionPage({ query: { area: "Dhanmondi" } }, res);
+  } finally {
+    db.query = originalQuery;
+  }
+  assert.equal(captured.view, "new-connection");
+  assert.equal(captured.locals.selectedArea, "Dhanmondi");
+  const html = ejs.render(read("views/new-connection.ejs"), {
+    brandSettings: BRAND,
+    packages: PACKAGES,
+    selectedPackage: "",
+    selectedArea: captured.locals.selectedArea,
+    helpline: "01339932887",
+    error: null,
+    success: null,
+  }, { filename: path.join(root, "views", "new-connection.ejs") });
+  assert.ok(html.includes('id="reqArea"'), "area input must exist");
+  assert.ok(html.includes('value="Dhanmondi"'), "area input must be prefilled from ?area");
+});
+
+test("routes are wired: public pages, /self-care redirect, /login.html redirect before static", () => {
+  const server = read("server.js");
+  for (const route of ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund"]) {
+    assert.ok(server.includes('app.get("' + route + '",publicPagesController.render'), "missing route " + route);
+  }
+  assert.ok(server.includes('app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"))'));
+  assert.ok(server.includes('app.get("/login.html",(req,res)=>res.redirect(302,"/portal"))'));
+  const loginRedirectAt = server.indexOf('app.get("/login.html"');
+  const staticAt = server.indexOf("express.static(");
+  assert.ok(loginRedirectAt > 0 && staticAt > 0 && loginRedirectAt < staticAt,
+    "/login.html redirect must be registered BEFORE express.static so the stale page is never served");
+  assert.ok(server.includes('require("./controllers/publicPagesController")'));
+});
+
+test("homepage footer has the links column, BTRC licence and Self-Care link", () => {
+  const index = read("views/index.ejs");
+  for (const link of FOOTER_LINKS) {
+    assert.ok(index.includes('href="' + link + '"'), "homepage footer is missing " + link);
+  }
+  assert.ok(index.includes("BTRC Licence:"));
+  assert.ok(index.includes("<% if(safeBtrc){ %>"), "BTRC line must be conditional on safeBtrc");
+  assert.ok(index.includes('<a href="/self-care"'), "homepage header must link Self-Care");
+  assert.ok(!index.includes('<h3 class="font-black">Terms</h3><p class="mt-3 text-sm text-slate-500">Service terms, fair-use policies'),
+    "plain-text Terms column must be replaced by links");
+});
+
+test("homepage SEO tags are present", () => {
+  const index = read("views/index.ejs");
+  assert.ok(index.includes('rel="icon"'), "favicon link missing");
+  assert.ok(index.includes("brand.favicon_url"), "favicon must come from brand settings");
+  assert.ok(index.includes('property="og:title"'));
+  assert.ok(index.includes('property="og:description"'));
+  assert.ok(index.includes('property="og:type" content="website"'));
+  assert.ok(index.includes('property="og:url" content="https://faznetwork.com/"'));
+  assert.ok(index.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(index.includes('rel="canonical" href="https://faznetwork.com/"'));
+});
+
+test("robots.txt and sitemap.xml list the real public pages only", () => {
+  const robots = read("public/robots.txt");
+  for (const rule of ["Disallow: /admin/", "Disallow: /api/", "Disallow: /login", "Disallow: /reseller/"]) {
+    assert.ok(robots.includes(rule), "robots.txt is missing " + rule);
+  }
+  const sitemap = read("public/sitemap.xml");
+  for (const page of ["https://faznetwork.com/", "https://faznetwork.com/about", "https://faznetwork.com/coverage",
+    "https://faznetwork.com/contact", "https://faznetwork.com/privacy", "https://faznetwork.com/terms",
+    "https://faznetwork.com/refund", "https://faznetwork.com/new-connection",
+    "https://faznetwork.com/portal", "https://faznetwork.com/payment"]) {
+    assert.ok(sitemap.includes("<loc>" + page + "</loc>"), "sitemap is missing " + page);
+  }
+  assert.ok(!sitemap.includes("/self-care"), "sitemap must not list the /self-care redirect");
+  assert.ok(!sitemap.includes("login.html"), "sitemap must not list login.html");
+  assert.equal((sitemap.match(/<loc>/g) || []).length, 10, "sitemap must list exactly 10 pages");
+});
+
+test("customer-facing jargon is gone from index, portal, payment and dashboard", () => {
+  const index = read("views/index.ejs");
+  const portal = read("views/portal.ejs");
+  const payment = read("public/payment.html");
+  const dashboard = read("views/customer-dashboard.ejs");
+  for (const text of JARGON) {
+    assert.ok(!index.includes(text), "index.ejs still shows: " + text);
+    assert.ok(!portal.includes(text), "portal.ejs still shows: " + text);
+    assert.ok(!payment.includes(text), "payment.html still shows: " + text);
+    assert.ok(!dashboard.includes(text), "customer-dashboard.ejs still shows: " + text);
+  }
+  assert.ok(index.includes("<strong>Home Fiber</strong>"));
+  assert.ok(index.includes("Home Fiber Subscriber"));
+  assert.ok(index.includes('placeholder="Username or phone number"'));
+  assert.ok(index.includes('placeholder="Your password"'));
+  assert.ok(index.includes("where your device is registered."));
+  assert.ok(dashboard.includes("Home Fiber subscriber"));
+  assert.ok(dashboard.includes("renew your broadband line"));
+  assert.ok(dashboard.includes('href="/payment">Pay Bill'));
+  assert.ok(dashboard.includes('href="/payment">Pay Bill →</a>'));
+});
+
+test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device warning", () => {
+  const portal = read("views/portal.ejs");
+  const warning = "ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।";
+  assert.equal((portal.split(warning).length - 1), 4, "all four device warnings must use the plain sentence");
+  assert.ok(portal.includes("হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।"));
+  assert.ok(portal.includes('<div class="foot"><%= supportPhone %>'));
+  assert.ok(portal.includes('<span id="payNum"><%= supportPhone %></span>'));
+  assert.ok(portal.includes("<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>"));
+  assert.ok(!portal.includes('id="helpline-whatsapp" href="#"'), "WhatsApp link must not be href=\"#\"");
+  assert.ok(portal.includes('"<%= supportPhone %>"'), "JS helpline fallback must use the server-rendered value");
+  assert.equal((portal.split("01339932887").length - 1), 1, "the helpline literal must survive only as the brand-missing fallback in the preamble");
+  const html = render("portal", {});
+  assert.ok(html.includes(warning), "rendered portal must show the plain warning");
+  assert.ok(html.includes('href="https://wa.me/8801339932887"'), "rendered portal must link WhatsApp from brand settings");
+  assert.ok(!html.includes('href="#"'), "rendered portal must not contain href=\"#\"");
+});
+
+test("payment page uses broadband wording and loads WhatsApp from public settings", () => {
+  const payment = read("public/payment.html");
+  assert.ok(payment.includes("<h2>Broadband Bill Payment</h2>"));
+  assert.ok(payment.includes("<label for=\"subscriber-id\">Subscriber Username / ID</label>"));
+  assert.ok(payment.includes('id="whatsapp-support-link"'));
+  assert.ok(payment.includes('/api/settings/public'), "WhatsApp link must be set from /api/settings/public");
+  assert.ok(payment.includes("loadSupportLink"));
+  assert.ok(!payment.includes("PPPoE broadband bill"));
+});

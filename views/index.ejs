@@ -17,6 +17,15 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="description" content="FAZ NETWORK — fast fiber internet and smart hotspot services for home and business.">
 <title>FAZ NETWORK | Fiber Internet & Smart Hotspot</title>
+<% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
+<meta property="og:title" content="FAZ NETWORK | Fiber Internet & Smart Hotspot">
+<meta property="og:description" content="FAZ NETWORK — fast fiber internet and smart hotspot services for home and business.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://faznetwork.com/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FAZ NETWORK | Fiber Internet & Smart Hotspot">
+<meta name="twitter:description" content="FAZ NETWORK — fast fiber internet and smart hotspot services for home and business.">
+<link rel="canonical" href="https://faznetwork.com/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -298,6 +307,7 @@ header .mx-auto{min-height:116px}
       <a href="#packages" class="hover:text-cyan-600">Packages</a>
       <a href="#coverage" class="hover:text-cyan-600">Coverage</a>
       <a href="#support" class="hover:text-cyan-600">Support</a>
+      <a href="/self-care" class="hover:text-cyan-600">Self-Care</a>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
       <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
@@ -341,7 +351,7 @@ header .mx-auto{min-height:116px}
       <p class="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">Transparent pricing, reliable connectivity, and a plan that fits the way you live, work and play.</p>
     </div>
     <div class="mx-auto mt-9 flex max-w-xl flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-2 sm:flex-row" role="tablist" aria-label="Internet package category">
-      <button type="button" id="pppoeTab" class="package-tab is-active" role="tab" aria-selected="true" aria-controls="pppoePanel" data-package-tab="pppoe"><span class="tab-icon">⌁</span><span><strong>PPPoE Home Fiber</strong><small>High-speed monthly broadband</small></span></button>
+      <button type="button" id="pppoeTab" class="package-tab is-active" role="tab" aria-selected="true" aria-controls="pppoePanel" data-package-tab="pppoe"><span class="tab-icon">⌁</span><span><strong>Home Fiber</strong><small>High-speed monthly broadband</small></span></button>
       <button type="button" id="hotspotTab" class="package-tab" role="tab" aria-selected="false" aria-controls="hotspotPanel" data-package-tab="hotspot"><span class="tab-icon">⌁</span><span><strong>Hotspot WiFi Zones</strong><small>Voucher, time &amp; data passes</small></span></button>
     </div>
     <div class="mt-9 flex flex-wrap items-center justify-between gap-3">
@@ -383,7 +393,7 @@ header .mx-auto{min-height:116px}
     <div><div class="text-xl font-black">FAZ <span class="text-cyan-600">NETWORK</span></div><p class="mt-3 text-sm text-slate-500">Fiber Internet &amp; Smart Hotspot services.</p></div>
     <div><h3 class="font-black">Support</h3><p class="mt-3 text-sm text-slate-500">24/7 Helpline: <%= esc(safeHelpline) %></p><button id="supportBtnFooter" class="mt-3 text-sm font-bold text-cyan-600">WhatsApp Support</button></div>
     <div><h3 class="font-black">Office</h3><p class="mt-3 text-sm text-slate-500"><%= esc(safeOfficeAddress) %></p></div>
-    <div><h3 class="font-black">Terms</h3><p class="mt-3 text-sm text-slate-500">Service terms, fair-use policies and applicable BTRC regulatory requirements apply.</p></div>
+    <div><h3 class="font-black">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-500"><li><a class="hover:text-emerald-800" href="/about">About Us</a></li><li><a class="hover:text-emerald-800" href="/coverage">Coverage Area</a></li><li><a class="hover:text-emerald-800" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-emerald-800" href="/self-care">Self-Care</a></li><li><a class="hover:text-emerald-800" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-emerald-800" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-emerald-800" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-500">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
   </div>
   <div class="border-t border-slate-100 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
 </footer>
@@ -418,12 +428,12 @@ header .mx-auto{min-height:116px}
 <div id="customerLoginModal" class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/70 p-4">
   <div class="my-auto w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
     <div class="flex items-start justify-between"><div><p class="text-xs font-black uppercase tracking-widest text-cyan-600">Secure Self-Care</p><h2 class="mt-1 text-2xl font-black">Customer Login</h2><p class="mt-1 text-sm text-slate-500">Sign in to view your own account only.</p></div><button id="closeCustomerLogin" type="button" aria-label="Close login" class="rounded-lg px-2 text-2xl text-slate-400 hover:bg-slate-100">×</button></div>
-    <div class="mt-6 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1"><button type="button" data-login-type="pppoe" class="customer-type rounded-xl bg-white px-3 py-3 text-sm font-black text-cyan-700 shadow-sm">PPPoE Subscriber</button><button type="button" data-login-type="hotspot" class="customer-type rounded-xl px-3 py-3 text-sm font-black text-slate-500">Hotspot Subscriber</button></div>
+    <div class="mt-6 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1"><button type="button" data-login-type="pppoe" class="customer-type rounded-xl bg-white px-3 py-3 text-sm font-black text-cyan-700 shadow-sm">Home Fiber Subscriber</button><button type="button" data-login-type="hotspot" class="customer-type rounded-xl px-3 py-3 text-sm font-black text-slate-500">Hotspot Subscriber</button></div>
     <form id="customerLoginForm" class="mt-5 space-y-4">
       <input id="loginType" type="hidden" value="pppoe">
-      <div><label id="loginIdentifierLabel" for="loginIdentifier" class="mb-1 block text-sm font-bold">Username or registered phone</label><input id="loginIdentifier" required autocomplete="username" maxlength="120" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="PPPoE username or phone number"></div>
-      <div id="loginPasswordWrap"><label for="loginPassword" class="mb-1 block text-sm font-bold">Password</label><input id="loginPassword" required type="password" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="Your PPPoE password"></div>
-      <p id="hotspotLoginHint" class="hidden rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Use your registered phone to view self-care. For Wi-Fi access, enter it on the device captive login page, where the MAC is bound.</p>
+      <div><label id="loginIdentifierLabel" for="loginIdentifier" class="mb-1 block text-sm font-bold">Username or registered phone</label><input id="loginIdentifier" required autocomplete="username" maxlength="120" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="Username or phone number"></div>
+      <div id="loginPasswordWrap"><label for="loginPassword" class="mb-1 block text-sm font-bold">Password</label><input id="loginPassword" required type="password" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="Your password"></div>
+      <p id="hotspotLoginHint" class="hidden rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Use your registered phone to view self-care. For Wi-Fi access, enter it on the device captive login page, where your device is registered.</p>
       <div id="loginError" role="alert" class="hidden rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"></div>
       <button id="loginSubmit" class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-black text-white hover:bg-cyan-700 disabled:opacity-60">Login to Account</button>
     </form>
@@ -578,7 +588,7 @@ header .mx-auto{min-height:116px}
       button.classList.toggle("text-cyan-700",active);button.classList.toggle("text-slate-500",!active);
     });
     $("loginIdentifierLabel").textContent=type==="hotspot"?"11-digit mobile number":"Username or registered phone";
-    $("loginIdentifier").placeholder=type==="hotspot"?"01XXXXXXXXX":"PPPoE username or phone number";
+    $("loginIdentifier").placeholder=type==="hotspot"?"01XXXXXXXXX":"Username or phone number";
     $("loginIdentifier").inputMode=type==="hotspot"?"numeric":"text";
     $("loginIdentifier").maxLength=type==="hotspot"?11:120;
     $("loginPasswordWrap").classList.toggle("hidden",type==="hotspot");

@@ -38,6 +38,7 @@ async function renderNewConnectionPage(req, res) {
       title: 'New Connection Request · FAZ NETWORK',
       packages,
       selectedPackage: String(req.query && req.query.package ? req.query.package : ''),
+      selectedArea: String(req.query && req.query.area ? req.query.area : ''),
       helpline,
       error: null,
       success: null,

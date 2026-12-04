@@ -27,6 +27,7 @@ const adminSecurityRoutes=require("./routes/adminSecurityRoutes");
 const automationCallController=require("./controllers/automationCallController");
 const automationCallRoutes=require("./routes/automationCallRoutes");
 const connectionRequestController=require("./controllers/connectionRequestController");
+const publicPagesController=require("./controllers/publicPagesController");
 const androidGateway=require("./services/androidGateway");
 const appSettingsService=require("./services/appSettings");
 const settingsController=require("./controllers/settingsController");
@@ -69,7 +70,8 @@ const sessionMiddleware=session({
 });
 app.use(sessionMiddleware);
 app.use(express.json({limit:"1mb"}));
-app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.use(express.static(path.join(__dirname,"public")));
+app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>res.redirect(302,"/portal"));
+app.use(express.static(path.join(__dirname,"public")));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.
 app.use(async(req,res,next)=>{try{res.locals.brandSettings=await appSettingsService.getBrandSettings();}catch(_){res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",logo_url:"",favicon_url:"",support_phone:"01339932887",whatsapp_number:"",office_address:"FAZ NETWORK, Bangladesh",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved."}));}next();});
@@ -115,6 +117,7 @@ app.post("/logout",async(req,res)=>{
   });
 });
 app.get("/portal",(_req,res)=>res.render("portal",{title:"FAZ NETWORK Hotspot Portal"}));
+app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"));
 
 app.get("/customer/dashboard",(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");res.set("Pragma","no-cache");res.set("Expires","0");return res.render("customer-dashboard",{title:"FAZ NETWORK Customer Self-Care"});});
 // Normalize the trailing-slash admin entry point before the SPA router reads window.location.pathname.
@@ -173,6 +176,12 @@ app.get("/",async (req,res)=>{
 });
 
 app.get("/new-connection",connectionRequestController.renderNewConnectionPage);
+app.get("/about",publicPagesController.renderAbout);
+app.get("/coverage",publicPagesController.renderCoverage);
+app.get("/contact",publicPagesController.renderContact);
+app.get("/privacy",publicPagesController.renderPrivacy);
+app.get("/terms",publicPagesController.renderTerms);
+app.get("/refund",publicPagesController.renderRefund);
 app.get("/router",requireRole(["super_admin"]),(req,res)=>res.render("settings",{title:"Router Settings",page:"router",routerHost:String(process.env.ROUTER_HOST||""),routerPort:Number.parseInt(process.env.ROUTER_PORT||"8728",10)}));
 // Resolve the configured webhook path before other POST routes so an admin-selected
 // custom endpoint remains usable even when its path overlaps an existing API path.

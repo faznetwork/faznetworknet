@@ -7,6 +7,7 @@ const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. Al
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const safePackages=Array.isArray(typeof packages!=="undefined"?packages:[])?packages:[];
 const selectedPackageValue=String(typeof selectedPackage!=="undefined"?selectedPackage:"");
+const selectedAreaValue=String(typeof selectedArea!=="undefined"?selectedArea:"");
 const selectedPkg=safePackages.find(pkg=>String(pkg.id)===selectedPackageValue)||safePackages.find(pkg=>String(pkg.plan_name||pkg.profile_name||"").trim().toLowerCase()===selectedPackageValue.toLowerCase());
 %>
 <!DOCTYPE html>
@@ -78,7 +79,7 @@ const selectedPkg=safePackages.find(pkg=>String(pkg.id)===selectedPackageValue)|
       <div class="mt-5 grid gap-5 sm:grid-cols-2">
         <div>
           <label class="form-label" for="reqArea">Area / Zone</label>
-          <input id="reqArea" name="area" class="form-input" type="text" maxlength="150" placeholder="Your area or zone" required>
+          <input id="reqArea" name="area" class="form-input" type="text" maxlength="150" placeholder="Your area or zone" value="<%= esc(selectedAreaValue) %>" required>
         </div>
         <div>
           <label class="form-label" for="reqPackage">Package</label>

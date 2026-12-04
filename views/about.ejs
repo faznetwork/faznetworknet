@@ -1,0 +1,96 @@
+<%
+const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
+const brandName=String(brand.company_name||"FAZ NETWORK");
+const safeOfficeAddress=String(brand.office_address||"FAZ NETWORK, Bangladesh");
+const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,"");
+const safeHelpline=String(brand.support_phone||"01339932887");
+const safeBtrc=String(brand.btrc_license_number||"");
+const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
+const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const waDigits=safeWhatsapp.indexOf("0")===0?"880"+safeWhatsapp.slice(1):safeWhatsapp;
+const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/[^0-9+]/g,""));
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="About FAZ NETWORK — fiber internet and smart hotspot services for home and business, with local support.">
+<title>About Us | <%= esc(brandName) %></title>
+<% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:light;--bg:#f8fafc;--mint:#065f46;--cyan:#065f46}html{background:#f8fafc}*{scroll-behavior:smooth}body{font-family:Inter,sans-serif;background:#f8fafc;color:#0f172a}h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}body:before{display:none}header{background:#fff!important;border-color:#e2e8f0!important}header a,header nav a{color:#334155}header a:hover,header nav a:hover{color:var(--mint)}.brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}.brand-has-logo .brand-name-text{display:none}@media(max-width:640px){.brand-logo-img{height:64px;max-width:110px}}.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #a7f3d0;border-radius:12px;padding:9px 13px;background:#ecfdf5;color:#065f46!important;font-size:12px;font-weight:800;white-space:nowrap}.online-payment-cta:hover{background:#d1fae5}#customerLoginBtn{background:#065f46!important;color:#fff!important;box-shadow:none}#customerLoginBtn:hover{background:#064e3b!important}header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:flex-start;gap:0;padding:8px 16px 14px;background:#fff;border-bottom:1px solid #e2e8f0}header.mobile-nav-open #landingNav a{padding:10px 4px;width:100%}.form-card{background:#fff;border:1px solid #e2e8f0;border-radius:23px;box-shadow:0 8px 24px rgba(15,23,42,.06)}.form-label{display:block;margin-bottom:7px;font-size:12px;font-weight:700;letter-spacing:.04em;color:#334155}.form-input{width:100%;min-height:48px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0f172a;outline:none;padding:12px 14px;font:400 14px Inter,system-ui,sans-serif}.form-input:focus{border-color:#065f46;box-shadow:0 0 0 3px rgba(6,95,70,.12)}.form-input::placeholder{color:#94a3b8}select.form-input option{background:#fff;color:#0f172a}.cta-primary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:1px solid #065f46;border-radius:12px;padding:14px 16px;background:#065f46;color:#fff;font-size:13px;font-weight:800;cursor:pointer;transition:transform .2s ease,background .2s ease}.cta-primary:hover{transform:translateY(-1px);background:#064e3b}.cta-primary:disabled{opacity:.6;cursor:not-allowed;transform:none}.eyebrow{display:inline-flex;align-items:center;gap:10px;border:1px solid #a7f3d0;border-radius:999px;background:#ecfdf5;padding:9px 14px;color:#065f46;font-size:10px;font-weight:800;letter-spacing:.19em}.gradient-text{color:#065f46}footer{background:#f8fafc!important;border-color:#e2e8f0!important}footer p{color:#64748b!important}@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+</style>
+</head>
+<body class="text-slate-900">
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
+    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
+      <a href="/#packages" class="hover:text-emerald-800">Packages</a>
+      <a href="/#coverage" class="hover:text-emerald-800">Coverage</a>
+      <a href="/#support" class="hover:text-emerald-800">Support</a>
+      <a href="/self-care" class="hover:text-emerald-800">Self-Care</a>
+    </nav>
+    <div id="landingCtas" class="flex items-center gap-2">
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
+      <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-emerald-900">Customer Login</a>
+    </div>
+  </div>
+</header>
+<script>
+(function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
+</script>
+
+<main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
+  <div class="text-center">
+    <span class="eyebrow">ABOUT US</span>
+    <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">About <span class="gradient-text">FAZ NETWORK.</span></h1>
+  </div>
+
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">FAZ NETWORK provides fiber internet and smart hotspot services for homes and businesses. We focus on three things: a reliable connection, clear monthly pricing, and local support you can actually reach.</p>
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">What we do</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li><strong class="text-slate-900">Home fiber internet</strong> — monthly packages listed on our homepage. Request a connection and our team calls you back to confirm availability and schedule the installation.</li>
+      <li><strong class="text-slate-900">Smart hotspot</strong> — Wi-Fi packages and vouchers you can buy and use from the hotspot portal.</li>
+      <li><strong class="text-slate-900">Self-care</strong> — check your validity, usage and payment history, and pay your bill online by verifying your payment TrxID.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">How we work</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li><strong class="text-slate-900">Request</strong> — fill in the new connection form with your name, phone, address and area.</li>
+      <li><strong class="text-slate-900">Confirm</strong> — our team calls you back to confirm availability and arrange installation.</li>
+      <li><strong class="text-slate-900">Pay</strong> — pay your monthly bill with bKash, Nagad, Rocket or Upay (Send Money) and verify the TrxID on the payment page.</li>
+      <li><strong class="text-slate-900">Support</strong> — call the helpline or message us on WhatsApp when you need help.</li>
+    </ul>
+  </div>
+  
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Talk to our support team</h2>
+    <p class="mt-3 text-sm leading-6 text-slate-600">Call or message us any time. If you lost a payment TrxID, keep your phone number and payment details ready — the team will verify them with you.</p>
+    <p class="mt-5 text-lg font-extrabold text-slate-900">Helpline: <a class="text-emerald-800" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a></p>
+    <p class="mt-2 text-sm text-slate-600">WhatsApp: <a class="font-bold text-emerald-800" href="<%= esc(waLink) %>" target="_blank" rel="noopener">Chat on WhatsApp</a></p>
+    <p class="mt-2 text-sm text-slate-600">Office: <%= esc(safeOfficeAddress) %></p>
+  </div>
+
+  <p class="mt-8 text-center"><a href="/#packages" class="cta-primary mx-auto max-w-xs">Check packages</a></p>
+</main>
+
+<footer id="support" class="border-t border-slate-200 bg-white">
+  <div class="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:px-8">
+    <div><div class="text-xl font-black">FAZ <span class="text-cyan-600">NETWORK</span></div><p class="mt-3 text-sm text-slate-500">Fiber Internet &amp; Smart Hotspot services.</p></div>
+    <div><h3 class="font-black">Support</h3><p class="mt-3 text-sm text-slate-500">24/7 Helpline: <%= esc(safeHelpline) %></p><% if(safeWhatsapp){ %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-cyan-600" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">WhatsApp Support</a><% } else { %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-cyan-600" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>">Call <%= esc(safeHelpline) %></a><% } %></div>
+    <div><h3 class="font-black">Office</h3><p class="mt-3 text-sm text-slate-500"><%= esc(safeOfficeAddress) %></p></div>
+    <div><h3 class="font-black">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-500"><li><a class="hover:text-emerald-800" href="/about">About Us</a></li><li><a class="hover:text-emerald-800" href="/coverage">Coverage Area</a></li><li><a class="hover:text-emerald-800" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-emerald-800" href="/self-care">Self-Care</a></li><li><a class="hover:text-emerald-800" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-emerald-800" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-emerald-800" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-500">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
+  </div>
+  <div class="border-t border-slate-100 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
+</footer>
+</body>
+</html>

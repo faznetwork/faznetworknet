@@ -14,11 +14,16 @@ test("public homepage links to the unified online payment portal", () => {
   assert.match(server, /app\.get\("\/payment",\(req,res\)=>res\.sendFile\(path\.join\(__dirname,"public","payment\.html"\)\)\)/);
 });
 
-test("payment portal is English-only and dedicated to PPPoE with a five-minute payment session", () => {
+test("payment portal is English-only and dedicated to broadband bill payment with a five-minute payment session", () => {
   const page = read("public/payment.html");
   assert.match(page, /<html lang="en">/);
   assert.match(page, /<title>Online Payment/);
-  assert.match(page, /PPPoE Broadband Bill Payment/);
+  assert.match(page, /Broadband Bill Payment/);
+  assert.doesNotMatch(page, /PPPoE Broadband Bill Payment/);
+  assert.doesNotMatch(page, /PPPoE Subscriber Username/);
+  assert.doesNotMatch(page, /PPPoE broadband bill/);
+  assert.match(page, /\/api\/settings\/public/);
+  assert.match(page, /whatsapp-support-link/);
   assert.match(page, /Check Bill/);
   assert.match(page, /Verify TrxID & Renew/);
   assert.match(page, /\/api\/public\/payment\/settings/);
@@ -31,7 +36,7 @@ test("payment portal is English-only and dedicated to PPPoE with a five-minute p
   assert.doesNotMatch(page, /[\u0980-\u09F2\u09F4-\u09FF]/, "all visible copy and markup must use English");
 });
 
-test("public PPPoE renewal validates bill, MFS channel and unused transaction before guarded renewal", () => {
+test("public broadband renewal validates bill, MFS channel and unused transaction before guarded renewal", () => {
   const controller = read("controllers/publicPaymentController.js");
   const server = read("server.js");
   assert.match(server, /app\.post\("\/api\/pppoe\/check-subscriber",publicPaymentController\.checkSubscriber\)/);
