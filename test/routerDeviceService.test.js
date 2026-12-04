@@ -51,12 +51,23 @@ async function startRouterFixture({ rejectNativeLogin = false } = {}) {
         const tag = words.find(word => word.startsWith('.tag=')) || '.tag=0';
         if (command === '/login') {
           nativeProtocol = true;
-          socket.write(routerDeviceService.encodeSentence(
-            rejectNativeLogin
-              ? ['!trap', '=message=not enough permissions or invalid login', tag]
-              : ['!done', tag]
-          ));
-          if (rejectNativeLogin) socket.end();
+          if (rejectNativeLogin) {
+            socket.write(routerDeviceService.encodeSentence(
+              ['!trap', '=message=not enough permissions or invalid login', tag]
+            ));
+            socket.end();
+          } else if (words.some(word => word.startsWith('=response='))) {
+            // Second leg of the RouterOS challenge-response login.
+            socket.write(routerDeviceService.encodeSentence(['!done', tag]));
+          } else if (words.some(word => word.startsWith('=name='))) {
+            // 6.43+ direct login (/login with =name= and =password=).
+            socket.write(routerDeviceService.encodeSentence(['!done', tag]));
+          } else {
+            // Bare /login: answer with a challenge like a real RouterOS device.
+            socket.write(routerDeviceService.encodeSentence(
+              ['!done', '=ret=00112233445566778899aabbccddeeff', tag]
+            ));
+          }
         } else if (command === '/system/identity/print') {
           socket.write(routerDeviceService.encodeSentence(['!re', '=name=RB4011', tag])); 
           socket.write(routerDeviceService.encodeSentence(['!done', tag]));

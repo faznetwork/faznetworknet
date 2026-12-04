@@ -50,7 +50,7 @@ function parseValidityMs(value) {
   return Number(match[1]) * ({ m: 60000, h: 3600000, d: 86400000, w: 604800000 }[match[2].toLowerCase()]);
 }
 
-function routerUserExpired(user, schedulerNames) {
+function routerUserExpired(user, schedulerNames, nowMs = Date.now()) {
   const comment = String(user?.comment || "");
   const managed = /FAZ\|PROFILE=/i.test(comment);
   const dataOnly = /^FAZ\|DATA_ONLY$/i.test(comment.trim());
@@ -64,7 +64,7 @@ function routerUserExpired(user, schedulerNames) {
       ? new Date(dhakaMatch[1] + "-" + dhakaMatch[2] + "-" + dhakaMatch[3] + "T" + dhakaMatch[4] + "+06:00")
       : dateOnly ? new Date(dateOnly[1] + "T23:59:59+06:00") : new Date(expValue);
     // RouterOS schedulers are not authoritative; expiry is reconciled centrally.
-    if (!Number.isNaN(expDate.getTime()) && expDate.getTime() <= Date.now()) return true;
+    if (!Number.isNaN(expDate.getTime()) && expDate.getTime() <= nowMs) return true;
   }
   if (!managed && !dataOnly) return false;
 
@@ -249,7 +249,7 @@ function createHotspotExpirationCleanup(deps = {}) {
         }
         const commentExpiryReached = !stagedFutureRenewal && !user && ["active", "unused", "pending_claim"].includes(effectiveStatus) &&
           commentExpiry instanceof Date && commentExpiry.getTime() <= currentTime.getTime();
-        const routerExpiryReached = !stagedFutureRenewal && Boolean(user && routerUserExpired(user, schedulerNames));
+        const routerExpiryReached = !stagedFutureRenewal && Boolean(user && routerUserExpired(user, schedulerNames, currentTime.getTime()));
         if (!databaseExpiryReached && !commentExpiryReached && !routerExpiryReached && !missingMacUser) continue;
 
         const dataOnlyQuotaExhausted = Boolean(user && /^FAZ\|DATA_ONLY$/i.test(String(user.comment || "").trim()) &&
