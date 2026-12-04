@@ -328,7 +328,7 @@ test("login page renders the uploaded logo and dynamic company name with a text 
 test("reseller login renders the uploaded logo and dynamic company name", () => {
   const login = fs.readFileSync(path.join(__dirname, "..", "views", "reseller-login.ejs"), "utf8");
   assert.match(login, /<img src="<%= brand\.logo_url %>"/);
-  assert.match(login, /<h1><%= brandName %><\/h1>/);
+  assert.match(login, /<h1 class="brand-name-text"><%= brandName %><\/h1>/, "reseller brand name h1 carries the hide-when-logo class");
   assert.doesNotMatch(login, /<h1>FAZ NETWORK<\/h1>/);
 });
 

@@ -14,14 +14,14 @@
     h1{margin:0;color:#0a3d2e;font-family:Outfit,Inter,sans-serif;font-weight:700;font-size:25px}p{color:#64748b;line-height:1.6}
     label{display:block;margin:18px 0 7px;font-weight:600;font-size:14px}input{width:100%;padding:12px 14px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
     button{width:100%;margin-top:22px;padding:13px;border:0;border-radius:9px;background:#0a3d2e;color:#fff;font-weight:700;cursor:pointer}
-    button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#f1f5f9;color:#334155}.message.error{background:#fff1f2;color:#9f1239}
+    button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#f1f5f9;color:#334155}.message.error{background:#fff1f2;color:#9f1239}.brand-logo-img{width:150px;height:100px;object-fit:contain;margin-bottom:12px}.brand-has-logo .brand-name-text{display:none}
   </style>
 </head>
 <body>
-  <main>
+  <main class="brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
     <% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || 'FAZ NETWORK'); %>
-    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" style="max-height:44px;max-width:200px;object-fit:contain;margin-bottom:12px"><% } %>
-    <h1><%= brandName %></h1>
+    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %>
+    <h1 class="brand-name-text"><%= brandName %></h1>
     <p>Reseller portal sign in</p>
     <form id="loginForm">
       <label for="email">Email or legacy username</label>
