@@ -18,7 +18,10 @@ test("Hotspot-originated webhook payments never enter the PPPoE customer resolve
   const webhook = source.slice(source.indexOf("async function webhook"), source.indexOf("async function dynamicWebhook"));
   assert.match(webhook, /serviceType=String\(req\.body\?\.service_type\|\|req\.body\?\.serviceType/);
   assert.ok(webhook.includes('if((serviceType===""||serviceType==="pppoe")&&payment.customerRef)'));
-  assert.match(webhook, /if\(!user&&serviceType===\"pppoe\"&&payment\.senderPhone\)/);
+  // Strict reference matching (2026-12-05): the phone-only webhook fallback
+  // is removed — a PPPoE payment auto-renews ONLY from its Send Money
+  // Reference. No sender-phone lookup may resolve a webhook payment.
+  assert.doesNotMatch(webhook, /if\(!user&&serviceType===\"pppoe\"&&payment\.senderPhone\)/);
   assert.doesNotMatch(webhook, /if\(!user&&payment\.senderPhone\)/);
 });
 

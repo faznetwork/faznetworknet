@@ -136,6 +136,7 @@ async function createPaymentSession(req, res) {
       expiresInSeconds: Math.floor(SESSION_TTL_MS / 1000),
       provider,
       providerName: providerNames[provider],
+      reference: String(customer.username),
       amount,
       receivingNumber: providers[provider].number,
       verificationMethod,
@@ -194,7 +195,7 @@ async function confirmPayment(req, res) {
         return fail(res, 400, "Enter the phone number you used to send the payment.");
       }
       const matches = await db.query(
-        `SELECT trx_id FROM transactions
+        `SELECT trx_id,reference_user FROM transactions
           WHERE channel=$1
             AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN
                 ($2, CASE WHEN LEFT($2,1)='0' THEN '880'||SUBSTRING($2 FROM 2) ELSE $2 END)
@@ -211,6 +212,16 @@ async function confirmPayment(req, res) {
       }
       if (matches.rows.length > 1) {
         return fail(res, 409, "More than one payment matches this phone number and amount. Please switch to TrxID verification or contact support.");
+      }
+      // Strict reference: the phone+amount matched SMS must carry this
+      // subscriber's username as its Send Money Reference. A phone match
+      // alone never renews — the payment stays unmatched for manual verification.
+      const phoneReference = String(matches.rows[0].reference_user || "").trim().toLowerCase();
+      if (!phoneReference) {
+        return fail(res, 400, "This payment has no Username / Customer ID in the Send Money Reference. Enter your Username / Customer ID as the Reference when you Send Money, then retry — or contact support for manual verification.");
+      }
+      if (phoneReference !== String(session.username || "").trim().toLowerCase()) {
+        return fail(res, 409, "This payment's Reference belongs to another account.");
       }
       verifiedTrxId = clean(matches.rows[0].trx_id, 80).toUpperCase();
     } else if (!verifiedTrxId || verifiedTrxId.length < 4) {
@@ -254,13 +265,21 @@ async function verifyRenewal(req, res) {
     if (!Number.isFinite(expected) || expected <= 0 || Math.round(submittedAmount * 100) !== Math.round(expected * 100)) {
       return fail(res, 400, "The submitted bill amount does not match the current monthly bill.");
     }
-    const trx = await db.query("SELECT trx_id,amount,channel,status,used,service_type FROM transactions WHERE UPPER(TRIM(trx_id))=$1 AND (service_type='pppoe' OR service_type IS NULL) LIMIT 1", [trxId]);
+    const trx = await db.query("SELECT trx_id,amount,channel,status,used,service_type,reference_user,matched_username,sender_phone FROM transactions WHERE UPPER(TRIM(trx_id))=$1 AND (service_type='pppoe' OR service_type IS NULL) LIMIT 1", [trxId]);
     if (!trx.rows.length) return fail(res, 404, "Transaction ID has not been received yet. Please retry after your payment notification has been processed.");
     const row = trx.rows[0];
     if (row.service_type && String(row.service_type).toLowerCase() !== "pppoe") return fail(res, 409, "This transaction belongs to a different service type.");
     if (String(row.channel || "").toLowerCase() !== method) return fail(res, 400, "The selected payment provider does not match this transaction.");
     if (Math.round(Number(row.amount) * 100) !== Math.round(expected * 100)) return fail(res, 400, "The transaction amount does not match your bill.");
     if (String(row.status || "").toLowerCase() !== "unmatched" || row.used === true) return fail(res, 409, "This transaction ID has already been used or is not available for verification.");
+    // Strict reference: the transaction must carry this subscriber's
+    // username or numeric customer id as its Send Money Reference.
+    // Missing/wrong reference rejects here — manualMatch is never called
+    // and the transaction stays unmatched for admin manual matching.
+    const reference = String(row.reference_user || "").trim().toLowerCase();
+    if (!reference) return fail(res, 400, "This payment has no Username / Customer ID in the Send Money Reference. Enter your Username / Customer ID as the Reference when you Send Money, then retry — or contact support for manual verification.");
+    const referenceMatches = [String(customer.username || "").trim().toLowerCase(), customer.id === undefined || customer.id === null ? "" : String(customer.id)].some(value => value !== "" && value === reference);
+    if (!referenceMatches) return fail(res, 409, "This payment's Reference belongs to another account.");
     req.body = { ...req.body, trxId, service_type: "pppoe", username: customer.username };
     return payments.manualMatch(req, res);
   } catch (error) {

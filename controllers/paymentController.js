@@ -188,11 +188,10 @@ async function webhook(req,res){
     console.warn("[Payment Webhook] Reference is ambiguous across PPPoE account records; leaving transaction unmatched.",{reference:payment.customerRef});
    }
   }
-  // Phone-only matching remains restricted to explicitly typed PPPoE events.
-  if(!user&&serviceType==="pppoe"&&payment.senderPhone){
-   const found=await db.query("SELECT username,phone FROM pppoe_users WHERE phone IS NOT NULL");
-   user=found.rows.find(row=>normalizePhone(row.phone)===payment.senderPhone)||null;
-  }
+  // Strict reference matching: a PPPoE payment auto-renews ONLY when the
+  // Send Money Reference resolved a customer above. A sender-phone match
+  // alone never links a payment — without a reference the transaction
+  // stays unmatched below for manual matching by support.
   let status="unmatched";
   if(user){
    const customer=await getCustomerPackage(user.username);

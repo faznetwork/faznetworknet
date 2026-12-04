@@ -75,12 +75,13 @@ async function profile(req,res){
    const paymentAccounts=await readMfsAccounts(),status=String(v.status||"").toLowerCase(),pending=status==="pending_claim"&&!routerUsername;
    return res.json({success:true,customer:{type:"hotspot",name:s.name||p,username:routerUsername||"Pending activation",phone:p,profile,status:pending?"Pending activation":u?.disabled?"Disabled":a?"Online":status==="expired"?"Expired":"Offline",online:Boolean(a),ip:a?.address||null,uptime:a?.uptime||null,limitUptime:u?.limitUptime||raw["limit-uptime"]||v.validity||m.validityValue||null,limitBytesTotal:total,usedBytes:used,remainingBytes:Math.max(0,total-used),limitGb:total?gb(total):null,usedGb:gb(used),remainingGb:total?gb(Math.max(0,total-used)):null,price:Number(v.price||m.price||0),paymentAccounts,payments:[]}});
   }
-  const username=s.sub,qr=await db.query("SELECT c.*,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
+  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
   if(!c&&!u)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
-  const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) OR (NULLIF(TRIM(matched_username),'') IS NULL AND NULLIF(TRIM($2),'') IS NOT NULL AND REGEXP_REPLACE(COALESCE(sender_phone,''),'\D','','g')=REGEXP_REPLACE($2,'\D','','g')) ORDER BY created_at DESC LIMIT 25",[username,clean(c?.phone||u?.phone,40)])]);
-  const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","success","completed"].includes(latestPaymentStatus)?"paid":["processing"].includes(latestPaymentStatus)?"processing":["unmatched","pending"].includes(latestPaymentStatus)?"pending":["failed","rejected","expired"].includes(latestPaymentStatus)?latestPaymentStatus:storedBilling||"unpaid";
+  const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
+  const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","processed","success","completed"].includes(latestPaymentStatus)?"paid":storedBilling||"unpaid";
+  const hasPhoto=results[3]&&results[3].status==="fulfilled"&&Array.isArray(results[3].value.rows)&&results[3].value.rows.length>0;
   const status=remaining!==null&&remaining<0?"Expired":(c?.status==="inactive"||u?.disabled?"Suspended":live?"Active":"Offline");
-  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
+  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
  }catch(e){console.error("[Customer self-care profile]",e);return res.status(503).json({success:false,message:"Unable to load live account data right now."});}
 }
 async function renew(req,res){
@@ -103,13 +104,16 @@ async function renew(req,res){
   if(!tx)return res.status(404).json({success:false,message:"Transaction not found. Please wait for payment SMS verification."});
   if(tx.used||String(tx.status||"").trim().toLowerCase()!=="unmatched")return res.status(409).json({success:false,message:"This transaction has already been used or cannot be verified."});
   if(tx.service_type&&String(tx.service_type).toLowerCase()!=="pppoe")return res.status(409).json({success:false,message:"This TrxID belongs to a different service type."});
-  const registeredPhone=phone(c?.phone||u?.phone||s.phone);
   const transactionUsername=String(tx.matched_username||"").trim().toLowerCase();
   const reference=String(tx.reference_user||"").trim().toLowerCase();
   const referenceMatches=Boolean(reference)&&[s.sub,c?.id,u?.id].filter(value=>value!==undefined&&value!==null&&String(value)!=="").some(value=>String(value).trim().toLowerCase()===reference);
-  const senderMatches=Boolean(registeredPhone)&&phone(tx.sender_phone)===registeredPhone;
-  if(transactionUsername&&transactionUsername!==s.sub.toLowerCase()&&!senderMatches&&!referenceMatches)return res.status(403).json({success:false,message:"This TrxID is linked to another account."});
-  if(!transactionUsername&&!senderMatches&&!referenceMatches)return res.status(403).json({success:false,message:"This payment could not be linked to your registered account. Contact support for manual verification."});
+  // Phone-alone never links a payment: only an exact reference match
+  // (username or numeric customer id) or a matched_username equal to the
+  // logged-in subscriber may renew. Anything else stays unmatched for
+  // manual verification by support.
+  const matchedToSelf=Boolean(transactionUsername)&&transactionUsername===s.sub.toLowerCase();
+  if(transactionUsername&&!matchedToSelf&&!referenceMatches)return res.status(403).json({success:false,message:"This TrxID is linked to another account."});
+  if(!matchedToSelf&&!referenceMatches)return res.status(403).json({success:false,message:"This payment could not be linked to your registered account. Contact support for manual verification."});
   if(Math.round(Number(tx.amount)*100)!==Math.round(expected*100))return res.status(400).json({success:false,message:"Payment amount does not match your bill of ৳"+expected.toFixed(2)+".",expectedAmount:expected,paidAmount:Number(tx.amount)});
   // Use the same atomic claim, package-price validation, RouterOS renewal, DB finalization,
   // and reconciliation path as admin/public PPPoE payment matching.
@@ -134,4 +138,26 @@ async function usage(req,res){
   return res.json({success:true,...data});
  }catch(e){console.error("[Customer self-care usage]",e);return res.status(503).json({success:false,message:"Unable to load usage history right now."});}
 }
-module.exports={login,logout,profile,renew,usage,readToken,issueToken};
+// Serves the LOGGED-IN customer's own identity photo (slot 'photo') from
+// PostgreSQL. Same cookie session as profile(); never serves another
+// customer's photo. 404 when the customer has no photo saved.
+async function photo(req,res){
+ const s=readToken(req);
+ if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
+ if(s.type!=="pppoe")return res.status(404).json({success:false,message:"No photo saved for this account."});
+ try{
+  const q=await db.query("SELECT id FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+  const customer=q.rows[0]||null;
+  if(!customer)return res.status(404).json({success:false,message:"No photo saved for this account."});
+  const media=await db.query("SELECT mime, data, size_bytes FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[customer.id]);
+  const row=media.rows[0]||null;
+  if(!row||!row.data)return res.status(404).json({success:false,message:"No photo saved for this account."});
+  const body=Buffer.isBuffer(row.data)?row.data:Buffer.from(row.data);
+  res.setHeader("Content-Type",String(row.mime||"application/octet-stream"));
+  res.setHeader("Content-Length",String(row.size_bytes||body.length));
+  res.setHeader("Cache-Control","no-store, private");
+  res.setHeader("Content-Disposition","inline");
+  return res.send(body);
+ }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
+}
+module.exports={login,logout,profile,renew,usage,photo,readToken,issueToken};
