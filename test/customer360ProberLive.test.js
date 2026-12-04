@@ -38,13 +38,13 @@ const CUSTOMER_10015={
   remote_address:null,billing_cycle:"monthly",billing_duration_days:null,
   billing_expiry_override:false,billing_status:"paid",
   last_disconnect_reason:null,pop_id:null,router_id:null,status:"active",
-  expiration_date:"2026-12-05",package_name:"45 Mbps",profile:"45 Mbps",
-  monthly_bill:"500.00",paid_until:"2026-12-05",router_mac:null,caller_id:null
+  expiration_date:"2027-06-05",package_name:"45 Mbps",profile:"45 Mbps",
+  monthly_bill:"500.00",paid_until:"2027-06-05",router_mac:null,caller_id:null
 };
 const SECRET_10015={
   username:"10015",profile:"45 Mbps",password:"secret123",disabled:false,
-  remote_address:null,caller_id:null,comment:"EXP: 2026-12-06",
-  service:"pppoe",expiry_date:"2026-12-05",status:"active"
+  remote_address:null,caller_id:null,comment:"EXP: 2027-06-06",
+  service:"pppoe",expiry_date:"2027-06-05",status:"active"
 };
 // Rows exactly as pg returns them for the resolveCustomer360 packages query:
 // the unquoted AS profileName / AS poolName aliases are folded to lowercase.
