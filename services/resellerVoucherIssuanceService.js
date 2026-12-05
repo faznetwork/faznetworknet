@@ -348,7 +348,7 @@ async function issueBatch(input) {
       server: eligible.hotspot_server,
       quantity,
       charLength: 8,
-      passwordEqualsUsername: false,
+      passwordEqualsUsername: true,
       batchId: batchKey,
       transactionId: null,
       subscriberType: 'reseller_voucher',

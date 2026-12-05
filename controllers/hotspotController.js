@@ -475,7 +475,7 @@ async function generate(req,res){
   const normalizedValidity=String(profileValidity.validity||"").trim()||(quota?"0m":"");
   const batchId=crypto.randomUUID();
   const generated=await db.withTransaction(client=>hotspotVoucherGenerator.generateVoucherBatch({
-   client,profileName,validity:normalizedValidity,price,server,quantity,userPrefix,charLength,batchId,
+   client,profileName,validity:normalizedValidity,price,server,quantity,userPrefix,charLength,batchId,passwordEqualsUsername:true,
    timeLimit:String(profileValidity.validity||"").trim(),dataLimit:quota>0?String(quota):"",
    comment:"Scratch voucher; profile validity applies on first successful login."
   }));
@@ -679,7 +679,7 @@ async function createUser(req, res) {
         server,
         quantity: 1,
         charLength: 8,
-        passwordEqualsUsername: false,
+        passwordEqualsUsername: true,
         batchId,
         transactionId: null,
         comment

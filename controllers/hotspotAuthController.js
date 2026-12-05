@@ -281,7 +281,6 @@ async function claimVoucher(req,res){
   const phone=normalizePhone(req.body?.phone||req.body?.account_phone||"");
   const customerName=String(req.body?.customer_name||req.body?.customerName||req.body?.name||"").trim().slice(0,120);
   if(!pin||pin.length<4||pin.length>100)return fail(400,"INVALID_VOUCHER_PIN","Enter the voucher PIN printed on your card.");
-  if(!password||password.length>160)return fail(400,"INVALID_VOUCHER_PASSWORD","Enter the voucher card password.");
   if(!mac)return fail(400,"INVALID_MAC","RouterOS did not provide a valid device MAC address.");
   if(phone&&!/^01\d{9}$/.test(phone))return fail(400,"INVALID_ACCOUNT_PHONE","Enter a valid 11-digit Bangladeshi phone number when supplying one.");
   // H6: per-IP limit + per-PIN lockout (5 failed attempts -> 15 min lock).
@@ -299,9 +298,13 @@ async function claimVoucher(req,res){
     const claimed=await db.withTransaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["faz-voucher-pin:"+pin]);
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["faz-hotspot-mac:"+mac]);
-      const result=await client.query("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers WHERE UPPER(BTRIM(username))=$1::text AND password=$2::text AND COALESCE(subscriber_type,'legacy') <> 'direct_subscriber' ORDER BY id DESC LIMIT 2 FOR UPDATE",[pin,password]);
-      if(result.rows.length!==1)throw makeError("VOUCHER_INVALID",400,"Voucher PIN or password is incorrect.");
+      const result=await client.query("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers WHERE UPPER(BTRIM(username))=$1::text AND COALESCE(subscriber_type,'legacy') <> 'direct_subscriber' ORDER BY id DESC LIMIT 2 FOR UPDATE",[pin]);
+      if(result.rows.length!==1)throw makeError("VOUCHER_INVALID",400,"Voucher PIN is incorrect.");
       const row=result.rows[0],status=String(row.status||"").toLowerCase();
+      // Single-PIN: no password is required. A supplied password is accepted
+      // when it matches the stored password (legacy cards) or the PIN itself.
+      const suppliedPassword=password.toUpperCase();
+      if(password&&suppliedPassword!==String(row.password||"").toUpperCase()&&suppliedPassword!==String(row.username||"").toUpperCase())throw makeError("VOUCHER_INVALID",400,"Voucher PIN is incorrect.");
       if(!["unused","pending_claim","active"].includes(status))throw makeError("VOUCHER_ALREADY_USED",409,"This voucher has already been used or expired.");
       const known=normalizeMac(row.mac_address)||(normalizeMac(row.username));
       if(known&&known!==mac)throw makeError("VOUCHER_MAC_LOCKED",403,"This voucher is already bound to another device.");
@@ -341,7 +344,7 @@ async function claimVoucher(req,res){
     };
     return activate({...req,ip:req.ip,_hotspotInternalClaim:true,body:{...(req.body||{}),mac,phone,customer_name:customerName}},responseProxy);
   }catch(error){
-    // H6: a wrong PIN/password counts toward the per-PIN lockout
+    // H6: a wrong PIN counts toward the per-PIN lockout
     // (5 failures -> 15 min lock).
     if(error.code==="VOUCHER_INVALID")rateLimit.recordFailure("pin:"+pin,{maxFailures:5,lockMs:15*60*1000});
     return fail(error.statusCode||500,error.code||"VOUCHER_CLAIM_FAILED",error.message||"Unable to claim this voucher.");

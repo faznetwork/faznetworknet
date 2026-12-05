@@ -4513,16 +4513,15 @@ window.editHotspotUser=function(username,event){
         }
 
         function voucherCardHtml(v,index) {
-            const qrPayload=escapeHtml(JSON.stringify({pin:v.username,password:v.password}));
+            const qrPayload=escapeHtml(JSON.stringify({pin:v.username}));
             const name=escapeHtml(currentVoucherBranding.name||'FAZ NETWORK');
             const brandText=name.toUpperCase().indexOf('HOTSPOT')!==-1?name:name+' HOTSPOT';
             const logo=currentVoucherBranding.logoUrl?'<span class="voucher-logo-frame"><img src="'+escapeHtml(currentVoucherBranding.logoUrl)+'" alt="'+name+'" onerror="this.replaceWith(document.createTextNode(this.alt))"></span>':brandText;
-            const passwordLine=v.password!==v.username?'<span class="voucher-label">পাসওয়ার্ড</span><div class="voucher-secondary">'+escapeHtml(v.password)+'</div>':'';
             const validity=escapeHtml(v.validity||'-'),profile=escapeHtml(v.profile||'-'),price=Number(v.price);
             const quota=/gb/i.test(validity)?validity:'Unlimited';
             const priceText=Number.isFinite(price)&&price>0?'৳ '+price.toFixed(2):'';
             const wifiSvg='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.6 16.4a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.4" r="1.3" fill="currentColor" stroke="none"/></svg>';
-            return '<article class="voucher-card template-'+currentVoucherTemplate+'"><div class="voucher-band"><span class="voucher-band-price">'+priceText+'</span><span class="voucher-band-kind">ওয়াই-ফাই ভাউচার · '+String(index+1).padStart(2,'0')+'</span></div><div class="voucher-body"><div class="voucher-left"><span class="voucher-label">ইউজারনেম / পিন</span><div class="voucher-credential">'+escapeHtml(v.username)+'</div>'+passwordLine+'<div class="voucher-qr" data-payload="'+qrPayload+'"></div></div><div class="voucher-right"><span class="voucher-wifi">'+wifiSvg+'</span><div class="voucher-brand">'+logo+'</div><div class="voucher-site">faznetwork.com</div><div class="voucher-details"><span>Package <b>'+profile+'</b></span><span>Duration <b>'+validity+'</b></span><span>Validation <b>First login</b></span><span>Quota <b>'+quota+'</b></span><span>Shared <b>1 User</b></span></div><div class="voucher-cp">CP: 01339-932887</div></div></div><div class="voucher-instruction">FAZ NETWORK ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।</div></article>';
+            return '<article class="voucher-card template-'+currentVoucherTemplate+'"><div class="voucher-band"><span class="voucher-band-price">'+priceText+'</span><span class="voucher-band-kind">ওয়াই-ফাই ভাউচার · '+String(index+1).padStart(2,'0')+'</span></div><div class="voucher-body"><div class="voucher-left"><span class="voucher-label">ভাউচার পিন</span><div class="voucher-credential">'+escapeHtml(v.username)+'</div><div class="voucher-qr" data-payload="'+qrPayload+'"></div></div><div class="voucher-right"><span class="voucher-wifi">'+wifiSvg+'</span><div class="voucher-brand">'+logo+'</div><div class="voucher-site">faznetwork.com</div><div class="voucher-details"><span>Package <b>'+profile+'</b></span><span>Duration <b>'+validity+'</b></span><span>Validation <b>First login</b></span><span>Quota <b>'+quota+'</b></span><span>Shared <b>1 User</b></span></div><div class="voucher-cp">CP: 01339-932887</div></div></div><div class="voucher-instruction">FAZ NETWORK ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।</div></article>';
         }
 
         function renderVoucherCards(vouchers) {

@@ -433,7 +433,7 @@ function installClaimVoucherFakes({row}){
     queries.push({sql,params,scope:"transaction"});
     if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
     if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers")){
-      return {rows:params[0]===row.username&&params[1]===row.password?[row]:[]};
+      return {rows:String(params[0]||"").trim().toUpperCase()===String(row.username||"").trim().toUpperCase()?[row]:[]};
     }
     if(sql.startsWith("SELECT id,status,expires_at,comment FROM hotspot_vouchers"))return {rows:[]};
     if(sql.startsWith("UPDATE hotspot_vouchers SET mac_address=$1::text,updated_at=NOW()"))return {rows:[],rowCount:1};
@@ -510,9 +510,81 @@ test("P4: claimVoucher with blank phone/name still claims exactly as before",asy
   }finally{fakes.restore();}
 });
 
-test("P4: portal voucher PIN form + always-visible existing login (no toggle, no hidden)",()=>{
+test("Single-PIN: claimVoucher succeeds with NO password and saves the provided phone + name",async()=>{
+  resetLimits();
+  const row=scratchRow();
+  const fakes=installClaimVoucherFakes({row});
+  try{
+    const res=response();
+    await controller.claimVoucher({ip:"10.0.0.50",body:{voucher_code:"PIN7777",mac:MAC,phone:"01811111111",customer_name:"Rahim Uddin"}},res);
+    assert.equal(res.statusCode,200);
+    assert.equal(res.body.success,true);
+    assert.equal(res.body.username,MAC,"MAC stays the username");
+    const reservation=fakes.queries.find(q=>q.sql.includes("first_login_at=COALESCE(first_login_at,$2::timestamptz)"));
+    assert.ok(reservation,"activate must run its reservation UPDATE");
+    assert.equal(reservation.params[4],"01811111111","activate must receive the provided phone");
+    assert.equal(reservation.params[6],"Rahim Uddin","activate must receive the provided customer_name");
+  }finally{fakes.restore();}
+});
+
+test("Single-PIN: claimVoucher succeeds when the password equals the PIN",async()=>{
+  resetLimits();
+  const row=scratchRow({username:"PIN6666",password:"PIN6666"});
+  const fakes=installClaimVoucherFakes({row});
+  try{
+    const res=response();
+    await controller.claimVoucher({ip:"10.0.0.51",body:{voucher_code:"PIN6666",voucher_password:"PIN6666",mac:MAC}},res);
+    assert.equal(res.statusCode,200);
+    assert.equal(res.body.success,true);
+  }finally{fakes.restore();}
+});
+
+test("Single-PIN: legacy voucher accepts the PIN alone and its old password, rejects a wrong password",async()=>{
+  resetLimits();
+  const row=scratchRow();
+  const fakes=installClaimVoucherFakes({row});
+  try{
+    const pinOnly=response();
+    await controller.claimVoucher({ip:"10.0.0.52",body:{voucher_code:"PIN7777",mac:MAC}},pinOnly);
+    assert.equal(pinOnly.statusCode,200,"PIN alone must claim a legacy voucher");
+    const legacyPassword=response();
+    await controller.claimVoucher({ip:"10.0.0.52",body:{voucher_code:"PIN7777",voucher_password:"secret12",mac:MAC}},legacyPassword);
+    assert.equal(legacyPassword.statusCode,200,"the old card password must still work");
+    const wrong=response();
+    await controller.claimVoucher({ip:"10.0.0.52",body:{voucher_code:"PIN7777",voucher_password:"WRONG99",mac:MAC}},wrong);
+    assert.equal(wrong.statusCode,400);
+    assert.equal(wrong.body.code,"VOUCHER_INVALID");
+  }finally{fakes.restore();}
+});
+
+test("Single-PIN: 5 wrong-password attempts lock the PIN for 15 minutes (H6)",async()=>{
+  resetLimits();
+  const row=scratchRow({username:"PINLOCK1"});
+  const fakes=installClaimVoucherFakes({row});
+  try{
+    for(let i=0;i<5;i++){
+      const res=response();
+      await controller.claimVoucher({ip:"10.0.0.53",body:{voucher_code:"PINLOCK1",voucher_password:"WRONG99",mac:MAC}},res);
+      assert.equal(res.statusCode,400);
+      assert.equal(res.body.code,"VOUCHER_INVALID");
+    }
+    const locked=response();
+    await controller.claimVoucher({ip:"10.0.0.53",body:{voucher_code:"PINLOCK1",voucher_password:"WRONG99",mac:MAC}},locked);
+    assert.equal(locked.statusCode,429);
+    assert.equal(locked.body.code,"PIN_LOCKED");
+  }finally{fakes.restore();}
+});
+
+test("P4: portal voucher PIN form is PIN-only (Name -> Phone -> PIN, no password box) + always-visible existing login",()=>{
   const portal=fs.readFileSync(path.join(__dirname,"..","views","portal.ejs"),"utf8");
-  for(const id of ["voucher-pin","voucher-password","voucher-phone","voucher-name"])assert.ok(portal.includes(`id="${id}"`),`voucher claim form needs ${id}`);
+  for(const id of ["voucher-name","voucher-phone","voucher-pin"])assert.ok(portal.includes(`id="${id}"`),`voucher claim form needs ${id}`);
+  assert.equal(portal.includes('id="voucher-password"'),false,"the voucher form must not have a password box");
+  const voucherForm=portal.slice(portal.indexOf('id="voucher-login-form"'));
+  const nameAt=voucherForm.indexOf('id="voucher-name"');
+  const phoneAt=voucherForm.indexOf('id="voucher-phone"');
+  const pinAt=voucherForm.indexOf('id="voucher-pin"');
+  assert.ok(nameAt!==-1&&phoneAt!==-1&&pinAt!==-1,"voucher form needs Name, Phone and PIN fields");
+  assert.ok(nameAt<phoneAt&&phoneAt<pinAt,"voucher form fields must be Name -> Phone Number -> Voucher PIN");
   assert.ok(portal.includes('id="voucher-claim-submit"'),"voucher claim form needs a submit button");
   assert.ok(portal.includes("submitVoucherClaim"),"the portal must wire the voucher claim submit handler");
   assert.ok(portal.includes('id="existing-phone"'),"existing login needs an optional Phone field");

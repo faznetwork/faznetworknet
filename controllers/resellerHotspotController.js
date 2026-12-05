@@ -123,8 +123,7 @@ async function printBatchPage(req, res) {
     const loginOrigin = /^https?:\/\//i.test(loginHost) ? loginHost : 'http://' + loginHost;
     const vouchers = await Promise.all(result.vouchers.map(async voucher => {
       const loginUrl = new URL('/login', loginOrigin);
-      loginUrl.searchParams.set('username', String(voucher.username || ''));
-      loginUrl.searchParams.set('password', String(voucher.password || ''));
+      loginUrl.searchParams.set('pin', String(voucher.username || ''));
       try {
         return { ...voucher, qrDataUrl: await QRCode.toDataURL(loginUrl.toString(), { width: 128, margin: 1, errorCorrectionLevel: 'M' }) };
       } catch (error) {

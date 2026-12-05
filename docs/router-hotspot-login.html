@@ -177,10 +177,9 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
 </div>
 <div id="router-voucher-form" class="hidden">
-<div class="pill single"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার PIN"></div>
-<div class="pill single"><input id="voucher-password" type="password" autocomplete="current-password" placeholder="ভাউচার পাসওয়ার্ড"></div>
 <div class="pill single"><input id="voucher-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
-<div class="pill"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="মোবাইল নাম্বার"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
+<div class="pill single"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="ফোন নম্বর"></div>
+<div class="pill"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার পিন"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
 <p style="font-size:12px;color:#64748b;text-align:center;margin:2px 0 4px">QR কোডের মান PIN ঘরে টাইপ করলেও চলবে।</p>
 </div>
 <div id="result" aria-live="polite"></div>
@@ -261,7 +260,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
     RATE_LIMITED: "অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করে আবার চেষ্টা করুন।",
     MAC_NOT_ON_NETWORK: "FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
     NETWORK_CHECK_FAILED: "FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
-    VOUCHER_INVALID: "ভাউচার PIN বা পাসওয়ার্ড ভুল হয়েছে।",
+    VOUCHER_INVALID: "ভাউচার PIN ভুল হয়েছে।",
     VOUCHER_ALREADY_USED: "এই ভাউচারটি ইতিমধ্যে ব্যবহার করা হয়েছে বা মেয়াদ শেষ।",
     PACKAGE_EXPIRED: "এই প্যাকেজের মেয়াদ শেষ। নতুন প্যাকেজ কিনুন।",
     NO_ELIGIBLE_PACKAGE: "এই ফোন বা ডিভাইসের জন্য কোনো প্যাকেজ পাওয়া যায়নি। আগে প্যাকেজ কিনুন।",
@@ -292,6 +291,16 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
       if (b.dataset.focusPin === "1") { var pin = $("voucher-pin"); if (pin) pin.focus(); }
     });
   });
+  // PIN-only QR: a /login?pin=<PIN> link opens this page with the PIN filled in.
+  try {
+    var qrPin = new URLSearchParams(window.location.search).get("pin") || "";
+    qrPin = qrPin.trim().toUpperCase();
+    if (qrPin) {
+      var pinInput = $("voucher-pin");
+      if (pinInput) pinInput.value = qrPin;
+      switchMode("voucher");
+    }
+  } catch (e) {}
   var promoSlides = document.querySelectorAll(".promo .slide"), promoDots = document.querySelectorAll(".dots i"), promoCur = 0;
   setInterval(function () {
     if (!promoSlides.length) return;
@@ -336,8 +345,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
   $("voucher-claim-submit").addEventListener("click", async function () {
     if (!needMac()) return;
     var pin = $("voucher-pin").value.trim().toUpperCase();
-    var password = $("voucher-password").value;
-    if (!pin || !password) { showResult("err", "Voucher PIN এবং password — দুটিই লিখুন।"); return; }
+    if (!pin) { showResult("err", "ভাউচার PIN লিখুন।"); return; }
     var phone = normalizePhone($("voucher-phone").value);
     if (!phone) { showResult("err", "ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।"); return; }
     if (!/^01[0-9]{9}$/.test(phone)) { showResult("err", "সঠিক ১১ ডিজিটের ফোন নম্বর দিন অথবা খালি রাখুন।"); return; }
@@ -346,7 +354,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
     var button = $("voucher-claim-submit");
     setBusy(button, true, "ভাউচার যাচাই হচ্ছে…");
     try {
-      var res = await postJson("https://faznetwork.com/api/hotspot-auth/claim-voucher", { pin: pin, password: password, mac: ROUTER_MAC, phone: phone, customer_name: name });
+      var res = await postJson("https://faznetwork.com/api/hotspot-auth/claim-voucher", { pin: pin, mac: ROUTER_MAC, phone: phone, customer_name: name });
       if (!res.ok || !res.data.success) { showResult("err", friendly(res.data.code, res.data.message || res.data.error)); return; }
       showResult("ok", "ভাউচার যাচাই সফল। ইন্টারনেট চালু হচ্ছে…");
       setTimeout(function () { mikrotikLogin(res.data.username || ROUTER_MAC); }, 350);
@@ -380,7 +388,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
   if (routerError && routerError.indexOf("$(") !== 0) {
     var lower = routerError.toLowerCase();
     var mapped = null;
-    if (lower.indexOf("invalid username or password") !== -1 || lower.indexOf("invalid password") !== -1) mapped = "ভাউচার PIN বা পাসওয়ার্ড ভুল হয়েছে। আবার চেষ্টা করুন।";
+    if (lower.indexOf("invalid username or password") !== -1 || lower.indexOf("invalid password") !== -1) mapped = "ভাউচার PIN ভুল হয়েছে। আবার চেষ্টা করুন।";
     else if (lower.indexOf("uptime limit") !== -1) mapped = "এই প্যাকেজের মেয়াদ শেষ। নতুন প্যাকেজ কিনুন।";
     else if (lower.indexOf("traffic limit") !== -1) mapped = "এই প্যাকেজের ডেটা কোটা শেষ। নতুন প্যাকেজ কিনুন।";
     else if (lower.indexOf("session limit") !== -1 || lower.indexOf("simultaneous session") !== -1) mapped = "এই অ্যাকাউন্টে একসাথে অনেক ডিভাইস সংযুক্ত আছে।";

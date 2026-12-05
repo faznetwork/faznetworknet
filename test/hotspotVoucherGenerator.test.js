@@ -43,3 +43,11 @@ test("rejects nonexistent profiles and inherits validity from selected profile",
  assert.equal(validProfile.statusCode,201);assert.equal(validProfile.body.validity,"1d");
  assert.equal(state.vouchers.length,1);
 });
+
+test("generated vouchers use the single PIN as both username and password",async()=>{
+ const {controller,state}=loadController(),res=responseRecorder();
+ await controller.generate({body:{quantity:2,profile:"Gold",price:10,userPrefix:"FAZ-",charLength:6}},res);
+ assert.equal(res.statusCode,201);
+ assert.equal(state.vouchers.length,2);
+ assert.ok(state.vouchers.every(v=>v.password===v.username),"password must equal the voucher PIN (username)");
+});

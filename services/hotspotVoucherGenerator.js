@@ -3,7 +3,7 @@ const crypto = require("crypto");
 function randomPin(length = 8) {
   return crypto.randomBytes(Math.ceil(length * 1.5)).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, length).toUpperCase();
 }
-async function generateVoucherBatch({ client, profileName, validity, price, server = "all", quantity = 1, userPrefix = "", charLength = 6, passwordEqualsUsername = false, batchId = crypto.randomUUID(), transactionId = null, comment = "Scratch voucher; profile validity applies on first successful login.", subscriberType = "scratch_voucher", profileId = "", timeLimit = "", dataLimit = "" }) {
+async function generateVoucherBatch({ client, profileName, validity, price, server = "all", quantity = 1, userPrefix = "", charLength = 6, passwordEqualsUsername = true, batchId = crypto.randomUUID(), transactionId = null, comment = "Scratch voucher; profile validity applies on first successful login.", subscriberType = "scratch_voucher", profileId = "", timeLimit = "", dataLimit = "" }) {
   if (!client || typeof client.query !== "function") throw new TypeError("A transactional database client is required.");
   if (!String(profileName || "").trim()) throw new TypeError("A Hotspot profile is required.");
   if (!["scratch_voucher", "reseller_voucher"].includes(String(subscriberType))) throw new TypeError("Unsupported Hotspot voucher subscriber type.");

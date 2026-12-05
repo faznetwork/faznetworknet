@@ -11,7 +11,7 @@ test('reseller voucher print view supports readable localized templates and glob
  const view=read('views/reseller-voucher-print.ejs');
  const script=read('public/js/reseller-voucher-print.js');
  ejs.compile(view,{filename:'reseller-voucher-print.ejs'});
- const rendered=ejs.render(view,{title:'Preview',resellerName:'Reseller',brandSettings:{company_name:'FAZ Preview',logo_url:'/uploads/branding/logo.png'},portalBranding:{banner_url:'/uploads/branding/desktop.png',mobile_banner_url:'/uploads/branding/mobile.png'},batch:{batchKey:'batch-1',dnsName:'login.example',createdAt:'2026-01-01',packageName:'Package',quantity:1,validity:'1 day',retailTotal:20},vouchers:[{username:'DEMO123',password:'DEMO-PASSWORD',validity:'1 day',qrDataUrl:'data:image/png;base64,cXRlc3Q='}]});
+ const rendered=ejs.render(view,{title:'Preview',resellerName:'Reseller',brandSettings:{company_name:'FAZ Preview',logo_url:'/uploads/branding/logo.png'},portalBranding:{banner_url:'/uploads/branding/desktop.png',mobile_banner_url:'/uploads/branding/mobile.png'},batch:{batchKey:'batch-1',dnsName:'login.example',createdAt:'2026-01-01',packageName:'Package',quantity:1,validity:'1 day',retailTotal:20},vouchers:[{username:'DEMO123',password:'DEMO123',validity:'1 day',qrDataUrl:'data:image/png;base64,cXRlc3Q='}]});
  for(const template of ['basic','standard','pro']){
   assert.match(view,new RegExp('<option value="'+template+'">'));
   assert.match(view,new RegExp('voucher-'+template));
@@ -30,7 +30,8 @@ test('reseller voucher print view supports readable localized templates and glob
  assert.match(rendered,/CP: 01339-932887/);
  assert.match(rendered,/First login/);
  assert.doesNotMatch(view,/cdnjs\.cloudflare\.com/);
- for(const label of ['ইউজারনেম / পিন','পাসওয়ার্ড','Package','Duration','Validation','Quota','Shared','First login','1 User','FAZ NETWORK ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।'])assert.match(rendered,new RegExp(label));
+ for(const label of ['ভাউচার পিন','Package','Duration','Validation','Quota','Shared','First login','1 User','FAZ NETWORK ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।'])assert.match(rendered,new RegExp(label));
+ assert.doesNotMatch(rendered,/পাসওয়ার্ড/,"a PIN-only card must not show a password line");
  assert.match(view,/\.voucher-body\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1\.25fr\)/);
  assert.match(view,/\.voucher-standard\{[^}]*background:linear-gradient\(135deg,#0f3d2e,#0a2e22\)!important;color:#fff!important/);
  assert.match(view,/\.voucher-pro\{[^}]*background:#14181d!important;color:#fff!important/);

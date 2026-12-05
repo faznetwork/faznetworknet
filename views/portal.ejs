@@ -188,10 +188,9 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="pill"><input id="existing-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="মোবাইল নাম্বার"><button type="button" id="existing-login-submit" class="go">প্রবেশ</button></div>
 </div>
 <div id="voucher-login-form" class="hidden">
-<div class="pill single"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার PIN"></div>
-<div class="pill single"><input id="voucher-password" type="password" autocomplete="current-password" placeholder="ভাউচার পাসওয়ার্ড"></div>
 <div class="pill single"><input id="voucher-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
-<div class="pill"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="মোবাইল নাম্বার"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
+<div class="pill single"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="ফোন নম্বর"></div>
+<div class="pill"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার পিন"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
 <button type="button" id="qr-scan-button" class="qr-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5zM3 13h8v8H3zM5 15v4h4v-4zM13 13h4v4h-4zM19 13h2v2h-2zM13 19h4v2h-4zM19 19h2v2h-2z"/></svg>Scan QR</button>
 </div>
 <div id="claim-code-box" class="hidden"><div class="claim-box"><h2>প্যাকেজ Claim করুন</h2><p class="helper">এই প্যাকেজটি claim করতে পেমেন্টের TrxID দিন। TrxID পাবেন bKash / Nagad পেমেন্টের SMS-এ। TrxID হারিয়ে গেলে হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।</p><div class="field"><label for="claim-phone">ফোন নম্বর <span class="opt">(আবশ্যক)</span></label><input id="claim-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678"></div><div class="field"><label for="claim-name">আপনার নাম <span class="opt">(আবশ্যক)</span></label><input id="claim-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div><div class="field"><label for="claim-code">Payment TrxID</label><input id="claim-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D"></div><div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
@@ -274,9 +273,8 @@ PIN_LOCKED:"অনেকবার ভুল চেষ্টা হয়েছ�
 RATE_LIMITED:"অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করে আবার চেষ্টা করুন।",
 MAC_NOT_ON_NETWORK:"FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
 NETWORK_CHECK_FAILED:"FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
-VOUCHER_INVALID:"ভাউচার PIN বা পাসওয়ার্ড ভুল হয়েছে।",
+VOUCHER_INVALID:"ভাউচার PIN ভুল হয়েছে।",
 INVALID_VOUCHER_PIN:"ভাউচার PIN সঠিকভাবে লিখুন।",
-INVALID_VOUCHER_PASSWORD:"ভাউচার পাসওয়ার্ড সঠিকভাবে লিখুন।",
 VOUCHER_ALREADY_USED:"এই ভাউচারটি ইতিমধ্যে ব্যবহার করা হয়েছে বা মেয়াদ শেষ।",
 PACKAGE_EXPIRED:"এই প্যাকেজের মেয়াদ শেষ। নতুন প্যাকেজ কিনে চালিয়ে যান।",
 NO_ELIGIBLE_PACKAGE:"এই ফোন বা ডিভাইসের জন্য কোনো প্যাকেজ পাওয়া যায়নি। আগে প্যাকেজ কিনুন।",
@@ -372,8 +370,7 @@ async function submitVoucherClaim(){
   var button=$("voucher-claim-submit");
   if(!normalized){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return false;}
   var pin=$("voucher-pin").value.trim().toUpperCase();
-  var password=$("voucher-password").value;
-  if(!pin||!password){showResult("err","Voucher PIN এবং password — দুটিই লিখুন।");return false;}
+  if(!pin){showResult("err","ভাউচার PIN লিখুন।");return false;}
   var phoneInput=normalizePhoneInput($("voucher-phone").value);
   if(!phoneInput){showResult("err","ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।");return false;}
   if(!/^01[0-9]{9}$/.test(phoneInput)){showResult("err","সঠিক ১১ ডিজিটের ফোন নম্বর দিন অথবা খালি রাখুন।");return false;}
@@ -381,7 +378,7 @@ async function submitVoucherClaim(){
   if(!name){showResult("err","আপনার নাম দিন।");return false;}
   setBusy(button,true,"ভাউচার যাচাই হচ্ছে…");
   try{
-    var response=await fetch("/api/hotspot-auth/claim-voucher",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({pin:pin,password:password,mac:normalized,phone:phoneInput,customer_name:name})});
+    var response=await fetch("/api/hotspot-auth/claim-voucher",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({pin:pin,mac:normalized,phone:phoneInput,customer_name:name})});
     var data=await response.json();
     if(!response.ok||!data.success){showResult("err",friendlyError(data.code,data.message||data.error));return false;}
     showResult("ok","ভাউচার যাচাই সফল। ইন্টারনেট চালু হচ্ছে…");
@@ -579,10 +576,9 @@ function parseQrCredentials(raw){
 }
 function applyScannedCredentials(raw){
   var credentials=parseQrCredentials(raw);
-  if(!credentials||!credentials.username){showResult("err","QR কোডে ভাউচার ইউজারনেম পাওয়া যায়নি।");return;}
+  if(!credentials||!credentials.username){showResult("err","QR কোডে ভাউচার PIN পাওয়া যায়নি।");return;}
   $("voucher-pin").value=credentials.username.toUpperCase();
-  if(credentials.password)$("voucher-password").value=credentials.password;
-  showResult("ok",credentials.password?"QR থেকে ভাউচার তথ্য পড়া হয়েছে।":"QR থেকে ইউজারনেম পড়া হয়েছে; পাসওয়ার্ড লিখুন।");
+  showResult("ok","QR থেকে ভাউচার PIN পড়া হয়েছে।");
 }
 function stopQrScanner(){
   if(scannerTimer){clearInterval(scannerTimer);scannerTimer=null;}
