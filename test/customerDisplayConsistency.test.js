@@ -43,7 +43,9 @@ test("Quick-View header is Matte Charcoal, not the old dark green", () => {
 test("Quick-View avatar shows the uploaded photo with initials fallback", () => {
   assert.ok(quickView.includes("const quickPhotoUrl = String(user.photo_url"), "Quick-View must read photo_url");
   assert.ok(quickView.includes("quickAvatarImg"), "Quick-View must build a photo img for the avatar");
-  assert.ok(quickView.includes("onerror=\"this.style.display='none'"), "a failed photo must fall back to initials");
+  assert.ok(quickView.includes("onerror="), "a failed photo must hide itself via onerror");
+   assert.ok(quickView.includes("this.style.display="), "a failed photo must hide itself");
+    assert.ok(quickView.includes("this.nextElementSibling"), "a failed photo must reveal the initials fallback");
   assert.ok(quickView.includes("${quickAvatarImg}<span${quickPhotoUrl"), "the avatar must render the photo img plus the initials span");
   assert.ok(!quickView.includes('<div class="quick-avatar">${escapeHtml(initials)}</div>'), "the initials-only avatar must be gone");
 });
