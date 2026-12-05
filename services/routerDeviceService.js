@@ -96,22 +96,33 @@ function decodeSentences(buffer) {
   const sentences = [];
   let offset = 0;
   let words = [];
+  // Start of the sentence currently being decoded. A sentence can arrive
+  // split across TCP chunks (Linux loopback splits small writes); if the
+  // buffer runs out mid-sentence the already-decoded words must NOT be
+  // dropped — rewind to the sentence start so the whole partial sentence is
+  // kept in `remaining` and re-decoded when the rest arrives.
+  let sentenceStart = 0;
   while (offset < buffer.length) {
     const decoded = decodeLength(buffer, offset);
-    if (!decoded) break;
+    if (!decoded) {
+      offset = sentenceStart;
+      break;
+    }
     offset += decoded.bytes;
     if (decoded.length === 0) {
       sentences.push(words);
       words = [];
+      sentenceStart = offset;
       continue;
     }
     if (offset + decoded.length > buffer.length) {
-      offset -= decoded.bytes;
+      offset = sentenceStart;
       break;
     }
     words.push(buffer.toString('utf8', offset, offset + decoded.length));
     offset += decoded.length;
   }
+  if (words.length > 0) offset = sentenceStart;
   return { sentences, remaining: buffer.subarray(offset) };
 }
 
