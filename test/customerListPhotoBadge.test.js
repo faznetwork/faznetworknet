@@ -104,6 +104,9 @@ test('avatar boxes clip the photo and badge styles exist', () => {
   assert.ok(ADMIN.includes('.customer-unverified-badge {'), 'unverified badge style exists');
 });
 
-test('quick-view modal avatar is untouched (still initials only)', () => {
-  assert.ok(ADMIN.includes('<div class="quick-avatar">${escapeHtml(initials)}</div>'), 'quick-view modal was not changed');
+test('quick-view modal avatar shows the uploaded photo with initials fallback', () => {
+  assert.ok(ADMIN.includes('const quickAvatarImg = quickPhotoUrl'), 'quick-view builds a photo img for the avatar');
+  assert.ok(ADMIN.includes('<div class="quick-avatar">${quickAvatarImg}<span${quickPhotoUrl'), 'quick-view renders the photo img plus the initials span');
+  assert.ok(!ADMIN.includes('<div class="quick-avatar">${escapeHtml(initials)}</div>'), 'the initials-only avatar is gone');
+  assert.ok(ADMIN.includes('id="quickViewBadge"'), 'quick-view has the Verified/Unverified badge slot');
 });
