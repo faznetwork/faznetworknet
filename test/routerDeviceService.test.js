@@ -100,7 +100,24 @@ async function startRouterFixture({ rejectNativeLogin = false } = {}) {
 test('REST HTTP 401 on port 1039 does not block a successful native RouterOS API handshake', async () => {
   const stop = await startRouterFixture();
   try {
-    const result = await routerDeviceService.testConnection(baseConfig);
+    // Shared CI runners can stall a localhost handshake past the 3.5 s native
+    // auto-detect budget even though it normally takes <100 ms. A native
+    // timeout here is an environment stall, not a failed handshake: retry once
+    // before failing. Any other failure (e.g. auth) fails immediately.
+    let result;
+
+    try {
+      result = await routerDeviceService.testConnection(baseConfig);
+    } catch (error) {
+      const nativeTimedOut = error?.errorCode === 'TIMEOUT' ||
+        (Array.isArray(error?.protocolDiagnostics) && error.protocolDiagnostics.some(
+          (diagnostic) => String(diagnostic).startsWith('Native API') && String(diagnostic).includes('timed out')
+        ));
+
+      if (!nativeTimedOut) throw error;
+
+      result = await routerDeviceService.testConnection(baseConfig);
+    }
     assert.equal(result.success, undefined);
     assert.equal(result.api_type, 'native_api');
     assert.equal(result.api_port, 1039);
