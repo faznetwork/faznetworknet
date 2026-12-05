@@ -3,7 +3,7 @@ const db=require("../db");
 const CACHE_TTL_MS=30_000;
 const DEFAULTS={
  company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
- support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"FAZ NETWORK, Bangladesh",
+ support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",
  btrc_license_number:"",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved.",
  billing_cycle_type:"same_date_monthly",grace_period_days:"0",expiry_action:"quarantine",
  sms_gateway_mode:"disabled",sms_provider_mode:"disabled",sms_provider_preset:"custom",sms_api_url:"",sms_api_key:"",sms_sender_id:"",sms_api_method:"POST_JSON",sms_http_param_mapping:'{"to":"{to}","message":"{message}","token":"{token}","sender_id":"{sender_id}"}',
@@ -35,6 +35,7 @@ function normalize(map){
  out.support_phone=String(out.support_phone||"").slice(0,40);
  out.whatsapp_number=String(out.whatsapp_number||"").replace(/\D/g,"").slice(0,20);
  out.office_address=String(out.office_address||"").slice(0,1000);
+ out.support_hours=String(out.support_hours||"").slice(0,1000);
  out.btrc_license_number=String(out.btrc_license_number||"").slice(0,200);
  out.footer_copyright=String(out.footer_copyright||DEFAULTS.footer_copyright).slice(0,300);
  out.brand_name=out.company_name;
@@ -55,7 +56,7 @@ async function load(force=false){
 function invalidate(){expiresAt=0;}
 async function getBrandSettings(){const s=await load();return {
  company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
- support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,
+ support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
 };}
 async function getAllSettings(){return load();}

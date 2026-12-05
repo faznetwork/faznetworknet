@@ -16,7 +16,8 @@ const BRAND = {
   favicon_url: "/api/brand-media/favicon",
   support_phone: "01339932887",
   whatsapp_number: "8801339932887",
-  office_address: "FAZ NETWORK, Bangladesh",
+  office_address: "Maligaon, Sarkar Para, Atwari, Panchagarh",
+  support_hours: "09:00 AM – 06:00 PM (7 Days a Week / Daily)",
   btrc_license_number: "TEST-BTRC-123",
   footer_copyright: "© {year} {company_name}. All Rights Reserved.",
 };
@@ -274,4 +275,43 @@ test("payment page uses broadband wording and loads WhatsApp from public setting
   assert.ok(payment.includes('/api/settings/public'), "WhatsApp link must be set from /api/settings/public");
   assert.ok(payment.includes("loadSupportLink"));
   assert.ok(!payment.includes("PPPoE broadband bill"));
+});
+
+
+const REAL_OFFICE_ADDRESS = "Maligaon, Sarkar Para, Atwari, Panchagarh";
+const SUPPORT_HOURS = "09:00 AM \u2013 06:00 PM (7 Days a Week / Daily)";
+
+test("public pages render the real office address and support hours, never 24/7", () => {
+  for (const view of ["about", "coverage", "contact", "privacy", "terms", "refund", "index"]) {
+    const locals = view === "coverage"
+      ? { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' }
+      : view === "index" ? { packages: [], error: null, success: null } : {};
+    const html = render(view, locals);
+    assert.ok(html.includes(REAL_OFFICE_ADDRESS), view + " must show the real office address");
+    assert.ok(html.includes(SUPPORT_HOURS), view + " must show the real support hours");
+    assert.ok(!html.includes("24/7"), view + " must not claim 24/7 support");
+    assert.ok(!html.includes("FAZ NETWORK, Bangladesh"), view + " must not show the generic office fallback");
+  }
+});
+
+test("support hours and office address render from brand settings, with the real values as fallback", () => {
+  const custom = { ...BRAND, office_address: "Custom Office, Test Town", support_hours: "08:00 AM \u2013 10:00 PM (Daily)" };
+  const html = ejs.render(read("views/contact.ejs"), { brandSettings: custom }, { filename: path.join(root, "views", "contact.ejs") });
+  assert.ok(html.includes("Custom Office, Test Town"), "office address must render from the setting");
+  assert.ok(html.includes("08:00 AM \u2013 10:00 PM (Daily)"), "support hours must render from the setting");
+  assert.ok(!html.includes(SUPPORT_HOURS), "a custom support-hours value must replace the default");
+  const blank = { ...BRAND, office_address: "", support_hours: "" };
+  const fallbackHtml = ejs.render(read("views/contact.ejs"), { brandSettings: blank }, { filename: path.join(root, "views", "contact.ejs") });
+  assert.ok(fallbackHtml.includes(REAL_OFFICE_ADDRESS), "office fallback must be the real address");
+  assert.ok(fallbackHtml.includes(SUPPORT_HOURS), "support-hours fallback must be the real schedule");
+});
+
+test("support_hours is a saved brand setting with an admin form field", () => {
+  assert.ok(read("services/appSettings.js").includes('support_hours:"09:00 AM'), "appSettings defaults must carry support_hours");
+  assert.ok(read("services/appSettings.js").includes("support_hours:s.support_hours"), "getBrandSettings must expose support_hours");
+  assert.ok(read("controllers/settingsController.js").includes("support_hours:{max:1000}"), "settings validation must accept support_hours");
+  const admin = read("views/admin.ejs");
+  assert.ok(admin.includes('id="setSupportHours"'), "admin brand form must have a Support Hours field");
+  assert.ok(admin.includes("setSupportHours:s.support_hours"), "admin brand form must load support_hours");
+  assert.ok(admin.includes("support_hours:document.getElementById('setSupportHours').value"), "admin brand form must save support_hours");
 });

@@ -236,7 +236,7 @@ test("new-connection view renders with real locals and preselects the package", 
   const ejs = require("ejs");
   const view = read("views/new-connection.ejs");
   const html = ejs.render(view, {
-    brandSettings: { company_name: "FAZ NETWORK", logo_url: "", office_address: "FAZ NETWORK, Bangladesh", support_phone: "01339932887", footer_copyright: "© {year} {company_name}. All Rights Reserved." },
+    brandSettings: { company_name: "FAZ NETWORK", logo_url: "", office_address: "Maligaon, Sarkar Para, Atwari, Panchagarh", support_phone: "01339932887", footer_copyright: "© {year} {company_name}. All Rights Reserved." },
     packages: PACKAGES,
     selectedPackage: "2",
     helpline: "01339932887",

@@ -74,7 +74,7 @@ app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({t
 app.use(express.static(path.join(__dirname,"public")));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.
-app.use(async(req,res,next)=>{try{res.locals.brandSettings=await appSettingsService.getBrandSettings();}catch(_){res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",logo_url:"",favicon_url:"",support_phone:"01339932887",whatsapp_number:"",office_address:"FAZ NETWORK, Bangladesh",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved."}));}next();});
+app.use(async(req,res,next)=>{try{res.locals.brandSettings=await appSettingsService.getBrandSettings();}catch(_){res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",logo_url:"",favicon_url:"",support_phone:"01339932887",whatsapp_number:"",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved."}));}next();});
 app.get("/api/settings/public",settingsController.publicSettings);
 app.get("/api/brand-media/:slot",require("./controllers/brandMediaController").getBrandMedia);
 app.get("/health",(req,res)=>res.json({status:"ok",app:"FAZ NETWORK Server",database:db.getStatus(),timestamp:new Date()}));
@@ -155,7 +155,7 @@ app.get("/hotspot/webhook",requireRole(["super_admin","admin"]),(req,res)=>res.r
 
 app.get("/",async (req,res)=>{
   try{
-    const officeAddress=String(process.env.OFFICE_ADDRESS||"FAZ NETWORK, Bangladesh");
+    const officeAddress=String(process.env.OFFICE_ADDRESS||"Maligaon, Sarkar Para, Atwari, Panchagarh");
     const helpline=String(process.env.HELPLINE_PHONE||"01339932887");
     const isExcludedPublicPlan=value=>/(expired|ex-|disabled|block|default|vpn)/i.test(String(value??""));
     let packages=[];
