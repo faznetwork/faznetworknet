@@ -160,7 +160,8 @@ app.get("/",async (req,res)=>{
     const isExcludedPublicPlan=value=>/(expired|ex-|disabled|block|default|vpn)/i.test(String(value??""));
     let packages=[];
     try{
-      const pkgResult=await db.query("SELECT id,plan_name,pool_name,profile_name,rate_limit,price,duration_months FROM packages WHERE price>0 ORDER BY price ASC");
+      // SELECT * picks up optional tagline/features columns when present on packages.
+      const pkgResult=await db.query("SELECT * FROM packages WHERE price>0 ORDER BY price ASC");
       packages=(Array.isArray(pkgResult.rows)?pkgResult.rows:[]).filter(pkg=>{
         const name=String(pkg.plan_name||pkg.profile_name||"").trim();
         return name&&!isExcludedPublicPlan(name)&&Number(pkg.price)>0;

@@ -315,3 +315,66 @@ test("support_hours is a saved brand setting with an admin form field", () => {
   assert.ok(admin.includes("setSupportHours:s.support_hours"), "admin brand form must load support_hours");
   assert.ok(admin.includes("support_hours:document.getElementById('setSupportHours').value"), "admin brand form must save support_hours");
 });
+
+const HOME_PACKAGES = [
+  { id: 40, plan_name: "Home 500", profile_name: "45 Mbps", rate_limit: "45 Mbps", price: 500, duration_months: 1 },
+  { id: 41, plan_name: "Home 700", profile_name: "80 Mbps", rate_limit: "80 Mbps", price: 650, duration_months: 1 },
+];
+
+function pppoeSection(html) {
+  const start = html.indexOf('id="pppoePanel"');
+  const end = html.indexOf('id="hotspotPanel"');
+  assert.ok(start !== -1 && end !== -1 && start < end, "pppoePanel and hotspotPanel must exist");
+  return html.slice(start, end);
+}
+
+test("home fiber cards show per-package taglines and bullets", () => {
+  const html = render("index", { packages: HOME_PACKAGES, error: null, success: null });
+  const section = pppoeSection(html);
+  assert.ok(section.includes("Smooth everyday fiber for families — HD/4K streaming, online classes &amp; social media."), "45 Mbps card must show its tagline");
+  assert.ok(section.includes("45 Mbps Unlimited Fiber Speed"), "45 Mbps card must show its speed bullet");
+  assert.ok(section.includes("Buffer-Free HD/4K Streaming, YouTube &amp; Video Calls"), "45 Mbps card must show its streaming bullet");
+  assert.ok(section.includes("High-capacity fiber for heavy users, gaming, freelancing &amp; small offices."), "80 Mbps card must show its tagline");
+  assert.ok(section.includes("80 Mbps High-Speed Unlimited Fiber"), "80 Mbps card must show its speed bullet");
+  assert.ok(section.includes("Fast Large-File Downloads, Low-Lag Gaming &amp; Office Work"), "80 Mbps card must show its gaming bullet");
+  assert.ok(section.includes("Installation Charge: ৳1,000 (Router &amp; ONU excluded)"), "both cards must show the installation charge");
+  assert.ok(!html.includes("Dedicated home broadband for everyday streaming, work and play."), "the old generic tagline must be gone");
+  assert.ok(!html.includes("Fiber connectivity where available"), "the old generic bullet must be gone");
+  assert.ok(!html.includes("Streaming, study &amp; work ready"), "the old generic bullet must be gone");
+  assert.equal(html.split("Local customer support").length - 1, 1, "the old generic bullet must be gone from the fiber cards (only the hotspot template keeps it)");
+  assert.ok(!/billing|auto-renew|device/i.test(section), "no billing-cycle, auto-renew or device-count bullet may appear in the fiber cards");
+  assert.ok(!html.toLowerCase().includes("auto-renew"), "no auto-renew text anywhere on the homepage");
+});
+
+test("home fiber cards use DB tagline/features when present", () => {
+  const html = render("index", { packages: [
+    { id: 40, plan_name: "Home 500", profile_name: "45 Mbps", rate_limit: "45 Mbps", price: 500, duration_months: 1, tagline: "Custom DB tagline for the 45 plan.", features: ["Custom DB feature one", "Custom DB feature two"] },
+    { id: 41, plan_name: "Home 700", profile_name: "80 Mbps", rate_limit: "80 Mbps", price: 650, duration_months: 1, tagline: "", features: "String feature one, String feature two" },
+  ], error: null, success: null });
+  const section = pppoeSection(html);
+  assert.ok(section.includes("Custom DB tagline for the 45 plan."), "a DB tagline must replace the default tagline");
+  assert.ok(section.includes("Custom DB feature one"), "DB array features must render");
+  assert.ok(section.includes("Custom DB feature two"), "DB array features must render");
+  assert.ok(!section.includes("Smooth everyday fiber for families"), "the 45 default tagline must not render when a DB tagline exists");
+  assert.ok(!section.includes("45 Mbps Unlimited Fiber Speed"), "DB features must replace the default bullets");
+  assert.ok(section.includes("String feature one"), "comma-separated string features must render");
+  assert.ok(section.includes("String feature two"), "comma-separated string features must render");
+  assert.ok(section.includes("High-capacity fiber for heavy users"), "the 80 default tagline must stay when its DB tagline is empty");
+  assert.ok(!section.includes("80 Mbps High-Speed Unlimited Fiber"), "DB features must replace the 80 default bullets");
+  const server = read("server.js");
+  assert.ok(server.includes("SELECT * FROM packages WHERE price>0 ORDER BY price ASC"), "the home route must select all package columns so optional tagline/features reach the view");
+});
+
+test("home fiber cards fall back to speed-based specs for other speeds", () => {
+  const html = render("index", { packages: [
+    { id: 42, plan_name: "Home 100", profile_name: "100 Mbps", rate_limit: "100 Mbps", price: 900, duration_months: 1 },
+    { id: 43, plan_name: "120 Mbps Fiber", profile_name: "120 Mbps", rate_limit: "", price: 1200, duration_months: 1 },
+  ], error: null, success: null });
+  const section = pppoeSection(html);
+  assert.ok(section.includes("Reliable high-speed fiber for your home and work."), "an unknown speed must fall back to the generic tagline");
+  assert.ok(section.includes("100 Mbps Unlimited Fiber Speed"), "the fallback bullet must use the package own speed");
+  assert.ok(section.includes("120 Mbps Unlimited Fiber Speed"), "the speed must fall back to the number parsed from the plan name");
+  assert.ok(section.includes("Buffer-Free Streaming, Video Calls &amp; Everyday Browsing"), "the fallback streaming bullet must render");
+  assert.ok(section.includes("Installation Charge: ৳1,000 (Router &amp; ONU excluded)"), "the fallback must keep the standard installation charge");
+});
+
