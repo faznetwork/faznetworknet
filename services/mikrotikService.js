@@ -721,9 +721,10 @@ class MikroTikService {
       }
 
       const expiryDate = this._str(customer.expiryDate || customer.expiry_date || customer.expirationDate || customer.expiration_date).trim();
+      const expiryFromComment = this._str(customer.comment).match(/EXP:\s*(\d{4}-\d{2}-\d{2})/i)?.[1] || "";
       const canonicalComment = /^\d{4}-\d{2}-\d{2}$/.test(expiryDate)
         ? "EXP: " + expiryDate
-        : this._str(customer.comment).trim();
+        : expiryFromComment ? "EXP: " + expiryFromComment : "";
       const callerId = this._str(customer.callerId || customer.caller_id || customer.macAddress || customer.mac_address).trim();
       const paramsForSecret = current => this._writeParams({
         ...(current && this._str(current.name).trim() !== username ? {name: username} : {}),

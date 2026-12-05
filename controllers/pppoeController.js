@@ -162,7 +162,8 @@ async function syncFromRouter(options = {}) {
             summary.existingCustomers++;
           } else {
             const commentText = String(comment || "").trim();
-            const importedName = (commentText.match(/Customer:\s*([^|]+)/i)?.[1] || commentText.split("|")[0] || username).trim().slice(0, 200) || username;
+            const firstSegment = commentText.split("|")[0].trim();
+            const importedName = (commentText.match(/Customer:\s*([^|]+)/i)?.[1] || (/^EXP:/i.test(firstSegment) ? "" : firstSegment) || username).trim().slice(0, 200) || username;
             const importedExpiry = extractExpiryDate(comment) || null;
             const importedProfile = String(user.profile || "Imported").trim().slice(0, 100) || "Imported";
             const phoneFromComment = extractPhone(comment).slice(0, 40);
@@ -578,4 +579,4 @@ async function removeUser(req,res){
   return customerController.removeCustomer(req,res);
 }
 
-module.exports = { users, profiles, active, syncSessions, createUser, updateUser, toggleUser, kickUser, createProfile, removeUser };
+module.exports = { users, profiles, active, syncSessions, createUser, updateUser, toggleUser, kickUser, createProfile, removeUser, syncFromRouter };

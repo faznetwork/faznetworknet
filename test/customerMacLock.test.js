@@ -353,3 +353,38 @@ test("getCustomerProfileById: macLock is present for the dedicated 360 page", as
     restoreDb(); restoreRuntime();
   }
 });
+
+test("syncPanelCustomerSecrets: a verbose router comment is canonicalized to EXP-only", async () => {
+  const ServiceClass = mikrotik.MikroTikService;
+  const svc = new ServiceClass();
+  const writes = [];
+  svc._withConnection = async (_name, fn) => fn({
+    write: async (command, params = []) => {
+      writes.push({ command, params });
+      if (command === "/ppp/secret/print") return [{ ".id": "*1", name: "10018", service: "pppoe", password: "10018", profile: "45 Mbps", "caller-id": "" }];
+      if (command === "/ppp/profile/print") return [{ name: "45 Mbps" }];
+      return [];
+    }
+  });
+  const isSet = (w) => (Array.isArray(w.command) ? w.command[0] : w.command) === "/ppp/secret/set";
+  const setParams = (w) => Array.isArray(w.command) ? w.command.slice(1) : w.params;
+  const verbose = "Customer: Mithun Debnath | Phone: 01737576877 | EXP: 2027-01-05";
+  const result = await svc.syncPanelCustomerSecrets([{ username: "10018", password: "10018", profile: "45 Mbps", callerId: "", expiryDate: "2027-01-05", comment: verbose }]);
+  assert.equal(result.updated, 1);
+  let setCall = writes.find(isSet);
+  assert.ok(setCall, "must issue /ppp/secret/set");
+  assert.ok(setParams(setCall).includes("=comment=EXP: 2027-01-05"), "a valid expiry must win as an EXP-only comment: " + JSON.stringify(setParams(setCall)));
+  assert.ok(!setParams(setCall).some((p) => String(p).includes("Mithun") || String(p).includes("01737576877")), "no name or phone may reach the router comment");
+  writes.length = 0;
+  const extracted = await svc.syncPanelCustomerSecrets([{ username: "10018", password: "10018", profile: "45 Mbps", callerId: "", expiryDate: "", comment: verbose }]);
+  assert.equal(extracted.updated, 1);
+  setCall = writes.find(isSet);
+  assert.ok(setCall, "must issue /ppp/secret/set");
+  assert.ok(setParams(setCall).includes("=comment=EXP: 2027-01-05"), "an EXP date inside a legacy comment must be extracted, not copied verbatim: " + JSON.stringify(setParams(setCall)));
+  writes.length = 0;
+  const noExpiry = await svc.syncPanelCustomerSecrets([{ username: "10018", password: "10018", profile: "45 Mbps", callerId: "", expiryDate: "", comment: "legacy note, no date" }]);
+  assert.equal(noExpiry.updated, 1);
+  setCall = writes.find(isSet);
+  assert.ok(setCall, "must issue /ppp/secret/set");
+  assert.ok(!setParams(setCall).some((p) => String(p).startsWith("=comment=")), "with no expiry anywhere, no comment may be written: " + JSON.stringify(setParams(setCall)));
+});
