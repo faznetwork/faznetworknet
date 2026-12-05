@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root{--green:#0a3d2e;--hover:#0d4d3a;--accent:#10b981;--ink:#0f172a;--muted:#64748b;--bg:#f3f7f5}
+    :root{--green:#18181b;--hover:#27272a;--accent:#10b981;--ink:#0f172a;--muted:#64748b;--bg:#f3f7f5}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;font-weight:400;line-height:1.55}
     h1,h2,h3,.profile-brand-title{font-family:Outfit,Inter,sans-serif}.topbar{background:linear-gradient(115deg,var(--green),var(--hover));color:#fff;padding:19px 0}.profile-brand-title{font-weight:600}.hero h1{font-weight:700;line-height:1.25}
     .page-wrap{max-width:1240px;margin:0 auto;padding:25px 20px 48px}
@@ -25,7 +25,7 @@
     .section-title{font-size:1.125rem;line-height:1.35;font-weight:600;letter-spacing:-.02em;margin:0}.section-subtitle{font-size:.82rem;line-height:1.5;color:#64748b;font-weight:400;margin-top:4px}.muted,.small{font-weight:400}.label{font-weight:500}.badge{font-size:11px;font-weight:500;line-height:1.35}.table tbody td{font-weight:400}
     .label{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:500}
     .value{font-weight:400;margin-top:5px;overflow-wrap:anywhere}.info-cell{padding:13px;border:1px solid #edf2ef;border-radius:11px;height:100%;background:#fcfefd}
-    .hero{background:linear-gradient(120deg,#0a3d2e,#0d4d3a);color:#fff;border-radius:17px;padding:23px}
+    .hero{background:linear-gradient(120deg,#18181b,#27272a);color:#fff;border-radius:17px;padding:23px}
     .hero .muted{color:#cde8dc}.badge-soft{background:#e7f7ef;color:#075b43}.badge-muted{background:#eef2f7;color:#475569}
     .table thead th{font-size:.71rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#64748b;background:#f8fafc;white-space:nowrap}
     .table tbody td{font-size:.86rem;font-weight:400;vertical-align:middle}.empty-state{padding:28px;text-align:center;color:var(--muted)}
@@ -43,7 +43,7 @@
     <div id="pageError" class="alert alert-danger" role="alert"></div>
     <section class="hero mb-4">
       <div class="d-flex justify-content-between gap-3 profile-heading">
-        <div><div class="small muted mb-1">CUSTOMER 360 · READ ONLY</div><h1 id="customerName" class="h3 mb-1">Loading customer…</h1><div id="customerIdentity" class="muted small">Retrieving assigned customer profile</div></div>
+        <div class="d-flex align-items-center gap-3 min-w-0"><div style="display:grid;place-items:center;width:56px;height:56px;flex:0 0 56px;border-radius:16px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);font-weight:800;font-size:16px;color:#fff;overflow:hidden"><img id="resellerCustomerPhoto" alt="" style="width:100%;height:100%;object-fit:cover;display:none" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display=''"><span id="resellerCustomerInitials">?</span></div><div class="min-w-0"><div class="small muted mb-1">CUSTOMER 360 · READ ONLY</div><h1 id="customerName" class="h3 mb-1">Loading customer…</h1><div id="customerIdentity" class="muted small">Retrieving assigned customer profile</div><div id="resellerCustomerBadge" class="mt-1"></div></div></div>
         <div class="text-md-end"><span id="accountStatus" class="badge text-bg-light">Loading</span><div id="liveStatus" class="small muted mt-2">Live status checking…</div></div>
       </div>
     </section>
@@ -99,13 +99,19 @@
         const c=profile.customer||{};
         document.getElementById('customerName').textContent=c.full_name||c.username||'Customer';
         document.getElementById('customerIdentity').textContent='PPPoE username: '+(c.username||'—');
+        const photoEl=document.getElementById('resellerCustomerPhoto'),initialsEl=document.getElementById('resellerCustomerInitials');
+        const displayName=c.full_name||c.username||'Customer';
+        const photoUrl=String(c.photo_url||'').trim();
+        if(photoEl&&initialsEl){initialsEl.textContent=displayName.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x.charAt(0).toUpperCase()).join('')||'CU';if(photoUrl){photoEl.src=photoUrl;photoEl.style.display='';initialsEl.style.display='none';}else{photoEl.removeAttribute('src');photoEl.style.display='none';initialsEl.style.display='';}}
+        const badgeEl=document.getElementById('resellerCustomerBadge');
+        if(badgeEl){const v=Boolean(c.phone_verified_at);badgeEl.innerHTML=v?'<span class="badge text-bg-success">Verified</span>':'<span class="badge text-bg-warning">Unverified</span>';}
         document.getElementById('pppoeCredentialUsername').textContent=c.username||'—';
         document.getElementById('pppoePasswordValue').value=c.pppoe_password||'';
         document.getElementById('accountStatus').textContent=c.status||'Unknown';
         document.getElementById('accountStatus').className='badge '+(String(c.status).toLowerCase()==='active'?'badge-soft':'badge-muted');
         document.getElementById('customerDetails').innerHTML=
           info('Phone',c.phone)+info('Email',c.email)+info('Package',c.package_name)+info('Profile',c.profile)+
-          info('Monthly bill',money(c.monthly_bill))+info('Expiration date',date(c.expiration_date))+info('Connection date',date(c.connection_date))+info('Installation address',c.installation_address);
+          info('Monthly bill',money(c.monthly_bill))+info('Expiration date',date(c.expiration_date))+info('Connection date',date(c.connection_date))+info('Installation address',c.installation_address)+info('Area / Zone',c.area_zone);
         document.getElementById('networkDetails').innerHTML=
           info('Assigned POP',c.pop_name)+info('POP area / zone',c.pop_area_zone)+info('POP ID',c.pop_id)+info('Username',c.username);
         const liveLabel=!live.liveStatusAvailable?'Status Unavailable':(live.live?.online?'Online':'Offline');
