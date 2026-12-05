@@ -114,7 +114,8 @@ async function listCustomers(req, res) {
   try {
     const popIds = resellerPopIds(req);
     const result = await db.query(
-      `SELECT c.id, c.full_name, c.username, c.phone, c.package_name,
+      `SELECT c.id, c.full_name, c.username, c.phone, c.photo_url,
+              c.phone_verified_at, c.package_name,
               c.status, c.expiration_date, c.monthly_bill, c.pop_id,
               p.name AS pop_name
        FROM customers c
@@ -188,6 +189,7 @@ async function getCustomer(req, res) {
     const popIds = resellerPopIds(req);
     const scoped = await db.query(
       `SELECT c.id, c.full_name, c.username, c.password AS pppoe_password, c.phone, c.email,
+              c.photo_url, c.phone_verified_at, c.area_zone,
               c.package_name, c.profile, c.status, c.expiration_date,
               c.monthly_bill, c.connection_date, c.installation_address,
               c.pop_id, p.name AS pop_name, p.area_zone AS pop_area_zone
