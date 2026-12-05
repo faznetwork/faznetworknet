@@ -433,3 +433,29 @@ test("public pages use the corporate blue-and-silver palette with no green", () 
   }
 });
 
+test("footer Quick Links are readable on the navy footer", () => {
+  const views = [
+    { view: "index", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
+    { view: "about", locals: {} },
+    { view: "coverage", locals: { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' } },
+    { view: "contact", locals: {} },
+    { view: "new-connection", locals: { packages: LIVE_PACKAGES, selectedPackage: "", selectedArea: "", helpline: "01339932887", error: null, success: null } },
+    { view: "privacy", locals: {} },
+    { view: "terms", locals: {} },
+    { view: "refund", locals: {} },
+  ];
+  for (const { view, locals } of views) {
+    const html = render(view, locals);
+    assert.ok(html.includes("footer a{color:#cbd5e1"), view + " footer links need an explicit light colour rule");
+    assert.ok(!/(?:^|[{};])\s*\.text-slate-300\s*\{[^}]*(?:#334155|#475569)/.test(html), view + " must not redefine .text-slate-300 globally to a dark colour");
+    if (view !== "new-connection") {
+      assert.ok(html.includes("Quick Links"), view + " footer must contain the Quick Links list");
+      for (const link of FOOTER_LINKS) {
+        assert.ok(html.includes('href="' + link + '"'), view + " footer is missing " + link);
+      }
+    }
+  }
+  const indexHtml = render("index", { packages: LIVE_PACKAGES, error: null, success: null });
+  assert.ok(!indexHtml.includes("p,li,label,small{color:#334155}"), "no global p/li rule may paint footer list items dark");
+  assert.ok(!indexHtml.includes("footer p,footer .text-xs{color:#334155"), "the stale dark footer paragraph rule must be gone");
+});
