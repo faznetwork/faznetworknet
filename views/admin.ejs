@@ -393,9 +393,10 @@
         .customer-enterprise-header .form-control,.customer-enterprise-header .input-group-text{min-height:38px}
         .customer-action-group .btn{width:34px;min-width:34px;height:34px;padding:0!important}
         .customer-quick-modal .modal-content{border:0;border-radius:20px;overflow:hidden;box-shadow:0 24px 70px rgba(15,23,42,.24)}
-        .customer-quick-modal .modal-header{padding:20px 22px;background:linear-gradient(120deg,#0a3d2e,#116149);color:#fff;border:0}
+        .customer-quick-modal .modal-header{padding:20px 22px;background:linear-gradient(120deg,#18181b,#27272a);color:#fff;border:0}
         .customer-quick-modal .btn-close{filter:brightness(0) invert(1);opacity:.85}
-        .customer-quick-modal .quick-avatar{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:15px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);font-weight:800;font-size:15px}
+        .customer-quick-modal .quick-avatar{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:15px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);font-weight:800;font-size:15px;overflow:hidden} 
+        .customer-quick-modal .quick-avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
         .customer-quick-modal .quick-field{min-width:0;padding:13px;border:1px solid #e5e7eb;border-radius:12px;background:#fff}
         .customer-quick-modal .quick-label{display:block;margin-bottom:6px;color:#64748b;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
         .customer-quick-modal .quick-value{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;color:#0f172a;font-size:13px;font-weight:700;overflow-wrap:anywhere}
@@ -8581,6 +8582,16 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             if (!user) { if (username && typeof window.openCustomerProfile === 'function') window.openCustomerProfile(username); return; }
             const meta = parseCustomerMetadata(user);
             const initials = String(meta.displayName || username).split(/\s+/).filter(Boolean).slice(0,2).map(x=>x.charAt(0).toUpperCase()).join('') || 'CU';
+            const quickPhotoUrl = String(user.photo_url || user.photoUrl || '').trim();
+            const quickVerified = Boolean(user.phone_verified_at);
+            const quickAvatarImg = quickPhotoUrl ? '<img src="' + escapeHtml(quickPhotoUrl) + '" alt="" loading="lazy" onerror="this.style.display=\'none\';if(this.nextElementSibling)this.nextElementSibling.style.display=\'\';">' : '';
+            const quickBadge = quickVerified ? '<span class="customer-verified-badge" title="Verified"><i class="bi bi-patch-check-fill" aria-hidden="true"></i><span class="customer-verified-label">Verified</span></span>' : '<span class="customer-unverified-badge" title="Unverified"><i class="bi bi-patch-exclamation" aria-hidden="true"></i><span class="customer-unverified-label">Unverified</span></span>';
+            const quickBillingLabel = String(user.billing_label || (String(user.billing_status || '').toLowerCase() === 'paid' ? 'Paid' : 'Unpaid / Expired'));
+            const quickAreaZone = String(user.area_zone || user.areaZone || '').trim() || 'Not set';
+            const quickAddress = String(user.installation_address || user.installationAddress || '').trim() || 'Not provided';
+            const quickMapUrl = (window.CustomerFormHelpers && window.CustomerFormHelpers.customerMapsUrl) ? window.CustomerFormHelpers.customerMapsUrl(user) : '';
+            const quickEmail = String(user.email || '').trim() || 'Not provided';
+            const quickKyc = (user.nid_front_url && user.nid_back_url) ? 'NID uploaded' : (user.nid_front_url || user.nid_back_url ? 'NID partially uploaded' : 'NID not uploaded');
             const expiryRaw = String(user.expiry_date || user.expiration_date || '').trim();
             const formatQuickDate = value => {
                 const iso = String(value || '').slice(0,10);
@@ -8607,10 +8618,11 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 <div class="modal-content">
                   <div class="modal-header">
                     <div class="d-flex align-items-center gap-3 min-w-0">
-                      <div class="quick-avatar">${escapeHtml(initials)}</div>
+                      <div class="quick-avatar">${quickAvatarImg}<span${quickPhotoUrl ? ' style="display:none"' : ''}>${escapeHtml(initials)}</span></div>
                       <div class="min-w-0">
                         <h5 class="modal-title fw-bold mb-1" id="customerQuickViewTitle">${escapeHtml(meta.displayName || username)}</h5>
                         <div class="small text-white-50">${escapeHtml(meta.displayPhone || user.phone || 'No phone number')} · ${escapeHtml(username)}</div>
+                        <div class="mt-1" id="quickViewBadge">${quickBadge}</div>
                       </div>
                     </div>
                     <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close Quick View"></button>
@@ -8625,6 +8637,11 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                       <div class="col-6"><div class="quick-field"><span class="quick-label">Active IP</span><div class="quick-value"><code id="quickViewIp">${escapeHtml(ip)}</code><button class="quick-copy" type="button" data-copy-target="quickViewIp" title="Copy IP" aria-label="Copy IP"><i class="bi bi-copy"></i></button></div></div></div>
                       <div class="col-6"><div class="quick-field"><span class="quick-label">MAC / Caller ID</span><div class="quick-value"><code id="quickViewMac">${escapeHtml(mac)}</code><button class="quick-copy" type="button" data-copy-target="quickViewMac" title="Copy MAC address" aria-label="Copy MAC address"><i class="bi bi-copy"></i></button></div></div></div>
                       <div class="col-12"><div class="quick-field"><span class="quick-label">Billing Expiry</span><div class="quick-value"><span id="quickViewExpiry">${escapeHtml(formatQuickDate(expiryRaw))}</span><span class="small text-muted">Asia/Dhaka</span></div></div></div>
+                      <div class="col-6"><div class="quick-field"><span class="quick-label">Billing Status</span><div class="quick-value"><span id="quickViewBillingStatus">${escapeHtml(quickBillingLabel)}</span></div></div></div>
+                      <div class="col-6"><div class="quick-field"><span class="quick-label">Area / Zone</span><div class="quick-value"><span id="quickViewAreaZone">${escapeHtml(quickAreaZone)}</span></div></div></div>
+                      <div class="col-12"><div class="quick-field"><span class="quick-label">Installation Address</span><div class="quick-value"><span id="quickViewAddress">${escapeHtml(quickAddress)}</span></div></div><div id="quickViewMapWrap" class="mt-2"${quickMapUrl ? '' : ' style="display:none"'}><a id="quickViewMapLink" class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="${escapeHtml(quickMapUrl)}"><i class="bi bi-geo-alt-fill me-1"></i>Open in Google Maps</a></div></div>
+                      <div class="col-6"><div class="quick-field"><span class="quick-label">Email</span><div class="quick-value"><span id="quickViewEmail">${escapeHtml(quickEmail)}</span></div></div></div>
+                      <div class="col-6"><div class="quick-field"><span class="quick-label">KYC / NID</span><div class="quick-value"><span id="quickViewKyc">${escapeHtml(quickKyc)}</span></div></div></div>
                     </div>
                     <div id="quickViewLoadNote" class="small text-muted mt-3" role="status" aria-live="polite">Checking live session…</div>
                     <div class="d-flex justify-content-end gap-2 mt-4">
@@ -8673,6 +8690,16 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 setQuick('quickViewMac', liveData.mac || customer.caller_id || customer.onu_mac || mac);
                 setQuick('quickViewPackage', customer.package_name || customer.profile || packageName);
                 setQuick('quickViewExpiry', formatQuickDate(customer.expirationDate || customer.expiration_date || expiryRaw));
+                setQuick('quickViewBillingStatus', customer.billing_label || customer.billing_status || quickBillingLabel);
+                setQuick('quickViewAreaZone', customer.area_zone || customer.areaZone || quickAreaZone);
+                setQuick('quickViewAddress', customer.installation_address || customer.installationAddress || quickAddress);
+                setQuick('quickViewEmail', customer.email || quickEmail);
+                setQuick('quickViewKyc', (customer.nid_front_url && customer.nid_back_url) ? 'NID uploaded' : (customer.nid_front_url || customer.nid_back_url ? 'NID partially uploaded' : 'NID not uploaded'));
+                const quickMapEl = modalEl.querySelector('#quickViewMapLink'), quickMapWrap = modalEl.querySelector('#quickViewMapWrap');
+                const quickMap = (window.CustomerFormHelpers && window.CustomerFormHelpers.customerMapsUrl) ? window.CustomerFormHelpers.customerMapsUrl(customer) : '';
+                if (quickMapEl && quickMapWrap) { if (quickMap) { quickMapEl.href = quickMap; quickMapWrap.style.display = ''; } else { quickMapWrap.style.display = 'none'; } }
+                const quickBadgeEl = modalEl.querySelector('#quickViewBadge');
+                if (quickBadgeEl) { const v = Boolean(customer.phone_verified_at); quickBadgeEl.innerHTML = v ? '<span class="customer-verified-badge" title="Verified"><i class="bi bi-patch-check-fill" aria-hidden="true"></i><span class="customer-verified-label">Verified</span></span>' : '<span class="customer-unverified-badge" title="Unverified"><i class="bi bi-patch-exclamation" aria-hidden="true"></i><span class="customer-unverified-label">Unverified</span></span>'; }
                 setQuick('quickViewLoadNote', !liveAvailable ? 'Live status is temporarily unavailable; saved customer details remain available.' : (isOnline ? 'Live session updated just now.' : 'Customer record loaded. No active PPPoE session detected.'));
             } catch (error) {
                 if (quickViewRequestId !== window.__customerQuickViewRequestId) return;
