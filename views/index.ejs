@@ -32,7 +32,7 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
-:root{color-scheme:dark;--bg:#070b14;--mint:#67f5c0;--cyan:#65dcff;--violet:#a78bfa}*{scroll-behavior:smooth}body{font-family:Inter,sans-serif;background:var(--bg);color:#f8fafc}h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 8% 8%,rgba(16,185,129,.16),transparent 35%),radial-gradient(ellipse at 92% 12%,rgba(34,211,238,.14),transparent 32%),radial-gradient(ellipse at 80% 78%,rgba(139,92,246,.12),transparent 34%),#070b14}header{background:rgba(7,11,20,.82)!important;border-color:rgba(255,255,255,.09)!important}header a,header nav a{color:#d5e2f2}header a:hover,header nav a:hover{color:var(--mint)}#customerLoginBtn{background:linear-gradient(110deg,#10b981,#22d3ee)!important;color:#06131b!important;box-shadow:0 0 26px rgba(34,211,238,.18)}main>section:not(#packages){background:transparent!important}main>section:first-child{position:relative;isolation:isolate;background:radial-gradient(ellipse at 78% 40%,rgba(34,211,238,.13),transparent 40%),radial-gradient(ellipse at 10% 15%,rgba(16,185,129,.15),transparent 40%),linear-gradient(180deg,rgba(7,11,20,.96),rgba(9,16,28,.9))!important}main>section:first-child:after{content:"";position:absolute;inset:0;z-index:-1;opacity:.16;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(to bottom,black,transparent)}main>section:first-child h1{letter-spacing:-.055em;line-height:1.04}main>section:first-child .rounded-3xl{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.12);backdrop-filter:blur(18px)}.packages-shell{background:linear-gradient(180deg,rgba(8,14,25,.94),rgba(7,11,20,.97))}.packages-grid-glow{background:radial-gradient(ellipse at 15% 20%,rgba(16,185,129,.11),transparent 35%),radial-gradient(ellipse at 85% 35%,rgba(139,92,246,.13),transparent 34%);mask-image:linear-gradient(to bottom,black,transparent 85%)}.eyebrow{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(103,245,192,.23);border-radius:999px;background:rgba(16,185,129,.08);padding:9px 14px;color:#9bf6d2;font-size:10px;font-weight:800;letter-spacing:.19em}.live-dot{display:inline-block;width:7px;height:7px;flex:none;border-radius:50%;background:#6cf5bd;box-shadow:0 0 12px rgba(108,245,189,.85)}.gradient-text{background:linear-gradient(100deg,#7cf7c5 10%,#63dfff 52%,#b9a3ff 95%);-webkit-background-clip:text;background-clip:text;color:transparent}.package-tab{display:flex;flex:1;align-items:center;gap:12px;text-align:left;border:1px solid transparent;border-radius:13px;padding:14px;color:#91a2b8;transition:all .2s ease}.package-tab strong{display:block;font-size:13px;color:#e7f0fb}.package-tab small{display:block;margin-top:4px;font-size:11px;color:#8da0b7}.package-tab .tab-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.06);font-size:23px;color:#9aaec3}.package-tab:hover{background:rgba(255,255,255,.05)}.package-tab.is-active{border-color:rgba(103,245,192,.25);background:linear-gradient(115deg,rgba(16,185,129,.15),rgba(34,211,238,.07));box-shadow:inset 0 0 22px rgba(16,185,129,.035)}.package-tab.is-active .tab-icon{background:linear-gradient(135deg,rgba(16,185,129,.2),rgba(34,211,238,.13));color:#8df8cf}.package-panel[hidden]{display:none!important}.package-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;min-height:440px;padding:25px;border:1px solid rgba(255,255,255,.105);border-radius:23px;background:linear-gradient(145deg,rgba(17,28,45,.96),rgba(9,16,28,.96));box-shadow:0 18px 55px rgba(0,0,0,.18);transition:transform .28s ease,border-color .28s ease,box-shadow .28s ease}.package-card:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.45;background:radial-gradient(ellipse at 100% 0%,hsl(var(--card-hue) 90% 60% / .15),transparent 43%)}.package-card:after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;opacity:0;background:linear-gradient(135deg,#10b981,#22d3ee,#a78bfa);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;transition:opacity .25s ease}.package-card:hover{transform:translateY(-5px);border-color:rgba(103,245,192,.28);box-shadow:0 24px 70px rgba(0,0,0,.3),0 0 35px hsl(var(--card-hue) 85% 55% / .1)}.package-card:hover:after{opacity:1}.package-card-featured{border-color:rgba(103,245,192,.28);background:linear-gradient(145deg,rgba(13,38,43,.96),rgba(9,18,31,.98))}.card-topline,.price-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.plan-index{font-size:10px;font-weight:800;letter-spacing:.16em;color:#8195ad}.plan-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(103,245,192,.18);border-radius:999px;padding:6px 9px;color:#9cf6d4;background:rgba(16,185,129,.07);font-size:9px;font-weight:800;letter-spacing:.09em}.hotspot-chip{border-color:rgba(103,220,255,.2);color:#a0eaff;background:rgba(34,211,238,.07)}.speed-display{display:flex;flex-direction:column;gap:6px;margin:24px 0 20px;padding:18px;border:1px solid rgba(255,255,255,.07);border-radius:15px;background:rgba(255,255,255,.025)}.speed-value{font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:clamp(26px,3vw,35px);font-weight:800;letter-spacing:-.045em;color:#f7fbff;overflow-wrap:anywhere}.speed-label{font-size:9px;font-weight:800;letter-spacing:.18em;color:#8197ae}.price-value{font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:35px;font-weight:800;letter-spacing:-.055em;color:#fff}.price-period{font-size:12px;color:#8fa2b9}.price-badge{max-width:46%;border:1px solid rgba(103,245,192,.18);border-radius:9px;background:rgba(16,185,129,.09);padding:7px 9px;color:#a7f5d7;font-size:10px;font-weight:800;text-align:center;overflow-wrap:anywhere}.hotspot-price-badge{border-color:rgba(103,220,255,.18);background:rgba(34,211,238,.08);color:#a2eaff}.feature-list{display:grid;gap:12px;margin:22px 0 25px;color:#aebdd0;font-size:12px}.feature-list li{display:flex;align-items:flex-start;gap:10px}.feature-list li span{color:#72f2bd;font-weight:900}.cta-primary,.cta-secondary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:auto;border:1px solid rgba(103,245,192,.2);border-radius:12px;padding:13px 16px;background:linear-gradient(105deg,#6bf0ba,#67dfff);color:#06141c;font-size:12px;font-weight:800;transition:transform .2s ease,filter .2s ease;cursor:pointer}.cta-primary:hover,.cta-secondary:hover{transform:translateY(-1px);filter:brightness(1.08)}.cta-primary span,.cta-secondary span{font-size:16px}.cta-secondary{width:auto;background:rgba(255,255,255,.06);color:#d7e6f4;border-color:rgba(255,255,255,.13)}.package-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:250px;padding:30px;border:1px dashed rgba(255,255,255,.17);border-radius:22px;background:rgba(255,255,255,.025);text-align:center}.package-empty h3{margin-top:14px;font-size:19px;font-weight:800;color:#eef6ff}.package-empty p{margin-top:8px;font-size:13px;color:#93a5bb}.empty-orbit{display:grid;place-items:center;width:52px;height:52px;border:1px solid rgba(103,245,192,.25);border-radius:17px;color:#7af2c4;font-size:28px;background:rgba(16,185,129,.08)}footer{background:rgba(6,10,18,.95)!important;border-color:rgba(255,255,255,.09)!important}footer h3,footer .text-xl{color:#edf6ff}footer p,footer .text-xs{color:#7f91a8!important}footer .border-t{border-color:rgba(255,255,255,.08)!important}#customerLoginModal>div,#supportModal>div{background:#0e1828;color:#f8fafc;border:1px solid rgba(255,255,255,.12)}#customerLoginModal input{background:#07111e;color:white;border-color:rgba(255,255,255,.15)}#customerLoginModal p,#customerLoginModal label,#supportModal p{color:#9badc1}#customerLoginModal .bg-slate-100{background:#08111e}#customerLoginModal .customer-type{color:#b5c7d9}#customerLoginModal .customer-type.bg-white{background:rgba(16,185,129,.16);color:#9df5d4}@media(max-width:640px){.package-card{min-height:0;padding:21px}.package-tab{padding:12px}.speed-display{margin:20px 0 16px}.price-value{font-size:32px}main>section:first-child h1{font-size:clamp(2.35rem,10vw,3.4rem)}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+:root{color-scheme:dark;--bg:#f3f5f8;--brand:#1d4ed8;--sky:#0284c7;--accent:#60a5fa}*{scroll-behavior:smooth}body{font-family:Inter,sans-serif;background:var(--bg);color:#f3f5f8}h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 8% 8%,rgba(29,78,216,.16),transparent 35%),radial-gradient(ellipse at 92% 12%,rgba(2,132,199,.14),transparent 32%),radial-gradient(ellipse at 80% 78%,rgba(29,78,216,.12),transparent 34%),#f3f5f8}header{background:rgba(255,255,255,.95)!important;border-color:rgba(255,255,255,.09)!important}header a,header nav a{color:#334155}header a:hover,header nav a:hover{color:var(--brand)}#customerLoginBtn{background:linear-gradient(110deg,#1d4ed8,#0284c7)!important;color:#ffffff!important;box-shadow:0 0 26px rgba(2,132,199,.18)}main>section:not(#packages){background:transparent!important}main>section:first-child{position:relative;isolation:isolate;background:radial-gradient(ellipse at 78% 40%,rgba(2,132,199,.13),transparent 40%),radial-gradient(ellipse at 10% 15%,rgba(29,78,216,.15),transparent 40%),linear-gradient(180deg,rgba(243,245,248,.96),rgba(243,245,248,.9))!important}main>section:first-child:after{content:"";position:absolute;inset:0;z-index:-1;opacity:.16;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(to bottom,black,transparent)}main>section:first-child h1{letter-spacing:-.055em;line-height:1.04}main>section:first-child .rounded-3xl{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.12);backdrop-filter:blur(18px)}.packages-shell{background:linear-gradient(180deg,rgba(243,245,248,.94),rgba(243,245,248,.97))}.packages-grid-glow{background:radial-gradient(ellipse at 15% 20%,rgba(29,78,216,.11),transparent 35%),radial-gradient(ellipse at 85% 35%,rgba(29,78,216,.13),transparent 34%);mask-image:linear-gradient(to bottom,black,transparent 85%)}.eyebrow{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(147,197,253,.23);border-radius:999px;background:rgba(29,78,216,.08);padding:9px 14px;color:#bfdbfe;font-size:10px;font-weight:800;letter-spacing:.19em}.live-dot{display:inline-block;width:7px;height:7px;flex:none;border-radius:50%;background:#1d4ed8;box-shadow:0 0 12px rgba(29,78,216,.85)}.gradient-text{background:linear-gradient(100deg,#93c5fd 10%,#0284c7 52%,#60a5fa 95%);-webkit-background-clip:text;background-clip:text;color:transparent}.package-tab{display:flex;flex:1;align-items:center;gap:12px;text-align:left;border:1px solid transparent;border-radius:13px;padding:14px;color:#64748b;transition:all .2s ease}.package-tab strong{display:block;font-size:13px;color:#0f172a}.package-tab small{display:block;margin-top:4px;font-size:11px;color:#64748b}.package-tab .tab-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.06);font-size:23px;color:#64748b}.package-tab:hover{background:rgba(255,255,255,.05)}.package-tab.is-active{border-color:rgba(147,197,253,.25);background:linear-gradient(115deg,rgba(29,78,216,.15),rgba(2,132,199,.07));box-shadow:inset 0 0 22px rgba(29,78,216,.035)}.package-tab.is-active .tab-icon{background:linear-gradient(135deg,rgba(29,78,216,.2),rgba(2,132,199,.13));color:#bfdbfe}.package-panel[hidden]{display:none!important}.package-card{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;min-height:440px;padding:25px;border:1px solid rgba(255,255,255,.105);border-radius:23px;background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(243,245,248,.96));box-shadow:0 18px 55px rgba(0,0,0,.18);transition:transform .28s ease,border-color .28s ease,box-shadow .28s ease}.package-card:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.45;background:radial-gradient(ellipse at 100% 0%,hsl(var(--card-hue) 90% 60% / .15),transparent 43%)}.package-card:after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;opacity:0;background:linear-gradient(135deg,#1d4ed8,#0284c7,#60a5fa);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;transition:opacity .25s ease}.package-card:hover{transform:translateY(-5px);border-color:rgba(147,197,253,.28);box-shadow:0 24px 70px rgba(0,0,0,.3),0 0 35px hsl(var(--card-hue) 85% 55% / .1)}.package-card:hover:after{opacity:1}.package-card-featured{border-color:rgba(147,197,253,.28);background:linear-gradient(145deg,rgba(239,246,255,.96),rgba(255,255,255,.98))}.card-topline{display:flex;align-items:center;justify-content:space-between;gap:12px}.plan-index{font-size:10px;font-weight:800;letter-spacing:.16em;color:#64748b}.plan-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(147,197,253,.18);border-radius:999px;padding:6px 9px;color:#bfdbfe;background:rgba(29,78,216,.07);font-size:9px;font-weight:800;letter-spacing:.09em}.hotspot-chip{border-color:rgba(125,211,252,.2);color:#bae6fd;background:rgba(2,132,199,.07)}.price-value{font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:35px;font-weight:800;letter-spacing:-.055em;color:#fff}.price-period{font-size:12px;color:#64748b}.price-badge{max-width:46%;border:1px solid rgba(147,197,253,.18);border-radius:9px;background:rgba(29,78,216,.09);padding:7px 9px;color:#bfdbfe;font-size:10px;font-weight:800;text-align:center;overflow-wrap:anywhere}.hotspot-price-badge{border-color:rgba(125,211,252,.18);background:rgba(2,132,199,.08);color:#bae6fd}.feature-list{display:grid;gap:12px;margin:22px 0 25px;color:#334155;font-size:12px}.feature-list li{display:flex;align-items:flex-start;gap:10px}.feature-list li span{color:#1d4ed8;font-weight:900}.cta-primary,.cta-secondary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:auto;border:1px solid rgba(147,197,253,.2);border-radius:12px;padding:13px 16px;background:linear-gradient(105deg,#60a5fa,#38bdf8);color:#ffffff;font-size:12px;font-weight:800;transition:transform .2s ease,filter .2s ease;cursor:pointer}.cta-primary:hover,.cta-secondary:hover{transform:translateY(-1px);filter:brightness(1.08)}.cta-primary span,.cta-secondary span{font-size:16px}.cta-secondary{width:auto;background:rgba(255,255,255,.06);color:#d7e6f4;border-color:rgba(255,255,255,.13)}.package-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:250px;padding:30px;border:1px dashed rgba(255,255,255,.17);border-radius:22px;background:rgba(255,255,255,.025);text-align:center}.package-empty h3{margin-top:14px;font-size:19px;font-weight:800;color:#eef6ff}.package-empty p{margin-top:8px;font-size:13px;color:#475569}.empty-orbit{display:grid;place-items:center;width:52px;height:52px;border:1px solid rgba(147,197,253,.25);border-radius:17px;color:#1d4ed8;font-size:28px;background:rgba(29,78,216,.08)}footer{background:#0b1120!important;border-color:#1e293b!important}footer h3,footer .text-xl{color:#ffffff}footer p,footer .text-xs{color:#cbd5e1!important}footer .border-t{border-color:rgba(255,255,255,.08)!important}#customerLoginModal>div,#supportModal>div{background:#ffffff;color:#f3f5f8;border:1px solid rgba(255,255,255,.12)}#customerLoginModal input{background:#ffffff;color:white;border-color:rgba(255,255,255,.15)}#customerLoginModal p,#customerLoginModal label,#supportModal p{color:#334155}#customerLoginModal .bg-slate-100{background:#f1f5f9}#customerLoginModal .customer-type{color:#334155}#customerLoginModal .customer-type.bg-white{background:rgba(29,78,216,.16);color:#bfdbfe}@media(max-width:640px){.package-card{min-height:0;padding:21px}.package-tab{padding:12px}.price-value{font-size:32px}main>section:first-child h1{font-size:clamp(2.35rem,10vw,3.4rem)}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 /* Minimal page-canvas change only: preserve all original section, card, text, highlight, navigation and modal styling. */
 :root{--bg:#ffffff}
@@ -40,80 +40,80 @@ html,body{background:#ffffff!important}
 body:before{background:#ffffff!important}
 
 /* Unified accessible light theme — visual-only overrides; preserve EJS data and behavior. */
-:root{color-scheme:light;--bg:#ffffff;--mint:#047857;--cyan:#155e75;--violet:#6d28d9}
+:root{color-scheme:light;--bg:#ffffff;--brand:#1d4ed8;--sky:#0284c7;--accent:#60a5fa}
 html,body{background:#fff!important;color:#0f172a!important}
 body:before{background:#fff!important}
 body{color:#0f172a!important}
 h1,h2,h3,h4,h5,h6,.brand-word{color:#0f172a}
 p,li,label,small{color:#334155}
-header{background:#fff!important;border-color:#e2e8f0!important;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+header{background:#ffffff!important;border-color:#e2e8f0!important;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 header a,header nav a{color:#334155!important}
-header a:hover,header nav a:hover{color:#065f46!important}
+header a:hover,header nav a:hover{color:#1d4ed8!important}
 header .brand-word,header .brand-word span{color:#0f172a!important}
-#customerLoginBtn{background:#065f46!important;color:#fff!important;box-shadow:0 2px 5px rgba(6,95,70,.18)}
-#customerLoginBtn:hover{background:#064e3b!important}
+#customerLoginBtn{background:#1d4ed8!important;color:#fff!important;box-shadow:0 2px 5px rgba(29,78,216,.18)}
+#customerLoginBtn:hover{background:#1e40af!important}
 #supportBtn,header a[href="/login"]{background:#fff!important;color:#0f172a!important;border-color:#cbd5e1!important}
 main>section:not(#packages){background:#fff!important}
 main>section:first-child{background:#fff!important}
 main>section:first-child:after{opacity:.3;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px)}
 main>section:first-child h1{color:#0f172a!important}
-main>section:first-child .inline-flex.rounded-full{background:#ecfdf5!important;border-color:#a7f3d0!important;color:#065f46!important}
-main>section:first-child .text-cyan-300{color:#155e75!important}
+main>section:first-child .inline-flex.rounded-full{background:#eff6ff!important;border-color:#93c5fd!important;color:#1d4ed8!important}
+
 main>section:first-child .text-white,main>section:first-child .font-black{color:#0f172a!important}
 main>section:first-child .text-slate-300{color:#334155!important}
 main>section:first-child .rounded-3xl{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 10px 30px rgba(15,23,42,.07)!important;backdrop-filter:none}
 main>section:first-child .rounded-2xl{background:#fff!important;border:1px solid #e2e8f0!important}
-main>section:first-child a[href="#packages"]{background:#065f46!important;color:#fff!important}
-main>section:first-child a[href="#packages"]:hover{background:#064e3b!important}
-.packages-shell{background:#f8fafc!important}
-.packages-grid-glow{background:radial-gradient(ellipse at 15% 20%,rgba(16,185,129,.05),transparent 35%),radial-gradient(ellipse at 85% 35%,rgba(8,145,178,.04),transparent 34%)}
-.eyebrow{border-color:#a7f3d0!important;background:#ecfdf5!important;color:#065f46!important}
-.live-dot{background:#059669!important;box-shadow:none!important}
-.gradient-text{background:none!important;-webkit-text-fill-color:#065f46!important;color:#065f46!important}
+main>section:first-child a[href="#packages"]{background:#1d4ed8!important;color:#fff!important}
+main>section:first-child a[href="#packages"]:hover{background:#1e40af!important}
+.packages-shell{background:#f3f5f8!important}
+.packages-grid-glow{background:radial-gradient(ellipse at 15% 20%,rgba(29,78,216,.05),transparent 35%),radial-gradient(ellipse at 85% 35%,rgba(2,132,199,.04),transparent 34%)}
+.eyebrow{border-color:#93c5fd!important;background:#eff6ff!important;color:#1d4ed8!important}
+.live-dot{background:#1d4ed8!important;box-shadow:none!important}
+.gradient-text{background:none!important;-webkit-text-fill-color:#1d4ed8!important;color:#1d4ed8!important}
 .package-tab{background:#f1f5f9!important;border-color:#e2e8f0!important;color:#334155!important}
 .package-tab strong{color:#0f172a!important}
 .package-tab small{color:#475569!important}
-.package-tab .tab-icon{background:#e2e8f0!important;color:#065f46!important}
+.package-tab .tab-icon{background:#e2e8f0!important;color:#1d4ed8!important}
 .package-tab:hover{background:#e2e8f0!important}
-.package-tab.is-active{background:#065f46!important;border-color:#065f46!important;box-shadow:none!important;color:#fff!important}
+.package-tab.is-active{background:#1d4ed8!important;border-color:#1d4ed8!important;box-shadow:none!important;color:#fff!important}
 .package-tab.is-active strong,.package-tab.is-active small,.package-tab.is-active .tab-icon{color:#fff!important}
-.package-tab.is-active .tab-icon{background:#047857!important}
-#packageCategoryLabel{color:#065f46!important}
+.package-tab.is-active .tab-icon{background:#1d4ed8!important}
+#packageCategoryLabel{color:#1d4ed8!important}
 #packageCountLabel{color:#475569!important}
 .package-card,.package-card-featured{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 8px 24px rgba(15,23,42,.06)!important}
 .package-card:before{opacity:.12}
-.package-card:hover{border-color:#6ee7b7!important;box-shadow:0 14px 30px rgba(15,23,42,.1)!important}
-.plan-index,.speed-label{color:#475569!important}
-.plan-chip{background:#ecfdf5!important;border-color:#a7f3d0!important;color:#065f46!important}
-.hotspot-chip{background:#ecfeff!important;border-color:#a5f3fc!important;color:#155e75!important}
-.speed-display{background:#f8fafc!important;border-color:#e2e8f0!important}
-.speed-value,.price-value{color:#0f172a!important}
-.speed-label,.price-period{color:#475569!important}
-.price-badge{background:#ecfdf5!important;border-color:#a7f3d0!important;color:#065f46!important}
-.hotspot-price-badge{background:#ecfeff!important;border-color:#a5f3fc!important;color:#155e75!important}
+.package-card:hover{border-color:#93c5fd!important;box-shadow:0 14px 30px rgba(15,23,42,.1)!important}
+.plan-index{color:#475569!important}
+.plan-chip{background:#eff6ff!important;border-color:#93c5fd!important;color:#1d4ed8!important}
+.hotspot-chip{background:#f0f9ff!important;border-color:#7dd3fc!important;color:#0369a1!important}
+
+.price-value{color:#0f172a!important}
+.price-period{color:#475569!important}
+.price-badge{background:#eff6ff!important;border-color:#93c5fd!important;color:#1d4ed8!important}
+.hotspot-price-badge{background:#f0f9ff!important;border-color:#7dd3fc!important;color:#0369a1!important}
 .feature-list{color:#334155!important}
-.feature-list li span{color:#047857!important}
-.cta-primary,.cta-secondary{background:#065f46!important;color:#fff!important;border-color:#065f46!important}
-.cta-primary:hover,.cta-secondary:hover{background:#064e3b!important;color:#fff!important}
+.feature-list li span{color:#1d4ed8!important}
+.cta-primary,.cta-secondary{background:#1d4ed8!important;color:#fff!important;border-color:#1d4ed8!important}
+.cta-primary:hover,.cta-secondary:hover{background:#1e40af!important;color:#fff!important}
 .package-empty{background:#fff!important;border-color:#cbd5e1!important}
 .package-empty h3{color:#0f172a!important}
 .package-empty p{color:#475569!important}
-.empty-orbit{background:#ecfdf5!important;border-color:#a7f3d0!important;color:#065f46!important}
-footer{background:#f8fafc!important;border-color:#e2e8f0!important}
-footer h3,footer .text-xl{color:#0f172a!important}
-footer p,footer .text-xs{color:#475569!important}
-footer .border-t{border-color:#e2e8f0!important}
+.empty-orbit{background:#eff6ff!important;border-color:#93c5fd!important;color:#1d4ed8!important}
+footer{background:#0b1120!important;border-color:#1e293b!important}
+footer h3,footer .text-xl{color:#ffffff!important}
+footer p,footer .text-xs{color:#cbd5e1!important}
+footer .border-t{border-color:#1e293b!important}
 #customerLoginModal>div,#supportModal>div{background:#fff!important;color:#0f172a!important;border:1px solid #e2e8f0!important;box-shadow:0 20px 60px rgba(15,23,42,.2)}
 #customerLoginModal input{background:#fff!important;color:#0f172a!important;border-color:#cbd5e1!important}
 #customerLoginModal p,#customerLoginModal label,#supportModal p{color:#334155!important}
 #customerLoginModal .bg-slate-100{background:#f1f5f9!important}
 #customerLoginModal .customer-type{color:#334155!important}
-#customerLoginModal .customer-type.bg-white{background:#ecfdf5!important;color:#065f46!important}
+#customerLoginModal .customer-type.bg-white{background:#eff6ff!important;color:#1d4ed8!important}
 #packages .text-slate-300,#packages .text-slate-400,#packages .text-slate-500{color:#475569!important}
 #packages .text-white{color:#0f172a!important}
 #packages .border-white\/10{border-color:#e2e8f0!important}
 #packages .bg-white\/\[0\.04\],#packages .bg-white\/5{background:#f1f5f9!important}
-#packages .text-emerald-300{color:#065f46!important}
+#packages .text-blue-700{color:#1d4ed8!important}
 @media(max-width:767px){
  header>div{flex-wrap:wrap;gap:10px;padding-top:8px;padding-bottom:8px}
  header .brand-word{font-size:1.15rem;max-width:54%;overflow-wrap:anywhere}
@@ -134,24 +134,24 @@ footer .border-t{border-color:#e2e8f0!important}
 /* Landing-page polish: remove hero grid artifacts, restore dark-surface contrast, and add feature-card depth. */
 main>section:first-child:after{content:none!important;display:none!important;background-image:none!important;mask-image:none!important}
 main>section:first-child{background:#fff!important;background-image:none!important}
-main>section:first-child .rounded-3xl{background:#f8fafc!important;border:1px solid #e2e8f0!important;border-radius:20px!important;box-shadow:0 8px 24px rgba(15,23,42,.07),0 2px 6px rgba(5,150,105,.04)!important}
+main>section:first-child .rounded-3xl{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:20px!important;box-shadow:0 8px 24px rgba(15,23,42,.07),0 2px 6px rgba(29,78,216,.04)!important}
 main>section:first-child .rounded-2xl{background:#fff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 4px 12px rgba(15,23,42,.04)!important;position:relative}
-main>section:first-child .rounded-2xl:before{content:"";position:absolute;top:0;left:20px;right:20px;height:3px;border-radius:0 0 3px 3px;background:linear-gradient(90deg,#059669,#0891b2)}
+main>section:first-child .rounded-2xl:before{content:"";position:absolute;top:0;left:20px;right:20px;height:3px;border-radius:0 0 3px 3px;background:linear-gradient(90deg,#1d4ed8,#0284c7)}
 main>section:first-child .rounded-3xl p,main>section:first-child .rounded-2xl p{color:#475569!important}
-main>section:first-child .rounded-3xl>p:first-child{color:#065f46!important}
+main>section:first-child .rounded-3xl>p:first-child{color:#1d4ed8!important}
 main>section:first-child .rounded-2xl .font-black{color:#0f172a!important}
 #coverage>div.rounded-3xl{background:#0f172a!important;color:#fff!important;border:1px solid #1e293b!important;box-shadow:0 14px 36px rgba(15,23,42,.16)!important}
 #coverage>div.rounded-3xl h2,#coverage>div.rounded-3xl h3,#coverage>div.rounded-3xl .font-black{color:#fff!important}
 #coverage>div.rounded-3xl>p,#coverage>div.rounded-3xl p{color:#cbd5e1!important}
-#coverage>div.rounded-3xl .text-cyan-300{color:#a5f3fc!important}
+
 #coverage>div.rounded-3xl .rounded-2xl{background:#1e293b!important;border:1px solid #334155!important;box-shadow:none!important}
 #coverage>div.rounded-3xl .rounded-2xl p.font-black{color:#fff!important}
 #coverage>div.rounded-3xl .rounded-2xl p.text-slate-300{color:#cbd5e1!important}
-footer{background:#f1f5f9!important;border-top:1px solid #cbd5e1!important;box-shadow:0 -4px 18px rgba(15,23,42,.035)}
-footer h3,footer .text-xl,footer .text-xl span{color:#0f172a!important}
+footer{background:#0b1120!important;border-top:1px solid #1e293b!important;box-shadow:0 -4px 18px rgba(15,23,42,.035)}
+footer h3,footer .text-xl,footer .text-xl span{color:#ffffff!important}
 footer p,footer .text-xs{color:#334155!important}
-footer #supportBtnFooter{color:#065f46!important;text-decoration:underline;text-underline-offset:3px}
-footer .border-t{border-color:#cbd5e1!important}
+footer #supportBtnFooter{color:#38bdf8!important;text-decoration:underline;text-underline-offset:3px}
+footer .border-t{border-color:#1e293b!important}
 @media(max-width:767px){
  main>section:first-child .rounded-3xl{padding:18px!important}
  main>section:first-child .rounded-2xl{padding:16px!important}
@@ -162,50 +162,50 @@ footer .border-t{border-color:#cbd5e1!important}
 
 
 /* Premium light-theme finish: soft hero glow, richer package surfaces, and unified coverage styling. */
-main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(16,185,129,.08) 0%,#f8fafc 70%)!important;background-color:#f8fafc!important}
+main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(29,78,216,.08) 0%,#f3f5f8 70%)!important;background-color:#f3f5f8!important}
 main>section:first-child:after{content:none!important;display:none!important;background-image:none!important;mask-image:none!important}
 main>section:first-child h1,main>section:first-child h2,main>section:first-child h3{color:#0f172a!important}
 main>section:first-child p{color:#334155!important}
-main>section:first-child .eyebrow,main>section:first-child .inline-flex.rounded-full{background:#d1fae5!important;border:1px solid #a7f3d0!important;color:#047857!important}
-#packages{background:linear-gradient(180deg,#f8fafc 0%,#f1f5f9 100%)!important}
-#packages .eyebrow{background:#d1fae5!important;border:1px solid #a7f3d0!important;color:#065f46!important}
-#packages .live-dot{background:#047857!important;box-shadow:none!important}
+main>section:first-child .eyebrow,main>section:first-child .inline-flex.rounded-full{background:#bfdbfe!important;border:1px solid #93c5fd!important;color:#1d4ed8!important}
+#packages{background:linear-gradient(180deg,#f3f5f8 0%,#f1f5f9 100%)!important}
+#packages .eyebrow{background:#bfdbfe!important;border:1px solid #93c5fd!important;color:#1d4ed8!important}
+#packages .live-dot{background:#1d4ed8!important;box-shadow:none!important}
 #packages h2{color:#0f172a!important}
-#packages h2 .gradient-text{color:#047857!important;-webkit-text-fill-color:#047857!important}
+#packages h2 .gradient-text{color:#1d4ed8!important;-webkit-text-fill-color:#1d4ed8!important}
 #packages>div.relative>div:first-of-type>p{color:#475569!important}
 #packages .package-tab{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 2px 5px rgba(15,23,42,.025)!important}
-#packages .package-tab.is-active{background:linear-gradient(120deg,#ecfdf5,#f0fdfa)!important;border-color:#6ee7b7!important}
-#packages .package-tab.is-active strong,#packages .package-tab.is-active small,#packages .package-tab.is-active .tab-icon{color:#065f46!important}
-#packages .package-card,#packages .package-card-featured{background:linear-gradient(160deg,#fff 0%,#f8fafc 100%)!important;border:1px solid #dbe5e9!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(15,23,42,.055)!important}
-#packages .package-card:before{opacity:.35!important;background:radial-gradient(ellipse at 100% 0%,rgba(16,185,129,.12),transparent 48%)!important}
-#packages .package-card:hover{transform:translateY(-4px);border-color:#6ee7b7!important;box-shadow:0 10px 25px -5px rgba(0,0,0,.09)!important}
-#packages .speed-display{background:linear-gradient(125deg,#f0fdf4,#ecfdf5)!important;border:1px solid #d1fae5!important}
-#packages .speed-value,#packages .price-value{color:#0f172a!important}
-#packages .speed-label,#packages .price-period,#packages .plan-index{color:#475569!important}
-#packages .plan-chip,#packages .price-badge{background:#d1fae5!important;border-color:#a7f3d0!important;color:#065f46!important}
-#packages .hotspot-chip,#packages .hotspot-price-badge{background:#cffafe!important;border-color:#a5f3fc!important;color:#155e75!important}
+#packages .package-tab.is-active{background:linear-gradient(120deg,#eff6ff,#eff6ff)!important;border-color:#93c5fd!important}
+#packages .package-tab.is-active strong,#packages .package-tab.is-active small,#packages .package-tab.is-active .tab-icon{color:#1d4ed8!important}
+#packages .package-card,#packages .package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(15,23,42,.055)!important}
+#packages .package-card:before{opacity:.35!important;background:radial-gradient(ellipse at 100% 0%,rgba(29,78,216,.12),transparent 48%)!important}
+#packages .package-card:hover{transform:translateY(-4px);border-color:#93c5fd!important;box-shadow:0 10px 25px -5px rgba(0,0,0,.09)!important}
+
+#packages .price-value{color:#0f172a!important}
+#packages .price-period,#packages .plan-index{color:#475569!important}
+#packages .plan-chip,#packages .price-badge{background:#bfdbfe!important;border-color:#93c5fd!important;color:#1d4ed8!important}
+#packages .hotspot-chip,#packages .hotspot-price-badge{background:#e0f2fe!important;border-color:#7dd3fc!important;color:#0369a1!important}
 #packages .feature-list{color:#334155!important}
-#packages .feature-list li span{color:#047857!important}
-#packages .cta-primary,#packages .cta-secondary{background:#047857!important;border-color:#047857!important;color:#fff!important}
-#packages .cta-primary:hover,#packages .cta-secondary:hover{background:#065f46!important}
+#packages .feature-list li span{color:#1d4ed8!important}
+#packages .cta-primary,#packages .cta-secondary{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
+#packages .cta-primary:hover,#packages .cta-secondary:hover{background:#1d4ed8!important}
 #packages .package-empty{background:#fff!important;border-color:#cbd5e1!important}
 #packages>div.relative>p{color:#475569!important}
 #coverage>div.rounded-3xl{background:linear-gradient(135deg,#f1f5f9,#fff)!important;color:#0f172a!important;border:1px solid #e2e8f0!important;box-shadow:0 10px 28px rgba(15,23,42,.055)!important}
-#coverage>div.rounded-3xl>p:first-child{color:#047857!important}
+#coverage>div.rounded-3xl>p:first-child{color:#1d4ed8!important}
 #coverage>div.rounded-3xl h2,#coverage>div.rounded-3xl h3,#coverage>div.rounded-3xl .font-black{color:#0f172a!important}
 #coverage>div.rounded-3xl>p,#coverage>div.rounded-3xl p{color:#475569!important}
-#coverage>div.rounded-3xl .text-cyan-300{color:#047857!important}
+
 #coverage>div.rounded-3xl .rounded-2xl{background:#fff!important;border:1px solid #dbe5e9!important;box-shadow:0 4px 12px rgba(15,23,42,.035)!important}
-#coverage>div.rounded-3xl .rounded-2xl p.font-black{color:#065f46!important}
+#coverage>div.rounded-3xl .rounded-2xl p.font-black{color:#1d4ed8!important}
 #coverage>div.rounded-3xl .rounded-2xl p.text-slate-300{color:#475569!important}
 header{background:rgba(255,255,255,.95)!important;backdrop-filter:blur(14px);border-color:#e2e8f0!important}
-footer{background:#f8fafc!important;border-top:1px solid #e2e8f0!important}
-footer h3,footer .text-xl,footer .text-xl span{color:#0f172a!important}
-footer p,footer .text-xs{color:#475569!important}
-footer #supportBtnFooter{color:#065f46!important;text-decoration:underline;text-underline-offset:3px}
-footer .border-t{border-color:#cbd5e1!important}
+footer{background:#0b1120!important;border-top:1px solid #1e293b!important}
+footer h3,footer .text-xl,footer .text-xl span{color:#ffffff!important}
+footer p,footer .text-xs{color:#cbd5e1!important}
+footer #supportBtnFooter{color:#38bdf8!important;text-decoration:underline;text-underline-offset:3px}
+footer .border-t{border-color:#1e293b!important}
 @media(max-width:767px){
- main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(16,185,129,.07) 0%,#f8fafc 72%)!important}
+ main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(29,78,216,.07) 0%,#f3f5f8 72%)!important}
  #packages .package-tab{min-width:0}
  #packages .package-card{padding:20px!important}
  #coverage>div.rounded-3xl{padding:22px!important}
@@ -213,16 +213,31 @@ footer .border-t{border-color:#cbd5e1!important}
 
 
 /* Unified online payment navigation */
-.online-payment-cta{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #065f46;border-radius:11px;padding:10px 12px;background:#065f46;color:#fff!important;-webkit-text-fill-color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 3px 9px rgba(6,95,70,.14);transition:background-color .15s ease,border-color .15s ease}
+.online-payment-cta{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #1d4ed8;border-radius:11px;padding:10px 12px;background:#1d4ed8;color:#fff!important;-webkit-text-fill-color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 3px 9px rgba(29,78,216,.14);transition:background-color .15s ease,border-color .15s ease}
 .online-payment-cta:visited{color:#fff!important;-webkit-text-fill-color:#fff}
-.online-payment-cta:hover,.online-payment-cta:focus,.online-payment-cta:focus-visible,.online-payment-cta:active{background:#064e3b;border-color:#064e3b;color:#fff!important;-webkit-text-fill-color:#fff}
-.online-payment-cta:focus-visible{outline:2px solid #0e7490;outline-offset:2px}
+.online-payment-cta:hover,.online-payment-cta:focus,.online-payment-cta:focus-visible,.online-payment-cta:active{background:#1e40af;border-color:#1e40af;color:#fff!important;-webkit-text-fill-color:#fff}
+.online-payment-cta:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
 @media(max-width:767px){.online-payment-cta{padding:8px 9px;font-size:11px}header>div>div:last-child{flex-wrap:wrap}}
 .brand-logo-img{width:130px;height:100px;object-fit:contain}
 .brand-has-logo .brand-name-text{display:none}
 header .mx-auto{min-height:116px}
 @media(max-width:767px){header .mx-auto{min-height:0}.brand-logo-img{height:64px;width:auto;max-width:110px}}
 
+
+/* Dynamic centered package grid + compact speed/price header (corporate blue palette). */
+.package-grid-1{display:grid;grid-template-columns:minmax(0, 420px);justify-content:center}
+.package-grid-2{display:grid;grid-template-columns:repeat(2, 1fr);max-width: 820px;margin: 0 auto}
+.package-grid-3{display:grid;grid-template-columns:repeat(auto-fit, minmax(290px, 1fr))}
+#hotspotPanel{grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));justify-content:center}
+@media(max-width:640px){.package-grid-1,.package-grid-2,.package-grid-3{grid-template-columns:1fr;max-width:none}}
+.compact-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:18px 0 20px;padding:12px 0;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0}
+.compact-speed{display:flex;align-items:baseline;gap:8px;min-width:0}
+.compact-speed-value{font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:24px;font-weight:800;letter-spacing:-.04em;color:#0f172a;white-space:nowrap}
+.compact-speed-label{font-size:9px;font-weight:800;letter-spacing:.16em;color:#64748b;white-space:nowrap}
+.compact-price{display:flex;align-items:center;gap:8px;margin-left:auto;min-width:0}
+.compact-price .price-value{font-size:24px}
+.compact-price .price-badge{max-width:none}
+@media(max-width:640px){.compact-speed-value{font-size:20px}.compact-price .price-value{font-size:20px}}
 </style>
 <script src="/js/date-format.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -231,21 +246,21 @@ header .mx-auto{min-height:116px}
 #hotspotPurchaseModal{background:rgba(15,23,42,.42);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
 #hotspotPurchaseModal>.my-auto{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#111827;border:1px solid #e0e6ed;border-radius:18px;background:#fff;box-shadow:0 22px 60px rgba(15,23,42,.20);}
 #hotspotPurchaseModal #hotspotPurchaseTitle{font-family:"Plus Jakarta Sans",Inter,sans-serif;letter-spacing:-.035em;color:#111827}
-#hotspotPurchaseModal .text-emerald-700{color:#1769aa!important}
-#hotspotPurchaseModal .bg-emerald-700{background:#1769aa!important}
-#hotspotPurchaseModal .hover\\:bg-emerald-800:hover{background:#12568d!important}
+#hotspotPurchaseModal .text-blue-700{color:#1769aa!important}
+#hotspotPurchaseModal .bg-blue-700{background:#1769aa!important}
+#hotspotPurchaseModal .hover\\:bg-blue-800:hover{background:#12568d!important}
 #hotspotPurchaseModal .border-\\[\\#e5eaf1\\]{border-color:#dfe5ec!important}
-#hotspotPurchaseModal .bg-slate-50{background:#f8fafc!important}
+#hotspotPurchaseModal .bg-slate-50{background:#f3f5f8!important}
 #hotspotPurchaseModal select,#hotspotPurchaseModal input{min-height:48px;border-color:#cfd8e3;background:#fff;color:#111827;border-radius:10px;font:400 14px Inter,system-ui,sans-serif;transition:border-color .15s,box-shadow .15s}
 #hotspotPurchaseModal select:focus,#hotspotPurchaseModal input:focus{border-color:#478bc7;outline:none;box-shadow:0 0 0 3px rgba(23,105,170,.12)}
 #hotspotPurchaseModal input::placeholder{color:#94a3b8}
 #hotspotPurchaseModal #copyPaymentReceiver{border-color:#d5dde7;background:#fff;color:#334155}
-#hotspotPurchaseModal #copyPaymentReceiver:hover{background:#f8fafc;border-color:#b9c6d6}
+#hotspotPurchaseModal #copyPaymentReceiver:hover{background:#f3f5f8;border-color:#b9c6d6}
 #hotspotPurchaseModal #hotspotPurchaseSubmit{min-height:45px;border:1px solid #1769aa;border-radius:10px;background:#1769aa;color:#fff;box-shadow:0 2px 4px rgba(23,105,170,.12);transition:background .15s,border-color .15s}
 #hotspotPurchaseModal #hotspotPurchaseSubmit:hover:not(:disabled){background:#12568d;border-color:#12568d}
 #hotspotPurchaseModal #hotspotPurchaseSubmit:focus-visible{outline:2px solid #1769aa;outline-offset:3px}
 #hotspotPurchaseModal #hotspotPurchaseResult:not(.hidden){border:1px solid #c9def3;background:#f2f8ff;color:#245d8f}
-#hotspotPurchaseModal #hotspotPurchaseResult.bg-emerald-400\\/10{border-color:#bce5d0;background:#f0fbf5;color:#176b4b}
+
 #hotspotPurchaseModal #hotspotPurchaseResult.bg-red-400\\/10{border-color:#f3c5ce;background:#fff4f5;color:#9f2338}
 #hotspotPurchaseModal #paymentSetupWarning{border:1px solid #f5d99a;background:#fff8e8;color:#8a5a08}
 @media(max-width:520px){#hotspotPurchaseModal>.my-auto{border-radius:15px;padding:17px}}
@@ -299,20 +314,20 @@ header .mx-auto{min-height:116px}
 @media(prefers-reduced-motion:reduce){#hotspotPurchaseModal *{transition:none!important}}
 </style>
 </head>
-<body class="text-slate-100">
+<body class="text-slate-900">
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
   <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
     <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex">
-      <a href="#packages" class="hover:text-cyan-600">Packages</a>
-      <a href="#coverage" class="hover:text-cyan-600">Coverage</a>
-      <a href="#support" class="hover:text-cyan-600">Support</a>
-      <a href="/self-care" class="hover:text-cyan-600">Self-Care</a>
+      <a href="#packages" class="hover:text-blue-700">Packages</a>
+      <a href="#coverage" class="hover:text-blue-700">Coverage</a>
+      <a href="#support" class="hover:text-blue-700">Support</a>
+      <a href="/self-care" class="hover:text-blue-700">Self-Care</a>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
       <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
-      <button id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-cyan-700">Customer Login</button>
+      <button id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</button>
     </div>
   </div>
 </header>
@@ -321,23 +336,23 @@ header .mx-auto{min-height:116px}
 </script>
 
 <main>
-<section class="overflow-hidden bg-slate-950 text-white">
+<section class="overflow-hidden text-slate-900">
   <div class="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 lg:grid-cols-2 lg:px-8 lg:py-28">
     <div>
-      <span class="inline-flex rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-xs font-black uppercase tracking-widest text-cyan-300"><%= esc(brandName) %> Broadband</span>
+      <span class="inline-flex rounded-full border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-black uppercase tracking-widest text-blue-700"><%= esc(brandName) %> Broadband</span>
       <h1 class="mt-6 text-4xl font-black leading-tight sm:text-5xl lg:text-6xl">Ultra-Fast Fiber Internet &amp; Smart Hotspot for Home &amp; Business</h1>
-      <p class="mt-6 max-w-2xl text-lg leading-8 text-slate-300">Reliable connectivity, flexible packages and responsive customer support for your everyday internet needs.</p>
+      <p class="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Reliable connectivity, flexible packages and responsive customer support for your everyday internet needs.</p>
       <div class="mt-8 flex flex-wrap gap-3">
-        <a href="#packages" class="rounded-xl bg-cyan-500 px-6 py-3 font-black text-slate-950 hover:bg-cyan-400">Check Packages</a>
+        <a href="#packages" class="rounded-xl bg-blue-700 px-6 py-3 font-black text-white hover:bg-blue-800">Check Packages</a>
       </div>
-      <div class="mt-8 flex flex-wrap gap-6 text-sm text-slate-300"><span>✓ Fiber connectivity</span><span>✓ Support: <%= esc(safeSupportHours) %></span><span>✓ Home &amp; business plans</span></div>
+      <div class="mt-8 flex flex-wrap gap-6 text-sm text-slate-600"><span>✓ Fiber connectivity</span><span>✓ Support: <%= esc(safeSupportHours) %></span><span>✓ Home &amp; business plans</span></div>
     </div>
-    <div class="rounded-3xl border border-white/10 bg-white/5 p-6 shadow-2xl">
-      <p class="text-xs font-black uppercase tracking-widest text-cyan-300">Why <%= esc(brandName) %></p>
+    <div class="rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <p class="text-xs font-black uppercase tracking-widest text-blue-700">Why <%= esc(brandName) %></p>
       <div class="mt-5 space-y-4">
-        <div class="rounded-2xl bg-white/10 p-5"><p class="font-black">Stable performance</p><p class="mt-1 text-sm text-slate-300">Packages designed for streaming, work, study and business.</p></div>
-        <div class="rounded-2xl bg-white/10 p-5"><p class="font-black">Easy self-care</p><p class="mt-1 text-sm text-slate-300">Check validity and connection status without exposing private network information.</p></div>
-        <div class="rounded-2xl bg-white/10 p-5"><p class="font-black">Local support</p><p class="mt-1 text-sm text-slate-300">Call or WhatsApp the FAZ NETWORK support team when you need help.</p></div>
+        <div class="rounded-2xl bg-white border border-slate-200 p-5"><p class="font-black">Stable performance</p><p class="mt-1 text-sm text-slate-600">Packages designed for streaming, work, study and business.</p></div>
+        <div class="rounded-2xl bg-white border border-slate-200 p-5"><p class="font-black">Easy self-care</p><p class="mt-1 text-sm text-slate-600">Check validity and connection status without exposing private network information.</p></div>
+        <div class="rounded-2xl bg-white border border-slate-200 p-5"><p class="font-black">Local support</p><p class="mt-1 text-sm text-slate-600">Call or WhatsApp the FAZ NETWORK support team when you need help.</p></div>
       </div>
     </div>
   </div>
@@ -348,55 +363,54 @@ header .mx-auto{min-height:116px}
   <div class="relative mx-auto max-w-7xl px-4 lg:px-8">
     <div class="mx-auto max-w-3xl text-center">
       <span class="eyebrow"><span class="live-dot"></span> PLANS BUILT FOR YOUR WORLD</span>
-      <h2 class="mt-5 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">Choose your <span class="gradient-text">connection.</span></h2>
-      <p class="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">Transparent pricing, reliable connectivity, and a plan that fits the way you live, work and play.</p>
+      <h2 class="mt-5 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">Choose your <span class="gradient-text">connection.</span></h2>
+      <p class="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">Transparent pricing, reliable connectivity, and a plan that fits the way you live, work and play.</p>
     </div>
-    <div class="mx-auto mt-9 flex max-w-xl flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-2 sm:flex-row" role="tablist" aria-label="Internet package category">
+    <div class="mx-auto mt-9 flex max-w-xl flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-2 sm:flex-row" role="tablist" aria-label="Internet package category">
       <button type="button" id="pppoeTab" class="package-tab is-active" role="tab" aria-selected="true" aria-controls="pppoePanel" data-package-tab="pppoe"><span class="tab-icon">⌁</span><span><strong>Home Fiber</strong><small>High-speed monthly broadband</small></span></button>
       <button type="button" id="hotspotTab" class="package-tab" role="tab" aria-selected="false" aria-controls="hotspotPanel" data-package-tab="hotspot"><span class="tab-icon">⌁</span><span><strong>Hotspot WiFi Zones</strong><small>Voucher, time &amp; data passes</small></span></button>
     </div>
     <div class="mt-9 flex flex-wrap items-center justify-between gap-3">
-      <div><p class="text-sm font-bold uppercase tracking-[.18em] text-emerald-300" id="packageCategoryLabel">HOME FIBER</p><p class="mt-1 text-sm text-slate-400" id="packageCountLabel"><%= safePackages.length %> verified monthly plans</p></div>
-      <span class="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs font-bold text-emerald-200"><span class="live-dot"></span> Clear pricing · No hidden plan cards</span>
+      <div><p class="text-sm font-bold uppercase tracking-[.18em] text-blue-700" id="packageCategoryLabel">HOME FIBER</p><p class="mt-1 text-sm text-slate-400" id="packageCountLabel"><%= safePackages.length %> verified monthly plans</p></div>
+      <span class="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700"><span class="live-dot"></span> Clear pricing · No hidden plan cards</span>
     </div>
     <% const publicPppoePackages=safePackages.filter(pkg=>{const n=String(pkg.plan_name||pkg.profile_name||"").trim();return n&&!/(expired|ex-|disabled|block|default|vpn)/i.test(n)&&Number(pkg.price)>0;}); %>
-    <div id="pppoePanel" class="package-panel mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3" role="tabpanel" aria-labelledby="pppoeTab">
+    <div id="pppoePanel" class="package-panel mt-5 gap-5 <%= publicPppoePackages.length<=1?"package-grid-1":publicPppoePackages.length===2?"package-grid-2":"package-grid-3" %>" role="tabpanel" aria-labelledby="pppoeTab">
       <% if(!publicPppoePackages.length){ %><div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>No home fiber plans are published yet</h3><p>Contact FAZ NETWORK to confirm current availability and pricing.</p><button type="button" class="cta-secondary mt-5" data-open-support>Talk to support <span>↗</span></button></div><% } %>
-      <% publicPppoePackages.forEach((pkg,index)=>{ const name=String(pkg.plan_name||pkg.profile_name||"Home Fiber").trim(); const speed=String(pkg.rate_limit||"Speed confirmed on connection").trim(); const price=Number(pkg.price); const duration=Math.max(1,Number(pkg.duration_months||1)); const match=speed.match(/([0-9]+(?:\.[0-9]+)?)\s*(mbps|mb\/s|m)?/i); const speedCallout=match?match[1]+" Mbps":speed; const speedNum=match?Number(match[1]):Number((String(name).match(/([0-9]+(?:\.[0-9]+)?)\s*(?:mbps|mb\/s|m)\b/i)||[])[1]||0); const speedText=speedNum?speedNum+" Mbps":speedCallout; const dbTagline=String(pkg.tagline||"").trim(); const dbFeatures=Array.isArray(pkg.features)?pkg.features.map(f=>String(f||"").trim()).filter(Boolean):String(pkg.features||"").split(/[\n,]/).map(f=>f.trim()).filter(Boolean); const pkgSpecs=speedNum===45?{tagline:"Smooth everyday fiber for families — HD/4K streaming, online classes & social media.",features:["45 Mbps Unlimited Fiber Speed","Buffer-Free HD/4K Streaming, YouTube & Video Calls","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:speedNum===80?{tagline:"High-capacity fiber for heavy users, gaming, freelancing & small offices.",features:["80 Mbps High-Speed Unlimited Fiber","Fast Large-File Downloads, Low-Lag Gaming & Office Work","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:{tagline:"Reliable high-speed fiber for your home and work.",features:[speedText+" Unlimited Fiber Speed","Buffer-Free Streaming, Video Calls & Everyday Browsing","Installation Charge: ৳1,000 (Router & ONU excluded)"]}; const tagline=dbTagline||pkgSpecs.tagline; const features=dbFeatures.length?dbFeatures:pkgSpecs.features; %>
-        <article class="package-card <%= index===1?'package-card-featured':'' %>" style="--card-hue:<%= [165,190,265][index%3] %>deg">
+      <% publicPppoePackages.forEach((pkg,index)=>{ const name=String(pkg.plan_name||pkg.profile_name||"Home Fiber").trim(); const rateText=String(pkg.rate_limit||"").trim(); const price=Number(pkg.price); const duration=Math.max(1,Number(pkg.duration_months||1)); const rateMatch=rateText.match(/([0-9]+(?:\.[0-9]+)?)\s*(mbps|mb\/s|m)?/i); const nameSpeed=Number((String(name).match(/([0-9]+(?:\.[0-9]+)?)\s*(?:mbps|mb\/s|m)\b/i)||[])[1]||0); const speedNum=rateMatch?Number(rateMatch[1]):nameSpeed; const speedCallout=speedNum?speedNum+" Mbps":""; const speedText=speedCallout; const dbTagline=String(pkg.tagline||"").trim(); const dbFeatures=Array.isArray(pkg.features)?pkg.features.map(f=>String(f||"").trim()).filter(Boolean):String(pkg.features||"").split(/[\n,]/).map(f=>f.trim()).filter(Boolean); const pkgSpecs=speedNum===45?{tagline:"Smooth everyday fiber for families — HD/4K streaming, online classes & social media.",features:["45 Mbps Unlimited Fiber Speed","Buffer-Free HD/4K Streaming, YouTube & Video Calls","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:speedNum===80?{tagline:"High-capacity fiber for heavy users, gaming, freelancing & small offices.",features:["80 Mbps High-Speed Unlimited Fiber","Fast Large-File Downloads, Low-Lag Gaming & Office Work","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:{tagline:"Reliable high-speed fiber for your home and work.",features:[(speedText?speedText+" ":"")+"Unlimited Fiber Speed","Buffer-Free Streaming, Video Calls & Everyday Browsing","Installation Charge: ৳1,000 (Router & ONU excluded)"]}; const tagline=dbTagline||pkgSpecs.tagline; const features=dbFeatures.length?dbFeatures:pkgSpecs.features; %>
+        <article class="package-card <%= index===1?'package-card-featured':'' %>" style="--card-hue:<%= [210,220,230][index%3] %>deg">
           <div class="card-topline"><span class="plan-index">PLAN / <%= String(index+1).padStart(2,"0") %></span><span class="plan-chip"><span class="live-dot"></span> HOME FIBER</span></div>
-          <h3 class="mt-5 text-xl font-extrabold text-white"><%= esc(name) %></h3><p class="mt-2 text-sm leading-6 text-slate-400"><%- esc(tagline) %></p>
-          <div class="speed-display"><span class="speed-value"><%= esc(speedCallout) %></span><span class="speed-label"><%= match?"HIGH-SPEED BROADBAND":"PLAN SPEED" %></span></div>
-          <div class="price-row"><div><span class="price-value">৳<%= price.toLocaleString("en-BD",{maximumFractionDigits:0}) %></span><span class="price-period"> / <%= duration %> month<%= duration===1?"":"s" %></span></div><span class="price-badge">MONTHLY</span></div>
+          <h3 class="mt-5 text-xl font-extrabold text-slate-900"><%= esc(name) %></h3><p class="mt-2 text-sm leading-6 text-slate-600"><%- esc(tagline) %></p>
+          <div class="compact-header"><% if(speedCallout){ %><div class="compact-speed"><span class="compact-speed-value"><%= esc(speedCallout) %></span><span class="compact-speed-label">HIGH-SPEED BROADBAND</span></div><% } %><div class="compact-price"><span class="price-value">৳<%= price.toLocaleString("en-BD",{maximumFractionDigits:0}) %></span><span class="price-period"> / <%= duration %> month<%= duration===1?"":"s" %></span><span class="price-badge">MONTHLY</span></div></div>
           <ul class="feature-list"><% features.forEach(f=>{ %><li><span>✓</span> <%- esc(f) %></li><% }) %></ul>
           <a href="/new-connection?package=<%= pkg.id %>" class="cta-primary" style="text-decoration:none">Get Connected <span>↗</span></a>
         </article>
       <% }) %>
     </div>
-    <div id="hotspotPanel" class="package-panel mt-5 hidden grid gap-5 sm:grid-cols-2 xl:grid-cols-3" role="tabpanel" aria-labelledby="hotspotTab" hidden><div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>Loading Hotspot passes</h3><p>Current prices and package terms are being loaded.</p></div></div>
+    <div id="hotspotPanel" class="package-panel mt-5 hidden grid gap-5" role="tabpanel" aria-labelledby="hotspotTab" hidden><div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>Loading Hotspot passes</h3><p>Current prices and package terms are being loaded.</p></div></div>
     <p class="mt-7 text-center text-xs leading-5 text-slate-500">Displayed prices and specifications are based on configured consumer plans. Coverage, speed and availability may vary by location and package terms.</p>
   </div>
 </section>
 
 <section id="coverage" class="mx-auto max-w-7xl px-4 py-16 lg:px-8">
-  <div class="rounded-3xl bg-slate-900 p-8 text-white sm:p-12">
-    <p class="text-xs font-black uppercase tracking-widest text-cyan-300">Coverage &amp; Service</p>
+  <div class="rounded-3xl bg-white border border-slate-200 p-8 text-slate-900 sm:p-12">
+    <p class="text-xs font-black uppercase tracking-widest text-blue-700">Coverage &amp; Service</p>
     <div class="mt-3 grid gap-8 lg:grid-cols-2">
-      <div><h2 class="text-3xl font-black">Connected where FAZ NETWORK serves.</h2><p class="mt-4 leading-7 text-slate-300">Coverage depends on local fiber infrastructure and availability. Contact support to confirm serviceability at your address.</p></div>
-      <div class="grid gap-3 sm:grid-cols-2"><div class="rounded-2xl bg-white/10 p-5"><p class="font-black">Fiber Internet</p><p class="mt-1 text-sm text-slate-300">Reliable broadband connectivity.</p></div><div class="rounded-2xl bg-white/10 p-5"><p class="font-black">Smart Hotspot</p><p class="mt-1 text-sm text-slate-300">Flexible hotspot services.</p></div></div>
+      <div><h2 class="text-3xl font-black">Connected where FAZ NETWORK serves.</h2><p class="mt-4 leading-7 text-slate-600">Coverage depends on local fiber infrastructure and availability. Contact support to confirm serviceability at your address.</p></div>
+      <div class="grid gap-3 sm:grid-cols-2"><div class="rounded-2xl bg-white border border-slate-200 p-5"><p class="font-black">Fiber Internet</p><p class="mt-1 text-sm text-slate-600">Reliable broadband connectivity.</p></div><div class="rounded-2xl bg-white border border-slate-200 p-5"><p class="font-black">Smart Hotspot</p><p class="mt-1 text-sm text-slate-600">Flexible hotspot services.</p></div></div>
     </div>
   </div>
 </section>
 </main>
 
-<footer id="support" class="border-t border-slate-200 bg-white">
+<footer id="support" class="border-t border-slate-800 bg-[#0b1120]">
   <div class="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:px-8">
-    <div><div class="text-xl font-black">FAZ <span class="text-cyan-600">NETWORK</span></div><p class="mt-3 text-sm text-slate-500">Fiber Internet &amp; Smart Hotspot services.</p></div>
-    <div><h3 class="font-black">Support</h3><p class="mt-3 text-sm text-slate-500">Helpline: <%= esc(safeHelpline) %><br>Support hours: <%= esc(safeSupportHours) %></p><button id="supportBtnFooter" class="mt-3 text-sm font-bold text-cyan-600">WhatsApp Support</button></div>
-    <div><h3 class="font-black">Office</h3><p class="mt-3 text-sm text-slate-500"><%= esc(safeOfficeAddress) %></p></div>
-    <div><h3 class="font-black">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-500"><li><a class="hover:text-emerald-800" href="/about">About Us</a></li><li><a class="hover:text-emerald-800" href="/coverage">Coverage Area</a></li><li><a class="hover:text-emerald-800" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-emerald-800" href="/self-care">Self-Care</a></li><li><a class="hover:text-emerald-800" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-emerald-800" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-emerald-800" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-500">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
+    <div><div class="text-xl font-black text-white">FAZ <span class="text-sky-400">NETWORK</span></div><p class="mt-3 text-sm text-slate-300">Fiber Internet &amp; Smart Hotspot services.</p></div>
+    <div><h3 class="font-black text-white">Support</h3><p class="mt-3 text-sm text-slate-300">Helpline: <%= esc(safeHelpline) %><br>Support hours: <%= esc(safeSupportHours) %></p><button id="supportBtnFooter" class="mt-3 text-sm font-bold text-slate-300 hover:text-white">WhatsApp Support</button></div>
+    <div><h3 class="font-black text-white">Office</h3><p class="mt-3 text-sm text-slate-300"><%= esc(safeOfficeAddress) %></p></div>
+    <div><h3 class="font-black text-white">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-300"><li><a class="hover:text-white" href="/about">About Us</a></li><li><a class="hover:text-white" href="/coverage">Coverage Area</a></li><li><a class="hover:text-white" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-white" href="/self-care">Self-Care</a></li><li><a class="hover:text-white" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-white" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-white" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-300">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
   </div>
-  <div class="border-t border-slate-100 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
+  <div class="border-t border-slate-800 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
 </footer>
 
 
@@ -428,22 +442,22 @@ header .mx-auto{min-height:116px}
 
 <div id="customerLoginModal" class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/70 p-4">
   <div class="my-auto w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
-    <div class="flex items-start justify-between"><div><p class="text-xs font-black uppercase tracking-widest text-cyan-600">Secure Self-Care</p><h2 class="mt-1 text-2xl font-black">Customer Login</h2><p class="mt-1 text-sm text-slate-500">Sign in to view your own account only.</p></div><button id="closeCustomerLogin" type="button" aria-label="Close login" class="rounded-lg px-2 text-2xl text-slate-400 hover:bg-slate-100">×</button></div>
-    <div class="mt-6 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1"><button type="button" data-login-type="pppoe" class="customer-type rounded-xl bg-white px-3 py-3 text-sm font-black text-cyan-700 shadow-sm">Home Fiber Subscriber</button><button type="button" data-login-type="hotspot" class="customer-type rounded-xl px-3 py-3 text-sm font-black text-slate-500">Hotspot Subscriber</button></div>
+    <div class="flex items-start justify-between"><div><p class="text-xs font-black uppercase tracking-widest text-blue-700">Secure Self-Care</p><h2 class="mt-1 text-2xl font-black">Customer Login</h2><p class="mt-1 text-sm text-slate-500">Sign in to view your own account only.</p></div><button id="closeCustomerLogin" type="button" aria-label="Close login" class="rounded-lg px-2 text-2xl text-slate-400 hover:bg-slate-100">×</button></div>
+    <div class="mt-6 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1"><button type="button" data-login-type="pppoe" class="customer-type rounded-xl bg-white px-3 py-3 text-sm font-black text-blue-700 shadow-sm">Home Fiber Subscriber</button><button type="button" data-login-type="hotspot" class="customer-type rounded-xl px-3 py-3 text-sm font-black text-slate-500">Hotspot Subscriber</button></div>
     <form id="customerLoginForm" class="mt-5 space-y-4">
       <input id="loginType" type="hidden" value="pppoe">
-      <div><label id="loginIdentifierLabel" for="loginIdentifier" class="mb-1 block text-sm font-bold">Username or registered phone</label><input id="loginIdentifier" required autocomplete="username" maxlength="120" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="Username or phone number"></div>
-      <div id="loginPasswordWrap"><label for="loginPassword" class="mb-1 block text-sm font-bold">Password</label><input id="loginPassword" required type="password" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100" placeholder="Your password"></div>
-      <p id="hotspotLoginHint" class="hidden rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Use your registered phone to view self-care. For Wi-Fi access, enter it on the device captive login page, where your device is registered.</p>
+      <div><label id="loginIdentifierLabel" for="loginIdentifier" class="mb-1 block text-sm font-bold">Username or registered phone</label><input id="loginIdentifier" required autocomplete="username" maxlength="120" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" placeholder="Username or phone number"></div>
+      <div id="loginPasswordWrap"><label for="loginPassword" class="mb-1 block text-sm font-bold">Password</label><input id="loginPassword" required type="password" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" placeholder="Your password"></div>
+      <p id="hotspotLoginHint" class="hidden rounded-xl bg-blue-50 p-3 text-sm text-blue-800">Use your registered phone to view self-care. For Wi-Fi access, enter it on the device captive login page, where your device is registered.</p>
       <div id="loginError" role="alert" class="hidden rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"></div>
-      <button id="loginSubmit" class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-black text-white hover:bg-cyan-700 disabled:opacity-60">Login to Account</button>
+      <button id="loginSubmit" class="w-full rounded-xl bg-blue-700 px-5 py-3 font-black text-white hover:bg-blue-800 disabled:opacity-60">Login to Account</button>
     </form>
     <p class="mt-5 text-center text-xs leading-5 text-slate-400">Customer access is separate from the administrator login. Never share your password or payment OTP.</p>
   </div>
 </div>
 
 <div id="supportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-4">
-  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black">FAZ NETWORK Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><div class="mt-5 space-y-3"><a class="block rounded-xl bg-cyan-50 p-4 font-bold text-cyan-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% if (safeWhatsapp) { %><a class="block rounded-xl bg-emerald-50 p-4 font-bold text-emerald-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
+  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black">FAZ NETWORK Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><div class="mt-5 space-y-3"><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% if (safeWhatsapp) { %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
 </div>
 
 <script>
@@ -507,7 +521,7 @@ header .mx-auto{min-height:116px}
   const renderPublicHotspotPackages=()=>{
     const panel=$("hotspotPanel");if(!panel)return;
     const eligible=publicHotspotPackages.filter(pkg=>{const name=String(pkg.profileId||pkg.name||"").trim();return name&&!/(expired|ex-|disabled|block|default|vpn)/i.test(name)&&Number(pkg.price)>0;});
-    const cards=eligible.map((pkg,index)=>{const name=String(pkg.name||pkg.profileId||"WiFi Pass"),profile=String(pkg.profileId||pkg.profile||name),validity=String(pkg.validity||"Internet access"),price=Number(pkg.price),quota=Number(pkg.limitBytesTotal||0),quotaLabel=quota>0?(quota>=1073741824?(quota/1073741824).toFixed(quota%1073741824===0?0:1)+" GB Quota":(quota/1048576).toFixed(0)+" MB Quota"):validity;return `<article class="package-card hotspot-card" style="--card-hue:${[190,145,265][index%3]}deg"><div class="card-topline"><span class="plan-index">PASS / ${String(index+1).padStart(2,"0")}</span><span class="plan-chip hotspot-chip"><span class="live-dot"></span> WIFI ZONE</span></div><h3 class="mt-5 text-xl font-extrabold text-white">${esc(name)}</h3><p class="mt-2 text-sm leading-6 text-slate-400">Flexible WiFi access for your phone, laptop and everyday browsing.</p><div class="speed-display"><span class="speed-value">${esc(quotaLabel)}</span><span class="speed-label">${quota>0?"DATA ALLOWANCE":"ACCESS VALIDITY"}</span></div><div class="price-row"><div><span class="price-value">৳${price.toLocaleString("en-BD",{maximumFractionDigits:0})}</span><span class="price-period"> / pass</span></div><span class="price-badge hotspot-price-badge">${esc(validity)}</span></div><ul class="feature-list"><li><span>✓</span> Simple voucher-based access</li><li><span>✓</span> Time or data-based pass</li><li><span>✓</span> Local customer support</li></ul><button type="button" class="cta-primary" data-buy-hotspot data-profile="${esc(profile)}" data-price="${price}" data-validity="${esc(validity)}">Buy Package <span>↗</span></button></article>`;});
+    const cards=eligible.map((pkg,index)=>{const name=String(pkg.name||pkg.profileId||"WiFi Pass"),profile=String(pkg.profileId||pkg.profile||name),validity=String(pkg.validity||"Internet access"),price=Number(pkg.price),quota=Number(pkg.limitBytesTotal||0),quotaLabel=quota>0?(quota>=1073741824?(quota/1073741824).toFixed(quota%1073741824===0?0:1)+" GB Quota":(quota/1048576).toFixed(0)+" MB Quota"):validity;return `<article class="package-card hotspot-card" style="--card-hue:${[210,220,230][index%3]}deg"><div class="card-topline"><span class="plan-index">PASS / ${String(index+1).padStart(2,"0")}</span><span class="plan-chip hotspot-chip"><span class="live-dot"></span> WIFI ZONE</span></div><h3 class="mt-5 text-xl font-extrabold text-slate-900">${esc(name)}</h3><p class="mt-2 text-sm leading-6 text-slate-600">Flexible WiFi access for your phone, laptop and everyday browsing.</p><div class="compact-header"><div class="compact-speed"><span class="compact-speed-value">${esc(quotaLabel)}</span><span class="compact-speed-label">${quota>0?"DATA ALLOWANCE":"ACCESS VALIDITY"}</span></div><div class="compact-price"><span class="price-value">৳${price.toLocaleString("en-BD",{maximumFractionDigits:0})}</span><span class="price-period"> / pass</span><span class="price-badge hotspot-price-badge">${esc(validity)}</span></div></div><ul class="feature-list"><li><span>✓</span> Simple voucher-based access</li><li><span>✓</span> Time or data-based pass</li><li><span>✓</span> Local customer support</li></ul><button type="button" class="cta-primary" data-buy-hotspot data-profile="${esc(profile)}" data-price="${price}" data-validity="${esc(validity)}">Buy Package <span>↗</span></button></article>`;});
     panel.innerHTML=cards.length?cards.join(""):`<div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>Hotspot passes are being refreshed</h3><p>Ask support for currently available WiFi voucher and data passes.</p><button type="button" class="cta-secondary mt-5" data-open-support>View available passes <span>↗</span></button></div>`;
     panel.querySelectorAll("[data-buy-hotspot]").forEach(button=>button.addEventListener("click",openHotspotCheckout));
     packageLabels.hotspot.count=eligible.length;
@@ -586,7 +600,7 @@ header .mx-auto{min-height:116px}
     document.querySelectorAll(".customer-type").forEach(button=>{
       const active=button.dataset.loginType===type;
       button.classList.toggle("bg-white",active);button.classList.toggle("shadow-sm",active);
-      button.classList.toggle("text-cyan-700",active);button.classList.toggle("text-slate-500",!active);
+      button.classList.toggle("text-blue-700",active);button.classList.toggle("text-slate-500",!active);
     });
     $("loginIdentifierLabel").textContent=type==="hotspot"?"11-digit mobile number":"Username or registered phone";
     $("loginIdentifier").placeholder=type==="hotspot"?"01XXXXXXXXX":"Username or phone number";

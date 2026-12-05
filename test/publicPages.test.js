@@ -63,7 +63,7 @@ test("new public pages render with their headings, footer links and BTRC licence
       assert.ok(html.includes('href="' + link + '"'), page.view + " footer is missing " + link);
     }
     assert.ok(html.includes("BTRC Licence: TEST-BTRC-123"), page.view + " footer must show the BTRC licence when configured");
-    assert.ok(html.includes("#f8fafc"), page.view + " must use the offwhite page background");
+    assert.ok(html.includes("#f3f5f8"), page.view + " must use the slate-stone page background");
     assert.ok(!html.includes("#070b14"), page.view + " must not reintroduce the dark background");
     for (const jargon of ["PPPoE", "RouterOS", "MikroTik", "Dual-WAN", "Starlink"]) {
       assert.ok(!html.includes(jargon), page.view + " exposes internal jargon: " + jargon);
@@ -376,5 +376,60 @@ test("home fiber cards fall back to speed-based specs for other speeds", () => {
   assert.ok(section.includes("120 Mbps Unlimited Fiber Speed"), "the speed must fall back to the number parsed from the plan name");
   assert.ok(section.includes("Buffer-Free Streaming, Video Calls &amp; Everyday Browsing"), "the fallback streaming bullet must render");
   assert.ok(section.includes("Installation Charge: ৳1,000 (Router &amp; ONU excluded)"), "the fallback must keep the standard installation charge");
+});
+
+const LIVE_PACKAGES = [
+  { id: 40, plan_name: "45 Mbps", profile_name: "45 Mbps", rate_limit: null, price: 500, duration_months: 1 },
+  { id: 41, plan_name: "80 Mbps", profile_name: "80 Mbps", rate_limit: null, price: 700, duration_months: 1 },
+];
+
+const BANNED_GREEN = ["#ecfdf5", "#065f46", "#047857", "#10b981", "#6ee7b7", "#67f5c0", "#d1fae5", "#a7f3d0", "#34d399"];
+
+test("home fiber grid centers two plans and the speed comes from the package name", () => {
+  const html = render("index", { packages: LIVE_PACKAGES, error: null, success: null });
+  const section = pppoeSection(html);
+  assert.ok(!html.includes("Speed confirmed on connection"), "the placeholder speed text must be gone");
+  assert.ok(!html.includes("speed-display"), "the oversized speed box must be gone");
+  assert.ok(section.includes('<span class="compact-speed-value">45 Mbps</span>'), "45 Mbps must show in the compact header");
+  assert.ok(section.includes('<span class="compact-speed-value">80 Mbps</span>'), "80 Mbps must show in the compact header");
+  assert.ok(section.includes("45 Mbps Unlimited Fiber Speed"), "the 45 Mbps tagline bullets must still render");
+  assert.ok(section.includes("80 Mbps High-Speed Unlimited Fiber"), "the 80 Mbps tagline bullets must still render");
+  assert.ok(section.includes("৳500"), "45 Mbps card must show its price");
+  assert.ok(section.includes("৳700"), "80 Mbps card must show its price");
+  assert.ok(html.includes("package-grid-2"), "2 plans must use the centered 2-column grid");
+  assert.ok(html.includes("max-width: 820px"), "the 2-plan grid must be capped at 820px");
+  assert.ok(html.includes("repeat(2, 1fr)"), "the 2-plan grid must use repeat(2, 1fr)");
+  const three = render("index", { packages: [...LIVE_PACKAGES, { id: 42, plan_name: "100 Mbps", profile_name: "100 Mbps", rate_limit: null, price: 900, duration_months: 1 }], error: null, success: null });
+  assert.ok(three.includes("package-grid-3"), "3 plans must use the 3-plan grid");
+  assert.ok(three.includes("repeat(auto-fit, minmax(290px, 1fr))"), "3+ plans must use the auto-fit grid");
+  const one = render("index", { packages: [LIVE_PACKAGES[0]], error: null, success: null });
+  assert.ok(one.includes("package-grid-1"), "1 plan must use the single centered card");
+  assert.ok(!one.includes("Speed confirmed on connection"), "a single plan must not show the placeholder either");
+});
+
+test("public pages use the corporate blue-and-silver palette with no green", () => {
+  const views = [
+    { view: "index", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
+    { view: "about", locals: {} },
+    { view: "coverage", locals: { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' } },
+    { view: "contact", locals: {} },
+    { view: "new-connection", locals: { packages: LIVE_PACKAGES, selectedPackage: "", selectedArea: "", helpline: "01339932887", error: null, success: null } },
+    { view: "privacy", locals: {} },
+    { view: "terms", locals: {} },
+    { view: "refund", locals: {} },
+  ];
+  for (const { view, locals } of views) {
+    const html = render(view, locals);
+    for (const token of ["#ffffff", "#f3f5f8", "#1d4ed8", "#0b1120"]) {
+      assert.ok(html.includes(token), view + " must contain the corporate palette token " + token);
+    }
+    for (const token of BANNED_GREEN) {
+      assert.ok(!html.toLowerCase().includes(token), view + " must not contain the green token " + token);
+    }
+    for (const word of ["emerald", "cyan", "violet", "mint"]) {
+      assert.ok(!html.toLowerCase().includes(word), view + " must not contain the word " + word);
+    }
+    assert.ok(!html.includes("#070b14"), view + " must not reintroduce the dark background");
+  }
 });
 
