@@ -108,3 +108,59 @@ test("P5: router page keeps the login.html fallback string and link id (P4 contr
   const externalHrefs = [...routerMarkup.matchAll(/href\s*=\s*["'](https?:\/\/[^"']+)/gi)].map((m) => m[1]);
   for (const href of externalHrefs) assert.ok(href.startsWith("https://faznetwork.com/"), "router links must only go to faznetwork.com, got " + href);
 });
+
+test("portal headline is the general hotspot headline, no hardcoded package price", () => {
+  assert.ok(portal.includes("FAZ NETWORK — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন"), "the hero headline must be the general hotspot headline");
+  assert.ok(portal.includes("পছন্দের প্যাকেজ বেছে নিন — পেমেন্ট করা মাত্রই তাৎক্ষণিক কানেকশন"), "the hero subtitle must be present");
+  assert.equal(portal.includes("1GB মাত্র ৳10"), false, "the hardcoded 1GB price must be gone from the ticker");
+  assert.equal(portal.includes("চলে আসুন"), false, "the old hero headline must be gone");
+  assert.equal(portal.includes("সব চেয়ে দ্রুত গতির"), false, "the old hero headline must be gone");
+  assert.ok(portal.includes('id="hero-price"'), "the dynamic cheapest-package price badge must stay");
+  assert.ok(portal.includes('hero-price").textContent'), "the price badge must still be set from the live cheapest package");
+});
+
+test("portal hero copy is the natural buffer-free line", () => {
+  assert.ok(portal.includes("ব্রাউজিং, ইউটিউব, ফেসবুক ও গেমিং — সবকিছু বাফার-ফ্রি"), "the hero speed copy must be the natural line");
+  assert.equal(portal.includes("গেমিং, স্ট্রিমিং, পড়ালেখা — সব বাফার ফ্রি"), false, "the awkward copy must be gone");
+  assert.ok(portal.includes("পড়ালেখা ঘরে"), "the promo study slide must be left alone");
+});
+
+test("portal uses the off-white background with white cards", () => {
+  assert.ok(portal.includes("background:#f5f6f4"), "the page background must be off-white #f5f6f4");
+  for (const section of [".login{", ".alt{", ".pkgs{", ".paysec{"]) {
+    const rule = portal.slice(portal.indexOf(section), portal.indexOf(section) + 200);
+    assert.ok(rule.includes("background:#fff"), section + " must be a white card");
+    assert.ok(rule.includes("border:1px solid #e7e8e3"), section + " must have the subtle stone border");
+  }
+  assert.ok(portal.includes(".paypanel{margin-top:14px;border:2px solid #1d4ed8;border-radius:14px;padding:15px;background:#fff}"), "the pay panel must be white with its blue border kept");
+  assert.ok(portal.includes(".claim-box{border:1px solid #fde68a;background:#fff;"), "the claim box must be white with its amber border kept");
+  assert.ok(portal.includes(".hero{background:linear-gradient(135deg,#dbeafe"), "the hero blue gradient brand accent must stay");
+});
+
+test("portal MFS buttons show the local official logos with a fallback", () => {
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const file of ["bkash-logo.png", "nagad-logo.png", "rocket-logo.png", "upay-logo.png"]) {
+    const buf = fs.readFileSync(path.join(__dirname, "..", "public", "assets", "images", file));
+    assert.ok(buf.length > 0, file + " must exist on disk");
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), file + " must be a valid PNG");
+  }
+  assert.ok(portal.includes('"/assets/images/bkash-logo.png"'), "mfsLogo must map bKash");
+  assert.ok(portal.includes('"/assets/images/nagad-logo.png"'), "mfsLogo must map Nagad");
+  assert.ok(portal.includes('"/assets/images/rocket-logo.png"'), "mfsLogo must map Rocket");
+  assert.ok(portal.includes('"/assets/images/upay-logo.png"'), "mfsLogo must map Upay");
+  assert.ok(portal.includes("function mfsLogo(name)"), "the mfsLogo helper must exist");
+  assert.ok(portal.includes('onerror="hideMfsMark(this)"'), "logo images must hide their chip on load failure");
+  assert.ok(portal.includes('id="payLogoMark"'), "the pay panel header must have a logo chip");
+  assert.ok(portal.includes('id="payLogoImg"'), "the pay panel header must have a logo image");
+  assert.ok(portal.includes("heroPills.innerHTML=mfs.map"), "the hero pills must stay text chips");
+  assert.ok(portal.includes("mfsLogo(name)"), "selectPay must resolve the logo by method name");
+});
+
+test("portal voucher form is still single-PIN Name -> Phone -> PIN with no password box", () => {
+  const nameIdx = portal.indexOf('id="voucher-name"');
+  const phoneIdx = portal.indexOf('id="voucher-phone"');
+  const pinIdx = portal.indexOf('id="voucher-pin"');
+  assert.ok(nameIdx !== -1 && phoneIdx !== -1 && pinIdx !== -1, "the voucher form must have Name, Phone and PIN fields");
+  assert.ok(nameIdx < phoneIdx && phoneIdx < pinIdx, "the voucher form order must be Name -> Phone -> PIN");
+  assert.equal(portal.includes("voucher-password"), false, "the voucher form must have no password box");
+});

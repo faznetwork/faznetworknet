@@ -3,7 +3,7 @@
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><%= brandName %> Hotspot</title><% if(brand.favicon_url){ %><link rel="icon" href="<%= brand.favicon_url %>"><% } %><style>
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%}
-body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111827;font-size:15px;line-height:1.5}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f6f4;color:#111827;font-size:15px;line-height:1.5}
 .hidden{display:none!important}
 .wrap{max-width:480px;margin:0 auto;overflow:hidden}
 .banner{line-height:0}
@@ -38,6 +38,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .status-pill.bad::before{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.2)}
 .hero h2{font-size:24px;line-height:1.25;color:#1e3a8a;font-weight:900;position:relative;margin-top:14px}
 .hero h2 svg{vertical-align:-2px}
+.hero .sub{position:relative;margin-top:10px;font-size:14px;line-height:1.6;color:#1e3a8a;font-weight:600}
 .hero .price{display:inline-block;background:#f97316;color:#fff;font-weight:900;font-size:15px;border-radius:999px;padding:7px 16px;margin-top:12px;position:relative;box-shadow:0 6px 14px rgba(249,115,22,.4)}
 .hero .pay{display:flex;gap:8px;margin-top:12px;align-items:center;position:relative;flex-wrap:wrap}
 .hero .pay small{font-weight:800;color:#1e3a8a;font-size:12px}
@@ -50,7 +51,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .ribbon{background:#1d4ed8;color:#fff;padding:12px 16px;font-size:17px;font-weight:900;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .ribbon .tab{background:#f97316;font-size:11px;font-weight:800;border-radius:999px;padding:6px 10px;white-space:nowrap}
 /* 5. login pills */
-.login{padding:16px 16px 6px}
+.login{padding:16px 16px 6px;background:#fff;border:1px solid #e7e8e3;border-radius:16px;margin:12px 12px 0}
 .pill{display:flex;border-radius:999px;overflow:hidden;background:#eef1f5;margin-bottom:12px}
 .pill input{flex:1;border:0;background:transparent;padding:16px 18px;font-size:16px;font-family:inherit;outline:none;min-width:0}
 .pill input::placeholder{color:#8a94a6}
@@ -58,7 +59,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .pill .go:disabled{opacity:.6;cursor:wait}
 .pill.single input{text-align:left}
 .qr-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;border:1.5px solid #a7f3d0;background:#f0fdf4;color:#065f46;border-radius:999px;padding:0 16px;min-height:48px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;margin-bottom:12px}
-.claim-box{border:1px solid #fde68a;background:#fffbeb;border-radius:18px;padding:16px;margin-top:4px;margin-bottom:12px}
+.claim-box{border:1px solid #fde68a;background:#fff;border-radius:18px;padding:16px;margin-top:4px;margin-bottom:12px}
 .claim-box h2{margin:0;font-size:16px;font-weight:800}
 .claim-box .helper{margin:6px 0 0;font-size:13px;color:#64748b}
 .claim-box .field{margin-top:14px}
@@ -75,7 +76,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .msg-info{background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
 .msg-warn{background:#fffbeb;color:#92400e;border:1px solid #fde68a}
 /* 6. alternative services */
-.alt{padding:10px 16px 4px}
+.alt{padding:10px 16px 4px;background:#fff;border:1px solid #e7e8e3;border-radius:16px;margin:12px 12px 0}
 .alt h3{font-size:19px;font-weight:900}
 .icons{display:flex;gap:14px;margin:14px 0 6px;overflow-x:auto;padding-bottom:6px}
 .icobtn{flex:none;width:74px;text-align:center;cursor:pointer;background:none;border:0;font-family:inherit;text-decoration:none}
@@ -101,7 +102,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .dots i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#cbd5e1;margin:0 3px}
 .dots i.on{background:#1d4ed8}
 /* 8. packages */
-.pkgs{padding:14px 16px 4px}
+.pkgs{padding:14px 16px 4px;background:#fff;border:1px solid #e7e8e3;border-radius:16px;margin:12px 12px 0}
 .pkgs h3{font-size:19px;font-weight:900}
 .pkgs .hint{font-size:12px;color:#64748b;margin:4px 0 10px}
 .group-label{display:flex;align-items:center;gap:10px;margin:14px 0 4px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
@@ -118,14 +119,18 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .tile.selected{outline:3px solid #111827;outline-offset:2px}
 .sel-line{font-size:13px;font-weight:800;color:#1d4ed8;margin:10px 2px 0}
 /* 9. payment */
-.paysec{padding:14px 16px 4px}
+.paysec{padding:14px 16px 4px;background:#fff;border:1px solid #e7e8e3;border-radius:16px;margin:12px 12px 0}
 .paysec h3{font-size:19px;font-weight:900}
 .payrow{display:flex;gap:10px;margin-top:12px}
 .paybtn{flex:1;border:0;border-radius:14px;padding:15px 8px;cursor:pointer;font-family:inherit;color:#fff}
 .paybtn .ic{font-size:18px;font-weight:900}
 .paybtn small{display:block;font-size:11px;opacity:.92;margin-top:3px}
 .paybtn.sel{outline:3px solid #111827;outline-offset:2px}
-.paypanel{margin-top:14px;border:2px solid #1d4ed8;border-radius:14px;padding:15px;background:#eff6ff}
+.paybtn .mfs-mark{display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:4px;height:40px;margin-bottom:8px}
+.paybtn .mfs-mark .mfs-official-logo{display:block;max-width:100%;max-height:32px;object-fit:contain}
+.paypanel .mname .mfs-mark{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:3px;height:30px;width:64px;margin-right:8px}
+.paypanel .mname .mfs-mark .mfs-official-logo{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.paypanel{margin-top:14px;border:2px solid #1d4ed8;border-radius:14px;padding:15px;background:#fff}
 .paypanel .mname{font-size:15px;font-weight:800}
 .paypanel .mname i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .paypanel .num{font-size:23px;font-weight:900;margin:8px 0 2px}
@@ -168,16 +173,17 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="left"><div class="logo" id="brand-logo-slot"><span id="brand-logo-fn">FN</span><% if(brand.logo_url){ %><img id="brand-logo-img" src="<%= brand.logo_url %>" alt="<%= brandName %>" onerror="this.style.display='none';document.getElementById('brand-logo-fn').style.display='';"><% } %></div><div><b id="brand-title"><%= brandName %></b><p id="brand-subtitle">স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</p></div></div>
 <a class="right" id="helpline-call" href="tel:<%= supportPhone %>"><small>কাস্টমার কেয়ার</small><b id="helpline-number"><%= supportPhone %></b></a>
 </div>
-<div class="ticker"><span>FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp; 1GB মাত্র ৳10 — ডেটা কোটা only, মেয়াদ নেই &nbsp;•&nbsp; FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp;</span></div>
+<div class="ticker"><span>FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp; FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp;</span></div>
 <div class="hero">
 <div class="sw"></div><div class="sw2"></div>
 <div id="status-pill" class="status-pill" aria-live="polite">যাচাই হচ্ছে…</div>
-<h2><svg viewBox="0 0 24 24" width="22" height="22" fill="#dc2626" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg> চলে আসুন<br>সব চেয়ে দ্রুত গতির<br>সেরা ইন্টারনেট</h2>
+<h2>FAZ NETWORK — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</h2>
+<p class="sub">পছন্দের প্যাকেজ বেছে নিন — পেমেন্ট করা মাত্রই তাৎক্ষণিক কানেকশন</p>
 <div class="price" id="hero-price">৩০ দিন &nbsp;৳১৫০</div>
 <div class="pay hidden" id="hero-pay"><small>পেমেন্ট করুন</small><span id="hero-pay-pills"></span></div>
 <div class="speed">
 <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#dbeafe" stroke-width="7"/><path d="M32 6 A26 26 0 0 1 58 32" fill="none" stroke="#7c3aed" stroke-width="7" stroke-linecap="round"/><text x="32" y="36" text-anchor="middle" font-size="13" font-weight="900" fill="#1e3a8a">100</text><text x="32" y="48" text-anchor="middle" font-size="8" fill="#64748b">Mbps</text></svg>
-<div><b>Wi-Fi 6 · সুপার ফাস্ট</b><p>গেমিং, স্ট্রিমিং, পড়ালেখা — সব বাফার ফ্রি</p></div>
+<div><b>Wi-Fi 6 · সুপার ফাস্ট</b><p>ব্রাউজিং, ইউটিউব, ফেসবুক ও গেমিং — সবকিছু বাফার-ফ্রি</p></div>
 </div>
 </div>
 <div id="notice-bar" class="notice-bar hidden" role="status"></div>
@@ -223,7 +229,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="payrow" id="pay-row"><p style="text-align:center;font-size:13px;color:#64748b;width:100%">পেমেন্ট নম্বর লোড হচ্ছে…</p></div>
 <form id="verify-form" novalidate>
 <div class="paypanel" id="payPanel">
-<div class="mname"><i id="payDot" style="background:#e2136e"></i><span id="payName">bKash</span> — <span id="payMethod">Send Money</span></div>
+<div class="mname"><span class="mfs-mark" id="payLogoMark"><img id="payLogoImg" class="mfs-official-logo" src="/assets/images/bkash-logo.png" alt="bKash" onerror="hideMfsMark(this)"></span><i id="payDot" style="display:none;background:#e2136e"></i><span id="payName">bKash</span> — <span id="payMethod">Send Money</span></div>
 <div class="num"><span id="payNum"><%= supportPhone %></span> <button type="button" class="copybtn" id="pay-copy">Copy</button></div>
 <label for="amount">পাঠাতে হবে</label>
 <input id="amount" readonly placeholder="আগে একটি প্যাকেজ বেছে নিন">
@@ -255,6 +261,8 @@ function escHtml(value){return String(value??"").replace(/[&<>"']/g,function(ch)
 function toBn(value){return String(value).replace(/[0-9]/g,function(d){return "০১২৩৪৫৬৭৮৯"[Number(d)];});}
 function mfsColor(name){var n=String(name||"").toLowerCase();if(n.indexOf("bkash")!==-1)return"#e2136e";if(n.indexOf("nagad")!==-1)return"#f6921e";if(n.indexOf("rocket")!==-1)return"#8c3494";return"#1d4ed8";}
 function mfsDisplayName(item){return String(item.name||"MFS").replace(/\s*\([^)]*\)\s*$/,"");}
+function mfsLogo(name){var n=String(name||"").toLowerCase();if(n.indexOf("bkash")!==-1)return"/assets/images/bkash-logo.png";if(n.indexOf("nagad")!==-1)return"/assets/images/nagad-logo.png";if(n.indexOf("rocket")!==-1)return"/assets/images/rocket-logo.png";if(n.indexOf("upay")!==-1)return"/assets/images/upay-logo.png";return null;}
+function hideMfsMark(img){var mark=img&&img.closest?img.closest(".mfs-mark"):null;if(mark)mark.style.display="none";if(img&&img.id==="payLogoImg"){var dot=$("payDot");if(dot){dot.style.display="";dot.style.background=mfsColor($("payName").textContent);}}}
 function normalizePhoneInput(value){var bangla="০১২৩৪৫৬৭৮৯";var digits=String(value||"").replace(/[০-৯]/g,function(ch){return String(bangla.indexOf(ch));}).replace(/\D/g,"");if(digits.indexOf("880")===0&&digits.length===13)digits="0"+digits.slice(3);return digits;}
 function normalizePortalMac(value){var compact=String(value||"").trim().replace(/[:-]/g,"");return /^[0-9a-fA-F]{12}$/.test(compact)?compact.match(/.{2}/g).join(":").toUpperCase():"";}
 function validPhone(value){return /^01[0-9]{9}$/.test(normalizePhoneInput(value||""));}
@@ -399,7 +407,9 @@ function selectPay(item){
   var name=mfsDisplayName(item),number=String(item.number||"").trim(),method=String(item.method||"Send Money");
   $("payName").textContent=name;
   $("payMethod").textContent=method;
-  $("payDot").style.background=mfsColor(name);
+  var logo=mfsLogo(name),mark=$("payLogoMark"),logoImg=$("payLogoImg"),dot=$("payDot");
+  if(logo){logoImg.src=logo;logoImg.alt=name;mark.style.display="";dot.style.display="none";}
+  else{mark.style.display="none";dot.style.display="";dot.style.background=mfsColor(name);}
   $("payNum").textContent=number||"—";
   document.querySelectorAll("#pay-row .paybtn").forEach(function(b){b.classList.toggle("sel",b.dataset.mfs===name);});
 }
@@ -412,8 +422,8 @@ function renderMfs(mfs){
     return;
   }
   payRow.innerHTML=mfs.map(function(item){
-    var name=mfsDisplayName(item),method=String(item.method||"Send Money");
-    return '<button type="button" class="paybtn" data-mfs="'+escHtml(name)+'" style="background:'+mfsColor(name)+'"><span class="ic">'+escHtml(name)+'</span><small>'+escHtml(method)+'</small></button>';
+    var name=mfsDisplayName(item),method=String(item.method||"Send Money"),logo=mfsLogo(name);
+    return '<button type="button" class="paybtn" data-mfs="'+escHtml(name)+'" style="background:'+mfsColor(name)+'">'+(logo?'<span class="mfs-mark"><img src="'+logo+'" alt="'+escHtml(name)+'" class="mfs-official-logo" onerror="hideMfsMark(this)"></span>':'')+'<span class="ic">'+escHtml(name)+'</span><small>'+escHtml(method)+'</small></button>';
   }).join("");
   payRow.querySelectorAll(".paybtn").forEach(function(button){
     button.addEventListener("click",function(){
