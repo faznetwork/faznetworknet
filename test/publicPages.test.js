@@ -673,3 +673,15 @@ test("Self-Care dashboard uses the corporate blue theme with a crisp logo and Ve
   assert.ok(html.includes("bg-emerald-300/15"), "the FAZ connected chip must stay emerald");
   assert.ok(html.includes("bg-rose-300/15"), "the Renewal due chip must be rose");
 });
+
+test("Self-Care dashboard inline scripts parse without syntax errors", () => {
+  const Script = require("node:vm").Script;
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("customer-dashboard", { brandSettings: noBtrc });
+  const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(blocks.length >= 2, "dashboard must have at least two inline script blocks (safety net + main)");
+  for (const code of blocks) {
+    assert.doesNotThrow(() => new Script(code), "dashboard inline script must parse without syntax errors");
+  }
+});
+
