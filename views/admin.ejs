@@ -2860,7 +2860,7 @@
         <div class="d-flex align-items-center gap-3 flex-grow-1">
           <div id="cpCustomerPhotoWrap" role="button" tabindex="0" title="Change customer photo" aria-label="Change customer photo" class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold" style="width:52px;height:52px;overflow:hidden;flex:0 0 auto;position:relative;cursor:pointer"><img id="cpCustomerPhoto" class="d-none" style="width:52px;height:52px;object-fit:cover" alt="Customer photo"><span id="cpCustomerPhotoInitials">?</span><span id="cpCustomerPhotoCamera" class="position-absolute bottom-0 end-0 bg-white text-primary rounded-circle d-flex align-items-center justify-content-center border" style="width:18px;height:18px;font-size:10px" title="Change customer photo"><i class="bi bi-camera-fill"></i></span></div><input type="file" id="cpAvatarFileInput" accept="image/*" class="d-none">
           <div><h5 class="modal-title mb-1 fw-bold" id="modalCustomerTitle">Customer Profile</h5><div class="small text-muted">360° ISP Customer Management Hub</div></div>
-          <span id="cpCustomerVerifiedBadge" class="badge badge-verified rounded-pill px-3 py-2 d-none">Verified</span><span id="cpCustomerUnverifiedBadge" class="badge text-bg-warning rounded-pill px-3 py-2 d-none">Unverified</span><button id="cpVerifyCustomerBtn" type="button" class="btn btn-sm btn-warning text-nowrap d-none"><i class="bi bi-shield-check me-1"></i>Verify Customer</button><button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
+          <span id="cpCustomerVerifiedBadge" class="badge badge-verified rounded-pill px-3 py-2 d-none">Verified</span><span id="cpCustomerUnverifiedBadge" class="badge text-bg-warning rounded-pill px-3 py-2 d-none">Unverified</span><span id="cpWalletHeaderBadge" class="badge text-bg-success-subtle border border-success-subtle text-success-emphasis rounded-pill px-3 py-2">Wallet ৳0.00</span><button id="cpVerifyCustomerBtn" type="button" class="btn btn-sm btn-warning text-nowrap d-none"><i class="bi bi-shield-check me-1"></i>Verify Customer</button><button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
         </div>
         <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
@@ -8160,7 +8160,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
         function renderCustomer360Wallet(modalEl,wallet){
             const w=wallet&&typeof wallet==='object'?wallet:{balance:0,currency:'BDT',history:[]};
-            const balanceEl=modalEl.querySelector('#cpWalletBalance');if(balanceEl)balanceEl.textContent='৳'+Number(w.balance||0).toFixed(2);
+            const balanceEl=modalEl.querySelector('#cpWalletBalance');if(balanceEl)balanceEl.textContent='৳'+Number(w.balance||0).toFixed(2);const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(headerBadge)headerBadge.textContent='Wallet ৳'+Number(w.balance||0).toFixed(2);
             const body=modalEl.querySelector('#cpWalletBody');if(body)body.innerHTML=Array.isArray(w.history)&&w.history.length?w.history.map(h=>'<tr><td>'+escapeHtml(h.createdAt?FazDate.formatDate(h.createdAt):'—')+'</td><td>'+escapeHtml(h.type||'—')+'</td><td>৳'+Number(h.amount||0).toFixed(2)+'</td><td>'+escapeHtml(h.referenceTrxId||'—')+'</td><td>৳'+Number(h.balanceAfter||0).toFixed(2)+'</td><td>'+escapeHtml(h.note||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr>';
         }
         async function openCustomerProfile(username,prefetchedData){
@@ -8284,7 +8284,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 console.error('[Customer Hub] Profile load failed:',error);
                 // Keep the hub open even if the profile API or optional data is unavailable.
                 // The user can still see a clear error instead of a silently closing modal.
-                modalEl.dataset.username=name;modalEl.querySelector('#cpVerifyCustomerBtn')?.classList.add('d-none');modalEl.querySelector('#cpCustomerVerifiedBadge')?.classList.add('d-none');modalEl.querySelector('#cpCustomerUnverifiedBadge')?.classList.add('d-none');
+                modalEl.dataset.username=name;modalEl.querySelector('#cpVerifyCustomerBtn')?.classList.add('d-none');modalEl.querySelector('#cpCustomerVerifiedBadge')?.classList.add('d-none');modalEl.querySelector('#cpCustomerUnverifiedBadge')?.classList.add('d-none');const cpWalletBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(cpWalletBadge)cpWalletBadge.textContent='Wallet ৳0.00';
                 modalEl.dataset.loaded='0';
                 const title=modalEl.querySelector('#modalCustomerTitle');
                 if(title)title.textContent='Customer 360 · '+name;

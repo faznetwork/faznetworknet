@@ -268,10 +268,13 @@ test("full page api() accepts an options timeout and keeps the 8000 default", ()
   assert.ok(FULL_PAGE.includes("Request timed out after '+(timeoutMs/1000)+' seconds.'"));
 });
 
-test("full page profile + live-session fetches use timeout:30000 and nothing else does", () => {
+test("full page profile + live-session + wallet-adjust fetches use timeout:30000 and nothing else does", () => {
   assert.ok(FULL_PAGE.includes("'/profile',{timeout:30000}"));
   assert.ok(FULL_PAGE.includes("'/live-session',{timeout:30000}"));
-  assert.equal(countOccurrences(FULL_PAGE, "timeout:30000"), 2);
+  // The wallet adjust is a write (DB transaction + audit log), same 30s cap as
+  // the modal's adjust call; the wallet refresh after it uses the 8s default.
+  assert.ok(FULL_PAGE.includes("body:JSON.stringify({type,amount,note}),timeout:30000}"));
+  assert.equal(countOccurrences(FULL_PAGE, "timeout:30000"), 3);
 });
 
 test("full page formatOfflineDuration matches the modal helper", () => {
