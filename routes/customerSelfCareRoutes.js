@@ -7,4 +7,7 @@ router.get("/profile",controller.profile);
 router.get("/photo",controller.photo);
 router.get("/usage",controller.usage);
 router.post("/renew",controller.renew);
+router.get("/wallet",controller.getWallet);
+router.post("/wallet/topup",controller.topupWallet);
+router.post("/wallet/renew",controller.renewWallet);
 module.exports=router;

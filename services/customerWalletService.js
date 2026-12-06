@@ -1,0 +1,456 @@
+'use strict';
+// Customer Wallet System — service layer (foundation).
+//
+// Money is NUMERIC(12,2) decimal taka in the database. Amounts are carried as
+// integer cents inside this service (moneyCents) and written back as 'x.yy'
+// decimal strings so no float rounding ever reaches PostgreSQL. Ledger amounts
+// are ALWAYS positive; the `type` indicates direction ('topup' / 'admin_credit'
+// add, 'renewal_debit' / 'admin_debit' subtract) — same convention as the
+// reseller finance ledger. The ledger is append-only (BEFORE UPDATE OR DELETE
+// trigger) and is financial history: it must never be deleted.
+//
+// Concurrency: every mutating operation runs in ONE db.withTransaction, takes
+// pg_advisory_xact_lock(hashtext(key)) for its idempotency/TrxID key, locks the
+// customer row FOR UPDATE first, then any transactions row FOR UPDATE, and
+// applies the balance change with a conditional UPDATE whose rowCount is
+// checked — so two concurrent debits cannot both succeed on the same balance.
+//
+// HTTP mapping for controllers (later work; the service only throws .code):
+//   MIN_TOPUP -> 400, INVALID_AMOUNT -> 400, INVALID_TYPE -> 400,
+//   NOTE_REQUIRED -> 400, INVALID_IDEMPOTENCY_KEY -> 400,
+//   TRX_AMOUNT_MISMATCH -> 400, NO_PLAN_PRICE -> 400,
+//   TRX_NOT_FOUND -> 404, TRX_REFERENCE_MISMATCH -> 403,
+//   TRX_ALREADY_USED -> 409, TRX_NOT_ELIGIBLE -> 409,
+//   INSUFFICIENT_BALANCE -> 409, ROUTER_PROVISIONING_PENDING -> 503,
+//   WALLET_NOT_FOUND -> 404.
+
+const crypto = require('crypto');
+const db = require('../db');
+const { logAuditAction } = require('../utils/auditLogger');
+
+const MIN_TOPUP = 100;
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,120}$/;
+
+function walletError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function moneyCents(v) {
+  return Math.round(Number(v) * 100);
+}
+
+function hasAtMostTwoDecimals(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return false;
+  return Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+}
+
+function centsToDecimal(cents) {
+  const negative = cents < 0;
+  const absolute = Math.abs(cents);
+  return (negative ? '-' : '') + Math.floor(absolute / 100) + '.' + String(absolute % 100).padStart(2, '0');
+}
+
+function validateTopupAmount(amount) {
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0 || !hasAtMostTwoDecimals(n)) {
+    throw walletError('INVALID_AMOUNT', 'Top-up amount must be a positive value with at most two decimal places.');
+  }
+  if (n < MIN_TOPUP) {
+    throw walletError('MIN_TOPUP', 'Minimum wallet top-up is ৳' + MIN_TOPUP + '.');
+  }
+  return n;
+}
+
+function validateIdempotencyKey(value) {
+  const key = String(value ?? '').trim();
+  if (!IDEMPOTENCY_KEY_RE.test(key)) {
+    throw walletError('INVALID_IDEMPOTENCY_KEY', 'Idempotency key must be 8-120 characters (letters, digits, . _ : -).');
+  }
+  return key;
+}
+
+function rowToHistory(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    amount: Number(row.amount),
+    balanceAfter: Number(row.balance_after),
+    referenceTrxId: row.reference_trx_id || null,
+    note: row.note || null,
+    createdBy: row.created_by || null,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at)
+  };
+}
+
+async function getBalance(customerId) {
+  const result = await db.query(
+    'SELECT id, wallet_balance FROM customers WHERE id=$1 LIMIT 1',
+    [customerId]
+  );
+  const row = result.rows && result.rows[0];
+  if (!row) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+  return { balance: Number(row.wallet_balance), currency: 'BDT' };
+}
+
+async function getHistory(customerId, limit = 50) {
+  const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+  const result = await db.query(
+    'SELECT id, type, amount, balance_after, reference_trx_id, note, created_by, created_at ' +
+    'FROM customer_wallet_transactions WHERE customer_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2',
+    [customerId, safeLimit]
+  );
+  return (result.rows || []).map(rowToHistory);
+}
+
+async function getWallet(customerId) {
+  const { balance } = await getBalance(customerId);
+  const history = await getHistory(customerId, 50);
+  return { balance, currency: 'BDT', history };
+}
+
+// Locked-row helpers: the caller must already hold the customer row FOR UPDATE
+// and pass its balance in integer cents. The conditional UPDATE re-checks the
+// locked balance so a concurrent change can never slip through silently.
+async function postCredit(client, { customerId, lockedBalanceCents, amountCentsValue, type, referenceTrxId, note, createdBy, idempotencyKey }) {
+  const balanceAfterCents = lockedBalanceCents + amountCentsValue;
+  const balanceAfterText = centsToDecimal(balanceAfterCents);
+  const updated = await client.query(
+    'UPDATE customers SET wallet_balance=$1::numeric WHERE id=$2 AND wallet_balance=$3::numeric RETURNING wallet_balance',
+    [balanceAfterText, customerId, centsToDecimal(lockedBalanceCents)]
+  );
+  if (updated.rowCount !== 1) {
+    throw walletError('WALLET_UPDATE_FAILED', 'Wallet balance could not be updated.');
+  }
+  const ledger = await client.query(
+    'INSERT INTO customer_wallet_transactions ' +
+    '(customer_id, type, amount, balance_after, reference_trx_id, note, created_by, idempotency_key) ' +
+    'VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6, $7, $8) RETURNING id',
+    [customerId, type, centsToDecimal(amountCentsValue), balanceAfterText, referenceTrxId || null, note || null, createdBy || null, idempotencyKey || null]
+  );
+  if (ledger.rowCount !== 1) {
+    throw walletError('LEDGER_POST_FAILED', 'Wallet ledger entry could not be recorded.');
+  }
+  return { ledgerId: ledger.rows[0].id, balanceAfter: balanceAfterCents / 100 };
+}
+
+async function postDebit(client, { customerId, lockedBalanceCents, amountCentsValue, type, referenceTrxId, note, createdBy, idempotencyKey }) {
+  if (lockedBalanceCents < amountCentsValue) {
+    throw walletError('INSUFFICIENT_BALANCE', 'Insufficient wallet balance.');
+  }
+  const balanceAfterCents = lockedBalanceCents - amountCentsValue;
+  const balanceAfterText = centsToDecimal(balanceAfterCents);
+  const updated = await client.query(
+    'UPDATE customers SET wallet_balance=$1::numeric WHERE id=$2 AND wallet_balance=$3::numeric AND wallet_balance >= $4::numeric RETURNING wallet_balance',
+    [balanceAfterText, customerId, centsToDecimal(lockedBalanceCents), centsToDecimal(amountCentsValue)]
+  );
+  if (updated.rowCount !== 1) {
+    throw walletError('INSUFFICIENT_BALANCE', 'Insufficient wallet balance.');
+  }
+  const ledger = await client.query(
+    'INSERT INTO customer_wallet_transactions ' +
+    '(customer_id, type, amount, balance_after, reference_trx_id, note, created_by, idempotency_key) ' +
+    'VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6, $7, $8) RETURNING id',
+    [customerId, type, centsToDecimal(amountCentsValue), balanceAfterText, referenceTrxId || null, note || null, createdBy || null, idempotencyKey || null]
+  );
+  if (ledger.rowCount !== 1) {
+    throw walletError('LEDGER_POST_FAILED', 'Wallet ledger entry could not be recorded.');
+  }
+  return { ledgerId: ledger.rows[0].id, balanceAfter: balanceAfterCents / 100 };
+}
+
+async function topupWithTrx({ customerId, trxId, amount, createdBy }) {
+  const normalizedTrx = String(trxId ?? '').trim().toUpperCase();
+  if (!normalizedTrx) {
+    throw walletError('TRX_NOT_FOUND', 'A TrxID is required for a wallet top-up.');
+  }
+  return db.withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:topup:' + normalizedTrx]);
+    // (a) Lock the customer row FIRST (deadlock safety: customer, then transactions).
+    const customerResult = await client.query(
+      'SELECT id, username, phone, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
+      [customerId]
+    );
+    const customer = customerResult.rows && customerResult.rows[0];
+    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    // (b) Validate the amount.
+    validateTopupAmount(amount);
+    if (moneyCents(amount) < 10000) {
+      throw walletError('MIN_TOPUP', 'Minimum wallet top-up is ৳' + MIN_TOPUP + '.');
+    }
+    // (c) Replay check FIRST: an existing ledger row for this TrxID means this
+    // top-up was already credited — return it without touching transactions.
+    const replay = await client.query(
+      'SELECT id, customer_id, amount, balance_after FROM customer_wallet_transactions WHERE reference_trx_id=$1 LIMIT 1',
+      [normalizedTrx]
+    );
+    if (replay.rows && replay.rows.length) {
+      const existing = replay.rows[0];
+      if (Number(existing.customer_id) !== Number(customer.id)) {
+        throw walletError('TRX_ALREADY_USED', 'This TrxID was already used for another customer.');
+      }
+      return {
+        replayed: true,
+        balanceAfter: Number(customer.wallet_balance),
+        ledgerId: existing.id,
+        amount: Number(existing.amount)
+      };
+    }
+    // (d) Load the payment row, locked.
+    const txResult = await client.query(
+      'SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE',
+      [normalizedTrx]
+    );
+    const tx = txResult.rows && txResult.rows[0];
+    if (!tx) throw walletError('TRX_NOT_FOUND', 'No payment was found for this TrxID.');
+    if (tx.used || String(tx.status || '').trim().toLowerCase() !== 'unmatched') {
+      throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+    }
+    // (e) Only PPPoE payments can top up a customer wallet.
+    if (tx.service_type && String(tx.service_type).trim() !== 'pppoe') {
+      throw walletError('TRX_NOT_ELIGIBLE', 'This payment cannot be used for a wallet top-up.');
+    }
+    // (f) Reference check: reference_user must match the username or customer
+    // ID, or matched_username must match the username. Phone alone never links.
+    const reference = String(tx.reference_user ?? '').trim().toLowerCase();
+    const matched = String(tx.matched_username ?? '').trim().toLowerCase();
+    const usernameLower = String(customer.username).trim().toLowerCase();
+    if (reference !== usernameLower && reference !== String(customer.id) && matched !== usernameLower) {
+      throw walletError('TRX_REFERENCE_MISMATCH', 'This TrxID is not linked to this customer.');
+    }
+    // (g) Amount must match the payment exactly.
+    if (moneyCents(tx.amount) !== moneyCents(amount)) {
+      throw walletError('TRX_AMOUNT_MISMATCH', 'Top-up amount does not match the payment amount.');
+    }
+    // (h) Atomic claim (same pattern as paymentController.manualMatch).
+    const claimed = await client.query(
+      "UPDATE transactions SET status='processing', used=true, claimed_at=NOW(), claimed_by=$1, claim_flow='wallet', " +
+      "matched_username=$1, service_type='pppoe' WHERE id=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(TRIM(status))='unmatched' RETURNING id",
+      [customer.username, tx.id]
+    );
+    if (claimed.rowCount !== 1) {
+      throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+    }
+    // (i) Credit the wallet (locked insert + conditional update).
+    const credited = await postCredit(client, {
+      customerId: customer.id,
+      lockedBalanceCents: moneyCents(customer.wallet_balance),
+      amountCentsValue: moneyCents(amount),
+      type: 'topup',
+      referenceTrxId: normalizedTrx,
+      note: 'Wallet top-up via TrxID ' + normalizedTrx,
+      createdBy: createdBy || null,
+      idempotencyKey: null
+    });
+    // (j) Finalize the payment as PAID. No router call, no email.
+    await client.query(
+      "UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'",
+      [tx.id]
+    );
+    return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount: Number(amount) };
+  });
+}
+
+async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
+  const key = idempotencyKey ? validateIdempotencyKey(idempotencyKey) : crypto.randomUUID();
+  // transactions.trx_id is VARCHAR(100); hash a long key so WALLET-<key> fits.
+  const walletTrxId = key.length > 93 ? 'WALLET-' + crypto.createHash('sha256').update(key).digest('hex').slice(0, 32) : 'WALLET-' + key;
+  // Lazy requires: the payment controller pulls in the router stack; only the
+  // renewal path needs it (top-up / balance / admin paths stay light).
+  const paymentController = require('../controllers/paymentController');
+  const headResult = await db.query(
+    'SELECT id, username, phone FROM customers WHERE id=$1 LIMIT 1',
+    [customerId]
+  );
+  const head = headResult.rows && headResult.rows[0];
+  if (!head) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+  // (a) Load customer + package (price, plan, duration) via the payment controller.
+  const pkg = await paymentController.getCustomerPackage(head.username);
+  if (!pkg) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+  const price = Number(pkg.price || 0);
+  if (!Number.isFinite(price) || price <= 0) {
+    throw walletError('NO_PLAN_PRICE', 'This customer has no package price to renew.');
+  }
+  const planName = pkg.plan_name;
+  const durationMonths = pkg.duration_months || 1;
+  // (b) Same-date monthly expiry (shared renewalService via the controller).
+  const expiry = await paymentController.renewalExpirationDate(durationMonths, pkg.expiration_date);
+  const renewal = {
+    expiration: expiry,
+    profile: pkg.profile_name || pkg.profile,
+    pool: pkg.pool_name,
+    comment: 'EXP: ' + expiry
+  };
+  // (c) ONE transaction: replay check, then charge (ledger + balance +
+  // persistCustomerRenewal + wallet transactions row). The router sync happens
+  // AFTER commit (step e) — charge-first, unlike the webhook router-first order.
+  const charged = await db.withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:renew:' + key]);
+    const replay = await client.query(
+      'SELECT id, amount, balance_after FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2 LIMIT 1',
+      [head.id, key]
+    );
+    if (replay.rows && replay.rows.length) {
+      const existing = replay.rows[0];
+      return {
+        replayed: true,
+        ledgerId: existing.id,
+        balanceAfter: Number(existing.balance_after),
+        price: Number(existing.amount)
+      };
+    }
+    const locked = await client.query(
+      'SELECT id, username, phone, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
+      [head.id]
+    );
+    const customer = locked.rows && locked.rows[0];
+    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    const debited = await postDebit(client, {
+      customerId: customer.id,
+      lockedBalanceCents: moneyCents(customer.wallet_balance),
+      amountCentsValue: moneyCents(price),
+      type: 'renewal_debit',
+      referenceTrxId: null,
+      note: 'Renew ' + planName + ' to ' + expiry,
+      createdBy: createdBy || null,
+      idempotencyKey: key
+    });
+    await paymentController.persistCustomerRenewal(client.query.bind(client), pkg, renewal);
+    await client.query(
+      "INSERT INTO transactions (channel, trx_id, sender_phone, amount, status, matched_username, used, service_type, sale_type, reference_user) " +
+      "VALUES ('cash', $1, $2, $3::numeric, 'PAID', $4, TRUE, 'pppoe', 'manual', $4) ON CONFLICT (trx_id) DO NOTHING",
+      [walletTrxId, customer.phone || null, centsToDecimal(moneyCents(price)), customer.username]
+    );
+    return { replayed: false, ledgerId: debited.ledgerId, balanceAfter: debited.balanceAfter, price };
+  });
+  // (d) Audit log AFTER commit (logAuditAction swallows its own errors).
+  await logAuditAction({
+    customerId: head.id,
+    adminId: createdBy,
+    action: 'RENEW',
+    details: {
+      message: 'Renewed ' + planName + ' with wallet ৳' + price + ' to ' + expiry,
+      amount: price,
+      method: 'wallet',
+      trxId: walletTrxId,
+      newExpiration: expiry
+    },
+    ipAddress: null
+  });
+  // (e) Router sync AFTER commit. updateSecret failing means the charge stands
+  // but provisioning is pending (caller maps to 503; a retry with the same
+  // idempotency key replays the charge and re-attempts the router). A kick
+  // failure is logged and ignored — the renewal stands.
+  const renewalService = require('../services/renewalService');
+  const mikrotikService = require('../services/mikrotikService');
+  let routerUpdated = false;
+  try {
+    await renewalService.applyRouterRenewal(mikrotikService, head.username, {
+      password: pkg.password,
+      profile: renewal.profile,
+      comment: renewal.comment,
+      disabled: false,
+      onMutation: () => { routerUpdated = true; }
+    });
+  } catch (routerError) {
+    if (routerUpdated) {
+      console.error('[CustomerWallet] Router kick failed after wallet renewal for ' + head.username + ':', routerError.message);
+    } else {
+      const error = walletError('ROUTER_PROVISIONING_PENDING', 'Renewal was charged but router provisioning is pending. Retry with the same idempotency key.');
+      error.charged = true;
+      error.newExpiration = expiry;
+      error.balanceAfter = charged.balanceAfter;
+      throw error;
+    }
+  }
+  return {
+    replayed: charged.replayed,
+    newExpiration: expiry,
+    balanceAfter: charged.balanceAfter,
+    ledgerId: charged.ledgerId,
+    price: charged.price,
+    planName
+  };
+}
+
+async function adminAdjust({ customerId, amount, type, note, adminId, idempotencyKey }) {
+  if (type !== 'admin_credit' && type !== 'admin_debit') {
+    throw walletError('INVALID_TYPE', "Adjustment type must be 'admin_credit' or 'admin_debit'.");
+  }
+  const cleanNote = String(note ?? '').trim();
+  if (!cleanNote) {
+    throw walletError('NOTE_REQUIRED', 'A note is required for a manual wallet adjustment.');
+  }
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0 || !hasAtMostTwoDecimals(n)) {
+    throw walletError('INVALID_AMOUNT', 'Adjustment amount must be a positive value with at most two decimal places.');
+  }
+  // Every ledger row carries a key: the caller-supplied one, or a generated UUID.
+  const key = idempotencyKey ? validateIdempotencyKey(idempotencyKey) : crypto.randomUUID();
+  const result = await db.withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:admin:' + key]);
+    const replay = await client.query(
+      'SELECT id, amount, balance_after FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2 LIMIT 1',
+      [customerId, key]
+    );
+    if (replay.rows && replay.rows.length) {
+      const existing = replay.rows[0];
+      return { replayed: true, balanceAfter: Number(existing.balance_after), ledgerId: existing.id };
+    }
+    const locked = await client.query(
+      'SELECT id, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
+      [customerId]
+    );
+    const customer = locked.rows && locked.rows[0];
+    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    const lockedBalanceCents = moneyCents(customer.wallet_balance);
+    const amountCentsValue = moneyCents(amount);
+    const posted = type === 'admin_credit'
+      ? await postCredit(client, {
+          customerId: customer.id,
+          lockedBalanceCents,
+          amountCentsValue,
+          type,
+          referenceTrxId: null,
+          note: cleanNote,
+          createdBy: adminId || null,
+          idempotencyKey: key
+        })
+      : await postDebit(client, {
+          customerId: customer.id,
+          lockedBalanceCents,
+          amountCentsValue,
+          type,
+          referenceTrxId: null,
+          note: cleanNote,
+          createdBy: adminId || null,
+          idempotencyKey: key
+        });
+    return { replayed: false, balanceAfter: posted.balanceAfter, ledgerId: posted.ledgerId };
+  });
+  await logAuditAction({
+    customerId,
+    adminId,
+    action: type === 'admin_credit' ? 'WALLET_CREDIT' : 'WALLET_DEBIT',
+    details: {
+      message: (type === 'admin_credit' ? 'Wallet credited ৳' : 'Wallet debited ৳') + n + (result.replayed ? ' (replay)' : ''),
+      amount: n,
+      note: cleanNote,
+      balanceAfter: result.balanceAfter
+    },
+    ipAddress: null
+  });
+  return result;
+}
+
+module.exports = {
+  MIN_TOPUP,
+  moneyCents,
+  validateTopupAmount,
+  getBalance,
+  getHistory,
+  getWallet,
+  topupWithTrx,
+  renewWithWallet,
+  adminAdjust
+};

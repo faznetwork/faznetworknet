@@ -24,6 +24,8 @@ router.post('/:id/verify/complete',requireAdminOnly,controller.completeCustomerV
 router.get('/check-phone',requireAdminOnly,controller.checkPhone);
 router.get('/profile',requireCustomerOwnership,controller.profile);
 router.get('/:id/audit-logs',requireCustomerOwnership,controller.getAuditLogs);
+router.get('/:id/wallet',requireCustomerOwnership,controller.getWallet);
+router.post('/:id/wallet/adjust',requireCustomerOwnership,requireAdminOnly,controller.adjustWallet);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);
 router.get('/:id/usage-records',requireCustomerOwnership,controller.getCustomerUsageRecords);
 router.get('/:id/profile',requireCustomerOwnership,controller.getCustomerProfileById);

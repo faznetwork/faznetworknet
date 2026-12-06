@@ -3,6 +3,7 @@ const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
 const customerUsageService=require("../services/customerUsageService");
+const walletService=require("../services/customerWalletService");
 const COOKIE="faz_customer_session",SESSION_SECONDS=43200;
 const rootSecret=String(process.env.CUSTOMER_SESSION_SECRET||"").trim();
 const secret=()=>rootSecret?crypto.createHmac("sha256",rootSecret).update("faznetwork:customer-self-care:session-v1").digest("hex"):"";
@@ -26,6 +27,20 @@ async function passwordMatches(input,stored){const p=String(input??""),s=String(
 function normalizeExpiryDate(value){if(!value)return "";if(value instanceof Date){if(Number.isNaN(value.getTime()))return "";return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);}const raw=String(value).trim();if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);const m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!m)return "";const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]),d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"):"";}
 function daysLeft(v){if(!v)return null;const d=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return null;const t=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());return Math.ceil((Date.parse(d+"T00:00:00Z")-Date.parse(t+"T00:00:00Z"))/86400000);}
 function gb(v){return Number((Math.max(0,Number(v)||0)/1073741824).toFixed(2));}
+const WALLET_HTTP_STATUS={MIN_TOPUP:400,INVALID_AMOUNT:400,INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_IDEMPOTENCY_KEY:400,TRX_AMOUNT_MISMATCH:400,NO_PLAN_PRICE:400,TRX_NOT_FOUND:404,TRX_REFERENCE_MISMATCH:403,TRX_ALREADY_USED:409,TRX_NOT_ELIGIBLE:409,INSUFFICIENT_BALANCE:409,ROUTER_PROVISIONING_PENDING:503,WALLET_NOT_FOUND:404};
+function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
+// Resolves the logged-in PPPoE customer row for the wallet endpoints. Identity
+// is always the session subject, never the request body. Sends the 401/400/404
+// response itself and returns null when the caller must stop.
+async function resolveWalletCustomer(req,res){
+ const s=readToken(req);
+ if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
+ if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
+ const q=await db.query("SELECT id,username,phone,wallet_balance FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const customer=q.rows[0]||null;
+ if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
+ return {session:s,customer};
+}
 async function login(req,res){
  if(!allowLogin(req.ip))return res.status(429).json({success:false,message:"Too many login attempts. Wait one minute and try again."});
  if(!rootSecret)return res.status(503).json({success:false,message:"Customer login is not configured yet. Please contact FAZ NETWORK support."});
@@ -75,13 +90,13 @@ async function profile(req,res){
    const paymentAccounts=await readMfsAccounts(),status=String(v.status||"").toLowerCase(),pending=status==="pending_claim"&&!routerUsername;
    return res.json({success:true,customer:{type:"hotspot",name:s.name||p,username:routerUsername||"Pending activation",phone:p,profile,status:pending?"Pending activation":u?.disabled?"Disabled":a?"Online":status==="expired"?"Expired":"Offline",online:Boolean(a),ip:a?.address||null,uptime:a?.uptime||null,limitUptime:u?.limitUptime||raw["limit-uptime"]||v.validity||m.validityValue||null,limitBytesTotal:total,usedBytes:used,remainingBytes:Math.max(0,total-used),limitGb:total?gb(total):null,usedGb:gb(used),remainingGb:total?gb(Math.max(0,total-used)):null,price:Number(v.price||m.price||0),paymentAccounts,payments:[]}});
   }
-  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
+  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
   if(!c&&!u)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
   const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","processed","success","completed"].includes(latestPaymentStatus)?"paid":storedBilling||"unpaid";
   const hasPhoto=results[3]&&results[3].status==="fulfilled"&&Array.isArray(results[3].value.rows)&&results[3].value.rows.length>0;
   const status=remaining!==null&&remaining<0?"Expired":(c?.status==="inactive"||u?.disabled?"Suspended":live?"Active":"Offline");
-  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
+  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),walletBalance:Number(c?.wallet_balance??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
  }catch(e){console.error("[Customer self-care profile]",e);return res.status(503).json({success:false,message:"Unable to load live account data right now."});}
 }
 async function renew(req,res){
@@ -124,6 +139,49 @@ async function renew(req,res){
   return res.status(503).json({success:false,message:"Payment verification or renewal could not be completed. Please retry with your transaction ID."});
  }
 }
+async function getWallet(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const paymentController=require("./paymentController");
+  const pkg=await paymentController.getCustomerPackage(customer.username);
+  const planPrice=pkg?Number(pkg.price||0):0;
+  const balance=Number(customer.wallet_balance||0);
+  const history=await walletService.getHistory(customer.id,50);
+  return res.json({success:true,wallet:{balance,currency:"BDT",planPrice,planName:pkg?(clean(pkg.plan_name||"",120)||null):null,canRenew:planPrice>0&&balance>=planPrice},history});
+ }catch(e){console.error("[Customer self-care wallet]",e);return res.status(503).json({success:false,message:"Unable to load your wallet right now."});}
+}
+async function topupWallet(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const trxId=clean(req.body?.trxId||req.body?.trx_id,100);
+  const rawAmount=req.body?.amount;
+  if(!trxId||rawAmount===undefined||rawAmount===null||String(rawAmount).trim()==="")return res.status(400).json({success:false,message:"TrxID and amount are required."});
+  const result=await walletService.topupWithTrx({customerId:customer.id,trxId,amount:Number(rawAmount),createdBy:"self-care:"+customer.username});
+  return res.json({success:true,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
+ }catch(e){console.error("[Customer self-care wallet top-up]",e);return walletErrorResponse(res,e);}
+}
+async function renewWallet(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const suppliedKey=String(req.headers["idempotency-key"]||req.body?.idempotencyKey||req.body?.idempotency_key||"").trim();
+  const idempotencyKey=suppliedKey||crypto.randomUUID();
+  const result=await walletService.renewWithWallet({customerId:customer.id,idempotencyKey,createdBy:"self-care:"+customer.username});
+  return res.json({success:true,replayed:result.replayed,newExpiration:result.newExpiration,balance:result.balanceAfter,price:result.price,planName:result.planName});
+ }catch(e){
+  console.error("[Customer self-care wallet renewal]",e);
+  if(e?.code==="ROUTER_PROVISIONING_PENDING")return res.status(503).json({success:false,code:"RENEWAL_PROVISIONING_PENDING",charged:true,newExpiration:e.newExpiration||null,balance:e.balanceAfter??null,message:"Wallet charged and renewal recorded. Router provisioning is pending; retry this request to finish without charging again."});
+  return walletErrorResponse(res,e);
+ }
+}
 async function usage(req,res){
  res.set("Cache-Control","no-store, private");
  const s=readToken(req);if(!s)return res.status(401).json({success:false,message:"Please sign in to view your account."});
@@ -160,4 +218,4 @@ async function photo(req,res){
   return res.send(body);
  }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,readToken,issueToken};
+module.exports={login,logout,profile,renew,usage,photo,getWallet,topupWallet,renewWallet,readToken,issueToken};

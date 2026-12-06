@@ -735,4 +735,4 @@ async function verifyTrx(req,res){
 }
 function macFromBody(body){return normalizeMac(body?.mac||body?.device_mac||body?.macAddress||"");}
 
-module.exports={webhook,dynamicWebhook,list,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer};
+module.exports={webhook,dynamicWebhook,list,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer,getCustomerPackage,persistCustomerRenewal};
