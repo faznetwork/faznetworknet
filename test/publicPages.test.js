@@ -390,8 +390,8 @@ test("home fiber grid centers two plans and the speed comes from the package nam
   const section = pppoeSection(html);
   assert.ok(!html.includes("Speed confirmed on connection"), "the placeholder speed text must be gone");
   assert.ok(!html.includes("speed-display"), "the oversized speed box must be gone");
-  assert.ok(section.includes('<span class="compact-speed-value">45 Mbps</span>'), "45 Mbps must show in the compact header");
-  assert.ok(section.includes('<span class="compact-speed-value">80 Mbps</span>'), "80 Mbps must show in the compact header");
+  assert.ok(section.includes('<h3 class="mt-5 text-3xl font-black text-slate-900">45 Mbps</h3>'), "45 Mbps must show once as the card heading");
+  assert.ok(section.includes('<h3 class="mt-5 text-3xl font-black text-slate-900">80 Mbps</h3>'), "80 Mbps must show once as the card heading");
   assert.ok(section.includes("45 Mbps Unlimited Fiber Speed"), "the 45 Mbps tagline bullets must still render");
   assert.ok(section.includes("80 Mbps High-Speed Unlimited Fiber"), "the 80 Mbps tagline bullets must still render");
   assert.ok(section.includes("৳500"), "45 Mbps card must show its price");
@@ -405,6 +405,20 @@ test("home fiber grid centers two plans and the speed comes from the package nam
   const one = render("index", { packages: [LIVE_PACKAGES[0]], error: null, success: null });
   assert.ok(one.includes("package-grid-1"), "1 plan must use the single centered card");
   assert.ok(!one.includes("Speed confirmed on connection"), "a single plan must not show the placeholder either");
+});
+
+test("package cards show each speed once with a tier label", () => {
+  const html = render("index", { packages: LIVE_PACKAGES, error: null, success: null });
+  const section = pppoeSection(html);
+  const cards = section.split('<article class="package-card').slice(1).map((part) => '<article class="package-card' + part.split("</article>")[0] + "</article>");
+  assert.equal(cards.length, 2, "two live PPPoE package cards must render");
+  for (const card of cards) {
+    assert.ok(!card.includes("compact-speed-value"), "a package card must not render the duplicate speed line");
+  }
+  assert.ok(cards[0].includes("PLAN / 01 • Home Fiber"), "the first card topline must read PLAN / 01 • Home Fiber");
+  assert.ok(cards[1].includes("PLAN / 02 • Power Fiber"), "the second card topline must read PLAN / 02 • Power Fiber");
+  assert.ok(cards[0].includes('<h3 class="mt-5 text-3xl font-black text-slate-900">45 Mbps</h3>'), "the first card heading must contain 45 Mbps");
+  assert.ok(cards[1].includes('<h3 class="mt-5 text-3xl font-black text-slate-900">80 Mbps</h3>'), "the second card heading must contain 80 Mbps");
 });
 
 test("public pages use the corporate blue-and-silver palette with no green", () => {
