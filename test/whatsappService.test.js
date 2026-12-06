@@ -22,11 +22,16 @@ function fakeBaileys() {
 function fakeDatabase() {
   const rows = new Map();
   const queries = [];
+  const queryCalls = [];
   const database = {
-    rows, queries, failInsertKey: null,
+    rows, queries, queryCalls, failInsertKey: null,
     async query(sql, params = []) {
       queries.push(sql.trim().replace(/\s+/g, " "));
+      queryCalls.push({ sql: sql.trim().replace(/\s+/g, " "), params });
       if (sql.includes("CREATE TABLE IF NOT EXISTS whatsapp_sessions")) return { rows: [] };
+      if (sql.includes("CREATE TABLE IF NOT EXISTS whatsapp_connection_events")) return { rows: [] };
+      if (sql.includes("INSERT INTO whatsapp_connection_events")) return { rows: [] };
+      if (sql.includes("INSERT INTO audit_logs")) return { rows: [] };
       if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql.trim())) return { rows: [] };
       if (sql.includes("SELECT value FROM whatsapp_sessions WHERE key = $1")) {
         const value = rows.get(params[0]);
@@ -442,4 +447,164 @@ test("transient closes (408 timeout, 500 restart) never wipe saved auth rows", a
     // does not keep retrying against the real database afterwards.
     await whatsappService._shutdown();
   }
+});
+
+/* Permanent-fix tests: a transient connect/restore failure must keep
+ * retrying with backoff instead of leaving the socket down forever; every
+ * close must land in whatsapp_connection_events; and every credential
+ * wipe must land in audit_logs. */
+
+function flushPromises(times = 10) {
+  let p = Promise.resolve();
+  for (let i = 0; i < times; i += 1) p = p.then(() => new Promise(resolve => setImmediate(resolve)));
+  return p;
+}
+
+test("connect() failure with a non-ownership error schedules a reconnect", async (t) => {
+  const db = require("../db");
+  t.mock.method(db, "query", async () => { throw new Error("transient pooler failure"); });
+  try {
+    await assert.rejects(() => whatsappService.connect(), /transient pooler failure/);
+    assert.equal(whatsappService.getStatus().connection, "error");
+    assert.equal(
+      whatsappService._isReconnectScheduled(), true,
+      "a transient connect failure must arm a reconnect instead of leaving the socket down"
+    );
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+
+test("restoreSession exhaustion with a non-ownership error schedules a reconnect", async (t) => {
+  const db = require("../db");
+  whatsappService._setReconnectAllowed(true);
+  t.mock.method(db, "query", async () => { throw new Error("transient pooler failure"); });
+  try {
+    const result = await whatsappService.restoreSession();
+    assert.equal(result.restored, false);
+    assert.equal(result.retryScheduled, true);
+    assert.equal(
+      whatsappService._isReconnectScheduled(), true,
+      "a failed session restore must arm a reconnect instead of leaving the socket down"
+    );
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+
+test("restoreSession does not schedule a reconnect when the credentials are missing", async (t) => {
+  const db = require("../db");
+  whatsappService._setReconnectAllowed(true);
+  t.mock.method(db, "query", async () => ({ rows: [] }));
+  try {
+    const result = await whatsappService.restoreSession();
+    assert.deepEqual(result, { restored: false, reason: "missing_creds" });
+    assert.equal(whatsappService._isReconnectScheduled(), false);
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+
+test("restoreSession does not schedule a reconnect when the session is unlinked", async (t) => {
+  const db = require("../db");
+  whatsappService._setReconnectAllowed(true);
+  t.mock.method(db, "query", async (sql) => {
+    if (String(sql).includes("SELECT value FROM whatsapp_sessions WHERE key = $1")) {
+      return { rows: [{ value: { registered: false } }] };
+    }
+    return { rows: [] };
+  });
+  try {
+    const result = await whatsappService.restoreSession();
+    assert.deepEqual(result, { restored: false, reason: "unlinked" });
+    assert.equal(whatsappService._isReconnectScheduled(), false);
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+
+test("connectionReplaced close records a connection event and schedules a reconnect; loggedOut still requires re-linking", async (t) => {
+  const db = require("../db");
+  const calls = [];
+  whatsappService._setReconnectAllowed(true);
+  t.mock.method(db, "query", async (sql, params = []) => {
+    calls.push({ sql: String(sql).trim().replace(/\s+/g, " "), params });
+    if (String(sql).includes("whatsapp_connection_events")) return { rows: [] };
+    throw new Error("transient pooler failure");
+  });
+  try {
+    const { _handleConnectionClose } = require("../services/whatsappService");
+    const status = await _handleConnectionClose(
+      { lastDisconnect: { error: { output: { statusCode: 440 } } } },
+      { DisconnectReason: { loggedOut: 401, connectionReplaced: 440 } },
+      { end() {} }
+    );
+    assert.equal(status.connection, "disconnected");
+    await flushPromises();
+    const eventInsert = calls.find(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
+    assert.ok(eventInsert, "every close must record a connection event");
+    assert.deepEqual(eventInsert.params, ["disconnected", "connectionReplaced", 440, null]);
+    assert.equal(
+      whatsappService._isReconnectScheduled(), true,
+      "a connectionReplaced close must schedule a reconnect"
+    );
+    const loggedOut = await _handleConnectionClose(
+      { lastDisconnect: { error: { output: { statusCode: 401 } } } },
+      { DisconnectReason: { loggedOut: 401, connectionReplaced: 440 } },
+      { end() {} }
+    );
+    assert.equal(loggedOut.connection, "reconnect_required");
+    await flushPromises();
+    const events = calls.filter(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
+    assert.ok(events.length >= 2, "the loggedOut close is also recorded");
+    assert.deepEqual(events[events.length - 1].params, ["disconnected", "loggedOut", 401, null]);
+    assert.equal(
+      whatsappService._isReconnectScheduled(), false,
+      "a loggedOut close must NOT schedule a reconnect"
+    );
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+
+test("unlink() writes an audit_logs row with WHATSAPP_UNLINK and deletes session rows", async () => {
+  const database = fakeDatabase();
+  database.rows.set("creds", { registered: true });
+  database.rows.set("key:session:abc", { key: true });
+  await whatsappService.unlink({ database });
+  assert.equal(database.rows.size, 0);
+  assert.ok(database.queries.some(sql => sql.includes("DELETE FROM whatsapp_sessions")));
+  const audit = database.queryCalls.find(c => c.sql.includes("INSERT INTO audit_logs"));
+  assert.ok(audit, "unlink must write an audit_logs row");
+  assert.equal(audit.params[2], "WHATSAPP_UNLINK");
+  assert.equal(audit.params[1], "system");
+});
+
+test("resetRegisteredAuthRows and resetUnregisteredAuthRows write audit_logs rows", async () => {
+  const { _resetRegisteredAuthRows, _resetUnregisteredAuthRows } = require("../services/whatsappService");
+  const registered = fakeDatabase();
+  registered.rows.set("creds", { registered: true });
+  registered.rows.set("key:session:abc", { key: true });
+  registered.rows.set("metadata", { phone: "+8801712345678" });
+  const r1 = await _resetRegisteredAuthRows(registered);
+  assert.equal(r1.reset, true);
+  const a1 = registered.queryCalls.find(c => c.sql.includes("INSERT INTO audit_logs"));
+  assert.ok(a1, "resetRegisteredAuthRows must write an audit_logs row");
+  assert.equal(a1.params[2], "WHATSAPP_SESSION_RESET_REGISTERED");
+
+  const unregistered = fakeDatabase();
+  unregistered.rows.set("creds", { registered: false, stale: true });
+  unregistered.rows.set("key:pre-key:old", { key: "stale" });
+  const r2 = await _resetUnregisteredAuthRows(unregistered, fakeBaileys());
+  assert.deepEqual(r2, { reset: true, reason: "unregistered" });
+  const a2 = unregistered.queryCalls.find(c => c.sql.includes("INSERT INTO audit_logs"));
+  assert.ok(a2, "resetUnregisteredAuthRows must write an audit_logs row");
+  assert.equal(a2.params[2], "WHATSAPP_SESSION_RESET_UNREGISTERED");
+
+  // A registered session is never purged, so no audit row is written for it.
+  const kept = fakeDatabase();
+  kept.rows.set("creds", { registered: true, token: "keep" });
+  const r3 = await _resetUnregisteredAuthRows(kept, fakeBaileys());
+  assert.deepEqual(r3, { reset: false, reason: "registered" });
+  assert.equal(kept.queryCalls.some(c => c.sql.includes("INSERT INTO audit_logs")), false);
 });

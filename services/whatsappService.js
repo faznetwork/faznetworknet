@@ -93,6 +93,56 @@ async function ensureSessionTable(database = db) {
   return ready;
 }
 
+const connectionEventsReadyByDatabase = new WeakMap();
+
+async function ensureConnectionEventsTable(database = db) {
+  let ready = connectionEventsReadyByDatabase.get(database);
+  if (!ready) {
+    ready = database.query(
+      `CREATE TABLE IF NOT EXISTS whatsapp_connection_events (
+        id SERIAL PRIMARY KEY,
+        event TEXT NOT NULL,
+        reason TEXT,
+        status_code INTEGER,
+        detail TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`
+    ).catch(error => {
+      connectionEventsReadyByDatabase.delete(database);
+      throw error;
+    });
+    connectionEventsReadyByDatabase.set(database, ready);
+  }
+  return ready;
+}
+
+// Fire-and-forget diagnostic log: every connect/disconnect lands in
+// whatsapp_connection_events so "why did it disconnect" is always
+// answerable from the database. Never throws — a logging failure must
+// never break connection handling.
+async function recordConnectionEvent(event, reason, statusCode, detail, database = db) {
+  try {
+    await ensureConnectionEventsTable(database);
+    await database.query(
+      "INSERT INTO whatsapp_connection_events (event, reason, status_code, detail) VALUES ($1,$2,$3,$4)",
+      [event, reason || null, Number.isInteger(statusCode) ? statusCode : null, detail || null]
+    );
+  } catch (_) {}
+}
+
+// Audit log for credential deletions: a wipe must always be traceable.
+// Writes through the injected database (same pattern as the rest of this
+// service) with the audit_logs columns from utils/auditLogger.js, and
+// never throws — a logging failure must not break the unlink/reset.
+async function logWhatsAppAudit(database, action, details) {
+  try {
+    await database.query(
+      "INSERT INTO audit_logs (customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5)",
+      [null, "system", String(action).slice(0, 50), typeof details === "object" ? JSON.stringify(details) : String(details || ""), null]
+    );
+  } catch (_) {}
+}
+
 function deserialize(value, BufferJSON) {
   if (value === null || value === undefined) return value;
   const serialized = typeof value === "string" ? value : JSON.stringify(value);
@@ -293,9 +343,11 @@ async function resetUnregisteredAuthRows(database = db, baileys = getBaileys()) 
     try { await purge(database); await database.query("COMMIT"); }
     catch (error) { try { await database.query("ROLLBACK"); } catch (_) {} throw error; }
   }
+  const resetReason = raw ? "unregistered" : "missing_creds";
+  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_UNREGISTERED", { message: "Unregistered WhatsApp session cleared for fresh pairing", reason: resetReason });
   activeCreds = null;
   authConfigured = false;
-  return { reset: true, reason: raw ? "unregistered" : "missing_creds" };
+  return { reset: true, reason: resetReason };
 }
 
 // A registered session that WhatsApp revoked server-side can never emit a QR
@@ -315,6 +367,7 @@ async function resetRegisteredAuthRows(database = db) {
     try { await purge(database); await database.query("COMMIT"); }
     catch (error) { try { await database.query("ROLLBACK"); } catch (_) {} throw error; }
   }
+  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_REGISTERED", { message: "Registered WhatsApp session revoked — cleared for fresh pairing", reason: "registered_revoked" });
   activeCreds = null;
   authConfigured = false;
   accountMetadata = null;
@@ -451,6 +504,7 @@ async function handleConnectionClose(update, baileys, closedSocket) {
   const reasonNames = reasonEntries.filter(([, value]) => value === code).map(([name]) => name);
   const reason = reasonNames.length > 0 ? reasonNames.join("/") : `unknown(${code ?? "n/a"})`;
   console.warn(`[WhatsApp] Connection closed: ${reason} (statusCode ${code ?? "n/a"}).`);
+  recordConnectionEvent("disconnected", reason, code, null);
   if (code === baileys.DisconnectReason?.loggedOut && reconnectAllowed) {
     connection = "reconnect_required";
     lastError = "WhatsApp session was logged out remotely. PostgreSQL auth rows were preserved; reconnect or explicitly unlink from Notification Hub.";
@@ -648,6 +702,7 @@ async function connect(options = {}) {
             authConfigured = true;
             connection = "connected";
             lastError = null;
+            recordConnectionEvent("connected", null, null, null);
             try {
               await persistConnectedAccount(connectedSocket.user);
             } catch (error) {
@@ -706,10 +761,15 @@ async function connect(options = {}) {
     const ownershipConflict = error.code === "WHATSAPP_SOCKET_OWNED_ELSEWHERE";
     connection = ownershipConflict ? "owned_elsewhere" : "error";
     if (!socket) await releaseSocketOwnership();
-    // The lease row is the only exclusion primitive now: if another instance
-    // holds a fresh lease, retry after a conflict — but never terminate an
-    // unknown backend or erase auth rows. The current owner may still be healthy.
-    if (ownershipConflict) scheduleReconnect();
+    // Retry after ANY connect failure, not just an ownership conflict: a
+    // transient DB/pooler/version/socket error must keep retrying with
+    // backoff instead of leaving the socket down until someone clicks
+    // Connect. scheduleReconnect() is a no-op when reconnects are disabled,
+    // a timer is already armed, or the socket is connected. A truly
+    // logged-out session is handled by handleConnectionClose, which sets
+    // reconnect_required and does NOT auto-reconnect — this catch never
+    // revives a revoked session.
+    scheduleReconnect();
     throw error;
   }).finally(() => {
     connectPromise = null;
@@ -754,7 +814,8 @@ async function restoreSession() {
         return { restored: false, reason: "owned_elsewhere", retryScheduled: true };
       }
       console.warn("[WhatsApp] Automatic session restore failed after bounded retries:", lastError);
-      return { restored: false, error: lastError };
+      scheduleReconnect();
+      return { restored: false, error: lastError, retryScheduled: true };
     }
   }
   return { restored: false, reason: "restore_attempts_exhausted" };
@@ -856,6 +917,7 @@ async function unlink(options = {}) {
   authConfigured = false;
   reconnectAttempt = 0;
   await clearStoredAuth(database);
+  await logWhatsAppAudit(database, "WHATSAPP_UNLINK", { message: "WhatsApp device unlinked from Notification Hub", reason: "manual_unlink" });
   await releaseSocketOwnership();
   return getStatus();
 }
@@ -894,5 +956,7 @@ module.exports = {
   _acquireSocketOwnership: acquireSocketOwnership,
   _releaseSocketOwnership: releaseSocketOwnership,
   _heartbeatSocketLease: heartbeatSocketLease,
-  _shutdown: shutdown
+  _shutdown: shutdown,
+  _isReconnectScheduled: () => Boolean(reconnectTimer),
+  _setReconnectAllowed: value => { reconnectAllowed = Boolean(value); }
 };
