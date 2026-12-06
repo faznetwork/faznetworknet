@@ -488,3 +488,21 @@ test("landing page shows lifestyle photos in the split hero and showcase", () =>
   assert.ok(html.includes('src="/img/lifestyle-power.jpg"') && html.includes("Power Users, Gaming &amp; Remote Work"), "showcase must show the power-user card");
   assert.ok(html.includes('loading="lazy"'), "showcase images must load lazily");
 });
+
+
+test("about page shows the Leadership CEO section", () => {
+  const imgPath = path.join(__dirname, "..", "public", "img", "ceo-fozle-rabbi.jpg");
+  assert.ok(fs.existsSync(imgPath), "public/img/ceo-fozle-rabbi.jpg must exist");
+  assert.ok(fs.statSync(imgPath).size > 10000, "public/img/ceo-fozle-rabbi.jpg must not be empty");
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("about", { brandSettings: noBtrc });
+  assert.ok(html.includes('aria-label="Leadership"'), "about page must contain the Leadership section");
+  assert.ok(html.includes("A message from our Founder"), "Leadership section must show the Founder message heading");
+  assert.ok(html.includes("MD Fozle Rabbi"), "Leadership section must name MD Fozle Rabbi");
+  assert.ok(html.includes("Founder &amp; CEO, FAZ NETWORK"), "Leadership section must show the Founder & CEO title");
+  assert.ok(html.includes('src="/img/ceo-fozle-rabbi.jpg"'), "Leadership section must show the CEO photo");
+  assert.ok(html.includes('alt="MD Fozle Rabbi, Founder and CEO of FAZ NETWORK"'), "CEO photo alt must mention MD Fozle Rabbi");
+  assert.ok(html.includes("object-cover") && html.includes("object-top"), "CEO photo must use object-cover object-top framing");
+  assert.ok(html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh"), "Leadership message must show the office address");
+  assert.ok(html.includes("09:00 AM – 06:00 PM"), "Leadership message must show the support hours");
+});
