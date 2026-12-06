@@ -459,3 +459,18 @@ test("footer Quick Links are readable on the navy footer", () => {
   assert.ok(!indexHtml.includes("p,li,label,small{color:#334155}"), "no global p/li rule may paint footer list items dark");
   assert.ok(!indexHtml.includes("footer p,footer .text-xs{color:#334155"), "the stale dark footer paragraph rule must be gone");
 });
+
+test("landing page shows lifestyle photos in the split hero and showcase", () => {
+  for (const img of ["hero-fiber-lifestyle.jpg", "lifestyle-family.jpg", "lifestyle-power.jpg"]) {
+    const p = path.join(__dirname, "..", "public", "img", img);
+    assert.ok(fs.existsSync(p), "public/img/" + img + " must exist");
+    assert.ok(fs.statSync(p).size > 10000, "public/img/" + img + " must not be empty");
+  }
+  const html = render("index", { packages: LIVE_PACKAGES, error: null, success: null });
+  assert.ok(html.includes('src="/img/hero-fiber-lifestyle.jpg"'), "hero must show the lifestyle photo");
+  assert.ok(html.includes('href="/new-connection"') && html.includes("Get Connected"), "hero must link Get Connected to /new-connection");
+  assert.ok(html.includes('href="#packages"') && html.includes("View Packages"), "hero must link View Packages to #packages");
+  assert.ok(html.includes('src="/img/lifestyle-family.jpg"') && html.includes("Home &amp; Family Connectivity"), "showcase must show the family card");
+  assert.ok(html.includes('src="/img/lifestyle-power.jpg"') && html.includes("Power Users, Gaming &amp; Remote Work"), "showcase must show the power-user card");
+  assert.ok(html.includes('loading="lazy"'), "showcase images must load lazily");
+});
