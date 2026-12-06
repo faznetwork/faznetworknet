@@ -608,3 +608,119 @@ test("resetRegisteredAuthRows and resetUnregisteredAuthRows write audit_logs row
   assert.deepEqual(r3, { reset: false, reason: "registered" });
   assert.equal(kept.queryCalls.some(c => c.sql.includes("INSERT INTO audit_logs")), false);
 });
+
+/* Baileys 7.x + 405 tests: the version lookup must never fall back to a
+ * stale bundled version (WhatsApp rejects it with 405 and no QR is ever
+ * emitted), and a 405 close must stop auto-reconnecting after 3
+ * consecutive failures instead of looping silently. */
+
+test("version lookup uses the fetched version when the fetcher succeeds", async () => {
+  const { _fetchLiveWaVersion, _setLastGoodWaVersion } = whatsappService;
+  _setLastGoodWaVersion(null);
+  const baileys = {
+    fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1057625226], isLatest: true }),
+    fetchLatestBaileysVersion: async () => { throw new Error("should not be called"); },
+  };
+  const version = await _fetchLiveWaVersion(baileys);
+  assert.deepEqual(version, [2, 3000, 1057625226]);
+  _setLastGoodWaVersion(null);
+});
+
+test("version lookup falls back to the hardcoded version when both fetchers fail and there is no last-good version", async () => {
+  const { _fetchLiveWaVersion, _setLastGoodWaVersion, _FALLBACK_WA_VERSION } = whatsappService;
+  _setLastGoodWaVersion(null);
+  const baileys = {
+    fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1], isLatest: false, error: new Error("nope") }),
+    fetchLatestBaileysVersion: async () => { throw new Error("nope"); },
+  };
+  const version = await _fetchLiveWaVersion(baileys);
+  assert.deepEqual(version, [2, 3000, 1056491763]);
+  assert.deepEqual(version, _FALLBACK_WA_VERSION);
+});
+
+test("version lookup reuses the last good version when both fetchers fail", async () => {
+  const { _fetchLiveWaVersion, _setLastGoodWaVersion } = whatsappService;
+  _setLastGoodWaVersion([2, 3000, 1057625226]);
+  const baileys = {
+    fetchLatestWaWebVersion: async () => { throw new Error("nope"); },
+    fetchLatestBaileysVersion: async () => { throw new Error("nope"); },
+  };
+  const version = await _fetchLiveWaVersion(baileys);
+  assert.deepEqual(version, [2, 3000, 1057625226]);
+  _setLastGoodWaVersion(null);
+});
+
+test("version lookup times out a hung fetcher instead of hanging connect()", async () => {
+  const { _withWaVersionTimeout } = whatsappService;
+  const hung = new Promise(() => {}); // never settles
+  await assert.rejects(() => _withWaVersionTimeout(hung, 50, "test"), /timed out after 50ms/);
+  const fast = await _withWaVersionTimeout(Promise.resolve("ok"), 50, "test");
+  assert.equal(fast, "ok");
+});
+
+test("resolveBrowserTuple uses Browsers.ubuntu('Chrome') and falls back without it", () => {
+  const { _resolveBrowserTuple } = whatsappService;
+  assert.deepEqual(
+    _resolveBrowserTuple({ Browsers: { ubuntu: (browser) => ["Ubuntu", browser, "22.04.4"] } }),
+    ["Ubuntu", "Chrome", "22.04.4"]
+  );
+  assert.deepEqual(_resolveBrowserTuple({}), ["Ubuntu", "Chrome", "1.0.0"]);
+  assert.deepEqual(_resolveBrowserTuple(null), ["Ubuntu", "Chrome", "1.0.0"]);
+});
+
+test("a 405 close sets the clear error, records the event, and stops auto-reconnecting after 3 consecutive 405s", async (t) => {
+  const db = require("../db");
+  const calls = [];
+  whatsappService._setReconnectAllowed(true);
+  t.mock.method(db, "query", async (sql, params = []) => {
+    calls.push({ sql: String(sql).trim().replace(/\s+/g, " "), params });
+    if (String(sql).includes("whatsapp_connection_events")) return { rows: [] };
+    throw new Error("transient pooler failure");
+  });
+  try {
+    const { _handleConnectionClose } = require("../services/whatsappService");
+    const mockBaileys = { DisconnectReason: { loggedOut: 401, connectionReplaced: 440 } };
+    const closedSocket = { end() {} };
+    const update405 = { lastDisconnect: { error: { output: { statusCode: 405 } } } };
+    const update440 = { lastDisconnect: { error: { output: { statusCode: 440 } } } };
+    // Reset the counter first (a non-405 close resets it).
+    await _handleConnectionClose(update440, mockBaileys, closedSocket);
+    assert.equal(whatsappService._getConsecutive405Closes(), 0);
+    // 1st 405: clear error, reconnect still scheduled.
+    const s1 = await _handleConnectionClose(update405, mockBaileys, closedSocket);
+    assert.equal(s1.connection, "disconnected");
+    assert.equal(whatsappService._getConsecutive405Closes(), 1);
+    assert.match(s1.lastError, /405/);
+    assert.equal(whatsappService._isReconnectScheduled(), true);
+    // 2nd 405: still retrying.
+    const s2 = await _handleConnectionClose(update405, mockBaileys, closedSocket);
+    assert.equal(whatsappService._getConsecutive405Closes(), 2);
+    assert.equal(whatsappService._isReconnectScheduled(), true);
+    // 3rd 405: stop auto-reconnecting and surface the error.
+    const s3 = await _handleConnectionClose(update405, mockBaileys, closedSocket);
+    assert.equal(s3.connection, "error");
+    assert.equal(whatsappService._getConsecutive405Closes(), 3);
+    assert.match(s3.lastError, /405/);
+    assert.match(s3.lastError, /reconnect from the Notification Hub/);
+    assert.equal(
+      whatsappService._isReconnectScheduled(), false,
+      "after 3 consecutive 405s the socket must stop auto-reconnecting"
+    );
+    // The 405 was recorded with its reason and detail.
+    await flushPromises();
+    const events = calls.filter(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
+    const e405 = events.find(c => c.params[2] === 405);
+    assert.ok(e405, "a 405 close must record a connection event");
+    assert.deepEqual(e405.params, ["disconnected", "unknown(405)", 405, "WhatsApp rejected the outdated WhatsApp Web version (405)."] );
+    // A non-405 close resets the counter and schedules a reconnect again.
+    const s4 = await _handleConnectionClose(update440, mockBaileys, closedSocket);
+    assert.equal(whatsappService._getConsecutive405Closes(), 0);
+    assert.equal(
+      whatsappService._isReconnectScheduled(), true,
+      "a non-405 close still schedules a reconnect"
+    );
+  } finally {
+    await whatsappService._shutdown();
+  }
+});
+

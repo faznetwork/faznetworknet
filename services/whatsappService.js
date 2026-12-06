@@ -20,6 +20,10 @@ let socketOwnerToken = null;
 let socketHeartbeatTimer = null;
 let freshQrResetPending = false;
 let lastGoodWaVersion;
+let consecutive405Closes = 0;
+const FALLBACK_WA_VERSION = [2, 3000, 1056491763];
+const WA_VERSION_LOOKUP_TIMEOUT_MS = 8000;
+const MAX_CONSECUTIVE_405_CLOSES = 3;
 const SOCKET_LEASE_KEY = 20261017;
 const SOCKET_LOCK_STALE_MS = 90_000;
 const SOCKET_HEARTBEAT_MS = 20_000;
@@ -38,6 +42,17 @@ function getBaileys() {
 // and pass it to makeWASocket. The fetch helpers never throw: on failure
 // they return the bundled version with isLatest false, so check isLatest
 // and fall back to the last good version instead of the stale bundled one.
+// A hung version lookup must never hang connect(): race each fetcher
+// against a short timeout and abandon it on expiry.
+function withWaVersionTimeout(promise, ms, source) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Version lookup timed out after " + ms + "ms (" + source + ")")), ms);
+    if (typeof timer.unref === "function") timer.unref();
+  });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 async function fetchLiveWaVersion(baileys) {
   const fetchers = [
     ["web.whatsapp.com", baileys.fetchLatestWaWebVersion],
@@ -46,12 +61,13 @@ async function fetchLiveWaVersion(baileys) {
   for (const [source, fetchLatest] of fetchers) {
     if (typeof fetchLatest !== "function") continue;
     try {
-      const result = await fetchLatest();
-      if (result && result.isLatest && Array.isArray(result.version)) {
+      const result = await withWaVersionTimeout(Promise.resolve().then(() => fetchLatest()), WA_VERSION_LOOKUP_TIMEOUT_MS, source);
+      if (result && result.isLatest && Array.isArray(result.version) && result.version.length === 3 && result.version.every((n) => Number.isInteger(n))) {
         lastGoodWaVersion = result.version;
         console.log("[WhatsApp] Using WhatsApp Web version " + result.version.join(".") + " (from " + source + ").");
         return result.version;
       }
+      console.warn("[WhatsApp] Version lookup (" + source + ") did not return a fresh version; trying the next source.");
     } catch (error) {
       console.warn("[WhatsApp] Version lookup failed (" + source + "):", error.message);
     }
@@ -60,8 +76,8 @@ async function fetchLiveWaVersion(baileys) {
     console.warn("[WhatsApp] Version lookup failed; reusing last good version " + lastGoodWaVersion.join(".") + ".");
     return lastGoodWaVersion;
   }
-  console.warn("[WhatsApp] Version lookup failed; using Baileys bundled version (WhatsApp may reject it with 405).");
-  return undefined;
+  console.warn("[WhatsApp] Version lookup failed; using hardcoded fallback WA version " + FALLBACK_WA_VERSION.join(".") + " (the bundled version may be rejected with 405).");
+  return FALLBACK_WA_VERSION;
 }
 
 function normalizePhone(value) {
@@ -493,7 +509,7 @@ async function shutdown() {
   await releaseSocketOwnership();
 }
 
-async function handleConnectionClose(update, baileys, closedSocket) {
+async function handleConnectionClose(update, baileys, closedSocket, database = db) {
   if (socket === closedSocket) socket = null;
   const code = update?.lastDisconnect?.error?.output?.statusCode;
   // Log EVERY close with its reason. The old code logged nothing for
@@ -504,7 +520,23 @@ async function handleConnectionClose(update, baileys, closedSocket) {
   const reasonNames = reasonEntries.filter(([, value]) => value === code).map(([name]) => name);
   const reason = reasonNames.length > 0 ? reasonNames.join("/") : `unknown(${code ?? "n/a"})`;
   console.warn(`[WhatsApp] Connection closed: ${reason} (statusCode ${code ?? "n/a"}).`);
-  recordConnectionEvent("disconnected", reason, code, null);
+  recordConnectionEvent("disconnected", reason, code, code === 405 ? "WhatsApp rejected the outdated WhatsApp Web version (405)." : null, database);
+  if (code === 405) {
+    consecutive405Closes += 1;
+    lastError = "WhatsApp rejected the connection (405) — the WhatsApp Web version is outdated. The app will retry with the latest version; if this keeps happening, reconnect from the Notification Hub.";
+    if (consecutive405Closes >= MAX_CONSECUTIVE_405_CLOSES) {
+      connection = "error";
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      console.warn("[WhatsApp] Stopped auto-reconnecting after " + MAX_CONSECUTIVE_405_CLOSES + " consecutive 405 closes; manual reconnect is required.");
+      try { closedSocket?.end?.(undefined); } catch (_) {}
+      return getStatus();
+    }
+  } else {
+    consecutive405Closes = 0;
+  }
   if (code === baileys.DisconnectReason?.loggedOut && reconnectAllowed) {
     connection = "reconnect_required";
     lastError = "WhatsApp session was logged out remotely. PostgreSQL auth rows were preserved; reconnect or explicitly unlink from Notification Hub.";
@@ -532,7 +564,7 @@ async function handleConnectionClose(update, baileys, closedSocket) {
     connection = "disconnected";
   } else {
     connection = "disconnected";
-    lastError = "WhatsApp connection closed; reconnecting automatically.";
+    if (code !== 405) lastError = "WhatsApp connection closed; reconnecting automatically.";
     scheduleReconnect();
   }
   try { closedSocket?.end?.(undefined); } catch (_) {}
@@ -571,6 +603,16 @@ function scheduleReconnect() {
     });
   }, delay);
   if (typeof reconnectTimer.unref === "function") reconnectTimer.unref();
+}
+
+// Browser tuple for the WhatsApp Web handshake. Prefer Baileys' own
+// Browsers.ubuntu('Chrome') so the client identifies as a current Ubuntu
+// Chrome; fall back to a plain tuple if the export is unavailable.
+function resolveBrowserTuple(baileys) {
+  if (baileys && baileys.Browsers && typeof baileys.Browsers.ubuntu === "function") {
+    return baileys.Browsers.ubuntu("Chrome");
+  }
+  return ["Ubuntu", "Chrome", "1.0.0"];
 }
 
 async function connect(options = {}) {
@@ -645,13 +687,14 @@ async function connect(options = {}) {
     activeCreds = state.creds;
     authConfigured = state.creds?.registered === true;
     const waVersion = await fetchLiveWaVersion(baileys);
+    const browserTuple = resolveBrowserTuple(baileys);
     socket = makeWASocket({
       ...(waVersion ? { version: waVersion } : {}),
       auth: state,
       printQRInTerminal: false,
       keepAliveIntervalMs: 20000,
       logger: pino({ level: "silent" }),
-      browser: ["FAZ NETWORK", "Chrome", "1.0.0"]
+      browser: browserTuple
     });
     const socketForEvents = socket;
     connection = "connecting";
@@ -678,6 +721,7 @@ async function connect(options = {}) {
       }
       if (update.connection === "open") {
         reconnectAttempt = 0;
+        consecutive405Closes = 0;
         lastError = null;
         // A successful QR scan can emit creds.update and connection.update in
         // quick succession. Do not assert registration until the initial
@@ -958,5 +1002,11 @@ module.exports = {
   _heartbeatSocketLease: heartbeatSocketLease,
   _shutdown: shutdown,
   _isReconnectScheduled: () => Boolean(reconnectTimer),
-  _setReconnectAllowed: value => { reconnectAllowed = Boolean(value); }
+  _setReconnectAllowed: value => { reconnectAllowed = Boolean(value); },
+  _fetchLiveWaVersion: fetchLiveWaVersion,
+  _resolveBrowserTuple: resolveBrowserTuple,
+  _withWaVersionTimeout: withWaVersionTimeout,
+  _getConsecutive405Closes: () => consecutive405Closes,
+  _setLastGoodWaVersion: value => { lastGoodWaVersion = Array.isArray(value) ? value : undefined; },
+  _FALLBACK_WA_VERSION: FALLBACK_WA_VERSION
 };
