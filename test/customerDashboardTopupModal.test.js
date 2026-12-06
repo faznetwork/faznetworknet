@@ -1,7 +1,7 @@
 "use strict";
 // SSLCommerz-style Wallet Top-Up Checkout Modal (Customer Self-Care dashboard).
 // Frontend only: logo cards + static modal markup + modal JS in
-// views/customer-dashboard.ejs, and byte-identical logo copies in public/img/mfs/.
+// views/customer-dashboard.ejs, and the cropped logo copies in public/img/mfs/.
 // Pattern follows test/customer360WalletVisibility.test.js: read the EJS as text,
 // render it with ejs.renderFile + mock locals, and parse every inline <script>
 // with node:vm. The wallet cards are built by the JS helper
@@ -24,7 +24,7 @@ const STATIC_MODAL_IDS = [
   "walletTopupAmountLabel", "walletTopupSteps",
   "walletTopupStep1", "walletTopupStep2", "walletTopupStep3",
   "walletTopupStep1Panel", "walletTopupModalAmount",
-  "walletTopupKindSendMoney", "walletTopupKindCashIn", "walletTopupWhatsapp",
+  "walletTopupWhatsapp",
   "walletTopupToOtpBtn", "walletTopupStep2Panel", "walletTopupOtpCode",
   "walletTopupOtpResendBtn", "walletTopupOtpVerifyBtn", "walletTopupOtpStatus",
   "walletTopupOtpBackBtn", "walletTopupStep3Panel", "walletTopupReceiverNumber",
@@ -89,22 +89,28 @@ test("modal markup exists in the rendered page with every contract id", async ()
   assert.match(html, /1\. Details/, "step 1 label");
   assert.match(html, /2\. WhatsApp OTP/, "step 2 label");
   assert.match(html, /3\. Pay &amp; Verify TrxID|3\. Pay & Verify TrxID/, "step 3 label");
-  assert.match(html, /Send Money \(Personal App\)/, "Send Money kind label");
-  assert.match(html, /Cash In \(Agent\/Shop\)/, "Cash In kind label");
-  assert.match(html, /name="walletTopupKind"/, "kind radios share one name");
+  assert.doesNotMatch(html, /Cash In/, "no Cash In label in the modal");
+  assert.doesNotMatch(html, /cash_in/, "no cash_in in the modal");
+  assert.doesNotMatch(html, /walletTopupKind/, "no kind radios in the modal");
+  assert.doesNotMatch(html, /Agent\/Shop/, "no Agent/Shop in the modal");
+  assert.doesNotMatch(html, /Payment type/, "no Payment type choice in Step 1 (Send Money only)");
+  assert.doesNotMatch(html, /mfs-dark-tile/, "no dark tile in the modal");
   assert.match(html, /id="walletTopupWhatsapp"[^>]*readonly/, "WhatsApp number is readonly, not freely editable");
   assert.match(html, /id="walletTopupModalAmount"[^>]*min="100"/, "modal amount has min 100");
   assert.match(html, /id="walletTopupOtpCode"[^>]*maxlength="6"/, "OTP input is 6 digits");
   assert.match(html, /Code expires in 10 minutes/, "OTP expiry note is shown");
 });
 
-test("logo cards: both configured methods render with official logos on dark tiles", () => {
+test("logo cards: both configured methods render with official logos on white cards", () => {
   const html = methodsHtml({ paymentAccounts: { bkash: "01711111111", nagad: "01822222222" } });
   assert.match(html, /id="walletTopupBkashBtn"[^>]*data-method="bkash"/, "bKash card button exists");
   assert.match(html, /id="walletTopupNagadBtn"[^>]*data-method="nagad"/, "Nagad card button exists");
   assert.match(html, /src="\/img\/mfs\/bkash-logo\.png"/, "bKash card uses the /img/mfs/ logo");
   assert.match(html, /src="\/img\/mfs\/nagad-logo\.png"/, "Nagad card uses the /img/mfs/ logo");
-  assert.match(html, /class="mfs-dark-tile"/, "logos sit on a dark tile (black-background images)");
+  assert.match(html, /class="topup-method-logo"/, "logos sit in a white logo area");
+  assert.doesNotMatch(html, /mfs-dark-tile/, "no dark tile in the cards");
+  assert.match(html, /bKash \u2022 Send Money/, "bKash subtitle is exact");
+  assert.match(html, /Nagad \u2022 Send Money/, "Nagad subtitle is exact");
   assert.match(html, /bKash/, "bKash name shown");
   assert.match(html, /Nagad/, "Nagad name shown");
   // The wallet section wires the amount input + cards container.
@@ -131,11 +137,18 @@ test("old plain top-up form is gone; only the modal path remains", () => {
   assert.match(view, /\/api\/customer\/wallet\/otp\/send/, "OTP send endpoint is called");
   assert.match(view, /\/api\/customer\/wallet\/otp\/verify/, "OTP verify endpoint is called");
   assert.match(view, /verificationToken/, "verification token is kept in JS state and sent with the top-up");
-  assert.match(view, /No reference needed for Cash In/, "Cash In reference text is exact");
+  assert.doesNotMatch(view, /Cash In/, "no Cash In anywhere in the dashboard");
+  assert.doesNotMatch(view, /cash_in/, "no cash_in anywhere in the dashboard");
+  assert.doesNotMatch(view, /walletTopupKind/, "no kind radios anywhere in the dashboard");
+  assert.doesNotMatch(view, /mfs-dark-tile/, "no dark tile anywhere in the dashboard");
+  assert.doesNotMatch(view, /No reference needed/, "no 'No reference needed' text");
+  assert.match(view, /topupState\.channel="send_money"/, "channel is unconditionally send_money");
+  assert.match(view, /channel:topupState\.channel/, "top-up posts the channel explicitly");
+  assert.match(view, /ref\.textContent=selfCareCustomer\?selfCareCustomer\.username/, "Step 3 Reference is always the username");
   assert.match(view, /Copied/, "copy button shows Copied feedback");
   assert.match(view, /retryAfterSeconds/, "429 resend cooldown uses retryAfterSeconds");
   assert.match(view, /attemptsRemaining/, "OTP attempts remaining is shown");
-  assert.match(view, /d\.pending/, "pending (Cash In) response is handled without claiming credit");
+  assert.match(view, /d\.pending/, "pending response is handled without claiming credit");
   assert.match(view, /setTimeout\(load,1000\)/, "wallet refreshes via load() after a successful top-up");
 });
 
@@ -157,14 +170,31 @@ test("every inline script in the dashboard parses", () => {
   }
 });
 
-test("MFS logo copies in public/img/mfs/ are byte-identical to the originals", () => {
-  for (const name of ["bkash-logo.png", "nagad-logo.png"]) {
-    const orig = path.join(root, "public", "assets", "images", name);
+test("MFS logos in public/img/mfs/ are the cropped transparent files; portal originals untouched", () => {
+  // The /img/mfs/ copies are the cropped transparent logos (padding removed);
+  // the portal originals in public/assets/images/ are untouched.
+  const expected = {
+    "bkash-logo.png": { size: 131118, width: 2356, height: 1107 },
+    "nagad-logo.png": { size: 155299, width: 2356, height: 1019 },
+  };
+  const originals = {
+    "bkash-logo.png": { size: 261141, width: 3000, height: 2000 },
+    "nagad-logo.png": { size: 293197, width: 3000, height: 2000 },
+  };
+  for (const [name, want] of Object.entries(expected)) {
     const copy = path.join(root, "public", "img", "mfs", name);
-    assert.ok(fs.existsSync(copy), "logo copy exists: " + name);
-    const o = fs.statSync(orig);
-    const c = fs.statSync(copy);
-    assert.equal(c.size, o.size, "logo copy size matches original: " + name);
-    assert.ok(fs.readFileSync(orig).equals(fs.readFileSync(copy)), "logo copy bytes match original: " + name);
+    assert.ok(fs.existsSync(copy), "cropped logo exists: " + name);
+    const buf = fs.readFileSync(copy);
+    assert.equal(buf.length, want.size, "cropped logo size: " + name);
+    assert.equal(buf.readUInt32BE(16), want.width, "cropped logo width: " + name);
+    assert.equal(buf.readUInt32BE(20), want.height, "cropped logo height: " + name);
+    assert.equal(buf[25], 6, "cropped logo is RGBA (transparent): " + name);
+  }
+  for (const [name, want] of Object.entries(originals)) {
+    const orig = path.join(root, "public", "assets", "images", name);
+    const buf = fs.readFileSync(orig);
+    assert.equal(buf.length, want.size, "portal original size untouched: " + name);
+    assert.equal(buf.readUInt32BE(16), want.width, "portal original width untouched: " + name);
+    assert.equal(buf.readUInt32BE(20), want.height, "portal original height untouched: " + name);
   }
 });
