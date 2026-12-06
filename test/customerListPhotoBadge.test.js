@@ -84,7 +84,7 @@ test('verified customer shows the Verified badge beside the name in both rendere
   assert.equal(count(html, /title="Verified"/g), 2, 'Verified tooltip in both renderers');
   assert.equal(count(html, />Verified<\/span>/g), 2, 'Verified pill label in both renderers');
   assert.ok(!html.includes('Unverified'), 'no Unverified marker on a verified customer');
-  assert.equal(count(html, />Md Fozle Rabbi <span class="customer-verified-badge"/g), 2, 'badge sits right after the name in both renderers');
+  assert.equal(count(html, />Md Fozle Rabbi <span class="badge badge-verified"/g), 2, 'badge sits right after the name in both renderers');
 });
 
 test('unverified customer shows the Unverified indicator beside the name in both renderers', () => {
@@ -100,7 +100,7 @@ test('avatar boxes clip the photo and badge styles exist', () => {
   assert.ok(ADMIN.includes('.customer-avatar img, .mc-avatar img { width: 100%; height: 100%; object-fit: cover;'), 'avatar img fills the box with object-fit cover');
   assert.ok(ADMIN.includes('letter-spacing: .02em; overflow: hidden; }'), 'desktop avatar clips to its circle');
   assert.ok(ADMIN.includes('font-weight:800;overflow:hidden}'), 'mobile avatar clips to its rounded box');
-  assert.ok(ADMIN.includes('.customer-verified-badge {'), 'verified badge style exists');
+  assert.ok(ADMIN.includes('.badge.badge-verified'), 'verified badge style exists');
   assert.ok(ADMIN.includes('.customer-unverified-badge {'), 'unverified badge style exists');
 });
 

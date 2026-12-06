@@ -32,6 +32,8 @@
     .btn-fzn{background:var(--green);color:#fff;border:0}.btn-fzn:hover{background:var(--hover);color:#fff}
     #pageError{display:none}
     @media(max-width:767px){.page-wrap{padding:17px 11px 32px}.panel{padding:15px}.hero{padding:18px}.profile-heading{align-items:flex-start!important;flex-direction:column}}
+    .badge.badge-verified{display:inline-flex;align-items:center;gap:3px;background:#2563eb;color:#fff;font-weight:700;font-size:11px}
+    .badge.badge-verified .bi{color:#fff}
   </style>
 </head>
 <body>
@@ -104,7 +106,7 @@
         const photoUrl=String(c.photo_url||'').trim();
         if(photoEl&&initialsEl){initialsEl.textContent=displayName.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x.charAt(0).toUpperCase()).join('')||'CU';if(photoUrl){photoEl.src=photoUrl;photoEl.style.display='';initialsEl.style.display='none';}else{photoEl.removeAttribute('src');photoEl.style.display='none';initialsEl.style.display='';}}
         const badgeEl=document.getElementById('resellerCustomerBadge');
-        if(badgeEl){const v=Boolean(c.phone_verified_at);badgeEl.innerHTML=v?'<span class="badge text-bg-success">Verified</span>':'<span class="badge text-bg-warning">Unverified</span>';}
+        if(badgeEl){const v=Boolean(c.phone_verified_at);badgeEl.innerHTML=v?'<span class="badge badge-verified">Verified</span>':'<span class="badge text-bg-warning">Unverified</span>';}
         document.getElementById('pppoeCredentialUsername').textContent=c.username||'—';
         document.getElementById('pppoePasswordValue').value=c.pppoe_password||'';
         document.getElementById('accountStatus').textContent=c.status||'Unknown';

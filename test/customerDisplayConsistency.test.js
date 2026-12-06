@@ -51,7 +51,7 @@ test("Quick-View avatar shows the uploaded photo with initials fallback", () => 
 });
 
 test("Quick-View shows the Verified / Unverified badge from phone_verified_at", () => {
-  assert.ok(quickView.includes("customer-verified-badge"), "Quick-View must render the Verified badge");
+  assert.ok(quickView.includes("badge-verified"), "Quick-View must render the Verified badge");
   assert.ok(quickView.includes("customer-unverified-badge"), "Quick-View must render the Unverified badge");
   assert.ok(quickView.includes('id="quickViewBadge"'), "the badge must live in a #quickViewBadge slot");
   assert.ok(quickView.includes("Boolean(customer.phone_verified_at)"), "the badge must refresh from the profile() response");
@@ -114,4 +114,25 @@ test("reseller directory and profile show photo avatar and Verified/Unverified b
   assert.ok(resellerProfileEjs.includes("resellerCustomerPhoto"), "reseller profile must have the photo element");
   assert.ok(resellerProfileEjs.includes("resellerCustomerBadge"), "reseller profile must have the badge slot");
   assert.ok(resellerCustomersEjs.includes("resellerPhoneUnverifiedBadge"), "reseller add form must have the Unverified badge");
+});
+
+test("Verified badges use the shared corporate blue .badge-verified class", () => {
+  assert.ok(adminEjs.includes(".badge.badge-verified"), "admin.ejs must define the shared .badge-verified class");
+  for (const id of ["phoneVerifiedBadge", "emailVerifiedBadge", "cpPhoneVerifiedBadge", "cpEmailVerifiedBadge", "cpvPhoneDone", "cpvEmailDone"]) {
+    assert.ok(adminEjs.includes('id="' + id + '" class="badge badge-verified d-none"'), "admin.ejs " + id + " must use .badge-verified");
+  }
+  assert.ok(adminEjs.includes('id="cpCustomerVerifiedBadge" class="badge badge-verified rounded-pill px-3 py-2 d-none"'), "360 modal header badge must use .badge-verified");
+  assert.ok(!adminEjs.includes("customer-verified-badge"), "the old list-row badge class must be gone");
+  assert.ok(!adminEjs.includes("customer-verified-label"), "the old list-row badge label class must be gone");
+  assert.ok(adminEjs.includes('class="badge badge-verified" title="Verified"'), "list-row/quick-view badge must use .badge-verified");
+  assert.ok(customerProfileEjs.includes(".badge.badge-verified"), "customer-profile.ejs must define .badge-verified");
+  assert.ok(customerProfileEjs.includes('class="badge badge-verified d-none">Verified</span>'), "360 page badges must use .badge-verified");
+  assert.ok(!customerProfileEjs.includes('text-bg-success d-none">Verified'), "360 page must not keep a green Verified badge");
+  assert.ok(resellerCustomersEjs.includes(".badge.badge-verified"), "reseller-customers.ejs must define .badge-verified");
+  assert.ok(resellerCustomersEjs.includes('id="resellerPhoneVerifiedBadge" class="badge badge-verified d-none"'), "reseller add form badge must use .badge-verified");
+  assert.ok(resellerProfileEjs.includes(".badge.badge-verified"), "reseller-customer-profile.ejs must define .badge-verified");
+  assert.ok(resellerProfileEjs.includes("'<span class=\"badge badge-verified\">Verified</span>'"), "reseller profile badge must use .badge-verified");
+  assert.ok(resellerCustomersJs.includes("badge badge-verified"), "reseller directory rows must use .badge-verified");
+  assert.ok(adminEjs.includes("customer-unverified-badge"), "Unverified row badge must stay");
+  assert.ok(adminEjs.includes("text-bg-warning"), "Unverified badges must stay amber");
 });

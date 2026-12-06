@@ -649,3 +649,27 @@ test("compliance page shows the policy", () => {
     assert.ok(!html.toLowerCase().includes(token), "compliance page must not contain the green token " + token);
   }
 });
+
+test("Self-Care dashboard uses the corporate blue theme with a crisp logo and Verified badge", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("customer-dashboard", { brandSettings: noBtrc });
+  assert.ok(html.includes('<img src="/api/brand-media/logo" alt="" class="h-10 w-auto max-w-[130px] object-contain">'), "dashboard header must render the brand logo plainly with object-contain");
+  assert.ok(!html.includes("from-emerald-600 to-teal-800"), "dashboard header must not wrap the logo in a green gradient box");
+  assert.ok(html.includes("bg-white backdrop-blur-xl"), "dashboard header must be solid white");
+  assert.ok(!html.includes("bg-white/75"), "dashboard header must not use the translucent white");
+  assert.ok(html.includes("bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white border border-white/25"), "Verified badge must be a solid royal-blue pill with white text");
+  assert.ok(html.includes('icon("check","h-3.5 w-3.5")'), "Verified badge must keep the check icon");
+  assert.ok(!html.includes("bg-emerald-300/20"), "the old translucent green Verified badge must be gone");
+  assert.ok(html.includes("border-blue-100 bg-blue-50"), "Secure customer portal pill must be blue");
+  assert.ok(!html.includes("border-emerald-100"), "no emerald pill borders may remain");
+  assert.ok(html.includes("background:#f8fafc"), "dashboard background must be flat #f8fafc");
+  assert.ok(!html.includes("rgba(16,185,129"), "no mint-green radial wash may remain");
+  for (const token of ["text-emerald-700", "text-emerald-600", "text-emerald-200", "bg-emerald-700", "bg-teal-50", "text-teal-700", "text-teal-800", "text-emerald-900", "border-emerald-200"]) {
+    assert.ok(!html.includes(token), "dashboard must not contain " + token);
+  }
+  assert.ok(!/bg-emerald-50(?!0)/.test(html), "dashboard must not contain bg-emerald-50 except the online pill dot");
+  assert.ok(html.includes("bg-emerald-300"), "the Online status pulse dot must stay emerald");
+  assert.ok(html.includes('kind==="online"?"bg-emerald-100 text-emerald-800"'), "the online pill kind must stay emerald");
+  assert.ok(html.includes("bg-emerald-300/15"), "the FAZ connected chip must stay emerald");
+  assert.ok(html.includes("bg-rose-300/15"), "the Renewal due chip must be rose");
+});
