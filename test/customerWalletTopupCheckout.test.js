@@ -190,8 +190,8 @@ function createFakeDb({ balanceCents = 0, tx = null, requests = [] } = {}) {
 // ---------------------------------------------------------------------------
 // Controller fake: db.query for the self-care OTP + top-up handlers.
 // ---------------------------------------------------------------------------
-const CUSTOMER_A = { id: CUSTOMER_ID, username: USERNAME, phone: PHONE, whatsapp_phone: PHONE, wallet_balance: '0.00' };
-const CUSTOMER_B = { id: CUSTOMER2_ID, username: USERNAME2, phone: PHONE2, whatsapp_phone: PHONE2, wallet_balance: '0.00' };
+const CUSTOMER_A = { id: CUSTOMER_ID, username: USERNAME, phone: PHONE, whatsapp_phone: PHONE, wallet_balance: '0.00', wallet_auto_renew: false };
+const CUSTOMER_B = { id: CUSTOMER2_ID, username: USERNAME2, phone: PHONE2, whatsapp_phone: PHONE2, wallet_balance: '0.00', wallet_auto_renew: false };
 
 function createControllerFake({ seedVerifications = [] } = {}) {
   const verifications = seedVerifications.map((v) => ({ ...v }));
@@ -202,7 +202,7 @@ function createControllerFake({ seedVerifications = [] } = {}) {
   };
   async function fakeQuery(sql, params = []) {
     const s = String(sql);
-    if (s.includes('SELECT id,username,phone,whatsapp_phone,wallet_balance FROM customers')) {
+    if (s.includes('SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew FROM customers')) {
       const row = byUsername[String(params[0] || '').toLowerCase()];
       return { rows: row ? [{ ...row }] : [] };
     }
