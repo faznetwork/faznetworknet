@@ -1087,7 +1087,7 @@ async function publicCustomerLogin(req,res){
   }
 }
 
-const WALLET_HTTP_STATUS={INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_AMOUNT:400,INVALID_IDEMPOTENCY_KEY:400,WALLET_NOT_FOUND:404,INSUFFICIENT_BALANCE:409};
+const WALLET_HTTP_STATUS={INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_AMOUNT:400,INVALID_IDEMPOTENCY_KEY:400,WALLET_NOT_FOUND:404,INSUFFICIENT_BALANCE:409,TRX_ALREADY_USED:409,TRX_NOT_FOUND:404,TOPUP_REQUEST_NOT_FOUND:404,TOPUP_REQUEST_NOT_PENDING:409};
 function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
 // Admin wallet: the :id customer is resolved the way the other :id handlers do
 // it (resolveCustomer360 re-checks the tenant scope; null means 404). The
@@ -1116,6 +1116,38 @@ async function adjustWallet(req,res){
     return res.json({success:true,replayed:result.replayed,balance:result.balanceAfter,ledgerId:result.ledgerId});
   }catch(e){return walletErrorResponse(res,e);}
 }
+
+// Admin approve / reject for a pending Cash In wallet top-up request.
+// The credit itself runs in the wallet service (one transaction); the audit
+// log is written here after commit. No admin UI page is built for this.
+async function approveTopupRequest(req,res){
+  try{
+    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
+    const result=await walletService.approveTopupRequest({customerId:payload.customer.id,requestId:req.params.requestId,adminId:getAdminId(req)});
+    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"WALLET_TOPUP_APPROVE",details:{message:"Wallet top-up request approved: credited ৳"+Number(result.amount).toFixed(2)+" for TrxID "+result.trxId,amount:result.amount,trxId:result.trxId,method:result.method,channel:result.channel,balanceAfter:result.balanceAfter,ledgerId:result.ledgerId},ipAddress:getIpAddress(req)});
+    return res.json({success:true,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
+  }catch(e){return walletErrorResponse(res,e);}
+}
+async function rejectTopupRequest(req,res){
+  try{
+    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
+    const requestId=Number(String(req.params.requestId||"").trim());
+    if(!Number.isFinite(requestId)||requestId<=0)return res.status(400).json({success:false,message:"A valid top-up request id is required."});
+    const note=String(req.body?.note||"").trim();
+    // reviewed_by is BIGINT: the admin identity is a username string, so it
+    // is stored only when it is numeric, otherwise NULL.
+    const adminIdValue=String(getAdminId(req)||"");
+    const reviewedBy=/^\d+$/.test(adminIdValue)?Number(adminIdValue):null;
+    const updated=await db.query("UPDATE wallet_topup_requests SET status='rejected', reviewed_by=$1, reviewed_at=NOW(), note=$2 WHERE id=$3 AND customer_id=$4 AND status='pending' RETURNING id, trx_id, amount",[reviewedBy,note||null,requestId,payload.customer.id]);
+    if(!updated.rows.length)return res.status(409).json({success:false,code:"TOPUP_REQUEST_NOT_PENDING",message:"This top-up request has already been reviewed or was not found."});
+    const row=updated.rows[0];
+    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"WALLET_TOPUP_REJECT",details:{message:"Wallet top-up request rejected for TrxID "+row.trx_id,amount:Number(row.amount),trxId:row.trx_id,note:note||null},ipAddress:getIpAddress(req)});
+    return res.json({success:true,message:"Top-up request rejected."});
+  }catch(e){return walletErrorResponse(res,e);}
+}
+
 
 async function getAuditLogs(req,res){
   try{
@@ -2127,11 +2159,12 @@ async function completeCustomerVerification(req, res) {
 // when the token hash matches a live row for this channel+target. The code
 // check already set consumed_at on the row, so single-use is enforced by
 // nulling the token hash itself on consume, not by consumed_at.
-async function consumeVerificationToken(client, { channel, target, token }) {
+async function consumeVerificationToken(client, { channel, target, token, customerId }) {
   if (!target || !token) return false;
+  const hasCustomer = customerId !== undefined && customerId !== null && String(customerId) !== "";
   const result = await client.query(
-    "UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=NULL, token_expires_at=NULL WHERE verification_token_hash=$1 AND channel=$2 AND target=$3 AND token_expires_at>NOW() RETURNING id",
-    [hashVerificationToken(token), channel, target]
+    "UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=NULL, token_expires_at=NULL WHERE verification_token_hash=$1 AND channel=$2 AND target=$3 AND token_expires_at>NOW()" + (hasCustomer ? " AND customer_id=$4" : "") + " RETURNING id",
+    hasCustomer ? [hashVerificationToken(token), channel, target, customerId] : [hashVerificationToken(token), channel, target]
   );
   return result.rows.length > 0;
 }
@@ -2239,4 +2272,4 @@ async function getCustomerMedia(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

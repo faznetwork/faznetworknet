@@ -4,6 +4,7 @@ const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
 const customerUsageService=require("../services/customerUsageService");
 const walletService=require("../services/customerWalletService");
+const {normalizeVerificationPhone,hashVerificationCode,hashVerificationToken,safeEqualHex,verificationCodeMessage,consumeVerificationToken,VERIFICATION_CODE_TTL_MS,VERIFICATION_TOKEN_TTL_MS,VERIFICATION_MAX_SENDS_PER_HOUR,VERIFICATION_SEND_COOLDOWN_MS,VERIFICATION_MAX_ATTEMPTS}=require("./customerController");
 const COOKIE="faz_customer_session",SESSION_SECONDS=43200;
 const rootSecret=String(process.env.CUSTOMER_SESSION_SECRET||"").trim();
 const secret=()=>rootSecret?crypto.createHmac("sha256",rootSecret).update("faznetwork:customer-self-care:session-v1").digest("hex"):"";
@@ -27,7 +28,7 @@ async function passwordMatches(input,stored){const p=String(input??""),s=String(
 function normalizeExpiryDate(value){if(!value)return "";if(value instanceof Date){if(Number.isNaN(value.getTime()))return "";return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);}const raw=String(value).trim();if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);const m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(!m)return "";const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]),d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"):"";}
 function daysLeft(v){if(!v)return null;const d=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return null;const t=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());return Math.ceil((Date.parse(d+"T00:00:00Z")-Date.parse(t+"T00:00:00Z"))/86400000);}
 function gb(v){return Number((Math.max(0,Number(v)||0)/1073741824).toFixed(2));}
-const WALLET_HTTP_STATUS={MIN_TOPUP:400,INVALID_AMOUNT:400,INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_IDEMPOTENCY_KEY:400,TRX_AMOUNT_MISMATCH:400,NO_PLAN_PRICE:400,TRX_NOT_FOUND:404,TRX_REFERENCE_MISMATCH:403,TRX_ALREADY_USED:409,TRX_NOT_ELIGIBLE:409,INSUFFICIENT_BALANCE:409,ROUTER_PROVISIONING_PENDING:503,WALLET_NOT_FOUND:404};
+const WALLET_HTTP_STATUS={MIN_TOPUP:400,INVALID_AMOUNT:400,INVALID_TYPE:400,NOTE_REQUIRED:400,INVALID_IDEMPOTENCY_KEY:400,TRX_AMOUNT_MISMATCH:400,NO_PLAN_PRICE:400,TRX_NOT_FOUND:404,TRX_REFERENCE_MISMATCH:403,TRX_ALREADY_USED:409,TRX_NOT_ELIGIBLE:409,INSUFFICIENT_BALANCE:409,ROUTER_PROVISIONING_PENDING:503,WALLET_NOT_FOUND:404,OTP_REQUIRED:401,INVALID_METHOD:400};
 function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||503;return res.status(status).json({success:false,message:e?.message||"Wallet request could not be completed.",code:e?.code||"WALLET_ERROR"});}
 // Resolves the logged-in PPPoE customer row for the wallet endpoints. Identity
 // is always the session subject, never the request body. Sends the 401/400/404
@@ -36,7 +37,7 @@ async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const q=await db.query("SELECT id,username,phone,wallet_balance FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -153,6 +154,76 @@ async function getWallet(req,res){
   return res.json({success:true,wallet:{balance,currency:"BDT",planPrice,planName:pkg?(clean(pkg.plan_name||"",120)||null):null,canRenew:planPrice>0&&balance>=planPrice},history});
  }catch(e){console.error("[Customer self-care wallet]",e);return res.status(503).json({success:false,message:"Unable to load your wallet right now."});}
 }
+
+// Wallet top-up OTP (WhatsApp). Same code/token mechanics as the admin
+// customer-verification flow (3 sends/hour + 60s cooldown per number,
+// 6-digit code, 10-minute expiry, 5 attempts, single-use 30-minute token),
+// but the code is bound to the LOGGED-IN customer: the row carries
+// customer_id and the target is always the customer's own WhatsApp number
+// (whatsapp_phone, falling back to phone) — never a client-supplied target.
+async function sendWalletOtp(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
+  if(!target)return res.status(400).json({success:false,message:"No valid WhatsApp number is saved on your account. Contact support to update it."});
+  const hourAgo=new Date(Date.now()-60*60*1000);
+  const sends=await db.query("SELECT created_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND created_at>$3 ORDER BY created_at DESC",["whatsapp",target,hourAgo]);
+  if(sends.rows.length>=VERIFICATION_MAX_SENDS_PER_HOUR){
+   const oldest=sends.rows[sends.rows.length-1];
+   const retryAfterSeconds=Math.max(1,Math.ceil((new Date(oldest.created_at).getTime()+60*60*1000-Date.now())/1000));
+   return res.status(429).json({success:false,code:"VERIFICATION_RATE_LIMITED",retryAfterSeconds,message:"Too many codes sent. Wait a while and try again."});
+  }
+  const last=sends.rows[0];
+  if(last&&Date.now()-new Date(last.created_at).getTime()<VERIFICATION_SEND_COOLDOWN_MS){
+   const waitSeconds=Math.ceil((VERIFICATION_SEND_COOLDOWN_MS-(Date.now()-new Date(last.created_at).getTime()))/1000);
+   return res.status(429).json({success:false,code:"VERIFICATION_RATE_LIMITED",retryAfterSeconds:waitSeconds,message:"Wait "+waitSeconds+" seconds before requesting another code."});
+  }
+  const code=String(crypto.randomInt(100000,1000000));
+  const codeHash=hashVerificationCode("whatsapp",target,code);
+  const expiresAt=new Date(Date.now()+VERIFICATION_CODE_TTL_MS);
+  await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE channel=$1 AND target=$2 AND consumed_at IS NULL",["whatsapp",target]);
+  const inserted=await db.query("INSERT INTO customer_verifications (channel, target, customer_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id",["whatsapp",target,customer.id,codeHash,expiresAt]);
+  const rowId=inserted.rows[0]?.id;
+  try{
+   await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
+  }catch(sendError){
+   if(rowId)await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[rowId]);
+   return res.status(503).json({success:false,code:"VERIFICATION_SEND_FAILED",message:sendError.message||"The verification code could not be sent. Try again."});
+  }
+  return res.json({success:true,message:"Verification code sent to your WhatsApp.",retryAfterSeconds:VERIFICATION_SEND_COOLDOWN_MS/1000});
+ }catch(e){console.error("[Customer self-care wallet OTP send]",e);return res.status(503).json({success:false,message:"Verification code could not be sent right now."});}
+}
+async function verifyWalletOtp(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const code=String(req.body?.code||"").trim();
+  if(!/^\d{6}$/.test(code))return res.status(400).json({success:false,message:"Enter the 6-digit verification code."});
+  const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
+  if(!target)return res.status(400).json({success:false,message:"Invalid or expired code."});
+  const found=await db.query("SELECT id, code_hash, attempts, expires_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND customer_id=$3 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",["whatsapp",target,customer.id]);
+  const row=found.rows[0]||null;
+  if(!row)return res.status(400).json({success:false,message:"Invalid or expired code."});
+  if(Number(row.attempts)>=VERIFICATION_MAX_ATTEMPTS){
+   await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[row.id]);
+   return res.status(400).json({success:false,message:"Too many wrong attempts. Request a new code."});
+  }
+  if(new Date(row.expires_at).getTime()<=Date.now())return res.status(400).json({success:false,message:"Invalid or expired code."});
+  if(!safeEqualHex(hashVerificationCode("whatsapp",target,code),row.code_hash)){
+   const attempts=Number(row.attempts)+1;
+   await db.query("UPDATE customer_verifications SET attempts=$1, consumed_at=CASE WHEN $1>=$2 THEN NOW() ELSE consumed_at END WHERE id=$3",[attempts,VERIFICATION_MAX_ATTEMPTS,row.id]);
+   return res.status(400).json({success:false,attemptsRemaining:Math.max(0,VERIFICATION_MAX_ATTEMPTS-attempts),message:attempts>=VERIFICATION_MAX_ATTEMPTS?"Too many wrong attempts. Request a new code.":"Invalid code. Try again."});
+  }
+  const token=crypto.randomBytes(32).toString("hex");
+  await db.query("UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=$1, token_expires_at=$2 WHERE id=$3",[hashVerificationToken(token),new Date(Date.now()+VERIFICATION_TOKEN_TTL_MS),row.id]);
+  return res.json({success:true,verificationToken:token,expiresInSeconds:VERIFICATION_TOKEN_TTL_MS/1000});
+ }catch(e){console.error("[Customer self-care wallet OTP verify]",e);return res.status(503).json({success:false,message:"Verification could not be completed right now."});}
+}
 async function topupWallet(req,res){
  res.set("Cache-Control","no-store, private");
  try{
@@ -162,8 +233,38 @@ async function topupWallet(req,res){
   const trxId=clean(req.body?.trxId||req.body?.trx_id,100);
   const rawAmount=req.body?.amount;
   if(!trxId||rawAmount===undefined||rawAmount===null||String(rawAmount).trim()==="")return res.status(400).json({success:false,message:"TrxID and amount are required."});
+  // method = MFS provider (bkash/nagad); channel = payment kind
+  // (send_money/cash_in). Backward compat: a method of 'send_money' or
+  // 'cash_in' with no channel is the channel; no channel + bkash/nagad
+  // method defaults to the old Send Money-only behaviour.
+  const rawMethod=String(req.body?.method||"").trim().toLowerCase();
+  const rawChannel=String(req.body?.channel||"").trim().toLowerCase();
+  let method=null,channel=null;
+  if(rawChannel==="send_money"||rawChannel==="cash_in"){
+   channel=rawChannel;
+   method=(rawMethod==="bkash"||rawMethod==="nagad")?rawMethod:null;
+  }else if(rawMethod==="send_money"||rawMethod==="cash_in"){
+   channel=rawMethod;
+  }else{
+   channel="send_money";
+   method=(rawMethod==="bkash"||rawMethod==="nagad")?rawMethod:null;
+  }
+  if(rawMethod&&!["bkash","nagad","send_money","cash_in"].includes(rawMethod))return res.status(400).json({success:false,code:"INVALID_METHOD",message:"Payment method must be bKash or Nagad."});
+  if(rawChannel&&rawChannel!=="send_money"&&rawChannel!=="cash_in")return res.status(400).json({success:false,code:"INVALID_METHOD",message:"Payment channel must be Send Money or Cash In."});
+  // OTP gate (BOTH channels): the token is consumed server-side against the
+  // logged-in customer's own WhatsApp number + customer id. A missing,
+  // expired, already-used or wrong-customer token never reaches the wallet.
+  const token=String(req.body?.verificationToken||req.body?.verification_token||"").trim();
+  const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
+  const otpOk=token&&target?await consumeVerificationToken(db,{channel:"whatsapp",target,token,customerId:customer.id}):false;
+  if(!otpOk)return res.status(401).json({success:false,code:"OTP_REQUIRED",message:"Verify your WhatsApp number first. Send the code and enter it before topping up."});
+  if(channel==="cash_in"){
+   const result=await walletService.topupWithCashIn({customerId:customer.id,trxId,amount:Number(rawAmount),method,createdBy:"self-care:"+customer.username});
+   if(result.pending)return res.json({success:true,pending:true,requestId:result.requestId,trxId:result.trxId,amount:result.amount,method:result.method,channel:result.channel,message:"We received your TrxID. Your payment has not arrived in our SMS logs yet, so it is pending admin approval. Your wallet will be credited after approval — no action needed from you."});
+   return res.json({success:true,pending:false,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
+  }
   const result=await walletService.topupWithTrx({customerId:customer.id,trxId,amount:Number(rawAmount),createdBy:"self-care:"+customer.username});
-  return res.json({success:true,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
+  return res.json({success:true,pending:false,replayed:result.replayed,balance:result.balanceAfter,amount:result.amount,ledgerId:result.ledgerId,message:result.replayed?"This TrxID was already credited to your wallet.":"Wallet topped up by ৳"+Number(result.amount).toFixed(2)+". New balance: ৳"+Number(result.balanceAfter).toFixed(2)+"."});
  }catch(e){console.error("[Customer self-care wallet top-up]",e);return walletErrorResponse(res,e);}
 }
 async function renewWallet(req,res){
@@ -218,4 +319,4 @@ async function photo(req,res){
   return res.send(body);
  }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,topupWallet,renewWallet,readToken,issueToken};
+module.exports={login,logout,profile,renew,usage,photo,getWallet,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,readToken,issueToken};

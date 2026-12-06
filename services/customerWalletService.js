@@ -22,11 +22,13 @@
 //   TRX_NOT_FOUND -> 404, TRX_REFERENCE_MISMATCH -> 403,
 //   TRX_ALREADY_USED -> 409, TRX_NOT_ELIGIBLE -> 409,
 //   INSUFFICIENT_BALANCE -> 409, ROUTER_PROVISIONING_PENDING -> 503,
-//   WALLET_NOT_FOUND -> 404.
+//   WALLET_NOT_FOUND -> 404, INVALID_METHOD -> 400, TOPUP_REQUEST_NOT_FOUND -> 404,
+//   TOPUP_REQUEST_NOT_PENDING -> 409.
 
 const crypto = require('crypto');
 const db = require('../db');
 const { logAuditAction } = require('../utils/auditLogger');
+const { classifyPaymentKind } = require('./paymentWebhookParser');
 
 const MIN_TOPUP = 100;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,120}$/;
@@ -251,6 +253,207 @@ async function topupWithTrx({ customerId, trxId, amount, createdBy }) {
   });
 }
 
+// Cash In wallet top-up (SSLCommerz-style checkout modal).
+//
+// A Cash In payment carries NO Reference linking it to a customer: the SMS
+// only proves money arrived at the MFS wallet. So the credit is gated on
+// three things, not on a Reference: (1) the caller already passed the
+// WhatsApp OTP check in the controller, (2) the TrxID exists in the SMS
+// logs as a Cash In payment, (3) the amount matches exactly. A Send Money
+// payment must NEVER be claimed through this path — it always carries a
+// Reference and belongs to the Send Money (topupWithTrx) path.
+//
+// When the TrxID has not arrived in the SMS logs yet, nothing is credited:
+// a pending wallet_topup_requests row is created instead and an admin
+// approves it later (approveTopupRequest). Never invent a transactions row.
+async function topupWithCashIn({ customerId, trxId, amount, method, createdBy }) {
+  const normalizedTrx = String(trxId ?? '').trim().toUpperCase();
+  if (!normalizedTrx) {
+    throw walletError('TRX_NOT_FOUND', 'A TrxID is required for a wallet top-up.');
+  }
+  const normalizedMethod = String(method ?? '').trim().toLowerCase();
+  return db.withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:topup:' + normalizedTrx]);
+    // (a) Lock the customer row FIRST (deadlock safety: customer, then transactions).
+    const customerResult = await client.query(
+      'SELECT id, username, phone, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
+      [customerId]
+    );
+    const customer = customerResult.rows && customerResult.rows[0];
+    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    // (b) Validate the amount.
+    validateTopupAmount(amount);
+    if (moneyCents(amount) < 10000) {
+      throw walletError('MIN_TOPUP', 'Minimum wallet top-up is ৳' + MIN_TOPUP + '.');
+    }
+    // (c) Replay check FIRST: an existing ledger row for this TrxID means this
+    // top-up was already credited — return it without touching transactions.
+    const replay = await client.query(
+      'SELECT id, customer_id, amount, balance_after FROM customer_wallet_transactions WHERE reference_trx_id=$1 LIMIT 1',
+      [normalizedTrx]
+    );
+    if (replay.rows && replay.rows.length) {
+      const existing = replay.rows[0];
+      if (Number(existing.customer_id) !== Number(customer.id)) {
+        throw walletError('TRX_ALREADY_USED', 'This TrxID was already used for another customer.');
+      }
+      return {
+        replayed: true,
+        balanceAfter: Number(customer.wallet_balance),
+        ledgerId: existing.id,
+        amount: Number(existing.amount)
+      };
+    }
+    // (d) Load the payment row, locked.
+    const txResult = await client.query(
+      'SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE',
+      [normalizedTrx]
+    );
+    const tx = txResult.rows && txResult.rows[0];
+    if (tx) {
+      if (tx.used || String(tx.status || '').trim().toLowerCase() !== 'unmatched') {
+        throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+      }
+      // Only PPPoE payments can top up a customer wallet.
+      if (tx.service_type && String(tx.service_type).trim() !== 'pppoe') {
+        throw walletError('TRX_NOT_ELIGIBLE', 'This payment cannot be used for a wallet top-up.');
+      }
+      const kind = classifyPaymentKind(tx.raw_sms);
+      const reference = String(tx.reference_user ?? '').trim().toLowerCase();
+      const matched = String(tx.matched_username ?? '').trim().toLowerCase();
+      const usernameLower = String(customer.username).trim().toLowerCase();
+      const linkedToOther = (reference && reference !== usernameLower && reference !== String(customer.id)) ||
+        (matched && matched !== usernameLower);
+      if (kind === 'send_money' || linkedToOther) {
+        throw walletError('TRX_NOT_ELIGIBLE', 'This looks like a Send Money payment. Use Send Money to top up with this TrxID.');
+      }
+      if (kind !== 'cash_in') {
+        throw walletError('TRX_NOT_ELIGIBLE', 'This payment could not be confirmed as a Cash In payment. If this was a Send Money payment, use Send Money instead.');
+      }
+      // Amount must match the payment exactly.
+      if (moneyCents(tx.amount) !== moneyCents(amount)) {
+        throw walletError('TRX_AMOUNT_MISMATCH', 'Top-up amount does not match the payment amount.');
+      }
+      // Atomic claim (same pattern as topupWithTrx).
+      const claimed = await client.query(
+        "UPDATE transactions SET status='processing', used=true, claimed_at=NOW(), claimed_by=$1, claim_flow='wallet', " +
+        "matched_username=$1, service_type='pppoe' WHERE id=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(TRIM(status))='unmatched' RETURNING id",
+        [customer.username, tx.id]
+      );
+      if (claimed.rowCount !== 1) {
+        throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+      }
+      const credited = await postCredit(client, {
+        customerId: customer.id,
+        lockedBalanceCents: moneyCents(customer.wallet_balance),
+        amountCentsValue: moneyCents(amount),
+        type: 'topup',
+        referenceTrxId: normalizedTrx,
+        note: 'Wallet top-up via TrxID ' + normalizedTrx + ' (Cash In)',
+        createdBy: createdBy || null,
+        idempotencyKey: null
+      });
+      await client.query(
+        "UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'",
+        [tx.id]
+      );
+      return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount: Number(amount) };
+    }
+    // (e) No SMS log row yet: park it as a pending request for admin
+    // approval. Never credit, never invent a transactions row.
+    if (normalizedMethod !== 'bkash' && normalizedMethod !== 'nagad') {
+      throw walletError('INVALID_METHOD', 'Choose bKash or Nagad for a Cash In top-up.');
+    }
+    const inserted = await client.query(
+      'INSERT INTO wallet_topup_requests (customer_id, trx_id, amount, method, channel, otp_verified_at) ' +
+      "VALUES ($1, $2, $3::numeric, $4, 'cash_in', NOW()) ON CONFLICT (trx_id) DO NOTHING RETURNING id",
+      [customer.id, normalizedTrx, centsToDecimal(moneyCents(amount)), normalizedMethod]
+    );
+    if (inserted.rows && inserted.rows.length) {
+      return { pending: true, requestId: inserted.rows[0].id, trxId: normalizedTrx, amount: Number(amount), method: normalizedMethod, channel: 'cash_in' };
+    }
+    const existing = await client.query(
+      'SELECT id, customer_id, amount, method, status FROM wallet_topup_requests WHERE trx_id=$1 LIMIT 1',
+      [normalizedTrx]
+    );
+    const row = existing.rows && existing.rows[0];
+    if (!row || Number(row.customer_id) !== Number(customer.id) || String(row.status) !== 'pending') {
+      throw walletError('TRX_ALREADY_USED', 'This TrxID is already linked to another top-up request.');
+    }
+    return { pending: true, requestId: row.id, trxId: normalizedTrx, amount: Number(row.amount), method: row.method, channel: 'cash_in' };
+  });
+}
+
+// Approves a pending Cash In top-up request (admin). ONE transaction:
+// lock the request row, then the customer row, replay-check the ledger,
+// credit via postCredit, mark the request approved, and mark the TrxID
+// used/PAID in transactions if it has since arrived — so it can never be
+// claimed again. The audit log is written by the controller after commit.
+async function approveTopupRequest({ customerId, requestId, adminId }) {
+  const numericRequestId = Number(requestId);
+  if (!Number.isFinite(numericRequestId) || numericRequestId <= 0) {
+    throw walletError('TOPUP_REQUEST_NOT_FOUND', 'Top-up request was not found.');
+  }
+  return db.withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:topup-request:' + numericRequestId]);
+    const requestResult = await client.query(
+      'SELECT * FROM wallet_topup_requests WHERE id=$1 AND customer_id=$2 LIMIT 1 FOR UPDATE',
+      [numericRequestId, customerId]
+    );
+    const request = requestResult.rows && requestResult.rows[0];
+    if (!request) throw walletError('TOPUP_REQUEST_NOT_FOUND', 'Top-up request was not found.');
+    if (String(request.status) !== 'pending') {
+      throw walletError('TOPUP_REQUEST_NOT_PENDING', 'This top-up request has already been reviewed.');
+    }
+    const normalizedTrx = String(request.trx_id ?? '').trim().toUpperCase();
+    const amount = Number(request.amount);
+    validateTopupAmount(amount);
+    // Replay check: already credited through any path means approve is an error.
+    const replay = await client.query(
+      'SELECT id, customer_id, amount, balance_after FROM customer_wallet_transactions WHERE reference_trx_id=$1 LIMIT 1',
+      [normalizedTrx]
+    );
+    if (replay.rows && replay.rows.length) {
+      throw walletError('TRX_ALREADY_USED', 'This TrxID was already credited to a wallet.');
+    }
+    const customerResult = await client.query(
+      'SELECT id, username, phone, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
+      [customerId]
+    );
+    const customer = customerResult.rows && customerResult.rows[0];
+    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    const credited = await postCredit(client, {
+      customerId: customer.id,
+      lockedBalanceCents: moneyCents(customer.wallet_balance),
+      amountCentsValue: moneyCents(amount),
+      type: 'topup',
+      referenceTrxId: normalizedTrx,
+      note: 'Wallet top-up via TrxID ' + normalizedTrx + ' (approved pending Cash In request)',
+      createdBy: adminId || null,
+      idempotencyKey: 'topup-request-' + request.id
+    });
+    // If the TrxID has since arrived in the SMS logs, claim it now so it can
+    // never be credited a second time through any path.
+    await client.query(
+      "UPDATE transactions SET status='PAID', used=true, claimed_at=COALESCE(claimed_at, NOW()), claimed_by=$1, claim_flow='wallet', " +
+      "matched_username=$1 WHERE UPPER(TRIM(trx_id))=$2 AND COALESCE(used,FALSE)=FALSE",
+      [customer.username, normalizedTrx]
+    );
+    // reviewed_by is BIGINT: the admin identity is a username string, so it
+    // is stored only when it is numeric, otherwise NULL.
+    const adminIdValue = String(adminId ?? '');
+    const reviewedBy = /^\d+$/.test(adminIdValue) ? Number(adminIdValue) : null;
+    const marked = await client.query(
+      "UPDATE wallet_topup_requests SET status='approved', reviewed_by=$1, reviewed_at=NOW() WHERE id=$2 AND status='pending' RETURNING id",
+      [reviewedBy, request.id]
+    );
+    if (marked.rowCount !== 1) {
+      throw walletError('TOPUP_REQUEST_NOT_PENDING', 'This top-up request has already been reviewed.');
+    }
+    return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount, trxId: normalizedTrx, method: request.method, channel: request.channel };
+  });
+}
+
 async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
   const key = idempotencyKey ? validateIdempotencyKey(idempotencyKey) : crypto.randomUUID();
   // transactions.trx_id is VARCHAR(100); hash a long key so WALLET-<key> fits.
@@ -451,6 +654,8 @@ module.exports = {
   getHistory,
   getWallet,
   topupWithTrx,
+  topupWithCashIn,
+  approveTopupRequest,
   renewWithWallet,
   adminAdjust
 };

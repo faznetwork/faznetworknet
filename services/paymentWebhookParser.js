@@ -131,6 +131,16 @@ function extractReference(text) {
   }
   return "";
 }
+// Payment-kind classifier (wallet top-up checkout). Fail closed: only text
+// that clearly says "Cash In" is Cash In. A Send Money SMS carries a
+// Reference (username / customer id) and no "Send Money" phrase, so a
+// Reference present means Send Money, never Cash In.
+function classifyPaymentKind(rawSms) {
+  const text = String(rawSms || "");
+  if (/\bcash\s*in\b/i.test(text) || /\bcashin\b/i.test(text)) return "cash_in";
+  if (/\bsend\s*money\b/i.test(text) || extractReference(text)) return "send_money";
+  return "unknown";
+}
 function parseSms(body, query = {}, headers = {}, options = {}) {
   const payload = extractWebhookPayload(body, query, headers);
   const channel = channelFrom(payload.text, payload.sender, options.senderIdentifiers);
@@ -154,4 +164,4 @@ function parseSms(body, query = {}, headers = {}, options = {}) {
   }
   return { channel, trxId: normalizeTrxId(trxId), amount, senderPhone: extractSenderPhone(payload.text), recipientPhone: recipient, customerRef: extractReference(payload.text), referenceUser: extractReference(payload.text), matchedUsername: extractReference(payload.text), rawSms: payload.text, sourceSender: payload.sender };
 }
-module.exports = { extractWebhookPayload, extractTransactionId, extractAmount, parseSms, normalizePhone, normalizeTrxId, channelFrom, extractRecipientPhone, extractReference, OFFICIAL_SENDERS };
+module.exports = { extractWebhookPayload, extractTransactionId, extractAmount, parseSms, normalizePhone, normalizeTrxId, channelFrom, extractRecipientPhone, extractReference, classifyPaymentKind, OFFICIAL_SENDERS };
