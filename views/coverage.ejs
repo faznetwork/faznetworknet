@@ -40,7 +40,7 @@ header a:hover,header nav a:hover{color:var(--brand)}
 .nav-active{color:#1d4ed8!important;font-weight:800}
 .brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}
 .brand-has-logo .brand-name-text{display:none}
-@media(max-width:640px){.brand-logo-img{height:64px;max-width:110px}}
+@media(max-width:767px){.brand-logo-img{height:64px;max-width:110px}}
 .online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #bfdbfe;border-radius:12px;padding:9px 13px;background:#eff6ff;color:#1d4ed8!important;font-size:12px;font-weight:800;white-space:nowrap}
 .online-payment-cta:hover{background:#dbeafe}
 #customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;box-shadow:none}
@@ -71,7 +71,7 @@ footer .text-slate-300{color:#cbd5e1!important}
 </head>
 <body class="text-slate-900">
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
     <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">

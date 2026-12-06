@@ -39,7 +39,7 @@ header a:hover,header nav a:hover{color:var(--brand)}
 .nav-active{color:#1d4ed8!important;font-weight:800}
 .brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}
 .brand-has-logo .brand-name-text{display:none}
-@media(max-width:640px){.brand-logo-img{height:64px;max-width:110px}}
+@media(max-width:767px){.brand-logo-img{height:64px;max-width:110px}}
 .online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #bfdbfe;border-radius:12px;padding:9px 13px;background:#eff6ff;color:#1d4ed8!important;font-size:12px;font-weight:800;white-space:nowrap}
 .online-payment-cta:hover{background:#dbeafe}
 #customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;box-shadow:none}
@@ -254,7 +254,7 @@ footer .text-slate-300{color:#cbd5e1!important}
 </head>
 <body class="text-slate-900">
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
     <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
@@ -281,14 +281,9 @@ footer .text-slate-300{color:#cbd5e1!important}
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Internet <span class="gradient-text">packages.</span></h1>
     <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">Monthly home fiber packages and smart hotspot packages with clear monthly pricing.</p>
   </div>
-<section id="packages" class="packages-shell relative overflow-hidden py-20 sm:py-24">
+<section id="packages" class="packages-shell relative overflow-hidden pb-20 pt-10 sm:pb-24 sm:pt-12">
   <div class="packages-grid-glow pointer-events-none absolute inset-0" aria-hidden="true"></div>
   <div class="relative mx-auto max-w-7xl px-4 lg:px-8">
-    <div class="mx-auto max-w-3xl text-center">
-      <span class="eyebrow"><span class="live-dot"></span> PLANS BUILT FOR YOUR WORLD</span>
-      <h2 class="mt-5 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">Choose your <span class="gradient-text">connection.</span></h2>
-      <p class="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">Transparent pricing, reliable connectivity, and a plan that fits the way you live, work and play.</p>
-    </div>
     <div class="mx-auto mt-9 flex max-w-xl flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-2 sm:flex-row" role="tablist" aria-label="Internet package category">
       <button type="button" id="pppoeTab" class="package-tab is-active" role="tab" aria-selected="true" aria-controls="pppoePanel" data-package-tab="pppoe"><span class="tab-icon">⌁</span><span><strong>Home Fiber</strong><small>High-speed monthly broadband</small></span></button>
       <button type="button" id="hotspotTab" class="package-tab" role="tab" aria-selected="false" aria-controls="hotspotPanel" data-package-tab="hotspot"><span class="tab-icon">⌁</span><span><strong>Hotspot WiFi Zones</strong><small>Voucher, time &amp; data passes</small></span></button>

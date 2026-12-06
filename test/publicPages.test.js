@@ -573,6 +573,11 @@ test("packages page renders the real packages", () => {
   assert.ok(section.includes("PLAN / 02 • Power Fiber"), "packages page must show the Power Fiber tier label");
   assert.ok(html.includes('href="/new-connection"'), "packages page must link to new-connection");
   assert.ok(html.includes('href="/network"'), "packages page must link to the network page");
+  assert.ok(html.includes('Internet <span class="gradient-text">packages.</span></h1>'), "packages page must keep its single Internet packages heading");
+  assert.ok(!html.includes("PLANS BUILT FOR YOUR WORLD"), "packages page must not repeat the homepage section eyebrow");
+  assert.ok(!html.includes('Choose your <span class="gradient-text">connection.</span>'), "packages page must not repeat the homepage Choose your connection heading");
+  const homeHtml = render("index", { packages: HOME_PACKAGES, error: null, success: null });
+  assert.ok(homeHtml.includes('Choose your <span class="gradient-text">connection.</span></h2>'), "homepage must keep its Choose your connection heading");
 });
 
 test("support page shows the help hub", () => {
@@ -684,4 +689,21 @@ test("Self-Care dashboard inline scripts parse without syntax errors", () => {
     assert.doesNotThrow(() => new Script(code), "dashboard inline script must parse without syntax errors");
   }
 });
+test("each standalone public page renders exactly one h1", () => {
+  for (const view of ["packages", "coverage", "network", "support", "about", "compliance"]) {
+    const locals = view === "coverage"
+      ? { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' }
+      : view === "packages" ? { packages: [], error: null, success: null } : {};
+    const html = render(view, locals);
+    const h1s = html.match(/<h1[\s>]/g) || [];
+    assert.equal(h1s.length, 1, view + " must render exactly one h1, found " + h1s.length);
+  }
+});
 
+test("public header logo uses the 767px mobile breakpoint in every public template", () => {
+  for (const view of ["index", "about", "coverage", "contact", "privacy", "terms", "refund", "new-connection", "packages", "support", "network", "compliance"]) {
+    const src = read("views/" + view + ".ejs");
+    assert.ok(src.includes("@media(max-width:767px)"), view + " must use the 767px mobile logo breakpoint");
+    assert.ok(!src.includes("@media(max-width:640px){.brand-logo-img"), view + " must not keep the 640px logo breakpoint");
+  }
+});
