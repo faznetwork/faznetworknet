@@ -169,6 +169,8 @@ async function sendWalletOtp(req,res){
   const {customer}=resolved;
   const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
   if(!target)return res.status(400).json({success:false,message:"No valid WhatsApp number is saved on your account. Contact support to update it."});
+  const waStatus=await require("../services/whatsappService").getStatusSnapshot();
+  if(!waStatus.connected)return res.status(503).json({success:false,code:"WHATSAPP_UNAVAILABLE",message:"WhatsApp is temporarily unavailable. Please try again in a few minutes."});
   const hourAgo=new Date(Date.now()-60*60*1000);
   const sends=await db.query("SELECT created_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND created_at>$3 ORDER BY created_at DESC",["whatsapp",target,hourAgo]);
   if(sends.rows.length>=VERIFICATION_MAX_SENDS_PER_HOUR){
@@ -191,6 +193,11 @@ async function sendWalletOtp(req,res){
    await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
   }catch(sendError){
    if(rowId)await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[rowId]);
+   console.error("[Customer self-care wallet OTP send]",sendError);
+   const sendMessageText=String(sendError?.message||"");
+   let whatsappDown=/not linked/i.test(sendMessageText);
+   if(!whatsappDown){try{const waStatusAfter=await require("../services/whatsappService").getStatusSnapshot();whatsappDown=!waStatusAfter.connected;}catch(_){}}
+   if(whatsappDown)return res.status(503).json({success:false,code:"WHATSAPP_UNAVAILABLE",message:"WhatsApp is temporarily unavailable. Please try again in a few minutes."});
    return res.status(503).json({success:false,code:"VERIFICATION_SEND_FAILED",message:sendError.message||"The verification code could not be sent. Try again."});
   }
   return res.json({success:true,message:"Verification code sent to your WhatsApp.",retryAfterSeconds:VERIFICATION_SEND_COOLDOWN_MS/1000});

@@ -274,10 +274,24 @@ async function issueWalletToken(fake, username, phone) {
   } finally { crypto.randomInt = origRandomInt; }
 }
 
-function stubWhatsapp(t, sent) {
+function stubWhatsapp(t, sent, status) {
   t.mock.method(whatsappService, 'sendMessage', async (args) => {
     sent.push(args);
     return { success: true, messageId: 'test-wa' };
+  });
+  t.mock.method(whatsappService, 'getStatusSnapshot', async () => {
+    return { connected: status && status.connected !== undefined ? status.connected : true, status: 'connected' };
+  });
+}
+
+// WhatsApp send that fails (e.g. the device is not linked): the status
+// pre-check still reports connected, so the send is attempted and throws.
+function stubWhatsappFailing(t, errorMessage) {
+  t.mock.method(whatsappService, 'sendMessage', async () => {
+    throw new Error(errorMessage);
+  });
+  t.mock.method(whatsappService, 'getStatusSnapshot', async () => {
+    return { connected: true, status: 'connected' };
   });
 }
 
@@ -401,6 +415,56 @@ test('wallet OTP send issues a code to the customer WhatsApp number and stores t
     assert.equal(row.customer_id, CUSTOMER_ID);
     assert.notEqual(row.code_hash, FIXED_CODE);
     assert.equal(row.code_hash, crypto.createHmac('sha256', process.env.OTP_HASH_SECRET).update('whatsapp:' + PHONE880 + ':' + FIXED_CODE).digest('hex'));
+  } finally { crypto.randomInt = origRandomInt; }
+});
+
+test('wallet OTP send returns 503 WHATSAPP_UNAVAILABLE and inserts no row when WhatsApp is disconnected', async (t) => {
+  const fake = createControllerFake();
+  t.mock.method(db, 'query', fake.fakeQuery);
+  const sent = [];
+  stubWhatsapp(t, sent, { connected: false });
+  const res = mockRes();
+  await selfCare.sendWalletOtp(sessionReq(USERNAME, PHONE), res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.payload.code, 'WHATSAPP_UNAVAILABLE');
+  assert.equal(res.payload.message, 'WhatsApp is temporarily unavailable. Please try again in a few minutes.');
+  assert.doesNotMatch(JSON.stringify(res.payload), /Notification Hub/, 'admin-facing text never reaches the customer');
+  assert.equal(sent.length, 0, 'no send attempt when disconnected');
+  assert.equal(fake.verifications.length, 0, 'no OTP row is created when WhatsApp is down');
+});
+
+test('wallet OTP send maps a "not linked" send failure to WHATSAPP_UNAVAILABLE and consumes the row', async (t) => {
+  const fake = createControllerFake();
+  t.mock.method(db, 'query', fake.fakeQuery);
+  stubWhatsappFailing(t, 'WhatsApp is not linked. Open Notification Hub and connect the WhatsApp device first.');
+  const res = mockRes();
+  await selfCare.sendWalletOtp(sessionReq(USERNAME, PHONE), res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.payload.code, 'WHATSAPP_UNAVAILABLE');
+  assert.equal(res.payload.message, 'WhatsApp is temporarily unavailable. Please try again in a few minutes.');
+  assert.doesNotMatch(JSON.stringify(res.payload), /Notification Hub/, 'admin-facing text never reaches the customer');
+  assert.equal(fake.verifications.length, 1, 'the row was created before the send attempt');
+  assert.ok(fake.verifications[0].consumed_at, 'the failed row is consumed so the code can never be used');
+});
+
+test('wallet OTP send consults the WhatsApp status before sending (connected path unchanged)', async (t) => {
+  const fake = createControllerFake();
+  t.mock.method(db, 'query', fake.fakeQuery);
+  const sent = [];
+  const statusCalls = [];
+  t.mock.method(whatsappService, 'sendMessage', async (args) => { sent.push(args); return { success: true, messageId: 'test-wa' }; });
+  t.mock.method(whatsappService, 'getStatusSnapshot', async () => { statusCalls.push(1); return { connected: true, status: 'connected' }; });
+  const origRandomInt = crypto.randomInt;
+  crypto.randomInt = () => Number(FIXED_CODE);
+  try {
+    const res = mockRes();
+    await selfCare.sendWalletOtp(sessionReq(USERNAME, PHONE), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.success, true);
+    assert.equal(res.payload.message, 'Verification code sent to your WhatsApp.');
+    assert.equal(statusCalls.length, 1, 'the status pre-check ran before the send');
+    assert.equal(sent.length, 1);
+    assert.equal(fake.verifications.length, 1);
   } finally { crypto.randomInt = origRandomInt; }
 });
 

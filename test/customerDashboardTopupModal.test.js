@@ -20,7 +20,7 @@ const view = fs.readFileSync(viewPath, "utf8");
 const STATIC_MODAL_IDS = [
   "walletTopupModal", "walletTopupModalCard", "walletTopupModalClose",
   "walletTopupModalBrand", "walletTopupSecureBadge",
-  "walletTopupMethodHeader", "walletTopupMethodLogo", "walletTopupMethodName",
+  "walletTopupMethodHeader", "walletTopupMethodLogo",
   "walletTopupAmountLabel", "walletTopupSteps",
   "walletTopupStep1", "walletTopupStep2", "walletTopupStep3",
   "walletTopupStep1Panel", "walletTopupModalAmount",
@@ -101,7 +101,7 @@ test("modal markup exists in the rendered page with every contract id", async ()
   assert.match(html, /Code expires in 10 minutes/, "OTP expiry note is shown");
 });
 
-test("logo cards: both configured methods render with official logos on white cards", () => {
+test("logo cards: logo only, no name or subtitle text", () => {
   const html = methodsHtml({ paymentAccounts: { bkash: "01711111111", nagad: "01822222222" } });
   assert.match(html, /id="walletTopupBkashBtn"[^>]*data-method="bkash"/, "bKash card button exists");
   assert.match(html, /id="walletTopupNagadBtn"[^>]*data-method="nagad"/, "Nagad card button exists");
@@ -109,14 +109,42 @@ test("logo cards: both configured methods render with official logos on white ca
   assert.match(html, /src="\/img\/mfs\/nagad-logo\.png"/, "Nagad card uses the /img/mfs/ logo");
   assert.match(html, /class="topup-method-logo"/, "logos sit in a white logo area");
   assert.doesNotMatch(html, /mfs-dark-tile/, "no dark tile in the cards");
-  assert.match(html, /bKash \u2022 Send Money/, "bKash subtitle is exact");
-  assert.match(html, /Nagad \u2022 Send Money/, "Nagad subtitle is exact");
-  assert.match(html, /bKash/, "bKash name shown");
-  assert.match(html, /Nagad/, "Nagad name shown");
+  assert.doesNotMatch(html, /topup-method-name/, "no name span on the cards");
+  assert.doesNotMatch(html, /topup-method-sub/, "no subtitle span on the cards");
+  assert.doesNotMatch(html, /bKash \u2022 Send Money|Nagad \u2022 Send Money/, "no Send Money subtitle text on the cards");
+  assert.doesNotMatch(html, />bKash<|>Nagad</, "no brand name text on the cards (logo only)");
   // The wallet section wires the amount input + cards container.
   assert.match(view, /id="walletTopupAmount"[^>]*min="100"/, "wallet section amount input kept (min 100)");
   assert.match(view, /id="walletTopupMethods"/, "logo cards container exists");
   assert.match(view, /walletTopupMethodsHtml\(c\)/, "cards are built from the live paymentAccounts");
+});
+
+test("Terms & Conditions checkbox gates the logo cards; modal header shows only the logo", async () => {
+  const html = await renderDashboard();
+  // Modal header: logo chip only, centered, no brand name span.
+  assert.match(html, /id="walletTopupMethodHeader"[^>]*justify-center/, "modal header centers the logo chip");
+  assert.match(html, /id="walletTopupMethodLogo"[^>]*src="\/img\/mfs\/bkash-logo\.png"/, "modal header logo uses the cropped bKash logo");
+  assert.doesNotMatch(html, /id="walletTopupMethodName"/, "no brand name span in the modal header");
+  assert.doesNotMatch(html, /walletTopupMethodName/, "no walletTopupMethodName anywhere in the dashboard");
+  assert.doesNotMatch(html, /aria-labelledby="walletTopupMethodName"/, "no dangling aria-labelledby");
+  assert.match(html, /id="walletTopupModal"[^>]*aria-label="Top up wallet"/, "modal has a valid accessible name");
+  // Terms checkbox sits between the amount input and the cards grid.
+  assert.match(view, /id="walletTopupTerms"[^>]*type="checkbox"/, "Terms checkbox exists");
+  assert.match(view, /I agree to the <a href="\/terms"[^>]*>Terms &amp; Conditions<\/a>/, "Terms link points to /terms with the exact text");
+  assert.match(view, /id="walletTopupTermsPrompt"[^>]*>Please accept the Terms &amp; Conditions to continue\./, "inline prompt asks to accept Terms first");
+  const termsAt = view.indexOf('id="walletTopupTerms"');
+  const amountAt = view.indexOf('id="walletTopupAmount"');
+  const methodsAt = view.indexOf('id="walletTopupMethods"');
+  assert.ok(termsAt > amountAt && termsAt < methodsAt, "Terms checkbox sits between the amount input and the cards");
+  // Gating: syncTopupTerms disables both cards until the checkbox is checked.
+  assert.match(view, /function syncTopupTerms\(\)/, "syncTopupTerms exists");
+  assert.match(view, /btn\.disabled=!accepted/, "cards are disabled until Terms is accepted");
+  assert.match(view, /\n   syncTopupTerms\(\);/, "cards are synced on page load");
+  assert.match(view, /\$\("walletTopupTerms"\)\?\.addEventListener\("change",syncTopupTerms\)/, "checkbox change re-syncs the cards");
+  assert.match(view, /if\(terms&&!terms\.checked\)\{syncTopupTerms\(\);return;\}/, "openTopupModal guards on the Terms checkbox");
+  assert.match(view, /\.topup-method-card:disabled\{opacity:\.45;cursor:not-allowed\}/, "disabled cards look disabled");
+  assert.doesNotMatch(view, /\.topup-method-name/, "no .topup-method-name CSS rule remains");
+  assert.doesNotMatch(view, /\.topup-method-sub/, "no .topup-method-sub CSS rule remains");
 });
 
 test("a method with no configured number produces no enabled card (fail closed)", () => {
