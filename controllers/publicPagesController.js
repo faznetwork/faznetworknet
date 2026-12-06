@@ -1,6 +1,6 @@
 'use strict';
 // Public information pages (/about, /coverage, /contact, /privacy,
-// /terms, /refund, /packages, /support, /network). Static copy only —
+// /terms, /refund, /packages, /support, /network, /compliance). Static copy only —
 // no invented numbers, dates, counts or area names. Coverage areas
 // come from the live database:
 // distinct area_zone values from customers plus distinct area values
@@ -79,6 +79,7 @@ module.exports = {
   renderPackages,
   renderSupport: renderStaticPage('support', 'Support · FAZ NETWORK'),
   renderNetwork: renderStaticPage('network', 'Network · FAZ NETWORK'),
+  renderCompliance: renderStaticPage('compliance', 'Compliance & Acceptable Use Policy · FAZ NETWORK'),
   fetchCoverageAreas,
   COVERAGE_AREAS_SQL,
 };

@@ -186,6 +186,7 @@ app.get("/refund",publicPagesController.renderRefund);
 app.get("/packages",publicPagesController.renderPackages);
 app.get("/support",publicPagesController.renderSupport);
 app.get("/network",publicPagesController.renderNetwork);
+app.get("/compliance",publicPagesController.renderCompliance);
 app.get("/router",requireRole(["super_admin"]),(req,res)=>res.render("settings",{title:"Router Settings",page:"router",routerHost:String(process.env.ROUTER_HOST||""),routerPort:Number.parseInt(process.env.ROUTER_PORT||"8728",10)}));
 // Resolve the configured webhook path before other POST routes so an admin-selected
 // custom endpoint remains usable even when its path overlaps an existing API path.

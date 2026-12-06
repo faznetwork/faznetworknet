@@ -1,0 +1,142 @@
+<%
+const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
+const brandName=String(brand.company_name||"FAZ NETWORK");
+const safeOfficeAddress=String(brand.office_address||"Maligaon, Sarkar Para, Atwari, Panchagarh");
+const safeSupportHours=String(brand.support_hours||"09:00 AM – 06:00 PM (7 Days a Week / Daily)");
+const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,"");
+const safeHelpline=String(brand.support_phone||"01339932887");
+const safeBtrc=String(brand.btrc_license_number||"");
+const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
+const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const waDigits=safeWhatsapp.indexOf("0")===0?"880"+safeWhatsapp.slice(1):safeWhatsapp;
+const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/[^0-9+]/g,""));
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="FAZ NETWORK compliance and acceptable use policy — lawful service, BTRC rules, cyber safety, and how to report abuse.">
+<title>Compliance & Acceptable Use Policy | <%= esc(brandName) %></title>
+<% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:light;--bg:#f3f5f8;--brand:#1d4ed8;--brand-dark:#1e40af;--sky:#0284c7}
+html{background:#f3f5f8}
+*{scroll-behavior:smooth}
+body{font-family:Inter,sans-serif;background:#f3f5f8;color:#0f172a}
+h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}
+body:before{display:none}
+header{background:#ffffff!important;border-color:#e2e8f0!important}
+header a,header nav a{color:#334155}
+header a:hover,header nav a:hover{color:var(--brand)}
+.nav-active{color:#1d4ed8!important;font-weight:800}
+.enforcement-callout{border-left:4px solid #1d4ed8!important}
+.brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}
+.brand-has-logo .brand-name-text{display:none}
+@media(max-width:640px){.brand-logo-img{height:64px;max-width:110px}}
+.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #bfdbfe;border-radius:12px;padding:9px 13px;background:#eff6ff;color:#1d4ed8!important;font-size:12px;font-weight:800;white-space:nowrap}
+.online-payment-cta:hover{background:#dbeafe}
+#customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;box-shadow:none}
+#customerLoginBtn:hover{background:#1e40af!important}
+header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:flex-start;gap:0;padding:8px 16px 14px;background:#ffffff;border-bottom:1px solid #e2e8f0}
+header.mobile-nav-open #landingNav a{padding:10px 4px;width:100%}
+.form-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:23px;box-shadow:0 8px 24px rgba(15,23,42,.06)}
+.form-label{display:block;margin-bottom:7px;font-size:12px;font-weight:700;letter-spacing:.04em;color:#334155}
+.form-input{width:100%;min-height:48px;border:1px solid #cbd5e1;border-radius:12px;background:#ffffff;color:#0f172a;outline:none;padding:12px 14px;font:400 14px Inter,system-ui,sans-serif}
+.form-input:focus{border-color:#1d4ed8;box-shadow:0 0 0 3px rgba(29,78,216,.12)}
+.form-input::placeholder{color:#94a3b8}
+select.form-input option{background:#ffffff;color:#0f172a}
+.cta-primary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:1px solid #1d4ed8;border-radius:12px;padding:14px 16px;background:#1d4ed8;color:#ffffff;font-size:13px;font-weight:800;cursor:pointer;transition:transform .2s ease,background .2s ease}
+.cta-primary:hover{transform:translateY(-1px);background:#1e40af}
+.cta-primary:disabled{opacity:.6;cursor:not-allowed;transform:none}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;border:1px solid #bfdbfe;border-radius:999px;background:#eff6ff;padding:9px 14px;color:#1d4ed8;font-size:10px;font-weight:800;letter-spacing:.19em}
+.gradient-text{color:#1d4ed8}
+footer{background:#0b1120!important;border-color:#1e293b!important}
+footer h3,footer .text-xl{color:#ffffff!important}
+footer h3 span,footer .text-xl span{color:#38bdf8!important}
+footer p{color:#cbd5e1!important}
+footer a{color:#cbd5e1!important}
+footer a:hover{color:#ffffff!important}
+footer .border-t{border-color:#1e293b!important}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+footer .text-slate-300{color:#cbd5e1!important}
+</style>
+</head>
+<body class="text-slate-900">
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 lg:px-8">
+    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
+      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>">Packages</a>
+      <a href="/coverage" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/coverage') ? ' nav-active' : '' %>">Coverage</a>
+      <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
+      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>">Support</a>
+      <a href="/self-care" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/self-care') ? ' nav-active' : '' %>">Self-Care</a>
+      <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
+    </nav>
+    <div id="landingCtas" class="flex items-center gap-2">
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
+      <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a>
+    </div>
+  </div>
+</header>
+<script>
+(function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
+</script>
+
+<main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
+  <div class="text-center">
+    <span class="eyebrow">COMPLIANCE</span>
+    <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Compliance &amp; <span class="gradient-text">Acceptable Use Policy.</span></h1>
+  </div>
+
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">FAZ NETWORK provides internet service under the laws of Bangladesh. We operate lawfully, and we expect every customer to use their connection responsibly. This policy explains the rules in plain language.</p>
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Our Commitment to Lawful Service</h2>
+    <p class="mt-4 text-sm leading-6 text-slate-600">FAZ NETWORK strictly complies with the Bangladesh Telecommunication Regulation Act, 2001, Bangladesh Telecommunication Regulatory Commission (BTRC) ISP guidelines, and applicable national laws.</p>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">BTRC &amp; Connection Usage Rules</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>Connections are strictly for the registered subscriber at their verified premise/address.</li>
+      <li>Unauthorized reselling, sub-leasing, extending connections beyond the registered location, or operating illegal VoIP / call termination is strictly prohibited.</li>
+      <li>Accurate subscriber identity (NID, active phone number, and exact physical address) is mandatory for every connection.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Cyber Safety &amp; Prohibited Activities (Cyber Security Ordinance, 2025 &amp; National Laws)</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>Strictly prohibit hacking, unauthorized network/system access, DDoS attacks, phishing, malware distribution, spamming, and network tampering.</li>
+      <li>Strictly prohibit online fraud, identity theft, cyberbullying, defamation, spreading false/inciting content that disrupts public order, and accessing or distributing illegal pornography or child exploitation material.</li>
+    </ul>
+  </div>
+  <div class="form-card enforcement-callout mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Enforcement &amp; Law Enforcement Cooperation</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>FAZ NETWORK reserves the right to immediately suspend or permanently terminate any connection involved in illegal activity or policy violations without prior notice.</li>
+      <li>Upon lawful orders or official requests from BTRC, courts, or authorized law enforcement agencies, FAZ NETWORK is legally obligated to cooperate and provide required subscriber/compliance records.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Report Abuse or Violations</h2>
+    <p class="mt-4 text-sm leading-6 text-slate-600">If you see abuse of our network or a violation of this policy, tell us. Contact FAZ NETWORK support — helpline <a class="font-bold text-blue-700" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a>, or visit our office at <%= esc(safeOfficeAddress) %>. Support hours: <%= esc(safeSupportHours) %>.</p>
+    <p class="mt-4 text-sm"><a class="font-bold text-blue-700" href="/contact">Contact us</a></p>
+  </div>
+</main>
+
+<footer id="support" class="border-t border-slate-800 bg-[#0b1120]">
+  <div class="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:px-8">
+    <div><div class="text-xl font-black text-white">FAZ <span class="text-sky-400">NETWORK</span></div><p class="mt-3 text-sm text-slate-300">Fiber Internet &amp; Smart Hotspot services.</p></div>
+    <div><h3 class="font-black text-white">Support</h3><p class="mt-3 text-sm text-slate-300">Helpline: <%= esc(safeHelpline) %><br>Support hours: <%= esc(safeSupportHours) %></p><% if(safeWhatsapp){ %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-slate-300 hover:text-white" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">WhatsApp Support</a><% } else { %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-slate-300 hover:text-white" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>">Call <%= esc(safeHelpline) %></a><% } %></div>
+    <div><h3 class="font-black text-white">Office</h3><p class="mt-3 text-sm text-slate-300"><%= esc(safeOfficeAddress) %></p></div>
+    <div><h3 class="font-black text-white">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-300"><li><a class="hover:text-white" href="/about">About Us</a></li><li><a class="hover:text-white" href="/coverage">Coverage Area</a></li><li><a class="hover:text-white" href="/network">Network</a></li><li><a class="hover:text-white" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-white" href="/self-care">Self-Care</a></li><li><a class="hover:text-white" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-white" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-white" href="/compliance">Compliance</a></li><li><a class="hover:text-white" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-300">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
+  </div>
+  <div class="border-t border-slate-800 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
+</footer>
+</body>
+</html>

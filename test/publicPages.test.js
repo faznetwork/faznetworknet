@@ -32,9 +32,10 @@ const PAGES = [
   { view: "packages", heading: "Packages", file: "views/packages.ejs" },
   { view: "support", heading: "Support", file: "views/support.ejs" },
   { view: "network", heading: "Network", file: "views/network.ejs" },
+  { view: "compliance", heading: "Compliance", file: "views/compliance.ejs" },
 ];
 
-const FOOTER_LINKS = ["/about", "/coverage", "/network", "/contact", "/privacy", "/terms", "/refund", "/self-care"];
+const FOOTER_LINKS = ["/about", "/coverage", "/network", "/contact", "/privacy", "/terms", "/compliance", "/refund", "/self-care"];
 
 const JARGON = [
   "PPPoE Home Fiber",
@@ -184,7 +185,7 @@ test("new-connection prefills the area from ?area", async () => {
 
 test("routes are wired: public pages, /self-care redirect, /login.html redirect before static", () => {
   const server = read("server.js");
-  for (const route of ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund", "/packages", "/support", "/network"]) {
+  for (const route of ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund", "/packages", "/support", "/network", "/compliance"]) {
     assert.ok(server.includes('app.get("' + route + '",publicPagesController.render'), "missing route " + route);
   }
   assert.ok(server.includes('app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"))'));
@@ -230,12 +231,12 @@ test("robots.txt and sitemap.xml list the real public pages only", () => {
     "https://faznetwork.com/contact", "https://faznetwork.com/privacy", "https://faznetwork.com/terms",
     "https://faznetwork.com/refund", "https://faznetwork.com/new-connection",
     "https://faznetwork.com/portal", "https://faznetwork.com/payment", "https://faznetwork.com/packages",
-    "https://faznetwork.com/network", "https://faznetwork.com/support"]) {
+    "https://faznetwork.com/network", "https://faznetwork.com/support", "https://faznetwork.com/compliance"]) {
     assert.ok(sitemap.includes("<loc>" + page + "</loc>"), "sitemap is missing " + page);
   }
   assert.ok(!sitemap.includes("/self-care"), "sitemap must not list the /self-care redirect");
   assert.ok(!sitemap.includes("login.html"), "sitemap must not list login.html");
-  assert.equal((sitemap.match(/<loc>/g) || []).length, 13, "sitemap must list exactly 13 pages");
+  assert.equal((sitemap.match(/<loc>/g) || []).length, 14, "sitemap must list exactly 14 pages");
 });
 
 test("customer-facing jargon is gone from index, portal, payment and dashboard", () => {
@@ -292,7 +293,7 @@ const REAL_OFFICE_ADDRESS = "Maligaon, Sarkar Para, Atwari, Panchagarh";
 const SUPPORT_HOURS = "09:00 AM \u2013 06:00 PM (7 Days a Week / Daily)";
 
 test("public pages render the real office address and support hours, never 24/7", () => {
-  for (const view of ["about", "coverage", "contact", "privacy", "terms", "refund", "index", "packages", "support", "network"]) {
+  for (const view of ["about", "coverage", "contact", "privacy", "terms", "refund", "index", "packages", "support", "network", "compliance"]) {
     const locals = view === "coverage"
       ? { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' }
       : (view === "index" || view === "packages") ? { packages: [], error: null, success: null } : {};
@@ -444,6 +445,7 @@ test("public pages use the corporate blue-and-silver palette with no green", () 
     { view: "packages", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
     { view: "support", locals: {} },
     { view: "network", locals: {} },
+    { view: "compliance", locals: {} },
   ];
   for (const { view, locals } of views) {
     const html = render(view, locals);
@@ -473,6 +475,7 @@ test("footer Quick Links are readable on the navy footer", () => {
     { view: "packages", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
     { view: "support", locals: {} },
     { view: "network", locals: {} },
+    { view: "compliance", locals: {} },
   ];
   for (const { view, locals } of views) {
     const html = render(view, locals);
@@ -531,7 +534,7 @@ test("public nav links to a dedicated page for every menu item", () => {
     const navEnd = src.indexOf("</nav>", navStart);
     assert.ok(navStart !== -1 && navEnd !== -1, view + " must have the landingNav block");
     const nav = src.slice(navStart, navEnd);
-    for (const link of ["/packages", "/coverage", "/network", "/support", "/self-care"]) {
+    for (const link of ["/packages", "/coverage", "/network", "/support", "/self-care", "/compliance"]) {
       assert.ok(nav.includes('href="' + link + '"'), view + " nav must link " + link);
     }
     for (const anchor of ['href="/#packages"', 'href="/#coverage"', 'href="/#support"', 'href="#packages"', 'href="#coverage"', 'href="#support"']) {
@@ -594,6 +597,9 @@ test("active menu item matches the current route", () => {
   assert.ok(aboutPackages.includes('href="/packages" class="hover:text-blue-700 nav-active"'), "Packages must be active on the about page when the current path is /packages");
   const aboutNoPath = render("about", { brandSettings: BRAND });
   assert.ok(!aboutNoPath.includes(' nav-active"'), "no menu item is active when currentPath is not passed");
+  const complianceActive = render("compliance", { brandSettings: BRAND, currentPath: "/compliance" });
+  assert.ok(complianceActive.includes('href="/compliance" class="hover:text-blue-700 nav-active"'), "Compliance must be active on /compliance");
+  assert.ok(!complianceActive.includes('href="/packages" class="hover:text-blue-700 nav-active"'), "Packages must not be active on /compliance");
 });
 
 test("renderPackages loads packages with the same query as the home route", async () => {
@@ -620,4 +626,26 @@ test("renderPackages loads packages with the same query as the home route", asyn
   assert.equal(captured.locals.error, null);
   assert.equal(captured.locals.success, null);
   assert.equal(captured.locals.currentPath, "/packages");
+});
+
+test("compliance page shows the policy", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("compliance", { brandSettings: noBtrc });
+  assert.ok(html.includes("Bangladesh Telecommunication Regulation Act, 2001"), "compliance page must cite the Regulation Act");
+  assert.ok(html.includes("BTRC"), "compliance page must name BTRC");
+  assert.ok(html.includes("Cyber Security Ordinance, 2025"), "compliance page must cite the Cyber Security Ordinance");
+  assert.ok(html.includes("Unauthorized reselling"), "compliance page must ban unauthorized reselling");
+  assert.ok(html.includes("illegal VoIP"), "compliance page must ban illegal VoIP");
+  assert.ok(html.includes("DDoS"), "compliance page must ban DDoS attacks");
+  assert.ok(html.includes("child exploitation material"), "compliance page must ban child exploitation material");
+  assert.ok(html.includes("immediately suspend or permanently terminate"), "compliance page must state the suspension right");
+  assert.ok(html.includes("legally obligated to cooperate"), "compliance page must state the cooperation duty");
+  assert.ok(html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh"), "compliance page must show the office address");
+  assert.ok(html.includes("09:00 AM – 06:00 PM"), "compliance page must show the support hours");
+  assert.ok(html.includes('href="/contact"'), "compliance page must link to contact");
+  assert.ok(!/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(html), "compliance page must not expose an IP address");
+  assert.ok(!html.toLowerCase().includes("router"), "compliance page must not expose router internals");
+  for (const token of BANNED_GREEN) {
+    assert.ok(!html.toLowerCase().includes(token), "compliance page must not contain the green token " + token);
+  }
 });
