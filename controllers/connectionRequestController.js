@@ -36,6 +36,7 @@ async function renderNewConnectionPage(req, res) {
     const helpline = String(process.env.HELPLINE_PHONE || '01339932887');
     return res.render('new-connection', {
       title: 'New Connection Request · FAZ NETWORK',
+      currentPath: req.path,
       packages,
       selectedPackage: String(req.query && req.query.package ? req.query.package : ''),
       selectedArea: String(req.query && req.query.area ? req.query.area : ''),

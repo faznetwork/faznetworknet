@@ -169,7 +169,7 @@ app.get("/",async (req,res)=>{
     }catch(dbErr){
       console.warn("[Home Route] DB package query warning:",dbErr.message);
     }
-    return res.render("index",{title:res.locals.brandSettings?.company_name||"FAZ NETWORK",officeAddress,helpline,packages,error:null,success:null});
+    return res.render("index",{title:res.locals.brandSettings?.company_name||"FAZ NETWORK",officeAddress,helpline,packages,error:null,success:null,currentPath:req.path});
   }catch(err){
     console.error("[CRITICAL] Error rendering public homepage:",err);
     return res.status(500).send("Service is initializing. Please refresh in a moment.");
@@ -183,6 +183,9 @@ app.get("/contact",publicPagesController.renderContact);
 app.get("/privacy",publicPagesController.renderPrivacy);
 app.get("/terms",publicPagesController.renderTerms);
 app.get("/refund",publicPagesController.renderRefund);
+app.get("/packages",publicPagesController.renderPackages);
+app.get("/support",publicPagesController.renderSupport);
+app.get("/network",publicPagesController.renderNetwork);
 app.get("/router",requireRole(["super_admin"]),(req,res)=>res.render("settings",{title:"Router Settings",page:"router",routerHost:String(process.env.ROUTER_HOST||""),routerPort:Number.parseInt(process.env.ROUTER_PORT||"8728",10)}));
 // Resolve the configured webhook path before other POST routes so an admin-selected
 // custom endpoint remains usable even when its path overlaps an existing API path.

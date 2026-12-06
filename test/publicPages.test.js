@@ -29,9 +29,12 @@ const PAGES = [
   { view: "privacy", heading: "Privacy Policy", file: "views/privacy.ejs" },
   { view: "terms", heading: "Terms & Conditions", file: "views/terms.ejs" },
   { view: "refund", heading: "Refund & Cancellation Policy", file: "views/refund.ejs" },
+  { view: "packages", heading: "Packages", file: "views/packages.ejs" },
+  { view: "support", heading: "Support", file: "views/support.ejs" },
+  { view: "network", heading: "Network", file: "views/network.ejs" },
 ];
 
-const FOOTER_LINKS = ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund", "/self-care"];
+const FOOTER_LINKS = ["/about", "/coverage", "/network", "/contact", "/privacy", "/terms", "/refund", "/self-care"];
 
 const JARGON = [
   "PPPoE Home Fiber",
@@ -65,7 +68,11 @@ test("new public pages render with their headings, footer links and BTRC licence
     assert.ok(html.includes("BTRC Licence: TEST-BTRC-123"), page.view + " footer must show the BTRC licence when configured");
     assert.ok(html.includes("#f3f5f8"), page.view + " must use the slate-stone page background");
     assert.ok(!html.includes("#070b14"), page.view + " must not reintroduce the dark background");
-    for (const jargon of ["PPPoE", "RouterOS", "MikroTik", "Dual-WAN", "Starlink"]) {
+    // Starlink is a customer-facing service named on the network page, not internal jargon.
+    const pageJargon = page.view === "network"
+      ? ["PPPoE", "RouterOS", "MikroTik", "Dual-WAN"]
+      : ["PPPoE", "RouterOS", "MikroTik", "Dual-WAN", "Starlink"];
+    for (const jargon of pageJargon) {
       assert.ok(!html.includes(jargon), page.view + " exposes internal jargon: " + jargon);
     }
   }
@@ -132,6 +139,8 @@ test("public page controllers render their views", () => {
     ["renderPrivacy", "privacy"],
     ["renderTerms", "terms"],
     ["renderRefund", "refund"],
+    ["renderSupport", "support"],
+    ["renderNetwork", "network"],
   ]) {
     let captured = null;
     controller[fn]({}, { render(v, locals) { captured = { view: v, locals }; } });
@@ -175,7 +184,7 @@ test("new-connection prefills the area from ?area", async () => {
 
 test("routes are wired: public pages, /self-care redirect, /login.html redirect before static", () => {
   const server = read("server.js");
-  for (const route of ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund"]) {
+  for (const route of ["/about", "/coverage", "/contact", "/privacy", "/terms", "/refund", "/packages", "/support", "/network"]) {
     assert.ok(server.includes('app.get("' + route + '",publicPagesController.render'), "missing route " + route);
   }
   assert.ok(server.includes('app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"))'));
@@ -220,12 +229,13 @@ test("robots.txt and sitemap.xml list the real public pages only", () => {
   for (const page of ["https://faznetwork.com/", "https://faznetwork.com/about", "https://faznetwork.com/coverage",
     "https://faznetwork.com/contact", "https://faznetwork.com/privacy", "https://faznetwork.com/terms",
     "https://faznetwork.com/refund", "https://faznetwork.com/new-connection",
-    "https://faznetwork.com/portal", "https://faznetwork.com/payment"]) {
+    "https://faznetwork.com/portal", "https://faznetwork.com/payment", "https://faznetwork.com/packages",
+    "https://faznetwork.com/network", "https://faznetwork.com/support"]) {
     assert.ok(sitemap.includes("<loc>" + page + "</loc>"), "sitemap is missing " + page);
   }
   assert.ok(!sitemap.includes("/self-care"), "sitemap must not list the /self-care redirect");
   assert.ok(!sitemap.includes("login.html"), "sitemap must not list login.html");
-  assert.equal((sitemap.match(/<loc>/g) || []).length, 10, "sitemap must list exactly 10 pages");
+  assert.equal((sitemap.match(/<loc>/g) || []).length, 13, "sitemap must list exactly 13 pages");
 });
 
 test("customer-facing jargon is gone from index, portal, payment and dashboard", () => {
@@ -282,10 +292,10 @@ const REAL_OFFICE_ADDRESS = "Maligaon, Sarkar Para, Atwari, Panchagarh";
 const SUPPORT_HOURS = "09:00 AM \u2013 06:00 PM (7 Days a Week / Daily)";
 
 test("public pages render the real office address and support hours, never 24/7", () => {
-  for (const view of ["about", "coverage", "contact", "privacy", "terms", "refund", "index"]) {
+  for (const view of ["about", "coverage", "contact", "privacy", "terms", "refund", "index", "packages", "support", "network"]) {
     const locals = view === "coverage"
       ? { areas: [{ name: "Dhanmondi", href: "/new-connection?area=Dhanmondi" }], areasJson: '["Dhanmondi"]' }
-      : view === "index" ? { packages: [], error: null, success: null } : {};
+      : (view === "index" || view === "packages") ? { packages: [], error: null, success: null } : {};
     const html = render(view, locals);
     assert.ok(html.includes(REAL_OFFICE_ADDRESS), view + " must show the real office address");
     assert.ok(html.includes(SUPPORT_HOURS), view + " must show the real support hours");
@@ -431,6 +441,9 @@ test("public pages use the corporate blue-and-silver palette with no green", () 
     { view: "privacy", locals: {} },
     { view: "terms", locals: {} },
     { view: "refund", locals: {} },
+    { view: "packages", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
+    { view: "support", locals: {} },
+    { view: "network", locals: {} },
   ];
   for (const { view, locals } of views) {
     const html = render(view, locals);
@@ -457,6 +470,9 @@ test("footer Quick Links are readable on the navy footer", () => {
     { view: "privacy", locals: {} },
     { view: "terms", locals: {} },
     { view: "refund", locals: {} },
+    { view: "packages", locals: { packages: LIVE_PACKAGES, error: null, success: null } },
+    { view: "support", locals: {} },
+    { view: "network", locals: {} },
   ];
   for (const { view, locals } of views) {
     const html = render(view, locals);
@@ -505,4 +521,103 @@ test("about page shows the Leadership CEO section", () => {
   assert.ok(html.includes("object-cover") && html.includes("object-top"), "CEO photo must use object-cover object-top framing");
   assert.ok(html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh"), "Leadership message must show the office address");
   assert.ok(html.includes("09:00 AM – 06:00 PM"), "Leadership message must show the support hours");
+});
+
+test("public nav links to a dedicated page for every menu item", () => {
+  const views = ["index", "about", "coverage", "contact", "privacy", "terms", "refund", "new-connection"];
+  for (const view of views) {
+    const src = read("views/" + view + ".ejs");
+    const navStart = src.indexOf('id="landingNav"');
+    const navEnd = src.indexOf("</nav>", navStart);
+    assert.ok(navStart !== -1 && navEnd !== -1, view + " must have the landingNav block");
+    const nav = src.slice(navStart, navEnd);
+    for (const link of ["/packages", "/coverage", "/network", "/support", "/self-care"]) {
+      assert.ok(nav.includes('href="' + link + '"'), view + " nav must link " + link);
+    }
+    for (const anchor of ['href="/#packages"', 'href="/#coverage"', 'href="/#support"', 'href="#packages"', 'href="#coverage"', 'href="#support"']) {
+      assert.ok(!nav.includes(anchor), view + " nav must not use the anchor " + anchor);
+    }
+  }
+});
+
+test("network page shows the infrastructure story", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("network", { brandSettings: noBtrc });
+  assert.ok(html.includes("1:4"), "network page must show the 1:4 split");
+  assert.ok(html.includes("1:8"), "network page must show the 1:8 split");
+  assert.ok(html.includes("Starlink"), "network page must name Starlink");
+  assert.ok(html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh"), "network page must show the office address");
+  assert.ok(html.includes("09:00 AM – 06:00 PM"), "network page must show the support hours");
+  assert.ok(html.includes('href="/packages"'), "network page must link to packages");
+  assert.ok(html.includes('href="/new-connection"'), "network page must link to new-connection");
+  assert.ok(!/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(html), "network page must not expose an IP address");
+  assert.ok(!html.toLowerCase().includes("router"), "network page must not expose router internals");
+  for (const token of BANNED_GREEN) {
+    assert.ok(!html.toLowerCase().includes(token), "network page must not contain the green token " + token);
+  }
+  assert.ok(!html.includes("linear-gradient"), "network page must not use a gradient");
+});
+
+test("packages page renders the real packages", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("packages", { brandSettings: noBtrc, packages: HOME_PACKAGES, error: null, success: null });
+  const section = pppoeSection(html);
+  assert.ok(section.includes("45 Mbps"), "packages page must show the 45 Mbps plan");
+  assert.ok(section.includes("80 Mbps"), "packages page must show the 80 Mbps plan");
+  assert.ok(section.includes("৳500"), "packages page must show the ৳500 price");
+  assert.ok(section.includes("৳650"), "packages page must show the ৳650 price");
+  assert.ok(section.includes("PLAN / 01 • Home Fiber"), "packages page must show the Home Fiber tier label");
+  assert.ok(section.includes("PLAN / 02 • Power Fiber"), "packages page must show the Power Fiber tier label");
+  assert.ok(html.includes('href="/new-connection"'), "packages page must link to new-connection");
+  assert.ok(html.includes('href="/network"'), "packages page must link to the network page");
+});
+
+test("support page shows the help hub", () => {
+  const noBtrc = { ...BRAND, btrc_license_number: "" };
+  const html = render("support", { brandSettings: noBtrc });
+  assert.ok(html.includes("01339932887"), "support page must show the helpline");
+  assert.ok(html.includes("https://wa.me/8801339932887"), "support page must link WhatsApp from brand settings");
+  assert.ok(html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh"), "support page must show the office address");
+  assert.ok(html.includes("09:00 AM – 06:00 PM"), "support page must show the support hours");
+  assert.ok(html.includes('href="/self-care"'), "support page must link to Self-Care");
+  assert.ok(html.includes('href="/new-connection"'), "support page must link to new-connection");
+  assert.ok(html.includes('href="/packages"'), "support page must link to packages");
+});
+
+test("active menu item matches the current route", () => {
+  const aboutSrc = read("views/about.ejs");
+  assert.ok(aboutSrc.includes("nav-active"), "about.ejs must carry the nav-active marking");
+  const packagesActive = render("packages", { brandSettings: BRAND, packages: LIVE_PACKAGES, error: null, success: null, currentPath: "/packages" });
+  assert.ok(packagesActive.includes('href="/packages" class="hover:text-blue-700 nav-active"'), "Packages must be active on /packages");
+  assert.ok(!packagesActive.includes('href="/coverage" class="hover:text-blue-700 nav-active"'), "Coverage must not be active on /packages");
+  const aboutPackages = render("about", { brandSettings: BRAND, currentPath: "/packages" });
+  assert.ok(aboutPackages.includes('href="/packages" class="hover:text-blue-700 nav-active"'), "Packages must be active on the about page when the current path is /packages");
+  const aboutNoPath = render("about", { brandSettings: BRAND });
+  assert.ok(!aboutNoPath.includes(' nav-active"'), "no menu item is active when currentPath is not passed");
+});
+
+test("renderPackages loads packages with the same query as the home route", async () => {
+  const db = require("../db");
+  const controller = require("../controllers/publicPagesController");
+  const originalQuery = db.query;
+  const ROWS = [
+    { id: 40, plan_name: "45 Mbps", profile_name: "45 Mbps", rate_limit: null, price: 500, duration_months: 1 },
+    { id: 41, plan_name: "80 Mbps", profile_name: "80 Mbps", rate_limit: null, price: 700, duration_months: 1 },
+    { id: 42, plan_name: "Expired Plan", profile_name: "Expired Plan", rate_limit: null, price: 100, duration_months: 1 },
+  ];
+  let seenSql = "";
+  db.query = async (sql) => { seenSql = String(sql); return { rows: ROWS }; };
+  let captured = null;
+  const res = { render(view, locals) { captured = { view, locals }; } };
+  try {
+    await controller.renderPackages({ path: "/packages" }, res);
+  } finally {
+    db.query = originalQuery;
+  }
+  assert.ok(seenSql.includes("SELECT * FROM packages WHERE price>0 ORDER BY price ASC"), "renderPackages must use the home route's package query");
+  assert.equal(captured.view, "packages");
+  assert.deepEqual(captured.locals.packages.map((p) => p.id), [40, 41], "renderPackages must filter excluded plans like the home route");
+  assert.equal(captured.locals.error, null);
+  assert.equal(captured.locals.success, null);
+  assert.equal(captured.locals.currentPath, "/packages");
 });
