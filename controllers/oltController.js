@@ -25,6 +25,8 @@ const DEVICE_COLUMNS = `
   management_port AS "managementPort",
   management_username AS "managementUsername",
   (encrypted_management_password IS NOT NULL) AS "hasManagementPassword",
+  encrypted_management_password AS "encryptedManagementPassword",
+  protocol,
   connection_mode AS "connectionMode",
   snmp_version AS "snmpVersion",
   snmp_port AS "snmpPort",
@@ -142,6 +144,14 @@ function deviceForPoll(row) {
   if (row.snmpCommunityEncrypted) {
     community = deviceCredentials.decrypt(row.snmpCommunityEncrypted);
   }
+  // The Web UI protocol logs in with the management username/password
+  // (NOT the SNMP community — separate credentials). Decrypt only when a
+  // stored password exists; a missing key therefore only breaks devices
+  // that actually have a management password, exactly like the community.
+  let managementPassword = '';
+  if (row.encryptedManagementPassword) {
+    managementPassword = deviceCredentials.decrypt(row.encryptedManagementPassword);
+  }
   return {
     id: row.id,
     vendor: row.vendor,
@@ -149,6 +159,11 @@ function deviceForPoll(row) {
     management_ip: row.managementIp,
     managementIp: row.managementIp,
     management_port: row.managementPort,
+    management_username: row.managementUsername,
+    managementUsername: row.managementUsername,
+    management_password: managementPassword,
+    managementPassword,
+    protocol: row.protocol || 'snmp',
     snmp_port: row.snmpPort,
     snmp_version: row.snmpVersion,
     snmp_community: community,
@@ -390,7 +405,7 @@ async function testOlt(req, res) {
       pollDevice = deviceForPoll(device);
     } catch (error) {
       await updateLastTest(device.id, 'failed', error.message);
-      return sendError(res, 503, 'Could not decrypt the stored SNMP community: ' + error.message);
+      return sendError(res, 503, 'Could not decrypt a stored device credential: ' + error.message);
     }
     const probe = await withTimeout(
       oltService.testDevice(pollDevice, { timeoutMs: 8000 }),
@@ -400,11 +415,13 @@ async function testOlt(req, res) {
     const timedOut = Boolean(probe.__timeout);
     const reachable = !timedOut && Boolean(probe.reachable);
     const probeError = timedOut ? probe.error : (probe.error || null);
-    await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? 'SNMP probe succeeded.' : 'SNMP probe failed.'));
+    await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? (probe.protocol || 'snmp').toUpperCase() + ' probe succeeded.' : (probe.protocol || 'snmp').toUpperCase() + ' probe failed.'));
     return res.json({
       success: reachable,
       reachable,
       protocol: probe.protocol || 'snmp',
+      verified: probe.verified ?? null,
+      protocolVerification: probe.protocolVerification || null,
       authOk: probe.authOk ?? null,
       vendor: device.vendor || null,
       technology: device.technology || null,
@@ -449,7 +466,7 @@ async function syncOlt(req, res) {
     try {
       pollDevice = deviceForPoll(device);
     } catch (error) {
-      return sendError(res, 503, 'Could not decrypt the stored SNMP community: ' + error.message);
+      return sendError(res, 503, 'Could not decrypt a stored device credential: ' + error.message);
     }
     const poll = await withTimeout(
       oltService.pollDevice(pollDevice, { timeoutMs: 15000 }),

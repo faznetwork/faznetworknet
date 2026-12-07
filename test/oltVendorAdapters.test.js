@@ -460,7 +460,18 @@ test("OLT form warns that Direct mode needs a UDP (SNMP) forward, not a TCP one"
   const fs = require("node:fs");
   const path = require("node:path");
   const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.ok(adminEjs.includes("Direct mode needs a UDP forward to the OLT's SNMP (161)"), "SNMP port hint must explain the UDP-forward requirement");
-  assert.ok(adminEjs.includes("A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out"), "SNMP port hint must name the TCP-forward trap");
-  assert.ok(adminEjs.includes("use via-MikroTik with a local collector push instead"), "SNMP port hint must point at the collector-push path");
+  assert.ok(adminEjs.includes("Direct SNMP mode needs a UDP forward to the OLT's SNMP (161)"), "SNMP port hint must explain the UDP-forward requirement");
+  assert.ok(adminEjs.includes("A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out for SNMP"), "SNMP port hint must name the TCP-forward trap");
+  assert.ok(adminEjs.includes("choose the Web UI (HTTPS/HTTP) protocol for a web-UI forward instead"), "SNMP port hint must point at the Web UI protocol for a web-UI forward");
+});
+
+test("OLT form offers a Protocol select with the Web UI (HTTPS/HTTP) options", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  assert.ok(adminEjs.includes('id="oltProtocol"'), "the OLT form must have a Protocol select");
+  assert.ok(adminEjs.includes('value="web-https"'), "the Protocol select must offer Web UI (HTTPS)");
+  assert.ok(adminEjs.includes('value="web-http"'), "the Protocol select must offer Web UI (HTTP)");
+  assert.ok(adminEjs.includes('value="snmp"'), "the Protocol select must offer SNMP");
+  assert.ok(adminEjs.includes("Web UI protocol uses the management port + login"), "the Web UI help text must explain the login-based connection");
 });

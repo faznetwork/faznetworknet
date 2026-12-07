@@ -852,6 +852,8 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_onu_mac
 
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct'
   CHECK (connection_mode IN ('direct', 'via_mikrotik'));
+ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS protocol VARCHAR(20) NOT NULL DEFAULT 'snmp'
+  CHECK (protocol IN ('snmp', 'telnet', 'ssh', 'web-https', 'web-http'));
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS snmp_version VARCHAR(10) NOT NULL DEFAULT 'v2c'
   CHECK (snmp_version IN ('v2c', 'v3'));
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS snmp_port INTEGER

@@ -1,0 +1,342 @@
+'use strict';
+
+/**
+ * Bounded HTTP(S) transport for the VSOL OLT Web UI.
+ *
+ * Node's built-in http/https only — no new dependency. Every request races
+ * against a hard timeout and the request is always destroyed on timeout.
+ * The timeout timer is NEVER unref()d: its callback must fire while the
+ * promise is pending (the PR #303 CI trap).
+ *
+ * Self-signed certificates: accepted ONLY for the single configured OLT
+ * host, via `rejectUnauthorized: false` scoped to that one https.request
+ * call. This never touches process.env.NODE_TLS_REJECT_UNAUTHORIZED and
+ * never applies to any other host. OLTs behind a port-forward commonly
+ * serve a self-signed certificate; without this the HTTPS path could never
+ * connect. The caller passes rejectUnauthorized explicitly; the default
+ * is true (verify).
+ *
+ * HONESTY: the VSOL Web UI login URL, form field names and page paths for
+ * the installed firmware are NOT verified against a live OLT. The login
+ * flow below is therefore generic — it GETs the login page, parses the
+ * HTML form it actually finds (action + input[name] fields, hidden fields
+ * carried as-is so any CSRF token survives), detects the username/password
+ * fields, and submits them. If no usable form is found, or the page
+ * structure is not recognised, the error says so with the HTTP status and
+ * the path that was tried — a success is never invented.
+ */
+const http = require('node:http');
+const https = require('node:https');
+
+function boundedTimeout(ms) {
+  return Math.max(500, Math.min(Number(ms) || 5000, 60000));
+}
+
+function buildUrl({ scheme, host, port, path }) {
+  const cleanScheme = scheme === 'http' ? 'http' : 'https';
+  const cleanHost = String(host || '').trim();
+  const cleanPort = Number(port) || (cleanScheme === 'http' ? 80 : 443);
+  const cleanPath = String(path || '/').startsWith('/') ? String(path || '/') : '/' + String(path || '/');
+  return cleanScheme + '://' + cleanHost + ':' + cleanPort + cleanPath;
+}
+
+/** Parse Set-Cookie headers into a single Cookie header value. */
+function cookiesFromHeaders(headers, previousCookie) {
+  const setCookie = headers && headers['set-cookie'];
+  if (!setCookie) return previousCookie || '';
+  const parts = (Array.isArray(setCookie) ? setCookie : [setCookie])
+    .map((c) => String(c).split(';')[0].trim())
+    .filter(Boolean);
+  if (!parts.length) return previousCookie || '';
+  const jar = new Map();
+  for (const pair of String(previousCookie || '').split(';')) {
+    const [name, ...rest] = pair.trim().split('=');
+    if (name) jar.set(name, rest.join('='));
+  }
+  for (const pair of parts) {
+    const [name, ...rest] = pair.split('=');
+    if (name) jar.set(name.trim(), rest.join('='));
+  }
+  return [...jar.entries()].map(([name, value]) => name + '=' + value).join('; ');
+}
+
+/**
+ * One bounded HTTP(S) request. Never hangs: the request is raced against
+ * timeoutMs and destroyed on timeout. Returns {status, headers, body, url}.
+ * Does not follow redirects (the caller decides); does not throw on HTTP
+ * error statuses — the status is part of the result so the caller can
+ * diagnose it. Throws only on transport failure / timeout, with the
+ * URL that was tried in the message.
+ */
+function requestWebui({ scheme = 'https', host, port, path = '/', method = 'GET', headers = {}, body = null, cookie = '', timeoutMs = 5000, rejectUnauthorized = true } = {}) {
+  const target = String(host || '').trim();
+  if (!target) throw new Error('Web UI host is required.');
+  const timeout = boundedTimeout(timeoutMs);
+  const url = buildUrl({ scheme, host: target, port, path });
+  const isHttps = url.startsWith('https://');
+  const lib = isHttps ? https : http;
+  const requestHeaders = { ...headers };
+  if (cookie) requestHeaders.Cookie = cookie;
+  if (body != null && !requestHeaders['Content-Type']) requestHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
+  if (body != null) requestHeaders['Content-Length'] = Buffer.byteLength(String(body));
+  const options = {
+    method: String(method || 'GET').toUpperCase(),
+    headers: requestHeaders,
+    // Self-signed acceptance is scoped to this single request for this
+    // one OLT host. It is never set globally.
+    ...(isHttps ? { rejectUnauthorized: rejectUnauthorized !== false } : {})
+  };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const req = lib.request(url, options, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          status: res.statusCode,
+          headers: res.headers || {},
+          body: Buffer.concat(chunks).toString('utf8'),
+          url
+        });
+      });
+      res.on('error', (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('Web UI request to ' + url + ' failed: ' + (error?.message || error)));
+      });
+    });
+    // The timer must fire while the promise is pending: never unref() it.
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { req.destroy(new Error('Web UI request to ' + url + ' timed out after ' + timeout + 'ms.')); } catch (_) { /* already closed */ }
+      reject(new Error('Web UI request to ' + url + ' timed out after ' + timeout + 'ms.'));
+    }, timeout);
+    req.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error('Web UI request to ' + url + ' failed: ' + (error?.message || error)));
+    });
+    if (body != null) req.write(String(body));
+    req.end();
+  });
+}
+
+/**
+ * GET a page with the session cookie. Follows at most one redirect,
+ * carrying the cookie. Returns {status, headers, body, url}.
+ */
+async function fetchWebuiPage({ scheme = 'https', host, port, path = '/', cookie = '', timeoutMs = 5000, rejectUnauthorized = true } = {}) {
+  const first = await requestWebui({ scheme, host, port, path, method: 'GET', cookie, timeoutMs, rejectUnauthorized });
+  const nextCookie = cookiesFromHeaders(first.headers, cookie);
+  const location = first.headers && first.headers.location;
+  if ([301, 302, 303, 307, 308].includes(first.status) && location) {
+    const redirectPath = String(location).startsWith('http')
+      ? new URL(String(location)).pathname + (new URL(String(location)).search || '')
+      : String(location);
+    const second = await requestWebui({ scheme, host, port, path: redirectPath, method: 'GET', cookie: nextCookie, timeoutMs, rejectUnauthorized });
+    return { ...second, cookie: cookiesFromHeaders(second.headers, nextCookie) };
+  }
+  return { ...first, cookie: nextCookie };
+}
+
+function decodeEntities(text) {
+  return String(text || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+/**
+ * Parse the FIRST <form> in an HTML page that contains a password field.
+ * Returns {action, method, fields: [{name, type, value}]} or null when no
+ * usable login form is found. Hidden fields are returned as-is so any
+ * CSRF token is submitted unchanged. No field names are assumed: the
+ * caller detects the username/password fields from the parsed result.
+ */
+function parseLoginForm(html) {
+  const source = String(html || '');
+  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form\s*>/gi;
+  let formMatch;
+  while ((formMatch = formRe.exec(source)) !== null) {
+    const formAttrs = formMatch[1] || '';
+    const formBody = formMatch[2] || '';
+    const actionMatch = formAttrs.match(/\baction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const methodMatch = formAttrs.match(/\bmethod\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const fields = [];
+    const inputRe = /<input\b([^>]*?)\/?>/gi;
+    let inputMatch;
+    while ((inputMatch = inputRe.exec(formBody)) !== null) {
+      const attrs = inputMatch[1] || '';
+      const nameMatch = attrs.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!nameMatch) continue;
+      const name = decodeEntities(nameMatch[1] ?? nameMatch[2] ?? nameMatch[3] ?? '').trim();
+      if (!name) continue;
+      const typeMatch = attrs.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const valueMatch = attrs.match(/\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      fields.push({
+        name,
+        type: String(typeMatch ? (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3] ?? 'text') : 'text').trim().toLowerCase() || 'text',
+        value: decodeEntities(valueMatch ? (valueMatch[1] ?? valueMatch[2] ?? valueMatch[3] ?? '') : '')
+      });
+    }
+    if (fields.some((f) => f.type === 'password')) {
+      return {
+        action: decodeEntities(actionMatch ? (actionMatch[1] ?? actionMatch[2] ?? actionMatch[3] ?? '') : '').trim(),
+        method: String(methodMatch ? (methodMatch[1] ?? methodMatch[2] ?? methodMatch[3] ?? 'post') : 'post').trim().toLowerCase() || 'post',
+        fields
+      };
+    }
+  }
+  return null;
+}
+
+/** Detect the username/password fields of a parsed login form. */
+function detectLoginFields(form) {
+  if (!form) return null;
+  const password = form.fields.find((f) => f.type === 'password');
+  if (!password) return null;
+  const username = form.fields.find((f) => f.type !== 'password' && f.type !== 'hidden' && f.type !== 'submit' && /user|name|login|account/i.test(f.name))
+    || form.fields.find((f) => f.type === 'text')
+    || form.fields.find((f) => f.type !== 'password' && f.type !== 'hidden' && f.type !== 'submit');
+  if (!username) return null;
+  return { usernameField: username.name, passwordField: password.name };
+}
+
+function resolveFormAction(action, loginPath) {
+  if (!action) return loginPath;
+  if (/^https?:\/\//i.test(action)) {
+    try {
+      const parsed = new URL(action);
+      return parsed.pathname + (parsed.search || '');
+    } catch (_) {
+      return loginPath;
+    }
+  }
+  if (action.startsWith('/')) return action;
+  const base = String(loginPath || '/').split('/').slice(0, -1).join('/') || '';
+  return (base ? base + '/' : '/') + action;
+}
+
+function loginError(message, { authOk = null } = {}) {
+  const error = new Error(message);
+  error.authOk = authOk;
+  return error;
+}
+
+/**
+ * Authenticate against the OLT Web UI.
+ *
+ * Tries each login path in order (default: the site root first, then the
+ * common login page paths). For each page that returns HTTP 200 with a
+ * usable login form, submits the configured username/password with all
+ * hidden fields carried as-is. Success = a session cookie is issued AND
+ * the post-login page no longer shows a password field. Returns
+ * {cookie, loginUrl, loginPath}. Throws a diagnostic error (HTTP status +
+ * path tried) when the login page structure is not recognised, or when
+ * the credentials are rejected (error.authOk === false).
+ */
+async function loginWebui({ scheme = 'https', host, port, username = '', password = '', timeoutMs = 5000, rejectUnauthorized = true, loginPaths = ['/', '/login.html', '/login', '/index.html'] } = {}) {
+  const target = String(host || '').trim();
+  if (!target) throw loginError('Web UI host is required.');
+  if (!username) throw loginError('Web UI username is required for protocol ' + (scheme === 'http' ? 'web-http' : 'web-https') + ' (management username).');
+  if (!password) throw loginError('Web UI password is required for protocol ' + (scheme === 'http' ? 'web-http' : 'web-https') + ' (management password).');
+  const paths = Array.isArray(loginPaths) && loginPaths.length ? loginPaths : ['/'];
+  const attempts = [];
+  for (const loginPath of paths) {
+    let page;
+    try {
+      page = await fetchWebuiPage({ scheme, host: target, port, path: loginPath, timeoutMs, rejectUnauthorized });
+    } catch (error) {
+      attempts.push(loginPath + ' (request failed: ' + error.message + ')');
+      continue;
+    }
+    if (page.status !== 200) {
+      attempts.push(loginPath + ' (HTTP ' + page.status + ')');
+      continue;
+    }
+    const form = parseLoginForm(page.body);
+    if (!form) {
+      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found)');
+      continue;
+    }
+    const detected = detectLoginFields(form);
+    if (!detected) {
+      attempts.push(loginPath + ' (HTTP 200, login form found but username/password fields could not be detected)');
+      continue;
+    }
+    const submitPath = resolveFormAction(form.action, loginPath);
+    const params = new URLSearchParams();
+    for (const field of form.fields) {
+      if (field.type === 'submit') continue;
+      if (field.name === detected.usernameField) params.set(field.name, username);
+      else if (field.name === detected.passwordField) params.set(field.name, password);
+      else params.set(field.name, field.value);
+    }
+    const submitUrl = buildUrl({ scheme, host: target, port, path: submitPath });
+    let submitted;
+    try {
+      submitted = await requestWebui({
+        scheme, host: target, port, path: submitPath,
+        method: form.method === 'get' ? 'GET' : 'POST',
+        body: form.method === 'get' ? null : params.toString(),
+        cookie: page.cookie || '',
+        timeoutMs, rejectUnauthorized
+      });
+    } catch (error) {
+      throw loginError('Web UI login POST to ' + submitUrl + ' failed: ' + error.message);
+    }
+    let cookie = cookiesFromHeaders(submitted.headers, page.cookie || '');
+    let afterLogin = submitted;
+    const location = submitted.headers && submitted.headers.location;
+    if ([301, 302, 303, 307, 308].includes(submitted.status) && location) {
+      const redirectPath = String(location).startsWith('http')
+        ? new URL(String(location)).pathname + (new URL(String(location)).search || '')
+        : String(location);
+      try {
+        afterLogin = await fetchWebuiPage({ scheme, host: target, port, path: redirectPath, cookie, timeoutMs, rejectUnauthorized });
+        cookie = cookiesFromHeaders(afterLogin.headers, cookie);
+      } catch (error) {
+        throw loginError('Web UI login succeeded at ' + submitUrl + ' but the post-login page ' + redirectPath + ' could not be fetched: ' + error.message);
+      }
+    }
+    const loginFormStillThere = parseLoginForm(afterLogin.body);
+    if (!cookie) {
+      throw loginError(
+        'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ', no session cookie was issued). ' +
+        'Check the management username/password stored for this OLT.',
+        { authOk: false }
+      );
+    }
+    if (loginFormStillThere) {
+      throw loginError(
+        'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form — the credentials were not accepted. ' +
+        'Check the management username/password stored for this OLT.',
+        { authOk: false }
+      );
+    }
+    return { cookie, loginUrl: submitUrl, loginPath: submitPath };
+  }
+  throw loginError(
+    'Web UI login page structure not recognised (tried: ' + attempts.join('; ') + '). ' +
+    'The VSOL Web UI login page for this firmware is not confirmed — check the login URL / page on the live OLT and update the login paths.'
+  );
+}
+
+module.exports = {
+  boundedTimeout,
+  buildUrl,
+  requestWebui,
+  fetchWebuiPage,
+  parseLoginForm,
+  detectLoginFields,
+  loginWebui
+};
