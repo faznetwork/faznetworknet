@@ -1,8 +1,9 @@
 "use strict";
-// Hotspot claim is strict: a TrxID is verified ONLY when it exists, is still
-// `unmatched`, and the paid amount matches the selected package price
-// EXACTLY. A wrong amount is rejected (400 AMOUNT_MISMATCH), the SMS stays
-// unmatched, and it contributes ৳0 to Hotspot earnings until it is claimed.
+// Hotspot claim is strict: a TrxID is verified ONLY when it exists as an
+// unclaimed raw-SMS row and the paid amount matches the selected package
+// price EXACTLY. A wrong amount is rejected (400 AMOUNT_MISMATCH), the SMS
+// stays unclaimed in the inbox, and it contributes ৳0 to Hotspot earnings
+// until it is claimed.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const db = require("../db");
@@ -23,25 +24,27 @@ const PROFILE_METADATA = {
   "1-Hour": { id: "pkg-1-hour", profile_id: "pkg-1-hour", price: 10, validityValue: 1, validityUnit: "hours", validityLabel: "1 Hour", limitBytesTotal: 0 }
 };
 
-// Mocked-DB harness for verifyTrx. `txState` tracks the transaction row so
-// tests can assert it stayed unmatched (or was finalized to processed).
-function installVerifyMocks(txState) {
+// Mocked-DB harness for verifyTrx. `smsState` is the raw-SMS inbox row
+// (the claimable record); `verifiedState` is the verified transactions row
+// created by a successful claim — null until claimed.
+function installVerifyMocks(smsState, verifiedState) {
   const calls = [];
   const oldQuery = db.query, oldTransaction = db.withTransaction;
   const oldProfiles = mikrotik.getHotspotProfiles, oldRecharge = mikrotik.rechargeHotspotUser,
     oldCreate = mikrotik.createHotspotUser, oldUpdate = mikrotik.updateHotspotProfile;
   db.query = async (sql, params = []) => {
     calls.push({ sql, params });
-    if (sql.startsWith("SELECT * FROM transactions")) return { rows: [{ ...txState }] };
+    if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [{ ...smsState }] };
+    if (sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))")) return { rows: verifiedState ? [{ ...verifiedState }] : [] };
     if (sql.includes("key='hotspot_profile_metadata'")) return { rows: [{ value: JSON.stringify(PROFILE_METADATA) }] };
-    if (sql.startsWith("UPDATE transactions SET status='processing'")) {
-      if (txState.status !== "unmatched" || txState.used) return { rows: [] };
-      txState.status = "processing"; txState.used = true;
-      return { rows: [{ id: txState.id }] };
+    if (sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")) {
+      if (smsState.claimed_at) return { rows: [] };
+      smsState.claimed_at = new Date().toISOString(); smsState.claimed_by = params[0]; smsState.claim_flow = params[1];
+      return { rows: [{ id: smsState.id }] };
     }
-    if (sql.startsWith("UPDATE transactions SET status='unmatched'")) {
-      txState.status = "unmatched"; txState.used = false;
-      return { rows: [{ id: txState.id }] };
+    if (sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL")) {
+      smsState.claimed_at = null; smsState.claimed_by = null; smsState.claim_flow = null;
+      return { rows: [{ id: smsState.id }] };
     }
     throw new Error("Unexpected database query: " + sql);
   };
@@ -49,13 +52,18 @@ function installVerifyMocks(txState) {
     query: async (sql, params = []) => {
       calls.push({ sql, params, transactional: true });
       if (sql.startsWith("SELECT pg_advisory_xact_lock")) return { rows: [] };
+      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)")) {
+        verifiedState.id = 902; verifiedState.status = "processing"; verifiedState.used = true;
+        return { rows: [{ id: 902 }] };
+      }
+      if (sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1")) return { rows: [{ id: smsState.id }] };
       if (sql.startsWith("SELECT * FROM hotspot_vouchers")) return { rows: [] };
       if (sql.startsWith("INSERT INTO hotspot_vouchers")) return { rows: [{ id: 41, username: params[0], phone: params[6], status: "pending_claim" }] };
       if (sql.startsWith("INSERT INTO hotspot_voucher_payments")) return { rows: [] };
       if (sql.startsWith("UPDATE transactions SET status='processed'")) {
-        if (txState.status !== "processing") return { rows: [] };
-        txState.status = "processed";
-        return { rows: [{ id: txState.id }] };
+        if (verifiedState.status !== "processing") return { rows: [] };
+        verifiedState.status = "processed";
+        return { rows: [{ id: verifiedState.id }] };
       }
       throw new Error("Unexpected transactional query: " + sql);
     }
@@ -87,27 +95,29 @@ function verifiedRevenue(rows) {
     .reduce((total, r) => total + Number(r.amount || 0), 0);
 }
 
-test("wrong amount → 400 AMOUNT_MISMATCH, SMS stays unmatched, ৳0 revenue", async () => {
-  const txState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, status: "unmatched", used: false, matched_username: null };
-  const { calls, restore } = installVerifyMocks(txState);
+test("wrong amount → 400 AMOUNT_MISMATCH, SMS stays unclaimed, ৳0 revenue", async () => {
+  const smsState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, reference_user: null, service_type: null, raw_sms: "sms", claimed_at: null };
+  const verifiedState = { id: null, trx_id: "TXN-TEST-9", amount: 10, status: null, used: false };
+  const { calls, restore } = installVerifyMocks(smsState, verifiedState);
   try {
     const res = responseRecorder();
     await paymentController.verifyTrx(verifyBody({ amount: 20 }), res);
     assert.equal(res.statusCode, 400, JSON.stringify(res.body));
     assert.equal(res.body.code, "AMOUNT_MISMATCH");
-    assert.equal(txState.status, "unmatched", "a wrong-amount claim must not move the SMS out of unmatched");
-    assert.equal(txState.used, false);
-    assert.ok(!calls.some((call) => call.sql.startsWith("UPDATE transactions SET status='processing'")), "no claim may be taken on a wrong amount");
+    assert.equal(smsState.claimed_at, null, "a wrong-amount claim must not claim the SMS");
+    assert.equal(verifiedState.id, null, "a wrong-amount claim must not create a transactions row");
+    assert.ok(!calls.some((call) => call.sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")), "no claim may be taken on a wrong amount");
     assert.ok(!calls.some((call) => call.sql.startsWith("INSERT INTO hotspot_vouchers")), "no voucher may be staged on a wrong amount");
-    assert.equal(verifiedRevenue([txState]), 0);
+    assert.equal(verifiedRevenue([verifiedState].filter((r) => r.id)), 0);
   } finally {
     restore();
   }
 });
 
 test("correct TrxID + exact amount → verified/processed and counted", async () => {
-  const txState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, status: "unmatched", used: false, matched_username: null };
-  const { calls, restore } = installVerifyMocks(txState);
+  const smsState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, reference_user: null, service_type: null, raw_sms: "sms", claimed_at: null };
+  const verifiedState = { id: null, trx_id: "TXN-TEST-9", amount: 10, status: null, used: false };
+  const { calls, restore } = installVerifyMocks(smsState, verifiedState);
   try {
     const res = responseRecorder();
     await paymentController.verifyTrx(verifyBody({ amount: 10 }), res);
@@ -116,37 +126,39 @@ test("correct TrxID + exact amount → verified/processed and counted", async ()
     assert.equal(res.body.pending_activation, true);
     assert.equal(res.body.profile, "1-Hour");
     assert.equal(res.body.amount, 10);
-    assert.equal(txState.status, "processed", "a verified claim finalizes to processed");
-    assert.equal(txState.used, true);
+    assert.ok(smsState.claimed_at, "a verified claim marks the SMS claimed");
+    assert.equal(verifiedState.status, "processed", "a verified claim finalizes to processed");
+    assert.equal(verifiedState.used, true);
     assert.ok(calls.some((call) => call.sql.startsWith("INSERT INTO hotspot_voucher_payments")), "a verified claim records a Hotspot voucher payment");
-    assert.equal(verifiedRevenue([txState]), 10, "only the verified claim counts as revenue");
+    assert.equal(verifiedRevenue([verifiedState]), 10, "only the verified claim counts as revenue");
   } finally {
     restore();
   }
 });
 
 test("already-claimed TrxID → 409 ALREADY_CLAIMED, no second voucher, no double count", async () => {
-  const txState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, status: "processed", used: true, matched_username: "AA:BB:CC:DD:EE:01" };
-  const { calls, restore } = installVerifyMocks(txState);
+  const smsState = { id: 9, trx_id: "TXN-TEST-9", channel: "bkash", sender_phone: "01712345678", amount: 10, reference_user: null, service_type: null, raw_sms: "sms", claimed_at: "2026-12-07T00:00:00.000Z", claimed_by: "01712345678", claim_flow: "hotspot", transaction_id: 902 };
+  const verifiedState = { id: 902, trx_id: "TXN-TEST-9", amount: 10, status: "processed", used: true, matched_username: "01712345678" };
+  const { calls, restore } = installVerifyMocks(smsState, verifiedState);
   try {
     const res = responseRecorder();
     await paymentController.verifyTrx(verifyBody({ amount: 10 }), res);
     assert.equal(res.statusCode, 409, JSON.stringify(res.body));
     assert.equal(res.body.code, "ALREADY_CLAIMED");
     assert.ok(!calls.some((call) => call.sql.startsWith("INSERT INTO hotspot_vouchers")), "a claimed TrxID must not stage a second voucher");
-    assert.equal(verifiedRevenue([txState]), 10, "the original single verification still counts exactly once");
+    assert.equal(verifiedRevenue([verifiedState]), 10, "the original single verification still counts exactly once");
   } finally {
     restore();
   }
 });
 
 // Unclaimed SMS → ৳0 Hotspot earnings until claimed: the Hotspot report
-// summary counts only Hotspot-linked verified rows (see fix 5). The fake
-// evaluates the summary SQL the way Postgres would: the link gate in the
-// SQL decides which rows the SUM sees.
+// summary counts only Hotspot-linked verified rows (see fix 5). An unclaimed
+// SMS has no transactions row at all, so it cannot appear in the SUM. The
+// fake evaluates the summary SQL the way Postgres would: the link gate in
+// the SQL decides which rows the SUM sees.
 test("an unclaimed SMS contributes ৳0 to Hotspot earnings until claimed", async (t) => {
   const rows = [
-    { id: 21, amount: 500, status: "unmatched", used: false, channel: "bkash", claim_flow: null, matched_username: null, hotspotLinked: false },
     { id: 22, amount: 500, status: "PAID", used: true, channel: "bkash", claim_flow: "pppoe", matched_username: "customer-10006", hotspotLinked: false },
     { id: 23, amount: 10, status: "processed", used: true, channel: "bkash", claim_flow: "hotspot", matched_username: "AA:BB:CC:DD:EE:01", hotspotLinked: true }
   ];
@@ -168,8 +180,8 @@ test("an unclaimed SMS contributes ৳0 to Hotspot earnings until claimed", asyn
   const res = responseRecorder();
   await reportController.hotspot({ query: {} }, res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  // Only row 23 (claimed, Hotspot-linked, ৳10) counts. The unclaimed SMS
-  // (row 21) and the PPPoE PAID renewal (row 22) contribute ৳0.
+  // Only row 23 (claimed, Hotspot-linked, ৳10) counts. The PPPoE PAID
+  // renewal (row 22) contributes ৳0, and the unclaimed SMS has no row.
   assert.equal(Number(res.body.summary.earnings), 10);
   assert.equal(Number(res.body.summary.sales), 1);
   assert.equal(Number(res.body.summary.users), 1);

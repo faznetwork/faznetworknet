@@ -177,7 +177,8 @@ test("self-care renew accepts only a reference or matched_username link — phon
       db.query = async (sql, params = []) => {
         if (sql.includes("LEFT JOIN packages p")) return { rows: [customerRow] };
         if (sql.includes("FROM pppoe_users WHERE LOWER(username)")) return { rows: [{ id: 77, username: "customer-10006", phone: "01712345678" }] };
-        if (sql.includes("FROM transactions WHERE UPPER(TRIM(trx_id))")) return { rows: [txRow] };
+        if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [txRow] };
+        if (sql.includes("FROM transactions WHERE UPPER(TRIM(trx_id))")) return { rows: [] };
         throw new Error("Unexpected database query: " + sql);
       };
       const token = issueToken({ sub: "customer-10006", type: "pppoe", name: "Test Customer" });
@@ -185,7 +186,7 @@ test("self-care renew accepts only a reference or matched_username link — phon
       await controller.renew(requestWithCookie(token, { trxId: "TXN1" }), res);
       return res;
     };
-    const base = { trx_id: "TXN1", status: "unmatched", used: false, service_type: "pppoe", amount: 500, sender_phone: "01712345678" };
+    const base = { id: 55, trx_id: "TXN1", service_type: "pppoe", amount: 500, sender_phone: "01712345678", claimed_at: null };
     // Phone-alone: sender phone matches the registered phone, no reference.
     let res = await runRenew({ ...base, reference_user: "", matched_username: "" });
     assert.equal(res.statusCode, 403);
@@ -199,10 +200,12 @@ test("self-care renew accepts only a reference or matched_username link — phon
     res = await runRenew({ ...base, reference_user: "10006", matched_username: "" });
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.equal(manualCalls.length, 1);
-    // matched_username equal to the logged-in subscriber renews.
+    // A matched_username link alone no longer renews: only the Send Money
+    // Reference links a payment (the old matched-username path was removed
+    // with the unmatched rows — the webhook always sets reference_user).
     res = await runRenew({ ...base, reference_user: "", matched_username: "customer-10006" });
-    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(manualCalls.length, 1);
+    assert.equal(res.statusCode, 403, JSON.stringify(res.body));
+    assert.equal(manualCalls.length, 0, "a matched_username link alone must not reach manualMatch");
     // A reference belonging to another account is rejected.
     res = await runRenew({ ...base, reference_user: "other-user", matched_username: "" });
     assert.equal(res.statusCode, 403);

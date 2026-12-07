@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   trx_id VARCHAR(100) NOT NULL UNIQUE,
   sender_phone VARCHAR(40),
   amount NUMERIC(12,2) NOT NULL,
-  status VARCHAR(20) NOT NULL CHECK (status IN ('processed','unmatched','duplicate')),
+  status VARCHAR(20) NOT NULL CHECK (status IN ('processed','PAID','processing')),
   matched_username VARCHAR(100),
   raw_sms TEXT,
   used BOOLEAN NOT NULL DEFAULT FALSE,
@@ -248,6 +248,35 @@ CREATE TABLE IF NOT EXISTS payment_webhook_quarantine (
 );
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_quarantine_received
   ON payment_webhook_quarantine(received_at DESC);
+
+-- Internal raw-SMS inbox: every incoming MFS SMS is recorded here first.
+-- It is the ONLY place an unverified payment lives — a `transactions` row
+-- is created only when a payment is claimed and verified (Hotspot
+-- 'processed', PPPoE/wallet 'PAID', via the 'processing' intermediate).
+-- No UI lists this table, no revenue reads it, no customer payment history
+-- reads it. `claimed_at` is the claim flag (NULL = claimable); `transaction_id`
+-- links a claimed SMS to its verified transactions row. Rows older than 60
+-- days are pruned by jobs/rawSmsInboxCleanup.js (unclaimed rows, and claimed
+-- rows linked to a verified transaction; claimed-but-unlinked rows are kept).
+CREATE TABLE IF NOT EXISTS mfs_sms_inbox (
+  id BIGSERIAL PRIMARY KEY,
+  trx_id VARCHAR(100) NOT NULL UNIQUE,
+  channel VARCHAR(20),
+  sender_phone VARCHAR(40),
+  amount NUMERIC(12,2) NOT NULL,
+  reference_user VARCHAR(100),
+  service_type VARCHAR(20),
+  raw_sms TEXT,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  claimed_at TIMESTAMPTZ,
+  claimed_by VARCHAR(100),
+  claim_flow VARCHAR(40),
+  transaction_id BIGINT REFERENCES transactions(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_phone_lookup
+  ON mfs_sms_inbox(channel, sender_phone, amount, received_at);
+CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_claimed
+  ON mfs_sms_inbox(claimed_at) WHERE claimed_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS hotspot_vouchers (
   id BIGSERIAL PRIMARY KEY,
@@ -491,7 +520,7 @@ ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_channel_check;
 ALTER TABLE transactions ADD CONSTRAINT transactions_channel_check CHECK(channel IN ('bkash','nagad','rocket','upay','cash'));
 ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_status_check;
 -- Hotspot verification claims a transaction before calling RouterOS; keep this state durable on ambiguous failures.
-ALTER TABLE transactions ADD CONSTRAINT transactions_status_check CHECK(status IN ('processed','unmatched','duplicate','PAID','processing'));
+ALTER TABLE transactions ADD CONSTRAINT transactions_status_check CHECK(status IN ('processed','PAID','processing'));
 CREATE INDEX IF NOT EXISTS idx_customers_area_zone ON customers(area_zone);
 
 

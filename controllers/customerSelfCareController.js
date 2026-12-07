@@ -1,5 +1,6 @@
 const crypto=require("crypto");
 const db=require("../db");
+const rawSms=require("../services/rawSmsInbox");
 const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
 const customerUsageService=require("../services/customerUsageService");
@@ -116,21 +117,25 @@ async function renew(req,res){
   if(!c&&!u)return res.status(404).json({success:false,message:"Customer account not found."});
   const expected=Number(c?.monthly_bill??c?.linked_price??0);
   if(!(expected>0))return res.status(400).json({success:false,message:"Your billing amount is not configured. Contact support."});
-  const txResult=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trx]);
-  const tx=txResult.rows[0];
-  if(!tx)return res.status(404).json({success:false,message:"Transaction not found. Please wait for payment SMS verification."});
-  if(tx.used||String(tx.status||"").trim().toLowerCase()!=="unmatched")return res.status(409).json({success:false,message:"This transaction has already been used or cannot be verified."});
+  // The claimable record is the raw-SMS row. A TrxID that already has a
+  // verified transactions row was claimed before.
+  const sms=await rawSms.findByTrxId(db.query,trx);
+  let tx=null;
+  if(sms){
+   if(sms.claimed_at)return res.status(409).json({success:false,message:"This transaction has already been used or cannot be verified."});
+   tx=sms;
+  }else{
+   const verified=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trx]);
+   if(verified.rows.length)return res.status(409).json({success:false,message:"This transaction has already been used or cannot be verified."});
+   return res.status(404).json({success:false,message:"Transaction not found. Please wait for payment SMS verification."});
+  }
   if(tx.service_type&&String(tx.service_type).toLowerCase()!=="pppoe")return res.status(409).json({success:false,message:"This TrxID belongs to a different service type."});
-  const transactionUsername=String(tx.matched_username||"").trim().toLowerCase();
   const reference=String(tx.reference_user||"").trim().toLowerCase();
   const referenceMatches=Boolean(reference)&&[s.sub,c?.id,u?.id].filter(value=>value!==undefined&&value!==null&&String(value)!=="").some(value=>String(value).trim().toLowerCase()===reference);
   // Phone-alone never links a payment: only an exact reference match
-  // (username or numeric customer id) or a matched_username equal to the
-  // logged-in subscriber may renew. Anything else stays unmatched for
-  // manual verification by support.
-  const matchedToSelf=Boolean(transactionUsername)&&transactionUsername===s.sub.toLowerCase();
-  if(transactionUsername&&!matchedToSelf&&!referenceMatches)return res.status(403).json({success:false,message:"This TrxID is linked to another account."});
-  if(!matchedToSelf&&!referenceMatches)return res.status(403).json({success:false,message:"This payment could not be linked to your registered account. Contact support for manual verification."});
+  // (username or numeric customer id) may renew. Anything else stays
+  // unclaimed for manual verification by support.
+  if(!referenceMatches)return res.status(403).json({success:false,message:"This payment could not be linked to your registered account. Contact support for manual verification."});
   if(Math.round(Number(tx.amount)*100)!==Math.round(expected*100))return res.status(400).json({success:false,message:"Payment amount does not match your bill of ৳"+expected.toFixed(2)+".",expectedAmount:expected,paidAmount:Number(tx.amount)});
   // Use the same atomic claim, package-price validation, RouterOS renewal, DB finalization,
   // and reconciliation path as admin/public PPPoE payment matching.

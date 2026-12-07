@@ -73,7 +73,9 @@ test("new payment records and manual claims explicitly separate PPPoE and Hotspo
  assert.match(schema,/ADD COLUMN IF NOT EXISTS service_type VARCHAR\(20\)/);
  const webhook=source.slice(source.indexOf("async function webhook"),source.indexOf("async function dynamicWebhook"));
  assert.match(webhook,/service_type/);
- assert.match(webhook,/reference_user/);
- assert.match(source,/claim_flow='manual_hotspot',matched_username=\$2,service_type='hotspot'/);
- assert.match(source,/claim_flow='pppoe',matched_username=\$1,service_type='pppoe'/);
+ assert.match(webhook,/referenceUser:payment\.customerRef/);
+ assert.match(webhook,/rawSms\.recordRawSms/);
+ assert.match(source,/claimFlow:"manual_hotspot"/);
+ assert.match(source,/claimFlow:"pppoe"/);
+ assert.match(source,/serviceType:"hotspot"/);
 });

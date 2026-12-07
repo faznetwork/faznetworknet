@@ -59,15 +59,18 @@ function sessionReq(username, phone) {
 
 // ---------------------------------------------------------------------------
 // Service harness: extends the createFakeDb of test/customerWallet.test.js
-// with raw_sms on the tx row, per-customer balances, and the
-// wallet_topup_requests branches (insert / select / approve).
+// with per-customer balances and the wallet_topup_requests branches
+// (insert / select / approve). The `tx` fixture is the raw-SMS inbox row
+// (the claimable record); `state.verifiedTx` is the verified transactions
+// row created by a successful claim — null until claimed.
 // ---------------------------------------------------------------------------
 function createFakeDb({ balanceCents = 0, tx = null, requests = [] } = {}) {
   const state = {
     balances: new Map([[CUSTOMER_ID, balanceCents], [CUSTOMER2_ID, 0]]),
     ledger: [],
     nextLedgerId: 1,
-    tx: tx ? { ...tx, used: false, status: 'unmatched' } : null,
+    sms: tx ? { ...tx, claimed_at: null, transaction_id: null } : null,
+    verifiedTx: null,
     requests: (requests || []).map((r) => ({ ...r })),
     nextRequestId: (requests || []).reduce((m, r) => Math.max(m, r.id || 0), 0) + 1
   };
@@ -93,27 +96,64 @@ function createFakeDb({ balanceCents = 0, tx = null, requests = [] } = {}) {
         const found = state.ledger.find((row) => row.customer_id === values[0] && row.idempotency_key === values[1]);
         return { rows: found ? [found] : [] };
       }
-      if (sql.includes('FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE')) {
-        if (!state.tx || state.tx.trx_id !== values[0]) return { rows: [] };
-        return { rows: [{ ...state.tx }] };
+      // Raw-SMS inbox lookup, locked (findByTrxIdForUpdate and the approve
+      // path use the same SELECT). The SMS row is the claimable record.
+      if (sql.includes('FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))')) {
+        if (!state.sms || String(state.sms.trx_id).toUpperCase() !== String(values[0]).toUpperCase()) return { rows: [] };
+        return { rows: [{ ...state.sms }] };
       }
-      if (sql.includes("SET status='processing'")) {
-        if (!state.tx || state.tx.used || state.tx.status !== 'unmatched') return { rowCount: 0, rows: [] };
-        state.tx.used = true;
-        state.tx.status = 'processing';
-        return { rowCount: 1, rows: [{ id: state.tx.id }] };
+      // Atomic SMS claim (claimSms): only an unclaimed row can be claimed.
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET claimed_at=NOW(), claimed_by=$1, claim_flow=$2 WHERE id=$3 AND claimed_at IS NULL')) {
+        if (!state.sms || state.sms.claimed_at) return { rows: [] };
+        state.sms.claimed_at = new Date().toISOString();
+        state.sms.claimed_by = values[0];
+        state.sms.claim_flow = values[1];
+        return { rows: [{ id: state.sms.id }] };
       }
-      // Approve's claim of an arrived TrxID (before the generic PAID branch).
-      if (sql.includes("SET status='PAID', used=true, claimed_at=COALESCE")) {
-        if (state.tx && state.tx.trx_id === values[1] && !state.tx.used) {
-          state.tx.used = true;
-          state.tx.status = 'PAID';
+      // Approve's best-effort SMS mark (claimed + linked to the verified row).
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET claimed_at=NOW(), claimed_by=$1, claim_flow=$2, transaction_id=$3 WHERE id=$4')) {
+        if (state.sms && state.sms.id === Number(values[3])) {
+          state.sms.claimed_at = new Date().toISOString();
+          state.sms.claimed_by = values[0];
+          state.sms.claim_flow = values[1];
+          state.sms.transaction_id = values[2];
         }
         return { rowCount: 1, rows: [] };
       }
-      if (sql.includes("SET status='PAID'")) {
-        if (state.tx) state.tx.status = 'PAID';
+      // Create the verified transactions row (createVerifiedTransaction).
+      if (sql.startsWith('INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)')) {
+        if (state.verifiedTx && String(state.verifiedTx.trx_id).toUpperCase() === String(values[1]).toUpperCase()) return { rows: [] };
+        state.verifiedTx = { id: 8001, trx_id: values[1], status: 'processing', used: true };
+        return { rows: [{ id: 8001 }] };
+      }
+      // Approve's verified PAID row: ON CONFLICT (trx_id) DO NOTHING.
+      if (sql.startsWith('INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,used,claimed_at,claimed_by,claim_flow,service_type,reference_user)')) {
+        if (state.verifiedTx && String(state.verifiedTx.trx_id).toUpperCase() === String(values[1]).toUpperCase()) return { rows: [] };
+        state.verifiedTx = { id: 8001, trx_id: values[1], status: 'PAID', used: true };
+        return { rows: [{ id: 8001 }] };
+      }
+      if (sql.startsWith('SELECT id FROM transactions WHERE UPPER(TRIM(trx_id))')) {
+        return { rows: state.verifiedTx ? [{ id: state.verifiedTx.id }] : [] };
+      }
+      // Link the SMS row to its verified transactions row.
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET transaction_id=$1')) {
+        if (state.sms) state.sms.transaction_id = values[0];
+        return { rows: [{ id: state.sms ? state.sms.id : null }] };
+      }
+      // Release an SMS claim (rollback path).
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET claimed_at=NULL')) {
+        if (state.sms) { state.sms.claimed_at = null; state.sms.claimed_by = null; state.sms.claim_flow = null; state.sms.transaction_id = null; }
+        return { rows: [{ id: state.sms ? state.sms.id : null }] };
+      }
+      // Finalize the verified row to PAID.
+      if (sql.startsWith("UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'")) {
+        if (state.verifiedTx && state.verifiedTx.id === Number(values[0])) state.verifiedTx.status = 'PAID';
         return { rowCount: 1, rows: [] };
+      }
+      // Rollback path: delete the intermediate processing row.
+      if (sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'")) {
+        if (state.verifiedTx && state.verifiedTx.id === Number(values[0])) state.verifiedTx = null;
+        return { rows: [{ id: values[0] }] };
       }
       if (sql.includes('UPDATE customers SET wallet_balance=')) {
         const balanceAfterCents = wallet.moneyCents(values[0]);
@@ -628,7 +668,7 @@ test('Send Money still works through the new method/channel params', async (t) =
   assert.equal(res.payload.amount, 500);
   assert.ok(res.payload.ledgerId);
   assert.equal(txDb.state.ledger.length, 1);
-  assert.equal(txDb.state.tx.status, 'PAID');
+  assert.equal(txDb.state.verifiedTx.status, 'PAID');
 });
 
 test('backward compat: no method/channel tops up as Send Money, and method send_money is honoured as the channel', async (t) => {
@@ -646,7 +686,8 @@ test('backward compat: no method/channel tops up as Send Money, and method send_
   await selfCare.topupWallet({ ...sessionReq(USERNAME, PHONE), body: { trxId: 'SMTEST002', amount: 500, verificationToken: token1 } }, plain);
   assert.equal(plain.statusCode, 200, JSON.stringify(plain.payload));
   assert.equal(plain.payload.balance, 500);
-  txDb.state.tx = { id: 7002, trx_id: 'SMTEST003', amount: '500.00', service_type: 'pppoe', reference_user: USERNAME, matched_username: null, sender_phone: PHONE, raw_sms: SEND_MONEY_SMS, used: false, status: 'unmatched' };
+  txDb.state.sms = { id: 7002, trx_id: 'SMTEST003', amount: '500.00', service_type: 'pppoe', reference_user: USERNAME, matched_username: null, sender_phone: PHONE, raw_sms: SEND_MONEY_SMS, claimed_at: null, transaction_id: null };
+  txDb.state.verifiedTx = null;
   // Age the first OTP row past the 60s resend cooldown so the second send is allowed.
   fake.verifications.forEach((v) => { v.created_at = new Date(Date.now() - 61000); });
   const token2 = await issueWalletToken(fake, USERNAME, PHONE);
@@ -673,7 +714,7 @@ test('Cash In credits on a Nagad Cash In SMS record (controller level)', async (
   assert.equal(res.payload.balance, 3350);
   assert.equal(txDb.state.ledger.length, 1);
   assert.equal(txDb.state.ledger[0].type, 'topup');
-  assert.equal(txDb.state.tx.status, 'PAID');
+  assert.equal(txDb.state.verifiedTx.status, 'PAID');
 });
 
 // ---------------------------------------------------------------------------
@@ -693,8 +734,8 @@ test('Cash In credits on a bKash Cash In SMS record', async (t) => {
   assert.equal(fake.state.balances.get(CUSTOMER_ID), 50000);
   assert.equal(fake.state.ledger.length, 1);
   assert.equal(fake.state.ledger[0].reference_trx_id, 'BKTEST001');
-  assert.equal(fake.state.tx.status, 'PAID');
-  assert.equal(fake.state.tx.used, true);
+  assert.equal(fake.state.verifiedTx.status, 'PAID');
+  assert.ok(fake.state.sms.claimed_at, 'the SMS row is marked claimed');
 });
 
 test('Cash In with the wrong amount is rejected with TRX_AMOUNT_MISMATCH', async (t) => {
@@ -706,8 +747,8 @@ test('Cash In with the wrong amount is rejected with TRX_AMOUNT_MISMATCH', async
   );
   assert.equal(fake.state.balances.get(CUSTOMER_ID), 0);
   assert.equal(fake.state.ledger.length, 0);
-  assert.equal(fake.state.tx.status, 'unmatched');
-  assert.equal(fake.state.tx.used, false);
+  assert.equal(fake.state.sms.claimed_at, null, 'a rejected claim leaves the SMS unclaimed');
+  assert.equal(fake.state.verifiedTx, null, 'a rejected claim creates no transactions row');
 });
 
 test('a Send Money record submitted as Cash In is rejected with TRX_NOT_ELIGIBLE', async (t) => {
@@ -722,8 +763,8 @@ test('a Send Money record submitted as Cash In is rejected with TRX_NOT_ELIGIBLE
   );
   assert.equal(fake.state.balances.get(CUSTOMER_ID), 0);
   assert.equal(fake.state.ledger.length, 0);
-  assert.equal(fake.state.tx.status, 'unmatched');
-  assert.equal(fake.state.tx.used, false);
+  assert.equal(fake.state.sms.claimed_at, null, 'a rejected claim leaves the SMS unclaimed');
+  assert.equal(fake.state.verifiedTx, null, 'a rejected claim creates no transactions row');
 });
 
 test('a Cash In record linked to another customer by reference is rejected', async (t) => {
@@ -859,11 +900,12 @@ test('admin approve marks an arrived TrxID used/PAID so it cannot be claimed aga
   });
   t.mock.method(db, 'withTransaction', fake.withTransaction);
   // The TrxID arrives in the SMS logs between the request and the approval.
-  fake.state.tx = { ...cashInTx(), used: false, status: 'unmatched' };
+  fake.state.sms = { ...cashInTx(), claimed_at: null, transaction_id: null };
   const result = await wallet.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: 'admin' });
   assert.equal(result.balanceAfter, 3350);
-  assert.equal(fake.state.tx.used, true);
-  assert.equal(fake.state.tx.status, 'PAID');
+  assert.ok(fake.state.sms.claimed_at, 'the arrived SMS row is marked claimed');
+  assert.equal(fake.state.sms.transaction_id, 8001, 'the SMS row links to the verified PAID row');
+  assert.equal(fake.state.verifiedTx.status, 'PAID');
   // A later top-up with the same TrxID replays the ledger row, never credits twice.
   const replay = await wallet.topupWithCashIn({ customerId: CUSTOMER_ID, trxId: '76TEST001', amount: 3350, method: 'nagad', createdBy: 'self-care:' + USERNAME });
   assert.equal(replay.replayed, true);

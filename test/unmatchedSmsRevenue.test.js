@@ -1,12 +1,15 @@
 "use strict";
-// Regression: an unmatched (or stuck in-flight) incoming SMS must contribute
+// Regression: a raw-SMS inbox row (or stuck in-flight claim) must contribute
 // ৳0 to every revenue total. Verified = status IN ('processed','PAID') only.
+// There is no `unmatched` transactions row any more: an SMS that does not
+// match a customer lives ONLY in mfs_sms_inbox, which no revenue query
+// touches.
 //
 // The controllers send raw SQL to Postgres; the fake db below evaluates each
 // revenue query against an in-memory transactions table by reading the status
 // predicate OUT OF THE SQL ITSELF, exactly as Postgres would. If a fix is
 // reverted (unfiltered SUM, or the `OR used=TRUE` loophole), the fake sums
-// the unmatched/processing rows too and the expected totals below fail.
+// the processing rows too and the expected totals below fail.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const db = require("../db");
@@ -25,14 +28,13 @@ function res() {
 }
 
 // Mixed-status fixture. Expected verified total = 500 + 500 + 100 = 1100
-// (rows 1, 2, 6). Row 3 is an unmatched personal transfer, row 4 is a stuck
-// in-flight claim (processing + used=true), row 5 is a duplicate.
+// (rows 1, 2, 6). Row 4 is a stuck in-flight claim (processing + used=true).
+// There is no unmatched/duplicate row: those statuses no longer exist in
+// transactions — an unmatched SMS lives only in mfs_sms_inbox.
 const MIXED = [
   { id: 1, amount: 500, status: "processed",  used: true,  channel: "bkash", claim_flow: "pppoe",   matched_username: "customer-10006", hotspotLinked: false },
   { id: 2, amount: 500, status: "PAID",       used: true,  channel: "cash",  claim_flow: "pppoe",   matched_username: "customer-10007", hotspotLinked: false },
-  { id: 3, amount: 500, status: "unmatched",  used: false, channel: "bkash", claim_flow: null,      matched_username: null,             hotspotLinked: false },
   { id: 4, amount: 300, status: "processing", used: true,  channel: "bkash", claim_flow: "hotspot", matched_username: "AA:BB:CC:DD:EE:FF", hotspotLinked: true },
-  { id: 5, amount: 200, status: "duplicate",  used: false, channel: "nagad", claim_flow: null,      matched_username: null,             hotspotLinked: false },
   { id: 6, amount: 100, status: "processed",  used: false, channel: "nagad", claim_flow: "hotspot", matched_username: "AA:BB:CC:DD:EE:01", hotspotLinked: true }
 ];
 const VERIFIED_TOTAL = 1100; // 500 + 500 + 100
@@ -81,18 +83,20 @@ function installFake(t, rows) {
       return { rows: [{ today_collection: sum(inScope), processed_today: rows.filter((r) => r.status === "processed" || r.status === "PAID").length }] };
     }
     // paymentController.list() summary — total_received is FILTER-scoped,
-    // total_transactions / unmatched_count are ledger diagnostics (all rows).
+    // total_transactions is a ledger diagnostic (all rows). There is no
+    // unmatched_count any more.
     if (s.includes("AS total_received")) {
       const filteredSum = /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/.test(s)
         ? sum(rows.filter((r) => r.status === "processed" || r.status === "PAID"))
         : sum(rows);
-      return { rows: [{ total_received: filteredSum, total_transactions: rows.length, unmatched_count: rows.filter((r) => r.status === "unmatched").length }] };
+      return { rows: [{ total_received: filteredSum, total_transactions: rows.length }] };
     }
     // paymentController.list() count + page rows
     if (s.startsWith("SELECT COUNT(*)::int AS count FROM transactions t")) return { rows: [{ count: rows.length }] };
     if (s.startsWith("SELECT t.*, CASE WHEN")) return { rows: [] };
-    // paymentController.summary() recent rows (ledger view, not a total)
-    if (s.startsWith("SELECT * FROM transactions ORDER BY created_at DESC LIMIT 8")) return { rows: [] };
+    // paymentController.summary() recent rows (ledger view, not a total) —
+    // status-filtered to verified rows only.
+    if (s.startsWith("SELECT * FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 8")) return { rows: [] };
     // dashboardController.stats() today + MTD
     if (s.includes("AS amount,COUNT(*)::int AS count FROM transactions")) {
       return { rows: [{ amount: sum(inScope), count: inScope.length }] };
@@ -149,7 +153,7 @@ async function runAllTotals(rows, iface) {
     paymentProcessedToday: Number(paymentSummary.body.summary.processed_today),
     listTotalReceived: Number(listRes.body.summary.total_received),
     listTotalTransactions: Number(listRes.body.summary.total_transactions),
-    listUnmatchedCount: Number(listRes.body.summary.unmatched_count),
+    listHasUnmatchedCount: "unmatched_count" in (listRes.body.summary || {}),
     statsToday: Number(statsRes.body.billing.todayAmount),
     statsTodayCount: Number(statsRes.body.billing.todayTransactions),
     statsMtd: Number(statsRes.body.billing.mtdAmount),
@@ -167,7 +171,7 @@ async function runAllTotals(rows, iface) {
   };
 }
 
-test("unmatched SMS contributes ৳0: mixed statuses sum only processed/PAID", async (t) => {
+test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", async (t) => {
   const calls = installFake(t, MIXED);
   const totals = await runAllTotals(MIXED, "aggregate");
 
@@ -175,7 +179,7 @@ test("unmatched SMS contributes ৳0: mixed statuses sum only processed/PAID", a
   assert.equal(totals.paymentProcessedToday, VERIFIED_COUNT);
   assert.equal(totals.listTotalReceived, VERIFIED_TOTAL);
   assert.equal(totals.listTotalTransactions, MIXED.length, "ledger diagnostics still count every row");
-  assert.equal(totals.listUnmatchedCount, 1, "ledger diagnostics still count the unmatched row");
+  assert.equal(totals.listHasUnmatchedCount, false, "the list summary must not return an unmatched_count");
   assert.equal(totals.statsToday, VERIFIED_TOTAL);
   assert.equal(totals.statsTodayCount, VERIFIED_COUNT);
   assert.equal(totals.statsMtd, VERIFIED_TOTAL);
@@ -204,16 +208,20 @@ test("unmatched SMS contributes ৳0: mixed statuses sum only processed/PAID", a
   assert.doesNotMatch(sql, /OR used=TRUE/);
   assert.doesNotMatch(sql, /OR t\.used=TRUE/);
   assert.doesNotMatch(sql, /'success'/);
+  assert.doesNotMatch(sql, /mfs_sms_inbox/, "no revenue query may read the raw-SMS inbox");
 });
 
-test("a lone unmatched SMS totals exactly ৳0 in every revenue total", async (t) => {
-  const onlyUnmatched = [{ id: 9, amount: 500, status: "unmatched", used: false, channel: "bkash", claim_flow: null, matched_username: null, hotspotLinked: false }];
-  installFake(t, onlyUnmatched);
-  const totals = await runAllTotals(onlyUnmatched, "ether1");
+test("an inbox-only SMS (no transactions row) totals exactly ৳0 in every revenue total", async (t) => {
+  // The SMS lives only in mfs_sms_inbox, so the transactions table is
+  // empty: every total is 0 and the ledger lists nothing.
+  const noRows = [];
+  const calls = installFake(t, noRows);
+  const totals = await runAllTotals(noRows, "ether1");
   assert.equal(totals.paymentToday, 0);
   assert.equal(totals.listTotalReceived, 0);
-  assert.equal(totals.listTotalTransactions, 1, "the ledger still lists the row");
-  assert.equal(totals.listUnmatchedCount, 1);
+  assert.equal(totals.listTotalTransactions, 0, "no transactions row exists for an inbox-only SMS");
+  assert.equal(totals.listHasUnmatchedCount, false);
+  assert.doesNotMatch(calls.join("\n"), /mfs_sms_inbox/, "no revenue query may read the raw-SMS inbox");
   assert.equal(totals.statsToday, 0);
   assert.equal(totals.statsTodayCount, 0);
   assert.equal(totals.statsMtd, 0);
@@ -243,17 +251,19 @@ test("boundary: a stuck `processing` claim with used=true is NOT revenue", async
 });
 
 // ---------------------------------------------------------------------------
-// Fix 7: wallet approveTopupRequest may only claim an `unmatched` row.
-// The fake honours the status predicate the SQL itself carries: if the
-// UPDATE lacks LOWER(status)='unmatched', a non-unmatched row gets flipped
-// and the test below fails.
+// Fix 7: wallet approveTopupRequest claims an arrived SMS from
+// mfs_sms_inbox and records a verified PAID transactions row for it.
+// The fake mirrors Postgres: the INSERT is ON CONFLICT (trx_id) DO NOTHING,
+// so a TrxID that already has a verified row is linked, never duplicated;
+// an already-claimed SMS is never re-claimed.
 // ---------------------------------------------------------------------------
 const CUSTOMER_ID = 10006;
-function createWalletFake({ tx }) {
+function createWalletFake({ sms, existingTx }) {
   const state = {
     balanceCents: 0,
     ledger: [],
-    tx: tx ? { ...tx } : null,
+    sms: sms ? { ...sms } : null,
+    txRows: existingTx ? [{ ...existingTx }] : [],
     requests: [{ id: 1, customer_id: CUSTOMER_ID, trx_id: "76TEST001", amount: "1200.00", method: "nagad", channel: "cash_in", status: "pending" }]
   };
   const client = {
@@ -278,14 +288,27 @@ function createWalletFake({ tx }) {
         state.ledger.push(row);
         return { rowCount: 1, rows: [{ id: row.id }] };
       }
-      if (sql.includes("SET status='PAID', used=true, claimed_at=COALESCE")) {
-        // Only claim when the SQL's own predicate allows this row: unmatched
-        // status and unused. Mirrors Postgres evaluating the WHERE clause.
-        const requiresUnmatched = sql.includes("LOWER(status)='unmatched'");
-        const statusOk = !requiresUnmatched || String(state.tx?.status || "").toLowerCase() === "unmatched";
-        if (state.tx && state.tx.trx_id === values[1] && !state.tx.used && statusOk) {
-          state.tx.used = true;
-          state.tx.status = "PAID";
+      if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) {
+        const found = state.sms && String(state.sms.trx_id).toUpperCase() === String(values[0]).toUpperCase() ? state.sms : null;
+        return { rows: found ? [{ ...found }] : [] };
+      }
+      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,used,claimed_at,claimed_by,claim_flow,service_type,reference_user)")) {
+        // ON CONFLICT (trx_id) DO NOTHING: an existing verified row wins.
+        if (state.txRows.some((row) => String(row.trx_id).toUpperCase() === String(values[1]).toUpperCase())) return { rows: [] };
+        const row = { id: 7001, trx_id: values[1], status: "PAID", used: true };
+        state.txRows.push(row);
+        return { rows: [{ id: row.id }] };
+      }
+      if (sql.startsWith("SELECT id FROM transactions WHERE UPPER(TRIM(trx_id))")) {
+        const found = state.txRows.find((row) => String(row.trx_id).toUpperCase() === String(values[0]).toUpperCase());
+        return { rows: found ? [{ id: found.id }] : [] };
+      }
+      if (sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")) {
+        if (state.sms && state.sms.id === Number(values[3])) {
+          state.sms.claimed_at = new Date().toISOString();
+          state.sms.claimed_by = values[0];
+          state.sms.claim_flow = values[1];
+          state.sms.transaction_id = values[2];
         }
         return { rowCount: 1, rows: [] };
       }
@@ -301,22 +324,39 @@ function createWalletFake({ tx }) {
   return { state, withTransaction: (callback) => callback(client) };
 }
 
-test("wallet approve claims an arrived unmatched TrxID as PAID", async (t) => {
-  const fake = createWalletFake({ tx: { id: 7001, trx_id: "76TEST001", status: "unmatched", used: false } });
+test("wallet approve claims an arrived SMS as a verified PAID row", async (t) => {
+  const fake = createWalletFake({ sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: null, transaction_id: null } });
   t.mock.method(db, "withTransaction", fake.withTransaction);
   const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
   assert.equal(result.balanceAfter, 1200);
-  assert.equal(fake.state.tx.status, "PAID");
-  assert.equal(fake.state.tx.used, true);
+  assert.equal(fake.state.txRows.length, 1, "one verified PAID transactions row is recorded");
+  assert.equal(fake.state.txRows[0].status, "PAID");
+  assert.ok(fake.state.sms.claimed_at, "the SMS row is marked claimed");
+  assert.equal(fake.state.sms.transaction_id, 7001, "the SMS row links to the verified row");
   assert.equal(fake.state.requests[0].status, "approved");
 });
 
-test("wallet approve must NOT claim a row that is already verified (processed, unused)", async (t) => {
-  const fake = createWalletFake({ tx: { id: 7001, trx_id: "76TEST001", status: "processed", used: false } });
+test("wallet approve must NOT re-claim an SMS that is already claimed", async (t) => {
+  const fake = createWalletFake({ sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: "2026-12-07T00:00:00.000Z", claimed_by: "customer-10006", claim_flow: "wallet", transaction_id: 7001 }, existingTx: { id: 7001, trx_id: "76TEST001", status: "PAID", used: true } });
   t.mock.method(db, "withTransaction", fake.withTransaction);
   const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
   assert.equal(result.balanceAfter, 1200, "the wallet credit itself still succeeds");
-  assert.equal(fake.state.tx.status, "processed", "a verified PPPoE payment must not be re-stamped PAID for the wallet");
-  assert.equal(fake.state.tx.used, false);
+  assert.equal(fake.state.txRows.length, 1, "no second transactions row is created");
+  assert.equal(fake.state.sms.claimed_at, "2026-12-07T00:00:00.000Z", "the earlier claim is untouched");
+  assert.equal(fake.state.sms.transaction_id, 7001);
+  assert.equal(fake.state.requests[0].status, "approved");
+});
+
+test("wallet approve links the SMS to the existing verified row instead of duplicating it", async (t) => {
+  const fake = createWalletFake({
+    sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: null, transaction_id: null },
+    existingTx: { id: 7001, trx_id: "76TEST001", status: "PAID", used: true }
+  });
+  t.mock.method(db, "withTransaction", fake.withTransaction);
+  const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
+  assert.equal(result.balanceAfter, 1200);
+  assert.equal(fake.state.txRows.length, 1, "ON CONFLICT DO NOTHING leaves the one verified row");
+  assert.ok(fake.state.sms.claimed_at, "the SMS row is marked claimed");
+  assert.equal(fake.state.sms.transaction_id, 7001, "the SMS row links to the existing verified row");
   assert.equal(fake.state.requests[0].status, "approved");
 });

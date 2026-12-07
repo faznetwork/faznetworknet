@@ -28,7 +28,8 @@ function createFakeDb({ balanceCents, tx }) {
     balanceCents,
     ledger: [],
     nextLedgerId: 1,
-    tx: tx ? { ...tx, used: false, status: 'unmatched' } : null
+    sms: tx ? { ...tx, claimed_at: null, transaction_id: null } : null,
+    verifiedTx: null
   };
   let queue = Promise.resolve();
   const client = {
@@ -45,18 +46,27 @@ function createFakeDb({ balanceCents, tx }) {
         const found = state.ledger.find((row) => row.customer_id === values[0] && row.idempotency_key === values[1]);
         return { rows: found ? [found] : [] };
       }
-      if (sql.includes('FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE')) {
-        if (!state.tx || state.tx.trx_id !== values[0]) return { rows: [] };
-        return { rows: [{ ...state.tx }] };
+      if (sql.includes('FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))')) {
+        if (!state.sms || String(state.sms.trx_id).toUpperCase() !== String(values[0]).toUpperCase()) return { rows: [] };
+        return { rows: [{ ...state.sms }] };
       }
-      if (sql.includes("SET status='processing'")) {
-        if (!state.tx || state.tx.used || state.tx.status !== 'unmatched') return { rowCount: 0, rows: [] };
-        state.tx.used = true;
-        state.tx.status = 'processing';
-        return { rowCount: 1, rows: [{ id: state.tx.id }] };
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET claimed_at=NOW(), claimed_by=$1, claim_flow=$2 WHERE id=$3 AND claimed_at IS NULL')) {
+        if (!state.sms || state.sms.claimed_at) return { rows: [] };
+        state.sms.claimed_at = new Date().toISOString();
+        state.sms.claimed_by = values[0];
+        state.sms.claim_flow = values[1];
+        return { rows: [{ id: state.sms.id }] };
       }
-      if (sql.includes("SET status='PAID'")) {
-        if (state.tx) state.tx.status = 'PAID';
+      if (sql.startsWith('INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)')) {
+        state.verifiedTx = { id: 8001, trx_id: values[1], status: 'processing', used: true };
+        return { rows: [{ id: 8001 }] };
+      }
+      if (sql.startsWith('UPDATE mfs_sms_inbox SET transaction_id=$1')) {
+        if (state.sms) state.sms.transaction_id = values[0];
+        return { rows: [{ id: state.sms ? state.sms.id : null }] };
+      }
+      if (sql.startsWith("UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'")) {
+        if (state.verifiedTx) state.verifiedTx.status = 'PAID';
         return { rowCount: 1, rows: [] };
       }
       if (sql.includes('UPDATE customers SET wallet_balance=')) {
@@ -136,7 +146,7 @@ test('duplicate TrxID never double-credits: the second submission replays', asyn
   assert.equal(second.balanceAfter, 500);
   assert.equal(fake.state.ledger.length, 1);
   assert.equal(fake.state.balanceCents, 50000);
-  assert.equal(fake.state.tx.status, 'PAID');
+  assert.equal(fake.state.verifiedTx.status, 'PAID');
 });
 
 test('concurrent debits cannot overdraw: exactly one succeeds, the other gets INSUFFICIENT_BALANCE', async (t) => {

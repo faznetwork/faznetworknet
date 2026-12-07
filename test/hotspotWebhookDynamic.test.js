@@ -19,8 +19,10 @@ function profileMetadata(){
 function pendingVoucher(overrides={}){
   return {id:41,username:"PENDING-01712345678",password:"01712345678",profile:"1-Hour",profile_id:"pkg-1-hour",validity:"1h",price:10,status:"pending_claim",phone:"01712345678",server:"all",time_limit:"1h",data_limit:null,mac_address:null,comment:"FAZ|PENDING|PROFILE=1-Hour",first_login_at:null,expires_at:null,...overrides};
 }
+// The claimable record is the raw-SMS inbox row; the verified transactions
+// row is created by the claim (id 902 below).
 function paymentTransaction(id=5,amount=10){
-  return {id,trx_id:"TXN-TEST-5",channel:"bkash",sender_phone:"01712345678",amount,status:"unmatched",used:false,matched_username:null};
+  return {id,trx_id:"TXN-TEST-5",channel:"bkash",sender_phone:"01712345678",amount,reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null};
 }
 
 test("Admin creates exactly one unused voucher and never provisions a direct RouterOS subscriber",async()=>{
@@ -140,13 +142,17 @@ test("verifyTrx validates payment and stages a pending phone package without Rou
   let routerWrites=0,claimCount=0,stageCount=0;
   try{
     db.query=async(sql,params=[])=>{
-      if(sql.startsWith("SELECT * FROM transactions"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
       if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata())}]};
-      if(sql.startsWith("UPDATE transactions SET status='processing'")){claimCount++;return {rows:[{id:5}]};}
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){claimCount++;return {rows:[{id:5}]};}
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:5}]};
       throw new Error("Unexpected database query: "+sql);
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
       if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+      if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:902}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:5}]};
       if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:[]};
       if(sql.startsWith("INSERT INTO hotspot_vouchers")){
         stageCount++;
@@ -154,10 +160,11 @@ test("verifyTrx validates payment and stages a pending phone package without Rou
         assert.equal(params[1],"01712345678");
         assert.equal(params[9],"pkg-1-hour");
         assert.equal(params[10],null);
+        assert.equal(params[13],902,"the voucher links the verified transactions row");
         return {rows:[{id:41,username:params[0],phone:params[6],status:"pending_claim"}]};
       }
       if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[]};
-      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:5}]};
+      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:902}]};
       throw new Error("Unexpected transactional query: "+sql);
     }});
     mikrotik.getHotspotProfiles=async()=>oneHourProfile();
@@ -189,14 +196,18 @@ test("verifyTrx accepts TrxID and package with no customer phone",async()=>{
   let paymentPhone=null,claimParams=null,routerWrites=0;
   try{
     db.query=async(sql,params=[])=>{
-      if(sql.startsWith("SELECT * FROM transactions"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
       if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata())}]};
-      if(sql.startsWith("UPDATE transactions SET status='processing'")){claimParams=params;return {rows:[{id:5}]};}
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){claimParams=params;return {rows:[{id:5}]};}
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:5}]};
       if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active'"))return {rows:[{id:41,username:mac,status:"active",expires_at:params[2]}]};
       throw new Error("Unexpected database query: "+sql);
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
       if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+      if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:902}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:5}]};
       if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:[]};
       if(sql.startsWith("INSERT INTO hotspot_vouchers")){
         assert.equal(params[0],mac,"MAC is the Hotspot username when no phone is supplied");
@@ -204,7 +215,7 @@ test("verifyTrx accepts TrxID and package with no customer phone",async()=>{
         return {rows:[{id:41,username:params[0],password:params[1],profile:params[2],profile_id:params[9],phone:params[6],status:"pending_claim",server:"all",mac_address:params[10],comment:params[5],first_login_at:params[11],expires_at:params[12]}]};
       }
       if(sql.startsWith("INSERT INTO hotspot_voucher_payments")){paymentPhone=params[2];return {rows:[]};}
-      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:5}]};
+      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:902}]};
       throw new Error("Unexpected transactional query: "+sql);
     }});
     mikrotik.getHotspotProfiles=async()=>oneHourProfile();
@@ -215,7 +226,7 @@ test("verifyTrx accepts TrxID and package with no customer phone",async()=>{
     assert.equal(res.body.success,true);
     assert.equal(res.body.username,mac);
     assert.equal(res.body.phone,"");
-    assert.deepEqual(claimParams,[mac,"TXN-TEST-5"],"the MAC, not a phone number, identifies the claim");
+    assert.deepEqual(claimParams,[mac,"hotspot",5],"the MAC, not a phone number, identifies the claim");
     assert.equal(paymentPhone,"","the payment ledger accepts an empty optional phone");
     assert.equal(routerWrites,1,"the MAC-bound package is provisioned without requiring a phone");
   }finally{
@@ -229,21 +240,25 @@ test("verifyTrx recharges an expired MAC-bound voucher and updates the submitted
   const mac="AA:BB:CC:DD:EE:FF";
   try{
     db.query=async(sql,params=[])=>{
-      if(sql.startsWith("SELECT * FROM transactions"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[paymentTransaction(5,10)]};
+      if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
       if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata())}]};
-      if(sql.startsWith("UPDATE transactions SET status='processing'"))return {rows:[{id:5}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:5}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:5}]};
       if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active'"))return {rows:[{id:41,username:mac,status:"active",expires_at:params[2]}]};
       throw new Error("Unexpected database query: "+sql);
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
       if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+      if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:902}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:5}]};
       if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:[pendingVoucher({id:41,username:mac,password:mac,mac_address:mac,phone:"01711111111",status:"expired",expires_at:new Date(Date.now()-86400000),profile:"1-Hour"})]};
       if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1")){
         stagedSql=sql;updatedPhone=params[6];
         return {rows:[pendingVoucher({id:41,username:params[0],password:params[1],mac_address:params[10],phone:params[6],status:"pending_claim",comment:params[5],first_login_at:params[11],expires_at:params[12],profile:params[2],server:"all"})]};
       }
       if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[]};
-      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:5}]};
+      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:902}]};
       throw new Error("Unexpected transactional query: "+sql);
     }});
     mikrotik.getHotspotProfiles=async()=>oneHourProfile();
@@ -463,7 +478,13 @@ test("verifyTrx treats an absent or malformed phone as optional and proceeds to 
   const oldQuery=db.query;
   let lookedUp=false,lookupParams=[];
   try{
-    db.query=async(sql,params=[])=>{if(sql.startsWith("SELECT * FROM transactions")){lookedUp=true;lookupParams=params;return {rows:[]};}throw new Error("Unexpected query: "+sql);};
+    db.query=async(sql,params=[])=>{
+      // The TrxID lookup is the raw-SMS inbox query; a miss there falls
+      // through to the verified-row check, which also returns nothing.
+      if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")){lookedUp=true;lookupParams=params;return {rows:[]};}
+      if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
+      throw new Error("Unexpected query: "+sql);
+    };
     for(const phone of ["","12345",undefined]){
       lookedUp=false;lookupParams=[];
       const body={service_type:"hotspot",mac:"AA:BB:CC:DD:EE:FF",trxId:"TXN",amount:10,profile_id:"pkg-1-hour"};

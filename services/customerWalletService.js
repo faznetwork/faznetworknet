@@ -29,6 +29,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const { logAuditAction } = require('../utils/auditLogger');
 const { classifyPaymentKind } = require('./paymentWebhookParser');
+const rawSms = require('./rawSmsInbox');
 
 const MIN_TOPUP = 100;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,120}$/;
@@ -198,14 +199,11 @@ async function topupWithTrx({ customerId, trxId, amount, createdBy }) {
         amount: Number(existing.amount)
       };
     }
-    // (d) Load the payment row, locked.
-    const txResult = await client.query(
-      'SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE',
-      [normalizedTrx]
-    );
-    const tx = txResult.rows && txResult.rows[0];
+    // (d) Load the raw-SMS row, locked. The inbox is the claimable record;
+    // a transactions row is created only once the claim succeeds below.
+    const tx = await rawSms.findByTrxIdForUpdate(client.query, normalizedTrx);
     if (!tx) throw walletError('TRX_NOT_FOUND', 'No payment was found for this TrxID.');
-    if (tx.used || String(tx.status || '').trim().toLowerCase() !== 'unmatched') {
+    if (tx.claimed_at) {
       throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
     }
     // (e) Only PPPoE payments can top up a customer wallet.
@@ -213,27 +211,30 @@ async function topupWithTrx({ customerId, trxId, amount, createdBy }) {
       throw walletError('TRX_NOT_ELIGIBLE', 'This payment cannot be used for a wallet top-up.');
     }
     // (f) Reference check: reference_user must match the username or customer
-    // ID, or matched_username must match the username. Phone alone never links.
+    // ID. Phone alone never links.
     const reference = String(tx.reference_user ?? '').trim().toLowerCase();
-    const matched = String(tx.matched_username ?? '').trim().toLowerCase();
     const usernameLower = String(customer.username).trim().toLowerCase();
-    if (reference !== usernameLower && reference !== String(customer.id) && matched !== usernameLower) {
+    if (reference !== usernameLower && reference !== String(customer.id)) {
       throw walletError('TRX_REFERENCE_MISMATCH', 'This TrxID is not linked to this customer.');
     }
     // (g) Amount must match the payment exactly.
     if (moneyCents(tx.amount) !== moneyCents(amount)) {
       throw walletError('TRX_AMOUNT_MISMATCH', 'Top-up amount does not match the payment amount.');
     }
-    // (h) Atomic claim (same pattern as paymentController.manualMatch).
-    const claimed = await client.query(
-      "UPDATE transactions SET status='processing', used=true, claimed_at=NOW(), claimed_by=$1, claim_flow='wallet', " +
-      "matched_username=$1, service_type='pppoe' WHERE id=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(TRIM(status))='unmatched' RETURNING id",
-      [customer.username, tx.id]
-    );
-    if (claimed.rowCount !== 1) {
+    // (h) Atomic claim on the raw-SMS row (same pattern as
+    // paymentController.manualMatch, adapted to the inbox claim flag).
+    const claimed = await rawSms.claimSms(client.query, { id: tx.id, claimedBy: customer.username, claimFlow: 'wallet' });
+    if (!claimed) {
       throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
     }
-    // (i) Credit the wallet (locked insert + conditional update).
+    // (i) Create the verified transactions row, then credit the wallet
+    // (locked insert + conditional update). Any failure rolls the claim
+    // and the row back together: no half-created payment survives.
+    const verifiedTx = await rawSms.createVerifiedTransaction(client.query, {
+      sms: tx, matchedUsername: customer.username, claimedBy: customer.username, claimFlow: 'wallet', serviceType: 'pppoe'
+    });
+    if (!verifiedTx) throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+    await rawSms.linkSmsToTransaction(client.query, { id: tx.id, transactionId: verifiedTx.id });
     const credited = await postCredit(client, {
       customerId: customer.id,
       lockedBalanceCents: moneyCents(customer.wallet_balance),
@@ -247,7 +248,7 @@ async function topupWithTrx({ customerId, trxId, amount, createdBy }) {
     // (j) Finalize the payment as PAID. No router call, no email.
     await client.query(
       "UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'",
-      [tx.id]
+      [verifiedTx.id]
     );
     return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount: Number(amount) };
   });
@@ -304,14 +305,11 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
         amount: Number(existing.amount)
       };
     }
-    // (d) Load the payment row, locked.
-    const txResult = await client.query(
-      'SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 FOR UPDATE',
-      [normalizedTrx]
-    );
-    const tx = txResult.rows && txResult.rows[0];
+    // (d) Load the raw-SMS row, locked. The inbox is the claimable record;
+    // a transactions row is created only once the claim succeeds below.
+    const tx = await rawSms.findByTrxIdForUpdate(client.query, normalizedTrx);
     if (tx) {
-      if (tx.used || String(tx.status || '').trim().toLowerCase() !== 'unmatched') {
+      if (tx.claimed_at) {
         throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
       }
       // Only PPPoE payments can top up a customer wallet.
@@ -320,10 +318,8 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
       }
       const kind = classifyPaymentKind(tx.raw_sms);
       const reference = String(tx.reference_user ?? '').trim().toLowerCase();
-      const matched = String(tx.matched_username ?? '').trim().toLowerCase();
       const usernameLower = String(customer.username).trim().toLowerCase();
-      const linkedToOther = (reference && reference !== usernameLower && reference !== String(customer.id)) ||
-        (matched && matched !== usernameLower);
+      const linkedToOther = (reference && reference !== usernameLower && reference !== String(customer.id));
       if (kind === 'send_money' || linkedToOther) {
         throw walletError('TRX_NOT_ELIGIBLE', 'This looks like a Send Money payment. Use Send Money to top up with this TrxID.');
       }
@@ -334,15 +330,18 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
       if (moneyCents(tx.amount) !== moneyCents(amount)) {
         throw walletError('TRX_AMOUNT_MISMATCH', 'Top-up amount does not match the payment amount.');
       }
-      // Atomic claim (same pattern as topupWithTrx).
-      const claimed = await client.query(
-        "UPDATE transactions SET status='processing', used=true, claimed_at=NOW(), claimed_by=$1, claim_flow='wallet', " +
-        "matched_username=$1, service_type='pppoe' WHERE id=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(TRIM(status))='unmatched' RETURNING id",
-        [customer.username, tx.id]
-      );
-      if (claimed.rowCount !== 1) {
+      // Atomic claim on the raw-SMS row (same pattern as topupWithTrx).
+      const claimed = await rawSms.claimSms(client.query, { id: tx.id, claimedBy: customer.username, claimFlow: 'wallet' });
+      if (!claimed) {
         throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
       }
+      // Create the verified transactions row, then credit. Any failure
+      // rolls the claim and the row back together.
+      const verifiedTx = await rawSms.createVerifiedTransaction(client.query, {
+        sms: tx, matchedUsername: customer.username, claimedBy: customer.username, claimFlow: 'wallet', serviceType: 'pppoe'
+      });
+      if (!verifiedTx) throw walletError('TRX_ALREADY_USED', 'This TrxID was already used.');
+      await rawSms.linkSmsToTransaction(client.query, { id: tx.id, transactionId: verifiedTx.id });
       const credited = await postCredit(client, {
         customerId: customer.id,
         lockedBalanceCents: moneyCents(customer.wallet_balance),
@@ -355,7 +354,7 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
       });
       await client.query(
         "UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'",
-        [tx.id]
+        [verifiedTx.id]
       );
       return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount: Number(amount) };
     }
@@ -432,13 +431,27 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
       createdBy: adminId || null,
       idempotencyKey: 'topup-request-' + request.id
     });
-    // If the TrxID has since arrived in the SMS logs, claim it now so it can
-    // never be credited a second time through any path.
-    await client.query(
-      "UPDATE transactions SET status='PAID', used=true, claimed_at=COALESCE(claimed_at, NOW()), claimed_by=$1, claim_flow='wallet', " +
-      "matched_username=$1 WHERE UPPER(TRIM(trx_id))=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(status)='unmatched'",
-      [customer.username, normalizedTrx]
+    // If the TrxID has since arrived in the SMS logs, claim it now and
+    // record the verified PAID row, so it can never be credited a second
+    // time through any path. Best-effort: no SMS row means nothing to mark.
+    const arrived = await client.query(
+      'SELECT * FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1 FOR UPDATE',
+      [normalizedTrx]
     );
+    const sms = arrived.rows && arrived.rows[0];
+    if (sms && !sms.claimed_at) {
+      const inserted = await client.query(
+        "INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,used,claimed_at,claimed_by,claim_flow,service_type,reference_user) " +
+        "VALUES($1,$2,$3,$4::numeric,'PAID',$5,true,NOW(),$5,'wallet','pppoe',$6) ON CONFLICT (trx_id) DO NOTHING RETURNING id",
+        [sms.channel || null, normalizedTrx, sms.sender_phone || null, sms.amount, customer.username, sms.reference_user || null]
+      );
+      const txRow = (inserted.rows && inserted.rows[0]) ||
+        (await client.query('SELECT id FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1', [normalizedTrx])).rows?.[0] || null;
+      await client.query(
+        'UPDATE mfs_sms_inbox SET claimed_at=NOW(), claimed_by=$1, claim_flow=$2, transaction_id=$3 WHERE id=$4',
+        [customer.username, 'wallet', txRow ? txRow.id : null, sms.id]
+      );
+    }
     // reviewed_by is BIGINT: the admin identity is a username string, so it
     // is stored only when it is numeric, otherwise NULL.
     const adminIdValue = String(adminId ?? '');

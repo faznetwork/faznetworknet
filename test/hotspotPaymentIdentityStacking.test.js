@@ -10,7 +10,9 @@ const paymentController=require("../controllers/paymentController");
 function responseRecorder(){return {statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
 function profile(){return [{name:"1-Hour",sharedUsers:"1",sessionTimeout:"1h",raw:{}}];}
 function metadata(){return {"1-Hour":{id:"pkg-1-hour",profile_id:"pkg-1-hour",price:10,validityValue:1,validityUnit:"hours",limitBytesTotal:0}};}
-function transaction(){return {id:905,trx_id:"STACK-TEST-905",channel:"bkash",sender_phone:"01712345678",amount:10,status:"unmatched",used:false,matched_username:null};}
+// The claimable record is the raw-SMS inbox row; the verified transactions
+// row (id 906) is created by the claim.
+function transaction(){return {id:905,trx_id:"STACK-TEST-905",channel:"bkash",sender_phone:"01712345678",amount:10,reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null};}
 function formatDhaka(value){
  const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(value);
  const get=k=>p.find(x=>x.type===k).value;
@@ -20,21 +22,26 @@ async function withPaymentMocks({voucherRows=[],onStage=()=>{},claimBehavior,rec
  const oldQuery=db.query,oldTx=db.withTransaction,oldProfiles=mikrotik.getHotspotProfiles,oldRecharge=mikrotik.rechargeHotspotUser;
  let claimCount=0,stageCount=0,associationCount=0,processedCount=0;
  const tx=transaction();
+ const verified={id:null,status:null};
  try{
   db.query=async(sql,params=[])=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[{...tx}]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[{...tx}]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:verified.id?[{id:verified.id,trx_id:tx.trx_id,channel:tx.channel,amount:tx.amount,status:verified.status,used:true}]:[]};
    if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(metadata())}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'")){
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){
     claimCount++;
     const ok=claimBehavior?claimBehavior(claimCount):claimCount===1;
     if(!ok)return {rows:[]};
+    tx.claimed_at=new Date().toISOString();tx.claimed_by=params[0];tx.claim_flow=params[1];
     return {rows:[{id:tx.id}]};
    }
-   if(sql.startsWith("SELECT status FROM transactions"))return {rows:[{status:claimCount>1?"processed":"processing"}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL")){tx.claimed_at=null;tx.claimed_by=null;tx.claim_flow=null;return {rows:[{id:tx.id}]};}
    throw new Error("Unexpected db.query SQL: "+sql);
   };
   db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
    if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+   if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)")){verified.id=906;verified.status="processing";return {rows:[{id:906}]};}
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:tx.id}]};
    if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:voucherRows};
    if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1")){
     stageCount++;onStage({sql,params});
@@ -43,12 +50,12 @@ async function withPaymentMocks({voucherRows=[],onStage=()=>{},claimBehavior,rec
    }
    if(sql.startsWith("INSERT INTO hotspot_vouchers")){
     stageCount++;onStage({sql,params});
-    return {rows:[{id:41,username:params[0],phone:params[6],profile:params[2],status:"pending_claim",mac_address:params[10],transaction_id:params[11]}]};
+    return {rows:[{id:41,username:params[0],phone:params[6],profile:params[2],status:"pending_claim",mac_address:params[10],transaction_id:params[13]}]};
    }
    if(sql.startsWith("INSERT INTO hotspot_voucher_payments")){
-    associationCount++;assert.equal(params[0],tx.id);assert.equal(params[1],41);assert.equal(params[2],"01712345678");assert.equal(params[3],10);return {rows:[]};
+    associationCount++;assert.equal(params[0],906,"the association links the verified transactions row");assert.equal(params[1],41);assert.equal(params[2],"01712345678");assert.equal(params[3],10);return {rows:[]};
    }
-   if(sql.startsWith("UPDATE transactions SET status='processed'")){processedCount++;tx.status="processed";tx.used=true;return {rows:[{id:tx.id}]};}
+   if(sql.startsWith("UPDATE transactions SET status='processed'")){processedCount++;verified.status="processed";return {rows:[{id:verified.id}]};}
    throw new Error("Unexpected transaction SQL: "+sql);
   }});
   mikrotik.getHotspotProfiles=async()=>profile();
@@ -81,7 +88,7 @@ test("verifyTrx persists the voucher foreign key and a durable payment-to-vouche
   assert.equal(stats().associationCount,1);
  });
  assert.match(staged.sql,/transaction_id/);
- assert.equal(staged.params[13],905,"new voucher stores the claimed transaction ID after first-login and expiry fields");
+ assert.equal(staged.params[13],906,"new voucher stores the verified transaction ID after first-login and expiry fields");
 });
 
 test("active Hotspot renewal stacks new duration from the saved future expires_at",async()=>{
@@ -102,7 +109,7 @@ test("active Hotspot renewal stacks new duration from the saved future expires_a
  assert.ok(staged,"existing voucher should be updated rather than replaced");
  assert.match(staged.sql,/transaction_id=\$14/);
  assert.match(staged.sql,/renewal_stacked=\$15/);
- assert.equal(staged.params[13],905,"current transaction ID is persisted on the voucher");
+ assert.equal(staged.params[13],906,"current verified transaction ID is persisted on the voucher");
  assert.equal(staged.params[14],true,"active expiry stacking is marked for activation");
  assert.equal(new Date(staged.params[12]).getTime(),oldExpiry.getTime()+60*60*1000,"new expiry is old expiry plus package duration");
  assert.equal(staged.params[11].getTime(),firstLogin.getTime(),"original first-login time is preserved");

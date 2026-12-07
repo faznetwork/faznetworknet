@@ -60,13 +60,19 @@ test("360 hero is matte charcoal with white text kept", () => {
   assert.doesNotMatch(profile, /linear-gradient\(135deg,#0a3d2e,#0d4d3a\)/);
 });
 
-test("dashboard kickers and the voucher-issued screen use the dynamic brand name", () => {
+test("dashboard kickers use the dynamic brand name; the voucher-issued screen is gone with the unmatched ledger actions", () => {
   assert.match(admin, /business-overview-kicker"><%= brandSettings\.company_name \|\| "FAZ NETWORK" %> · Business Snapshot/);
   assert.match(admin, /dashboard-overview-eyebrow"><%= brandSettings\.company_name \|\| "FAZ NETWORK" %> · Billing Snapshot/);
   assert.doesNotMatch(admin, /FAZ NETWORK · Business Snapshot/);
   assert.doesNotMatch(admin, /FAZ NETWORK · Billing Snapshot/);
-  assert.match(admin, /escapeHtml\(document\.body\.dataset\.voucherBrand \|\| 'FAZ NETWORK'\)/);
+  // The issued-voucher screen (with its hardcoded brand heading) was
+  // removed with the per-row Force Provision / Issue Voucher modal. The
+  // dynamic brand now lives on the body dataset and the batch voucher
+  // branding object.
+  assert.match(admin, /data-voucher-brand="<%= brandSettings && brandSettings\.company_name \|\| 'FAZ NETWORK' %>"/);
+  assert.match(admin, /currentVoucherBranding = \{name: document\.body\.dataset\.voucherBrand \|\| 'FAZ NETWORK'/);
   assert.doesNotMatch(admin, /<h3 class="h5 mb-1">FAZ NETWORK<\/h3>/);
+  assert.doesNotMatch(admin, /copyIssuedVoucherPin/);
 });
 
 test("warm stone page palette is untouched by the charcoal change", () => {

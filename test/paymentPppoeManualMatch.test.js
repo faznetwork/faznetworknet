@@ -18,9 +18,14 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
  try{
   db.query=async(sql,params=[])=>{
    calls.push({sql,params});
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[{id:701,trx_id:"TX-PPPOE-701",channel:"bkash",sender_phone:"01712345678",amount:500,status:"unmatched",used:false,service_type:null}]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[{id:701,trx_id:"TX-PPPOE-701",channel:"bkash",sender_phone:"01712345678",amount:500,reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null}]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
    if(sql.startsWith("SELECT username FROM (SELECT username FROM pppoe_users"))return {rows:[{username:"customer-10006"}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'"))return {rows:[{id:701}],rowCount:1};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:701}],rowCount:1};
+   if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:702}],rowCount:1};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:701}],rowCount:1};
+   if(sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'"))return {rows:[{id:702}],rowCount:1};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:701}],rowCount:1};
    if(sql.startsWith("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c"))return {rows:[{id:10006,username:"customer-10006",full_name:"Test Customer",phone:"01712345678",password:"secret",package_name:"Home 500",profile:"HOME-500",plan_name:"Home 500",pool_name:"",price:500,duration_months:1,profile_name:"HOME-500",expiration_date:"2026-10-25"}]};
    if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[{id:701}]};
    if(sql.startsWith("INSERT INTO payment_reconciliation_audit"))return {rows:[{id:1}]};
@@ -30,7 +35,7 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
    calls.push({sql,params,transactional:true});
    if(sql.startsWith("UPDATE customers SET package_name="))return {rows:[{id:10006}],rowCount:1};
    if(sql.startsWith("UPDATE pppoe_users SET profile="))return {rows:[{username:"customer-10006"}],rowCount:1};
-   if(sql.startsWith("UPDATE transactions SET status='PAID'"))return {rows:[{id:701}],rowCount:1};
+   if(sql.startsWith("UPDATE transactions SET status='PAID'"))return {rows:[{id:702}],rowCount:1};
    throw new Error("Unexpected transactional query: "+sql);
   }});
   mikrotik.updateSecret=async(username,options)=>{calls.push({router:"updateSecret",username,options});return {success:true};};

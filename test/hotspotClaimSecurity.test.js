@@ -349,20 +349,24 @@ test("verifyTrx stores a provided customer_name on INSERT and never overwrites o
   notificationDispatcher.dispatchNotification=()=>{};
   mikrotik.getHotspotProfiles=async()=>[{name:"30-Day",sessionTimeout:"30d"}];
   mikrotik.rechargeHotspotUser=async(data)=>({username:data.username});
-  const txRow={id:9001,trx_id:TXID,status:"unmatched",amount:150,channel:"bkash",used:false};
+  const txRow={id:9001,trx_id:TXID,amount:150,channel:"bkash",sender_phone:PHONE,reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null};
   function install({existing}){
     queries.length=0;
     db.query=async(sql,params=[])=>{
       queries.push({sql,params,scope:"pool"});
-      if(sql.startsWith("SELECT * FROM transactions"))return {rows:[txRow]};
+      if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[{...txRow}]};
+      if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
       if(sql.includes("FROM app_settings"))return {rows:[{value:JSON.stringify(METADATA)}]};
-      if(sql.startsWith("UPDATE transactions SET status='processing'"))return {rows:[{id:9001}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:9001}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:9001}]};
       if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active'"))return {rows:[{id:existing?existing.id:201,username:MAC,status:"active",expires_at:new Date(Date.now()+30*24*3600*1000)}]};
       throw new Error("Unexpected verifyTrx pool query: "+sql);
     };
     db.withTransaction=async(callback)=>callback({query:async(sql,params=[])=>{
       queries.push({sql,params,scope:"transaction"});
       if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+      if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:9002}]};
+      if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:9001}]};
       if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:existing?[existing]:[]};
       if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1::text")){
         return {rows:[{id:existing.id,username:MAC,profile:"30-Day",server:"all"}]};
@@ -371,7 +375,7 @@ test("verifyTrx stores a provided customer_name on INSERT and never overwrites o
         return {rows:[{id:201,username:MAC,profile:"30-Day",server:"all"}]};
       }
       if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[]};
-      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:9001}]};
+      if(sql.startsWith("UPDATE transactions SET status='processed'"))return {rows:[{id:9002}]};
       throw new Error("Unexpected verifyTrx transactional query: "+sql);
     }});
   }
