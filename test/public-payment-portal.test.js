@@ -43,7 +43,7 @@ test("public broadband renewal validates bill, MFS channel and unused transactio
   assert.match(server, /app\.post\("\/api\/pppoe\/verify-renewal",publicPaymentController\.verifyRenewal\)/);
   assert.match(controller, /Math\.round\(submittedAmount \* 100\) !== Math\.round\(expected \* 100\)/);
   assert.match(controller, /row\.channel \|\| ""\)\.toLowerCase\(\) !== method/);
-  assert.match(controller, /row\.used === true/);
+  assert.match(controller, /if \(sms\.claimed_at\) return fail\(res, 409/);
   assert.match(controller, /payments\.manualMatch\(req, res\)/);
   assert.doesNotMatch(controller, /password\s*:\s*customer\.password/i);
 });

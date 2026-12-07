@@ -59,14 +59,15 @@ test("public hotspot package checkout uses configured MFS accounts and TrxID ver
   assert.match(controller, /const method=String\(body\.paymentMethod\|\|body\.gateway/);
 });
 
-test("Hotspot checkout allows only unused unmatched payments and validates Hotspot price instead of PPPoE linkage", () => {
+test("Hotspot checkout allows only unclaimed SMS rows and validates Hotspot price instead of PPPoE linkage", () => {
   const controller = read("controllers/paymentController.js");
   const verify = controller.slice(controller.indexOf("async function verifyTrx"), controller.indexOf("module.exports"));
-  assert.match(verify, /status='unmatched' AND \(used=false OR used IS NULL\)/);
-  assert.match(verify, /status='unmatched' AND \(used=false OR used IS NULL\)/);
+  assert.match(verify, /rawSms\.findByTrxId\(db\.query,cleanTrx\)/);
+  assert.match(verify, /if\(sms\.claimed_at\)return fail\(409,"ALREADY_CLAIMED"/);
   assert.match(verify, /const matches=profiles\.filter/);
   assert.match(verify, /profileIdentifierMatches/);
-  assert.match(verify, /claimed_at=NOW\(\),claimed_by=\$1,claim_flow='hotspot'/);
+  assert.match(verify, /rawSms\.claimSms\(db\.query,\{id:tx\.id,claimedBy:String\(accountIdentifier/);
+  assert.doesNotMatch(verify, /status='unmatched'/);
   assert.doesNotMatch(verify, /This transaction is linked to a PPPoE customer/);
   assert.doesNotMatch(verify, /const pppoePrice=/);
 });

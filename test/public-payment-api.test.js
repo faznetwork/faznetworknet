@@ -61,16 +61,22 @@ test("public PPPoE payment session returns the configured receiving number and f
 
 test("public payment confirmation supports backend-selected sender-phone matching without trusting client amount", () => {
   const controller = read("controllers/publicPaymentController.js");
+  const inbox = read("services/rawSmsInbox.js");
   const page = read("public/payment.html");
   assert.match(controller, /payment_verification_method/);
   assert.match(controller, /if \(serviceType === "hotspot"\)/);
   assert.match(controller, /payments\.verifyTrx\(req, res\)/);
   assert.match(controller, /verificationMethod === "senderPhoneNumber"/);
   assert.match(controller, /sender_phone/);
-  assert.match(controller, /ROUND\(amount::numeric,2\)=ROUND\(\$3::numeric,2\)/);
-  assert.match(controller, /LOWER\(TRIM\(status\)\)='unmatched'/);
-  assert.match(controller, /COALESCE\(used,FALSE\)=FALSE/);
-  assert.match(controller, /verifiedTrxId = clean\(matches\.rows\[0\]\.trx_id/);
+  assert.match(controller, /rawSms\.findByPhone\(db\.query/);
+  assert.match(controller, /if \(sms\.claimed_at\) return fail\(res, 409/);
+  assert.match(controller, /verifiedTrxId = clean\(matches\[0\]\.trx_id/);
+  // The phone+channel+exact-amount lookup lives in the raw-SMS inbox
+  // service: 30-minute window, unclaimed rows only, exact amount.
+  assert.match(inbox, /ROUND\(amount::numeric,2\)=ROUND\(\$3::numeric,2\)/);
+  assert.match(inbox, /claimed_at IS NULL/);
+  assert.match(inbox, /INTERVAL '30 minutes'/);
+  assert.doesNotMatch(controller, /LOWER\(TRIM\(status\)\)='unmatched'/);
   assert.match(page, /id="sender-phone"/);
   assert.match(page, /id="trx-id"/);
   assert.match(page, /applyVerificationMethod/);
