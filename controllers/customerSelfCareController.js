@@ -37,7 +37,7 @@ async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew,package_name,profile,monthly_bill,router_mac FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -91,13 +91,13 @@ async function profile(req,res){
    const paymentAccounts=await readMfsAccounts(),status=String(v.status||"").toLowerCase(),pending=status==="pending_claim"&&!routerUsername;
    return res.json({success:true,customer:{type:"hotspot",name:s.name||p,username:routerUsername||"Pending activation",phone:p,profile,status:pending?"Pending activation":u?.disabled?"Disabled":a?"Online":status==="expired"?"Expired":"Offline",online:Boolean(a),ip:a?.address||null,uptime:a?.uptime||null,limitUptime:u?.limitUptime||raw["limit-uptime"]||v.validity||m.validityValue||null,limitBytesTotal:total,usedBytes:used,remainingBytes:Math.max(0,total-used),limitGb:total?gb(total):null,usedGb:gb(used),remainingGb:total?gb(Math.max(0,total-used)):null,price:Number(v.price||m.price||0),paymentAccounts,payments:[]}});
   }
-  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
+  const username=s.sub,qr=await db.query("SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.email,c.installation_address,c.area_zone,c.package_name,c.profile,c.monthly_bill,c.wallet_balance,c.phone_verified_at,c.email_verified_at,c.expiration_date,c.billing_status,c.status,p.id AS linked_plan_id,p.plan_name AS linked_plan_name,p.profile_name AS linked_profile_name,p.price AS linked_price,p.rate_limit AS linked_rate_limit,p.duration_months AS linked_duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.id,p.plan_name,p.profile_name,p.price,p.rate_limit,p.duration_months FROM packages p WHERE LOWER(p.profile_name)=LOWER(c.profile) OR LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.package_name) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER(c.profile) THEN 0 WHEN LOWER(p.plan_name)=LOWER(c.package_name) THEN 1 ELSE 2 END,p.id ASC LIMIT 1) p ON TRUE WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]),c=qr.rows[0]||null,ur=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ur.rows[0]||null;
   if(!c&&!u)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const results=await Promise.allSettled([withTimeout(mikrotikService.getActiveSessions(),"PPPoE active-session lookup"),withTimeout(mikrotikService.getPppoeLiveTraffic(username),"PPPoE live-traffic lookup"),db.query("SELECT trx_id,channel,amount,status,created_at,used,matched_username FROM transactions WHERE LOWER(TRIM(COALESCE(matched_username,'')))=LOWER($1) AND LOWER(TRIM(status)) IN ('paid','processed','success','completed') AND used=true ORDER BY created_at DESC LIMIT 25",[username]),c?.id?db.query("SELECT 1 FROM customer_identity_media WHERE customer_id=$1 AND slot='photo' LIMIT 1",[c.id]):Promise.resolve({rows:[]})]);
   const sessions=results[0].status==="fulfilled"?results[0].value:[],live=(Array.isArray(sessions)?sessions:[]).find(x=>String(x.username||"").toLowerCase()===username.toLowerCase())||null,traffic=results[1].status==="fulfilled"?results[1].value:null,expiry=normalizeExpiryDate(c?.expiration_date)||normalizeExpiryDate(u?.expiry_date)||null,remaining=daysLeft(expiry),payments=results[2].status==="fulfilled"?results[2].value.rows:[],latestPayment=payments[0]||null,storedBilling=String(c?.billing_status||u?.billing_status||"").trim().toLowerCase(),latestPaymentStatus=String(latestPayment?.status||"").trim().toLowerCase(),billingStatus=["paid","processed","success","completed"].includes(latestPaymentStatus)?"paid":storedBilling||"unpaid";
   const hasPhoto=results[3]&&results[3].status==="fulfilled"&&Array.isArray(results[3].value.rows)&&results[3].value.rows.length>0;
   const status=remaining!==null&&remaining<0?"Expired":(c?.status==="inactive"||u?.disabled?"Suspended":live?"Active":"Offline");
-  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),walletBalance:Number(c?.wallet_balance??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
+  const paymentAccounts=await readMfsAccounts();return res.json({success:true,customer:{type:"pppoe",name:s.name||c?.full_name||username,username,phone:c?.phone||u?.phone||s.phone||null,status,online:Boolean(live),ip:traffic?.ip||live?.address||null,uptime:traffic?.uptime||live?.uptime||null,profile:clean(c?.profile||u?.profile||c?.linked_profile_name,100),planName:clean(c?.linked_plan_name||c?.package_name||c?.profile||u?.profile,120),packageId:c?.linked_plan_id||null,macLocked:Boolean(u?.caller_id||c?.router_mac),lockedMac:clean(u?.caller_id||c?.router_mac||"",100)||null,rateLimit:clean(c?.linked_rate_limit||"",100),packageDurationMonths:Number(c?.linked_duration_months||0),monthlyFee:Number(c?.monthly_bill??c?.linked_price??0),walletBalance:Number(c?.wallet_balance??0),expiryDate:expiry,remainingDays:remaining,billingStatus:clean(billingStatus,30),photoUrl:hasPhoto?"/api/customer/photo":null,verified:Boolean(c?.phone_verified_at),phoneVerifiedAt:c?.phone_verified_at||null,email:c?.email||null,whatsappPhone:c?.whatsapp_phone||c?.phone||u?.phone||null,address:c?.installation_address||null,areaZone:c?.area_zone||null,downloadMbps:Number(traffic?.txBitsPerSecond||0)/1000000,uploadMbps:Number(traffic?.rxBitsPerSecond||0)/1000000,bytesIn:Number(traffic?.downloadBytes??traffic?.bytesOut??0),bytesOut:Number(traffic?.uploadBytes??traffic?.bytesIn??0),paymentAccounts,payments}});
  }catch(e){console.error("[Customer self-care profile]",e);return res.status(503).json({success:false,message:"Unable to load live account data right now."});}
 }
 async function renew(req,res){
@@ -206,13 +206,108 @@ async function listSupportTickets(req,res){
  }catch(e){console.error("[Customer self-care support tickets]",e);return res.status(503).json({success:false,message:"Your tickets could not be loaded right now."});}
 }
 
-// Wallet top-up OTP (WhatsApp). Same code/token mechanics as the admin
-// customer-verification flow (3 sends/hour + 60s cooldown per number,
-// 6-digit code, 10-minute expiry, 5 attempts, single-use 30-minute token),
-// but the code is bound to the LOGGED-IN customer: the row carries
+// Package change requests (manual admin approval ONLY). Submitting a
+// request never changes the package, profile, monthly bill, or MikroTik
+// state — an admin approves it (running the existing package-change
+// sequence) or rejects it with a reason.
+async function listPackages(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const result=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages ORDER BY price ASC");
+  return res.json({success:true,packages:result.rows.map(p=>({id:p.id,name:p.plan_name,profileName:p.profile_name,price:Number(p.price||0),rateLimit:p.rate_limit||"",durationMonths:Number(p.duration_months||1)}))});
+ }catch(e){console.error("[Customer self-care packages]",e);return res.status(503).json({success:false,message:"Packages could not be loaded right now."});}
+}
+async function createPackageChangeRequest(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const requestedPackageId=Number(String(req.body?.requestedPackageId||req.body?.requested_package_id||"").trim());
+  if(!Number.isSafeInteger(requestedPackageId)||requestedPackageId<=0)return res.status(400).json({success:false,message:"Choose a package to request."});
+  const note=String(req.body?.note||"").trim();
+  if(note.length>500)return res.status(400).json({success:false,message:"Note must be 500 characters or less."});
+  const planResult=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE id=$1 LIMIT 1",[requestedPackageId]);
+  const plan=planResult.rows[0]||null;
+  if(!plan)return res.status(404).json({success:false,message:"Package not found."});
+  // Same-as-current: resolve the customer's current package the same way
+  // profile() does (profile first, then package_name).
+  const currentResult=await db.query("SELECT p.id FROM packages p WHERE LOWER(p.profile_name)=LOWER($1) OR LOWER(p.plan_name)=LOWER($2) OR LOWER(p.profile_name)=LOWER($2) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER($1) THEN 0 WHEN LOWER(p.plan_name)=LOWER($2) THEN 1 ELSE 2 END,p.id ASC LIMIT 1",[customer.profile||"",customer.package_name||""]);
+  const currentPackageId=currentResult.rows[0]?.id||null;
+  if(currentPackageId&&Number(currentPackageId)===requestedPackageId)return res.status(400).json({success:false,message:"You are already on this plan."});
+  const pending=await db.query("SELECT id FROM package_change_requests WHERE customer_id=$1 AND status='pending' LIMIT 1",[customer.id]);
+  if(pending.rows.length)return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending package change request. Wait for the admin to review it."});
+  let inserted;
+  try{
+   inserted=await db.query("INSERT INTO package_change_requests (customer_id,current_package_id,requested_package_id,note,status) VALUES ($1,$2,$3,$4,'pending') RETURNING id,customer_id,current_package_id,requested_package_id,note,status,created_at",[customer.id,currentPackageId,requestedPackageId,note||null]);
+  }catch(insertError){
+   if(insertError&&insertError.code==="23505")return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending package change request. Wait for the admin to review it."});
+   throw insertError;
+  }
+  return res.status(201).json({success:true,request:inserted.rows[0]});
+ }catch(e){console.error("[Customer self-care package change request]",e);return res.status(503).json({success:false,message:"Your package change request could not be submitted right now."});}
+}
+async function listPackageChangeRequests(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const result=await db.query("SELECT r.id,r.customer_id,r.current_package_id,r.requested_package_id,r.note,r.status,r.admin_note,r.reviewed_at,r.created_at,r.updated_at,cp.plan_name AS current_plan_name,cp.price AS current_price,rp.plan_name AS requested_plan_name,rp.price AS requested_price,rp.rate_limit AS requested_rate_limit FROM package_change_requests r LEFT JOIN packages cp ON cp.id=r.current_package_id LEFT JOIN packages rp ON rp.id=r.requested_package_id WHERE r.customer_id=$1 ORDER BY r.created_at DESC LIMIT 50",[customer.id]);
+  return res.json({success:true,requests:result.rows});
+ }catch(e){console.error("[Customer self-care package change requests]",e);return res.status(503).json({success:false,message:"Your package change requests could not be loaded right now."});}
+}
+
+// MAC reset / router change requests (WhatsApp OTP verified). The customer
+// must verify a single-use OTP (channel "mac_reset") before submitting;
+// the token is consumed server-side against their own WhatsApp number.
+async function createMacResetRequest(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const token=String(req.body?.verificationToken||req.body?.verification_token||"").trim();
+  const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
+  const otpOk=token&&target?await consumeVerificationToken(db,{channel:"mac_reset",target,token,customerId:customer.id}):false;
+  if(!otpOk)return res.status(401).json({success:false,code:"OTP_REQUIRED",message:"Verify your WhatsApp number first. Send the code and enter it before requesting a MAC reset."});
+  const note=String(req.body?.note||"").trim();
+  if(note.length>500)return res.status(400).json({success:false,message:"Note must be 500 characters or less."});
+  const pending=await db.query("SELECT id FROM mac_reset_requests WHERE customer_id=$1 AND status='pending' LIMIT 1",[customer.id]);
+  if(pending.rows.length)return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending MAC reset request. Wait for the admin to review it."});
+  let inserted;
+  try{
+   inserted=await db.query("INSERT INTO mac_reset_requests (customer_id,note,status) VALUES ($1,$2,'pending') RETURNING id,customer_id,note,status,created_at",[customer.id,note||null]);
+  }catch(insertError){
+   if(insertError&&insertError.code==="23505")return res.status(409).json({success:false,code:"DUPLICATE_PENDING_REQUEST",message:"You already have a pending MAC reset request. Wait for the admin to review it."});
+   throw insertError;
+  }
+  return res.status(201).json({success:true,request:inserted.rows[0]});
+ }catch(e){console.error("[Customer self-care MAC reset request]",e);return res.status(503).json({success:false,message:"Your MAC reset request could not be submitted right now."});}
+}
+async function listMacResetRequests(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50",[customer.id]);
+  return res.json({success:true,requests:result.rows});
+ }catch(e){console.error("[Customer self-care MAC reset requests]",e);return res.status(503).json({success:false,message:"Your MAC reset requests could not be loaded right now."});}
+}
+
+// OTP send for a Self-Care flow, parameterised by channel. The wallet
+// top-up uses channel "whatsapp"; the MAC reset uses channel "mac_reset"
+// so a wallet OTP token can never unlock a MAC reset and vice versa (the
+// code hash, the row lookup and the token consume are all channel-bound).
+// Same mechanics in both flows: 3 sends/hour + 60s cooldown per number,
+// 6-digit code, 10-minute expiry, 5 attempts, single-use 30-minute token.
+// The code is bound to the LOGGED-IN customer: the row carries
 // customer_id and the target is always the customer's own WhatsApp number
 // (whatsapp_phone, falling back to phone) — never a client-supplied target.
-async function sendWalletOtp(req,res){
+async function sendCustomerOtp(req,res,channel){
  res.set("Cache-Control","no-store, private");
  try{
   const resolved=await resolveWalletCustomer(req,res);
@@ -223,7 +318,7 @@ async function sendWalletOtp(req,res){
   const waStatus=await require("../services/whatsappService").getStatusSnapshot();
   if(!waStatus.connected)return res.status(503).json({success:false,code:"WHATSAPP_UNAVAILABLE",message:"WhatsApp is temporarily unavailable. Please try again in a few minutes."});
   const hourAgo=new Date(Date.now()-60*60*1000);
-  const sends=await db.query("SELECT created_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND created_at>$3 ORDER BY created_at DESC",["whatsapp",target,hourAgo]);
+  const sends=await db.query("SELECT created_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND created_at>$3 ORDER BY created_at DESC",[channel,target,hourAgo]);
   if(sends.rows.length>=VERIFICATION_MAX_SENDS_PER_HOUR){
    const oldest=sends.rows[sends.rows.length-1];
    const retryAfterSeconds=Math.max(1,Math.ceil((new Date(oldest.created_at).getTime()+60*60*1000-Date.now())/1000));
@@ -235,16 +330,16 @@ async function sendWalletOtp(req,res){
    return res.status(429).json({success:false,code:"VERIFICATION_RATE_LIMITED",retryAfterSeconds:waitSeconds,message:"Wait "+waitSeconds+" seconds before requesting another code."});
   }
   const code=String(crypto.randomInt(100000,1000000));
-  const codeHash=hashVerificationCode("whatsapp",target,code);
+  const codeHash=hashVerificationCode(channel,target,code);
   const expiresAt=new Date(Date.now()+VERIFICATION_CODE_TTL_MS);
-  await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE channel=$1 AND target=$2 AND consumed_at IS NULL",["whatsapp",target]);
-  const inserted=await db.query("INSERT INTO customer_verifications (channel, target, customer_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id",["whatsapp",target,customer.id,codeHash,expiresAt]);
+  await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE channel=$1 AND target=$2 AND consumed_at IS NULL",[channel,target]);
+  const inserted=await db.query("INSERT INTO customer_verifications (channel, target, customer_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id",[channel,target,customer.id,codeHash,expiresAt]);
   const rowId=inserted.rows[0]?.id;
   try{
    await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
   }catch(sendError){
    if(rowId)await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[rowId]);
-   console.error("[Customer self-care wallet OTP send]",sendError);
+   console.error("[Customer self-care OTP send:"+channel+"]",sendError);
    const sendMessageText=String(sendError?.message||"");
    let whatsappDown=/not linked/i.test(sendMessageText);
    if(!whatsappDown){try{const waStatusAfter=await require("../services/whatsappService").getStatusSnapshot();whatsappDown=!waStatusAfter.connected;}catch(_){}}
@@ -252,9 +347,9 @@ async function sendWalletOtp(req,res){
    return res.status(503).json({success:false,code:"VERIFICATION_SEND_FAILED",message:sendError.message||"The verification code could not be sent. Try again."});
   }
   return res.json({success:true,message:"Verification code sent to your WhatsApp.",retryAfterSeconds:VERIFICATION_SEND_COOLDOWN_MS/1000});
- }catch(e){console.error("[Customer self-care wallet OTP send]",e);return res.status(503).json({success:false,message:"Verification code could not be sent right now."});}
+ }catch(e){console.error("[Customer self-care OTP send:"+channel+"]",e);return res.status(503).json({success:false,message:"Verification code could not be sent right now."});}
 }
-async function verifyWalletOtp(req,res){
+async function verifyCustomerOtp(req,res,channel){
  res.set("Cache-Control","no-store, private");
  try{
   const resolved=await resolveWalletCustomer(req,res);
@@ -264,7 +359,7 @@ async function verifyWalletOtp(req,res){
   if(!/^\d{6}$/.test(code))return res.status(400).json({success:false,message:"Enter the 6-digit verification code."});
   const target=normalizeVerificationPhone(customer.whatsapp_phone||customer.phone);
   if(!target)return res.status(400).json({success:false,message:"Invalid or expired code."});
-  const found=await db.query("SELECT id, code_hash, attempts, expires_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND customer_id=$3 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",["whatsapp",target,customer.id]);
+  const found=await db.query("SELECT id, code_hash, attempts, expires_at FROM customer_verifications WHERE channel=$1 AND target=$2 AND customer_id=$3 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1",[channel,target,customer.id]);
   const row=found.rows[0]||null;
   if(!row)return res.status(400).json({success:false,message:"Invalid or expired code."});
   if(Number(row.attempts)>=VERIFICATION_MAX_ATTEMPTS){
@@ -272,7 +367,7 @@ async function verifyWalletOtp(req,res){
    return res.status(400).json({success:false,message:"Too many wrong attempts. Request a new code."});
   }
   if(new Date(row.expires_at).getTime()<=Date.now())return res.status(400).json({success:false,message:"Invalid or expired code."});
-  if(!safeEqualHex(hashVerificationCode("whatsapp",target,code),row.code_hash)){
+  if(!safeEqualHex(hashVerificationCode(channel,target,code),row.code_hash)){
    const attempts=Number(row.attempts)+1;
    await db.query("UPDATE customer_verifications SET attempts=$1, consumed_at=CASE WHEN $1>=$2 THEN NOW() ELSE consumed_at END WHERE id=$3",[attempts,VERIFICATION_MAX_ATTEMPTS,row.id]);
    return res.status(400).json({success:false,attemptsRemaining:Math.max(0,VERIFICATION_MAX_ATTEMPTS-attempts),message:attempts>=VERIFICATION_MAX_ATTEMPTS?"Too many wrong attempts. Request a new code.":"Invalid code. Try again."});
@@ -280,8 +375,14 @@ async function verifyWalletOtp(req,res){
   const token=crypto.randomBytes(32).toString("hex");
   await db.query("UPDATE customer_verifications SET consumed_at=NOW(), verification_token_hash=$1, token_expires_at=$2 WHERE id=$3",[hashVerificationToken(token),new Date(Date.now()+VERIFICATION_TOKEN_TTL_MS),row.id]);
   return res.json({success:true,verificationToken:token,expiresInSeconds:VERIFICATION_TOKEN_TTL_MS/1000});
- }catch(e){console.error("[Customer self-care wallet OTP verify]",e);return res.status(503).json({success:false,message:"Verification could not be completed right now."});}
+ }catch(e){console.error("[Customer self-care OTP verify:"+channel+"]",e);return res.status(503).json({success:false,message:"Verification could not be completed right now."});}
 }
+// Wallet top-up OTP (channel "whatsapp") and MAC reset OTP (channel
+// "mac_reset") share the send/verify flow above; only the channel differs.
+async function sendWalletOtp(req,res){return sendCustomerOtp(req,res,"whatsapp");}
+async function verifyWalletOtp(req,res){return verifyCustomerOtp(req,res,"whatsapp");}
+async function sendMacResetOtp(req,res){return sendCustomerOtp(req,res,"mac_reset");}
+async function verifyMacResetOtp(req,res){return verifyCustomerOtp(req,res,"mac_reset");}
 async function topupWallet(req,res){
  res.set("Cache-Control","no-store, private");
  try{
@@ -377,4 +478,4 @@ async function photo(req,res){
   return res.send(body);
  }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,createSupportTicket,listSupportTickets,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,readToken,issueToken};
+module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};

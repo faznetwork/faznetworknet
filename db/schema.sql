@@ -683,6 +683,49 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_category_status ON support_ticket
 CREATE INDEX IF NOT EXISTS idx_support_tickets_assigned_status ON support_tickets(assigned_to_user_id,status,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_customer_created ON support_tickets(customer_id, created_at DESC);
 
+-- Package change requests (manual admin approval ONLY). Submitting one
+-- never changes the customer's package, profile, monthly bill, or
+-- MikroTik state; an admin approves it (running the existing
+-- package-change sequence) or rejects it with a reason.
+CREATE TABLE IF NOT EXISTS package_change_requests (
+  id BIGSERIAL PRIMARY KEY,
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  current_package_id BIGINT REFERENCES packages(id) ON DELETE SET NULL,
+  requested_package_id BIGINT REFERENCES packages(id) ON DELETE SET NULL,
+  note TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  admin_note TEXT,
+  reviewed_by VARCHAR(100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reviewed_at TIMESTAMPTZ
+);
+-- One pending package change request per customer (DB-level duplicate prevention).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_package_change_requests_pending_unique
+  ON package_change_requests(customer_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_package_change_requests_customer_created
+  ON package_change_requests(customer_id, created_at DESC);
+
+-- MAC reset / router change requests (Self-Care, WhatsApp OTP verified).
+-- An admin approve clears the locked caller-id / MAC lock with the
+-- existing MAC-unlock sequence; a reject records the reason.
+CREATE TABLE IF NOT EXISTS mac_reset_requests (
+  id BIGSERIAL PRIMARY KEY,
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  note TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  admin_note TEXT,
+  reviewed_by VARCHAR(100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reviewed_at TIMESTAMPTZ
+);
+-- One pending MAC reset request per customer (same duplicate prevention).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mac_reset_requests_pending_unique
+  ON mac_reset_requests(customer_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_mac_reset_requests_customer_created
+  ON mac_reset_requests(customer_id, created_at DESC);
+
 -- New Connection Request leads (public /new-connection form).
 -- Idempotent: safe to re-run on an existing database.
 CREATE TABLE IF NOT EXISTS connection_requests (
