@@ -10,7 +10,7 @@ async function collection(req,res){try{
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
  const categorySql=transactionCategorySql("t");
- const params=[],where=["t.status IN ('processed','PAID')","(t.claim_flow IN ('hotspot','manual_hotspot') OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hp0 WHERE hp0.transaction_id=t.id))"];
+ const params=[],where=["t.status IN ('processed','PAID')"];
  if(from){params.push(from);where.push("t.created_at >= $"+params.length+"::date");}
  if(to){params.push(to);where.push("t.created_at < ($"+params.length+"::date + INTERVAL '1 day')");}
  if(method!=="all"){params.push(method);where.push("LOWER(t.channel) = $"+params.length);}
@@ -47,7 +47,7 @@ async function hotspot(req,res){try{
  const [profiles,transactions,summary]=await Promise.all([
   db.query("SELECT COALESCE(hp.profile,v.profile,'Unknown package') profile_name,COALESCE(SUM(hp.amount),0)::numeric(14,2) price,COUNT(*)::int quantity,COALESCE(SUM(hp.amount),0)::numeric(14,2) revenue FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL) GROUP BY COALESCE(hp.profile,v.profile,'Unknown package') ORDER BY revenue DESC,quantity DESC",params),
   db.query("SELECT t.sender_phone,COALESCE(hp.profile,v.profile,'Hotspot') profile,t.trx_id,t.created_at,t.amount,"+categorySql+" AS subscriber_type,COALESCE(t.sale_type,'other') sale_type,t.channel FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL) ORDER BY t.created_at DESC,t.id DESC LIMIT 1000",params),
-  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) earnings,COUNT(*)::int sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int admin_manual_sales FROM transactions t WHERE "+filter,params)
+  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) earnings,COUNT(*)::int sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int admin_manual_sales FROM transactions t WHERE "+filter+" AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL)",params)
  ]);
  res.json({success:true,filters:{from,to,category,sale_type:category},summary:summary.rows[0],profiles:profiles.rows,transactions:transactions.rows});
  }catch(e){console.error("[Reports:hotspot]",e);res.status(500).json({success:false,message:"Unable to load hotspot revenue."})}}

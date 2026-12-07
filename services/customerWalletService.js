@@ -436,7 +436,7 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
     // never be credited a second time through any path.
     await client.query(
       "UPDATE transactions SET status='PAID', used=true, claimed_at=COALESCE(claimed_at, NOW()), claimed_by=$1, claim_flow='wallet', " +
-      "matched_username=$1 WHERE UPPER(TRIM(trx_id))=$2 AND COALESCE(used,FALSE)=FALSE",
+      "matched_username=$1 WHERE UPPER(TRIM(trx_id))=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(status)='unmatched'",
       [customer.username, normalizedTrx]
     );
     // reviewed_by is BIGINT: the admin identity is a username string, so it
