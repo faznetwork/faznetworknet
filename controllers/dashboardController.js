@@ -9,8 +9,8 @@ async function collectDbPart(){
   // otherwise healthy subscriber or billing metrics.
   const [customerResult,todayResult,mtdResult,expiringResult,recentResult]=await Promise.all([
     querySafe("Customer count query","SELECT username FROM customers WHERE status NOT IN ('left','inactive')",[],null),
-    querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND (LOWER(status) IN ('processed','paid','success') OR used=TRUE)",[],{rows:[{amount:0,count:0}]}),
-    querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND (LOWER(status) IN ('processed','paid','success') OR used=TRUE)",[],{rows:[{amount:0}]}),
+    querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0,count:0}]}),
+    querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0}]}),
     querySafe("Expiring customer query","SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,EXTRACT(EPOCH FROM (((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')-clock.now_at))/3600) AS hours_remaining FROM customers c CROSS JOIN (SELECT NOW() AS now_at) clock WHERE c.status NOT IN ('left','inactive') AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')>clock.now_at AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')<=clock.now_at+INTERVAL '48 hours' ORDER BY c.expiration_date,c.full_name LIMIT 50",[],{rows:[]}),
     querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions ORDER BY created_at DESC LIMIT 5",[],{rows:[]})
   ]);
@@ -121,7 +121,7 @@ exports.businessOverview=async(_req,res)=>{
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('month',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka' AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS monthly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka' AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS yearly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS today_collection
-        FROM transactions t CROSS JOIN clock c WHERE LOWER(t.status) IN ('processed','paid','success') OR t.used=TRUE),
+        FROM transactions t CROSS JOIN clock c WHERE LOWER(t.status) IN ('processed','paid')),
         due AS (SELECT COALESCE(SUM(cu.monthly_bill),0)::numeric(14,2) AS outstanding_due,COUNT(*)::int AS due_accounts FROM customers cu CROSS JOIN clock c WHERE cu.status='active' AND (COALESCE(cu.billing_status,'unpaid')<>'paid' OR cu.paid_until IS NULL OR cu.paid_until<c.today))
         SELECT paid.*,due.* FROM paid CROSS JOIN due`),
       db.query(`SELECT COUNT(*)::int AS total_pppoe,
