@@ -32,7 +32,8 @@ test("P5: portal calls device-lookup on load and renders the status pill", () =>
   assert.ok(portal.includes('id="status-pill"'), "the status pill must exist");
   assert.ok(portal.includes("requires_claim_secret"), "the pill must react to requires_claim_secret");
   assert.ok(portal.includes("can_recharge"), "the pill must react to can_recharge");
-  assert.ok(portal.includes('params.get("mac")'), "the MAC must be read from the ?mac= query param first");
+  assert.ok(portal.includes('PORTAL_CONTEXT_KEYS=["mac"'), "the MAC must be read from the ?mac= query param first");
+  assert.ok(portal.includes("params.get(key)"), "the context reader must read each parameter from the query string");
   assert.ok(portal.includes("resolveDeviceMac"), "the MAC resolver must exist");
 });
 
@@ -98,8 +99,8 @@ test("P5: router page is a real login page with both login forms and the portal 
   assert.ok(routerPage.includes('id="claim-name"'), "the router claim box must have its own name input");
 });
 
-test("P5: router page keeps the login.html fallback string and link id (P4 contract)", () => {
-  assert.ok(routerPage.includes("https://faznetwork.com/login.html"), "the router page must keep the login.html fallback URL");
+test("P5: router page keeps the /portal fallback string and link id (P4 contract)", () => {
+  assert.ok(routerPage.includes("https://faznetwork.com/portal"), "the router page must keep the /portal fallback URL");
   assert.ok(routerPage.includes('id="login-link"'), "the fallback link must keep its id");
   assert.ok(routerPage.includes("?mac=$(mac)"), "the fallback must carry the device MAC");
   assert.ok(routerPage.includes("link.href = target"), "the fallback link href must be set from JS");

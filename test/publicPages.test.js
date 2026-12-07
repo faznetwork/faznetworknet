@@ -189,7 +189,8 @@ test("routes are wired: public pages, /self-care redirect, /login.html redirect 
     assert.ok(server.includes('app.get("' + route + '",publicPagesController.render'), "missing route " + route);
   }
   assert.ok(server.includes('app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"))'));
-  assert.ok(server.includes('app.get("/login.html",(req,res)=>res.redirect(302,"/portal"))'));
+  assert.ok(server.includes('app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});'),
+    "/login.html must redirect to /portal with the query string preserved");
   const loginRedirectAt = server.indexOf('app.get("/login.html"');
   const staticAt = server.indexOf("express.static(");
   assert.ok(loginRedirectAt > 0 && staticAt > 0 && loginRedirectAt < staticAt,
@@ -264,7 +265,7 @@ test("customer-facing jargon is gone from index, portal, payment and dashboard",
 test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device warning", () => {
   const portal = read("views/portal.ejs");
   const warning = "ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।";
-  assert.equal((portal.split(warning).length - 1), 4, "all four device warnings must use the plain sentence");
+  assert.equal((portal.split(warning).length - 1), 5, "all five device warnings must use the plain sentence");
   assert.ok(portal.includes("হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।"));
   assert.ok(portal.includes('<div class="foot"><%= supportPhone %>'));
   assert.ok(portal.includes('<span id="payNum"><%= supportPhone %></span>'));
