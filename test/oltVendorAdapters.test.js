@@ -15,7 +15,8 @@ const assert = require("node:assert/strict");
 
 const vsol = require("../services/olt/vsol");
 const { walkSnmp, createSnmpSession } = require("../services/olt/transports/snmp");
-const { sshCommand } = require("../services/olt/transports/cli");
+const { sshCommand, probeTcp } = require("../services/olt/transports/cli");
+const net = require("node:net");
 const {
   VSOL_EPON_OIDS,
   getVendorProfile,
@@ -402,4 +403,64 @@ test("deviceSnmp falls back to the management port when no SNMP port is set", ()
   // Nothing set at all: the SNMP default.
   assert.equal(vsol.deviceSnmp({}).port, 161);
   assert.equal(vsol.deviceSnmp({ management_ip: "10.0.0.2" }).port, 161);
+});
+
+test("probeTcp reports a listening TCP port as open and a closed port as closed", async () => {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const openPort = server.address().port;
+  try {
+    assert.equal(await probeTcp({ host: "127.0.0.1", port: openPort, timeoutMs: 1000 }), true);
+    assert.equal(await probeTcp({ host: "127.0.0.1", port: UNUSED_PORT, timeoutMs: 1000 }), false);
+    assert.equal(await probeTcp({ host: "", port: openPort }), false);
+    assert.equal(await probeTcp({ host: "127.0.0.1", port: 0 }), false);
+  } finally {
+    server.close();
+  }
+});
+
+test("testVsol on a TCP-only port says the port is a TCP (web UI / Telnet) forward, not SNMP", async () => {
+  // Regression: the OLT's public port 1101 is a TCP forward (web UI), not
+  // a UDP/SNMP forward, so the SNMP walk times out with a bare message.
+  // The test must now say plainly that the port accepts TCP and is not
+  // an SNMP forward, instead of leaving the admin to re-test it.
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const tcpPort = server.address().port;
+  try {
+    const started = Date.now();
+    const result = await vsol.testVsol(
+      { management_ip: "127.0.0.1", snmp_port: tcpPort, vendor: "vsol", technology: "epon" },
+      { timeoutMs: 500 }
+    );
+    assert.ok(Date.now() - started < 10000, "must not hang on a TCP-only port");
+    assert.equal(result.supported, true);
+    assert.equal(result.reachable, false);
+    assert.match(result.error, /accepts TCP connections/);
+    assert.match(result.error, /web UI \/ Telnet forward/);
+    assert.match(result.error, /not UDP\/SNMP/);
+    assert.match(result.error, /via-MikroTik/);
+  } finally {
+    server.close();
+  }
+});
+
+test("testVsol on a closed port says the port did not accept a TCP connection either", async () => {
+  const result = await vsol.testVsol(
+    { management_ip: "127.0.0.1", snmp_port: UNUSED_PORT, vendor: "vsol", technology: "epon" },
+    { timeoutMs: 500 }
+  );
+  assert.equal(result.supported, true);
+  assert.equal(result.reachable, false);
+  assert.match(result.error, /did not accept a TCP connection either/);
+  assert.ok(!/accepts TCP connections/.test(result.error), "a closed port must not be reported as a TCP forward");
+});
+
+test("OLT form warns that Direct mode needs a UDP (SNMP) forward, not a TCP one", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  assert.ok(adminEjs.includes("Direct mode needs a UDP forward to the OLT's SNMP (161)"), "SNMP port hint must explain the UDP-forward requirement");
+  assert.ok(adminEjs.includes("A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out"), "SNMP port hint must name the TCP-forward trap");
+  assert.ok(adminEjs.includes("use via-MikroTik with a local collector push instead"), "SNMP port hint must point at the collector-push path");
 });

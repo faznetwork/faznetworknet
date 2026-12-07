@@ -36,6 +36,26 @@ function waitFor(socket, bufferRef, pattern, timeoutMs) {
 }
 
 /**
+ * Probe whether a host:port accepts a TCP connection, without sending any
+ * data. Used to tell a TCP port-forward (OLT web UI / Telnet) apart from a
+ * UDP/SNMP one: if TCP connects but an SNMP (UDP) walk times out, the port
+ * is forwarding TCP, not SNMP. Resolves true on connect, false on any
+ * failure (refused, timeout, unreachable). Never throws.
+ */
+async function probeTcp({ host, port, timeoutMs = 3000 } = {}) {
+  const target = String(host || '').trim();
+  const targetPort = Number(port) || 0;
+  if (!target || !targetPort) return false;
+  const timeout = boundedTimeout(timeoutMs);
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: target, port: targetPort });
+    const timer = setTimeout(() => { socket.destroy(); resolve(false); }, timeout);
+    socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve(true); });
+    socket.once('error', () => { clearTimeout(timer); socket.destroy(); resolve(false); });
+  });
+}
+
+/**
  * Run one read-only command over Telnet.
  * Returns { supported: true, output }. Throws on connect/auth/timeout failure.
  */
@@ -127,4 +147,4 @@ async function sshCommand({ host, port = 22, username = '', password = '', comma
   });
 }
 
-module.exports = { telnetCommand, sshCommand };
+module.exports = { telnetCommand, sshCommand, probeTcp };

@@ -9,6 +9,7 @@
  * the panel poller share the same parsing.
  */
 const { walkSnmp } = require('./transports/snmp');
+const { probeTcp } = require('./transports/cli');
 const { VSOL_EPON_OIDS } = require('./vendors');
 
 function valueText(v) {
@@ -312,7 +313,28 @@ async function testVsol(device, { timeoutMs = 8000 } = {}) {
       checkedAt
     };
   } catch (error) {
-    const message = String(error?.message || error);
+    let message = String(error?.message || error);
+    // A bare SNMP failure does not say why. The common cause on this
+    // network is a TCP port-forward (the OLT web UI / Telnet, e.g. public
+    // port 1101) being mistaken for an SNMP (UDP) forward: UDP packets to
+    // a TCP-only port are dropped, so the walk times out. Probe the same
+    // host:port over TCP and say so plainly, so the admin can fix the
+    // forward or switch to the via-MikroTik (local collector push) mode
+    // instead of re-testing a port that can never answer SNMP. Config
+    // errors (no IP, missing OIDs) and auth errors are not probed.
+    if (!/no management IP|missing required ONU OID|auth|community|usm|priv/i.test(message)) {
+      try {
+        const snmpConfig = deviceSnmp(device);
+        const tcpOpen = await probeTcp({ host: snmpConfig.host, port: snmpConfig.port, timeoutMs: 3000 });
+        if (tcpOpen) {
+          message += ' Port ' + snmpConfig.port + ' accepts TCP connections (this is the OLT web UI / Telnet forward), not UDP/SNMP. Direct SNMP polling from the panel needs a UDP port-forward to the OLT\'s SNMP (161). Use the via-MikroTik connection mode with a local collector push instead.';
+        } else {
+          message += ' Port ' + snmpConfig.port + ' did not accept a TCP connection either — the OLT may be offline, or the port is not forwarded.';
+        }
+      } catch (_) {
+        // The TCP probe must never hide the original SNMP error.
+      }
+    }
     return {
       supported: true,
       reachable: false,
