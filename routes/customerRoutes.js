@@ -11,6 +11,15 @@ function requireExactDeleteUsername(req,res,next){
  return next();
 }
 router.get('/packages',controller.packages);
+// Self-Care request flows (manual admin approval only): package change and
+// MAC reset requests. The list is readable by the customer-routes roles
+// (staff included, read-only); approve/reject are admin-only.
+router.get('/package-change-requests',controller.listPackageChangeRequests);
+router.post('/package-change-requests/:id/approve',requireAdminOnly,controller.approvePackageChangeRequest);
+router.post('/package-change-requests/:id/reject',requireAdminOnly,controller.rejectPackageChangeRequest);
+router.get('/mac-reset-requests',controller.listMacResetRequests);
+router.post('/mac-reset-requests/:id/approve',requireAdminOnly,controller.approveMacResetRequest);
+router.post('/mac-reset-requests/:id/reject',requireAdminOnly,controller.rejectMacResetRequest);
 router.post('/sync-expiry-dates',requireAdminOnly,controller.syncExpiryDatesToMikroTik);
 router.post('/sync-panel-to-mikrotik',requireAdminOnly,controller.syncPanelCustomersToMikroTik);
 router.get('/diagnostics/counts',requireAdminOnly,controller.getCustomerSyncDiagnostics);
