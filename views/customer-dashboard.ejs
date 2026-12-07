@@ -169,7 +169,13 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
  function renderPackageOptions(){
   const box=$("packageOptions");if(!box)return;
   const currentId=selfCareCustomer?.packageId||null;
-  const others=(selfCarePackages||[]).filter(p=>!currentId||Number(p.id)!==Number(currentId));
+  // Consumer plans only (same rule as the backend, utils/consumerPackages.js):
+  // hide ৳0 / system profiles (default, vpn, default-encryption,
+  // EXPIRED-PROFILE) even if the API ever returned one, then hide the
+  // customer's current plan so only the OTHER plans are offered.
+  const SYSTEM_PACKAGE_NAMES=new Set(["default","vpn","default-encryption","expired-profile"]);
+  const isConsumerOption=p=>p&&Number.isFinite(Number(p.price))&&Number(p.price)>0&&![p.name,p.profileName].some(n=>typeof n==="string"&&SYSTEM_PACKAGE_NAMES.has(n.trim().toLowerCase()));
+  const others=(selfCarePackages||[]).filter(p=>isConsumerOption(p)&&(!currentId||Number(p.id)!==Number(currentId)));
   if(!others.length){box.innerHTML='<p class="text-sm font-semibold text-slate-500">No other packages available right now.</p>';return;}
   box.innerHTML=others.map(p=>'<button type="button" data-package-option="'+p.id+'" class="rounded-2xl border px-4 py-3 text-left '+(selectedPackageId===Number(p.id)?"border-blue-600 bg-blue-50":"border-slate-200 bg-white")+'"><span class="block text-sm font-extrabold text-slate-800">'+esc(p.name)+'</span><span class="mt-1 block text-xs font-semibold text-slate-500">'+money(p.price)+' / mo'+(p.rateLimit?" · "+esc(p.rateLimit):"")+'</span></button>').join("");
  }
