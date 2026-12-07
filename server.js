@@ -70,7 +70,7 @@ const sessionMiddleware=session({
 });
 app.use(sessionMiddleware);
 app.use(express.json({limit:"1mb"}));
-app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>res.redirect(302,"/portal"));
+app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
 app.use(express.static(path.join(__dirname,"public")));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.
