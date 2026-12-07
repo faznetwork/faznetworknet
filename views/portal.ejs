@@ -248,12 +248,46 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 </div>
 <p class="footer">FAZ NETWORK • সহায়তা: <span id="footer-helpline"><%= supportPhone %></span></p>
 </main>
-<form id="portal-mikrotik-login" action="$(link-login-only)" method="post" style="display:none"><input type="hidden" name="username" id="portal-mt-user" value="$(mac)"><input type="hidden" name="password" id="portal-mt-pass" value="$(mac)"><input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true"></form><input type="hidden" id="portal-router-mac" value="$(mac)">
+<form id="portal-mikrotik-login" method="post" style="display:none"><input type="hidden" name="username" id="portal-mt-user" value=""><input type="hidden" name="password" id="portal-mt-pass" value=""><input type="hidden" name="dst" id="portal-mt-dst" value=""><input type="hidden" name="popup" value="true"></form><input type="hidden" id="portal-router-mac" value="">
 <div id="qr-scanner-modal" class="qr-modal hidden" role="dialog" aria-modal="true" aria-label="Voucher QR scanner"><div class="qr-modal-card"><h3 style="margin:0;font-size:16px">ভাউচার QR স্ক্যান</h3><video id="qr-scanner-video" autoplay muted playsinline></video><p id="qr-scanner-status" role="status">ক্যামেরা চালু হচ্ছে…</p><button type="button" id="qr-photo-button" class="btn btn-secondary" style="margin-top:6px">QR কোডের ছবি তুলুন</button><button type="button" id="qr-close-button" class="btn btn-primary" style="margin-top:8px">স্ক্যান বন্ধ করুন</button></div></div>
 <input type="file" id="qr-file-input" accept="image/*" capture="environment" style="display:none">
 <script>
 var selected=0,selectedProfile="",selectedPackageName="";
 var deviceMac="";
+var portalContext={};
+var PORTAL_CONTEXT_KEYS=["mac","ip","link-login-only","link-login","chap-id","chap-challenge","dst","link-orig"];
+var PORTAL_CONTEXT_STORAGE_KEY="faz-portal-context";
+function readPortalContext(){
+  var params=new URLSearchParams(window.location.search);
+  var stored={};
+  try{stored=JSON.parse(window.sessionStorage.getItem(PORTAL_CONTEXT_STORAGE_KEY)||"{}")||{};}catch(e){stored={};}
+  var context={};
+  PORTAL_CONTEXT_KEYS.forEach(function(key){
+    var fromQuery=params.get(key);
+    if(fromQuery!==null&&fromQuery!=="")context[key]=fromQuery;
+    else if(stored[key])context[key]=stored[key];
+  });
+  portalContext=context;
+  try{window.sessionStorage.setItem(PORTAL_CONTEXT_STORAGE_KEY,JSON.stringify(context));}catch(e){}
+  return context;
+}
+function validPortalLoginUrl(value){
+  var url=String(value||"").trim();
+  if(!url||url.indexOf("$(")!==-1)return "";
+  try{var parsed=new URL(url);return (parsed.protocol==="http:"||parsed.protocol==="https:")?parsed.toString():"";}catch(e){return "";}
+}
+function portalLoginUrl(){
+  return validPortalLoginUrl(portalContext["link-login-only"]||portalContext["link-login"]||"");
+}
+function applyPortalContextToForm(){
+  var form=$("portal-mikrotik-login");
+  var loginUrl=portalLoginUrl();
+  if(form&&loginUrl)form.action=loginUrl;
+  var dst=$("portal-mt-dst");
+  if(dst)dst.value=portalContext["link-orig"]||portalContext["dst"]||"";
+  var hidden=$("portal-router-mac");
+  if(hidden&&deviceMac)hidden.value=deviceMac;
+}
 var scannerStream=null,scannerTimer=null,scannerBusy=false;
 var selectedMfs=null;
 function $(id){return document.getElementById(id);}
@@ -299,15 +333,24 @@ ACTIVE_DATA_ACCOUNT_MISSING:"ডেটা প্যাকেজের অ্য�
 };
 function friendlyError(code,fallback){return FRIENDLY_ERRORS[code]||fallback||"কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।";}
 function resolveDeviceMac(){
-  var params=new URLSearchParams(window.location.search);
-  var fromQuery=normalizePortalMac(params.get("mac")||"");
+  var context=readPortalContext();
+  var fromQuery=normalizePortalMac(context.mac||"");
   var hidden=$("portal-router-mac");
   var fromHidden=normalizePortalMac(hidden?hidden.value:"");
   deviceMac=fromQuery||fromHidden||"";
-  if(hidden&&deviceMac)hidden.value=deviceMac;
+  applyPortalContextToForm();
   return deviceMac;
 }
-function postMikrotikLogin(mac){$("portal-mt-user").value=mac;$("portal-mt-pass").value=mac;$("portal-mikrotik-login").submit();}
+function postMikrotikLogin(mac){
+  var loginUrl=portalLoginUrl();
+  if(!loginUrl){showResult("err","হটস্পট গেটওয়ে পাওয়া যায়নি। অনুগ্রহ করে হটস্পট ওয়াইফাইয়ে সংযুক্ত আছেন কিনা নিশ্চিত করুন।");return;}
+  var form=$("portal-mikrotik-login");
+  form.action=loginUrl;
+  $("portal-mt-user").value=mac;$("portal-mt-pass").value=mac;
+  var dst=$("portal-mt-dst");
+  if(dst&&!dst.value)dst.value=portalContext["link-orig"]||portalContext["dst"]||"";
+  form.submit();
+}
 function switchTab(name){
   if(name==="buy"){var pkgs=$("pkgs");if(pkgs)pkgs.scrollIntoView({behavior:"smooth"});return;}
   document.querySelectorAll(".tab-btn").forEach(function(btn){btn.classList.toggle("on",btn.dataset.tab===name&&!btn.dataset.scan);});
@@ -524,13 +567,15 @@ $("voucher-claim-submit").addEventListener("click",function(){submitVoucherClaim
 $("pay-copy").addEventListener("click",async function(){var num=$("payNum").textContent;try{await navigator.clipboard.writeText(num);}catch(e){}var btn=$("pay-copy");var old=btn.textContent;btn.textContent="Copied";setTimeout(function(){btn.textContent=old;},1200);});
 $("claim-code-submit").addEventListener("click",async function(){
   var claimBox=$("claim-code-box"),value=$("claim-code").value.trim();
+  var claimMac=normalizePortalMac(claimBox.dataset.mac||deviceMac||"");
+  if(!claimMac){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return;}
   var phone=normalizePhoneInput($("claim-phone").value||claimBox.dataset.phone||"");
   var name=String($("claim-name").value||claimBox.dataset.customerName||"").trim();
   if(!phone){showResult("err","ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।");return;}
   if(!/^01[0-9]{9}$/.test(phone)){showResult("err","সঠিক ১১ ডিজিটের ফোন নম্বর দিন অথবা খালি রাখুন।");return;}
   if(!name){showResult("err","আপনার নাম দিন।");return;}
   if(!value){showResult("err","Payment TrxID দিন।");return;}
-  var body={phone:phone,mac:claimBox.dataset.mac||deviceMac||"",customer_name:name,trxId:value.toUpperCase()};
+  var body={phone:phone,mac:claimMac,customer_name:name,trxId:value.toUpperCase()};
   var button=$("claim-code-submit");
   setBusy(button,true,"যাচাই হচ্ছে…");
   try{
