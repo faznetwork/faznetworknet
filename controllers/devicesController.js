@@ -14,7 +14,10 @@ exports.list = async (req, res) => {
       SELECT id, device_type AS "deviceType", name, vendor, model,
              host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
              serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
-             notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt"
+             notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
+             connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
+             (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+             last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
       FROM network_devices ORDER BY device_type, lower(name), id
     `);
     res.json({ success: true, devices: result.rows });
@@ -79,16 +82,55 @@ exports.create = async (req, res) => {
       );
       if (duplicate.rowCount) return res.status(409).json({success:false,code:"DEVICE_DUPLICATE",message:"A MikroTik device with this name or IP already exists.",duplicate:duplicate.rows[0]});
     }    if (mac && !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) return res.status(400).json({ success: false, message: "Enter a valid MAC address." });
+    // OLT-only fields. They are ignored for other device types and are never
+    // returned with the (encrypted) SNMP community value.
+    let connectionMode = "direct";
+    let snmpVersion = "v2c";
+    let snmpPort = null;
+    let snmpCommunityEncrypted = null;
+    let technology = null;
+    let oidOverrides = {};
+    if (deviceType === "olt") {
+      const rawConnectionMode = clean(body.connectionMode, 20).toLowerCase();
+      if (rawConnectionMode && !["direct", "via_mikrotik"].includes(rawConnectionMode)) return res.status(400).json({ success: false, message: "connectionMode must be 'direct' or 'via_mikrotik'." });
+      if (rawConnectionMode) connectionMode = rawConnectionMode;
+      const rawSnmpVersion = clean(body.snmpVersion, 10).toLowerCase();
+      if (rawSnmpVersion && !["v2c", "v3"].includes(rawSnmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
+      if (rawSnmpVersion) snmpVersion = rawSnmpVersion;
+      if (body.snmpPort === "" || body.snmpPort == null) snmpPort = 161;
+      else {
+        snmpPort = Number(body.snmpPort);
+        if (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });
+      }
+      const snmpCommunity = String(body.snmpCommunity ?? "");
+      if (snmpCommunity.length > 1024) return res.status(400).json({ success: false, message: "SNMP community is too long." });
+      if (snmpCommunity) snmpCommunityEncrypted = deviceCredentials.encrypt(snmpCommunity);
+      const rawTechnology = clean(body.technology, 10).toLowerCase();
+      if (rawTechnology && !["epon", "gpon"].includes(rawTechnology)) return res.status(400).json({ success: false, message: "technology must be 'epon' or 'gpon'." });
+      if (rawTechnology) technology = rawTechnology;
+      if (body.oidOverrides !== undefined && body.oidOverrides !== null && body.oidOverrides !== "") {
+        let parsed = body.oidOverrides;
+        if (typeof parsed === "string") {
+          try { parsed = JSON.parse(parsed); } catch { return res.status(400).json({ success: false, message: "oidOverrides must be a valid JSON object." }); }
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return res.status(400).json({ success: false, message: "oidOverrides must be a JSON object." });
+        oidOverrides = parsed;
+      }
+    }
     const parentId = body.parentDeviceId ? Number(body.parentDeviceId) : null;
     const result = await db.query(`
       INSERT INTO network_devices
-        (device_type, name, vendor, model, management_ip, management_port, management_username, encrypted_management_password, mac_address, serial_number, location, parent_device_id, notes)
-      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13)
+        (device_type, name, vendor, model, management_ip, management_port, management_username, encrypted_management_password, mac_address, serial_number, location, parent_device_id, notes,
+         connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides)
+      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)
       RETURNING id, device_type AS "deviceType", name, vendor, model,
                 host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
                 serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
-                notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt"
-    `, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null]);
+                notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt",
+                connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
+                (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+                last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
+    `, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides)]);
     res.status(201).json({ success: true, device: result.rows[0] });
   } catch (error) { sendError(res, error); }
 };
@@ -103,6 +145,101 @@ exports.update = async (req, res) => {
     const model = clean(body.model,120) || null;
     const host = clean(body.managementIp,512);
     if (!name) return res.status(400).json({success:false,message:"Device name is required."});
+    const existing = await db.query(
+      `SELECT device_type AS "deviceType",
+              host(management_ip) AS "managementIp",
+              connection_mode AS "connectionMode", snmp_version AS "snmpVersion",
+              snmp_port AS "snmpPort", management_port AS "managementPort",
+              management_username AS "managementUsername"
+         FROM network_devices WHERE id=$1 LIMIT 1`,
+      [id]
+    );
+    if (!existing.rowCount) return res.status(404).json({success:false,message:"Device not found."});
+    if (existing.rows[0].deviceType === "olt") {
+      // OLT branch: the MikroTik-only UPDATE below is untouched.
+      // Fields absent from the request keep their stored values.
+      const stored = existing.rows[0];
+      const mac = clean(body.macAddress, 32).replace(/-/g, ":");
+      if (mac && !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) return res.status(400).json({ success: false, message: "Enter a valid MAC address." });
+      let oltIp = null;
+      const hostToValidate = host || stored.managementIp || "";
+      if (hostToValidate) {
+        const ipv4WithPort = hostToValidate.match(/^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/);
+        oltIp = ipv4WithPort ? ipv4WithPort[1] : hostToValidate;
+        const ipv4Parts = oltIp.split(".");
+        const validIpv4 = ipv4Parts.length === 4 && ipv4Parts.every((part) => /^[0-9]{1,3}$/.test(part) && Number(part) <= 255);
+        if (!validIpv4 && !oltIp.includes(":")) return res.status(400).json({success:false,message:"Enter a valid IPv4 or IPv6 management address."});
+      }
+      let oltPort = body.managementPort === "" ? null : body.managementPort == null ? stored.managementPort : Number(body.managementPort);
+      if (oltPort !== null && (!Number.isInteger(oltPort) || oltPort < 1 || oltPort > 65535)) return res.status(400).json({ success: false, message: "Management port must be from 1 to 65535." });
+      const duplicate = await db.query(
+        `SELECT id,name FROM network_devices WHERE device_type='olt' AND id<>$1 AND lower(name)=lower($2) LIMIT 1`,
+        [id, name]
+      );
+      if (duplicate.rowCount) return res.status(409).json({success:false,code:"DEVICE_DUPLICATE",message:"Another OLT device already uses this name.",duplicate:duplicate.rows[0]});
+      const connectionMode = clean(body.connectionMode, 20).toLowerCase() || stored.connectionMode || "direct";
+      if (connectionMode && !["direct", "via_mikrotik"].includes(connectionMode)) return res.status(400).json({ success: false, message: "connectionMode must be 'direct' or 'via_mikrotik'." });
+      const snmpVersion = clean(body.snmpVersion, 10).toLowerCase() || stored.snmpVersion || "v2c";
+      if (snmpVersion && !["v2c", "v3"].includes(snmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
+      let snmpPort = body.snmpPort === "" ? null : body.snmpPort == null ? stored.snmpPort : Number(body.snmpPort);
+      if (snmpPort !== null && (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535)) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });
+      const technology = clean(body.technology, 10).toLowerCase();
+      if (technology && !["epon", "gpon"].includes(technology)) return res.status(400).json({ success: false, message: "technology must be 'epon' or 'gpon'." });
+      let oidOverrides = null;
+      if (body.oidOverrides !== undefined && body.oidOverrides !== null && body.oidOverrides !== "") {
+        let parsed = body.oidOverrides;
+        if (typeof parsed === "string") {
+          try { parsed = JSON.parse(parsed); } catch { return res.status(400).json({ success: false, message: "oidOverrides must be a valid JSON object." }); }
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return res.status(400).json({ success: false, message: "oidOverrides must be a JSON object." });
+        oidOverrides = parsed;
+      }
+      const managementPassword = String(body.managementPassword ?? "");
+      if (managementPassword.length > 1024) return res.status(400).json({ success: false, message: "Management password is too long." });
+      const snmpCommunity = body.snmpCommunity === undefined ? undefined : String(body.snmpCommunity ?? "");
+      if (snmpCommunity !== undefined && snmpCommunity.length > 1024) return res.status(400).json({ success: false, message: "SNMP community is too long." });
+      // Credentials are re-encrypted only when a new value is supplied;
+      // an absent field keeps the stored value.
+      const sets = [
+        "name=$2", "vendor=$3", "model=$4", "management_ip=$5::inet", "management_port=$6",
+        "management_username=$7", "location=$8", "notes=$9", "updated_at=NOW()",
+        "mac_address=$10::macaddr", "serial_number=$11",
+        "connection_mode=$12", "snmp_version=$13", "snmp_port=$14", "technology=$15"
+      ];
+      const params = [
+        id, name, vendor, model, oltIp, oltPort,
+        body.managementUsername === undefined ? stored.managementUsername : (clean(body.managementUsername, 160) || null), location, clean(body.notes, 2000) || null,
+        mac || null, clean(body.serialNumber, 160) || null,
+        connectionMode || "direct", snmpVersion || "v2c", snmpPort, technology || null
+      ];
+      if (managementPassword) {
+        sets.push("encrypted_management_password=$" + (params.length + 1));
+        params.push(deviceCredentials.encrypt(managementPassword));
+      }
+      if (snmpCommunity !== undefined) {
+        sets.push("snmp_community_encrypted=$" + (params.length + 1));
+        params.push(snmpCommunity ? deviceCredentials.encrypt(snmpCommunity) : null);
+      }
+      if (oidOverrides !== null) {
+        sets.push("oid_overrides=$" + (params.length + 1) + "::jsonb");
+        params.push(JSON.stringify(oidOverrides));
+      }
+      const oltResult = await db.query(
+        `UPDATE network_devices SET ${sets.join(", ")}
+          WHERE id=$1 AND device_type='olt'
+          RETURNING id, device_type AS "deviceType", name, vendor, model,
+                    host(management_ip) AS "managementIp", management_port AS "managementPort",
+                    management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword",
+                    mac_address::text AS "macAddress", serial_number AS "serialNumber", location,
+                    notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
+                    connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
+                    (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+                    last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"`,
+        params
+      );
+      if (!oltResult.rowCount) return res.status(404).json({success:false,message:"OLT device not found."});
+      return res.json({success:true,device:oltResult.rows[0],message:"OLT inventory record updated."});
+    }
     const ipParts = host.split(".");
     if (ipParts.length !== 4 || ipParts.some(part => !/^[0-9]{1,3}$/.test(part) || Number(part) > 255)) return res.status(400).json({success:false,message:"Enter a valid IPv4 address."});
     const conflict = await db.query(

@@ -939,6 +939,51 @@ class MikroTikService {
         errorCode: code, error: message.slice(0, 240) };
     }
   }
+
+  // Read-only OLT helpers: can the router reach a private-LAN OLT, and what
+  // MAC does the router see for it? Both fail soft (no throw) so an OLT
+  // test can report "unreachable" instead of failing the whole request.
+  async pingFromRouter(ip, { count = 2, timeoutMs = 5000 } = {}) {
+    const target = this._str(ip).trim();
+    if (!target) return { reachable: false, error: "Ping target IP is required." };
+    try {
+      const rows = await this._withConnection("router ping", (connection) =>
+        connection.write("/ping", ["=address=" + target, "=count=" + Math.max(1, Math.min(Number(count) || 2, 10))]),
+        undefined, Math.max(500, Math.min(Number(timeoutMs) || 5000, 60000)), 3000);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) return { reachable: false, sent: 0, received: 0, packetLoss: null, avgRttMs: null, error: "Router ping returned no data." };
+      const sent = this._number(row.sent, 0);
+      const received = this._number(row.received, 0);
+      const packetLossRaw = String(row["packet-loss"] ?? "").replace(/%$/, "").trim();
+      const packetLoss = packetLossRaw === "" ? null : this._number(packetLossRaw, null);
+      const avgRttRaw = String(row["avg-rtt"] ?? "").trim();
+      const avgRttMs = avgRttRaw === "" ? null : this._number(avgRttRaw.replace(/ms$/i, ""), null);
+      return { reachable: received > 0, sent, received, packetLoss, avgRttMs };
+    } catch (error) {
+      return { reachable: false, error: String(error?.message || error).slice(0, 240) };
+    }
+  }
+
+  async getArpEntry(ip) {
+    const target = this._str(ip).trim();
+    if (!target) return null;
+    try {
+      const rows = await this._withConnection("router ARP lookup", (connection) =>
+        connection.write("/ip/arp/print", ["?address=" + target]),
+        undefined, 5000, 3000);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) return null;
+      return {
+        macAddress: this._str(row["mac-address"]) || null,
+        interface: this._str(row.interface) || null,
+        dynamic: this._bool(row.dynamic)
+      };
+    } catch (error) {
+      console.warn("[MikroTik ARP lookup] Failed for", target + ":", error.message);
+      return null;
+    }
+  }
+
     async getVpnInventory() {
     return this._withConnection("VPN inventory query", async (connection) => {
       const sections = {};

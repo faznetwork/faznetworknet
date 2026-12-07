@@ -2287,11 +2287,11 @@
 
               <div class="noc-kpi-grid mb-4">
                                 <article class="noc-kpi noc-blue"><div class="noc-kpi-top">TODAY'S BILLING</div><div class="noc-kpi-value noc-billing-value" id="nocBillingToday">৳ 0.00</div><div class="noc-kpi-sub noc-billing-sub" id="nocBillingSub">0 Transactions Today • MTD ৳3,330.00</div><button class="noc-kpi-action-link" onclick="loadPaymentsSection('all','all_payments')">Open collections</button></article>
-                <article class="noc-kpi noc-amber"><div class="noc-kpi-top">OPTICAL / FIBER HEALTH</div><div class="noc-kpi-value noc-fiber-value" id="nocFiberValue">— Online • — Alert</div><div class="noc-kpi-sub noc-fiber-sub"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span id="nocFiberSub">Direct OLT polling not configured</span></div><div class="noc-fiber-meta"><span id="nocPonSummary">PON —/—</span><button class="noc-kpi-action-link" onclick="window.loadOltManagement('overview')">Open OLT</button></div></article>
+                <article class="noc-kpi noc-amber"><div class="noc-kpi-top">OPTICAL / FIBER HEALTH</div><div class="noc-kpi-value noc-fiber-value" id="nocFiberValue">— Online • — Alert</div><div class="noc-kpi-sub noc-fiber-sub"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span id="nocFiberSub">Loading OLT telemetry…</span></div><div class="noc-fiber-meta"><span id="nocPonSummary">PON —/—</span><button class="noc-kpi-action-link" onclick="window.loadOltManagement('overview')">Open OLT</button></div></article>
               </div>
               <div class="noc-hardware-grid mb-4">
                 <div class="noc-hardware-stack"><section class="card card-custom noc-panel"><div class="card-custom-header"><span><i class="bi bi-router text-success me-2"></i>MikroTik Core Health</span><span id="dashboardRouterStatus" class="badge bg-secondary">Checking…</span></div><div class="card-body p-3"><strong id="nocRouterModel">RouterOS device</strong><div id="nocRouterUptime" class="small text-muted">Uptime pending</div><div class="noc-progress-row"><div><span>CPU LOAD</span><strong id="metricCpu">—</strong></div><div class="progress"><div id="cpuBar" class="progress-bar bg-success" style="width:0%"></div></div></div><div class="noc-progress-row"><div><span>RAM USED</span><strong id="metricRam">—</strong></div><div class="progress"><div id="ramBar" class="progress-bar bg-info" style="width:0%"></div></div></div></div></section>
-                <section class="card card-custom noc-panel"><div class="card-custom-header"><span><i class="bi bi-hdd-network text-primary me-2"></i>OLT Status</span><span id="nocOltStatus" class="badge bg-secondary">Checking…</span></div><div class="card-body p-3"><strong id="nocOltName">V-SOL V1600D4</strong><div id="nocOltAddress" class="small text-muted">IP not reported by telemetry</div><div class="noc-olt-stats"><div><strong id="nocOnuTotal">—</strong><span>Registered ONUs</span></div><div><strong id="nocPonActive">—</strong><span>Active PON ports</span></div></div><div id="nocOltSeen" class="small text-muted mt-2">Telemetry freshness pending</div></div></section></div>
+                <section class="card card-custom noc-panel"><div class="card-custom-header"><span><i class="bi bi-hdd-network text-primary me-2"></i>OLT Status</span><span id="nocOltStatus" class="badge bg-secondary">Checking…</span></div><div class="card-body p-3"><strong id="nocOltName">Loading…</strong><div id="nocOltAddress" class="small text-muted">—</div><div class="noc-olt-stats"><div><strong id="nocOnuTotal">—</strong><span>Registered ONUs</span></div><div><strong id="nocPonActive">—</strong><span>Active PON ports</span></div></div><div id="nocOltSeen" class="small text-muted mt-2">—</div></div></section></div>
               </div>
               <div class="noc-operations-grid mb-4"><section class="card card-custom noc-panel"><div class="card-custom-header">Urgent Optical &amp; Fiber Health <span id="nocUrgentCount" class="badge bg-warning-subtle text-warning-emphasis ms-auto">0 alerts</span></div><div class="table-responsive noc-table-wrap"><table class="table table-hover align-middle mb-0 noc-table"><thead><tr><th>Customer / PPPoE ID</th><th>PON / ONU</th><th>Live RX</th><th>Action</th></tr></thead><tbody id="nocUrgentBody"><tr><td colspan="4" class="noc-empty">Loading optical telemetry…</td></tr></tbody></table></div></section>
               <section class="card card-custom noc-panel"><div class="card-custom-header">Renewals Due · Next 48 Hours <span id="nocExpiringCount" class="badge bg-primary-subtle text-primary ms-auto">0 due</span></div><div class="table-responsive noc-table-wrap"><table class="table table-hover align-middle mb-0 noc-table"><thead><tr><th>Subscriber / Phone</th><th>Package</th><th>Time left</th><th>Action</th></tr></thead><tbody id="nocExpiringBody"><tr><td colspan="4" class="noc-empty">Loading expiring subscribers…</td></tr></tbody></table></div></section></div>
@@ -2912,6 +2912,7 @@
                 <div class="small text-success fw-bold mb-2">ONU IDENTITY</div>
                 <div class="small text-muted">ONU MAC</div><div id="cpOnuIdentityMac" class="fw-semibold text-break mb-2">ONU MAC not assigned</div>
                 <div class="row g-2"><div class="col-6"><div class="small text-muted">ONU ID</div><code id="cpOnuIdentityId">—</code></div><div class="col-6"><div class="small text-muted">PON Port</div><code id="cpOnuIdentityPon">—</code></div></div>
+                <div class="row g-2 mt-1"><div class="col-6"><div class="small text-muted">ONU Status</div><span id="cpOnuStatus" class="badge text-bg-secondary">—</span></div><div class="col-6"><div class="small text-muted">Health</div><span id="cpOnuHealthBadge" class="badge text-bg-secondary">Awaiting reading</span></div><div class="col-6"><div class="small text-muted">RX Power</div><code id="cpOnuRxPower">—</code></div><div class="col-6"><div class="small text-muted">TX Power</div><code id="cpOnuTxPower">—</code></div></div>
                 <div id="cpOnuIdentitySource" class="small text-muted mt-3">Waiting for verified OLT telemetry</div>
               </div></div></div>
               <div class="col-12 col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-body">
@@ -5209,6 +5210,134 @@ window.editHotspotUser=function(username,event){
         }
 
 
+        // ---- Multi-vendor OLT live actions (Test / Sync / Auto-Match / Bind) ----
+        // All calls are non-blocking: failures render inline under the card and never break the page.
+        function oltDiagEl(deviceId){return document.getElementById('oltDiag-'+deviceId);}
+        function oltSetDiag(deviceId,html,cls){const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 '+(cls||'');el.innerHTML=html;}}
+        async function oltTestConnection(deviceId){
+            const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Testing OLT connection…';}
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/test',{method:'POST',timeout:30000});
+                if(!d||d.success===false)throw new Error(d?.message||d?.error||'OLT test failed.');
+                const rows=[];
+                rows.push('<div><strong>'+(d.reachable?'Reachable':'Unreachable')+'</strong>'+(d.protocol?' · Protocol: '+escapeHtml(d.protocol):'')+(d.authOk!=null?' · Auth: '+(d.authOk?'OK':'failed'):'')+'</div>');
+                if(d.vendor||d.technology)rows.push('<div>'+escapeHtml([d.vendor,d.technology].filter(Boolean).join(' · '))+'</div>');
+                if(d.ponPortsDetected!=null||d.onuCount!=null)rows.push('<div>PON ports detected: '+(d.ponPortsDetected??'—')+' · ONUs: '+(d.onuCount??'—')+'</div>');
+                if(d.connectionMode==='via_mikrotik')rows.push('<div>Router reachable: '+(d.routerReachable?'Yes':'No')+(d.arpMac?' · ARP MAC: '+escapeHtml(d.arpMac):'')+(d.collectorLastPushAt?' · Collector last push: '+escapeHtml(new Date(d.collectorLastPushAt).toLocaleString()):'')+'</div>');
+                if(d.note)rows.push('<div class="text-muted">'+escapeHtml(d.note)+'</div>');
+                if(d.error)rows.push('<div class="text-danger">'+escapeHtml(d.error)+'</div>');
+                if(d.checkedAt)rows.push('<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>');
+                oltSetDiag(deviceId,rows.join(''),d.reachable?'text-success':'text-danger');
+            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT test failed.')+'</span>');}
+        }
+        async function oltSyncOnus(deviceId){
+            const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Syncing ONUs from OLT…';}
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/sync',{method:'POST',timeout:60000});
+                if(!d||d.success===false)throw new Error(d?.message||d?.error||'ONU sync failed.');
+                const c=d.counts||{};
+                oltSetDiag(deviceId,'<div>Sync complete: '+Number(d.processed||0)+' processed · '+Number(d.matched||0)+' matched'+(c.unmatched!=null?' · '+Number(c.unmatched)+' unmatched':'')+(d.note?' — '+escapeHtml(d.note):'')+'</div>'+(d.checkedAt?'<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>':''),'text-success');
+            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'ONU sync failed.')+'</span>');}
+        }
+        function oltAutoMatchHtml(d){
+            const macSn=onu=>[escapeHtml(onu.onuMac||'—'),onu.onuSerial?' / '+escapeHtml(onu.onuSerial):''].join('');
+            const matched=Array.isArray(d.matched)?d.matched:[];
+            const unmatched=Array.isArray(d.unmatchedOnus)?d.unmatchedOnus:[];
+            const mismatched=Array.isArray(d.mismatched)?d.mismatched:[];
+            const table=(head,rows,empty)=>'<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="text-center text-muted py-3">'+empty+'</td></tr>')+'</tbody></table></div>';
+            const matchedRows=matched.map(m=>{const o=m.onu||{},c=m.customer||{};return '<tr><td>'+escapeHtml(c.fullName||c.username||'—')+'<div class="small text-muted">'+escapeHtml(c.username||'')+'</div></td><td>'+escapeHtml(m.ponPort||o.ponPort||'—')+'</td><td>'+escapeHtml(m.onuId||o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td class="text-break">'+escapeHtml(m.routerMac||'—')+'</td></tr>';});
+            const unmatchedRows=unmatched.map((item,idx)=>{const o=item.onu||item;const key='u'+idx;const onuKey=o.id!=null?String(o.id):'';return '<tr><td>'+escapeHtml(o.ponPort||'—')+'</td><td>'+escapeHtml(o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td>'+escapeHtml(o.status||'—')+'</td><td>'+(o.rxPowerDbm!=null?escapeHtml(Number(o.rxPowerDbm).toFixed(1)+' dBm'):'—')+'</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-olt-bind-toggle="'+key+'">Bind</button></td></tr><tr id="oltBindPicker-'+key+'" class="d-none"><td colspan="6"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" aria-label="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'"'+(onuKey?' data-olt-onu-id="'+escapeHtml(onuKey)+'"':' data-olt-onu-mac="'+escapeHtml(o.onuMac||'')+'"')+'>Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div><div class="form-text">Binds this ONU to the customer. The customer must already exist.</div></td></tr>';});
+            const mismatchedRows=mismatched.map(m=>{const o=m.onu||{},c=m.customer||{};return '<tr><td>'+escapeHtml(c.fullName||c.username||'—')+'<div class="small text-muted">'+escapeHtml(c.username||'')+'</div></td><td class="text-break">'+escapeHtml(m.savedRouterMac||'—')+'</td><td class="text-break">'+escapeHtml(m.observedRouterMac||'—')+'</td><td>'+escapeHtml(m.onuId||o.onuId||'—')+'</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-olt-rebind data-olt-customer-id="'+escapeHtml(String(c.id||''))+'" data-olt-customer-name="'+escapeHtml(c.username||'')+'"'+(o.id!=null?' data-olt-onu-id="'+escapeHtml(String(o.id))+'"':' data-olt-onu-mac="'+escapeHtml(o.onuMac||'')+'"')+'>Bind</button></td></tr>';});
+            return '<h6 class="fw-bold mt-1">Matched Customers</h6>'+table(['Customer','PON Port','ONU ID','ONU MAC / SN','Router MAC'],matchedRows,'No matched customers in this run.')
+                +'<h6 class="fw-bold mt-4">Unmatched ONUs</h6>'+table(['PON Port','ONU ID','ONU MAC / SN','Status','RX dBm',''],unmatchedRows,'No unmatched ONUs.')
+                +'<h6 class="fw-bold mt-4">Mismatched / Changed Router MACs</h6>'+table(['Customer','Saved Router MAC','Observed Router MAC','ONU ID',''],mismatchedRows,'No mismatched router MACs.');
+        }
+        async function oltRunAutoMatch(deviceId){
+            const wrap=document.getElementById('oltAutoMatchWrap');
+            const msg=document.getElementById('oltAutoMatchMessage');
+            const body=document.getElementById('oltAutoMatchBody');
+            const countsEl=document.getElementById('oltAutoMatchCounts');
+            if(!wrap)return;
+            wrap.classList.remove('d-none');
+            if(countsEl)countsEl.textContent='';
+            if(msg){msg.className='small text-muted';msg.textContent='Running auto-match…';}
+            if(body)body.innerHTML='';
+            try{wrap.scrollIntoView({behavior:'smooth',block:'start'});}catch(_){}
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/auto-match',{timeout:30000});
+                if(!d||d.success===false)throw new Error(d?.message||d?.error||'Auto-match failed.');
+                const c=d.counts||{};
+                if(countsEl)countsEl.textContent=Number(c.matched||0)+' matched · '+Number(c.unmatched||0)+' unmatched · '+Number(c.mismatched||0)+' mismatched'+(d.checkedAt?' · '+new Date(d.checkedAt).toLocaleString():'');
+                if(msg){msg.className='small text-muted';msg.textContent='';}
+                if(body)body.innerHTML=oltAutoMatchHtml(d);
+            }catch(error){if(msg){msg.className='small text-danger';msg.textContent=error.message||'Auto-match failed.';}}
+        }
+        async function oltBindOnuRequest(body){
+            const d=await jsonFetch('/api/olt/bind',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeout:15000});
+            if(!d||d.success===false)throw new Error(d?.message||d?.error||'Bind failed.');
+            return d;
+        }
+        async function oltManagementClick(event){
+            const target=event.target&&event.target.closest?event.target:null;
+            if(!target)return;
+            const actionBtn=target.closest('[data-olt-action]');
+            if(actionBtn){
+                const id=actionBtn.dataset.oltId,action=actionBtn.dataset.oltAction;
+                if(!id)return;
+                if(action==='test')return void oltTestConnection(id);
+                if(action==='sync')return void oltSyncOnus(id);
+                if(action==='automatch')return void oltRunAutoMatch(id);
+                return;
+            }
+            const toggle=target.closest('[data-olt-bind-toggle]');
+            if(toggle){const row=document.getElementById('oltBindPicker-'+toggle.dataset.oltBindToggle);if(row)row.classList.toggle('d-none');return;}
+            const confirmBtn=target.closest('[data-olt-bind-confirm]');
+            if(confirmBtn){
+                const key=confirmBtn.dataset.oltBindConfirm;
+                const input=document.querySelector('[data-olt-bind-input="'+key+'"]');
+                const statusEl=document.querySelector('[data-olt-bind-status="'+key+'"]');
+                const customerId=input?input.value.trim():'';
+                if(!customerId){if(statusEl){statusEl.className='small text-danger align-self-center';statusEl.textContent='Enter a customer username or ID.';}return;}
+                confirmBtn.disabled=true;
+                if(statusEl){statusEl.className='small text-muted align-self-center';statusEl.textContent='Binding…';}
+                try{
+                    const body={customerId};
+                    if(confirmBtn.dataset.oltOnuId)body.onuInventoryId=confirmBtn.dataset.oltOnuId;
+                    else if(confirmBtn.dataset.oltOnuMac)body.onuMac=confirmBtn.dataset.oltOnuMac;
+                    const d=await oltBindOnuRequest(body);
+                    if(statusEl){statusEl.className='small text-success align-self-center';statusEl.textContent='Bound to '+(d.customer&&d.customer.username?d.customer.username:customerId)+'.';}
+                }catch(error){if(statusEl){statusEl.className='small text-danger align-self-center';statusEl.textContent=error.message||'Bind failed.';}}
+                finally{confirmBtn.disabled=false;}
+                return;
+            }
+            const rebindBtn=target.closest('[data-olt-rebind]');
+            if(rebindBtn){
+                const customerId=rebindBtn.dataset.oltCustomerId;
+                if(!customerId||!window.confirm('Re-bind this ONU to '+(rebindBtn.dataset.oltCustomerName||customerId)+'?'))return;
+                rebindBtn.disabled=true;
+                try{
+                    const body={customerId};
+                    if(rebindBtn.dataset.oltOnuId)body.onuInventoryId=rebindBtn.dataset.oltOnuId;
+                    else if(rebindBtn.dataset.oltOnuMac)body.onuMac=rebindBtn.dataset.oltOnuMac;
+                    await oltBindOnuRequest(body);
+                    rebindBtn.textContent='Bound';
+                }catch(error){alert(error.message||'Re-bind failed.');rebindBtn.disabled=false;}
+                return;
+            }
+        }
+        async function refreshOltLiveCounts(){
+            const countEl=document.getElementById('oltLiveOnuCount'),subEl=document.getElementById('oltLiveOnuSub');
+            if(!countEl)return;
+            try{
+                const d=await jsonFetch('/api/olt/status',{timeout:8000});
+                if(!d||d.success===false||!Array.isArray(d.devices))throw new Error('status unavailable');
+                const total=d.devices.reduce((n,x)=>n+Number(x.onuTotal||0),0);
+                const online=d.devices.reduce((n,x)=>n+Number(x.onuOnline||0),0);
+                countEl.textContent=String(total);
+                if(subEl)subEl.textContent=d.devices.length?online+' online · '+d.devices.length+' OLT'+(d.devices.length===1?'':'s'):'No OLT configured';
+            }catch(e){if(subEl)subEl.textContent='Live readings unavailable';}
+        }
+
         window.loadOltManagement = loadOltManagement;
         async function loadOltManagement(mode='overview'){
             purgeStuckBackdrops();
@@ -5233,15 +5362,15 @@ window.editHotspotUser=function(username,event){
                   <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
                     <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / FIBER OPERATIONS</div>
                     <h3 class="mb-1">${activeMode==='onts'?'ONT Information':activeMode==='topology'?'Fiber Topology':'OLT Management'}</h3>
-                    <div class="text-muted">Registered device inventory. Live ONU status and optical telemetry are disabled until direct OLT polling is implemented.</div></div>
+                    <div class="text-muted">Registered device inventory. Test the connection, sync ONUs and auto-match customers from live OLT telemetry.</div></div>
                     <button class="btn btn-outline-success" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh inventory</button>
                     <button class="btn btn-success" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
                     <button class="btn btn-outline-secondary" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
                   </div>
-                  <div class="alert alert-secondary" role="status"><strong>Live telemetry unavailable.</strong> Legacy router-fed telemetry has been retired. This screen shows saved inventory only; it does not infer online/offline ONU status.</div>
+                  <div class="alert alert-info" role="status"><strong>Live OLT telemetry.</strong> Use Test OLT Connection to verify reachability, Sync ONUs to pull the ONU inventory, and Auto-Match to link ONUs to customers.</div>
                   <div class="row g-3 mb-4">
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Registered OLTs</div><div class="fs-3 fw-bold">${olts.length}</div></div></div></div>
-                    <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Live ONU readings</div><div class="fs-3 fw-bold">—</div><div class="small text-muted">Direct polling not configured</div></div></div></div>
+                    <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Live ONU readings</div><div class="fs-3 fw-bold" id="oltLiveOnuCount">—</div><div class="small text-muted" id="oltLiveOnuSub">Loading live readings…</div></div></div></div>
                   </div>
                   <div class="row g-3">${olts.length?olts.map(device=>`<div class="col-md-6 col-xl-4"><div class="card border h-100"><div class="card-body">
                     <div class="d-flex align-items-start gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-hdd-network fs-3"></i></div><div class="flex-grow-1"><div class="fw-bold">${esc(device.name||'Unnamed OLT')}</div><div class="small text-muted">${esc([device.vendor,device.model].filter(Boolean).join(' · ')||'OLT device')}</div><code>${esc(device.managementIp||'Management IP not set')}${device.managementPort?':'+esc(device.managementPort):''}</code></div></div>
@@ -5251,16 +5380,30 @@ window.editHotspotUser=function(username,event){
                     <div class="small d-flex justify-content-between mt-1"><span>Credentials</span><span class="badge ${device.hasManagementPassword?'text-bg-success':'text-bg-secondary'}">${device.hasManagementPassword?'Password stored encrypted':'Password not configured'}</span></div>
                     ${device.notes?'<div class="small mt-2"><span class="text-muted">Notes:</span> '+esc(device.notes)+'</div>':''}
                     <div class="small text-muted mt-2">Inventory last seen: ${esc(stamp(device.lastSeenAt))}</div>
+                    <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span><span class="badge text-bg-light border">${esc(device.connectionMode==='via_mikrotik'?'Via MikroTik':'Direct')}</span>${device.snmpVersion?'<span class="badge text-bg-light border">SNMP '+esc(device.snmpVersion)+'</span>':''}</div>
+                    <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
+                    <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button></div>
+                    <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
                   </div></div></div>`).join(''):'<div class="col-12"><div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div></div>'}</div>
+                  <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>
+                    <div class="card-body"><div id="oltAutoMatchMessage" class="small" role="status"></div><div id="oltAutoMatchBody"></div></div>
+                  </div></div>
                   <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong>Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
                     <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
                       <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><input id="oltVendor" name="vendor" class="form-control" value="V-SOL" maxlength="120"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
+                      <div class="col-md-6"><label class="form-label" for="oltTechnology">Technology</label><select id="oltTechnology" name="technology" class="form-select"><option value="epon" selected>EPON</option><option value="gpon">GPON</option></select></div>
                       <div class="col-md-6"><label class="form-label" for="oltModel">Model</label><input id="oltModel" name="model" class="form-control" maxlength="120"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP / IP-based URL</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="172.21.21.2"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementUsername">Management username</label><input id="oltManagementUsername" name="managementUsername" class="form-control" maxlength="160" autocomplete="off"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementPassword">Management password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltConnectionMode">Connection mode</label><select id="oltConnectionMode" name="connectionMode" class="form-select"><option value="direct" selected>Direct / Port-Forwarded IP</option><option value="via_mikrotik">Local Private IP (via MikroTik)</option></select></div>
+                      <div class="col-12"><div id="oltConnectionHint" class="form-text">The panel server connects directly to the OLT IP + port.</div></div>
+                      <div class="col-md-6"><label class="form-label" for="oltSnmpVersion">SNMP version</label><select id="oltSnmpVersion" name="snmpVersion" class="form-select"><option value="v2c" selected>SNMP v2c</option><option value="v3">SNMP v3</option></select></div>
+                      <div class="col-md-6"><label class="form-label" for="oltSnmpPort">SNMP port</label><input id="oltSnmpPort" name="snmpPort" type="number" min="1" max="65535" class="form-control" placeholder="161"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltSnmpCommunity">SNMP community</label><input id="oltSnmpCommunity" name="snmpCommunity" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
+                      <div class="col-12"><label class="form-label" for="oltOidOverrides">OID overrides (JSON, optional)</label><textarea id="oltOidOverrides" name="oidOverrides" class="form-control" rows="2" placeholder='{"onuMacTable":"1.3.6.1.4.1...."}'></textarea><div class="form-text">For unverified vendors only — enter OIDs from the firmware's official MIB.</div></div>
                       <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
                       <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
                       <div class="col-12"><label class="form-label" for="oltNotes">Notes</label><textarea id="oltNotes" name="notes" class="form-control" rows="2" maxlength="2000"></textarea></div>
@@ -5274,11 +5417,22 @@ window.editHotspotUser=function(username,event){
                 document.getElementById('oltAddBtn')?.addEventListener('click',()=>{drawer?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
                 document.getElementById('oltFormClose')?.addEventListener('click',closeDrawer);
                 document.getElementById('oltFormCancel')?.addEventListener('click',closeDrawer);
+                const oltConnSel=document.getElementById('oltConnectionMode'),oltConnHint=document.getElementById('oltConnectionHint');
+                const updateOltConnHint=()=>{if(oltConnHint)oltConnHint.textContent=oltConnSel&&oltConnSel.value==='via_mikrotik'?'The OLT is on a private LAN behind the MikroTik. Direct polling is not possible from the panel server; reachability is checked via the router and telemetry arrives from a local collector.':'The panel server connects directly to the OLT IP + port.';};
+                oltConnSel?.addEventListener('change',updateOltConnHint);updateOltConnHint();
+                if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
+                document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
+                refreshOltLiveCounts();
                 document.getElementById('oltCreateForm')?.addEventListener('submit',async event=>{
                     event.preventDefault();
                     const form=event.currentTarget,msg=document.getElementById('oltFormMessage'),button=form.querySelector('button[type="submit"]');
                     const payload=Object.fromEntries(new FormData(form).entries());
                     payload.deviceType='olt';
+                    if(String(payload.snmpPort||'').trim()==='')delete payload.snmpPort;else payload.snmpPort=Number(payload.snmpPort);
+                    if(String(payload.snmpCommunity||'').trim()==='')delete payload.snmpCommunity;
+                    const oltOidRaw=String(payload.oidOverrides||'').trim();
+                    if(!oltOidRaw)delete payload.oidOverrides;
+                    else{try{payload.oidOverrides=JSON.parse(oltOidRaw);}catch(_){msg.className='small text-danger';msg.textContent='OID overrides must be valid JSON.';return;}}
                     button.disabled=true;msg.className='small text-muted';msg.textContent='Saving OLT inventory…';
                     try{
                         const result=await jsonFetch('/api/devices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -8312,6 +8466,65 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             }catch(e){setUsageText('cpUsageDownload','—');setUsageText('cpUsageUpload','—');setUsageText('cpUsageTotal','—');setUsageText('cpUsagePeriod','Usage is temporarily unavailable.');const list=modalEl.querySelector('#cpUsageMonthlyList');if(list)list.textContent='';}
         }
 
+        // Live OLT telemetry for the Customer 360 modal. Non-blocking: any failure
+        // leaves the saved-inventory placeholders in place.
+        function oltHealthInfo(health,rxPowerDbm){
+            const h=String(health||'').toLowerCase();
+            if(h==='good')return {label:'Good',cls:'text-bg-success'};
+            if(h==='weak')return {label:'Weak signal',cls:'text-bg-warning'};
+            if(h==='critical')return {label:'Critical',cls:'text-bg-danger'};
+            if(h==='los')return {label:'LOS',cls:'text-bg-danger'};
+            const rx=Number(rxPowerDbm);
+            if(Number.isFinite(rx)){if(rx<=-27)return {label:'Critical',cls:'text-bg-danger'};if(rx<=-25)return {label:'Weak signal',cls:'text-bg-warning'};return {label:'Good',cls:'text-bg-success'};}
+            return {label:'Awaiting reading',cls:'text-bg-secondary'};
+        }
+        function oltStatusLabel(status){
+            const s=String(status||'').toLowerCase();
+            if(s==='online'||s==='up')return 'Online';
+            if(s==='offline'||s==='down')return 'Offline';
+            if(s==='los')return 'LOS';
+            if(s==='power_off'||s==='poweroff'||s==='dying_gasp')return 'Power Off';
+            return status?String(status):'—';
+        }
+        function oltStatusBadgeClass(status){
+            const s=String(status||'').toLowerCase();
+            if(s==='online'||s==='up')return 'text-bg-success';
+            if(s==='los'||s==='power_off'||s==='poweroff')return 'text-bg-danger';
+            return 'text-bg-secondary';
+        }
+        function oltDbm(value){const n=Number(value);return Number.isFinite(n)?n.toFixed(1)+' dBm':'—';}
+        function oltFreshnessLabel(freshness,observedAt){
+            const when=observedAt?new Date(observedAt):null;
+            const whenText=when&&!Number.isNaN(when.getTime())?when.toLocaleString():'';
+            if(freshness==='live')return 'Live'+(whenText?' · '+whenText:'');
+            if(freshness==='stale')return 'Last known (stale)'+(whenText?' · '+whenText:'');
+            return 'Awaiting OLT reading';
+        }
+        async function loadCustomer360OltTelemetry(customerId){
+            const modalEl=document.getElementById('editCustomerModal');if(!modalEl||!customerId)return;
+            try{
+                const d=await jsonFetch('/api/olt/customers/'+encodeURIComponent(customerId)+'/telemetry',{timeout:8000});
+                if(!d||d.success===false)return;
+                const setText=(id,value)=>{const el=modalEl.querySelector('#'+id);if(el)el.textContent=value;};
+                const hasReading=d.onuMac||d.onuId||d.ponPort||d.rxPowerDbm!=null;
+                if(d.onuMac)setText('cpOnuIdentityMac',d.onuMac);
+                if(d.onuId)setText('cpOnuIdentityId',String(d.onuId));
+                if(d.ponPort)setText('cpOnuIdentityPon',String(d.ponPort));
+                const statusEl=modalEl.querySelector('#cpOnuStatus');
+                if(statusEl){statusEl.textContent=oltStatusLabel(d.status);statusEl.className='badge '+oltStatusBadgeClass(d.status);}
+                setText('cpOnuRxPower',oltDbm(d.rxPowerDbm));
+                setText('cpOnuTxPower',oltDbm(d.txPowerDbm));
+                const health=oltHealthInfo(d.health,d.rxPowerDbm);
+                const badge=modalEl.querySelector('#cpOnuHealthBadge');
+                if(badge){badge.textContent=health.label;badge.className='badge '+health.cls;}
+                const opticalBadge=modalEl.querySelector('#cpOpticalHealthBadge');
+                if(opticalBadge){opticalBadge.textContent=health.label;opticalBadge.className='badge '+health.cls;}
+                setText('cpOpticalRx',oltDbm(d.rxPowerDbm));
+                setText('cpOpticalTx',oltDbm(d.txPowerDbm));
+                setText('cpOpticalObservedAt',hasReading?oltFreshnessLabel(d.freshness,d.observedAt):'Awaiting OLT reading');
+                setText('cpOnuIdentitySource',hasReading?oltFreshnessLabel(d.freshness,d.observedAt)+(d.deviceName?' · '+d.deviceName:''):'Awaiting OLT reading');
+            }catch(e){console.warn('[Customer 360] OLT telemetry unavailable:',e.message||e);}
+        }
         function renderCustomer360Wallet(modalEl,wallet){
             const w=wallet&&typeof wallet==='object'?wallet:{balance:0,currency:'BDT',history:[]};
             const balanceEl=modalEl.querySelector('#cpWalletBalance');if(balanceEl)balanceEl.textContent='৳'+Number(w.balance||0).toFixed(2);const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(headerBadge)headerBadge.textContent='Wallet ৳'+Number(w.balance||0).toFixed(2);
@@ -8368,9 +8581,12 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 setText('cpOnuIdentityPon',customer.oltPonPort||'—');
                 setText('cpOpticalRx','—');
                 setText('cpOpticalTx','—');
-                setText('cpOpticalObservedAt','Direct OLT polling is not configured');
-                setText('cpOnuIdentitySource','Saved customer inventory only; no live OLT telemetry');
-                if(opticalBadge){opticalBadge.textContent='Not configured';opticalBadge.className='badge text-bg-secondary';}
+                setText('cpOpticalObservedAt','Awaiting OLT reading');
+                setText('cpOnuIdentitySource','Awaiting OLT reading');
+                if(opticalBadge){opticalBadge.textContent='Awaiting reading';opticalBadge.className='badge text-bg-secondary';}
+                const cpOnuStatusEl=modalEl.querySelector('#cpOnuStatus');if(cpOnuStatusEl){cpOnuStatusEl.textContent='—';cpOnuStatusEl.className='badge text-bg-secondary';}
+                const cpOnuHealthEl=modalEl.querySelector('#cpOnuHealthBadge');if(cpOnuHealthEl){cpOnuHealthEl.textContent='Awaiting reading';cpOnuHealthEl.className='badge text-bg-secondary';}
+                setText('cpOnuRxPower','—');setText('cpOnuTxPower','—');
                 const safeDate=dateInputToIso(customer.expirationDate||customer.expiration_date||customer.billing_expiry_date||customer.billingExpiryDate)||'';
                 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
                 const days=safeDate?Math.ceil((Date.parse(safeDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
@@ -8430,6 +8646,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const paymentBody=modalEl.querySelector('#cpPaymentsBody');if(paymentBody)paymentBody.innerHTML=payments.length?payments.map(p=>'<tr><td>'+escapeHtml(p.date?FazDate.formatDate(p.date):'—')+'</td><td>৳'+Number(p.amount||0).toFixed(2)+'</td><td>'+escapeHtml(p.gateway||'—')+'</td><td>'+escapeHtml(p.trxId||'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="text-center text-muted py-3">No recent payments.</td></tr>';
                 renderCustomer360Wallet(modalEl,data.wallet);const walletAmountEl=modalEl.querySelector('#cpWalletAmount');if(walletAmountEl)walletAmountEl.value='';const walletNoteEl=modalEl.querySelector('#cpWalletNote');if(walletNoteEl)walletNoteEl.value='';const walletStatusEl=modalEl.querySelector('#cpWalletStatus');if(walletStatusEl)walletStatusEl.textContent='';
                 loadCustomer360Usage(customer.id||name);
+                loadCustomer360OltTelemetry(customer.id);
                 modalEl.dataset.username=customer.username||name;
                 modalEl.dataset.customerId=customer.id||'';
                 modalEl.dataset.loaded='1';
@@ -10536,7 +10753,47 @@ function bindDashboardBusinessCardActions(){
 
 async function pollBusinessOverview(){const view=document.getElementById('view-main-dashboard');if(document.hidden||!view||view.style.display==='none')return;const grid=document.getElementById('businessOverviewGrid');if(!grid)return;try{const d=await jsonFetch('/api/dashboard/business-overview',{cache:'no-store',timeout:10000});if(!d||d.success===false)throw new Error(d?.message||'Business metrics unavailable');const f=d.financial||{},c=d.customers||{},i=d.infrastructure||{},o=d.operations||{},money=v=>'৳ '+Number(v||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}),count=v=>Number(v||0).toLocaleString('en-BD');const values={monthlyIncome:money(f.monthlyIncome),yearlyIncome:money(f.yearlyIncome),todayCollection:money(f.todayCollection),outstandingDue:money(f.outstandingDue),activeHotspot:count(c.activeHotspot),activePppoe:count(c.activePppoe),activePops:count(i.activePops),activeResellers:count(i.activeResellers),activeStaff:count(i.activeStaff),expiringSoon:count(o.expiringSoon),openTickets:count(o.openTickets)};Object.entries(values).forEach(([key,value])=>{const node=grid.querySelector('[data-business-kpi="'+key+'"]');if(node)node.textContent=value;});const dueBadge=grid.querySelector('[data-business-badge="outstandingDue"]');if(dueBadge)dueBadge.textContent=count(f.dueAccounts)+' unpaid accounts';const hotspotBadge=grid.querySelector('[data-business-badge="activeHotspot"]');if(hotspotBadge)hotspotBadge.textContent=count(c.activeHotspot)+' active · '+count(c.totalHotspot)+' total';const pppoeBadge=grid.querySelector('[data-business-live="activePppoe"]');if(pppoeBadge)pppoeBadge.textContent=count(c.activePppoe)+' active · '+count(c.totalPppoe)+' total';safeSetText('businessOverviewUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());grid.setAttribute('aria-busy','false');}catch(error){safeSetText('businessOverviewUpdated','Metrics temporarily unavailable');console.warn('[Business Overview]',error.message||error);}}
 
-async function pollNocStats(){if(nocStatsBusy||document.hidden||!isAdminDashboardRoute())return;const v=document.getElementById('view-main-dashboard');if(!v||v.style.display==='none')return;const gatewayVerified=await ensureActiveGatewayVerified();if(gatewayVerified===null){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');const rb0=document.getElementById('dashboardRouterStatus');if(rb0){rb0.className='badge bg-secondary';rb0.textContent='Checking…';}return;}if(!gatewayVerified){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');safeSetText('dashboardRouterStatus','Unavailable');return;}nocStatsBusy=true;try{const sel=document.getElementById('dashboardInterface'),iface=sel&&sel.value||'aggregate',d=await jsonFetch('/api/dashboard/stats?interface='+encodeURIComponent(iface)),s=d.subscribers||{},t=d.traffic||{},b=d.billing||{},f=d.fiber||{},r=d.router||{};const subscriberMetricsAvailable=s.available!==false;safeSetText('nocSubscriberValue',subscriberMetricsAvailable?Number(s.online||0)+' / '+Number(s.total||0)+' Online':'Subscriber status unavailable');safeSetText('nocAvailability',subscriberMetricsAvailable&&Number(s.total)>0?Number(s.availability||0).toFixed(1)+'% Network Availability':'Network Availability unavailable');safeSetText('businessPppoeLive',subscriberMetricsAvailable?Number(s.online||0).toLocaleString('en-BD')+' online · '+Number(s.offline||0).toLocaleString('en-BD')+' offline':'Live status unavailable');safeSetText('nocInterfacePill','Interface: '+(t.interface||iface));safeSetText('nocBillingToday','৳ '+Number(b.todayAmount||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}));safeSetText('nocBillingSub',Number(b.todayTransactions||0)+' Transactions Today • MTD '+nocMoney(b.mtdAmount));safeSetText('nocFiberValue',Number(f.online||0)+' Online • '+Number(f.warnings||0)+' Alert');safeSetText('nocFiberSub',Number(f.lowSignalCount||0)+' ONU with Low Optical Signal (≤ −25 dBm)');safeSetText('nocPonSummary','PON '+Number(f.activePonPorts||0)+'/'+Number(f.totalPonPorts||0));safeSetText('nocRouterModel',r.model||'RouterOS device');safeSetText('nocRouterUptime','Uptime '+(r.uptime||'unavailable'));safeSetText('metricCpu',r.cpuLoad==null?'—':Number(r.cpuLoad).toFixed(0)+'%');safeSetText('metricRam',r.memoryUsagePercent==null?'—':Number(r.memoryUsagePercent).toFixed(1)+'%');const cpu=document.getElementById('cpuBar'),ram=document.getElementById('ramBar');if(cpu)cpu.style.width=Math.max(0,Math.min(100,Number(r.cpuLoad)||0))+'%';if(ram)ram.style.width=Math.max(0,Math.min(100,Number(r.memoryUsagePercent)||0))+'%';const rb=document.getElementById('dashboardRouterStatus');if(rb){rb.className='badge '+(r.online===null?'bg-secondary':r.online?'bg-success':'bg-danger');rb.textContent=r.online===null?'Checking…':r.online?'Online':'Unavailable';}const ob=document.getElementById('nocOltStatus');if(ob){ob.className='badge bg-secondary';ob.textContent='Not configured';}safeSetText('nocOltName','OLT inventory');safeSetText('nocOltAddress','Direct OLT polling not configured');safeSetText('nocOnuTotal','—');safeSetText('nocPonActive','—');safeSetText('nocOltSeen','Live OLT telemetry is disabled pending direct polling integration');nocUrgent(f.urgent||[]);nocExpiring(d.expiring||[]);safeSetText('nocTransferred',t.transferredTodayLabel||'Not available');safeSetText('nocLastUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());if(Array.isArray(d.recentPayments)){const body=document.getElementById('recentPaymentsBody');if(body)body.innerHTML=d.recentPayments.map(p=>'<tr><td>'+nocEsc(p.trx_id)+'</td><td>'+nocEsc(p.channel)+'</td><td>'+nocMoney(p.amount)+'</td><td>'+nocEsc(p.status)+'</td><td>'+nocEsc(p.created_at?FazDate.formatDateTime(p.created_at):'—')+'</td></tr>').join('')||'<tr><td colspan="5" class="text-center py-3 text-muted">No recent payments.</td></tr>';}}catch(e){console.warn('[NOC Dashboard]',e.message||e);}finally{nocStatsBusy=false;}}
+function oltRelativeTime(value){const ms=Date.parse(String(value||''));if(!Number.isFinite(ms))return '';const diff=Date.now()-ms;if(diff<0)return 'just now';const mins=Math.floor(diff/60000);if(mins<1)return 'just now';const days=Math.floor(mins/1440),hours=Math.floor((mins%1440)/60),rest=mins%60;if(days>0)return days+'d '+hours+'h ago';if(hours>0)return hours+'h '+rest+'m ago';return mins+' min ago';}
+// Live OLT status for the NOC dashboard. Non-blocking: on any failure the
+// dashboard-stats placeholders stay in place and the panel is untouched.
+async function refreshNocOltStatus(){
+    try{
+        const d=await jsonFetch('/api/olt/status',{timeout:8000});
+        if(!d||d.success===false||!Array.isArray(d.devices))return;
+        const devices=d.devices;
+        const ob=document.getElementById('nocOltStatus');
+        if(!devices.length){
+            if(ob){ob.className='badge bg-secondary';ob.textContent='Not configured';}
+            safeSetText('nocOltName','No OLT configured');
+            safeSetText('nocOltAddress','Add an OLT in OLT Management to enable live fiber telemetry');
+            safeSetText('nocOnuTotal','—');safeSetText('nocPonActive','—');
+            safeSetText('nocOltSeen','No telemetry yet');
+            safeSetText('nocFiberSub','Direct OLT polling not configured');
+            return;
+        }
+        const totalOnline=devices.reduce((n,x)=>n+Number(x.onuOnline||0),0);
+        const totalLos=devices.reduce((n,x)=>n+Number(x.onuLos||0),0);
+        const totalOffline=devices.reduce((n,x)=>n+Number(x.onuOffline||0),0);
+        const totalOnu=devices.reduce((n,x)=>n+Number(x.onuTotal||0),0);
+        const totalPon=devices.reduce((n,x)=>n+Number(x.ponActive||0),0);
+        safeSetText('nocFiberValue',totalOnline+' Online • '+(totalLos+totalOffline)+' Alert');
+        safeSetText('nocFiberSub',totalOnu+' ONUs registered'+(totalLos?' · '+totalLos+' LOS':'')+(totalOffline?' · '+totalOffline+' offline':''));
+        safeSetText('nocPonSummary','PON '+totalPon+' active');
+        const first=devices[0];
+        const testStatus=String(first.lastTestStatus||'').toLowerCase();
+        const ok=testStatus==='ok'||testStatus==='success'||testStatus==='reachable';
+        const bad=testStatus==='failed'||testStatus==='error'||testStatus==='unreachable';
+        if(ob){ob.className='badge '+(ok?'bg-success':bad?'bg-danger':'bg-secondary');ob.textContent=ok?'Online':bad?'Unreachable':'Checking…';}
+        safeSetText('nocOltName',[first.name,first.model].filter(Boolean).join(' · ')||'OLT device');
+        safeSetText('nocOltAddress',first.managementIp?String(first.managementIp):'IP not configured');
+        safeSetText('nocOnuTotal',String(totalOnu));
+        safeSetText('nocPonActive',String(totalPon));
+        const seenAt=first.lastObservedAt||first.lastTestAt;
+        const seenAgo=seenAt?oltRelativeTime(seenAt):'';
+        safeSetText('nocOltSeen',seenAt?(seenAgo?'Last seen '+seenAgo:'Last seen '+new Date(seenAt).toLocaleString()):'No telemetry yet');
+    }catch(e){console.warn('[NOC OLT status]',e.message||e);}
+}
+async function pollNocStats(){if(nocStatsBusy||document.hidden||!isAdminDashboardRoute())return;const v=document.getElementById('view-main-dashboard');if(!v||v.style.display==='none')return;const gatewayVerified=await ensureActiveGatewayVerified();if(gatewayVerified===null){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');const rb0=document.getElementById('dashboardRouterStatus');if(rb0){rb0.className='badge bg-secondary';rb0.textContent='Checking…';}return;}if(!gatewayVerified){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');safeSetText('dashboardRouterStatus','Unavailable');return;}nocStatsBusy=true;try{const sel=document.getElementById('dashboardInterface'),iface=sel&&sel.value||'aggregate',d=await jsonFetch('/api/dashboard/stats?interface='+encodeURIComponent(iface)),s=d.subscribers||{},t=d.traffic||{},b=d.billing||{},f=d.fiber||{},r=d.router||{};const subscriberMetricsAvailable=s.available!==false;safeSetText('nocSubscriberValue',subscriberMetricsAvailable?Number(s.online||0)+' / '+Number(s.total||0)+' Online':'Subscriber status unavailable');safeSetText('nocAvailability',subscriberMetricsAvailable&&Number(s.total)>0?Number(s.availability||0).toFixed(1)+'% Network Availability':'Network Availability unavailable');safeSetText('businessPppoeLive',subscriberMetricsAvailable?Number(s.online||0).toLocaleString('en-BD')+' online · '+Number(s.offline||0).toLocaleString('en-BD')+' offline':'Live status unavailable');safeSetText('nocInterfacePill','Interface: '+(t.interface||iface));safeSetText('nocBillingToday','৳ '+Number(b.todayAmount||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}));safeSetText('nocBillingSub',Number(b.todayTransactions||0)+' Transactions Today • MTD '+nocMoney(b.mtdAmount));safeSetText('nocFiberValue',Number(f.online||0)+' Online • '+Number(f.warnings||0)+' Alert');safeSetText('nocFiberSub',Number(f.lowSignalCount||0)+' ONU with Low Optical Signal (≤ −25 dBm)');safeSetText('nocPonSummary','PON '+Number(f.activePonPorts||0)+'/'+Number(f.totalPonPorts||0));safeSetText('nocRouterModel',r.model||'RouterOS device');safeSetText('nocRouterUptime','Uptime '+(r.uptime||'unavailable'));safeSetText('metricCpu',r.cpuLoad==null?'—':Number(r.cpuLoad).toFixed(0)+'%');safeSetText('metricRam',r.memoryUsagePercent==null?'—':Number(r.memoryUsagePercent).toFixed(1)+'%');const cpu=document.getElementById('cpuBar'),ram=document.getElementById('ramBar');if(cpu)cpu.style.width=Math.max(0,Math.min(100,Number(r.cpuLoad)||0))+'%';if(ram)ram.style.width=Math.max(0,Math.min(100,Number(r.memoryUsagePercent)||0))+'%';const rb=document.getElementById('dashboardRouterStatus');if(rb){rb.className='badge '+(r.online===null?'bg-secondary':r.online?'bg-success':'bg-danger');rb.textContent=r.online===null?'Checking…':r.online?'Online':'Unavailable';}refreshNocOltStatus();nocUrgent(f.urgent||[]);nocExpiring(d.expiring||[]);safeSetText('nocTransferred',t.transferredTodayLabel||'Not available');safeSetText('nocLastUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());if(Array.isArray(d.recentPayments)){const body=document.getElementById('recentPaymentsBody');if(body)body.innerHTML=d.recentPayments.map(p=>'<tr><td>'+nocEsc(p.trx_id)+'</td><td>'+nocEsc(p.channel)+'</td><td>'+nocMoney(p.amount)+'</td><td>'+nocEsc(p.status)+'</td><td>'+nocEsc(p.created_at?FazDate.formatDateTime(p.created_at):'—')+'</td></tr>').join('')||'<tr><td colspan="5" class="text-center py-3 text-muted">No recent payments.</td></tr>';}}catch(e){console.warn('[NOC Dashboard]',e.message||e);}finally{nocStatsBusy=false;}}
 function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStatsTimer);if(window.hotspotOverviewTimer)clearInterval(window.hotspotOverviewTimer);if(window.businessOverviewTimer)clearInterval(window.businessOverviewTimer);bindDashboardBusinessCardActions();void pollNocStats();void pollHotspotOverview();void pollBusinessOverview();window.nocStatsTimer=setInterval(()=>void pollNocStats(),5000);window.hotspotOverviewTimer=setInterval(()=>void pollHotspotOverview(),30000);window.businessOverviewTimer=setInterval(()=>void pollBusinessOverview(),30000);}document.addEventListener('visibilitychange',()=>{if(!document.hidden){void pollNocStats();void pollBusinessOverview();}});
 
         async function safeAdminBootStep(label, task) {
