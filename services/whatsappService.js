@@ -48,7 +48,13 @@ function withWaVersionTimeout(promise, ms, source) {
   let timer = null;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error("Version lookup timed out after " + ms + "ms (" + source + ")")), ms);
-    if (typeof timer.unref === "function") timer.unref();
+    // NOTE: do NOT unref() this timer. An unref'd timer does not keep the
+    // event loop alive, so if the fetcher never settles, the loop drains
+    // before the timeout fires and the race never settles (on Node 20 the
+    // test runner cancels the test with "Promise resolution is still
+    // pending but the event loop has already resolved"). The timer is
+    // cleared in .finally() as soon as the race settles, so it only holds
+    // the loop while the lookup is genuinely in flight (max `ms`).
   });
   return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
 }
