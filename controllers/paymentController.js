@@ -289,8 +289,20 @@ async function list(req,res){
   const limit=Math.min(200,Math.max(1,Number.parseInt(req.query.limit||"50",10)||50));
   const offset=(page-1)*limit;
   const conditions=[],filterParams=[];
+  // The admin ledger lists verified payments only. `processing` is a
+  // legitimate in-flight claim state and stays included; `unmatched` and
+  // `duplicate` rows must never be returned here (or counted below) — the
+  // narrowed transactions status CHECK is the DB-level guard, this filter
+  // is the read-path guard, so a stale row can never surface in
+  // /admin/payments/all even if the CHECK has not applied yet.
+  conditions.push("t.status IN ('processed','PAID','processing')");
   if(["bkash","nagad","rocket","upay"].includes(gateway)){filterParams.push(gateway);conditions.push("t.channel=$"+filterParams.length);}
-  const hotspotTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='hotspot' OR UPPER(TRIM(COALESCE(t.trx_id,''))) LIKE 'SCRATCH-%' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hvp WHERE hvp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers hv WHERE LOWER(TRIM(COALESCE(hv.mac_address,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.username,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.password,'')))=LOWER(TRIM(COALESCE(t.matched_username,'')))) OR BTRIM(COALESCE(t.matched_username,'')) ~* '^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$')";
+  // The hotspot_vouchers EXISTS below must only run when the transaction
+  // actually names a user/MAC: without the non-empty guard, a NULL
+  // matched_username on an unmatched row COALESCEs to '' on both sides and
+  // matches ANY voucher with a NULL/empty mac_address (''=''), mislabelling
+  // the row as Hotspot. The MAC-regex disjunct cannot match '' on its own.
+  const hotspotTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='hotspot' OR UPPER(TRIM(COALESCE(t.trx_id,''))) LIKE 'SCRATCH-%' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hvp WHERE hvp.transaction_id=t.id) OR (BTRIM(COALESCE(t.matched_username,''))<>'' AND EXISTS (SELECT 1 FROM hotspot_vouchers hv WHERE LOWER(TRIM(COALESCE(hv.mac_address,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.username,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.password,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))))) OR BTRIM(COALESCE(t.matched_username,'')) ~* '^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$')";
   const pppoeTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='pppoe' OR EXISTS (SELECT 1 FROM pppoe_users pu WHERE LOWER(BTRIM(pu.username))=LOWER(BTRIM(t.matched_username))) OR EXISTS (SELECT 1 FROM customers cu WHERE LOWER(BTRIM(cu.username))=LOWER(BTRIM(t.matched_username))))";
   if(serviceType==="hotspot")conditions.push(hotspotTransactionSql);
   else if(serviceType==="pppoe")conditions.push(pppoeTransactionSql);
