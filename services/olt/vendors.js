@@ -93,7 +93,13 @@ const VENDOR_PROFILES = Object.freeze({
 });
 
 function normalizeVendor(vendor) {
-  const value = String(vendor || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+  // Strip spaces, underscores AND hyphens before matching: the device
+  // record stores the vendor as entered ("V-SOL"), but the registry key
+  // is "vsol" (no hyphen). The old version only replaced spaces and
+  // underscores with "-", so "V-SOL" normalized to "v-sol", the profile
+  // lookup missed, and a real VSOL EPON device was reported as
+  // "not verified" with every OID slot missing.
+  const value = String(vendor || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   if (value === 'cdata') return 'c-data';
   return value;
 }
