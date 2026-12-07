@@ -116,6 +116,104 @@ async function removeUnmatchedTransactions() {
   }
 }
 
+// Startup sync: make sure the 13 OLT columns exist on network_devices
+// BEFORE the schema is applied, so the OLT Management page never fails
+// with `column "protocol" does not exist`.
+//
+// Why this exists (PR #313 follow-up): db/schema.sql is applied as ONE
+// all-or-nothing query in initializeDatabase() below. Any earlier statement
+// in that 1,288-line file that fails against live data (a narrowed CHECK,
+// a duplicate unique index, ...) aborts the whole file and rolls ALL of
+// it back — including the `protocol` ALTER at schema.sql:855. The app then
+// boots anyway (server.js catches the failure), and the first SELECT that
+// touches network_devices.protocol throws 42703 on the live site.
+//
+// This sync runs the same 13 ALTERs as individual queries, each far under
+// the pool's 5s statement timeout, so each succeeds even if the schema
+// application later fails. The definitions below are copied verbatim from
+// db/schema.sql:825-867 so the sync and the schema agree; keep them in
+// sync if schema.sql ever changes these columns.
+//
+// Order in initializeDatabase(): cleanup -> sync -> schema. Safe on a
+// fresh database (to_regclass probe: table missing means a clean skip, so
+// the CREATE TABLE in schema.sql still runs first) and a no-op once the
+// columns exist (IF NOT EXISTS, plus a pre-probe so already-synced
+// databases issue no ALTER at all). Never fails the boot: any error is
+// logged and the schema application still runs.
+const OLT_DEVICE_COLUMN_ALTERS = [
+  { name: "management_port", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS management_port INTEGER CHECK (management_port IS NULL OR management_port BETWEEN 1 AND 65535)" },
+  { name: "management_username", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS management_username VARCHAR(160)" },
+  { name: "encrypted_management_password", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS encrypted_management_password TEXT" },
+  { name: "connection_mode", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct' CHECK (connection_mode IN ('direct', 'via_mikrotik'))" },
+  { name: "protocol", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS protocol VARCHAR(20) NOT NULL DEFAULT 'snmp' CHECK (protocol IN ('snmp', 'telnet', 'ssh', 'web-https', 'web-http'))" },
+  { name: "snmp_version", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS snmp_version VARCHAR(10) NOT NULL DEFAULT 'v2c' CHECK (snmp_version IN ('v2c', 'v3'))" },
+  { name: "snmp_port", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS snmp_port INTEGER CHECK (snmp_port IS NULL OR snmp_port BETWEEN 1 AND 65535)" },
+  { name: "snmp_community_encrypted", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS snmp_community_encrypted TEXT" },
+  { name: "technology", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS technology VARCHAR(10) CHECK (technology IN ('epon', 'gpon'))" },
+  { name: "oid_overrides", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS oid_overrides JSONB NOT NULL DEFAULT '{}'::jsonb" },
+  { name: "last_test_at", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_at TIMESTAMPTZ" },
+  { name: "last_test_status", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_status VARCHAR(40)" },
+  { name: "last_test_message", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_message TEXT" },
+];
+
+async function syncOltDeviceColumns() {
+  const result = { skipped: false, added: [], alreadyPresent: [], error: null };
+  try {
+    // to_regclass returns NULL instead of erroring when a table does not
+    // exist yet, so a fresh database (schema not applied) is a clean skip.
+    const probe = await db.query(
+      "SELECT to_regclass('public.network_devices') AS network_devices_table"
+    );
+    if (!probe.rows[0] || !probe.rows[0].network_devices_table) {
+      console.log("[Database] OLT device column sync skipped: network_devices table does not exist yet.");
+      return { ...result, skipped: true };
+    }
+    let existing = null;
+    try {
+      const columns = await db.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'network_devices'"
+      );
+      existing = new Set((columns.rows || []).map((row) => row.column_name));
+    } catch (probeError) {
+      // Column probe failed (e.g. permissions): fall through and run all
+      // 13 ALTERs — IF NOT EXISTS makes each one harmless when the column
+      // already exists.
+      console.warn("[Database] OLT device column sync could not list existing columns, adding all OLT columns if missing:", probeError.message);
+    }
+    const missing = existing
+      ? OLT_DEVICE_COLUMN_ALTERS.filter((column) => !existing.has(column.name))
+      : OLT_DEVICE_COLUMN_ALTERS;
+    result.alreadyPresent = OLT_DEVICE_COLUMN_ALTERS
+      .filter((column) => existing && existing.has(column.name))
+      .map((column) => column.name);
+    const failures = [];
+    for (const column of missing) {
+      try {
+        await db.query(column.sql);
+        result.added.push(column.name);
+      } catch (alterError) {
+        // One column failing must not stop the rest (or the boot): record
+        // it and continue with the remaining columns.
+        failures.push(column.name + ": " + alterError.message);
+      }
+    }
+    if (failures.length) {
+      result.error = failures.join("; ");
+      console.warn("[Database] OLT device column sync added " + result.added.length + " column(s) (" + (result.added.join(", ") || "none") + ") but failed on " + failures.length + ": " + result.error);
+    } else if (result.added.length) {
+      console.log("[Database] OLT device column sync added " + result.added.length + " column(s) to network_devices: " + result.added.join(", ") + ".");
+    } else {
+      console.log("[Database] OLT device column sync: network_devices already has all 13 OLT columns.");
+    }
+    return result;
+  } catch (error) {
+    // Never fail the boot on the sync: log and let the schema application
+    // still run (the manual PR #313 migration script remains the fallback).
+    console.warn("[Database] OLT device column sync stopped early after an error; the schema application still runs — rerun the one-off OLT migration if OLT columns are still missing:", error.message);
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -126,9 +224,14 @@ async function initializeDatabase() {
   // in db/schema.sql only applies once every `unmatched`/`duplicate` row
   // is already gone.
   await removeUnmatchedTransactions();
+  // Runs BEFORE the schema query, AFTER the cleanup: the 13 OLT columns
+  // on network_devices are added as individual statements, so they exist
+  // even if the single all-or-nothing schema query later fails and rolls
+  // back (which is what left `protocol` missing on live after PR #313).
+  await syncOltDeviceColumns();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns };
