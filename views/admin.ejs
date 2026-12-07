@@ -5287,6 +5287,8 @@ window.editHotspotUser=function(username,event){
                 if(action==='test')return void oltTestConnection(id);
                 if(action==='sync')return void oltSyncOnus(id);
                 if(action==='automatch')return void oltRunAutoMatch(id);
+                if(action==='edit')return void oltEditDevice(id);
+                if(action==='delete')return void oltDeleteDevice(id);
                 return;
             }
             const toggle=target.closest('[data-olt-bind-toggle]');
@@ -5338,6 +5340,58 @@ window.editHotspotUser=function(username,event){
             }catch(e){if(subEl)subEl.textContent='Live readings unavailable';}
         }
 
+        // OLT inventory cache for Edit/Delete (the list is re-fetched on
+        // every loadOltManagement call, so the cache is always fresh).
+        let oltInventoryCache=[];
+        let oltEditingId=null;
+        function oltSetFormField(id,value){const el=document.getElementById(id);if(el)el.value=value==null?'':String(value);}
+        function oltResetForm(){
+            oltEditingId=null;
+            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Register OLT inventory';
+            const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save OLT inventory';
+            const form=document.getElementById('oltCreateForm');if(form)form.reset();
+            const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
+        }
+        function oltEditDevice(id){
+            const device=oltInventoryCache.find(d=>String(d.id)===String(id));
+            if(!device){alert('OLT device not found.');return;}
+            oltEditingId=device.id;
+            const title=document.getElementById('oltFormTitle');if(title)title.textContent='Edit OLT inventory';
+            const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save changes';
+            oltSetFormField('oltName',device.name);
+            oltSetFormField('oltVendor',device.vendor||'VSOL');
+            oltSetFormField('oltTechnology',device.technology||'epon');
+            oltSetFormField('oltModel',device.model);
+            oltSetFormField('oltManagementIp',device.managementIp);
+            oltSetFormField('oltManagementPort',device.managementPort);
+            oltSetFormField('oltManagementUsername',device.managementUsername);
+            // Passwords are never shown back: leaving them blank keeps the
+            // stored (encrypted) value; entering a new one replaces it.
+            oltSetFormField('oltManagementPassword','');
+            oltSetFormField('oltConnectionMode',device.connectionMode||'direct');
+            oltSetFormField('oltSnmpVersion',device.snmpVersion||'v2c');
+            oltSetFormField('oltSnmpPort',device.snmpPort);
+            oltSetFormField('oltSnmpCommunity','');
+            oltSetFormField('oltOidOverrides',device.oidOverrides&&Object.keys(device.oidOverrides).length?JSON.stringify(device.oidOverrides):'');
+            oltSetFormField('oltLocation',device.location);
+            oltSetFormField('oltNotes',device.notes);
+            const drawer=document.getElementById('oltCreateWrap');
+            drawer?.classList.remove('d-none');
+            const connSel=document.getElementById('oltConnectionMode'),connHint=document.getElementById('oltConnectionHint');
+            if(connHint)connHint.textContent=connSel&&connSel.value==='via_mikrotik'?'The OLT is on a private LAN behind the MikroTik. Direct polling is not possible from the panel server; reachability is checked via the router and telemetry arrives from a local collector.':'The panel server connects directly to the OLT IP + port.';
+            document.getElementById('oltName')?.focus();
+            drawer?.scrollIntoView({behavior:'smooth',block:'start'});
+        }
+        async function oltDeleteDevice(id){
+            const device=oltInventoryCache.find(d=>String(d.id)===String(id));
+            if(!device){alert('OLT device not found.');return;}
+            if(!window.confirm('Delete OLT "'+(device.name||id)+'"? This removes the device and its saved ONU inventory.'))return;
+            try{
+                const result=await jsonFetch('/api/devices/'+encodeURIComponent(id),{method:'DELETE'});
+                if(result?.success===false)throw new Error(result.message||'Unable to delete OLT device');
+                await loadOltManagement('overview');
+            }catch(error){alert(error.message||'Unable to delete OLT device');}
+        }
         window.loadOltManagement = loadOltManagement;
         async function loadOltManagement(mode='overview'){
             purgeStuckBackdrops();
@@ -5357,6 +5411,7 @@ window.editHotspotUser=function(username,event){
                 if(response?.success===false)throw new Error(response.message||'Unable to load device inventory');
                 const devices=Array.isArray(response)?response:(Array.isArray(response?.devices)?response.devices:[]);
                 const olts=devices.filter(device=>String(device.deviceType||'').toLowerCase()==='olt');
+                oltInventoryCache=olts;
                 const stamp=value=>value?new Date(value).toLocaleString():'—';
                 dynamic.innerHTML=`<section class="admin-view p-3">
                   <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
@@ -5382,13 +5437,13 @@ window.editHotspotUser=function(username,event){
                     <div class="small text-muted mt-2">Inventory last seen: ${esc(stamp(device.lastSeenAt))}</div>
                     <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span><span class="badge text-bg-light border">${esc(device.connectionMode==='via_mikrotik'?'Via MikroTik':'Direct')}</span>${device.snmpVersion?'<span class="badge text-bg-light border">SNMP '+esc(device.snmpVersion)+'</span>':''}</div>
                     <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
-                    <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button></div>
+                    <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
                     <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
                   </div></div></div>`).join(''):'<div class="col-12"><div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div></div>'}</div>
                   <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>
                     <div class="card-body"><div id="oltAutoMatchMessage" class="small" role="status"></div><div id="oltAutoMatchBody"></div></div>
                   </div></div>
-                  <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong>Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
+                  <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong id="oltFormTitle">Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
                     <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
                       <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
                       <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
@@ -5407,14 +5462,14 @@ window.editHotspotUser=function(username,event){
                       <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
                       <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
                       <div class="col-12"><label class="form-label" for="oltNotes">Notes</label><textarea id="oltNotes" name="notes" class="form-control" rows="2" maxlength="2000"></textarea></div>
-                    </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button">Cancel</button><button class="btn btn-success" type="submit">Save OLT inventory</button></div></form></div>
+                    </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button">Cancel</button><button class="btn btn-success" id="oltFormSubmit" type="submit">Save OLT inventory</button></div></form></div>
                   </div></div>
                 </section>`;
                 const drawer=document.getElementById('oltCreateWrap');
                 const closeDrawer=()=>drawer?.classList.add('d-none');
                 document.getElementById('oltRefreshBtn')?.addEventListener('click',()=>void loadOltManagement(activeMode));
                 document.getElementById('oltMikrotikBtn')?.addEventListener('click',()=>{if(typeof window.loadDevices==='function')window.loadDevices();});
-                document.getElementById('oltAddBtn')?.addEventListener('click',()=>{drawer?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
+                document.getElementById('oltAddBtn')?.addEventListener('click',()=>{oltResetForm();drawer?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
                 document.getElementById('oltFormClose')?.addEventListener('click',closeDrawer);
                 document.getElementById('oltFormCancel')?.addEventListener('click',closeDrawer);
                 const oltConnSel=document.getElementById('oltConnectionMode'),oltConnHint=document.getElementById('oltConnectionHint');
@@ -5428,15 +5483,18 @@ window.editHotspotUser=function(username,event){
                     const form=event.currentTarget,msg=document.getElementById('oltFormMessage'),button=form.querySelector('button[type="submit"]');
                     const payload=Object.fromEntries(new FormData(form).entries());
                     payload.deviceType='olt';
-                    if(String(payload.snmpPort||'').trim()==='')delete payload.snmpPort;else payload.snmpPort=Number(payload.snmpPort);
+                    if(String(payload.snmpPort||'').trim()==='')payload.snmpPort='';else payload.snmpPort=Number(payload.snmpPort);
                     if(String(payload.snmpCommunity||'').trim()==='')delete payload.snmpCommunity;
                     const oltOidRaw=String(payload.oidOverrides||'').trim();
                     if(!oltOidRaw)delete payload.oidOverrides;
                     else{try{payload.oidOverrides=JSON.parse(oltOidRaw);}catch(_){msg.className='small text-danger';msg.textContent='OID overrides must be valid JSON.';return;}}
                     button.disabled=true;msg.className='small text-muted';msg.textContent='Saving OLT inventory…';
                     try{
-                        const result=await jsonFetch('/api/devices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+                        const url=oltEditingId?'/api/devices/'+encodeURIComponent(oltEditingId):'/api/devices';
+                        const method=oltEditingId?'PUT':'POST';
+                        const result=await jsonFetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
                         if(result?.success===false)throw new Error(result.message||'Unable to save OLT inventory');
+                        oltResetForm();closeDrawer();
                         await loadOltManagement(activeMode);
                     }catch(error){
                         console.error('[OLT inventory] Save failed:',error);

@@ -97,7 +97,10 @@ exports.create = async (req, res) => {
       const rawSnmpVersion = clean(body.snmpVersion, 10).toLowerCase();
       if (rawSnmpVersion && !["v2c", "v3"].includes(rawSnmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
       if (rawSnmpVersion) snmpVersion = rawSnmpVersion;
-      if (body.snmpPort === "" || body.snmpPort == null) snmpPort = 161;
+      // A blank SNMP port stays null (not 161): the VSOL adapter then
+      // falls back to the management port, which is the port the admin
+      // actually configured to reach a port-forwarded OLT.
+      if (body.snmpPort === "" || body.snmpPort == null) snmpPort = null;
       else {
         snmpPort = Number(body.snmpPort);
         if (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });

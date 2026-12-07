@@ -221,9 +221,15 @@ function deviceHost(device) {
 }
 
 function deviceSnmp(device) {
+  // SNMP port: an explicitly set snmp_port wins; otherwise fall back to
+  // the management port (a port-forwarded OLT is usually reached on the
+  // one port the admin configured), then 161. The create form stores null
+  // (not 161) when the SNMP port is left blank, so the fallback works.
+  const snmpPort = Number(device?.snmp_port || device?.snmpPort || 0) || 0;
+  const mgmtPort = Number(device?.management_port || device?.managementPort || 0) || 0;
   return {
     host: deviceHost(device),
-    port: Number(device?.snmp_port || device?.snmpPort || 161) || 161,
+    port: snmpPort || mgmtPort || 161,
     community: String(device?.snmp_community || device?.snmpCommunity || device?.community || 'public'),
     version: String(device?.snmp_version || device?.snmpVersion || 'v2c').toLowerCase(),
     v3: device?.snmp_v3 || device?.snmpV3 || {}
@@ -336,6 +342,7 @@ module.exports = {
   buildLearnedMacRows,
   buildReadings,
   resolveOids,
+  deviceSnmp,
   pollVsol,
   testVsol
 };
