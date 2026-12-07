@@ -7,6 +7,7 @@ const walletService = require("../services/customerWalletService");
 const {logAuditAction,getAdminId,getIpAddress}=require("../utils/auditLogger");
 const {evaluateCustomerBillingStatus}=require("../utils/billingStatus");
 const {normalizeMacAddress}=require("../utils/macAddress");
+const {isConsumerPackage}=require("../utils/consumerPackages");
 const fs=require("fs");
 const path=require("path");
 const multer=require("multer");
@@ -1975,6 +1976,9 @@ async function approvePackageChangeRequest(req, res) {
     const planResult = await db.query("SELECT id,plan_name,profile_name,pool_name,price,duration_months,rate_limit,remote_address FROM packages WHERE id=$1 LIMIT 1", [request.requested_package_id]);
     const plan = planResult.rows[0] || null;
     if (!plan) return res.status(404).json({ success: false, message: "The requested package no longer exists." });
+    // Consumer plans only (defence in depth): a request created before
+    // the Self-Care filter must not apply a ৳0 / system profile.
+    if (!isConsumerPackage(plan)) return res.status(400).json({ success: false, message: "The requested package is not available for a package change." });
     const adminId = getAdminId(req);
     // Claim the request first (atomic): only one approve can win, so a
     // second approve of the same request returns 409 without touching
