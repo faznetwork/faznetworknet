@@ -126,6 +126,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS facebook_link VARCHAR(500);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION NULL;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION NULL;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS location_url TEXT NULL;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS wallet_auto_renew BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- General application settings (non-customer configuration).
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -636,10 +637,12 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   id BIGSERIAL PRIMARY KEY,
   title VARCHAR(180) NOT NULL,
   description TEXT NOT NULL,
-  category VARCHAR(40) NOT NULL DEFAULT 'general' CHECK (category IN ('general','software','website')),
+  category VARCHAR(40) NOT NULL DEFAULT 'general' CHECK (category IN ('general','software','website','red_light_los','slow_speed','no_internet','router_wifi_setup','billing_other')),
   status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved','closed')),
   priority VARCHAR(20) NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
   customer_username VARCHAR(100),
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  admin_note TEXT,
   assigned_to_user_id BIGINT REFERENCES admin_users(id) ON DELETE SET NULL,
   created_by VARCHAR(100) NOT NULL DEFAULT 'admin',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -647,8 +650,38 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 );
 -- Safe upgrade for databases where support_tickets already existed before category-based views.
 ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS category VARCHAR(40) NOT NULL DEFAULT 'general' CHECK (category IN ('general','software','website'));
+-- Customer-facing tickets: link to the customer row + an admin resolution note.
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS admin_note TEXT;
+-- Widen the category CHECK to the customer-facing categories (idempotent).
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+    WHERE c.conrelid = 'support_tickets'::regclass
+      AND c.contype = 'c'
+      AND a.attname = 'category'
+      AND pg_get_constraintdef(c.oid) NOT LIKE '%red_light_los%'
+  LOOP
+    EXECUTE 'ALTER TABLE support_tickets DROP CONSTRAINT ' || quote_ident(r.conname);
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'support_tickets'::regclass
+      AND conname = 'support_tickets_category_check'
+      AND pg_get_constraintdef(oid) LIKE '%red_light_los%'
+  ) THEN
+    ALTER TABLE support_tickets ADD CONSTRAINT support_tickets_category_check
+      CHECK (category IN ('general','software','website','red_light_los','slow_speed','no_internet','router_wifi_setup','billing_other'));
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_support_tickets_category_status ON support_tickets(category,status,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_assigned_status ON support_tickets(assigned_to_user_id,status,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_customer_created ON support_tickets(customer_id, created_at DESC);
 
 -- New Connection Request leads (public /new-connection form).
 -- Idempotent: safe to re-run on an existing database.

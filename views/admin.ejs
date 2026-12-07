@@ -2320,7 +2320,7 @@
 
             <!-- VIEW: SUPPORT TICKETS -->
             <section id="view-support-tickets" class="admin-view" style="display:none">
-              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Support Tickets</h2><p class="text-muted mb-0">Staff accounts see only tickets assigned to them.</p></div><button class="btn btn-outline-success btn-sm" onclick="window.loadSupportTickets(window.__fazSupportCategory || 'all')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Support Tickets</h2><p class="text-muted mb-0">Staff accounts see only tickets assigned to them.</p></div><div class="d-flex gap-2 align-items-center"><select id="supportTicketCategoryFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter tickets by category" onchange="window.loadSupportTickets(this.value)"><option value="all">All tickets</option><option value="general">General</option><option value="software">Software</option><option value="website">Website</option><option value="customer">Customer tickets</option></select><button class="btn btn-outline-success btn-sm" onclick="window.loadSupportTickets(window.__fazSupportCategory || 'all')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div></div>
               <div class="card card-custom mb-4" id="rbacTicketCreateCard"><div class="card-custom-header"><i class="bi bi-plus-circle text-success"></i><span>Create Support Ticket</span></div><div class="card-body"><form id="rbacTicketForm" class="row g-3">
                 <div class="col-md-6"><label class="form-label" for="ticketTitle">Title</label><input id="ticketTitle" name="title" class="form-control" maxlength="180" required></div>
                 <div class="col-md-2"><label class="form-label" for="ticketCategory">Category</label><select id="ticketCategory" name="category" class="form-select"><option value="general">General</option><option value="software">Software</option><option value="website">Website</option></select></div>
@@ -6217,7 +6217,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
         let currentSupportCategory = 'all';
         window.loadSupportTickets = async function(category = currentSupportCategory) {
-            const validCategories = ['all', 'general', 'software', 'website'];
+            const validCategories = ['all', 'general', 'software', 'website', 'customer'];
             currentSupportCategory = validCategories.includes(String(category || '').toLowerCase())
                 ? String(category || 'all').toLowerCase() : 'all';
             window.__fazSupportCategory = currentSupportCategory;
@@ -6227,8 +6227,10 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             const createCard = document.getElementById('rbacTicketCreateCard');
             if (!section || !body) return false;
             if (typeof window.switchView === 'function') window.switchView('support-tickets');
-            const titles = {all:'Support Tickets',general:'General Support Tickets',software:'Software Support Tickets',website:'Website Support Tickets'};
+            const titles = {all:'Support Tickets',general:'General Support Tickets',software:'Software Support Tickets',website:'Website Support Tickets',customer:'Customer Support Tickets'};
             setPageTitleSafe(titles[currentSupportCategory] || titles.all);
+            const filterSelect = document.getElementById('supportTicketCategoryFilter');
+            if (filterSelect) filterSelect.value = currentSupportCategory;
             const canManageTickets = <%- JSON.stringify(['super_admin','admin'].includes(typeof currentRole !== 'undefined' ? currentRole : 'super_admin')) %>;
             if (createCard) createCard.classList.toggle('d-none', !canManageTickets);
             const categorySelect = document.getElementById('ticketCategory');
@@ -6267,10 +6269,13 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     const assigneeCell = canManageTickets
                         ? '<select class="form-select form-select-sm" aria-label="Assigned staff" data-ticket-assignee="' + id + '">' + staffOptions + '</select>'
                         : escapeHtml(ticket.assigned_to_username || 'Assigned staff');
+                    const noteCell = canManageTickets
+                        ? '<textarea class="form-control form-control-sm mt-2" rows="2" maxlength="2000" placeholder="Admin note (shown to the customer)" aria-label="Admin note" data-ticket-note="' + id + '">' + escapeHtml(ticket.admin_note || '') + '</textarea>'
+                        : (ticket.admin_note ? '<div class="small mt-1"><strong>Admin note:</strong> ' + escapeHtml(ticket.admin_note) + '</div>' : '');
                     const actionCell = canManageTickets
                         ? '<button type="button" class="btn btn-sm btn-outline-success text-nowrap" data-ticket-save="' + id + '"><i class="bi bi-check2 me-1"></i>Save</button>'
                         : '<span class="small text-muted">View only</span>';
-                    return '<tr><td><strong>#' + id + ' · ' + escapeHtml(ticket.title) + '</strong><div class="small text-muted mt-1">' + escapeHtml(ticket.description || '') + '</div><div class="mt-1">' + categoryBadge + '</div></td>' +
+                    return '<tr><td><strong>#' + id + ' · ' + escapeHtml(ticket.title) + '</strong><div class="small text-muted mt-1">' + escapeHtml(ticket.description || '') + '</div><div class="mt-1">' + categoryBadge + '</div>' + noteCell + '</td>' +
                         '<td>' + escapeHtml(ticket.customer_username || '—') + '</td>' +
                         '<td><span class="badge ' + (ticket.priority === 'urgent' || ticket.priority === 'high' ? 'text-bg-danger' : 'text-bg-secondary') + '">' + escapeHtml(ticket.priority || 'normal') + '</span></td>' +
                         '<td>' + statusCell + '</td><td>' + assigneeCell + '</td>' +
@@ -6282,10 +6287,11 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                         const id = Number(button.dataset.ticketSave);
                         const status = body.querySelector('[data-ticket-status="' + id + '"]')?.value || 'open';
                         const assignee = body.querySelector('[data-ticket-assignee="' + id + '"]')?.value || null;
+                        const adminNote = body.querySelector('[data-ticket-note="' + id + '"]')?.value || '';
                         button.disabled = true;
                         try {
                             await window.jsonFetch('/api/admin/security/tickets/' + id, {
-                                method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee})
+                                method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee, admin_note: adminNote})
                             });
                             await window.loadSupportTickets(currentSupportCategory);
                         } catch (error) {
@@ -11129,7 +11135,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'loadStaffManagement': return { view: String(args[0] || 'all') === 'sub-staff' ? 'sub-staff' : String(args[0] || 'all') === 'account-manage' ? 'account-manage' : 'staff' };
                     case 'loadAuditLogs': return { view: 'audit' };
                     case 'loadGoogleMapTracking': return { view: 'maps' };
-                    case 'loadSupportTickets': return { view: 'support', category: ['all','software','website'].includes(String(args[0] || 'all')) ? String(args[0] || 'all') : 'all' };
+                    case 'loadSupportTickets': return { view: 'support', category: ['all','general','software','website','customer'].includes(String(args[0] || 'all')) ? String(args[0] || 'all') : 'all' };
                     case 'loadHRModule': return { view: 'hr', section: ['departments','employees','added'].includes(String(args[0] || 'employees')) ? String(args[0] || 'employees') : 'employees' };
                     case 'loadNetworkDiagram': return { view: 'network-diagram' };
                     case 'loadNetworkMonitor': return { view: 'monitor', mode: String(args[0] || 'online') === 'usage' ? 'usage' : 'online' };

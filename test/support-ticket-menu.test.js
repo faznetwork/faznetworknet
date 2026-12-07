@@ -19,14 +19,14 @@ test('support submenu paths open the correct filtered ticket view', () => {
 test('support ticket UI calls the existing authenticated ticket APIs', () => {
   assert.ok(adminView.includes("window.jsonFetch('/api/admin/security/tickets?category=' + encodeURIComponent(currentSupportCategory)"));
   assert.ok(adminView.includes("window.jsonFetch('/api/admin/security/tickets', {method:'POST'"));
-  assert.ok(adminView.includes("method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee})"));
+  assert.ok(adminView.includes("method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee, admin_note: adminNote})"));
   assert.ok(routes.includes('router.get(\'/tickets\',requireRole([\'super_admin\',\'admin\',\'staff\']),controller.listTickets)'));
 });
 
 test('ticket categories are validated and safely migrated for existing databases', () => {
   assert.ok(schema.includes("category VARCHAR(40) NOT NULL DEFAULT 'general' CHECK (category IN ('general','software','website'))"));
   assert.ok(schema.includes('ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS category'));
-  assert.ok(controller.includes("if(!['all','general','software','website'].includes(category))"));
+  assert.ok(controller.includes("if(!['all','general','software','website','customer'].includes(category))"));
   assert.ok(controller.includes("if(!['general','software','website'].includes(category))"));
   assert.ok(controller.includes('t.category'));
 });

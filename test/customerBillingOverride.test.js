@@ -76,7 +76,7 @@ test("billing cron marks a past-due migration override expired without changing 
   try{
     db.query=async(sql,params=[])=>{
       calls.push({sql,params});
-      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override FROM customers"))return {rows:[{id:42,username:"01712345678",full_name:"Migration Customer",package_name:"Home 30",phone:"01712345678",expiration_date:"2020-02-29",status:"active",billing_expiry_override:true}]};
+      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override"))return {rows:[{id:42,username:"01712345678",full_name:"Migration Customer",package_name:"Home 30",phone:"01712345678",expiration_date:"2020-02-29",status:"active",billing_expiry_override:true}]};
       return {rows:[]};
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{calls.push({sql,params});return {rows:[],rowCount:1};}});
@@ -104,7 +104,7 @@ test("billing cron includes a customer on the exact Dhaka expiry date and confir
     db.query=async(sql,params=[])=>{
       calls.push({sql,params});
       if(sql.includes("SELECT key,value FROM app_settings WHERE key='grace_period_days'"))return {rows:[{key:"grace_period_days",value:"0"}]};
-      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override FROM customers"))return {rows:[{id:43,username:"expiry-day-user",full_name:"Expiry Day User",package_name:"Home 30",phone:null,expiration_date:"2026-10-25",status:"active",billing_expiry_override:false}]};
+      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override"))return {rows:[{id:43,username:"expiry-day-user",full_name:"Expiry Day User",package_name:"Home 30",phone:null,expiration_date:"2026-10-25",status:"active",billing_expiry_override:false}]};
       return {rows:[]};
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{calls.push({sql,params});return {rows:[],rowCount:1};}});
@@ -115,7 +115,7 @@ test("billing cron includes a customer on the exact Dhaka expiry date and confir
     mikrotik.kickActiveUser=async username=>{kickedUsername=username;return {username,kicked:true,count:1,message:"Active PPPoE session disconnected."};};
     const {runBillingExpiration}=require("../jobs/billingCron");
     const result=await runBillingExpiration();
-    const expiryQuery=calls.find(x=>x.sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override FROM customers"));
+    const expiryQuery=calls.find(x=>x.sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override"));
     assert.ok(expiryQuery.sql.includes("expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int"));
     assert.equal(kickedUsername,"expiry-day-user");
     assert.equal(result.expired,1);
@@ -139,7 +139,7 @@ test("billing cron does not mark a subscriber expired when RouterOS session remo
     db.query=async(sql,params=[])=>{
       calls.push({sql,params});
       if(sql.includes("SELECT key,value FROM app_settings WHERE key='grace_period_days'"))return {rows:[{key:"grace_period_days",value:"0"}]};
-      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override FROM customers"))return {rows:[{id:44,username:"router-kick-failure",full_name:"Kick Failure",package_name:"Home 30",phone:null,expiration_date:"2026-10-25",status:"active",billing_expiry_override:false}]};
+      if(sql.startsWith("SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override"))return {rows:[{id:44,username:"router-kick-failure",full_name:"Kick Failure",package_name:"Home 30",phone:null,expiration_date:"2026-10-25",status:"active",billing_expiry_override:false}]};
       return {rows:[]};
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{calls.push({sql,params});return {rows:[],rowCount:1};}});

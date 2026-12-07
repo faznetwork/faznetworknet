@@ -37,7 +37,7 @@ async function resolveWalletCustomer(req,res){
  const s=readToken(req);
  if(!s){res.status(401).json({success:false,message:"Please sign in to view your account."});return null;}
  if(s.type!=="pppoe"){res.status(400).json({success:false,message:"This service is for PPPoE subscribers."});return null;}
- const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
+ const q=await db.query("SELECT id,username,phone,whatsapp_phone,wallet_balance,wallet_auto_renew FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[s.sub]);
  const customer=q.rows[0]||null;
  if(!customer){res.status(404).json({success:false,message:"PPPoE account could not be found."});return null;}
  return {session:s,customer};
@@ -151,8 +151,59 @@ async function getWallet(req,res){
   const planPrice=pkg?Number(pkg.price||0):0;
   const balance=Number(customer.wallet_balance||0);
   const history=await walletService.getHistory(customer.id,50);
-  return res.json({success:true,wallet:{balance,currency:"BDT",planPrice,planName:pkg?(clean(pkg.plan_name||"",120)||null):null,canRenew:planPrice>0&&balance>=planPrice},history});
+  return res.json({success:true,wallet:{balance,currency:"BDT",planPrice,planName:pkg?(clean(pkg.plan_name||"",120)||null):null,canRenew:planPrice>0&&balance>=planPrice,autoRenew:customer.wallet_auto_renew===true},history});
  }catch(e){console.error("[Customer self-care wallet]",e);return res.status(503).json({success:false,message:"Unable to load your wallet right now."});}
+}
+
+// Opt-in auto-renew from wallet. The logged-in customer toggles their own
+// preference only; the hourly expiry cron reads it before expiring a line.
+async function setWalletAutoRenew(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const enabled=req.body&&req.body.enabled;
+  if(typeof enabled!=="boolean")return res.status(400).json({success:false,message:"enabled must be true or false."});
+  await db.query("UPDATE customers SET wallet_auto_renew=$1,updated_at=NOW() WHERE id=$2",[enabled,customer.id]);
+  return res.json({success:true,autoRenew:enabled,message:enabled?"Auto-renew from wallet is ON. Your plan will renew from your wallet balance when it expires, if it covers the plan fee.":"Auto-renew from wallet is OFF."});
+ }catch(e){console.error("[Customer self-care wallet auto-renew]",e);return res.status(503).json({success:false,message:"Auto-renew could not be updated right now."});}
+}
+
+// Customer-facing support tickets: the 5 issue categories a PPPoE subscriber
+// can report from Self-Care. The ticket title is the category label so the
+// admin list reads plainly; the category value is what the admin filter uses.
+const CUSTOMER_TICKET_CATEGORIES={
+ red_light_los:"Red Light (LOS)",
+ slow_speed:"Slow Speed",
+ no_internet:"No Internet",
+ router_wifi_setup:"Router / Wi-Fi Setup",
+ billing_other:"Billing / Other"
+};
+async function createSupportTicket(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const category=String(req.body?.category||"").trim().toLowerCase();
+  if(!Object.prototype.hasOwnProperty.call(CUSTOMER_TICKET_CATEGORIES,category))return res.status(400).json({success:false,message:"Choose a valid issue category."});
+  const description=String(req.body?.description||"").trim();
+  if(!description)return res.status(400).json({success:false,message:"Describe the issue so support can help."});
+  if(description.length>2000)return res.status(400).json({success:false,message:"Description must be 2000 characters or less."});
+  const inserted=await db.query("INSERT INTO support_tickets (customer_id,customer_username,title,description,category,status,created_by) VALUES ($1,$2,$3,$4,$5,'open',$6) RETURNING id,category,status,created_at",[customer.id,customer.username,CUSTOMER_TICKET_CATEGORIES[category],description,category,customer.username]);
+  return res.status(201).json({success:true,ticket:inserted.rows[0]});
+ }catch(e){console.error("[Customer self-care support ticket]",e);return res.status(503).json({success:false,message:"Your ticket could not be submitted right now."});}
+}
+async function listSupportTickets(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const result=await db.query("SELECT id,category,description,status,admin_note,created_at,updated_at FROM support_tickets WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50",[customer.id]);
+  return res.json({success:true,tickets:result.rows});
+ }catch(e){console.error("[Customer self-care support tickets]",e);return res.status(503).json({success:false,message:"Your tickets could not be loaded right now."});}
 }
 
 // Wallet top-up OTP (WhatsApp). Same code/token mechanics as the admin
@@ -326,4 +377,4 @@ async function photo(req,res){
   return res.send(body);
  }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,readToken,issueToken};
+module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,createSupportTicket,listSupportTickets,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,readToken,issueToken};
