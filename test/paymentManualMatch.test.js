@@ -7,7 +7,8 @@ const controller=require("../controllers/paymentController");
 const notifications=require("../services/notificationDispatcher");
 
 function responseRecorder(){return {statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
-function transaction(){return {id:77,trx_id:"TX-MANUAL-77",channel:"bkash",sender_phone:"01712345678",amount:10,status:"unmatched",used:false,matched_username:null};}
+// The claimable record is the raw-SMS inbox row, not a transactions row.
+function transaction(){return {id:77,trx_id:"TX-MANUAL-77",channel:"bkash",sender_phone:"01712345678",amount:10,reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null,claimed_by:null,claim_flow:null,transaction_id:null};}
 function metadata(){return {"1-Hour":{id:"pkg-1-hour",profile_id:"pkg-1-hour",price:10,validityValue:1,validityUnit:"hours",validityLabel:"1 Hour",limitBytesTotal:0}};}
 
 test("manual Hotspot assignment atomically claims transaction, stages phone voucher, and notifies",async()=>{
@@ -15,18 +16,21 @@ test("manual Hotspot assignment atomically claims transaction, stages phone vouc
  const seen={claimSql:"",claimParams:[],voucherSql:"",voucherParams:[],associationParams:[],finalSql:"",notices:[],routerWrites:0};
  try{
   db.query=async(sql,params=[])=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[transaction()]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[transaction()]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
    if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(metadata())}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'")){seen.claimSql=sql;seen.claimParams=params;return {rows:[{id:77}]};}
-   if(sql.startsWith("UPDATE transactions SET status='unmatched'"))return {rows:[{id:77}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){seen.claimSql=sql;seen.claimParams=params;return {rows:[{id:77}]};}
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:77}]};
    throw new Error("Unexpected database query: "+sql);
   };
   db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
    if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
+   if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:702}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:77}]};
    if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:[]};
    if(sql.startsWith("INSERT INTO hotspot_vouchers")){seen.voucherSql=sql;seen.voucherParams=params;return {rows:[{id:31,username:params[0],profile:params[2],profile_id:params[9],validity:params[3],price:params[4],status:"pending_claim",phone:params[6],mac_address:params[10]}]};}
    if(sql.startsWith("INSERT INTO hotspot_voucher_payments")){seen.associationParams=params;return {rows:[]};}
-   if(sql.startsWith("UPDATE transactions SET status='processed'")){seen.finalSql=sql;return {rows:[{id:77}]};}
+   if(sql.startsWith("UPDATE transactions SET status='processed'")){seen.finalSql=sql;return {rows:[{id:702}]};}
    throw new Error("Unexpected transactional query: "+sql);
   }});
   mikrotik.getHotspotProfiles=async()=>[{name:"1-Hour",sharedUsers:"1",sessionTimeout:"1h",raw:{}}];
@@ -37,15 +41,16 @@ test("manual Hotspot assignment atomically claims transaction, stages phone vouc
   assert.equal(res.body.success,true);
   assert.equal(res.body.service_type,"hotspot");
   assert.equal(res.body.pending_activation,true);
-  assert.match(seen.claimSql,/claim_flow='manual_hotspot'/);
-  assert.equal(seen.claimParams[1],"01712345678");
+  assert.match(seen.claimSql,/UPDATE mfs_sms_inbox SET claimed_at=NOW\(\), claimed_by=\$1, claim_flow=\$2 WHERE id=\$3 AND claimed_at IS NULL/);
+  assert.equal(seen.claimParams[1],"manual_hotspot");
+  assert.equal(seen.claimParams[2],77);
   assert.match(seen.voucherSql,/VALUES.*'pending_claim'/);
   assert.equal(seen.voucherParams[2],"1-Hour");
   assert.equal(seen.voucherParams[4],10);
   assert.equal(seen.voucherParams[6],"01712345678");
   assert.equal(seen.voucherParams[10],null,"manual assignment does not invent a device MAC");
-  assert.equal(seen.voucherParams[11],77,"manual assignment links the voucher to the claimed transaction");
-  assert.equal(seen.associationParams[0],77,"manual assignment persists the durable payment association");
+  assert.equal(seen.voucherParams[11],702,"manual assignment links the voucher to the verified transactions row");
+  assert.equal(seen.associationParams[0],702,"manual assignment persists the durable payment association");
   assert.match(seen.finalSql,/status='processed'/);
   assert.equal(seen.notices.length,2);
   assert.equal(seen.routerWrites,0);
@@ -59,9 +64,10 @@ test("manual Hotspot assignment rejects a package whose price differs from the t
  let claimed=false;
  try{
   db.query=async(sql)=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[transaction()]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[transaction()]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
    if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify({"1-Hour":{...metadata()["1-Hour"],price:15}})}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'")){claimed=true;return {rows:[{id:77}]};}
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){claimed=true;return {rows:[{id:77}]};}
    throw new Error("Unexpected query: "+sql);
   };
   mikrotik.getHotspotProfiles=async()=>[{name:"1-Hour",sharedUsers:"1",sessionTimeout:"1h",raw:{}}];
@@ -90,19 +96,23 @@ test("manual PPPoE match normalizes Date expiry before renewal validation and Ro
  const seen={updates:[],router:0};
  try{
   db.query=async(sql,params=[])=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[transaction()]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[transaction()]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
    if(sql.startsWith("SELECT username FROM (SELECT username FROM pppoe_users"))return {rows:[{username:"10006"}]};
    if(sql.startsWith("SELECT c.*,p.plan_name"))return {rows:[customer]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'"))return {rows:[{id:77}]};
-   if(sql.startsWith("UPDATE transactions SET status='unmatched'"))return {rows:[{id:77}]};
-   if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[{id:77}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:77}]};
+   if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:702}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:77}]};
+   if(sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'"))return {rows:[{id:702}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:77}]};
+   if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[{id:702}]};
    if(sql.startsWith("INSERT INTO payment_reconciliation_audit"))return {rows:[]};
    throw new Error("Unexpected database query: "+sql);
   };
   db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
    if(sql.startsWith("UPDATE customers SET package_name")){seen.updates.push({sql,params});return {rows:[]};}
    if(sql.startsWith("UPDATE pppoe_users SET profile")){seen.updates.push({sql,params});return {rows:[]};}
-   if(sql.startsWith("UPDATE transactions SET status='PAID'"))return {rows:[{id:77}]};
+   if(sql.startsWith("UPDATE transactions SET status='PAID'"))return {rows:[{id:702}]};
    throw new Error("Unexpected transactional query: "+sql);
   }});
   mikrotik.updateSecret=async()=>{seen.router++;};

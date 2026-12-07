@@ -8,7 +8,9 @@ const mikrotik=require("../services/mikrotikService");
 const controller=require("../controllers/paymentController");
 
 function responseRecorder(){return {statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
-function tx(overrides={}){return {id:501,trx_id:"FORCE-TX-501",channel:"bkash",amount:10,status:"unmatched",used:false,sender_phone:"01712345678",matched_username:null,claim_flow:null,sale_type:null,...overrides};}
+// The claimable record is the raw-SMS inbox row; the verified transactions
+// row is created by the claim (id 502 below).
+function tx(overrides={}){return {id:501,trx_id:"FORCE-TX-501",channel:"bkash",amount:10,sender_phone:"01712345678",reference_user:null,service_type:null,raw_sms:"sms",claimed_at:null,...overrides};}
 function profileMetadata(price=10){return {"1-Hour":{id:"pkg-1-hour",profile_id:"pkg-1-hour",price,validityValue:1,validityUnit:"hours",validityLabel:"1 Hour",limitBytesTotal:0}};}
 
 test("force provision claims payment, stages voucher, and immediately provisions normalized MAC",async()=>{
@@ -16,14 +18,16 @@ test("force provision claims payment, stages voucher, and immediately provisions
  const seen={claim:null,stage:null,association:null,finalize:null,router:null,clientQueries:[]};
  try{
   db.query=async(sql,params=[])=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[tx()]};
-   if(sql.startsWith("SELECT username FROM pppoe_users"))return {rows:[]};
-   if(sql.startsWith("SELECT username FROM customers"))return {rows:[]};
-   if(sql.startsWith("SELECT hp.voucher_id,v.* FROM hotspot_voucher_payments"))return {rows:[]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[tx()]};
    if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata())}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'")){seen.claim={sql,params};return {rows:[{id:501}]};}
-   if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active'"))return {rows:[{id:61,username:params[0],profile:params[1],status:"active",mac_address:params[0],expires_at:params[3],transaction_id:501}]};
-   if(sql.startsWith("UPDATE transactions SET status=CASE")){seen.finalize={sql,params};return {rows:[{id:501,status:"processed"}]};}
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){seen.claim={sql,params};return {rows:[{id:501}]};}
+   if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:502}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:501}]};
+   if(sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'"))return {rows:[{id:502}]};
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:501}]};
+   if(sql.startsWith("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active'"))return {rows:[{id:61,username:params[0],profile:params[1],status:"active",mac_address:params[0],expires_at:params[3],transaction_id:502}]};
+   if(sql.startsWith("UPDATE transactions SET status=CASE")){seen.finalize={sql,params};return {rows:[{id:502,status:"processed"}]};}
    if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[]};
    throw new Error("Unexpected db.query: "+sql);
   };
@@ -32,7 +36,7 @@ test("force provision claims payment, stages voucher, and immediately provisions
    if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
    if(sql.startsWith("SELECT hp.voucher_id,v.* FROM hotspot_voucher_payments"))return {rows:[]};
    if(sql.startsWith("SELECT * FROM hotspot_vouchers WHERE")){assert.match(sql,/\$1::text/);assert.match(sql,/\$2::text/);return {rows:[]};}
-   if(sql.startsWith("INSERT INTO hotspot_vouchers")){seen.stage={sql,params};return {rows:[{id:61,username:params[0],profile:params[1],status:"pending_claim",mac_address:params[0],transaction_id:501,server:"all"}]};}
+   if(sql.startsWith("INSERT INTO hotspot_vouchers")){seen.stage={sql,params};return {rows:[{id:61,username:params[0],profile:params[1],status:"pending_claim",mac_address:params[0],transaction_id:502,server:"all"}]};}
    if(sql.startsWith("INSERT INTO hotspot_voucher_payments")){seen.association={sql,params};return {rows:[]};}
    throw new Error("Unexpected transactional query: "+sql);
   }});
@@ -44,11 +48,12 @@ test("force provision claims payment, stages voucher, and immediately provisions
   assert.equal(res.body.success,true);
   assert.equal(res.body.status,"processed");
   assert.equal(res.body.mac,"AA:BB:CC:DD:EE:FF");
-  assert.equal(seen.claim.params[1],"AA:BB:CC:DD:EE:FF");
+  assert.equal(seen.claim.params[1],"force_hotspot");
+  assert.equal(seen.claim.params[2],501);
   assert.match(seen.stage.sql,/'pending_claim'/);
   assert.equal(seen.stage.params[0],"AA:BB:CC:DD:EE:FF");
   assert.equal(seen.stage.params[1],"1-Hour");
-  assert.equal(seen.association.params[0],501);
+  assert.equal(seen.association.params[0],502,"the association links the verified transactions row, not the SMS row");
   assert.equal(seen.router.macAddress,"AA:BB:CC:DD:EE:FF");
   assert.equal(seen.router.profile,"1-Hour");
   assert.equal(seen.router.resetCounters,true);
@@ -63,11 +68,10 @@ test("force provision rejects mismatched package price before claiming transacti
  let claimAttempted=false;
  try{
   db.query=async(sql)=>{
-   if(sql.startsWith("SELECT * FROM transactions"))return {rows:[tx()]};
-   if(sql.startsWith("SELECT username FROM pppoe_users"))return {rows:[]};
-   if(sql.startsWith("SELECT hp.voucher_id,v.* FROM hotspot_voucher_payments"))return {rows:[]};
+   if(sql.startsWith("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))"))return {rows:[]};
+   if(sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))"))return {rows:[tx()]};
    if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata(15))}]};
-   if(sql.startsWith("UPDATE transactions SET status='processing'")){claimAttempted=true;return {rows:[{id:501}]};}
+   if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")){claimAttempted=true;return {rows:[{id:501}]};}
    throw new Error("Unexpected db.query: "+sql);
   };
   mikrotik.getHotspotProfiles=async()=>[{name:"1-Hour",sessionTimeout:"1h",raw:{}}];
@@ -79,16 +83,19 @@ test("force provision rejects mismatched package price before claiming transacti
  }finally{db.query=oldQuery;mikrotik.getHotspotProfiles=oldProfiles;}
 });
 
-test("All Payments renders the Force Provision action and admin-only route is wired",async()=>{
+test("All Payments no longer renders a per-row Force Provision action, but the admin-only route stays wired",async()=>{
  const admin=fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8");
  const routes=fs.readFileSync(path.join(__dirname,"../routes/paymentRoutes.js"),"utf8");
  const service=fs.readFileSync(path.join(__dirname,"../services/mikrotikService.js"),"utf8");
- assert.match(admin,/data-force-provision-trx/);
- assert.match(admin,/Generate Hotspot Voucher/);
- assert.match(admin,/Generate &amp; Issue Voucher/);
- assert.match(admin,/const canForceProvision = status === 'unmatched'/);
+ // The per-row button and its modal were removed with the unmatched rows:
+ // the ledger lists verified payments only, so an unmatched-only action
+ // has no row to act on. Force provisioning stays available at the API.
+ assert.doesNotMatch(admin,/data-force-provision-trx/);
+ assert.doesNotMatch(admin,/const canForceProvision = status === 'unmatched'/);
  assert.doesNotMatch(admin,/id="forceProvisionMac"/);
- assert.match(admin,/\/api\/payments\/force-provision/);
+ // The client-side call lived in the removed modal; the route itself is
+ // what stays wired.
+ assert.match(routes,/\/payments\/force-provision/);
  assert.match(routes,/router\.post\("\/payments\/force-provision",requireAdmin,requireRole\(\["super_admin","admin"\]\),controller\.forceProvisionHotspot\)/);
  assert.match(service,/async forceProvisionHotspotUser\(data, options\)/);
 });
@@ -129,8 +136,10 @@ test("optional phone never becomes NULL in Hotspot payment associations and veri
  const verify=source.slice(source.indexOf("async function verifyTrx"),source.indexOf("function macFromBody",source.indexOf("async function verifyTrx")));
  assert.ok(force.includes("COALESCE(NULLIF($6::text,''),'Unlinked')"),"Force Provision voucher phone must fall back to a non-null empty string");
  assert.ok(force.includes("COALESCE(NULLIF($3::text,''),'Unlinked')"),"Force Provision payment association phone must fall back to a non-null empty string");
- assert.ok(verify.includes("WHERE UPPER(TRIM(trx_id))=$2::text AND status='unmatched'"),"Online verification claim TrxID parameter must be explicitly typed");
- assert.ok(verify.includes("SELECT status FROM transactions WHERE UPPER(TRIM(trx_id))=$1::text LIMIT 1"),"Online verification conflict lookup parameter must be explicitly typed");
+ assert.ok(verify.includes("rawSms.findByTrxId"),"Online verification looks the TrxID up in the raw-SMS inbox");
+ assert.ok(verify.includes("rawSms.claimSms"),"Online verification claims the raw-SMS row atomically");
+ assert.ok(!verify.includes("status='unmatched'"),"Online verification never writes an unmatched status");
+ assert.ok(verify.includes("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1"),"Online verification conflict lookup finds an already-verified row for the TrxID");
  assert.ok(verify.includes("password=CASE WHEN $11::text IS NOT NULL THEN $2::text ELSE password END"),"Online verification voucher UPDATE must reference $2 with an explicit type instead of leaving a placeholder gap");
 });
 

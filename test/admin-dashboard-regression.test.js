@@ -7,9 +7,13 @@ const path = require('node:path');
 const adminTemplate = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
 
 test('voucher print document uses a multiline template literal with escaped dynamic values', () => {
-  assert.ok(adminTemplate.includes('const printable = `<!doctype html>'));
-  assert.ok(adminTemplate.includes('<div class="pin">${escapeHtml(pin)}</div>'));
-  assert.ok(adminTemplate.includes('${escapeHtml(profileName)}'));
+  // The issued-voucher print builder (const printable = `<!doctype html>`)
+  // was removed with the per-row Force Provision / Issue Voucher modal.
+  // The remaining print document is the Hotspot slip, written as a
+  // template literal from the already-escaped credentials card.
+  assert.ok(!adminTemplate.includes('const printable = `<!doctype html>'), 'the issued-voucher print builder is gone');
+  assert.ok(adminTemplate.includes('w.document.write(`<!doctype html>'), 'the Hotspot slip is still a template literal');
+  assert.ok(adminTemplate.includes('${card.innerHTML}'), 'the slip prints the rendered credentials card');
   assert.ok(!adminTemplate.includes("const printable = '<!doctype html>"));
 });
 

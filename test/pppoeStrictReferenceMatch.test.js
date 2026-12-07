@@ -1,9 +1,10 @@
 "use strict";
 // PPPoE auto-match is strict: an SMS is credited/renewed ONLY when its Send
 // Money Reference matches a customer (username or numeric customer ID) AND
-// the amount matches the package price exactly. Anything else stays
-// `unmatched` — no RouterOS renewal, no revenue — and must be matched by an
-// admin by hand. (The phone number alone is never enough.)
+// the amount matches the package price exactly. Anything else is recorded
+// in the raw-SMS inbox only — no RouterOS renewal, no revenue, no
+// transactions row — and must be matched by an admin by hand.
+// (The phone number alone is never enough.)
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const db = require("../db");
@@ -59,33 +60,30 @@ function webhookSettingsRows() {
 
 // Revenue rule (same predicate the revenue totals use): only
 // status IN ('processed','PAID') counts.
-// - Unmatched/wrong-reference SMS are recorded by the final VALUES($1..$10)
-//   insert with their literal status; only processed/PAID rows count.
-// - A matched PPPoE renewal is recorded by the 'processing' claim insert and
-//   then finalized to PAID by the transactional UPDATE; it counts once the
-//   finalize ran. A claim that never finalizes (stuck `processing`) is ৳0.
+// - Unmatched/wrong-reference SMS are recorded ONLY in mfs_sms_inbox; no
+//   transactions row exists, so they contribute ৳0.
+// - A matched PPPoE renewal creates a verified row via the 'processing'
+//   claim insert and is then finalized to PAID by the transactional UPDATE;
+//   it counts once the finalize ran. A claim that never finalizes (stuck
+//   `processing`) is ৳0.
 function verifiedRevenue(calls) {
-  let total = 0;
   let claimAmount = 0;
   let finalized = false;
   for (const call of calls) {
-    if (!call.sql || !call.sql.startsWith("INSERT INTO transactions(") && !call.sql.startsWith("UPDATE transactions SET status='PAID'")) continue;
-    if (call.sql.startsWith("INSERT INTO transactions(") && call.sql.includes("VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")) {
-      const status = call.params[4];
-      if (status === "processed" || status === "PAID") total += Number(call.params[3] || 0);
-    }
-    if (call.sql.includes("VALUES($1,$2,$3,$4,'processing'")) claimAmount = Number(call.params[3] || 0);
+    if (!call.sql) continue;
+    if (call.sql.includes("VALUES($1,$2,$3,$4::numeric,'processing'")) claimAmount = Number(call.params[3] || 0);
     if (call.transactional && call.sql.startsWith("UPDATE transactions SET status='PAID'")) finalized = true;
   }
-  if (finalized) total += claimAmount;
-  return total;
+  return finalized ? claimAmount : 0;
 }
 function recordedInsert(calls) {
-  return calls.find((call) => call.sql && call.sql.startsWith("INSERT INTO transactions(")
-    && call.sql.includes("VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"));
+  return calls.find((call) => call.sql && call.sql.startsWith("INSERT INTO mfs_sms_inbox("));
+}
+function inboxRow(trxId, referenceUser) {
+  return { id: 703, trx_id: trxId, channel: "bkash", sender_phone: "01712345678", amount: 500, reference_user: referenceUser, service_type: null, raw_sms: "sms", claimed_at: null };
 }
 
-test("webhook: missing reference → unmatched, no credit, ৳0 revenue", async () => {
+test("webhook: missing reference → inbox only, no credit, ৳0 revenue", async () => {
   const calls = [];
   const restore = installWebhookMocks(calls);
   try {
@@ -93,26 +91,29 @@ test("webhook: missing reference → unmatched, no credit, ৳0 revenue", async 
       calls.push({ sql, params });
       if (sql.includes("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled'")) return webhookSettingsRows();
       if (sql.startsWith("SELECT id,status,used FROM transactions")) return { rows: [] };
-      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,service_type,reference_user) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")) return { rows: [{ id: 703 }] };
+      if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [] };
+      if (sql.startsWith("INSERT INTO mfs_sms_inbox(channel,trx_id,sender_phone,amount,reference_user,service_type,raw_sms)")) return { rows: [inboxRow("ABC123457", null)] };
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
     await paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 TrxID ABC123457"), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(res.body.status, "unmatched");
+    assert.equal(res.body.status, "received");
+    assert.equal(res.body.code, "SMS_RECORDED");
     assert.equal(res.body.matched_username, null);
     assert.ok(!calls.some((call) => call.router), "no RouterOS renewal may happen without a reference");
+    assert.ok(!calls.some((call) => call.sql && call.sql.startsWith("INSERT INTO transactions")), "no transactions row may be created for an unmatched SMS");
     const insert = recordedInsert(calls);
     assert.ok(insert, "the payment must still be recorded for manual matching");
-    assert.equal(insert.params[4], "unmatched");
-    assert.equal(insert.params[5], null);
+    assert.equal(insert.params[1], "ABC123457");
+    assert.equal(insert.params[4], null);
     assert.equal(verifiedRevenue(calls), 0, "an unmatched SMS contributes ৳0 to revenue");
   } finally {
     restore();
   }
 });
 
-test("webhook: phone-alone (sender phone matches a customer, no reference) → unmatched, no credit, ৳0 revenue", async () => {
+test("webhook: phone-alone (sender phone matches a customer, no reference) → inbox only, no credit, ৳0 revenue", async () => {
   const calls = [];
   const restore = installWebhookMocks(calls);
   try {
@@ -120,14 +121,16 @@ test("webhook: phone-alone (sender phone matches a customer, no reference) → u
       calls.push({ sql, params });
       if (sql.includes("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled'")) return webhookSettingsRows();
       if (sql.startsWith("SELECT id,status,used FROM transactions")) return { rows: [] };
-      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,service_type,reference_user) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")) return { rows: [{ id: 705 }] };
+      if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [] };
+      if (sql.startsWith("INSERT INTO mfs_sms_inbox(channel,trx_id,sender_phone,amount,reference_user,service_type,raw_sms)")) return { rows: [inboxRow("ABC123459", null)] };
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
     // 01712345678 IS the phone of customer-10006, but there is no Ref.
     await paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 TrxID ABC123459"), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(res.body.status, "unmatched");
+    assert.equal(res.body.status, "received");
+    assert.equal(res.body.code, "SMS_RECORDED");
     assert.equal(res.body.matched_username, null);
     assert.ok(!calls.some((call) => call.router), "the sender phone alone must never renew a PPPoE account");
     assert.ok(!calls.some((call) => call.sql && call.sql.includes("FROM pppoe_users WHERE phone IS NOT NULL")), "the phone-only fallback must be gone");
@@ -137,7 +140,7 @@ test("webhook: phone-alone (sender phone matches a customer, no reference) → u
   }
 });
 
-test("webhook: wrong reference → unmatched, no credit, ৳0 revenue", async () => {
+test("webhook: wrong reference → inbox only, no credit, ৳0 revenue", async () => {
   const calls = [];
   const restore = installWebhookMocks(calls);
   try {
@@ -145,14 +148,16 @@ test("webhook: wrong reference → unmatched, no credit, ৳0 revenue", async ()
       calls.push({ sql, params });
       if (sql.includes("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled'")) return webhookSettingsRows();
       if (sql.startsWith("SELECT id,status,used FROM transactions")) return { rows: [] };
+      if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [] };
       if (sql.includes("FROM (SELECT username FROM customers WHERE id::text=$1")) return { rows: [] };
-      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,service_type,reference_user) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")) return { rows: [{ id: 704 }] };
+      if (sql.startsWith("INSERT INTO mfs_sms_inbox(channel,trx_id,sender_phone,amount,reference_user,service_type,raw_sms)")) return { rows: [inboxRow("ABC123458", "99999")] };
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
     await paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 Ref 99999 TrxID ABC123458"), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.equal(res.body.status, "unmatched");
+    assert.equal(res.body.status, "received");
+    assert.equal(res.body.code, "SMS_RECORDED");
     assert.equal(res.body.matched_username, null);
     assert.ok(!calls.some((call) => call.router), "no RouterOS renewal may happen for a wrong reference");
     assert.equal(verifiedRevenue(calls), 0);
@@ -169,9 +174,13 @@ test("webhook: correct reference + exact amount → matched/PAID and counted", a
       calls.push({ sql, params });
       if (sql.includes("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled'")) return webhookSettingsRows();
       if (sql.startsWith("SELECT id,status,used FROM transactions")) return { rows: [] };
+      if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [] };
       if (sql.includes("FROM (SELECT username FROM customers WHERE id::text=$1")) return { rows: [{ normalized_username: "customer-10006", username: "customer-10006" }] };
       if (sql.startsWith("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c")) return { rows: [{ id: 10006, username: "customer-10006", full_name: "Test Customer", phone: "01712345678", password: "secret", package_name: "Home 500", profile: "HOME-500", plan_name: "Home 500", pool_name: "", price: 500, duration_months: 1, profile_name: "HOME-500", expiration_date: "2026-10-25" }] };
-      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user)")) return { rows: [{ id: 702 }] };
+      if (sql.startsWith("INSERT INTO mfs_sms_inbox(channel,trx_id,sender_phone,amount,reference_user,service_type,raw_sms)")) return { rows: [inboxRow("ABC123456", "10006")] };
+      if (sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")) return { rows: [{ id: 702 }] };
+      if (sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)")) return { rows: [{ id: 702 }] };
+      if (sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1")) return { rows: [{ id: 702 }] };
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
@@ -182,7 +191,7 @@ test("webhook: correct reference + exact amount → matched/PAID and counted", a
     assert.equal(res.body.matched_username, "customer-10006");
     assert.ok(calls.some((call) => call.router === "updateSecret"));
     assert.ok(calls.some((call) => call.router === "kickActiveUser"));
-    const claim = calls.find((call) => call.sql && call.sql.includes("VALUES($1,$2,$3,$4,'processing'"));
+    const claim = calls.find((call) => call.sql && call.sql.includes("VALUES($1,$2,$3,$4::numeric,'processing'"));
     assert.ok(claim, "the renewal claim must be persisted before the router call");
     assert.equal(claim.params[3], 500);
     assert.ok(calls.some((call) => call.transactional && call.sql.startsWith("UPDATE transactions SET status='PAID'")), "the claim must be finalized to PAID");
@@ -208,7 +217,7 @@ test("verifyRenewal: missing reference → 400, wrong reference → 409, correct
       manualCalls.length = 0;
       db.query = async (sql, params = []) => {
         if (sql.includes("FROM customers c") && sql.includes("LEFT JOIN packages p")) return { rows: [publicCustomerRow] };
-        if (sql.includes("FROM transactions WHERE UPPER(TRIM(trx_id))")) return { rows: [{ trx_id: "ABC123", amount: 500, channel: "bkash", status: "unmatched", used: false, service_type: "pppoe", reference_user: referenceUser, matched_username: null, sender_phone: "01712345678" }] };
+        if (sql.includes("FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))")) return { rows: [{ id: 55, trx_id: "ABC123", amount: 500, channel: "bkash", claimed_at: null, service_type: "pppoe", reference_user: referenceUser, sender_phone: "01712345678" }] };
         throw new Error("Unexpected database query: " + sql);
       };
       const res = responseRecorder();
