@@ -805,6 +805,7 @@ module.exports = {
   oltStatus,
   oltInventory,
   // Exported for testability (no HTTP involved).
+  deviceForPoll,
   normalizeIncomingReading,
   upsertReadings,
   rederiveCustomerCache,
