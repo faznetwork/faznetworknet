@@ -1,0 +1,304 @@
+"use strict";
+// Customer 360 live OLT telemetry: the GET /customers/:id/telemetry
+// handler serves the DB cache (never a live poll unless ?refresh=1, and a
+// failed refresh falls back to the cache), the health bands / freshness
+// helpers, and the Live OLT panels in both views. No live DB, no live OLT.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const db = require("../db");
+const mikrotik = require("../services/mikrotikService");
+const oltService = require("../services/olt");
+const oltController = require("../controllers/oltController");
+const { rxHealthBand, getTelemetryFreshness } = require("../services/olt/telemetryHealth");
+const { getRxPowerStatus } = require("../lib/network/rxPowerStatus");
+
+const root = path.resolve(__dirname, "..");
+const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    payload: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.payload = payload; return this; }
+  };
+}
+
+function req(params = {}, body = {}, query = {}) {
+  return { params, body, query, headers: {}, ip: "127.0.0.1", session: { adminUser: "tester" } };
+}
+
+function installProxyStub(name, fn) {
+  const hadOwn = Object.prototype.hasOwnProperty.call(mikrotik, name);
+  const original = mikrotik[name];
+  mikrotik[name] = fn;
+  return () => { if (hadOwn) mikrotik[name] = original; else delete mikrotik[name]; };
+}
+
+const DEVICE_ROW = {
+  id: 3,
+  deviceType: "olt",
+  name: "VSOL-OLT-1",
+  vendor: "vsol",
+  model: "V1600D4",
+  managementIp: "192.0.2.10",
+  managementPort: null,
+  managementUsername: null,
+  hasManagementPassword: false,
+  connectionMode: "direct",
+  snmpVersion: "v2c",
+  snmpPort: 161,
+  snmpCommunityEncrypted: null,
+  hasSnmpCommunity: false,
+  technology: "epon",
+  oidOverrides: {},
+  lastTestAt: null,
+  lastTestStatus: null,
+  lastTestMessage: null
+};
+
+function cachedCustomer(overrides = {}) {
+  return {
+    id: 5,
+    username: "cust5",
+    onuMac: "AA:BB:CC:DD:EE:01",
+    onuSerial: "VSOL0001",
+    oltPonPort: "EPON0/1",
+    rxPowerDbm: -20.5,
+    observedAt: new Date(Date.now() - 5 * 60 * 1000),
+    sourceDeviceId: 3,
+    ...overrides
+  };
+}
+
+function inventoryRow(overrides = {}) {
+  return {
+    id: 201,
+    oltDeviceId: 3,
+    onuId: "EPON0/1:1",
+    ponPort: "EPON0/1",
+    onuMac: "AA:BB:CC:DD:EE:01",
+    onuSerial: "VSOL0001",
+    status: "online",
+    rxPowerDbm: -20.5,
+    txPowerDbm: 2.1,
+    learnedMacs: [],
+    observedAt: new Date(Date.now() - 5 * 60 * 1000),
+    receivedAt: new Date(Date.now() - 5 * 60 * 1000),
+    ...overrides
+  };
+}
+
+// DB stub for the telemetry handler: customer row, inventory row by ONU
+// MAC, device name. Anything else returns no rows.
+function installTelemetryDbStub(t, { customer, inventory }) {
+  t.mock.method(db, "query", async (sql) => {
+    if (sql.includes("FROM customers WHERE id=$1")) return { rows: [customer] };
+    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: inventory ? [inventory] : [] };
+    if (sql.includes("FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2")) return { rows: inventory ? [inventory] : [] };
+    if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
+    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
+    return { rows: [], rowCount: 1 };
+  });
+}
+
+test("telemetry returns CACHED values and never calls the adapter when the OLT is unreachable", async (t) => {
+  const poll = t.mock.method(oltService, "pollDevice", async () => {
+    throw new Error("SNMP unreachable");
+  });
+  installTelemetryDbStub(t, { customer: cachedCustomer(), inventory: inventoryRow() });
+
+  const res = mockRes();
+  await oltController.customerTelemetry(req({ id: "5" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(poll.mock.calls.length, 0, "cache-only path must never poll the OLT");
+  assert.equal(res.payload.ponPort, "EPON0/1");
+  assert.equal(res.payload.onuId, "EPON0/1:1");
+  assert.equal(res.payload.onuMac, "AA:BB:CC:DD:EE:01");
+  assert.equal(res.payload.onuSerial, "VSOL0001");
+  assert.equal(res.payload.status, "online");
+  assert.equal(res.payload.rxPowerDbm, -20.5);
+  assert.equal(res.payload.txPowerDbm, 2.1);
+  assert.ok(res.payload.observedAt, "must carry observedAt");
+  assert.equal(res.payload.freshness, "live");
+  assert.equal(res.payload.health, "good");
+  assert.equal(res.payload.deviceId, 3);
+  assert.equal(res.payload.deviceName, "VSOL-OLT-1");
+});
+
+test("no ONU data -> 200 with null fields, freshness 'awaiting', health 'unknown'", async (t) => {
+  const poll = t.mock.method(oltService, "pollDevice", async () => {
+    throw new Error("must not be called");
+  });
+  installTelemetryDbStub(t, {
+    customer: cachedCustomer({ onuMac: null, onuSerial: null, oltPonPort: null, rxPowerDbm: null, observedAt: null, sourceDeviceId: null }),
+    inventory: null
+  });
+
+  const res = mockRes();
+  await oltController.customerTelemetry(req({ id: "5" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(poll.mock.calls.length, 0);
+  assert.equal(res.payload.ponPort, null);
+  assert.equal(res.payload.onuId, null);
+  assert.equal(res.payload.onuMac, null);
+  assert.equal(res.payload.onuSerial, null);
+  assert.equal(res.payload.status, "unknown");
+  assert.equal(res.payload.rxPowerDbm, null);
+  assert.equal(res.payload.txPowerDbm, null);
+  assert.equal(res.payload.observedAt, null);
+  assert.equal(res.payload.freshness, "awaiting");
+  assert.equal(res.payload.health, "unknown");
+  assert.equal(res.payload.deviceId, null);
+  assert.equal(res.payload.deviceName, null);
+});
+
+test("telemetry: unknown customer -> 404, bad id -> 400", async (t) => {
+  t.mock.method(db, "query", async () => ({ rows: [] }));
+  const missing = mockRes();
+  await oltController.customerTelemetry(req({ id: "999" }), missing);
+  assert.equal(missing.statusCode, 404);
+  const bad = mockRes();
+  await oltController.customerTelemetry(req({ id: "abc" }), bad);
+  assert.equal(bad.statusCode, 400);
+});
+
+test("health bands: RX thresholds and LOS override", () => {
+  assert.equal(rxHealthBand(-20, "online"), "good");
+  assert.equal(rxHealthBand(-25, "online"), "good"); // >= -25 is good
+  assert.equal(rxHealthBand(-25.01, "online"), "weak");
+  assert.equal(rxHealthBand(-26, "online"), "weak");
+  assert.equal(rxHealthBand(-27, "online"), "weak"); // >= -27 is weak
+  assert.equal(rxHealthBand(-27.01, "online"), "critical");
+  assert.equal(rxHealthBand(-28, "online"), "critical");
+  assert.equal(rxHealthBand(-20, "los"), "los"); // LOS beats a good reading
+  assert.equal(rxHealthBand(null, "los"), "los");
+  assert.equal(rxHealthBand(null, "online"), "unknown");
+  assert.equal(rxHealthBand(undefined, "online"), "unknown");
+  assert.equal(rxHealthBand("", "online"), "unknown");
+  assert.equal(rxHealthBand("not-a-number", "online"), "unknown");
+  assert.equal(rxHealthBand("-26", "online"), "weak"); // numeric strings work
+  assert.equal(rxHealthBand(-20, "LOS"), "los"); // status is case-insensitive
+  assert.equal(rxHealthBand(-20, "offline"), "good"); // offline without LOS still bands on RX
+});
+
+test("freshness: live / stale / awaiting from observedAt + RX", () => {
+  const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
+  const sixtyMinAgo = new Date(Date.now() - 60 * 60 * 1000);
+  assert.equal(getTelemetryFreshness(fiveMinAgo, -20), "live");
+  assert.equal(getTelemetryFreshness(fiveMinAgo.toISOString(), -20), "live");
+  assert.equal(getTelemetryFreshness(sixtyMinAgo, -20), "stale");
+  assert.equal(getTelemetryFreshness(null, -20), "awaiting");
+  assert.equal(getTelemetryFreshness(fiveMinAgo, null), "awaiting");
+  assert.equal(getTelemetryFreshness(null, null), "awaiting");
+
+  // Underlying classifier: measured within 30 minutes, stale after.
+  assert.equal(getRxPowerStatus(fiveMinAgo, -20), "measured");
+  assert.equal(getRxPowerStatus(sixtyMinAgo, -20), "stale");
+  assert.equal(getRxPowerStatus(null, -20), "awaiting_olt_reading");
+  assert.equal(getRxPowerStatus(fiveMinAgo, null), "awaiting_olt_reading");
+  assert.equal(getRxPowerStatus(fiveMinAgo, -99), "invalid_reading");
+});
+
+test("refresh path falls back to cached values when the poll throws", async (t) => {
+  const poll = t.mock.method(oltService, "pollDevice", async () => {
+    throw new Error("SNMP unreachable");
+  });
+  installTelemetryDbStub(t, { customer: cachedCustomer(), inventory: inventoryRow() });
+
+  const res = mockRes();
+  await oltController.customerTelemetry(req({ id: "5" }, {}, { refresh: "1" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(poll.mock.calls.length, 1, "refresh must attempt one bounded poll");
+  // Cached values survive the failed refresh.
+  assert.equal(res.payload.onuMac, "AA:BB:CC:DD:EE:01");
+  assert.equal(res.payload.rxPowerDbm, -20.5);
+  assert.equal(res.payload.freshness, "live");
+  assert.equal(res.payload.health, "good");
+});
+
+test("refresh path serves the fresh reading when the poll succeeds", async (t) => {
+  const freshAt = new Date();
+  const freshReading = {
+    onuId: "EPON0/1:1",
+    onuMac: "AA:BB:CC:DD:EE:01",
+    onuSerial: "VSOL0001",
+    ponPort: "EPON0/1",
+    status: "online",
+    rxPowerDbm: -19.9,
+    txPowerDbm: 2.0,
+    learnedMacs: [],
+    observedAt: freshAt
+  };
+  const poll = t.mock.method(oltService, "pollDevice", async () => ({
+    supported: true,
+    status: "ok",
+    readings: [freshReading]
+  }));
+  const restoreSessions = installProxyStub("getActiveSessionsSafe", async () => ({ sessions: [] }));
+  const calls = [];
+  let customerReads = 0;
+  const staleCustomer = cachedCustomer();
+  const freshCustomer = cachedCustomer({ rxPowerDbm: -19.9, observedAt: freshAt });
+  t.mock.method(db, "query", async (sql, params = []) => {
+    calls.push({ sql, params });
+    if (sql.includes("FROM customers WHERE id=$1")) {
+      customerReads += 1;
+      return { rows: [customerReads === 1 ? staleCustomer : freshCustomer] };
+    }
+    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) {
+      return { rows: [inventoryRow({ rxPowerDbm: -19.9, txPowerDbm: 2.0, observedAt: freshAt })] };
+    }
+    if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
+    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
+    if (sql.includes("FROM customers ORDER BY id")) {
+      return { rows: [{ id: 5, username: "cust5", fullName: "Customer Five", phone: "01700000005", routerMac: null, onuMac: "AA:BB:CC:DD:EE:01", onuSerial: "VSOL0001", oltPonPort: "EPON0/1" }] };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  try {
+    const res = mockRes();
+    await oltController.customerTelemetry(req({ id: "5" }, {}, { refresh: "1" }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(poll.mock.calls.length, 1);
+    assert.equal(customerReads, 2, "handler must re-read the customer after a successful refresh");
+    assert.ok(calls.some((c) => c.sql.includes("INSERT INTO olt_onu_inventory")), "fresh readings must be upserted");
+    assert.equal(res.payload.rxPowerDbm, -19.9);
+    assert.equal(res.payload.txPowerDbm, 2.0);
+    assert.equal(res.payload.freshness, "live");
+    assert.equal(res.payload.health, "good");
+  } finally {
+    restoreSessions();
+  }
+});
+
+test("customer-profile.ejs has the Live OLT panel and fetches the telemetry endpoint", () => {
+  const view = read("views/customer-profile.ejs");
+  assert.match(view, /Live OLT \/ Optical Telemetry/);
+  for (const id of [
+    "oltPonPort", "oltOnuId", "oltOnuMac", "oltOnuSerial", "oltOnuStatus",
+    "oltRxPower", "oltTxPower", "oltHealthBadge", "oltObservedAt", "oltRefreshBtn"
+  ]) {
+    assert.match(view, new RegExp('id="' + id + '"'), "Live OLT panel must contain #" + id);
+  }
+  assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
+  assert.match(view, /loadOltTelemetry/);
+  assert.match(view, /\?refresh=1/);
+});
+
+test("admin.ejs 360 modal has the OLT telemetry fields and calls loadCustomer360OltTelemetry", () => {
+  const view = read("views/admin.ejs");
+  for (const id of ["cpOnuIdentityMac", "cpOnuStatus", "cpOnuRxPower", "cpOnuTxPower", "cpOnuHealthBadge"]) {
+    assert.match(view, new RegExp('id="' + id + '"'), "360 modal must contain #" + id);
+  }
+  assert.match(view, /async function loadCustomer360OltTelemetry\(customerId\)/);
+  assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
+  assert.match(view, /loadCustomer360OltTelemetry\(customer\.id\)/);
+});
