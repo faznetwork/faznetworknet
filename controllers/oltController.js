@@ -1,0 +1,796 @@
+'use strict';
+
+/**
+ * OLT management API.
+ *
+ * Read-only toward the OLT and the router, except the 1-click bind (which
+ * only writes the customer's ONU identity columns plus an audit row).
+ * Telemetry is never invented: rows without a valid ONU MAC / ONU ID are
+ * skipped, unverified vendors return needs_verification, and the Customer 360
+ * telemetry endpoint serves the DB cache only (unless ?refresh=1 on a
+ * direct-mode device, with a bounded poll and a cache fallback).
+ */
+const db = require('../db');
+const oltService = require('../services/olt');
+const mikrotikService = require('../services/mikrotikService');
+const deviceCredentials = require('../services/deviceCredentials');
+const { parseOpticalRows } = require('../lib/network/opticalRows');
+const { normalizeMac } = require('../lib/network/macMatcher');
+const { rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
+const { logAuditAction, getAdminId, getIpAddress } = require('../utils/auditLogger');
+
+const DEVICE_COLUMNS = `
+  id, device_type AS "deviceType", name, vendor, model,
+  host(management_ip) AS "managementIp",
+  management_port AS "managementPort",
+  management_username AS "managementUsername",
+  (encrypted_management_password IS NOT NULL) AS "hasManagementPassword",
+  connection_mode AS "connectionMode",
+  snmp_version AS "snmpVersion",
+  snmp_port AS "snmpPort",
+  snmp_community_encrypted AS "snmpCommunityEncrypted",
+  (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity",
+  technology, oid_overrides AS "oidOverrides",
+  last_test_at AS "lastTestAt",
+  last_test_status AS "lastTestStatus",
+  last_test_message AS "lastTestMessage"`;
+
+const INVENTORY_COLUMNS = `
+  id, olt_device_id AS "oltDeviceId", onu_id AS "onuId",
+  pon_port AS "ponPort", onu_mac::text AS "onuMac",
+  onu_serial AS "onuSerial", status,
+  rx_power_dbm AS "rxPowerDbm", tx_power_dbm AS "txPowerDbm",
+  learned_macs AS "learnedMacs",
+  observed_at AS "observedAt", received_at AS "receivedAt"`;
+
+const CUSTOMER_MATCH_COLUMNS = `
+  id, username, full_name AS "fullName", phone,
+  router_mac AS "routerMac", onu_mac AS "onuMac",
+  onu_serial AS "onuSerial", olt_pon_port AS "oltPonPort"`;
+
+const ALLOWED_STATUSES = new Set(['online', 'offline', 'los', 'power_off', 'unknown']);
+
+function parseId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+function sendError(res, status, message) {
+  return res.status(status).json({ success: false, message });
+}
+
+function normalizeStatus(value) {
+  const status = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (status === 'poweroff' || status === 'power_off') return 'power_off';
+  return ALLOWED_STATUSES.has(status) ? status : 'unknown';
+}
+
+function validPower(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < -50 || n > 10) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function normalizeLearnedMacs(reading) {
+  const raw = reading?.raw?.clientMacs || reading?.learnedMacs || reading?.learned_macs || [];
+  if (!Array.isArray(raw)) return [];
+  return raw.map((m) => normalizeMac(m)).filter(Boolean);
+}
+
+/**
+ * Validate one incoming reading. Uses lib/network/opticalRows.js for the
+ * MAC / RX-power parsing. Accepts only rows with a valid ONU MAC and a
+ * valid onuId; anything else returns null (the caller counts it as skipped).
+ * A missing RX power does not reject the row — an offline ONU may report
+ * no optical power — it is stored as NULL.
+ */
+function normalizeIncomingReading(reading) {
+  if (!reading || typeof reading !== 'object') return null;
+  const onuId = String(reading.onuId || reading.onu_id || '').trim();
+  const mac = normalizeMac(reading.onuMac || reading.onu_mac || reading.macAddress || reading.mac);
+  if (!onuId || !mac) return null;
+  let rxPowerDbm = null;
+  try {
+    const parsed = parseOpticalRows([{
+      macAddress: mac,
+      rxPowerDbm: reading.rxPowerDbm ?? reading.rx_power_dbm ?? null,
+      onuId,
+      ponPort: reading.ponPort || reading.pon_port || ''
+    }]);
+    rxPowerDbm = parsed[0] ? parsed[0].rxPowerDbm : null;
+  } catch (_) {
+    rxPowerDbm = validPower(reading.rxPowerDbm ?? reading.rx_power_dbm);
+  }
+  const observedRaw = reading.observedAt || reading.observed_at;
+  const observedAt = observedRaw ? new Date(observedRaw) : new Date();
+  return {
+    onuId,
+    onuMac: mac,
+    onuSerial: String(reading.onuSerial || reading.onu_serial || '').trim() || null,
+    ponPort: String(reading.ponPort || reading.pon_port || '').trim() || null,
+    status: normalizeStatus(reading.status),
+    rxPowerDbm,
+    txPowerDbm: validPower(reading.txPowerDbm ?? reading.tx_power_dbm),
+    learnedMacs: normalizeLearnedMacs(reading),
+    pppoeUsername: String(reading.pppoeUsername || reading.pppoe_username || '').trim() || null,
+    observedAt: Number.isFinite(observedAt.getTime()) ? observedAt : new Date()
+  };
+}
+
+async function loadOltDevice(id) {
+  const result = await db.query(
+    'SELECT ' + DEVICE_COLUMNS + ' FROM network_devices WHERE id=$1 AND device_type=\'olt\' LIMIT 1',
+    [id]
+  );
+  return result.rows[0] || null;
+}
+
+async function resolveOltDevice(oltId) {
+  const raw = String(oltId || '').trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) return loadOltDevice(Number(raw));
+  const result = await db.query(
+    'SELECT ' + DEVICE_COLUMNS + ' FROM network_devices WHERE device_type=\'olt\' AND lower(name)=lower($1) LIMIT 1',
+    [raw]
+  );
+  return result.rows[0] || null;
+}
+
+function deviceForPoll(row) {
+  let community = 'public';
+  if (row.snmpCommunityEncrypted) {
+    community = deviceCredentials.decrypt(row.snmpCommunityEncrypted);
+  }
+  return {
+    id: row.id,
+    vendor: row.vendor,
+    technology: row.technology,
+    management_ip: row.managementIp,
+    managementIp: row.managementIp,
+    management_port: row.managementPort,
+    snmp_port: row.snmpPort,
+    snmp_version: row.snmpVersion,
+    snmp_community: community,
+    oid_overrides: row.oidOverrides || {},
+    oidOverrides: row.oidOverrides || {},
+    connection_mode: row.connectionMode,
+    connectionMode: row.connectionMode
+  };
+}
+
+async function getLiveSessions() {
+  try {
+    const result = await mikrotikService.getActiveSessionsSafe();
+    return Array.isArray(result?.sessions) ? result.sessions : [];
+  } catch (error) {
+    // A router failure must never break OLT ingest / matching.
+    console.warn('[OLT] Live PPPoE session lookup failed; continuing without sessions:', error.message);
+    return [];
+  }
+}
+
+async function loadCustomersForMatch() {
+  const result = await db.query('SELECT ' + CUSTOMER_MATCH_COLUMNS + ' FROM customers ORDER BY id');
+  return result.rows;
+}
+
+async function loadLatestInventory(deviceId) {
+  const result = await db.query(
+    `SELECT DISTINCT ON (onu_id) ${INVENTORY_COLUMNS}
+       FROM olt_onu_inventory WHERE olt_device_id=$1
+      ORDER BY onu_id, observed_at DESC, received_at DESC`,
+    [deviceId]
+  );
+  return result.rows;
+}
+
+function inventoryRowToOnu(row) {
+  return {
+    onuId: row.onuId,
+    onuMac: normalizeMac(row.onuMac),
+    onuSerial: row.onuSerial,
+    ponPort: row.ponPort,
+    status: row.status,
+    rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
+    txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
+    learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
+    observedAt: row.observedAt
+  };
+}
+
+async function upsertReadings(deviceId, readings) {
+  let processed = 0;
+  let skipped = 0;
+  for (const reading of readings) {
+    const row = normalizeIncomingReading(reading);
+    if (!row) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await db.query(
+        `INSERT INTO olt_onu_inventory
+           (olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status,
+            rx_power_dbm, tx_power_dbm, learned_macs, observed_at)
+         VALUES ($1,$2,$3,$4::macaddr,$5,$6,$7,$8,$9::jsonb,$10)
+         ON CONFLICT (olt_device_id, onu_id) DO UPDATE SET
+           pon_port=EXCLUDED.pon_port, onu_mac=EXCLUDED.onu_mac,
+           onu_serial=EXCLUDED.onu_serial, status=EXCLUDED.status,
+           rx_power_dbm=EXCLUDED.rx_power_dbm, tx_power_dbm=EXCLUDED.tx_power_dbm,
+           learned_macs=EXCLUDED.learned_macs, observed_at=EXCLUDED.observed_at,
+           received_at=NOW()`,
+        [
+          deviceId, row.onuId, row.ponPort, row.onuMac, row.onuSerial, row.status,
+          row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt
+        ]
+      );
+      processed += 1;
+    } catch (error) {
+      // Never throw on a bad reading — skip it and keep ingesting the rest.
+      console.warn('[OLT] Skipping unreadable ONU row', row.onuId, ':', error.message);
+      skipped += 1;
+    }
+  }
+  return { processed, skipped };
+}
+
+/**
+ * Re-derive the customers ONU cache from matched ONUs. Only customers the
+ * auto-match rules identify are updated. Identity columns are always set
+ * from the reading; RX power / observed time are only overwritten when the
+ * reading carries a real RX value, so an offline ONU never wipes the last
+ * good optical reading.
+ */
+async function rederiveCustomerCache(deviceId, onus, readingsByOnuId) {
+  const customers = await loadCustomersForMatch();
+  const sessions = await getLiveSessions();
+  const result = oltService.matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
+  let matched = 0;
+  for (const entry of result.matched) {
+    const reading = readingsByOnuId.get(entry.onuId) || null;
+    if (!reading) continue;
+    const rx = reading.rxPowerDbm ?? null;
+    await db.query(
+      `UPDATE customers SET
+         onu_mac=$2,
+         onu_serial=COALESCE($3, onu_serial),
+         olt_pon_port=$4,
+         onu_rx_power_dbm=CASE WHEN $5::numeric IS NULL THEN onu_rx_power_dbm ELSE $5::numeric END,
+         onu_rx_power_observed_at=CASE WHEN $5::numeric IS NULL THEN onu_rx_power_observed_at ELSE $6::timestamptz END,
+         onu_rx_power_source_device_id=$7
+       WHERE id=$1`,
+      [
+        entry.customer.id,
+        entry.onuMac,
+        entry.onuSerial || reading.onuSerial || null,
+        entry.ponPort,
+        rx,
+        reading.observedAt ? new Date(reading.observedAt) : new Date(),
+        deviceId
+      ]
+    );
+    matched += 1;
+  }
+  return {
+    matched,
+    unmatched: result.unmatchedOnus.length,
+    mismatched: result.mismatched.length,
+    result
+  };
+}
+
+async function updateLastTest(deviceId, status, message) {
+  try {
+    await db.query(
+      'UPDATE network_devices SET last_test_at=NOW(), last_test_status=$2, last_test_message=$3 WHERE id=$1',
+      [deviceId, String(status || '').slice(0, 40), String(message || '').slice(0, 1000)]
+    );
+  } catch (error) {
+    console.warn('[OLT] Could not record last test result:', error.message);
+  }
+}
+
+function withTimeout(promise, ms, timeoutError) {
+  let timer = null;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ __timeout: true, error: timeoutError }), ms);
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function checkCollectorToken(req, res) {
+  const configured = String(process.env.OLT_COLLECTOR_TOKEN || '').trim();
+  if (!configured) {
+    sendError(res, 503, 'OLT collector token is not configured');
+    return false;
+  }
+  const header = String(req.headers.authorization || '');
+  if (header !== 'Bearer ' + configured) {
+    sendError(res, 401, 'Invalid or missing OLT collector token');
+    return false;
+  }
+  return true;
+}
+
+// POST /api/olt/sync-telemetry — Bearer OLT_COLLECTOR_TOKEN (local collector push).
+async function syncTelemetry(req, res) {
+  try {
+    if (!checkCollectorToken(req, res)) return;
+    const body = req.body || {};
+    if (!body.oltId) return sendError(res, 400, 'oltId is required.');
+    if (!Array.isArray(body.readings)) return sendError(res, 400, 'readings must be an array.');
+    const device = await resolveOltDevice(body.oltId);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const { processed, skipped } = await upsertReadings(device.id, body.readings);
+    const normalized = body.readings.map(normalizeIncomingReading).filter(Boolean);
+    const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
+    const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+    return res.json({
+      success: true,
+      processed,
+      skipped,
+      matched: cache.matched,
+      oltDeviceId: device.id
+    });
+  } catch (error) {
+    console.error('[OLT sync-telemetry]', error?.message || error);
+    return sendError(res, 503, 'OLT telemetry ingest failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// POST /api/olt/:id/test — admin only.
+async function testOlt(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const checkedAt = new Date().toISOString();
+    const connectionMode = device.connectionMode || 'direct';
+
+    if (connectionMode === 'via_mikrotik') {
+      const managementIp = device.managementIp;
+      const [ping, arp] = await Promise.all([
+        mikrotikService.pingFromRouter(managementIp).catch((e) => ({ reachable: false, error: e.message })),
+        mikrotikService.getArpEntry(managementIp).catch(() => null)
+      ]);
+      let collectorLastPushAt = null;
+      try {
+        const latest = await db.query(
+          'SELECT MAX(received_at) AS "lastPushAt" FROM olt_onu_inventory WHERE olt_device_id=$1',
+          [device.id]
+        );
+        collectorLastPushAt = latest.rows[0]?.lastPushAt || null;
+      } catch (error) {
+        console.warn('[OLT] Collector push lookup failed:', error.message);
+      }
+      const reachable = Boolean(ping.reachable);
+      await updateLastTest(device.id, reachable ? 'ok' : 'failed', reachable
+        ? 'Router can reach the OLT at ' + managementIp + '.'
+        : 'Router cannot reach the OLT at ' + managementIp + ': ' + (ping.error || 'no reply.'));
+      return res.json({
+        success: reachable,
+        reachable,
+        routerReachable: reachable,
+        arpMac: arp?.macAddress || null,
+        collectorLastPushAt,
+        error: ping.error || null,
+        checkedAt,
+        note: 'Direct polling is not possible from the panel server for a private IP; the OLT is reached via the MikroTik router and telemetry arrives from the local collector.'
+      });
+    }
+
+    let pollDevice;
+    try {
+      pollDevice = deviceForPoll(device);
+    } catch (error) {
+      await updateLastTest(device.id, 'failed', error.message);
+      return sendError(res, 503, 'Could not decrypt the stored SNMP community: ' + error.message);
+    }
+    const probe = await withTimeout(
+      oltService.testDevice(pollDevice, { timeoutMs: 8000 }),
+      8500,
+      'OLT probe timed out after 8000ms.'
+    );
+    const timedOut = Boolean(probe.__timeout);
+    const reachable = !timedOut && Boolean(probe.reachable);
+    const probeError = timedOut ? probe.error : (probe.error || null);
+    await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? 'SNMP probe succeeded.' : 'SNMP probe failed.'));
+    return res.json({
+      success: reachable,
+      reachable,
+      protocol: probe.protocol || 'snmp',
+      authOk: probe.authOk ?? null,
+      vendor: device.vendor || null,
+      technology: device.technology || null,
+      connectionMode,
+      ponPortsDetected: probe.ponPortsDetected || 0,
+      onuCount: probe.onuCount || 0,
+      error: probeError,
+      checkedAt
+    });
+  } catch (error) {
+    console.error('[OLT test]', error?.message || error);
+    return sendError(res, 503, 'OLT test failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// POST /api/olt/:id/sync — admin only.
+async function syncOlt(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const checkedAt = new Date().toISOString();
+    const connectionMode = device.connectionMode || 'direct';
+
+    if (connectionMode === 'via_mikrotik') {
+      const rows = await loadLatestInventory(device.id);
+      const onus = rows.map(inventoryRowToOnu);
+      const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
+      const cache = await rederiveCustomerCache(device.id, onus, readingsByOnuId);
+      return res.json({
+        success: true,
+        processed: 0,
+        matched: cache.matched,
+        counts: { onus: onus.length, matched: cache.matched, unmatched: cache.unmatched },
+        checkedAt,
+        note: 'Direct polling is not possible from the panel server for a private IP; the customer cache was re-derived from the latest collector push.'
+      });
+    }
+
+    let pollDevice;
+    try {
+      pollDevice = deviceForPoll(device);
+    } catch (error) {
+      return sendError(res, 503, 'Could not decrypt the stored SNMP community: ' + error.message);
+    }
+    const poll = await withTimeout(
+      oltService.pollDevice(pollDevice, { timeoutMs: 15000 }),
+      15500,
+      'OLT poll timed out after 15000ms.'
+    );
+    if (poll.__timeout) return sendError(res, 503, poll.error);
+    if (poll.supported === false) return sendError(res, 503, poll.message || 'OLT vendor is not verified for polling.');
+    const { processed } = await upsertReadings(device.id, poll.readings || []);
+    const normalized = (poll.readings || []).map(normalizeIncomingReading).filter(Boolean);
+    const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
+    const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+    return res.json({
+      success: true,
+      processed,
+      matched: cache.matched,
+      counts: { onus: normalized.length, matched: cache.matched, unmatched: cache.unmatched },
+      checkedAt
+    });
+  } catch (error) {
+    console.error('[OLT sync]', error?.message || error);
+    return sendError(res, 503, 'OLT sync failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// GET /api/olt/:id/auto-match — admin only.
+async function autoMatch(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const rows = await loadLatestInventory(device.id);
+    const onus = rows.map(inventoryRowToOnu);
+    const customers = await loadCustomersForMatch();
+    const sessions = await getLiveSessions();
+    const result = oltService.matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
+    return res.json({
+      success: true,
+      matched: result.matched,
+      unmatchedOnus: result.unmatchedOnus,
+      mismatched: result.mismatched,
+      counts: {
+        matched: result.matched.length,
+        unmatched: result.unmatchedOnus.length,
+        mismatched: result.mismatched.length
+      },
+      checkedAt: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('[OLT auto-match]', error?.message || error);
+    return sendError(res, 503, 'OLT auto-match failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// POST /api/olt/bind — admin only. Binds an observed ONU to a customer.
+// Only the customer's ONU identity columns are written (+ one audit row).
+// The PPPoE secret and the router are never touched.
+async function bindOnu(req, res) {
+  try {
+    const body = req.body || {};
+    const customerId = parseId(body.customerId);
+    if (!customerId) return sendError(res, 400, 'customerId is required.');
+    let onuRow = null;
+    if (body.onuInventoryId !== undefined && body.onuInventoryId !== null && body.onuInventoryId !== '') {
+      const inventoryId = parseId(body.onuInventoryId);
+      if (!inventoryId) return sendError(res, 400, 'Invalid ONU inventory ID.');
+      const result = await db.query('SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE id=$1 LIMIT 1', [inventoryId]);
+      onuRow = result.rows[0] || null;
+    } else if (body.onuMac) {
+      const mac = normalizeMac(body.onuMac);
+      if (!mac) return sendError(res, 400, 'Invalid ONU MAC address.');
+      const result = await db.query(
+        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE onu_mac=$1::macaddr ORDER BY observed_at DESC LIMIT 1',
+        [mac]
+      );
+      onuRow = result.rows[0] || null;
+    } else {
+      return sendError(res, 400, 'onuInventoryId or onuMac is required.');
+    }
+    if (!onuRow) return sendError(res, 404, 'ONU not found in OLT inventory.');
+    const customerResult = await db.query('SELECT id, username FROM customers WHERE id=$1 LIMIT 1', [customerId]);
+    const customer = customerResult.rows[0];
+    if (!customer) return sendError(res, 404, 'Customer not found.');
+    const onuMac = normalizeMac(onuRow.onuMac);
+    await db.query(
+      `UPDATE customers SET
+         onu_mac=$2, onu_serial=$3, olt_pon_port=$4,
+         onu_rx_power_dbm=$5, onu_rx_power_observed_at=$6,
+         onu_rx_power_source_device_id=$7
+       WHERE id=$1`,
+      [
+        customerId,
+        onuMac,
+        onuRow.onuSerial || null,
+        onuRow.ponPort || null,
+        onuRow.rxPowerDbm === null || onuRow.rxPowerDbm === undefined ? null : Number(onuRow.rxPowerDbm),
+        onuRow.observedAt || null,
+        onuRow.oltDeviceId
+      ]
+    );
+    await logAuditAction({
+      customerId,
+      adminId: getAdminId(req),
+      action: 'OLT_ONU_BIND',
+      details: { onuId: onuRow.onuId, onuMac, onuSerial: onuRow.onuSerial || null, ponPort: onuRow.ponPort || null },
+      ipAddress: getIpAddress(req)
+    });
+    return res.json({
+      success: true,
+      customer: {
+        id: customer.id,
+        username: customer.username,
+        onuMac,
+        onuSerial: onuRow.onuSerial || null,
+        oltPonPort: onuRow.ponPort || null
+      }
+    });
+  } catch (error) {
+    console.error('[OLT bind]', error?.message || error);
+    return sendError(res, 503, 'OLT bind failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// GET /api/olt/customers/:id/telemetry — admin/staff. DB CACHE ONLY, unless
+// ?refresh=1 on a direct-mode device (bounded poll, cache fallback on failure).
+async function customerTelemetry(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid customer ID.');
+    let customerResult = await db.query(
+      `SELECT id, username, onu_mac AS "onuMac", onu_serial AS "onuSerial",
+              olt_pon_port AS "oltPonPort",
+              onu_rx_power_dbm AS "rxPowerDbm",
+              onu_rx_power_observed_at AS "observedAt",
+              onu_rx_power_source_device_id AS "sourceDeviceId"
+         FROM customers WHERE id=$1 LIMIT 1`,
+      [id]
+    );
+    let customer = customerResult.rows[0];
+    if (!customer) return sendError(res, 404, 'Customer not found.');
+
+    if (String(req.query.refresh || '') === '1' && customer.sourceDeviceId) {
+      try {
+        const device = await loadOltDevice(customer.sourceDeviceId);
+        if (device && (device.connectionMode || 'direct') === 'direct') {
+          const pollDevice = deviceForPoll(device);
+          const poll = await withTimeout(
+            oltService.pollDevice(pollDevice, { timeoutMs: 5000 }),
+            5500,
+            'OLT refresh poll timed out after 5000ms.'
+          );
+          if (!poll.__timeout && poll.supported !== false && Array.isArray(poll.readings)) {
+            await upsertReadings(device.id, poll.readings);
+            const normalized = poll.readings.map(normalizeIncomingReading).filter(Boolean);
+            const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
+            await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+            customerResult = await db.query(
+              `SELECT id, username, onu_mac AS "onuMac", onu_serial AS "onuSerial",
+                      olt_pon_port AS "oltPonPort",
+                      onu_rx_power_dbm AS "rxPowerDbm",
+                      onu_rx_power_observed_at AS "observedAt",
+                      onu_rx_power_source_device_id AS "sourceDeviceId"
+                 FROM customers WHERE id=$1 LIMIT 1`,
+              [id]
+            );
+            customer = customerResult.rows[0] || customer;
+          }
+        }
+      } catch (error) {
+        // Refresh is best-effort: any poll failure falls back to cached values.
+        console.warn('[OLT] Customer telemetry refresh failed; serving cache:', error.message);
+      }
+    }
+
+    let inventoryRow = null;
+    const onuMac = normalizeMac(customer.onuMac);
+    if (onuMac) {
+      const result = await db.query(
+        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE onu_mac=$1::macaddr ORDER BY observed_at DESC LIMIT 1',
+        [onuMac]
+      );
+      inventoryRow = result.rows[0] || null;
+    }
+    if (!inventoryRow && customer.oltPonPort && customer.sourceDeviceId) {
+      const result = await db.query(
+        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2 ORDER BY observed_at DESC LIMIT 1',
+        [customer.sourceDeviceId, customer.oltPonPort]
+      );
+      inventoryRow = result.rows[0] || null;
+    }
+
+    let deviceName = null;
+    let deviceId = customer.sourceDeviceId || (inventoryRow ? inventoryRow.oltDeviceId : null);
+    if (deviceId) {
+      try {
+        const deviceResult = await db.query('SELECT name FROM network_devices WHERE id=$1 LIMIT 1', [deviceId]);
+        deviceName = deviceResult.rows[0]?.name || null;
+      } catch (_) { /* name is enrichment only */ }
+    }
+
+    const rxPowerDbm = customer.rxPowerDbm === null || customer.rxPowerDbm === undefined
+      ? (inventoryRow?.rxPowerDbm === null || inventoryRow?.rxPowerDbm === undefined ? null : Number(inventoryRow.rxPowerDbm))
+      : Number(customer.rxPowerDbm);
+    const observedAt = customer.observedAt || inventoryRow?.observedAt || null;
+    const status = inventoryRow?.status || 'unknown';
+    const hasOnu = Boolean(onuMac || customer.oltPonPort || inventoryRow);
+    return res.json({
+      success: true,
+      ponPort: customer.oltPonPort || inventoryRow?.ponPort || null,
+      onuId: inventoryRow?.onuId || null,
+      onuMac: onuMac || (inventoryRow?.onuMac ? normalizeMac(inventoryRow.onuMac) : null),
+      onuSerial: customer.onuSerial || inventoryRow?.onuSerial || null,
+      status: hasOnu ? status : 'unknown',
+      rxPowerDbm,
+      txPowerDbm: inventoryRow?.txPowerDbm === null || inventoryRow?.txPowerDbm === undefined ? null : Number(inventoryRow.txPowerDbm),
+      observedAt: observedAt ? new Date(observedAt).toISOString() : null,
+      freshness: getTelemetryFreshness(observedAt, rxPowerDbm),
+      health: rxHealthBand(rxPowerDbm, status),
+      deviceId: deviceId || null,
+      deviceName
+    });
+  } catch (error) {
+    console.error('[OLT customer telemetry]', error?.message || error);
+    return sendError(res, 503, 'OLT telemetry lookup failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// GET /api/olt/status — admin only.
+async function oltStatus(req, res) {
+  try {
+    const devicesResult = await db.query(
+      `SELECT id, name, vendor, model, host(management_ip) AS "managementIp",
+              connection_mode AS "connectionMode", technology,
+              last_test_status AS "lastTestStatus", last_test_at AS "lastTestAt",
+              last_test_message AS "lastTestMessage"
+         FROM network_devices WHERE device_type='olt' ORDER BY lower(name), id`
+    );
+    const latestResult = await db.query(
+      `SELECT olt_device_id AS "oltDeviceId", onu_id AS "onuId", pon_port AS "ponPort",
+              status, observed_at AS "observedAt"
+         FROM (SELECT DISTINCT ON (olt_device_id, onu_id) *
+                 FROM olt_onu_inventory ORDER BY olt_device_id, onu_id, observed_at DESC) latest`
+    );
+    const byDevice = new Map();
+    for (const row of latestResult.rows) {
+      const list = byDevice.get(row.oltDeviceId) || [];
+      list.push(row);
+      byDevice.set(row.oltDeviceId, list);
+    }
+    const devices = devicesResult.rows.map((device) => {
+      const onus = byDevice.get(device.id) || [];
+      const ponActive = new Set(onus.filter((o) => o.status === 'online').map((o) => o.ponPort).filter(Boolean)).size;
+      const lastObservedAt = onus.reduce((latest, o) => {
+        const t = o.observedAt ? new Date(o.observedAt).getTime() : 0;
+        return t > latest ? t : latest;
+      }, 0);
+      return {
+        id: device.id,
+        name: device.name,
+        vendor: device.vendor,
+        model: device.model,
+        managementIp: device.managementIp,
+        connectionMode: device.connectionMode,
+        technology: device.technology,
+        lastTestStatus: device.lastTestStatus,
+        lastTestAt: device.lastTestAt,
+        lastTestMessage: device.lastTestMessage,
+        onuTotal: onus.length,
+        onuOnline: onus.filter((o) => o.status === 'online').length,
+        onuOffline: onus.filter((o) => o.status === 'offline').length,
+        onuLos: onus.filter((o) => o.status === 'los').length,
+        ponActive,
+        lastObservedAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null
+      };
+    });
+    return res.json({ success: true, devices, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error('[OLT status]', error?.message || error);
+    return sendError(res, 503, 'OLT status failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// GET /api/olt/:id/inventory — admin only.
+async function oltInventory(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const rows = await loadLatestInventory(device.id);
+    const onus = rows.map((row) => ({
+      id: row.id,
+      onuId: row.onuId,
+      ponPort: row.ponPort,
+      onuMac: row.onuMac ? normalizeMac(row.onuMac) : null,
+      onuSerial: row.onuSerial,
+      status: row.status,
+      rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
+      txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
+      learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
+      observedAt: row.observedAt ? new Date(row.observedAt).toISOString() : null
+    }));
+    return res.json({
+      success: true,
+      device: {
+        id: device.id,
+        name: device.name,
+        vendor: device.vendor,
+        model: device.model,
+        managementIp: device.managementIp,
+        connectionMode: device.connectionMode,
+        technology: device.technology
+      },
+      onus,
+      counts: {
+        total: onus.length,
+        online: onus.filter((o) => o.status === 'online').length,
+        offline: onus.filter((o) => o.status === 'offline').length,
+        los: onus.filter((o) => o.status === 'los').length
+      }
+    });
+  } catch (error) {
+    console.error('[OLT inventory]', error?.message || error);
+    return sendError(res, 503, 'OLT inventory failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+module.exports = {
+  syncTelemetry,
+  testOlt,
+  syncOlt,
+  autoMatch,
+  bindOnu,
+  customerTelemetry,
+  oltStatus,
+  oltInventory,
+  // Exported for testability (no HTTP involved).
+  normalizeIncomingReading,
+  upsertReadings,
+  rederiveCustomerCache,
+  loadLatestInventory,
+  inventoryRowToOnu
+};
