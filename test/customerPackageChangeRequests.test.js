@@ -38,6 +38,15 @@ const REQUESTED_PLAN_ID = 41;
 const CURRENT_PLAN = { id: CURRENT_PLAN_ID, plan_name: "45 Mbps", profile_name: "45 Mbps", pool_name: "PPPoE_Pool", price: 500, duration_months: 1, rate_limit: "45M/45M", remote_address: "PPPoE_Pool" };
 const REQUESTED_PLAN = { id: REQUESTED_PLAN_ID, plan_name: "80 Mbps", profile_name: "80 Mbps", pool_name: "PPPoE_Pool", price: 700, duration_months: 1, rate_limit: "80M/80M", remote_address: "PPPoE_Pool" };
 
+// System/internal MikroTik PPP profiles that must NEVER be offered to a
+// Self-Care customer (some are priced ৳0 in the packages table).
+const SYSTEM_PLAN_DEFAULT = { id: 1, plan_name: "default", profile_name: "default", pool_name: "PPPoE_Pool", price: 0, duration_months: 1, rate_limit: "", remote_address: "PPPoE_Pool" };
+const SYSTEM_PLAN_VPN = { id: 2, plan_name: "vpn", profile_name: "vpn", pool_name: "PPPoE_Pool", price: 0, duration_months: 1, rate_limit: "", remote_address: "PPPoE_Pool" };
+const SYSTEM_PLAN_DEFAULT_ENC = { id: 3, plan_name: "default-encryption", profile_name: "default-encryption", pool_name: "PPPoE_Pool", price: 0, duration_months: 1, rate_limit: "", remote_address: "PPPoE_Pool" };
+const SYSTEM_PLAN_EXPIRED = { id: 4, plan_name: "EXPIRED-PROFILE", profile_name: "EXPIRED-PROFILE", pool_name: "PPPoE_Pool", price: 0, duration_months: 1, rate_limit: "", remote_address: "PPPoE_Pool" };
+const ZERO_PRICE_PLAN = { id: 5, plan_name: "Free Trial", profile_name: "Free Trial", pool_name: "PPPoE_Pool", price: 0, duration_months: 1, rate_limit: "10M/10M", remote_address: "PPPoE_Pool" };
+const SYSTEM_PLANS = [SYSTEM_PLAN_DEFAULT, SYSTEM_PLAN_VPN, SYSTEM_PLAN_DEFAULT_ENC, SYSTEM_PLAN_EXPIRED];
+
 function mockRes() {
   return {
     statusCode: 200, payload: null,
@@ -93,14 +102,14 @@ function stubWhatsApp(t) {
 // Answers resolveWalletCustomer, the package list / lookup, the current
 // package lookup, the pending check, the request INSERT (or a 23505
 // unique-violation when insertError is set), and the own-requests list.
-function mockSelfCareDb(t, { pending = [], insertError = null, planById = null } = {}) {
+function mockSelfCareDb(t, { pending = [], insertError = null, planById = null, packages = null } = {}) {
   const seen = [];
   const plans = planById || { [REQUESTED_PLAN_ID]: REQUESTED_PLAN, [CURRENT_PLAN_ID]: CURRENT_PLAN };
   t.mock.method(db, "query", async (sql, params = []) => {
     seen.push({ sql: String(sql), params });
     const s = String(sql);
     if (s.includes("FROM customers WHERE LOWER(username)=LOWER($1)")) return { rows: [selfCareCustomerRow()] };
-    if (s.includes("FROM packages ORDER BY price ASC")) return { rows: [CURRENT_PLAN, REQUESTED_PLAN] };
+    if (s.includes("FROM packages ORDER BY price ASC")) return { rows: packages || [CURRENT_PLAN, REQUESTED_PLAN] };
     if (s.includes("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE id=$1")) {
       const plan = plans[Number(params[0])];
       return { rows: plan ? [plan] : [] };
@@ -124,7 +133,7 @@ function mockSelfCareDb(t, { pending = [], insertError = null, planById = null }
 const ADMIN_CUSTOMER = { id: 29, username: "10019", full_name: "Test Customer", phone: "01711111111", whatsapp_phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null, status: "active", router_mac: "AA:BB:CC:DD:EE:FF", pop_id: null, billing_expiry_override: false, router_id: null };
 const ADMIN_PPPOE_ROW = { username: "10019", profile: "45 Mbps", password: "secret", disabled: false, remote_address: null, caller_id: "AA:BB:CC:DD:EE:FF", service: "pppoe", comment: "EXP: 2027-12-19" };
 
-function installAdminDbStub(calls, { request = null, claimRow = null, rejectRow = null } = {}) {
+function installAdminDbStub(calls, { request = null, claimRow = null, rejectRow = null, plan = null } = {}) {
   const originalQuery = db.query;
   db.query = async (sql, params = []) => {
     calls.push({ sql, params });
@@ -143,6 +152,7 @@ function installAdminDbStub(calls, { request = null, claimRow = null, rejectRow 
     if (s.includes("SELECT trx_id,amount,channel AS gateway")) return { rows: [] };
     if (s.includes("SELECT * FROM package_change_requests WHERE id=$1")) return { rows: request ? [request] : [] };
     if (s.includes("SELECT id,plan_name,profile_name,pool_name,price,duration_months,rate_limit,remote_address FROM packages WHERE id=$1")) {
+      if (plan) return { rows: [plan] };
       return { rows: Number(params[0]) === REQUESTED_PLAN_ID ? [REQUESTED_PLAN] : [] };
     }
     if (s.includes("UPDATE package_change_requests SET status='approved'")) return { rows: claimRow ? [claimRow] : [] };
@@ -293,6 +303,44 @@ test("self-care lists active packages for the picker, cheapest first", async (t)
   assert.ok(list);
 });
 
+test("self-care package list hides system profiles and ৳0 packages", async (t) => {
+  // The packages table also holds internal MikroTik PPP profiles priced
+  // ৳0; the picker must only ever show real consumer plans.
+  const seen = mockSelfCareDb(t, { packages: [...SYSTEM_PLANS, ZERO_PRICE_PLAN, CURRENT_PLAN, REQUESTED_PLAN] });
+  const res = mockRes();
+  await selfCare.listPackages(sessionReq(USERNAME, PHONE), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.deepEqual(res.payload.packages.map((p) => p.id), [CURRENT_PLAN_ID, REQUESTED_PLAN_ID]);
+  assert.equal(res.payload.packages.some((p) => ["default", "vpn", "default-encryption", "EXPIRED-PROFILE"].includes(p.name)), false);
+  assert.equal(res.payload.packages.some((p) => ["default", "vpn", "default-encryption", "EXPIRED-PROFILE"].includes(p.profileName)), false);
+  assert.equal(res.payload.packages.some((p) => Number(p.price) <= 0), false);
+  const list = seen.find((q) => q.sql.includes("FROM packages ORDER BY price ASC"));
+  assert.ok(list);
+});
+
+test("self-care package change request rejects a system profile with 400", async (t) => {
+  for (const systemPlan of SYSTEM_PLANS) {
+    const seen = mockSelfCareDb(t, { planById: { [systemPlan.id]: systemPlan } });
+    const req = sessionReq(USERNAME, PHONE, { requestedPackageId: systemPlan.id, note: "Try a system profile." });
+    const res = mockRes();
+    await selfCare.createPackageChangeRequest(req, res);
+    assert.equal(res.statusCode, 400, systemPlan.plan_name + " must be rejected with 400");
+    assert.equal(res.payload.success, false);
+    assert.equal(seen.some((q) => q.sql.includes("INSERT INTO package_change_requests")), false);
+  }
+});
+
+test("self-care package change request rejects a ৳0 package with 400", async (t) => {
+  const seen = mockSelfCareDb(t, { planById: { [ZERO_PRICE_PLAN.id]: ZERO_PRICE_PLAN } });
+  const req = sessionReq(USERNAME, PHONE, { requestedPackageId: ZERO_PRICE_PLAN.id, note: "Free plan." });
+  const res = mockRes();
+  await selfCare.createPackageChangeRequest(req, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.payload.success, false);
+  assert.equal(seen.some((q) => q.sql.includes("INSERT INTO package_change_requests")), false);
+});
+
 test("self-care lists only the logged-in customer package change requests, newest first", async (t) => {
   const own = packageChangeRequestRow({ customer_id: CUSTOMER_ID, id: 60 });
   const seen = mockSelfCareDb(t, { pending: [own] });
@@ -420,6 +468,30 @@ test("admin approve releases the claim back to pending when the package change f
   }
 });
 
+test("admin approve rejects a system profile package with 400 and changes nothing", async (t) => {
+  // Defence in depth: a request created before the Self-Care filter must
+  // not apply a system profile (e.g. EXPIRED-PROFILE) when approved.
+  const calls = [];
+  const restoreDb = installAdminDbStub(calls, { request: packageChangeRequestRow(), plan: SYSTEM_PLAN_EXPIRED });
+  const restoreRuntime = installRuntimeStub();
+  const changeCalls = [];
+  const restoreChange = installProxyStub("changeSecretProfile", async (username, profile) => { changeCalls.push({ username, profile }); return { username, profile }; });
+  const waCalls = stubWhatsApp(t);
+  try {
+    const res = mockRes();
+    await customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.payload.success, false);
+    assert.equal(changeCalls.length, 0);
+    assert.equal(calls.some((c) => c.sql.includes("UPDATE package_change_requests SET status='approved'")), false);
+    assert.equal(calls.some((c) => c.sql.includes("UPDATE customers SET package_name")), false);
+    assert.equal(auditInsertsSeen(calls).length, 0);
+    assert.equal(waCalls.length, 0);
+  } finally {
+    restoreDb(); restoreRuntime(); restoreChange();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Admin: reject + list
 // ---------------------------------------------------------------------------
@@ -541,6 +613,23 @@ test("dashboard has the Request Package Change card, the plan picker and the his
   assert.match(view, /\/api\/customer\/package-change-requests/);
   assert.match(view, /data-package-option=/);
   assert.match(view, /packageChangeHistoryHtml/);
+});
+
+test("dashboard package picker hides system profiles and ৳0 packages", () => {
+  // renderPackageOptions must apply the same consumer rule as the backend
+  // (utils/consumerPackages.js) so a system profile is never offered even
+  // if the API ever returned one — and it must still hide the customer's
+  // current plan so only the OTHER plans are offered.
+  const view = fs.readFileSync(path.join(__dirname, "..", "views", "customer-dashboard.ejs"), "utf8");
+  const fn = view.slice(view.indexOf("function renderPackageOptions()"), view.indexOf("async function refreshPackageRequests()"));
+  assert.ok(fn.length > 0, "renderPackageOptions must exist");
+  assert.match(fn, /SYSTEM_PACKAGE_NAMES/);
+  assert.match(fn, /"default"/);
+  assert.match(fn, /"vpn"/);
+  assert.match(fn, /"default-encryption"/);
+  assert.match(fn, /"expired-profile"/);
+  assert.match(fn, /Number\(p\.price\)>0/);
+  assert.match(fn, /Number\(p\.id\)!==Number\(currentId\)/);
 });
 
 test("admin panel has the Package Change Requests view, nav link, route and loader", () => {
