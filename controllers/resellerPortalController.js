@@ -356,6 +356,7 @@ async function paymentHistory(req, res) {
          AND c.pop_id = ANY($2::bigint[])
          AND LOWER(t.matched_username) = LOWER(c.username)
          AND t.matched_username IS NOT NULL
+         AND t.status IN ('processed','PAID','processing')
          AND t.service_type = 'pppoe'
        ORDER BY t.created_at DESC, t.id DESC
        LIMIT 100`,
