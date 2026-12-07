@@ -624,7 +624,7 @@ test("P4: login.html voucher form has Phone + Name, handleVoucherLogin sends the
 
 test("P4: router login page still redirects with the MAC and its fallback link keeps the MAC",()=>{
   const routerPage=fs.readFileSync(path.join(__dirname,"..","docs","router-hotspot-login.html"),"utf8");
-  assert.ok(routerPage.includes("https://faznetwork.com/login.html"),"the router page must redirect to /login.html");
+  assert.ok(routerPage.includes("https://faznetwork.com/portal"),"the router page must redirect to /portal");
   assert.ok(routerPage.includes("?mac=$(mac)"),"the redirect must carry the device MAC");
   assert.ok(routerPage.includes('id="login-link"'),"the fallback link must have an id so JS can set it");
   assert.ok(routerPage.includes("link.href = target"),"the fallback link href must be set from JS to the full redirect target");
