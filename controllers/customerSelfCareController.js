@@ -5,6 +5,7 @@ const renewalService=require("../services/renewalService");
 const customerUsageService=require("../services/customerUsageService");
 const walletService=require("../services/customerWalletService");
 const {normalizeVerificationPhone,hashVerificationCode,hashVerificationToken,safeEqualHex,verificationCodeMessage,consumeVerificationToken,VERIFICATION_CODE_TTL_MS,VERIFICATION_TOKEN_TTL_MS,VERIFICATION_MAX_SENDS_PER_HOUR,VERIFICATION_SEND_COOLDOWN_MS,VERIFICATION_MAX_ATTEMPTS}=require("./customerController");
+const {isConsumerPackage}=require("../utils/consumerPackages");
 const COOKIE="faz_customer_session",SESSION_SECONDS=43200;
 const rootSecret=String(process.env.CUSTOMER_SESSION_SECRET||"").trim();
 const secret=()=>rootSecret?crypto.createHmac("sha256",rootSecret).update("faznetwork:customer-self-care:session-v1").digest("hex"):"";
@@ -216,7 +217,13 @@ async function listPackages(req,res){
   const resolved=await resolveWalletCustomer(req,res);
   if(!resolved)return;
   const result=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages ORDER BY price ASC");
-  return res.json({success:true,packages:result.rows.map(p=>({id:p.id,name:p.plan_name,profileName:p.profile_name,price:Number(p.price||0),rateLimit:p.rate_limit||"",durationMonths:Number(p.duration_months||1)}))});
+  // Consumer plans only: the packages table also holds internal/system
+  // MikroTik PPP profiles (default, vpn, default-encryption,
+  // EXPIRED-PROFILE, some priced ৳0) which must never be offered to a
+  // Self-Care customer. isConsumerPackage is the single source of truth
+  // (utils/consumerPackages.js); the dashboard picker applies the same
+  // rule client-side as defence in depth.
+  return res.json({success:true,packages:result.rows.filter(isConsumerPackage).map(p=>({id:p.id,name:p.plan_name,profileName:p.profile_name,price:Number(p.price||0),rateLimit:p.rate_limit||"",durationMonths:Number(p.duration_months||1)}))});
  }catch(e){console.error("[Customer self-care packages]",e);return res.status(503).json({success:false,message:"Packages could not be loaded right now."});}
 }
 async function createPackageChangeRequest(req,res){
@@ -232,6 +239,10 @@ async function createPackageChangeRequest(req,res){
   const planResult=await db.query("SELECT id,plan_name,profile_name,price,rate_limit,duration_months FROM packages WHERE id=$1 LIMIT 1",[requestedPackageId]);
   const plan=planResult.rows[0]||null;
   if(!plan)return res.status(404).json({success:false,message:"Package not found."});
+  // Consumer plans only: reject a request targeting a ৳0 / system or
+  // internal profile (default, vpn, default-encryption, EXPIRED-PROFILE)
+  // with 400 — such a package must never be requested, even by id.
+  if(!isConsumerPackage(plan))return res.status(400).json({success:false,message:"That package is not available for a package change request."});
   // Same-as-current: resolve the customer's current package the same way
   // profile() does (profile first, then package_name).
   const currentResult=await db.query("SELECT p.id FROM packages p WHERE LOWER(p.profile_name)=LOWER($1) OR LOWER(p.plan_name)=LOWER($2) OR LOWER(p.profile_name)=LOWER($2) ORDER BY CASE WHEN LOWER(p.profile_name)=LOWER($1) THEN 0 WHEN LOWER(p.plan_name)=LOWER($2) THEN 1 ELSE 2 END,p.id ASC LIMIT 1",[customer.profile||"",customer.package_name||""]);
