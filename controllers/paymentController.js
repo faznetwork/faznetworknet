@@ -280,7 +280,7 @@ async function list(req,res){
   const pageParams=filterParams.concat([limit,offset]);
   const querySql="SELECT t.*, CASE WHEN "+pppoeTransactionSql+" THEN 'pppoe' WHEN EXISTS (SELECT 1 FROM hotspot_voucher_payments hp JOIN hotspot_vouchers hv ON hv.id=hp.voucher_id WHERE hp.transaction_id=t.id) OR "+hotspotTransactionSql+" THEN 'hotspot' ELSE 'unassigned' END AS customer_type FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC LIMIT $"+(filterParams.length+1)+" OFFSET $"+(filterParams.length+2);
   const r=await db.query(querySql,pageParams);
-  const summary=await db.query("SELECT COALESCE(SUM(t.amount),0)::numeric AS total_received, COUNT(*)::int AS total_transactions, COUNT(*) FILTER (WHERE t.status='unmatched')::int AS unmatched_count FROM transactions t"+where,filterParams);
+  const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE t.status IN ('processed','PAID')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions, COUNT(*) FILTER (WHERE t.status='unmatched')::int AS unmatched_count FROM transactions t"+where,filterParams);
   return res.json({success:true,gateway,service_type:serviceType,page,limit,total,total_pages:Math.max(1,Math.ceil(total/limit)),transactions:r.rows,summary:summary.rows[0]});
  }catch(e){return errorResponse(res,e,503);}
 }
@@ -591,7 +591,7 @@ samePayment=Boolean(target&&Number(target.transaction_id)===Number(tx.id))||Bool
  }
 }
 
-async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE status IN ('processed','PAID')) AS processed_today FROM transactions WHERE created_at::date=CURRENT_DATE");const recent=await db.query("SELECT * FROM transactions ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:r.rows});}catch(e){return errorResponse(res,e,503);}}
+async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE status IN ('processed','PAID')) AS processed_today FROM transactions WHERE created_at::date=CURRENT_DATE AND status IN ('processed','PAID')");const recent=await db.query("SELECT * FROM transactions ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:r.rows});}catch(e){return errorResponse(res,e,503);}}
 
 const verifyBuckets=new Map();
 function rateLimit(key){const now=Date.now();const bucket=verifyBuckets.get(key)||{start:now,count:0};if(now-bucket.start>60000){bucket.start=now;bucket.count=0;}bucket.count++;verifyBuckets.set(key,bucket);return bucket.count<=10;}
