@@ -1779,29 +1779,77 @@ async function lockCustomerMac(req,res){
     return res.json({success:true,locked:true,lockedMac:targetMac,liveMac:sessionMac,previousMac:previousMac||null,sessionDisconnected,message:"MAC locked to "+targetMac+". Only this router can connect now."});
   }catch(error){return errorResponse(res,error);}
 }
+// Shared package-change sequence (router + panel). Used by the manual
+// PUT /:id/change-package endpoint AND by the admin approve of a package
+// change request. The request approve must run this exact sequence —
+// never a copy of it. The panel is only changed after the router profile
+// change succeeds. Returns {plan, effective, expired, sessionDisconnected}.
+async function applyPackageChange(payload, plan) {
+  const expired = payload.customer.expirationDate && dateStatus(payload.customer.expirationDate) === "expired";
+  const effective = expired ? clean(process.env.EXPIRED_PROFILE_NAME || "EXPIRED-PROFILE", 100) : clean(plan.profile_name || plan.plan_name, 120);
+
+  // Standard package changes MUST update only the PPP profile.
+  // MikroTik assigns the IP from the selected /ppp/profile pool.
+  // Never send remote-address from this endpoint.
+  await mikrotikService.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS);
+
+  // Force an immediate PPPoE reconnect so the new profile/pool takes effect.
+  let disconnected = false;
+  try {
+    const kickResult = await mikrotikService.kickActiveUser(payload.customer.username, SLOW_ROUTER_TIMEOUTS);
+    disconnected = Boolean(kickResult?.kicked);
+  } catch (kickError) {
+    console.warn("[CUSTOMER PACKAGE] Active session disconnect warning:", kickError.message);
+  }
+
+  // Package changes do not modify the customer's explicit static IP.
+  await db.query(
+    "UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,status=$4,updated_at=NOW() WHERE id=$5",
+    [plan.plan_name, plan.profile_name, plan.price, expired ? "expired" : "active", payload.customer.id]
+  );
+  await db.query(
+    "UPDATE pppoe_users SET profile=$1,status=$2,disabled=$3,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",
+    [effective, expired ? "expired" : "active", expired, payload.customer.username]
+  );
+
+  return { plan, effective, expired, sessionDisconnected: disconnected };
+}
+
+// Shared MAC-unlock sequence (router + panel). Used by the manual
+// POST /:id/mac-unlock endpoint AND by the admin approve of a MAC reset
+// request. The router write is verified before the panel record is
+// changed, so the two can never disagree silently. Returns
+// {previousMac, alreadyUnlocked}. Throws with statusCode on failure so
+// the caller maps it to the right HTTP status.
+async function applyMacUnlock(payload, adminId) {
+  const username = clean(payload.customer.username, 100);
+  const secret = await withTimeout(() => mikrotikService.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
+  if (!secret) throw Object.assign(new Error('PPPoE secret "' + username + '" was not found on MikroTik.'), { statusCode: 404 });
+  const previousMac = normalizeMacAddress(secret.callerId) || "";
+  const storedMac = normalizeMacAddress(payload.macLock?.storedMac) || "";
+  if (!previousMac && !storedMac) return { previousMac: "", alreadyUnlocked: true };
+  await mikrotikService.setSecretCallerId(username,"",SLOW_ROUTER_TIMEOUTS);
+  const verified = await withTimeout(() => mikrotikService.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
+  if (normalizeMacAddress(verified?.callerId)) throw Object.assign(new Error("MikroTik did not confirm the MAC unlock. No panel record was changed."), { statusCode: 502 });
+  try {
+    await db.query("UPDATE customers SET router_mac=NULL,updated_at=NOW() WHERE id=$1", [payload.customer.id]);
+    await db.query("UPDATE pppoe_users SET caller_id=NULL,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($1)", [username]);
+  } catch (dbError) {
+    console.error("[CUSTOMER MAC UNLOCK] Panel record save failed after RouterOS unlock:", dbError.message);
+    throw Object.assign(new Error("MikroTik MAC lock is removed, but the panel record could not be cleared. Retry — the next panel sync may re-apply the previous MAC."), { statusCode: 503 });
+  }
+  console.info("[CUSTOMER MAC UNLOCK] " + username + " unlocked by " + adminId + (previousMac ? " (was " + previousMac + ")" : ""));
+  return { previousMac, alreadyUnlocked: false };
+}
 async function unlockCustomerMac(req,res){
   try{
     const payload=await resolveCustomer360(req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const username=clean(payload.customer.username,100);
-    const secret=await withTimeout(()=>mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
-    if(!secret)return res.status(404).json({success:false,message:'PPPoE secret "'+username+'" was not found on MikroTik.'});
-    const previousMac=normalizeMacAddress(secret.callerId)||"";
-    const storedMac=normalizeMacAddress(payload.macLock?.storedMac)||"";
-    if(!previousMac&&!storedMac)return res.json({success:true,locked:false,lockedMac:"",alreadyUnlocked:true,message:"MAC lock is already removed."});
-    await mikrotikService.setSecretCallerId(username,"",SLOW_ROUTER_TIMEOUTS);
-    const verified=await withTimeout(()=>mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
-    if(normalizeMacAddress(verified?.callerId))return res.status(502).json({success:false,message:"MikroTik did not confirm the MAC unlock. No panel record was changed."});
-    try{
-      await db.query("UPDATE customers SET router_mac=NULL,updated_at=NOW() WHERE id=$1",[payload.customer.id]);
-      await db.query("UPDATE pppoe_users SET caller_id=NULL,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($1)",[username]);
-    }catch(dbError){
-      console.error("[CUSTOMER MAC UNLOCK] Panel record save failed after RouterOS unlock:",dbError.message);
-      return res.status(503).json({success:false,locked:false,lockedMac:"",message:"MikroTik MAC lock is removed, but the panel record could not be cleared. Retry — the next panel sync may re-apply the previous MAC."});
-    }
-    console.info("[CUSTOMER MAC UNLOCK] "+username+" unlocked by "+getAdminId(req)+(previousMac?" (was "+previousMac+")":""));
-    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"MAC_UNLOCK",details:{message:"MAC lock removed"+(previousMac?" (was "+previousMac+")":"")+". The customer can now connect from a new router.",username,previousMac:previousMac||null,routerId:resolveCustomerRouterId(payload.customer)},ipAddress:getIpAddress(req)});
-    return res.json({success:true,locked:false,lockedMac:"",previousMac:previousMac||null,message:"MAC lock removed. The customer can now connect from a new router — lock it again once the new router is online."});
+    const result=await applyMacUnlock(payload,getAdminId(req));
+    if(result.alreadyUnlocked)return res.json({success:true,locked:false,lockedMac:"",alreadyUnlocked:true,message:"MAC lock is already removed."});
+    await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"MAC_UNLOCK",details:{message:"MAC lock removed"+(result.previousMac?" (was "+result.previousMac+")":"")+". The customer can now connect from a new router.",username,previousMac:result.previousMac||null,routerId:resolveCustomerRouterId(payload.customer)},ipAddress:getIpAddress(req)});
+    return res.json({success:true,locked:false,lockedMac:"",previousMac:result.previousMac||null,message:"MAC lock removed. The customer can now connect from a new router — lock it again once the new router is online."});
   }catch(error){return errorResponse(res,error);}
 }
 async function toggleCustomerStatus(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id]);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার FAZ NETWORK ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
@@ -1835,32 +1883,7 @@ async function changeCustomerPackage(req,res){
     if(!p.rows.length)return res.status(404).json({success:false,message:"Package not found."});
 
     const plan=p.rows[0];
-    const expired=payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired";
-    const effective=expired?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(plan.profile_name||plan.plan_name,120);
-
-    // Standard package changes MUST update only the PPP profile.
-    // MikroTik assigns the IP from the selected /ppp/profile pool.
-    // Never send remote-address from this endpoint.
-    await mikrotikService.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS);
-
-    // Force an immediate PPPoE reconnect so the new profile/pool takes effect.
-    let disconnected=false;
-    try{
-      const kickResult=await mikrotikService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);
-      disconnected=Boolean(kickResult?.kicked);
-    }catch(kickError){
-      console.warn("[CUSTOMER PACKAGE] Active session disconnect warning:",kickError.message);
-    }
-
-    // Package changes do not modify the customer's explicit static IP.
-    await db.query(
-      "UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,status=$4,updated_at=NOW() WHERE id=$5",
-      [plan.plan_name,plan.profile_name,plan.price,expired?"expired":"active",payload.customer.id]
-    );
-    await db.query(
-      "UPDATE pppoe_users SET profile=$1,status=$2,disabled=$3,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",
-      [effective,expired?"expired":"active",expired,payload.customer.username]
-    );
+    const result=await applyPackageChange(payload,plan);
 
     await logAuditAction({
       customerId:payload.customer.id,
@@ -1874,7 +1897,7 @@ async function changeCustomerPackage(req,res){
         newProfile:plan.profile_name,
         newPool:plan.pool_name,
         newRateLimit:plan.rate_limit,
-        sessionDisconnected:disconnected
+        sessionDisconnected:result.sessionDisconnected
       },
       ipAddress:getIpAddress(req)
     });
@@ -1889,10 +1912,255 @@ async function changeCustomerPackage(req,res){
         rateLimit:plan.rate_limit,
         poolName:plan.pool_name
       },
-      sessionDisconnected:disconnected,
+      sessionDisconnected:result.sessionDisconnected,
       message:"Customer package changed successfully."
     });
   }catch(error){return errorResponse(res,error);}
+}
+
+// ---- Self-Care request flows: package change + MAC reset -----------------
+// A customer submits a request from Self-Care; an admin approves or
+// rejects it here. Submitting a request NEVER changes the customer's
+// package, profile, bill, or MikroTik state — only an approve runs the
+// shared package-change / MAC-unlock sequence. A request that is not
+// pending returns 409 (no double-approve, no double-reject).
+
+// Best-effort WhatsApp notice for a request decision. A missing phone or
+// a delivery failure is only logged; it never fails the decision.
+async function notifyRequestDecision(customer, message, event) {
+  try {
+    const to = String(customer?.whatsapp_phone || customer?.rawPhone || "").trim();
+    if (!to) return;
+    await require("../services/whatsappService").sendMessage({ to, message, event });
+  } catch (notifyError) {
+    console.warn("[REQUEST DECISION] WhatsApp notice failed for " + (customer?.username || "") + " (" + event + "):", notifyError && notifyError.message || notifyError);
+  }
+}
+
+async function listPackageChangeRequests(req, res) {
+  try {
+    const status = String(req.query?.status || "pending").trim().toLowerCase();
+    if (!["pending", "approved", "rejected", "all"].includes(status)) return res.status(400).json({ success: false, message: "status must be pending, approved, rejected or all." });
+    const customerId = String(req.query?.customer_id || "").trim();
+    const result = await db.query(
+      "SELECT r.id,r.customer_id,r.current_package_id,r.requested_package_id,r.note,r.status,r.admin_note,r.reviewed_by,r.created_at,r.updated_at,r.reviewed_at," +
+      "c.username,c.full_name,c.phone," +
+      "cp.plan_name AS current_plan_name,cp.price AS current_price," +
+      "rp.plan_name AS requested_plan_name,rp.price AS requested_price,rp.rate_limit AS requested_rate_limit " +
+      "FROM package_change_requests r " +
+      "LEFT JOIN customers c ON c.id=r.customer_id " +
+      "LEFT JOIN packages cp ON cp.id=r.current_package_id " +
+      "LEFT JOIN packages rp ON rp.id=r.requested_package_id " +
+      "WHERE ($1::text='all' OR r.status=$1) " +
+      "AND ($2::text='' OR r.customer_id::text=$2) " +
+      "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
+      "ORDER BY r.created_at DESC LIMIT 100",
+      [status, customerId, tenantPopIds(req)]
+    );
+    return res.json({ success: true, requests: result.rows });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function approvePackageChangeRequest(req, res) {
+  try {
+    const requestId = Number(String(req.params.id || "").trim());
+    if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid package change request id is required." });
+    const found = await db.query("SELECT * FROM package_change_requests WHERE id=$1 LIMIT 1", [requestId]);
+    const request = found.rows[0] || null;
+    if (!request) return res.status(404).json({ success: false, message: "Package change request not found." });
+    if (request.status !== "pending") return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This package change request has already been reviewed." });
+    if (!request.customer_id) return res.status(404).json({ success: false, message: "The customer for this request no longer exists." });
+    const payload = await resolveCustomer360(request.customer_id, req.tenantScope);
+    if (!payload) return res.status(404).json({ success: false, message: "Customer not found." });
+    const planResult = await db.query("SELECT id,plan_name,profile_name,pool_name,price,duration_months,rate_limit,remote_address FROM packages WHERE id=$1 LIMIT 1", [request.requested_package_id]);
+    const plan = planResult.rows[0] || null;
+    if (!plan) return res.status(404).json({ success: false, message: "The requested package no longer exists." });
+    const adminId = getAdminId(req);
+    // Claim the request first (atomic): only one approve can win, so a
+    // second approve of the same request returns 409 without touching
+    // the package again. If the package change then fails, the claim is
+    // released back to pending so it can be retried.
+    const claimed = await db.query("UPDATE package_change_requests SET status='approved',reviewed_by=$1,reviewed_at=NOW(),updated_at=NOW() WHERE id=$2 AND status='pending' RETURNING id,status,reviewed_at", [adminId, requestId]);
+    if (!claimed.rows.length) return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This package change request has already been reviewed." });
+    let result;
+    try {
+      result = await applyPackageChange(payload, plan);
+    } catch (applyError) {
+      await db.query("UPDATE package_change_requests SET status='pending',reviewed_by=NULL,reviewed_at=NULL,updated_at=NOW() WHERE id=$1", [requestId]).catch(() => {});
+      throw applyError;
+    }
+    await logAuditAction({
+      customerId: payload.customer.id,
+      adminId,
+      action: "PACKAGE_CHANGE_REQUEST_APPROVED",
+      details: {
+        message: `Package change request approved: package changed to ${plan.plan_name}`,
+        requestId,
+        previousPackage: payload.customer.packageName,
+        previousProfile: payload.customer.profile,
+        newPackage: plan.plan_name,
+        newProfile: plan.profile_name,
+        newPrice: Number(plan.price || 0),
+        sessionDisconnected: result.sessionDisconnected
+      },
+      ipAddress: getIpAddress(req)
+    });
+    await notifyRequestDecision(
+      payload.customer,
+      "FAZ NETWORK: Your package change request was approved. Your plan is now " + plan.plan_name + " (৳" + Number(plan.price || 0).toFixed(2) + "/mo). Thank you!",
+      "package_change_request"
+    );
+    return res.json({
+      success: true,
+      request: claimed.rows[0],
+      package: { id: plan.id, name: plan.plan_name, profileName: plan.profile_name, price: Number(plan.price || 0), rateLimit: plan.rate_limit },
+      sessionDisconnected: result.sessionDisconnected,
+      message: "Package change approved. Customer package changed to " + plan.plan_name + "."
+    });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function rejectPackageChangeRequest(req, res) {
+  try {
+    const requestId = Number(String(req.params.id || "").trim());
+    if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid package change request id is required." });
+    const reason = String(req.body?.reason || req.body?.admin_note || "").trim();
+    if (!reason) return res.status(400).json({ success: false, message: "A reason is required to reject a package change request." });
+    if (reason.length > 500) return res.status(400).json({ success: false, message: "Reason must be 500 characters or less." });
+    const found = await db.query("SELECT * FROM package_change_requests WHERE id=$1 LIMIT 1", [requestId]);
+    const request = found.rows[0] || null;
+    if (!request) return res.status(404).json({ success: false, message: "Package change request not found." });
+    if (request.status !== "pending") return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This package change request has already been reviewed." });
+    const adminId = getAdminId(req);
+    const updated = await db.query("UPDATE package_change_requests SET status='rejected',admin_note=$1,reviewed_by=$2,reviewed_at=NOW(),updated_at=NOW() WHERE id=$3 AND status='pending' RETURNING id,status,admin_note,reviewed_at", [reason, adminId, requestId]);
+    if (!updated.rows.length) return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This package change request has already been reviewed." });
+    await logAuditAction({
+      customerId: request.customer_id || null,
+      adminId,
+      action: "PACKAGE_CHANGE_REQUEST_REJECTED",
+      details: { message: "Package change request rejected.", requestId, reason },
+      ipAddress: getIpAddress(req)
+    });
+    if (request.customer_id) {
+      const customerResult = await db.query("SELECT username,phone,whatsapp_phone FROM customers WHERE id=$1 LIMIT 1", [request.customer_id]);
+      const customer = customerResult.rows[0] || null;
+      if (customer) {
+        await notifyRequestDecision(
+          { username: customer.username, whatsapp_phone: customer.whatsapp_phone, rawPhone: customer.phone },
+          "FAZ NETWORK: Your package change request was not approved. Reason: " + reason + ". Contact support if you have questions.",
+          "package_change_request"
+        );
+      }
+    }
+    return res.json({ success: true, request: updated.rows[0], message: "Package change request rejected." });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function listMacResetRequests(req, res) {
+  try {
+    const status = String(req.query?.status || "pending").trim().toLowerCase();
+    if (!["pending", "approved", "rejected", "all"].includes(status)) return res.status(400).json({ success: false, message: "status must be pending, approved, rejected or all." });
+    const customerId = String(req.query?.customer_id || "").trim();
+    const result = await db.query(
+      "SELECT r.id,r.customer_id,r.note,r.status,r.admin_note,r.reviewed_by,r.created_at,r.updated_at,r.reviewed_at," +
+      "c.username,c.full_name,c.phone,c.router_mac " +
+      "FROM mac_reset_requests r " +
+      "LEFT JOIN customers c ON c.id=r.customer_id " +
+      "WHERE ($1::text='all' OR r.status=$1) " +
+      "AND ($2::text='' OR r.customer_id::text=$2) " +
+      "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
+      "ORDER BY r.created_at DESC LIMIT 100",
+      [status, customerId, tenantPopIds(req)]
+    );
+    return res.json({ success: true, requests: result.rows });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function approveMacResetRequest(req, res) {
+  try {
+    const requestId = Number(String(req.params.id || "").trim());
+    if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid MAC reset request id is required." });
+    const found = await db.query("SELECT * FROM mac_reset_requests WHERE id=$1 LIMIT 1", [requestId]);
+    const request = found.rows[0] || null;
+    if (!request) return res.status(404).json({ success: false, message: "MAC reset request not found." });
+    if (request.status !== "pending") return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This MAC reset request has already been reviewed." });
+    if (!request.customer_id) return res.status(404).json({ success: false, message: "The customer for this request no longer exists." });
+    const payload = await resolveCustomer360(request.customer_id, req.tenantScope);
+    if (!payload) return res.status(404).json({ success: false, message: "Customer not found." });
+    const adminId = getAdminId(req);
+    // Claim first (same as the package change approve): only one approve
+    // can win; a failed unlock releases the claim back to pending.
+    const claimed = await db.query("UPDATE mac_reset_requests SET status='approved',reviewed_by=$1,reviewed_at=NOW(),updated_at=NOW() WHERE id=$2 AND status='pending' RETURNING id,status,reviewed_at", [adminId, requestId]);
+    if (!claimed.rows.length) return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This MAC reset request has already been reviewed." });
+    let result;
+    try {
+      result = await applyMacUnlock(payload, adminId);
+    } catch (applyError) {
+      await db.query("UPDATE mac_reset_requests SET status='pending',reviewed_by=NULL,reviewed_at=NULL,updated_at=NOW() WHERE id=$1", [requestId]).catch(() => {});
+      throw applyError;
+    }
+    await logAuditAction({
+      customerId: payload.customer.id,
+      adminId,
+      action: "MAC_RESET_REQUEST_APPROVED",
+      details: {
+        message: "MAC reset request approved: MAC lock removed" + (result.previousMac ? " (was " + result.previousMac + ")" : "") + ". The customer can now connect from a new router.",
+        requestId,
+        username: payload.customer.username,
+        previousMac: result.previousMac || null,
+        alreadyUnlocked: result.alreadyUnlocked
+      },
+      ipAddress: getIpAddress(req)
+    });
+    await notifyRequestDecision(
+      payload.customer,
+      "FAZ NETWORK: Your MAC reset request was approved. Your router MAC lock has been removed — your new router can now connect. Thank you!",
+      "mac_reset_request"
+    );
+    return res.json({
+      success: true,
+      request: claimed.rows[0],
+      previousMac: result.previousMac || null,
+      alreadyUnlocked: result.alreadyUnlocked,
+      message: "MAC reset approved. The MAC lock has been removed."
+    });
+  } catch (error) { return errorResponse(res, error); }
+}
+
+async function rejectMacResetRequest(req, res) {
+  try {
+    const requestId = Number(String(req.params.id || "").trim());
+    if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid MAC reset request id is required." });
+    const reason = String(req.body?.reason || req.body?.admin_note || "").trim();
+    if (!reason) return res.status(400).json({ success: false, message: "A reason is required to reject a MAC reset request." });
+    if (reason.length > 500) return res.status(400).json({ success: false, message: "Reason must be 500 characters or less." });
+    const found = await db.query("SELECT * FROM mac_reset_requests WHERE id=$1 LIMIT 1", [requestId]);
+    const request = found.rows[0] || null;
+    if (!request) return res.status(404).json({ success: false, message: "MAC reset request not found." });
+    if (request.status !== "pending") return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This MAC reset request has already been reviewed." });
+    const adminId = getAdminId(req);
+    const updated = await db.query("UPDATE mac_reset_requests SET status='rejected',admin_note=$1,reviewed_by=$2,reviewed_at=NOW(),updated_at=NOW() WHERE id=$3 AND status='pending' RETURNING id,status,admin_note,reviewed_at", [reason, adminId, requestId]);
+    if (!updated.rows.length) return res.status(409).json({ success: false, code: "REQUEST_NOT_PENDING", message: "This MAC reset request has already been reviewed." });
+    await logAuditAction({
+      customerId: request.customer_id || null,
+      adminId,
+      action: "MAC_RESET_REQUEST_REJECTED",
+      details: { message: "MAC reset request rejected.", requestId, reason },
+      ipAddress: getIpAddress(req)
+    });
+    if (request.customer_id) {
+      const customerResult = await db.query("SELECT username,phone,whatsapp_phone FROM customers WHERE id=$1 LIMIT 1", [request.customer_id]);
+      const customer = customerResult.rows[0] || null;
+      if (customer) {
+        await notifyRequestDecision(
+          { username: customer.username, whatsapp_phone: customer.whatsapp_phone, rawPhone: customer.phone },
+          "FAZ NETWORK: Your MAC reset request was not approved. Reason: " + reason + ". Contact support if you have questions.",
+          "mac_reset_request"
+        );
+      }
+    }
+    return res.json({ success: true, request: updated.rows[0], message: "MAC reset request rejected." });
+  } catch (error) { return errorResponse(res, error); }
 }
 
 
@@ -2272,4 +2540,4 @@ async function getCustomerMedia(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
