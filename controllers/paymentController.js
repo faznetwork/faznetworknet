@@ -5,6 +5,7 @@ const hotspotVoucherGenerator=require("../services/hotspotVoucherGenerator");
 
 const {parseSms}=require("../services/paymentWebhookParser");
 const renewalService=require("../services/renewalService");
+const rawSms=require("../services/rawSmsInbox");
 
 // The tunnel path to the router is slow: the RouterOS handshake alone can
 // exceed the service's 10s defaults. Router-touching ACTIONS pass this 30s
@@ -112,7 +113,7 @@ function sanitizeWebhookPayload(value,depth=0) {
  if(value===null||typeof value==="number"||typeof value==="boolean")return value;
  return String(value).slice(0,1024);
 }
-async function saveUnmatchedWebhook(req,reason) {
+async function saveQuarantinedWebhook(req,reason) {
  if(!allowWebhookQuarantine(req)){
   const error=new Error("Webhook quarantine rate limit exceeded.");
   error.code="WEBHOOK_QUARANTINE_RATE_LIMIT";
@@ -130,17 +131,17 @@ async function saveUnmatchedWebhook(req,reason) {
 }
 async function quarantineWebhookResponse(req,res,reason) {
  try{
-  const payloadBytes=await saveUnmatchedWebhook(req,reason);
-  console.log("[Payment Webhook] Stored rejected SMS as unmatched.",{reason,payloadBytes});
-  return res.status(202).json({success:true,status:"unmatched",code:"WEBHOOK_QUARANTINED",reason});
+  const payloadBytes=await saveQuarantinedWebhook(req,reason);
+  console.log("[Payment Webhook] Stored rejected SMS in quarantine.",{reason,payloadBytes});
+  return res.status(202).json({success:true,status:"quarantined",code:"WEBHOOK_QUARANTINED",reason});
  }catch(error){
-  if(error?.code==="WEBHOOK_QUARANTINE_RATE_LIMIT")return res.status(429).json({success:false,status:"unmatched",code:error.code});
+  if(error?.code==="WEBHOOK_QUARANTINE_RATE_LIMIT")return res.status(429).json({success:false,status:"quarantined",code:error.code});
   console.error("[Payment Webhook] Could not store rejected SMS.",{reason,error:error?.message||String(error)});
-  return res.status(503).json({success:false,status:"unmatched",code:"WEBHOOK_QUARANTINE_FAILED"});
+  return res.status(503).json({success:false,status:"quarantined",code:"WEBHOOK_QUARANTINE_FAILED"});
  }
 }
 async function webhook(req,res){
- let claimedTransactionId=null,routerSucceeded=false;
+ let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled','personal_payment_webhook_secret','mfs_bkash_number','mfs_nagad_number','mfs_rocket_number','mfs_upay_number')");
   const settings=Object.fromEntries((configured.rows||[]).map(row=>[row.key,row.value]));
@@ -157,7 +158,7 @@ async function webhook(req,res){
   const provided=String((req.get("x-webhook-token")||req.get("x-macrodroid-token")||req.body?.token||req.body?.secret||req.query?.token)||"").trim();
   if(!expected||!provided||Buffer.byteLength(provided)!==Buffer.byteLength(expected)||!require("crypto").timingSafeEqual(Buffer.from(provided),Buffer.from(expected))){
     const reason=expected?"INVALID_WEBHOOK_TOKEN":"WEBHOOK_TOKEN_NOT_CONFIGURED";
-    console.log("[Payment Webhook] Token validation failed; quarantining payload as unmatched.",{reason});
+    console.log("[Payment Webhook] Token validation failed; quarantining payload.",{reason});
     return quarantineWebhookResponse(req,res,reason);
    }
   // MacroDroid's receiving-number token describes the SIM that received the SMS, not
@@ -171,6 +172,10 @@ async function webhook(req,res){
   const existing=await db.query("SELECT id,status,used FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[payment.trxId]);
   // Never mutate the original transaction when MacroDroid retries delivery.
   if(existing.rows.length)return res.json({success:true,status:"duplicate_ignored",code:"DUPLICATE_IGNORED",trx_id:payment.trxId,alreadyUsed:Boolean(existing.rows[0].used)});
+  // A redelivery of an SMS that was already recorded (but not yet claimed)
+  // is a duplicate too — the inbox row is the single record of it.
+  const recorded=await rawSms.findByTrxId(db.query,payment.trxId);
+  if(recorded)return res.json({success:true,status:"duplicate_ignored",code:"DUPLICATE_IGNORED",trx_id:payment.trxId,alreadyUsed:Boolean(recorded.claimed_at)});
   let serviceType=String(req.body?.service_type||req.body?.serviceType||req.query?.service_type||req.query?.serviceType||"").trim().toLowerCase();
   let user=null;
   // An explicit PPPoE Reference is sufficient context even when MacroDroid does not
@@ -185,28 +190,39 @@ async function webhook(req,res){
     user={username:found.rows[0].username};
     serviceType="pppoe";
    }else if(found.rows.length>1){
-    console.warn("[Payment Webhook] Reference is ambiguous across PPPoE account records; leaving transaction unmatched.",{reference:payment.customerRef});
+    console.warn("[Payment Webhook] Reference is ambiguous across PPPoE account records; recording the SMS for manual matching.",{reference:payment.customerRef});
    }
   }
   // Strict reference matching: a PPPoE payment auto-renews ONLY when the
   // Send Money Reference resolved a customer above. A sender-phone match
-  // alone never links a payment — without a reference the transaction
-  // stays unmatched below for manual matching by support.
-  let status="unmatched";
+  // alone never links a payment — without a reference the SMS is recorded
+  // in the raw-SMS inbox below for manual matching by support; it never
+  // becomes a transactions row.
   if(user){
    const customer=await getCustomerPackage(user.username);
    if(customer&&customer.plan_name){
     const expectedAmount=Number(customer.price||0);
     if(moneyCents(payment.amount)!==moneyCents(expectedAmount)){
-     await db.query("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,service_type,reference_user) VALUES($1,$2,$3,$4,'unmatched',$5,$6,false,'pppoe',$7)",[payment.channel,payment.trxId,payment.senderPhone,payment.amount,user.username,payment.rawSms,payment.customerRef||null]);
+     // Wrong amount: record the SMS only. No transactions row, no credit.
+     await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:"pppoe",rawSms:payment.rawSms});
      return res.status(400).json({success:false,message:`Payment rejected. Exact bill amount of ৳${expectedAmount.toFixed(2)} is required to activate or renew service.`,expectedAmount,paidAmount:payment.amount});
     }
-    // Persist the claim before calling RouterOS. The unique TrxID constraint arbitrates concurrent webhook retries.
+    // Record the SMS, claim it, then persist the verified claim before
+    // calling RouterOS. The unique TrxID constraint arbitrates concurrent webhook retries.
+    const smsRecord=await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:"pppoe",rawSms:payment.rawSms});
+    const sms=smsRecord.row;
+    if(!sms)throw new Error("Could not record the incoming SMS.");
+    const claimedSms=await rawSms.claimSms(db.query,{id:sms.id,claimedBy:user.username,claimFlow:"pppoe"});
+    if(!claimedSms)return res.status(409).json({success:false,status:"duplicate",error:"This TrxID has already been received or claimed."});
+    claimedSmsId=sms.id;
     let claim;
     try{
-     claim=await db.query("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user) VALUES($1,$2,$3,$4,'processing',$5,$6,true,NOW(),$5,'pppoe','pppoe',$7) RETURNING id",[payment.channel,payment.trxId,payment.senderPhone,payment.amount,user.username,payment.rawSms,payment.customerRef||null]);
+     const verified=await rawSms.createVerifiedTransaction(db.query,{sms,matchedUsername:user.username,claimedBy:user.username,claimFlow:"pppoe",serviceType:"pppoe"});
+     if(!verified)throw new Error("Could not persist the payment claim.");
+     claim={rows:[verified]};
+     await rawSms.linkSmsToTransaction(db.query,{id:sms.id,transactionId:verified.id});
     }catch(claimError){
-     if(claimError?.code==="23505")return res.status(409).json({success:false,status:"duplicate",error:"This TrxID has already been received or claimed."});
+     if(claimError?.code==="23505"){await rawSms.releaseSms(db.query,sms.id);claimedSmsId=null;return res.status(409).json({success:false,status:"duplicate",error:"This TrxID has already been received or claimed."});}
      throw claimError;
     }
     if(!claim.rows.length)throw new Error("Could not persist the payment claim.");
@@ -221,18 +237,24 @@ async function webhook(req,res){
      const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
      if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
     });
-    claimedTransactionId=null;
+    claimedTransactionId=null;claimedSmsId=null;
     notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
     return res.json({success:true,status:"PAID",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user.username,amount:payment.amount,channel:payment.channel});
    }
   }
-  const renewalCompleted=status==="PAID";
-  await db.query("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,service_type,reference_user) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[payment.channel,payment.trxId,payment.senderPhone,payment.amount,status,renewalCompleted&&user?user.username:null,payment.rawSms,renewalCompleted,serviceType==="pppoe"?"pppoe":serviceType==="hotspot"?"hotspot":null,payment.customerRef||null]);
-  return res.json({success:true,status,trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user?user.username:null,amount:payment.amount,channel:payment.channel});
+  // No auto-match: record the SMS in the raw-SMS inbox only. It never
+  // becomes a transactions row, so it never appears in the payment ledger,
+  // Customer 360, dashboards or revenue totals. It stays claimable by
+  // TrxID (manual match, Hotspot verify, wallet top-up) or by the
+  // phone + amount fallback until the 60-day inbox retention prunes it.
+  await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:serviceType==="pppoe"?"pppoe":serviceType==="hotspot"?"hotspot":null,rawSms:payment.rawSms});
+  return res.json({success:true,status:"received",code:"SMS_RECORDED",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user?user.username:null,amount:payment.amount,channel:payment.channel});
  }catch(error){
   if(claimedTransactionId!==null&&!routerSucceeded){
-   try{await db.query("UPDATE transactions SET status='unmatched',used=false,matched_username=NULL,claimed_at=NULL,claimed_by=NULL,claim_flow=NULL,needs_reconciliation=false WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);}
-   catch(rollbackError){console.error("[Payment Webhook] Failed to release claim after RouterOS failure",claimedTransactionId,rollbackError?.message||rollbackError);}
+   // Pre-router failure: the intermediate verified row never became a
+   // payment — delete it and release the SMS claim so it stays claimable.
+   try{await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);}catch(deleteError){console.error("[Payment Webhook] Failed to remove intermediate transaction after RouterOS failure",claimedTransactionId,deleteError?.message||deleteError);}
+   try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[Payment Webhook] Failed to release SMS claim after RouterOS failure",claimedSmsId,rollbackError?.message||rollbackError);}
   }else if(claimedTransactionId!==null&&routerSucceeded){
    const detail={flow:"pppoe",transactionId:claimedTransactionId,trxId:req.body?.trxId||req.body?.trx_id||null,error:error?.message||String(error),recordedAt:new Date().toISOString()};
    try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);await db.query("INSERT INTO payment_reconciliation_audit(transaction_id,flow,account_identifier,details) VALUES($1,'pppoe',$2,$3::jsonb)",[claimedTransactionId,String(req.body?.username||""),JSON.stringify(detail)]);}catch(auditError){console.error("[CRITICAL] Webhook reconciliation audit write failed",claimedTransactionId,auditError?.message||auditError);}
@@ -259,7 +281,7 @@ async function dynamicWebhook(req,res,next){
 async function list(req,res){
  try{
   const gateway=String(req.query.gateway||req.query.channel||"all").trim().toLowerCase();
-  const allowedGateways=["all","bkash","nagad","rocket","upay","pending","requests"];
+  const allowedGateways=["all","bkash","nagad","rocket","upay"];
   if(!allowedGateways.includes(gateway))return res.status(400).json({success:false,error:"Invalid payment gateway filter."});
   const serviceType=String(req.query.service_type||"all").trim().toLowerCase();
   if(!["all","pppoe","hotspot"].includes(serviceType))return res.status(400).json({success:false,error:"Invalid payment service_type filter."});
@@ -268,8 +290,6 @@ async function list(req,res){
   const offset=(page-1)*limit;
   const conditions=[],filterParams=[];
   if(["bkash","nagad","rocket","upay"].includes(gateway)){filterParams.push(gateway);conditions.push("t.channel=$"+filterParams.length);}
-  else if(gateway==="pending")conditions.push("(t.status='unmatched' OR (t.status IN ('processed','PAID') AND t.used=false))");
-  else if(gateway==="requests")conditions.push("(t.status='unmatched' AND t.used=false)");
   const hotspotTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='hotspot' OR UPPER(TRIM(COALESCE(t.trx_id,''))) LIKE 'SCRATCH-%' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hvp WHERE hvp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers hv WHERE LOWER(TRIM(COALESCE(hv.mac_address,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.username,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.password,'')))=LOWER(TRIM(COALESCE(t.matched_username,'')))) OR BTRIM(COALESCE(t.matched_username,'')) ~* '^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$')";
   const pppoeTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='pppoe' OR EXISTS (SELECT 1 FROM pppoe_users pu WHERE LOWER(BTRIM(pu.username))=LOWER(BTRIM(t.matched_username))) OR EXISTS (SELECT 1 FROM customers cu WHERE LOWER(BTRIM(cu.username))=LOWER(BTRIM(t.matched_username))))";
   if(serviceType==="hotspot")conditions.push(hotspotTransactionSql);
@@ -280,12 +300,12 @@ async function list(req,res){
   const pageParams=filterParams.concat([limit,offset]);
   const querySql="SELECT t.*, CASE WHEN "+pppoeTransactionSql+" THEN 'pppoe' WHEN EXISTS (SELECT 1 FROM hotspot_voucher_payments hp JOIN hotspot_vouchers hv ON hv.id=hp.voucher_id WHERE hp.transaction_id=t.id) OR "+hotspotTransactionSql+" THEN 'hotspot' ELSE 'unassigned' END AS customer_type FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC LIMIT $"+(filterParams.length+1)+" OFFSET $"+(filterParams.length+2);
   const r=await db.query(querySql,pageParams);
-  const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE t.status IN ('processed','PAID')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions, COUNT(*) FILTER (WHERE t.status='unmatched')::int AS unmatched_count FROM transactions t"+where,filterParams);
+  const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE t.status IN ('processed','PAID')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions FROM transactions t"+where,filterParams);
   return res.json({success:true,gateway,service_type:serviceType,page,limit,total,total_pages:Math.max(1,Math.ceil(total/limit)),transactions:r.rows,summary:summary.rows[0]});
  }catch(e){return errorResponse(res,e,503);}
 }
 async function manualMatchHotspot(req,res,tx,trxId){
- let claimedTransactionId=null;
+ let claimedTransactionId=null,claimedSmsId=null;
  try{
   const phone=normalizePhone(req.body.phone||req.body.customer_phone||tx.sender_phone||"");
   const requestedProfile=String(req.body.package_id||req.body.profile_id||req.body.packageId||"").trim();
@@ -305,13 +325,22 @@ async function manualMatchHotspot(req,res,tx,trxId){
   try{validityConfig=metadata.validityValue?hc.normalizeProfileValidity(metadata.validityValue,metadata.validityUnit):hc.parseStoredValidity(profile);}catch(_){validityConfig=hc.parseStoredValidity(profile);}
   const validity=String(validityConfig.validity||"").trim(),quota=Number(metadata.limitBytesTotal||validityConfig.limitBytesTotal||0);
   if(!validity&&!quota)return res.status(400).json({success:false,error:"The selected Hotspot package has no usable validity or data quota."});
-  const claim=await db.query("UPDATE transactions SET status='processing',used=true,claimed_at=NOW(),claimed_by=$1,claim_flow='manual_hotspot',matched_username=$2,service_type='hotspot' WHERE id=$3 AND (used=false OR used IS NULL) AND LOWER(TRIM(status))='unmatched' RETURNING id",["manual_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),phone,tx.id]);
-  if(!claim.rows.length)return res.status(409).json({success:false,error:"This transaction has already been claimed by another request."});
-  claimedTransactionId=claim.rows[0].id??tx.id;
+  // Atomic SMS claim: the raw-SMS row is the claimable record now. The
+  // verified transactions row is created inside the transaction below, so
+  // a failure there rolls it back and the catch releases the SMS claim.
+  const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:"manual_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),claimFlow:"manual_hotspot"});
+  if(!claimed)return res.status(409).json({success:false,error:"This transaction has already been claimed by another request."});
+  claimedSmsId=tx.id;
   const profileId=String(metadata.id||metadata.profileId||metadata.profile_id||metadata.packageId||metadata.package_id||metadata.packageName||metadata.package_name||metadata.alias||requestedProfile);
   const pendingComment="FAZ|PENDING|PROFILE="+profile.name;
   let voucher=null,wasRecharge=false;
   await db.withTransaction(async client=>{
+   // Create the verified transactions row first: the voucher staging and
+   // the payment association below reference it.
+   const verified=await rawSms.createVerifiedTransaction(client.query,{sms:tx,matchedUsername:phone,claimedBy:"manual_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),claimFlow:"manual_hotspot",serviceType:"hotspot"});
+   if(!verified)throw new Error("The verified payment row could not be created.");
+   claimedTransactionId=verified.id;
+   await rawSms.linkSmsToTransaction(client.query,{id:tx.id,transactionId:verified.id});
    await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["hotspot-phone:"+phone]);
    const records=await client.query("SELECT * FROM hotspot_vouchers WHERE REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||SUBSTRING($1 FROM 2)) ORDER BY id DESC FOR UPDATE",[phone]);
    const rows=records.rows||[],boundMacs=[...new Set(rows.map(row=>normalizeMac(row.mac_address)||normalizeMac(row.username)).filter(Boolean))];
@@ -347,31 +376,40 @@ async function manualMatchHotspot(req,res,tx,trxId){
     if(!welcomeEmailResult.success)throw new Error("Hotspot welcome email enqueue failed: "+JSON.stringify(welcomeEmailResult.results||[]));
    }
   });
-  claimedTransactionId=null;
+  claimedTransactionId=null;claimedSmsId=null;
   const notificationDispatcher=require("../services/notificationDispatcher");
   notificationDispatcher.dispatchNotification({userType:"hotspot",event:wasRecharge?"recharge":"payment",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Your FAZ NETWORK Hotspot payment has been manually assigned. Package: "+profile.name+". Amount: Tk "+amount+".",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id,email_idempotency_key:"hotspot-payment:"+String(tx.id)+":"+(wasRecharge?"recharge":"payment")}});
   if(!wasRecharge)notificationDispatcher.dispatchNotification({userType:"hotspot",event:"welcome",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Welcome to FAZ NETWORK. Your Hotspot package "+profile.name+" is ready to activate on first Wi-Fi login.",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,expiry_date:"",email_idempotency_key:"hotspot-welcome:"+String(tx.id)}});
   return res.json({success:true,service_type:"hotspot",trxId:tx.trx_id,phone,package:profile.name,voucher,pending_activation:true,message:"Transaction assigned. Hotspot package is staged in PostgreSQL and will activate on the customer's first Wi-Fi login."});
  }catch(e){
-  if(claimedTransactionId!==null)try{await db.query("UPDATE transactions SET status='unmatched',used=false,matched_username=NULL,claimed_at=NULL,claimed_by=NULL,claim_flow=NULL,needs_reconciliation=false WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);}catch(rollbackError){console.error("[Manual Hotspot Match] Claim rollback failed",claimedTransactionId,rollbackError?.message||rollbackError);}
+  // The transaction rolled back any intermediate verified row; release the
+  // SMS claim so the payment stays claimable.
+  if(claimedSmsId!==null)try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[Manual Hotspot Match] Claim rollback failed",claimedSmsId,rollbackError?.message||rollbackError);}
   console.error("[Manual Hotspot Match] Assignment failed:",e?.message||e);
   return res.status(e?.statusCode||500).json({success:false,code:e?.code||"MANUAL_HOTSPOT_MATCH_FAILED",error:e?.message||"Hotspot assignment failed."});
  }
 }
 
 async function manualMatch(req,res){
- let claimedTransactionId=null,routerSucceeded=false;
+ let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const trxId=String(req.body.trxId||req.body.trxid||req.body.txnId||"").trim().toUpperCase();
   const serviceType=String(req.body.service_type||req.body.serviceType||"pppoe").trim().toLowerCase();
   const username=String(req.body.username||"").trim();
   if(!trxId||!["pppoe","hotspot"].includes(serviceType)||(serviceType==="pppoe"&&!username))return res.status(400).json({success:false,error:"trxId and a valid service_type are required; PPPoE assignments also require username."});
-  const t=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trxId]);
-  if(!t.rows.length)return res.status(404).json({success:false,error:"Transaction not found."});
-  const tx=t.rows[0],status=String(tx.status||"").trim().toLowerCase();
+  // The claimable record is the raw-SMS row. A TrxID that already has a
+  // verified transactions row was claimed before and cannot be matched again.
+  const sms=await rawSms.findByTrxId(db.query,trxId);
+  let tx=null;
+  if(sms){
+   if(sms.claimed_at)return res.status(409).json({success:false,error:"This transaction has already been claimed or processed and cannot be manually matched."});
+   tx=sms;
+  }else{
+   const verified=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trxId]);
+   if(verified.rows.length)return res.status(409).json({success:false,error:"This transaction has already been claimed or processed and cannot be manually matched."});
+   return res.status(404).json({success:false,error:"Transaction not found."});
+  }
   if(tx.service_type&&String(tx.service_type).toLowerCase()!==serviceType)return res.status(409).json({success:false,error:"This transaction belongs to a different service type and cannot be reassigned."});
-  if(tx.used===true||["paid","processed","processing","duplicate"].includes(status))return res.status(409).json({success:false,error:"This transaction has already been claimed or processed and cannot be manually matched."});
-  if(status!=="unmatched")return res.status(409).json({success:false,error:"Only unmatched transactions can be manually matched."});
   if(serviceType==="hotspot")return await manualMatchHotspot(req,res,tx,trxId);
   const user=await db.query("SELECT username FROM (SELECT username FROM pppoe_users WHERE LOWER(username)=LOWER($1) UNION SELECT username FROM customers WHERE LOWER(username)=LOWER($1)) account_candidates WHERE username IS NOT NULL LIMIT 1",[username]);
   if(!user.rows.length)return res.status(404).json({success:false,error:"PPPoE customer not found."});
@@ -379,15 +417,25 @@ async function manualMatch(req,res){
   if(!customer||!customer.plan_name)return res.status(400).json({success:false,error:"Customer has no linked billing package."});
   const expected=Number(customer.price||0);
   if(moneyCents(tx.amount)!==moneyCents(expected))return res.status(400).json({success:false,message:"Payment rejected. Exact bill amount of ৳"+expected.toFixed(2)+" is required to activate or renew service.",expectedAmount:expected,paidAmount:Number(tx.amount)});
-  const claim=await db.query("UPDATE transactions SET status='processing',used=true,claimed_at=NOW(),claimed_by=$1,claim_flow='pppoe',matched_username=$1,service_type='pppoe' WHERE id=$2 AND COALESCE(used,FALSE)=FALSE AND LOWER(TRIM(status))='unmatched' RETURNING id",[user.rows[0].username,tx.id]);
-  if(!claim.rows.length)return res.status(409).json({success:false,error:"This transaction has already been claimed by another request."});
-  claimedTransactionId=tx.id;
+  const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:user.rows[0].username,claimFlow:"pppoe"});
+  if(!claimed)return res.status(409).json({success:false,error:"This transaction has already been claimed by another request."});
+  claimedSmsId=tx.id;
+  let verifiedTx;
+  try{
+   verifiedTx=await rawSms.createVerifiedTransaction(db.query,{sms:tx,matchedUsername:user.rows[0].username,claimedBy:user.rows[0].username,claimFlow:"pppoe",serviceType:"pppoe"});
+  }catch(claimError){
+   if(claimError?.code==="23505"){await rawSms.releaseSms(db.query,tx.id);claimedSmsId=null;return res.status(409).json({success:false,error:"This TrxID has already been received or claimed."});}
+   throw claimError;
+  }
+  if(!verifiedTx)throw new Error("Could not persist the payment claim.");
+  await rawSms.linkSmsToTransaction(db.query,{id:tx.id,transactionId:verifiedTx.id});
+  claimedTransactionId=verifiedTx.id;
   const renewal=await renewCustomer(customer,{persist:false,onRouterMutation:()=>{routerSucceeded=true;}});
   const notificationDispatcher=require("../services/notificationDispatcher");
-  const notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your FAZ NETWORK service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(tx.id)+":paid"}};
+  const notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your FAZ NETWORK service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
   await db.withTransaction(async client=>{
    await persistCustomerRenewal(client.query.bind(client),customer,renewal);
-   const finalized=await client.query("UPDATE transactions SET status='PAID',matched_username=$1,used=true,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.rows[0].username,tx.id]);
+   const finalized=await client.query("UPDATE transactions SET status='PAID',matched_username=$1,used=true,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.rows[0].username,claimedTransactionId]);
    if(!finalized.rows.length)throw new Error("Renewal completed but payment finalization did not update the claimed transaction.");
    const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
    if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
@@ -397,8 +445,12 @@ async function manualMatch(req,res){
   return res.json({success:true,trxId:tx.trx_id,username:user.rows[0].username,expiration:renewal.expiration,message:"Exact payment accepted; customer renewed and MikroTik service activated."});
  }catch(e){
   if(claimedTransactionId!==null&&!routerSucceeded){
-   try{const rollback=await db.query("UPDATE transactions SET status='unmatched',used=false,matched_username=NULL,claimed_at=NULL,claimed_by=NULL,claim_flow=NULL,needs_reconciliation=false WHERE id=$1 AND status='processing' AND used=true RETURNING id",[claimedTransactionId]);if(!rollback.rows.length)console.error("[Manual Match] Claim rollback found no processing row for transaction",claimedTransactionId);}
-   catch(rollbackError){console.error("[Manual Match] Failed to rollback transaction claim",claimedTransactionId,rollbackError?.message||rollbackError);}
+   // Pre-router failure: the intermediate verified row never became a
+   // payment — delete it and release the SMS claim so it stays claimable.
+   try{const deleted=await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);if(!deleted)console.error("[Manual Match] Claim rollback found no processing row for transaction",claimedTransactionId);}
+   catch(deleteError){console.error("[Manual Match] Failed to remove intermediate transaction claim",claimedTransactionId,deleteError?.message||deleteError);}
+   try{await rawSms.releaseSms(db.query,claimedSmsId);}
+   catch(rollbackError){console.error("[Manual Match] Failed to rollback SMS claim",claimedSmsId,rollbackError?.message||rollbackError);}
   }else if(claimedTransactionId!==null&&routerSucceeded){
    const detail={flow:"pppoe",transactionId:claimedTransactionId,username:req.body?.username||null,error:e?.message||String(e),recordedAt:new Date().toISOString()};
    try{
@@ -416,15 +468,24 @@ async function manualMatch(req,res){
 }
 
 async function issueHotspotVoucherForPayment(req,res,body){
+ let claimedSmsId=null;
  try{
   const trxId=String(body.trxId||body.trx_id||"").trim().toUpperCase();
   const requestedProfile=String(body.package_id||body.profile_id||body.packageId||"").trim();
   if(!trxId)return res.status(400).json({success:false,code:"TRXID_REQUIRED",error:"Transaction TrxID is required."});
   if(!requestedProfile)return res.status(400).json({success:false,code:"PROFILE_REQUIRED",error:"Select a Hotspot package/profile."});
-  const found=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1::text LIMIT 1",[trxId]);
-  if(!found.rows?.length)return res.status(404).json({success:false,code:"TRANSACTION_NOT_FOUND",error:"Payment transaction was not found."});
-  const tx=found.rows[0],status=String(tx.status||"").trim().toLowerCase();
-  if(status!=="unmatched"||tx.used===true)return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"Voucher issuance is available only for an unused Unmatched transaction."});
+  // The claimable record is the raw-SMS row. A TrxID that already has a
+  // verified transactions row was claimed before and cannot issue again.
+  const sms=await rawSms.findByTrxId(db.query,trxId);
+  let tx=null;
+  if(sms){
+   if(sms.claimed_at)return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"Voucher issuance is available only for an unclaimed payment SMS."});
+   tx=sms;
+  }else{
+   const verified=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1::text LIMIT 1",[trxId]);
+   if(verified.rows?.length)return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"Voucher issuance is available only for an unclaimed payment SMS."});
+   return res.status(404).json({success:false,code:"TRANSACTION_NOT_FOUND",error:"Payment transaction was not found."});
+  }
   if(tx.service_type&&String(tx.service_type).trim().toLowerCase()!=="hotspot")return res.status(409).json({success:false,code:"SERVICE_TYPE_MISMATCH",error:"This transaction is not classified as a Hotspot payment."});
   const metaResult=await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1");
   let metadataMap={};
@@ -443,29 +504,41 @@ async function issueHotspotVoucherForPayment(req,res,body){
   const validity=String(validityConfig.validity||"").trim(),quota=Math.max(0,Number(metadata.limitBytesTotal||validityConfig.limitBytesTotal||0));
   if(!validity&&!quota)return res.status(400).json({success:false,code:"PROFILE_INVALID",error:"Selected Hotspot package has no usable validity or data quota."});
   const profileId=String(metadata.id||metadata.profileId||metadata.profile_id||metadata.packageId||metadata.package_id||metadata.packageName||metadata.package_name||metadata.alias||requestedProfile);
+  const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:"force_hotspot",claimFlow:"force_hotspot"});
+  if(!claimed)return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"This payment has already been claimed."});
+  claimedSmsId=tx.id;
   const issued=await db.withTransaction(async client=>{
-   const locked=await client.query("SELECT * FROM transactions WHERE id=$1::bigint FOR UPDATE",[tx.id]);
+   const locked=await client.query("SELECT * FROM mfs_sms_inbox WHERE id=$1::bigint FOR UPDATE",[tx.id]);
    const current=locked.rows?.[0];
-   if(!current||String(current.status||"").trim().toLowerCase()!=="unmatched"||current.used===true)throw Object.assign(new Error("This transaction has already been processed or claimed. Refresh the ledger before retrying."),{statusCode:409,code:"CLAIM_CONFLICT"});
+   if(!current||!current.claimed_at)throw Object.assign(new Error("This transaction has already been processed or claimed. Refresh the ledger before retrying."),{statusCode:409,code:"CLAIM_CONFLICT"});
    if(current.service_type&&String(current.service_type).trim().toLowerCase()!=="hotspot")throw Object.assign(new Error("This transaction is not classified as a Hotspot payment."),{statusCode:409,code:"SERVICE_TYPE_MISMATCH"});
-   const existing=await client.query("SELECT voucher_id FROM hotspot_voucher_payments WHERE transaction_id=$1::bigint LIMIT 1",[current.id]);
-   if(existing.rows?.length)throw Object.assign(new Error("This payment is already associated with a voucher."),{statusCode:409,code:"VOUCHER_ALREADY_ISSUED"});
-   const generated=await hotspotVoucherGenerator.generateVoucherBatch({client,profileName:String(profile.name),validity,price:amount,server:"all",quantity:1,charLength:8,passwordEqualsUsername:true,transactionId:current.id,comment:"FAZ NETWORK online payment voucher; profile validity applies on first successful login."});
+   // Create the verified transactions row first: the voucher and its
+   // payment association reference it. A failure below rolls it back and
+   // the outer catch releases the SMS claim.
+   const verified=await rawSms.createVerifiedTransaction(client.query,{sms:current,matchedUsername:null,claimedBy:"force_hotspot",claimFlow:"force_hotspot",serviceType:"hotspot",saleType:"online_mfs"});
+   if(!verified)throw new Error("The verified payment row could not be created.");
+   await rawSms.linkSmsToTransaction(client.query,{id:current.id,transactionId:verified.id});
+   const generated=await hotspotVoucherGenerator.generateVoucherBatch({client,profileName:String(profile.name),validity,price:amount,server:"all",quantity:1,charLength:8,passwordEqualsUsername:true,transactionId:verified.id,comment:"FAZ NETWORK online payment voucher; profile validity applies on first successful login."});
    const voucher=generated.vouchers[0];
    if(!voucher?.username)throw new Error("Branded voucher generator did not return a Voucher PIN.");
-   await client.query("INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type) VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,'online_mfs')",[current.id,voucher.id,normalizePhone(current.sender_phone)||"",amount,String(profile.name)]);
-   const updated=await client.query("UPDATE transactions SET status='processed',used=true,matched_username=$1::text,needs_reconciliation=false,claim_flow='force_hotspot',claimed_at=NULL,claimed_by=NULL WHERE id=$2::bigint AND LOWER(TRIM(status))='unmatched' AND (used=false OR used IS NULL) RETURNING id,status,matched_username",[voucher.username,current.id]);
+   await client.query("INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type) VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,'online_mfs')",[verified.id,voucher.id,normalizePhone(current.sender_phone)||"",amount,String(profile.name)]);
+   const updated=await client.query("UPDATE transactions SET status='processed',used=true,matched_username=$1::text,needs_reconciliation=false,claim_flow='force_hotspot',claimed_at=NULL,claimed_by=NULL WHERE id=$2::bigint AND status='processing' AND used=true RETURNING id,status,matched_username",[voucher.username,verified.id]);
    if(!updated.rows?.length)throw Object.assign(new Error("Payment transaction could not be finalized; voucher issuance was rolled back."),{statusCode:409,code:"CLAIM_CONFLICT"});
    return {voucher,transaction:updated.rows[0]};
   });
+  claimedSmsId=null;
   return res.status(201).json({success:true,mode:"voucher_issued",status:issued.transaction.status,trxId:tx.trx_id,amount,profile:String(profile.name),profile_id:profileId,voucherPin:issued.voucher.username,voucher:{id:issued.voucher.id,username:issued.voucher.username,password:issued.voucher.password,profile:issued.voucher.profile,validity:issued.voucher.validity,price:issued.voucher.price,status:issued.voucher.status},message:"Hotspot voucher generated and linked to the payment successfully."});
- }catch(error){console.error("[Hotspot Voucher Issue] Failed:",error?.message||error);return res.status(error?.statusCode||500).json({success:false,code:error?.code||"VOUCHER_ISSUE_FAILED",error:error?.message||"Unable to generate and issue the Hotspot voucher."});}
+ }catch(error){
+  // The transaction rolled back any intermediate verified row; release the
+  // SMS claim so the payment stays claimable.
+  if(claimedSmsId!==null)try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(releaseError){console.error("[Hotspot Voucher Issue] Failed to release SMS claim",claimedSmsId,releaseError?.message||releaseError);}
+  console.error("[Hotspot Voucher Issue] Failed:",error?.message||error);return res.status(error?.statusCode||500).json({success:false,code:error?.code||"VOUCHER_ISSUE_FAILED",error:error?.message||"Unable to generate and issue the Hotspot voucher."});}
 }
 
 async function forceProvisionHotspot(req,res){
  const requestBody=req.body&&typeof req.body==="object"?req.body:{};
  if(String(requestBody.mode||"").trim().toLowerCase()==="issue_voucher")return issueHotspotVoucherForPayment(req,res,requestBody);
- let claimedTransactionId=null,routerSucceeded=false,originalStatus=null,stagedVoucherId=null,transactionId=null;
+ let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false,originalStatus=null,stagedVoucherId=null,transactionId=null;
  try{
   const body=req.body&&typeof req.body==="object"?req.body:{};
   const trxId=String(body.trxId||body.trx_id||"").trim().toUpperCase();
@@ -476,19 +549,29 @@ async function forceProvisionHotspot(req,res){
   if(!trxId)return res.status(400).json({success:false,code:"TRXID_REQUIRED",error:"Transaction TrxID is required."});
   if(!mac)return res.status(400).json({success:false,code:"MAC_REQUIRED",error:"Enter a valid device MAC address before force provisioning."});
   if(!requestedProfile)return res.status(400).json({success:false,code:"PROFILE_REQUIRED",error:"Select a Hotspot package/profile."});
-  const found=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trxId]);
-  if(!found.rows?.length)return res.status(404).json({success:false,code:"TRANSACTION_NOT_FOUND",error:"Payment transaction was not found."});
-  const tx=found.rows[0],status=String(tx.status||"").trim().toLowerCase();
+  // A TrxID with a verified transactions row is re-provisioned from that
+  // row (stale `processing`, `processed` or `paid` — the deliberate
+  // re-provision path). A TrxID with only a raw-SMS row is claimed from
+  // the inbox and gets a fresh verified row below.
+  let tx=null,status=null,sms=null;
+  const foundTx=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[trxId]);
+  if(foundTx.rows?.length){tx=foundTx.rows[0];status=String(tx.status||"").trim().toLowerCase();}
+  else{
+   sms=await rawSms.findByTrxId(db.query,trxId);
+   if(!sms)return res.status(404).json({success:false,code:"TRANSACTION_NOT_FOUND",error:"Payment transaction was not found."});
+   if(sms.claimed_at)return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"This payment has already been claimed."});
+   tx=sms;status="sms";
+  }
   if(tx.service_type&&String(tx.service_type).toLowerCase()!=="hotspot")return fail(409,"SERVICE_TYPE_MISMATCH","This transaction is not a Hotspot payment.");
-  transactionId=tx.id;
+  transactionId=sms?null:tx.id;
   originalStatus=status;
-  if(!["unmatched","processing","processed","paid"].includes(status))return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"Only unmatched, stale processing, or completed payment transactions can be force provisioned."});
+  if(!["sms","processing","processed","paid"].includes(status))return res.status(409).json({success:false,code:"TRANSACTION_NOT_ELIGIBLE",error:"Only unclaimed SMS, stale processing, or completed payment transactions can be force provisioned."});
   const matchedUsername=String(tx.matched_username||"").trim();
   if(matchedUsername){
    const [pppoe,customer]=await Promise.all([db.query("SELECT username FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[matchedUsername]),db.query("SELECT username FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[matchedUsername])]);
    if(pppoe.rows?.length||customer.rows?.length)return res.status(409).json({success:false,code:"PPPOE_TRANSACTION",error:"This transaction is linked to a PPPoE subscriber and cannot be force-provisioned as Hotspot."});
   }
-  const existingAssociation=await db.query("SELECT hp.voucher_id,v.* FROM hotspot_voucher_payments hp LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE hp.transaction_id=$1::bigint LIMIT 1",[tx.id]);
+  const existingAssociation=sms?{rows:[]}:await db.query("SELECT hp.voucher_id,v.* FROM hotspot_voucher_payments hp LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE hp.transaction_id=$1::bigint LIMIT 1",[tx.id]);
   let associated=existingAssociation.rows?.[0]||null;
   if(["processed","paid"].includes(status)&&!associated&&!["online_mfs","hotspot"].includes(String(tx.sale_type||"").toLowerCase())&&!["hotspot","manual_hotspot","force_hotspot"].includes(String(tx.claim_flow||"").toLowerCase())&&!/^01[0-9]{9}$/.test(normalizePhone(matchedUsername))){
    return res.status(409).json({success:false,code:"NOT_HOTSPOT_PAYMENT",error:"This completed payment has no Hotspot association. Confirm it is a Hotspot payment before provisioning."});
@@ -509,10 +592,22 @@ async function forceProvisionHotspot(req,res){
   const validity=String(validityConfig.validity||"").trim(),quota=Math.max(0,Number(metadata.limitBytesTotal||validityConfig.limitBytesTotal||0));
   if(!validity&&!quota)return res.status(400).json({success:false,code:"PROFILE_INVALID",error:"Selected Hotspot profile has no usable validity or data quota."});
   const profileId=String(metadata.id||metadata.profileId||metadata.profile_id||metadata.packageId||metadata.package_id||metadata.packageName||metadata.package_name||metadata.alias||requestedProfile);
-  if(status==="unmatched"){
-   const claim=await db.query("UPDATE transactions SET status='processing',used=true,claimed_at=NOW(),claimed_by=$1,claim_flow='force_hotspot',matched_username=$2 WHERE id=$3 AND LOWER(TRIM(status))='unmatched' AND (used=false OR used IS NULL) RETURNING id",["force_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),mac,tx.id]);
-   if(!claim.rows?.length)return res.status(409).json({success:false,code:"CLAIM_CONFLICT",error:"Another request has already claimed this TrxID."});
-   claimedTransactionId=claim.rows[0].id??tx.id;
+  if(status==="sms"){
+   const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:"force_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),claimFlow:"force_hotspot"});
+   if(!claimed)return res.status(409).json({success:false,code:"CLAIM_CONFLICT",error:"Another request has already claimed this TrxID."});
+   claimedSmsId=tx.id;
+   let verifiedTx;
+   try{
+    verifiedTx=await rawSms.createVerifiedTransaction(db.query,{sms:tx,matchedUsername:mac,claimedBy:"force_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),claimFlow:"force_hotspot",serviceType:"hotspot",saleType:"online_mfs"});
+   }catch(claimError){
+    if(claimError?.code==="23505"){await rawSms.releaseSms(db.query,tx.id);claimedSmsId=null;return res.status(409).json({success:false,code:"CLAIM_CONFLICT",error:"Another request has already claimed this TrxID."});}
+    throw claimError;
+   }
+   if(!verifiedTx)throw new Error("Could not persist the payment claim.");
+   await rawSms.linkSmsToTransaction(db.query,{id:tx.id,transactionId:verifiedTx.id});
+   tx={...tx,id:verifiedTx.id,status:"processing",matched_username:mac,service_type:"hotspot"};
+   claimedTransactionId=verifiedTx.id;
+   transactionId=verifiedTx.id;
   }else if(status==="processing"){
    const claim=await db.query("UPDATE transactions SET claimed_at=NOW(),claimed_by=$1,claim_flow='force_hotspot',matched_username=$2,needs_reconciliation=false WHERE id=$3 AND status='processing' AND used=true AND (claimed_at IS NULL OR claimed_at < NOW()-INTERVAL '5 minutes') RETURNING id",["force_hotspot:"+String(req.user?.id||req.session?.userId||"admin"),mac,tx.id]);
    if(!claim.rows?.length)return res.status(409).json({success:false,code:"CLAIM_NOT_STALE",error:"This transaction is still being processed. Force provisioning is allowed only after a claim has been stuck for at least five minutes."});
@@ -570,15 +665,21 @@ samePayment=Boolean(target&&Number(target.transaction_id)===Number(tx.id))||Bool
   if(!finalizedVoucher.rows?.length)throw new Error("RouterOS provisioning succeeded but the voucher could not be finalized in PostgreSQL.");
   const finalizedTx=await db.query("UPDATE transactions SET status=CASE WHEN LOWER(status)='processing' THEN 'processed' ELSE status END,used=true,matched_username=$1,needs_reconciliation=false,claim_flow='force_hotspot' WHERE id=$2::bigint AND LOWER(status) IN ('processing','processed','paid') RETURNING id,status",[mac,tx.id]);
   if(!finalizedTx.rows?.length)throw new Error("RouterOS provisioning succeeded but the payment transaction could not be finalized.");
-  claimedTransactionId=null;
+  claimedTransactionId=null;claimedSmsId=null;
   const autoAuthReady=Boolean(routerResult?.macAuthEnabled);
   const message=autoAuthReady?"Hotspot user provisioned. MAC auto-auth is enabled and will reconnect on the device’s next traffic.":"Hotspot user provisioned. Instant MAC auto-auth is not enabled on the applicable Hotspot server profile. Enable login-by=mac there or the client must complete portal login.";
   return res.json({success:true,status:finalizedTx.rows[0].status,trxId:tx.trx_id,mac,phone,profile:profile.name,amount,autoAuthReady,clearedActiveSessions:Number(routerResult?.clearedActiveSessions||0),clearedCookies:Number(routerResult?.clearedCookies||0),expires_at:expiresAt?new Date(expiresAt).toISOString():null,voucher:finalizedVoucher.rows[0],message});
  }catch(error){
-  if(claimedTransactionId!==null&&!routerSucceeded){
+  if(claimedSmsId!==null&&!routerSucceeded){
+   // Pre-router failure on the SMS path: the intermediate verified row
+   // never became a payment — delete it and release the SMS claim.
+   try{await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);}catch(deleteError){console.error("[Force Provision] Failed to remove intermediate transaction",claimedTransactionId,deleteError?.message||deleteError);}
+   try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[Force Provision] Failed to restore SMS claim",claimedSmsId,rollbackError?.message||rollbackError);}
+  }else if(claimedTransactionId!==null&&!routerSucceeded){
+   // Stale-processing verified row: keep it processing and flag it for
+   // reconciliation; it is never released.
    try{
-    const nextStatus=originalStatus==="unmatched"?"unmatched":"processing",used=nextStatus==="processing";
-    await db.query("UPDATE transactions SET status=$1,used=$2,matched_username=CASE WHEN $2 THEN matched_username ELSE NULL END,claimed_at=CASE WHEN $2 THEN claimed_at ELSE NULL END,claimed_by=CASE WHEN $2 THEN claimed_by ELSE NULL END,claim_flow=CASE WHEN $2 THEN claim_flow ELSE NULL END,needs_reconciliation=$2 WHERE id=$3::bigint AND status='processing' AND used=true",[nextStatus,used,claimedTransactionId]);
+    await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint AND status='processing' AND used=true",[claimedTransactionId]);
    }catch(rollbackError){console.error("[Force Provision] Failed to restore payment claim",claimedTransactionId,rollbackError?.message||rollbackError);}
   }else if(transactionId!==null&&routerSucceeded){
    try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint",[transactionId]);}catch(auditError){console.error("[Force Provision] Failed to mark reconciliation",transactionId,auditError?.message||auditError);}
@@ -591,7 +692,7 @@ samePayment=Boolean(target&&Number(target.transaction_id)===Number(tx.id))||Bool
  }
 }
 
-async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE status IN ('processed','PAID')) AS processed_today FROM transactions WHERE created_at::date=CURRENT_DATE AND status IN ('processed','PAID')");const recent=await db.query("SELECT * FROM transactions ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:r.rows});}catch(e){return errorResponse(res,e,503);}}
+async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE status IN ('processed','PAID')) AS processed_today FROM transactions WHERE created_at::date=CURRENT_DATE AND status IN ('processed','PAID')");const recent=await db.query("SELECT * FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:r.rows});}catch(e){return errorResponse(res,e,503);}}
 
 const verifyBuckets=new Map();
 function rateLimit(key){const now=Date.now();const bucket=verifyBuckets.get(key)||{start:now,count:0};if(now-bucket.start>60000){bucket.start=now;bucket.count=0;}bucket.count++;verifyBuckets.set(key,bucket);return bucket.count<=10;}
@@ -601,7 +702,7 @@ async function verifyTrx(req,res){
  const body=req.body&&typeof req.body==="object"?req.body:{},query=req.query&&typeof req.query==="object"?req.query:{};
  const fail=(status,code,message,extra={})=>res.status(status).json({success:false,code,error:message,message,...extra});
  if(!rateLimit(String(req.ip||"unknown")))return fail(429,"RATE_LIMITED","Too many verification attempts. Try again later.");
- let claimedTransactionId=null;
+ let claimedTransactionId=null,claimedSmsId=null,verifiedTransactionId=null;
  try{
   const explicitServiceType=String(body.service_type||body.serviceType||"").trim().toLowerCase();
   // This endpoint is used by the captive Hotspot checkout. Older portal builds may omit
@@ -623,22 +724,25 @@ async function verifyTrx(req,res){
    const method=String(body.paymentMethod||body.gateway||"").trim().toLowerCase();
    const requestedAmount=Number(body.amount);
    if(!["bkash","nagad","rocket","upay"].includes(method)||!Number.isFinite(requestedAmount)||requestedAmount<=0)return fail(400,"PAYMENT_DETAILS_REQUIRED","A valid provider and selected package amount are required.");
-   const matches=await db.query(`SELECT trx_id FROM transactions
-      WHERE channel=$1
-        AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||SUBSTRING($2 FROM 2))
-        AND ROUND(amount::numeric,2)=ROUND($3::numeric,2)
-        AND LOWER(TRIM(status))='unmatched' AND COALESCE(used,FALSE)=FALSE
-        AND created_at >= NOW()-INTERVAL '30 minutes'
-      ORDER BY created_at DESC LIMIT 2`,[method,phone,requestedAmount]);
-   if(!matches.rows.length)return fail(404,"NOT_FOUND_OR_DELAYED","No matching incoming SMS was found for this sender phone and amount yet. Wait for the SMS forwarder, then retry.");
-   if(matches.rows.length>1)return fail(409,"AMBIGUOUS_PHONE_MATCH","More than one payment matches this phone and amount. Please use TrxID verification or contact support.");
-   cleanTrx=String(matches.rows[0].trx_id||"").trim().toUpperCase();
+   // Phone fallback: match the incoming SMS in the raw-SMS inbox by
+   // provider + sender phone + exact amount within the last 30 minutes.
+   const matches=await rawSms.findByPhone(db.query,{channel:method,phone,amount:requestedAmount});
+   if(!matches.length)return fail(404,"NOT_FOUND_OR_DELAYED","No matching incoming SMS was found for this sender phone and amount yet. Wait for the SMS forwarder, then retry.");
+   if(matches.length>1)return fail(409,"AMBIGUOUS_PHONE_MATCH","More than one payment matches this phone and amount. Please use TrxID verification or contact support.");
+   cleanTrx=String(matches[0].trx_id||"").trim().toUpperCase();
   }
-  const found=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[cleanTrx]);
-  if(!found.rows.length)return fail(404,"NOT_FOUND_OR_DELAYED","Transaction not found yet. Wait for the SMS forwarder and try again.");
-  const tx=found.rows[0],status=String(tx.status||"").trim().toLowerCase();
-  if(tx.used===true||["processing","processed","paid","duplicate"].includes(status))return fail(409,"ALREADY_CLAIMED","This TrxID has already been used or is being processed.");
-  if(status!=="unmatched")return fail(409,"TRANSACTION_NOT_ELIGIBLE","This transaction is not eligible for Hotspot verification.");
+  // The claimable record is the raw-SMS row. A TrxID that already has a
+  // verified transactions row was claimed before.
+  const sms=await rawSms.findByTrxId(db.query,cleanTrx);
+  let tx=null;
+  if(sms){
+   if(sms.claimed_at)return fail(409,"ALREADY_CLAIMED","This TrxID has already been used or is being processed.");
+   tx=sms;
+  }else{
+   const verified=await db.query("SELECT * FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1",[cleanTrx]);
+   if(verified.rows.length)return fail(409,"ALREADY_CLAIMED","This TrxID has already been used or is being processed.");
+   return fail(404,"NOT_FOUND_OR_DELAYED","Transaction not found yet. Wait for the SMS forwarder and try again.");
+  }
   console.info("[VERIFY-TRX]",{traceId,checkpoint:"db:check:success"});
   const method=String(body.paymentMethod||body.gateway||"").trim().toLowerCase();
   if(method&&["bkash","nagad","rocket","upay"].includes(method)&&String(tx.channel||"").toLowerCase()!==method)return fail(400,"PAYMENT_METHOD_MISMATCH","Select the payment method used for this TrxID.");
@@ -659,9 +763,12 @@ async function verifyTrx(req,res){
   const validity=String(validityConfig.validity||"").trim(),quota=Number(metadata.limitBytesTotal||validityConfig.limitBytesTotal||0);
   if(!validity&&!quota)return fail(400,"PROFILE_INVALID","The selected Hotspot package has no usable validity or data quota configured.");
   const accountIdentifier=phone||submittedMac||("PENDING-TX-"+tx.id);
-  const claim=await db.query("UPDATE transactions SET status='processing',used=true,claimed_at=NOW(),claimed_by=$1,claim_flow='hotspot',matched_username=$1,sale_type='online_mfs' WHERE UPPER(TRIM(trx_id))=$2::text AND status='unmatched' AND (used=false OR used IS NULL) RETURNING id",[String(accountIdentifier||''),String(cleanTrx||'')]);
-  if(!claim.rows.length){const latest=await db.query("SELECT status FROM transactions WHERE UPPER(TRIM(trx_id))=$1::text LIMIT 1",[String(cleanTrx||'')]);const ls=String(latest.rows[0]?.status||"").toLowerCase();return fail(409,ls==="processing"?"TRANSACTION_IN_PROCESS":"TRANSACTION_ALREADY_USED","Another request has claimed this TrxID. No package was staged.");}
-  claimedTransactionId=claim.rows[0].id??tx.id;
+  // Atomic SMS claim. The verified transactions row is created inside the
+  // transaction below, so a failure there rolls it back and the catch
+  // releases the SMS claim.
+  const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:String(accountIdentifier||""),claimFlow:"hotspot"});
+  if(!claimed)return fail(409,"TRANSACTION_ALREADY_USED","Another request has claimed this TrxID. No package was staged.");
+  claimedSmsId=tx.id;
   const profileId=String(metadata.id||metadata.profileId||metadata.profile_id||metadata.packageId||metadata.package_id||metadata.packageName||metadata.package_name||metadata.alias||requestedProfile);
   const pendingComment="FAZ|PENDING|PROFILE="+profile.name;
   const customerName=String(body.customer_name||body.customerName||body.name||"").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim().slice(0,120)||"গ্রাহক";
@@ -670,6 +777,13 @@ async function verifyTrx(req,res){
   const providedCustomerName=String(body.customer_name||body.customerName||body.name||"").replace(/[\u0000-\u001f\u007f]/g," ").replace(/\s+/g," ").trim().slice(0,120);
   let wasRecharge=false,provisioningVoucher=null;
   await db.withTransaction(async client=>{
+   // Create the verified transactions row first: the voucher staging and
+   // the payment association below reference it.
+   const verified=await rawSms.createVerifiedTransaction(client.query,{sms:tx,matchedUsername:String(accountIdentifier||""),claimedBy:String(accountIdentifier||""),claimFlow:"hotspot",serviceType:"hotspot",saleType:"online_mfs"});
+   if(!verified)throw new Error("The verified payment row could not be created.");
+   claimedTransactionId=verified.id;
+   verifiedTransactionId=verified.id;
+   await rawSms.linkSmsToTransaction(client.query,{id:tx.id,transactionId:verified.id});
    if(phone)await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["hotspot-phone:"+phone]);
    if(submittedMac)await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["hotspot-mac:"+submittedMac]);
    const records=await client.query("SELECT * FROM hotspot_vouchers WHERE ($1::text<>'' AND REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1::text,'880'||SUBSTRING($1::text FROM 2))) OR ($2::text<>'' AND (LOWER(COALESCE(mac_address,''))=LOWER($2::text) OR LOWER(COALESCE(username,''))=LOWER($2::text))) ORDER BY id DESC FOR UPDATE",[String(phone||''),String(submittedMac||'')]);
@@ -706,7 +820,7 @@ async function verifyTrx(req,res){
    if(!emailResult.success)throw new Error("Hotspot payment was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
    provisioningVoucher={...row,username,phone,mac_address:boundMac||null,expires_at:nextExpiry,first_login_at:firstLoginAt,comment:stagedComment,profile:profile.name,server:row.server||"all",id:row.id};
   });
-  claimedTransactionId=null;
+  claimedTransactionId=null;claimedSmsId=null;
   let activated=false,activationPending=false,routerActivationFailed=false,accountUsername=provisioningVoucher?.username||("PENDING-"+phone),expiration=provisioningVoucher?.expires_at||null;
   const mac=normalizeMac(provisioningVoucher?.mac_address||submittedMac);
   if(mac){
@@ -724,12 +838,14 @@ async function verifyTrx(req,res){
   }else activationPending=true;
   if(phone){
    const paymentMessage=`আসসালামু আলাইকুম ${customerName}, FAZ NETWORK-এ আপনার ৳${amount} টাকা পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে (TrxID: ${tx.trx_id||cleanTrx})। ওয়াইফাই চালু করে ইন্টারনেট উপভোগ করুন। হেল্পলাইন: 01339932887`;
-   require("../services/notificationDispatcher").dispatchNotification({userType:"hotspot",event:"hotspot_payment_received",to:phone,recipient:phone,phone,username:accountUsername,customer:{username:accountUsername,name:customerName,phone,profile:profile.name},customerName,message:paymentMessage,useMessageDirectly:true,excludeChannels:["email"],variables:{name:customerName,username:accountUsername,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id||cleanTrx,email_idempotency_key:"hotspot-payment:"+String(claimedTransactionId||tx.id)+":paid"}});
+   require("../services/notificationDispatcher").dispatchNotification({userType:"hotspot",event:"hotspot_payment_received",to:phone,recipient:phone,phone,username:accountUsername,customer:{username:accountUsername,name:customerName,phone,profile:profile.name},customerName,message:paymentMessage,useMessageDirectly:true,excludeChannels:["email"],variables:{name:customerName,username:accountUsername,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id||cleanTrx,email_idempotency_key:"hotspot-payment:"+String(verifiedTransactionId||tx.id)+":paid"}});
   }
   if(routerActivationFailed)return res.status(200).json({success:false,activation_pending:true,claim_trx_id:tx.trx_id||cleanTrx,message:"পেমেন্ট সফলভাবে গৃহীত হয়েছে, কিন্তু রাউটারে সংযোগ দিতে বিলম্ব হচ্ছে। কিছুক্ষণ অপেক্ষা করুন।"});
   return res.json({success:true,pending_activation:!activated,activation_pending:activationPending,claim_trx_id:tx.trx_id||cleanTrx,message:activated?"Payment verified and the existing MAC-bound Hotspot account has been recharged.":activationPending?"Payment verified and saved; RouterOS activation is pending. Reconnect or contact support if it does not activate automatically.":"Payment verified.",phone,account_phone:phone,profile:profile.name,profile_id:profileId,validity,amount,expiration:expiration?new Date(expiration).toISOString():null,username:mac||null,password:mac||null,mac:mac||null});
  }catch(e){
-  if(claimedTransactionId!==null)try{await db.query("UPDATE transactions SET status='unmatched',used=false,matched_username=NULL,claimed_at=NULL,claimed_by=NULL,claim_flow=NULL,needs_reconciliation=false WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);}catch(rollbackError){console.error("[VERIFY-TRX] Claim rollback failed",claimedTransactionId,rollbackError?.message||rollbackError);}
+  // The transaction rolled back any intermediate verified row; release the
+  // SMS claim so the payment stays claimable.
+  if(claimedSmsId!==null)try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[VERIFY-TRX] Claim rollback failed",claimedSmsId,rollbackError?.message||rollbackError);}
   return fail(e?.statusCode||500,e?.code||(e?.message?.toLowerCase().includes("profile")?"PROFILE_ERROR":"PACKAGE_STAGE_FAILED"),e?.message||"Payment verification failed.");
  }
 }

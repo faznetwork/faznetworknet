@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const db = require("../db");
 const payments = require("./paymentController");
+const rawSms = require("../services/rawSmsInbox");
 
 const buckets = new Map();
 const SESSION_TTL_MS = 5 * 60 * 1000;
@@ -194,36 +195,26 @@ async function confirmPayment(req, res) {
       if (!senderPhoneNumber || senderPhoneNumber.length < 10 || senderPhoneNumber.length > 13) {
         return fail(res, 400, "Enter the phone number you used to send the payment.");
       }
-      const matches = await db.query(
-        `SELECT trx_id,reference_user FROM transactions
-          WHERE channel=$1
-            AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN
-                ($2, CASE WHEN LEFT($2,1)='0' THEN '880'||SUBSTRING($2 FROM 2) ELSE $2 END)
-            AND ROUND(amount::numeric,2)=ROUND($3::numeric,2)
-            AND LOWER(TRIM(status))='unmatched'
-            AND COALESCE(used,FALSE)=FALSE
-            AND created_at >= NOW() - INTERVAL '30 minutes'
-          ORDER BY created_at DESC
-          LIMIT 2`,
-        [String(session.provider).toLowerCase(), senderPhoneNumber, Number(session.amount)]
-      );
-      if (!matches.rows.length) {
+      // Phone fallback: match the incoming SMS in the raw-SMS inbox by
+      // provider + sender phone + exact amount within the last 30 minutes.
+      const matches = await rawSms.findByPhone(db.query, { channel: String(session.provider).toLowerCase(), phone: senderPhoneNumber, amount: Number(session.amount) });
+      if (!matches.length) {
         return fail(res, 404, "No matching incoming SMS was found for this phone number and amount yet. Wait for the SMS forwarder, then retry.");
       }
-      if (matches.rows.length > 1) {
+      if (matches.length > 1) {
         return fail(res, 409, "More than one payment matches this phone number and amount. Please switch to TrxID verification or contact support.");
       }
       // Strict reference: the phone+amount matched SMS must carry this
       // subscriber's username as its Send Money Reference. A phone match
-      // alone never renews — the payment stays unmatched for manual verification.
-      const phoneReference = String(matches.rows[0].reference_user || "").trim().toLowerCase();
+      // alone never renews — the payment stays unclaimed for manual verification.
+      const phoneReference = String(matches[0].reference_user || "").trim().toLowerCase();
       if (!phoneReference) {
         return fail(res, 400, "This payment has no Username / Customer ID in the Send Money Reference. Enter your Username / Customer ID as the Reference when you Send Money, then retry — or contact support for manual verification.");
       }
       if (phoneReference !== String(session.username || "").trim().toLowerCase()) {
         return fail(res, 409, "This payment's Reference belongs to another account.");
       }
-      verifiedTrxId = clean(matches.rows[0].trx_id, 80).toUpperCase();
+      verifiedTrxId = clean(matches[0].trx_id, 80).toUpperCase();
     } else if (!verifiedTrxId || verifiedTrxId.length < 4) {
       return fail(res, 400, "Enter a valid payment Transaction ID (TrxID).");
     }
@@ -265,17 +256,25 @@ async function verifyRenewal(req, res) {
     if (!Number.isFinite(expected) || expected <= 0 || Math.round(submittedAmount * 100) !== Math.round(expected * 100)) {
       return fail(res, 400, "The submitted bill amount does not match the current monthly bill.");
     }
-    const trx = await db.query("SELECT trx_id,amount,channel,status,used,service_type,reference_user,matched_username,sender_phone FROM transactions WHERE UPPER(TRIM(trx_id))=$1 AND (service_type='pppoe' OR service_type IS NULL) LIMIT 1", [trxId]);
-    if (!trx.rows.length) return fail(res, 404, "Transaction ID has not been received yet. Please retry after your payment notification has been processed.");
-    const row = trx.rows[0];
+    // The claimable record is the raw-SMS row. A TrxID that already has a
+    // verified transactions row was claimed before.
+    const sms = await rawSms.findByTrxId(db.query, trxId);
+    let row = null;
+    if (sms) {
+      if (sms.claimed_at) return fail(res, 409, "This transaction ID has already been used or is not available for verification.");
+      row = sms;
+    } else {
+      const verified = await db.query("SELECT trx_id FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1", [trxId]);
+      if (verified.rows.length) return fail(res, 409, "This transaction ID has already been used or is not available for verification.");
+      return fail(res, 404, "Transaction ID has not been received yet. Please retry after your payment notification has been processed.");
+    }
     if (row.service_type && String(row.service_type).toLowerCase() !== "pppoe") return fail(res, 409, "This transaction belongs to a different service type.");
     if (String(row.channel || "").toLowerCase() !== method) return fail(res, 400, "The selected payment provider does not match this transaction.");
     if (Math.round(Number(row.amount) * 100) !== Math.round(expected * 100)) return fail(res, 400, "The transaction amount does not match your bill.");
-    if (String(row.status || "").toLowerCase() !== "unmatched" || row.used === true) return fail(res, 409, "This transaction ID has already been used or is not available for verification.");
-    // Strict reference: the transaction must carry this subscriber's
+    // Strict reference: the SMS must carry this subscriber's
     // username or numeric customer id as its Send Money Reference.
     // Missing/wrong reference rejects here — manualMatch is never called
-    // and the transaction stays unmatched for admin manual matching.
+    // and the SMS stays unclaimed for admin manual matching.
     const reference = String(row.reference_user || "").trim().toLowerCase();
     if (!reference) return fail(res, 400, "This payment has no Username / Customer ID in the Send Money Reference. Enter your Username / Customer ID as the Reference when you Send Money, then retry — or contact support for manual verification.");
     const referenceMatches = [String(customer.username || "").trim().toLowerCase(), customer.id === undefined || customer.id === null ? "" : String(customer.id)].some(value => value !== "" && value === reference);

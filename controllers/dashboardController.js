@@ -12,7 +12,7 @@ async function collectDbPart(){
     querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0,count:0}]}),
     querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0}]}),
     querySafe("Expiring customer query","SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,EXTRACT(EPOCH FROM (((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')-clock.now_at))/3600) AS hours_remaining FROM customers c CROSS JOIN (SELECT NOW() AS now_at) clock WHERE c.status NOT IN ('left','inactive') AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')>clock.now_at AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')<=clock.now_at+INTERVAL '48 hours' ORDER BY c.expiration_date,c.full_name LIMIT 50",[],{rows:[]}),
-    querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions ORDER BY created_at DESC LIMIT 5",[],{rows:[]})
+    querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 5",[],{rows:[]})
   ]);
   return {customerResult,todayResult,mtdResult,expiringResult,recentResult};
 }
