@@ -20,7 +20,9 @@ const {
   VSOL_EPON_OIDS,
   getVendorProfile,
   listVendorProfiles,
-  missingOidSlots
+  missingOidSlots,
+  normalizeVendor,
+  normalizeTechnology
 } = require("../services/olt/vendors");
 const { pollDevice, testDevice } = require("../services/olt");
 
@@ -334,4 +336,70 @@ test("testVsol reports an unreachable VSOL device as supported but not reachable
   assert.equal(result.onuCount, 0);
   assert.ok(typeof result.error === "string" && result.error.length > 0, "must carry a diagnostic");
   assert.ok(result.checkedAt, "must carry checkedAt");
+});
+
+test("normalizeVendor maps the stored 'V-SOL' spelling to the 'vsol' registry key", () => {
+  // Regression: the device record stores the vendor as entered ("V-SOL"),
+  // but the registry key is "vsol". The old normalizer only replaced
+  // spaces/underscores with "-", so "V-SOL" became "v-sol", the profile
+  // lookup missed, and a real VSOL EPON device was reported as
+  // "not verified" with every OID slot missing.
+  assert.equal(normalizeVendor("V-SOL"), "vsol");
+  assert.equal(normalizeVendor("V_SOL"), "vsol");
+  assert.equal(normalizeVendor("V SOL"), "vsol");
+  assert.equal(normalizeVendor("vsol"), "vsol");
+  assert.equal(normalizeVendor("VSOL"), "vsol");
+  assert.equal(normalizeVendor("C-Data"), "c-data");
+  assert.equal(normalizeVendor("CData"), "c-data");
+  assert.equal(normalizeVendor("c_data"), "c-data");
+  assert.equal(normalizeVendor("BDCOM"), "bdcom");
+  assert.equal(normalizeVendor("Huawei"), "huawei");
+  assert.equal(normalizeVendor("ZTE"), "zte");
+  assert.equal(normalizeVendor(""), "");
+  assert.equal(normalizeVendor(null), "");
+});
+
+test("getVendorProfile('V-SOL', 'epon') returns the verified VSOL profile", () => {
+  const profile = getVendorProfile("V-SOL", "epon");
+  assert.ok(profile, "profile must resolve for the stored vendor spelling");
+  assert.equal(profile.verified, true);
+  assert.equal(profile.status, "verified");
+  assert.equal(profile.oidSlots.onuMacTable, "1.3.6.1.4.1.37950.1.1.5.12.1.1.2");
+  assert.equal(profile.oidSlots.onuRxPowerTable, "1.3.6.1.4.1.37950.1.1.5.12.2.1.8");
+  assert.equal(profile.oidSlots.onuTxPowerTable, "1.3.6.1.4.1.37950.1.1.5.12.2.1.7");
+  // The VSOL publishes no serial/status OID, so those two slots stay null
+  // by design — but the profile itself is verified, not needs_verification.
+  assert.deepEqual(missingOidSlots(profile), ["onuSerialTable", "onuStatusTable"]);
+});
+
+test("testDevice dispatches a 'V-SOL' device with no stored technology to the VSOL adapter", async () => {
+  // The live device record has vendor "V-SOL" and technology NULL (the
+  // technology chip shows "—"). The facade must still dispatch to VSOL
+  // EPON (the VSOL default) instead of returning needs_verification.
+  const started = Date.now();
+  const result = await testDevice(
+    { vendor: "V-SOL", technology: null, management_ip: "127.0.0.1", snmp_port: UNUSED_PORT },
+    { timeoutMs: 500 }
+  );
+  assert.ok(Date.now() - started < 5000, "must not hang on a dead OLT");
+  assert.equal(result.supported, true, "must dispatch to the VSOL adapter, not needs_verification");
+  assert.equal(result.vendor, "vsol");
+  assert.equal(result.technology, "epon");
+  assert.equal(result.protocol, "snmp");
+  assert.equal(result.reachable, false);
+  assert.ok(typeof result.error === "string" && result.error.length > 0, "must carry a diagnostic");
+  assert.ok(!/not verified/i.test(result.error), "must not report the vendor as unverified");
+});
+
+test("deviceSnmp falls back to the management port when no SNMP port is set", () => {
+  // A port-forwarded OLT is reached on the one port the admin configured
+  // (e.g. management_port 1102); an unset SNMP port must use it, not 161.
+  assert.equal(vsol.deviceSnmp({ management_port: 1102 }).port, 1102);
+  assert.equal(vsol.deviceSnmp({ managementIp: "10.0.0.2", managementPort: 1102 }).port, 1102);
+  // An explicitly set SNMP port always wins over the management port.
+  assert.equal(vsol.deviceSnmp({ snmp_port: 161, management_port: 1102 }).port, 161);
+  assert.equal(vsol.deviceSnmp({ snmpPort: 1102, managementPort: 1102 }).port, 1102);
+  // Nothing set at all: the SNMP default.
+  assert.equal(vsol.deviceSnmp({}).port, 161);
+  assert.equal(vsol.deviceSnmp({ management_ip: "10.0.0.2" }).port, 161);
 });
