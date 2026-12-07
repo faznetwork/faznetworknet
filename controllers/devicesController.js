@@ -3,6 +3,11 @@ const mikrotikService = require("../services/mikrotikService");
 const deviceCredentials = require("../services/deviceCredentials");
 
 const TYPES = new Set(["mikrotik","olt","onu","ont","access_point","cpe","other"]);
+// Connection protocols for OLT devices (network_devices.protocol).
+// SNMP is the verified VSOL path; Web UI (HTTPS/HTTP) is supported but
+// unverified — see services/olt/vendors.js. Telnet/SSH are accepted and
+// stored but have no live adapter yet.
+const PROTOCOLS = new Set(["snmp","telnet","ssh","web-https","web-http"]);
 function clean(value, max = 240) { return String(value ?? "").trim().slice(0, max); }
 function sendError(res, error) {
   console.error("[Devices API]", error?.message || error);
@@ -16,7 +21,7 @@ exports.list = async (req, res) => {
              serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
              notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
              connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-             (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+             (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
              last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
       FROM network_devices ORDER BY device_type, lower(name), id
     `);
@@ -88,9 +93,13 @@ exports.create = async (req, res) => {
     let snmpVersion = "v2c";
     let snmpPort = null;
     let snmpCommunityEncrypted = null;
+    let protocol = "snmp";
     let technology = null;
     let oidOverrides = {};
     if (deviceType === "olt") {
+      const rawProtocol = clean(body.protocol, 20).toLowerCase();
+      if (rawProtocol && !PROTOCOLS.has(rawProtocol)) return res.status(400).json({ success: false, message: "protocol must be one of: snmp, telnet, ssh, web-https, web-http." });
+      if (rawProtocol) protocol = rawProtocol;
       const rawConnectionMode = clean(body.connectionMode, 20).toLowerCase();
       if (rawConnectionMode && !["direct", "via_mikrotik"].includes(rawConnectionMode)) return res.status(400).json({ success: false, message: "connectionMode must be 'direct' or 'via_mikrotik'." });
       if (rawConnectionMode) connectionMode = rawConnectionMode;
@@ -124,16 +133,16 @@ exports.create = async (req, res) => {
     const result = await db.query(`
       INSERT INTO network_devices
         (device_type, name, vendor, model, management_ip, management_port, management_username, encrypted_management_password, mac_address, serial_number, location, parent_device_id, notes,
-         connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides)
-      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)
+         connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides, protocol)
+      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20)
       RETURNING id, device_type AS "deviceType", name, vendor, model,
                 host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
                 serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
                 notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt",
                 connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-                (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+                (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
                 last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
-    `, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides)]);
+    `, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides),protocol]);
     res.status(201).json({ success: true, device: result.rows[0] });
   } catch (error) { sendError(res, error); }
 };
@@ -153,7 +162,7 @@ exports.update = async (req, res) => {
               host(management_ip) AS "managementIp",
               connection_mode AS "connectionMode", snmp_version AS "snmpVersion",
               snmp_port AS "snmpPort", management_port AS "managementPort",
-              management_username AS "managementUsername"
+              management_username AS "managementUsername", protocol
          FROM network_devices WHERE id=$1 LIMIT 1`,
       [id]
     );
@@ -188,6 +197,9 @@ exports.update = async (req, res) => {
       if (snmpPort !== null && (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535)) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });
       const technology = clean(body.technology, 10).toLowerCase();
       if (technology && !["epon", "gpon"].includes(technology)) return res.status(400).json({ success: false, message: "technology must be 'epon' or 'gpon'." });
+      // Absent keeps the stored protocol; absent on a legacy row defaults to 'snmp'.
+      const protocol = clean(body.protocol, 20).toLowerCase() || stored.protocol || "snmp";
+      if (!PROTOCOLS.has(protocol)) return res.status(400).json({ success: false, message: "protocol must be one of: snmp, telnet, ssh, web-https, web-http." });
       let oidOverrides = null;
       if (body.oidOverrides !== undefined && body.oidOverrides !== null && body.oidOverrides !== "") {
         let parsed = body.oidOverrides;
@@ -207,13 +219,15 @@ exports.update = async (req, res) => {
         "name=$2", "vendor=$3", "model=$4", "management_ip=$5::inet", "management_port=$6",
         "management_username=$7", "location=$8", "notes=$9", "updated_at=NOW()",
         "mac_address=$10::macaddr", "serial_number=$11",
-        "connection_mode=$12", "snmp_version=$13", "snmp_port=$14", "technology=$15"
+        "connection_mode=$12", "snmp_version=$13", "snmp_port=$14", "technology=$15",
+        "protocol=$16"
       ];
       const params = [
         id, name, vendor, model, oltIp, oltPort,
         body.managementUsername === undefined ? stored.managementUsername : (clean(body.managementUsername, 160) || null), location, clean(body.notes, 2000) || null,
         mac || null, clean(body.serialNumber, 160) || null,
-        connectionMode || "direct", snmpVersion || "v2c", snmpPort, technology || null
+        connectionMode || "direct", snmpVersion || "v2c", snmpPort, technology || null,
+        protocol
       ];
       if (managementPassword) {
         sets.push("encrypted_management_password=$" + (params.length + 1));
@@ -236,7 +250,7 @@ exports.update = async (req, res) => {
                     mac_address::text AS "macAddress", serial_number AS "serialNumber", location,
                     notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
                     connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-                    (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", technology, oid_overrides AS "oidOverrides",
+                    (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
                     last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"`,
         params
       );
