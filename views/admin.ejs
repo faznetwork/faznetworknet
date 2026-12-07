@@ -2149,6 +2149,8 @@
                             <li><a href="/admin/support/tickets"><span data-key="support_tickets">Support Tickets</span></a></li>
                             <li><a href="/admin/support/software"><span data-key="software_support_tickets">Software Support Tickets</span></a></li>
                             <li><a href="/admin/support/website"><span data-key="website_support_tickets">Website Support Tickets</span></a></li>
+                            <li><a href="/admin/package-change-requests"><span data-key="package_change_requests">Package Change Requests</span></a></li>
+                            <li><a href="/admin/mac-reset-requests"><span data-key="mac_reset_requests">MAC Reset Requests</span></a></li>
                         </ul>
                     </li>
                 </ul>
@@ -2331,6 +2333,16 @@
                 <div class="col-12"><div id="rbacTicketResult" class="small" role="status"></div><button class="btn btn-success" type="submit" id="rbacTicketSubmit">Create ticket</button></div>
               </form></div></div>
               <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Ticket</th><th>Customer</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Created</th><th>Action</th></tr></thead><tbody id="rbacTicketsBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading tickets…</td></tr></tbody></table></div></div>
+            </section>
+            <!-- VIEW: PACKAGE CHANGE REQUESTS -->
+            <section id="view-package-change-requests" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Package Change Requests</h2><p class="text-muted mb-0">Customers ask for a different package. Approving applies the package change (profile, monthly bill and MikroTik) — nothing changes until then.</p></div><div class="d-flex gap-2 align-items-center"><select id="packageChangeStatusFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter by status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="all">All statuses</option></select><button class="btn btn-outline-success btn-sm" onclick="window.loadPackageChangeRequests(document.getElementById('packageChangeStatusFilter')?.value || 'pending')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div></div>
+              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Customer</th><th>Current plan</th><th>Requested plan</th><th>Note</th><th>Created</th><th>Status</th><th>Action</th></tr></thead><tbody id="packageChangeRequestsBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading requests…</td></tr></tbody></table></div></div>
+            </section>
+            <!-- VIEW: MAC RESET REQUESTS -->
+            <section id="view-mac-reset-requests" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">MAC Reset Requests</h2><p class="text-muted mb-0">Customers who changed their router and verified by WhatsApp OTP. Approving unlocks the MAC (clears the router caller-id) — nothing changes until then.</p></div><div class="d-flex gap-2 align-items-center"><select id="macResetStatusFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter by status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="all">All statuses</option></select><button class="btn btn-outline-success btn-sm" onclick="window.loadMacResetRequests(document.getElementById('macResetStatusFilter')?.value || 'pending')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div></div>
+              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Customer</th><th>Note</th><th>Created</th><th>Status</th><th>Action</th></tr></thead><tbody id="macResetRequestsBody"><tr><td colspan="5" class="text-center text-muted py-4">Loading requests…</td></tr></tbody></table></div></div>
             </section>
             <!-- VIEW: CONNECTION REQUESTS -->
             <section id="view-connection-requests" class="admin-view" style="display:none">
@@ -4799,6 +4811,8 @@ window.editHotspotUser=function(username,event){
             'all-customer': 'All Customer (PPPoE)',
             payments: 'All Payments',
             'general-settings': 'General Settings',
+            'package-change-requests': 'Package Change Requests',
+            'mac-reset-requests': 'MAC Reset Requests',
         };
 
         let currentIpPoolEdit = null; let ipPoolCache = {};
@@ -6336,6 +6350,140 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             }
         };
 
+
+        // Package change requests: pending list with Approve / Reject.
+        // Approve applies the requested package (profile, monthly bill and
+        // MikroTik) via the shared package-change sequence; reject only
+        // records the reason. Both send a WhatsApp notice (best-effort).
+        let currentPackageChangeStatus = 'pending';
+        window.loadPackageChangeRequests = async function(status = currentPackageChangeStatus) {
+            const validStatuses = ['pending', 'approved', 'rejected', 'all'];
+            currentPackageChangeStatus = validStatuses.includes(String(status || '').toLowerCase())
+                ? String(status || 'pending').toLowerCase() : 'pending';
+            const section = document.getElementById('view-package-change-requests');
+            const body = document.getElementById('packageChangeRequestsBody');
+            if (!section || !body) return false;
+            if (typeof window.switchView === 'function') window.switchView('package-change-requests');
+            setPageTitleSafe('Package Change Requests');
+            const filterSelect = document.getElementById('packageChangeStatusFilter');
+            if (filterSelect) filterSelect.value = currentPackageChangeStatus;
+            body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading requests…</td></tr>';
+            try {
+                const data = await window.jsonFetch('/api/customers/package-change-requests?status=' + encodeURIComponent(currentPackageChangeStatus));
+                const requests = Array.isArray(data.requests) ? data.requests : [];
+                body.innerHTML = requests.length ? requests.map(request => {
+                    const id = Number(request.id);
+                    const statusBadge = '<span class="badge ' + (request.status === 'approved' ? 'text-bg-success' : request.status === 'rejected' ? 'text-bg-danger' : 'text-bg-warning') + '">' + escapeHtml(request.status || 'pending') + '</span>';
+                    const actionCell = request.status === 'pending'
+                        ? '<div class="d-flex flex-wrap gap-1"><button type="button" class="btn btn-sm btn-success text-nowrap" data-package-change-approve="' + id + '"><i class="bi bi-check2 me-1"></i>Approve</button><button type="button" class="btn btn-sm btn-outline-danger text-nowrap" data-package-change-reject="' + id + '"><i class="bi bi-x-lg me-1"></i>Reject</button></div>'
+                        : '<span class="small text-muted">Reviewed' + (request.reviewed_by ? ' by ' + escapeHtml(request.reviewed_by) : '') + '</span>';
+                    return '<tr><td><strong>' + escapeHtml(request.customer_username || '—') + '</strong><div class="small text-muted">ID ' + escapeHtml(String(request.customer_id || '—')) + '</div></td>' +
+                        '<td>' + escapeHtml(request.current_plan_name || '—') + (request.current_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(v || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + '</div>' : '') + '</td>' +
+                        '<td><strong>' + escapeHtml(request.requested_plan_name || '—') + '</strong>' + (request.requested_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(v || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + (request.requested_rate_limit ? ' · ' + escapeHtml(request.requested_rate_limit) : '') + '</div>' : '') + '</td>' +
+                        '<td class="small">' + escapeHtml(request.note || '—') + '</td>' +
+                        '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</td>' +
+                        '<td>' + statusBadge + (request.admin_note ? '<div class="small mt-1"><strong>Admin note:</strong> ' + escapeHtml(request.admin_note) + '</div>' : '') + '</td>' +
+                        '<td>' + actionCell + '</td></tr>';
+                }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No package change requests with this status.</td></tr>';
+                body.querySelectorAll('[data-package-change-approve]').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        button.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
+                            await window.loadPackageChangeRequests(currentPackageChangeStatus);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to approve the request.');
+                            button.disabled = false;
+                        }
+                    });
+                });
+                body.querySelectorAll('[data-package-change-reject]').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        const reason = window.prompt('Reason for rejecting this package change request (shown to the customer):');
+                        if (reason === null) return;
+                        if (!String(reason).trim()) { window.alert('A reason is required to reject a request.'); return; }
+                        button.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
+                            await window.loadPackageChangeRequests(currentPackageChangeStatus);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to reject the request.');
+                            button.disabled = false;
+                        }
+                    });
+                });
+                return true;
+            } catch (error) {
+                body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(error.message || 'Unable to load package change requests.') + '</td></tr>';
+                return false;
+            }
+        };
+
+        // MAC reset requests: pending list with Approve & Unlock MAC / Reject.
+        // Approve runs the shared MAC-unlock sequence (clears the router
+        // caller-id, then the panel MAC); reject only records the reason.
+        // Both send a WhatsApp notice (best-effort).
+        let currentMacResetStatus = 'pending';
+        window.loadMacResetRequests = async function(status = currentMacResetStatus) {
+            const validStatuses = ['pending', 'approved', 'rejected', 'all'];
+            currentMacResetStatus = validStatuses.includes(String(status || '').toLowerCase())
+                ? String(status || 'pending').toLowerCase() : 'pending';
+            const section = document.getElementById('view-mac-reset-requests');
+            const body = document.getElementById('macResetRequestsBody');
+            if (!section || !body) return false;
+            if (typeof window.switchView === 'function') window.switchView('mac-reset-requests');
+            setPageTitleSafe('MAC Reset Requests');
+            const filterSelect = document.getElementById('macResetStatusFilter');
+            if (filterSelect) filterSelect.value = currentMacResetStatus;
+            body.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading requests…</td></tr>';
+            try {
+                const data = await window.jsonFetch('/api/customers/mac-reset-requests?status=' + encodeURIComponent(currentMacResetStatus));
+                const requests = Array.isArray(data.requests) ? data.requests : [];
+                body.innerHTML = requests.length ? requests.map(request => {
+                    const id = Number(request.id);
+                    const statusBadge = '<span class="badge ' + (request.status === 'approved' ? 'text-bg-success' : request.status === 'rejected' ? 'text-bg-danger' : 'text-bg-warning') + '">' + escapeHtml(request.status || 'pending') + '</span>';
+                    const actionCell = request.status === 'pending'
+                        ? '<div class="d-flex flex-wrap gap-1"><button type="button" class="btn btn-sm btn-success text-nowrap" data-mac-reset-approve="' + id + '"><i class="bi bi-unlock me-1"></i>Approve &amp; Unlock MAC</button><button type="button" class="btn btn-sm btn-outline-danger text-nowrap" data-mac-reset-reject="' + id + '"><i class="bi bi-x-lg me-1"></i>Reject</button></div>'
+                        : '<span class="small text-muted">Reviewed' + (request.reviewed_by ? ' by ' + escapeHtml(request.reviewed_by) : '') + '</span>';
+                    return '<tr><td><strong>' + escapeHtml(request.customer_username || '—') + '</strong><div class="small text-muted">ID ' + escapeHtml(String(request.customer_id || '—')) + '</div></td>' +
+                        '<td class="small">' + escapeHtml(request.note || '—') + '</td>' +
+                        '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</td>' +
+                        '<td>' + statusBadge + (request.admin_note ? '<div class="small mt-1"><strong>Admin note:</strong> ' + escapeHtml(request.admin_note) + '</div>' : '') + '</td>' +
+                        '<td>' + actionCell + '</td></tr>';
+                }).join('') : '<tr><td colspan="5" class="text-center text-muted py-4">No MAC reset requests with this status.</td></tr>';
+                body.querySelectorAll('[data-mac-reset-approve]').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        button.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
+                            await window.loadMacResetRequests(currentMacResetStatus);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to approve the request.');
+                            button.disabled = false;
+                        }
+                    });
+                });
+                body.querySelectorAll('[data-mac-reset-reject]').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        const reason = window.prompt('Reason for rejecting this MAC reset request (shown to the customer):');
+                        if (reason === null) return;
+                        if (!String(reason).trim()) { window.alert('A reason is required to reject a request.'); return; }
+                        button.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
+                            await window.loadMacResetRequests(currentMacResetStatus);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to reject the request.');
+                            button.disabled = false;
+                        }
+                    });
+                });
+                return true;
+            } catch (error) {
+                body.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-4">' + escapeHtml(error.message || 'Unable to load MAC reset requests.') + '</td></tr>';
+                return false;
+            }
+        };
 
         window.loadConnectionRequests = async function(status = 'all') {
             const validStatuses = ['all', 'pending', 'contacted', 'installed', 'cancelled'];
@@ -10816,6 +10964,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/live-logs': { view: 'live-logs' },
                     '/admin/network/maps': { view: 'maps' },
                     '/admin/connection-requests': { view: 'connection-requests' },
+                    '/admin/package-change-requests': { view: 'package-change-requests' },
+                    '/admin/mac-reset-requests': { view: 'mac-reset-requests' },
                     '/admin/support/tickets': { view: 'support', category: 'all' },
                     '/admin/settings': { view: 'settings', section: 'brand' },
                     '/admin/settings/general': { view: 'settings', section: 'brand' },
@@ -10920,6 +11070,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'audit') return '/admin/audit-logs';
                 if (normalized.view === 'maps') return '/admin/network/maps';
                 if (normalized.view === 'connection-requests') return '/admin/connection-requests';
+                if (normalized.view === 'package-change-requests') return '/admin/package-change-requests';
+                if (normalized.view === 'mac-reset-requests') return '/admin/mac-reset-requests';
                 if (normalized.view === 'support') return normalized.category === 'software' ? '/admin/support/software' : normalized.category === 'website' ? '/admin/support/website' : '/admin/support/tickets';
                 if (normalized.view === 'hr') return normalized.section === 'departments' ? '/admin/hr/departments' : normalized.section === 'added' ? '/admin/hr/employees/added' : '/admin/hr/employees';
                 if (normalized.view === 'network-diagram') return '/admin/network/diagram';
@@ -11016,6 +11168,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                         return true;
                     case 'maps': return callIfAvailable('loadGoogleMapTracking');
                     case 'support': return callIfAvailable('loadSupportTickets', [r.category || 'all']);
+                    case 'package-change-requests': return callIfAvailable('loadPackageChangeRequests');
+                    case 'mac-reset-requests': return callIfAvailable('loadMacResetRequests');
                     case 'connection-requests': return callIfAvailable('loadConnectionRequests');
                     case 'hr': return callIfAvailable('loadHRModule', [r.section]);
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
