@@ -7,8 +7,9 @@
  * polls live data; every other vendor/technology returns needs_verification
  * with the exact missing OID slots — never fake readings.
  */
-const { getVendorProfile, listVendorProfiles, missingOidSlots, normalizeVendor, normalizeTechnology } = require('./vendors');
+const { getVendorProfile, listVendorProfiles, missingOidSlots, normalizeVendor, normalizeTechnology, normalizeProtocol, isWebuiProtocol, protocolVerificationStatus } = require('./vendors');
 const vsol = require('./vsol');
+const vsolWebui = require('./vsolWebui');
 const { matchOnusToCustomers } = require('./autoMatch');
 const { rxHealthBand, getTelemetryFreshness } = require('./telemetryHealth');
 
@@ -38,10 +39,32 @@ function needsVerification(device) {
   };
 }
 
+function deviceProtocol(device) {
+  return normalizeProtocol(device?.protocol);
+}
+
 async function pollDevice(device, opts = {}) {
   const vendor = deviceVendor(device);
   const technology = deviceTechnology(device);
   if (vendor === 'vsol' && technology === 'epon') {
+    // Protocol dimension: Web UI (HTTPS/HTTP) speaks HTTP(S) to a forwarded
+    // Web UI TCP port (e.g. 1101); SNMP/others keep the existing SNMP path.
+    // The Web UI protocol is NOT verified — the result carries the
+    // needs_verification marker from the registry, never a verified claim.
+    if (isWebuiProtocol(deviceProtocol(device))) {
+      const profile = getVendorProfile(vendor, technology);
+      const result = await vsolWebui.pollWebui(device, opts);
+      return {
+        supported: true,
+        status: 'ok',
+        vendor,
+        technology,
+        protocol: deviceProtocol(device),
+        verified: false,
+        protocolVerification: protocolVerificationStatus(profile, deviceProtocol(device)),
+        ...result
+      };
+    }
     const result = await vsol.pollVsol(device, opts);
     return { supported: true, status: 'ok', vendor, technology, ...result };
   }
@@ -52,6 +75,15 @@ async function testDevice(device, opts = {}) {
   const vendor = deviceVendor(device);
   const technology = deviceTechnology(device);
   if (vendor === 'vsol' && technology === 'epon') {
+    if (isWebuiProtocol(deviceProtocol(device))) {
+      const profile = getVendorProfile(vendor, technology);
+      const result = await vsolWebui.testWebui(device, opts);
+      return {
+        ...result,
+        verified: false,
+        protocolVerification: protocolVerificationStatus(profile, deviceProtocol(device))
+      };
+    }
     return vsol.testVsol(device, opts);
   }
   const verification = needsVerification(device);
