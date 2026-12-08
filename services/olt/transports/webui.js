@@ -64,7 +64,6 @@ function cookiesFromHeaders(headers, previousCookie) {
   }
   return [...jar.entries()].map(([name, value]) => name + '=' + value).join('; ');
 }
-
 /**
  * One bounded HTTP(S) request. Never hangs: the request is raced against
  * timeoutMs and destroyed on timeout. Returns {status, headers, body, url}.
@@ -158,6 +157,28 @@ function decodeEntities(text) {
     .replace(/&nbsp;/g, ' ');
 }
 
+/** Extract the <title> of an HTML page for diagnostics ('' when none). */
+function extractTitle(html) {
+  const match = String(html || '').match(/<title[^>]*>([\s\S]*?)<\/title\s*>/i);
+  if (!match) return '';
+  return decodeEntities(match[1]).replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/**
+ * Heuristic: does this page look like an already-authenticated VSOL
+ * dashboard rather than a login page? The live firmware serves the
+ * management UI as a <frameset> at the same URL once logged in, and its
+ * top bar carries a Logout action. A page with neither is treated as
+ * "no login form found" (the diagnostic path), never as a login.
+ * Only consulted when a login path returns 200 with NO password form —
+ * it never overrides a form that IS present.
+ */
+function isAuthenticatedPage(html) {
+  const source = String(html || '');
+  if (/<frameset[\s>]/i.test(source)) return true;
+  if (/>Logout</.test(source)) return true;
+  return false;
+}
 /**
  * Parse the FIRST <form> in an HTML page that contains a password field.
  * Returns {action, method, fields: [{name, type, value}]} or null when no
@@ -252,7 +273,6 @@ function resolveRedirectLocation(location, requestPath) {
   const base = String(requestPath || '/').split('/').slice(0, -1).join('/') || '';
   return (base ? base + '/' : '/') + String(location);
 }
-
 /**
  * Login pages, tried in order. Single source of truth — the VSOL adapter
  * (services/olt/vsolWebui.js) imports this list instead of keeping its
@@ -291,11 +311,18 @@ function loginError(message, { authOk = null } = {}) {
  * /action/main.html first, the confirmed live login page — then the
  * other /action/ candidates, then the legacy root paths). For each page that returns HTTP 200 with a
  * usable login form, submits the configured username/password with all
- * hidden fields carried as-is. Success = a session cookie is issued AND
- * the post-login page no longer shows a password field. Returns
- * {cookie, loginUrl, loginPath}. Throws a diagnostic error (HTTP status +
- * path tried) when the login page structure is not recognised, or when
- * the credentials are rejected (error.authOk === false).
+ * hidden fields carried as-is. Success = the post-login page no longer
+ * shows a password field. A session cookie is NOT required: many VSOL
+ * EPON firmwares run IP-bound sessions (or URL/frame tokens) and never
+ * issue a Set-Cookie header — the authenticated frameset/dashboard HTML
+ * is the success signal, and subsequent requests simply go without a
+ * Cookie header. A login path that already returns the authenticated
+ * frameset/dashboard (IP-bound session still alive from an earlier
+ * login) is also a success, without a POST. Returns {cookie, loginUrl,
+ * loginPath, cookieIssued, alreadyLoggedIn}. Throws a diagnostic error
+ * (HTTP status + path tried) when the login page structure is not
+ * recognised, or when the login page is returned again (credentials
+ * rejected, error.authOk === false).
  */
 async function loginWebui({ scheme = 'https', host, port, username = '', password = '', timeoutMs = 5000, rejectUnauthorized = true, loginPaths = DEFAULT_LOGIN_PATHS } = {}) {
   const target = String(host || '').trim();
@@ -318,6 +345,19 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
     }
     const form = parseLoginForm(page.body);
     if (!form) {
+      if (isAuthenticatedPage(page.body)) {
+        // No login form because the session is already authenticated
+        // (e.g. an IP-bound VSOL session still alive from an earlier
+        // login in this poll run): the OLT serves the frameset /
+        // dashboard instead of the form. No POST is needed.
+        return {
+          cookie: page.cookie || '',
+          loginUrl: buildUrl({ scheme, host: target, port, path: loginPath }),
+          loginPath,
+          cookieIssued: Boolean(page.cookie || ''),
+          alreadyLoggedIn: true
+        };
+      }
       attempts.push(loginPath + ' (HTTP 200, no login form with a password field found)');
       continue;
     }
@@ -360,21 +400,29 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
       }
     }
     const loginFormStillThere = parseLoginForm(afterLogin.body);
-    if (!cookie) {
-      throw loginError(
-        'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ', no session cookie was issued). ' +
-        'Check the management username/password stored for this OLT.',
-        { authOk: false }
-      );
-    }
     if (loginFormStillThere) {
+      // The server returned the login form again: the credentials were
+      // not accepted — whether or not a cookie was issued.
+      if (cookie) {
+        throw loginError(
+          'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form — the credentials were not accepted. ' +
+          'Check the management username/password stored for this OLT.',
+          { authOk: false }
+        );
+      }
       throw loginError(
-        'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form — the credentials were not accepted. ' +
+        'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the page returned the login form again and no session cookie was issued. ' +
         'Check the management username/password stored for this OLT.',
         { authOk: false }
       );
     }
-    return { cookie, loginUrl: submitUrl, loginPath: submitPath };
+    // No password form in the post-login page: the login SUCCEEDED.
+    // A session cookie is NOT required — many VSOL EPON firmwares run
+    // IP-bound sessions (or URL/frame tokens) and never issue a
+    // Set-Cookie header; the authenticated frameset/dashboard HTML is
+    // the success signal. Subsequent requests simply go without a
+    // Cookie header (requestWebui only sends one when a cookie exists).
+    return { cookie, loginUrl: submitUrl, loginPath: submitPath, cookieIssued: Boolean(cookie), alreadyLoggedIn: false };
   }
   throw loginError(
     'Web UI login page structure not recognised (tried: ' + attempts.join('; ') + '). ' +
@@ -390,5 +438,7 @@ module.exports = {
   fetchWebuiPage,
   parseLoginForm,
   detectLoginFields,
+  extractTitle,
+  isAuthenticatedPage,
   loginWebui
 };
