@@ -335,7 +335,8 @@ test("(e) script inspection: a no-form login page's diagnostic names its <script
       assert.match(error.message, /login page structure not recognised/i);
       assert.match(error.message, /\/action\/md5\.js/);
       assert.match(error.message, /md5\(/);
-      assert.doesNotMatch(error.message, /CAPTCHA/, "a script hint is not a CAPTCHA");
+      assert.doesNotMatch(error.message, /CAPTCHA\/verification: YES/, "a script hint is not a CAPTCHA");
+      assert.match(error.message, /CAPTCHA\/verification: none detected/, "the diagnostic must state explicitly that no CAPTCHA was detected");
       return true;
     }
   );
