@@ -193,6 +193,13 @@ test("(a) initializeDatabase runs the cleanup BEFORE applying the schema", async
     const deleteAt = calls.findIndex((s) => s.startsWith("DELETE FROM transactions"));
     const schemaAt = calls.findIndex((s) => s.includes("CREATE TABLE IF NOT EXISTS transactions"));
     assert.ok(deleteAt >= 0 && schemaAt > deleteAt, "the unmatched DELETE must run before the schema query, so the narrowed CHECK validates a clean table");
+    // Hotfix follow-up to PR #313: the OLT column sync runs between the
+    // cleanup and the schema query (cleanup -> sync -> schema), so the
+    // network_devices columns exist even if the schema query rolls back.
+    // The fake has no network_devices_table in its to_regclass rows, so
+    // the sync clean-skips here — only its probe position is asserted.
+    const syncAt = calls.findIndex((s) => s.includes("to_regclass('public.network_devices')"));
+    assert.ok(syncAt > deleteAt && schemaAt > syncAt, "the OLT column sync probe must run after the cleanup and before the schema query");
     assert.equal(fake.state.transactions.length, 5, "the unmatched row is gone before the schema is applied");
   } finally {
     db.query = oldQuery;
