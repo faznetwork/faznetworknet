@@ -23,23 +23,29 @@
  * once logged in. Live evidence on 2026-12-08 then proved the login
  * does NOT succeed: every protected page returns
  * `window.top.location.href="login.html";` when the session is not
- * authenticated. So /login.html (and /) are now tried FIRST (see
- * DEFAULT_LOGIN_PATHS) and /action/main.html is kept as a candidate,
- * not assumed. The login flow below stays generic — it GETs the login
+ * authenticated. Live evidence on 2026-12-08 then proved the login
+ * page (/login.html) has NO <form> at all — the firmware logs in from
+ * its own JS (/js/mainPage.js, jQuery $.ajax). The user corrected the
+ * login URL on 2026-12-08: they actually log in at
+ * /action/login.html — so /action/login.html is now tried FIRST (see
+ * DEFAULT_LOGIN_PATHS) and /login.html is kept as a candidate, not
+ * assumed. The login flow below stays generic — it GETs the login
  * page, parses the HTML form it actually finds (action + input/select
  * field names, hidden fields carried as-is so any CSRF token survives),
  * detects the username/password fields, and submits them to that exact
- * form action with the cookies from the login-page GET. A page that
+ * form action with the cookies from the login-page GET. A 401 with
+ * WWW-Authenticate is retried once with HTTP Basic Auth. A page that
  * only bounces back to login.html is "Not authenticated / login
  * rejected", never a success and never a parseable page. If no usable
  * form is found, or the page structure is not recognised, the error
  * says so with the HTTP status and the path that was tried — a success
- * is never invented. Live evidence on 2026-12-08 then proved the login
- * page (/login.html) has NO <form> at all — the firmware logs in from
- * its own JS (/js/mainPage.js, jQuery $.ajax). So when no form is
- * found, the adapter fetches the login page's app scripts and surfaces
- * the login $.ajax call (URL, method, field names, hashing) in the
- * diagnostic instead of only saying "no form" — see fetchLoginJsDiag.
+ * is never invented. When no form is found, the adapter fetches the
+ * login page's app scripts and surfaces the login $.ajax call (URL,
+ * method, field names, hashing) in the diagnostic instead of only
+ * saying "no form" — see fetchLoginJsDiag. When login still fails,
+ * the diagnostic also carries the actual sanitized <form> / login
+ * <script> snippet (values masked, no password) from the login page
+ * and from /js/mainPage.js — see extractLoginSnippet.
  */
 const http = require('node:http');
 const https = require('node:https');
@@ -410,6 +416,12 @@ function describeLoginPage(html) {
   if (/btoa\s*\(/i.test(source)) jsHints.push('btoa(');
   if (/challenge/i.test(source)) jsHints.push('challenge');
   if (/sha\s*256\s*\(|sha256/i.test(source)) jsHints.push('sha256');
+  // Inline login-logic signals: how the page itself submits credentials
+  // when there is no <form> (the live firmware logs in from its JS).
+  if (/XMLHttpRequest/i.test(source)) jsHints.push('XMLHttpRequest');
+  if (/\bfetch\s*\(/i.test(source)) jsHints.push('fetch(');
+  if (/\.submit\s*\(/i.test(source)) jsHints.push('form.submit(');
+  if (/window\.location/i.test(source)) jsHints.push('window.location');
   if (jsHints.length) parts.push('inline-JS hints: [' + jsHints.join(', ') + ']');
   const fnNames = extractScriptFunctionNames(source);
   if (fnNames.length) parts.push('script functions: [' + fnNames.slice(0, 12).join(', ') + ']');
@@ -539,14 +551,69 @@ function describeLoginAjax(js) {
 }
 
 /**
+ * Sanitize a login-page / login-JS snippet for the diagnostic: mask
+ * every HTML `value="..."` attribute and every JS string value held
+ * under a credential-like key (password, token, secret, auth, api key,
+ * session) — the names and structure stay readable, the values never
+ * leak. Whitespace is collapsed and the result is capped at maxChars.
+ * Field names, URLs, method names and function names are never masked.
+ */
+function sanitizeSnippet(text, maxChars = 1200) {
+  let s = String(text || '');
+  s = s.replace(/(\bvalue\s*=\s*)(?:"[^"]*"|'[^']*')/gi, '$1"[hidden]"');
+  s = s.replace(/((?:["']?)(?:password|passwd|pwd|token|secret|auth|api[_-]?key|session)(?:["']?)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|`[^`]*`)/gi, '$1"[hidden]"');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s.slice(0, Math.max(0, Number(maxChars) || 1200));
+}
+
+/**
+ * The actual sanitized login evidence from a login page's HTML: the
+ * first <form> block when one exists (action + field names + hidden
+ * fields, values masked), else the first inline <script> block that
+ * mentions login/fetch/XMLHttpRequest/submit/md5. Returns '' when the
+ * page holds neither. Prefixed with `form: ` or `script: `.
+ */
+function extractLoginSnippet(html, maxChars = 1200) {
+  const source = String(html || '');
+  const formMatch = source.match(/<form\b[^>]*>[\s\S]*?<\/form\s*>/i);
+  if (formMatch) return 'form: ' + sanitizeSnippet(formMatch[0], maxChars);
+  const bodyRe = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  let m;
+  while ((m = bodyRe.exec(source)) !== null) {
+    const body = m[1] || '';
+    if (/login|fetch\s*\(|XMLHttpRequest|\.submit\s*\(|md5|btoa/i.test(body)) {
+      return 'script: ' + sanitizeSnippet(body, maxChars);
+    }
+  }
+  return '';
+}
+
+/**
+ * The actual sanitized login evidence from a fetched login JS file
+ * (e.g. /js/mainPage.js): a window around the first "login" mention
+ * (300 chars before it, the rest after), values masked. Returns ''
+ * when the file never mentions login.
+ */
+function extractLoginJsSnippet(js, maxChars = 1200) {
+  const text = String(js || '');
+  const idx = text.search(/login/i);
+  if (idx === -1) return '';
+  const start = Math.max(0, idx - 300);
+  return 'script: ' + sanitizeSnippet(text.slice(start, start + maxChars), maxChars);
+}
+
+/**
  * Best-effort diagnostic for a form-less login page: fetch the login
  * page's own app scripts (the live V-SOL firmware logs in from
  * /js/mainPage.js via jQuery $.ajax, not from a <form>) and describe
  * the login AJAX call + the other data endpoints they contain.
  * Vendor libraries (jquery, i18n) are skipped — they never hold the
  * login call. At most 3 scripts, fetched in parallel, each body
- * truncated to 200KB before parsing. Never throws: a failed fetch is
- * reported per file, and a page with no app scripts yields ''.
+ * truncated to 200KB before parsing. The first script that holds a
+ * login AJAX call also contributes its actual sanitized login <script>
+ * snippet (up to 600 chars, values masked) so the diagnostic names
+ * the live login flow with zero guesswork. Never throws: a failed
+ * fetch is reported per file, and a page with no app scripts yields ''.
  */
 async function fetchLoginJsDiag({ scheme = 'https', host, port, timeoutMs = 5000, rejectUnauthorized = true, cookie = '' } = {}, pageBody, loginPath) {
   try {
@@ -560,6 +627,7 @@ async function fetchLoginJsDiag({ scheme = 'https', host, port, timeoutMs = 5000
       fetchWebuiPage({ scheme, host: target, port, path: resolveRedirectLocation(src, loginPath), cookie, timeoutMs, rejectUnauthorized })
     ));
     const parts = [];
+    let jsSnippet = '';
     for (let i = 0; i < srcs.length; i++) {
       const src = srcs[i];
       const result = results[i];
@@ -568,8 +636,18 @@ async function fetchLoginJsDiag({ scheme = 'https', host, port, timeoutMs = 5000
         continue;
       }
       const js = String(result.value.body || '').slice(0, 200000);
-      parts.push('login JS (' + src + '): ' + describeLoginAjax(js));
+      const ajaxDesc = describeLoginAjax(js);
+      parts.push('login JS (' + src + '): ' + ajaxDesc);
+      // One actual snippet only — from the first script that holds
+      // the login call (normally /js/mainPage.js). 600 chars: the
+      // login $.ajax block fits, and the diagnostic stays inside
+      // Test Connection's error cap.
+      if (!jsSnippet && ajaxDesc.startsWith('login AJAX:')) {
+        const snippet = extractLoginJsSnippet(js, 600);
+        if (snippet) jsSnippet = 'login script snippet (' + src + '): ' + snippet;
+      }
     }
+    if (jsSnippet) parts.push(jsSnippet);
     return parts.join('; ');
   } catch (_) {
     return '';
@@ -620,23 +698,22 @@ function resolveRedirectLocation(location, requestPath) {
  * (services/olt/vsolWebui.js) imports this list instead of keeping its
  * own copy, so adding a path here fixes every caller.
  *
- * /login.html and / FIRST: live evidence on 2026-12-08 proved the login
- * does NOT succeed — every protected page returns
- * `window.top.location.href="login.html";` when the session is not
- * authenticated, so the login form itself is read from /login.html
- * (and /) before any /action/ page is assumed. /action/main.html is
- * kept next: the user reported logging in there on 2026-12-08, and it
- * serves the login form when unauthenticated on some firmware builds.
- * Then the other /action/ candidates, then the legacy root paths.
+ * /action/login.html FIRST: the user corrected the login URL on
+ * 2026-12-08 — they actually log in at /action/login.html on the live
+ * OLT (V-SOL V1601E04-DP, firmware V1.0.2R). /login.html and / are kept
+ * as candidates: /login.html serves a form-less page on this firmware
+ * (no <form>, login from /js/mainPage.js), and /action/main.html is
+ * the management UI once logged in on some builds. Then the other
+ * /action/ candidates, then the legacy root paths.
  *
  * ORDER IS LOAD-BEARING: a path that yields a login form but rejects the
  * credentials aborts the loop (authOk:false), so the confirmed page must
  * come before any path that could serve a stale/different form.
  */
 const DEFAULT_LOGIN_PATHS = Object.freeze([
+  '/action/login.html',
   '/login.html',
   '/', '/action/main.html',
-  '/action/login.html',
   '/action/index.html',
   '/login',
   '/index.html'
@@ -679,6 +756,7 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
   const paths = Array.isArray(loginPaths) && loginPaths.length ? loginPaths : DEFAULT_LOGIN_PATHS;
   const attempts = [];
   let jsDiagDone = false;
+  let pageSnippetDone = false;
   for (const loginPath of paths) {
     let page;
     try {
@@ -686,6 +764,29 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
     } catch (error) {
       attempts.push(loginPath + ' (request failed: ' + error.message + ')');
       continue;
+    }
+    // HTTP Basic Auth fallback: if the login page challenges with
+    // 401/WWW-Authenticate, retry the same GET once with
+    // `Authorization: Basic <base64(username:password)>`. Only the
+    // challenge scheme name is ever recorded — never the credential.
+    if (page.status === 401 && page.headers && page.headers['www-authenticate']) {
+      const schemeName = String(page.headers['www-authenticate']).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, '') || 'Basic';
+      let basicPage = null;
+      try {
+        basicPage = await requestWebui({
+          scheme, host: target, port, path: loginPath, method: 'GET',
+          headers: { Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64') },
+          timeoutMs, rejectUnauthorized
+        });
+      } catch (_) {
+        basicPage = null;
+      }
+      if (basicPage && basicPage.status === 200) {
+        page = { ...basicPage, cookie: cookiesFromHeaders(basicPage.headers, page.cookie || '') };
+      } else {
+        attempts.push(loginPath + ' (HTTP 401, WWW-Authenticate: ' + schemeName + ' — HTTP Basic Auth tried and rejected)');
+        continue;
+      }
     }
     if (page.status !== 200) {
       attempts.push(loginPath + ' (HTTP ' + page.status + ')');
@@ -729,13 +830,21 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
       // is attached to the first no-form page that actually carries
       // app scripts (a page with no scripts leaves the flag clear, so
       // a later candidate with scripts still triggers one fetch);
-      // it is never repeated on the other attempts.
+      // it is never repeated on the other attempts. The first no-form
+      // attempt also carries the actual sanitized login <script>
+      // snippet from this page (values masked, 600 chars) — normally
+      // /action/login.html, the page the user logs in at.
       let pageJsDiag = '';
       if (!jsDiagDone) {
         pageJsDiag = await fetchLoginJsDiag({ scheme, host: target, port, timeoutMs, rejectUnauthorized, cookie: page.cookie || '' }, page.body, loginPath);
         if (pageJsDiag) jsDiagDone = true;
       }
-      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found; ' + describeLoginPage(page.body) + (pageJsDiag ? '; ' + pageJsDiag : '') + ')');
+      let pageSnippet = '';
+      if (!pageSnippetDone) {
+        pageSnippet = extractLoginSnippet(page.body, 600);
+        if (pageSnippet) pageSnippetDone = true;
+      }
+      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found; ' + describeLoginPage(page.body) + (pageJsDiag ? '; ' + pageJsDiag : '') + (pageSnippet ? '; login page snippet: ' + pageSnippet : '') + ')');
       continue;
     }
     const detected = detectLoginFields(form);
@@ -783,19 +892,24 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
       // not accepted — whether or not a cookie was issued. Name the
       // returned form exactly (action + field names) so the live login
       // flow can be read off the diagnostic. The login page's own form,
-      // fields, CAPTCHA status and script functions are named too.
+      // fields, CAPTCHA status and script functions are named too, and
+      // the actual sanitized <form> snippet from the login page is
+      // attached (values masked, up to 1200 chars) — zero guesswork
+      // about what the page expects.
       const returnedForm = describeLoginForm(loginFormStillThere);
       const loginPageDiag = ' Login page served: ' + describeLoginPage(page.body) + '.';
+      const loginPageSnippet = extractLoginSnippet(page.body, 1200);
+      const snippetSuffix = loginPageSnippet ? ' Login page snippet: ' + loginPageSnippet + '.' : '';
       if (cookie) {
         throw loginError(
           'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form (' + returnedForm + ') — the credentials were not accepted. ' +
-          'Check the management username/password stored for this OLT.' + loginPageDiag,
+          'Check the management username/password stored for this OLT.' + loginPageDiag + snippetSuffix,
           { authOk: false }
         );
       }
       throw loginError(
         'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the page returned the login form again (' + returnedForm + ') and no session cookie was issued. ' +
-        'Check the management username/password stored for this OLT.' + loginPageDiag,
+        'Check the management username/password stored for this OLT.' + loginPageDiag + snippetSuffix,
         { authOk: false }
       );
     }
@@ -806,11 +920,14 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
       // that only says "go to login.html" has no frameset, no Logout
       // action and no usable content. The login page's own form,
       // fields, CAPTCHA status and script functions are named so the
-      // live login flow can be read off the diagnostic.
+      // live login flow can be read off the diagnostic, plus the
+      // actual sanitized <form> snippet from the login page.
+      const loginPageSnippet = extractLoginSnippet(page.body, 1200);
+      const snippetSuffix = loginPageSnippet ? ' Login page snippet: ' + loginPageSnippet + '.' : '';
       throw loginError(
         'Web UI login rejected at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the OLT returned window.top.location.href="login.html" after the login request — Not authenticated / login rejected. ' +
         'The login did not establish a session; check the management username/password stored for this OLT. ' +
-        'Login page served: ' + describeLoginPage(page.body) + '.',
+        'Login page served: ' + describeLoginPage(page.body) + '.' + snippetSuffix,
         { authOk: false }
       );
     }
@@ -842,6 +959,9 @@ module.exports = {
   extractAjaxCalls,
   describeLoginAjax,
   fetchLoginJsDiag,
+  sanitizeSnippet,
+  extractLoginSnippet,
+  extractLoginJsSnippet,
   detectCaptcha,
   extractScriptFunctionNames,
   isLoginRedirectPage,

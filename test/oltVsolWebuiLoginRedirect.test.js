@@ -6,21 +6,23 @@
 // post-login page" as success, so a bare bounce page counted as a
 // login and the poll then failed with the misleading "no ONU table
 // found". This PR:
-//  - fetches GET /login.html (and GET /) FIRST during login() and
-//    parses the exact <form> (action, method, input/select fields,
-//    hidden values) from login.html instead of assuming
-//    /action/main.html; the login POST goes to that exact action
-//    with the cookies from the login-page GET;
+//  - fetches GET /action/login.html FIRST during login() (the user
+//    logs in there on the live OLT; /login.html is kept as a
+//    candidate) and parses the exact <form> (action, method,
+//    input/select fields, hidden values) from the login page instead
+//    of assuming /action/main.html; the login POST goes to that exact
+//    action with the cookies from the login-page GET;
 //  - detects the login-redirect script on the login page, after the
 //    POST, and on every subsequent page fetch as "Not authenticated /
 //    login rejected" — never a valid page, never a success;
 //  - when login still returns to login.html, the diagnostic names the
 //    exact form action, input field names, whether a CAPTCHA /
 //    verification field was detected, and the <script> function names
-//    found in login.html (never passwords or values).
+//    found in the login page (never passwords or values).
 //  - FOLLOW-UP (this file's (e)/(g)): when the poll itself hits the
-//    bounce on a protected page, it re-fetches GET /login.html and
-//    appends that page's diagnostic (same four items) to the
+//    bounce on a protected page, it re-fetches GET /action/login.html
+//    (fallback /login.html) and appends that page's diagnostic (same
+//    items, plus the sanitized <form> snippet) to the
 //    "Not authenticated / login rejected" error, so Test OLT
 //    Connection shows the live login flow; the re-fetch is best
 //    effort and a failure leaves the auth error standing alone.
@@ -168,6 +170,10 @@ function createMockServer(mode) {
     }
     if (url.pathname === "/action/login.html" || url.pathname === "/action/index.html" || url.pathname === "/login" || url.pathname === "/index.html") {
       if (mode === "all-redirect" || mode === "session-dead-discovery") { html(200, REDIRECT_HTML); return; }
+      // "session-dead": the re-fetch target serves the real login form.
+      if (mode === "session-dead" && url.pathname === "/action/login.html") { html(200, LOGIN_FORM_HTML, { "Set-Cookie": "prelogin=abc123; Path=/" }); return; }
+      // "session-dead-login-gone": the login page vanishes entirely.
+      if (mode === "session-dead-login-gone" && url.pathname === "/action/login.html") { send(404, { "Content-Type": "text/plain" }, "Not found: /action/login.html"); return; }
       html(200, NO_FORM_HTML);
       return;
     }
@@ -263,7 +269,7 @@ test("helpers: isLoginRedirectPage, script function names, <select> fields", () 
   assert.equal(byName.get("loginType").value, "admin", "the selected <option> value must be submitted");
 });
 
-test("(a) login via /login.html first: POST goes to the form's exact action with the hidden token, select value and GET cookie", async () => {
+test("(a) login via the /login.html form when /action/login.html serves no form: POST goes to the form's exact action with the hidden token, select value and GET cookie", async () => {
   const { port, requests, postBodies } = await startMock("login-html");
   const result = await pollDevice(webuiDevice(port));
   assert.equal(result.supported, true);
@@ -275,6 +281,10 @@ test("(a) login via /login.html first: POST goes to the form's exact action with
   });
   assert.ok(requests.includes("POST /boaform/formLogin"), "the login POST must go to the /login.html form's action");
   assert.ok(!requests.includes("POST /action/main.html"), "the decoy /action/main.html form must never be posted to");
+  assert.ok(
+    requests.indexOf("GET /action/login.html") < requests.indexOf("GET /login.html"),
+    "/action/login.html must be fetched before /login.html"
+  );
   assert.ok(
     requests.indexOf("GET /login.html") < requests.indexOf("GET /action/main.html"),
     "/login.html must be fetched before /action/main.html"
@@ -311,7 +321,7 @@ test("(c) a login-page candidate that bounces is skipped, not treated as a form 
   const result = await pollDevice(webuiDevice(port));
   assert.equal(result.supported, true);
   assert.equal(result.onuCount, 2, "the poll must succeed via the /action/main.html form after /login.html bounces");
-  assert.ok(requests.includes("GET /login.html"), "/login.html must still be tried first");
+  assert.ok(requests.includes("GET /login.html"), "/login.html must still be tried (after /action/login.html)");
   assert.ok(requests.includes("POST /boaform/formLogin"), "the login POST must go to the real form's action");
   assert.ok(!requests.includes("POST /action/main.html"), "the decoy action must never be posted to");
 });
@@ -334,7 +344,7 @@ test("(d) every login path bounces: 'structure not recognised' names the redirec
   assert.equal(result.authOk, null);
 });
 
-test("(e) session dies after login: the poll fails as 'Not authenticated / login rejected', never 'no ONU table found', and the error carries the GET /login.html diagnostic", async () => {
+test("(e) session dies after login: the poll fails as 'Not authenticated / login rejected', never 'no ONU table found', and the error carries the GET /action/login.html diagnostic", async () => {
   const { port } = await startMock("session-dead");
   await assert.rejects(
     pollDevice(webuiDevice(port)),
@@ -342,10 +352,11 @@ test("(e) session dies after login: the poll fails as 'Not authenticated / login
       assert.match(error.message, /Not authenticated \/ login rejected/);
       assert.match(error.message, /window\.top\.location\.href="login\.html"/);
       assert.doesNotMatch(error.message, /no ONU table found/, "a dead session must not be misreported as a missing table");
-      // The diagnostic is parsed from GET /login.html directly: the
-      // exact form action, input field names/types, CAPTCHA status and
-      // script function names — never field values or passwords.
-      assert.match(error.message, /Login page served \(GET \/login\.html\):/);
+      // The diagnostic is parsed from GET /action/login.html directly:
+      // the exact form action, input field names/types, CAPTCHA status
+      // and script function names — never field values or passwords —
+      // plus the actual sanitized <form> snippet from that page.
+      assert.match(error.message, /Login page served \(GET \/action\/login\.html\):/);
       assert.match(error.message, /action="\/boaform\/formLogin"/, "the diagnostic must name the live form's action");
       assert.match(error.message, /challengeToken\(hidden\)/);
       assert.match(error.message, /user\(text\)/);
@@ -353,6 +364,8 @@ test("(e) session dies after login: the poll fails as 'Not authenticated / login
       assert.match(error.message, /loginType\(select\)/);
       assert.match(error.message, /script functions: \[hex_md5, doLogin\]/);
       assert.match(error.message, /CAPTCHA\/verification: none detected/);
+      assert.match(error.message, /login page snippet: form: <form action="\/boaform\/formLogin"/i, "the diagnostic must carry the actual form snippet");
+      assert.match(error.message, /challengeToken" value="\[hidden\]"/, "the snippet must mask the hidden token value");
       assert.doesNotMatch(error.message, /tok-123/, "hidden field VALUES must never leak into a diagnostic");
       assert.doesNotMatch(error.message, /oltpass/, "passwords must never leak into a diagnostic");
       return true;
@@ -361,13 +374,13 @@ test("(e) session dies after login: the poll fails as 'Not authenticated / login
   const result = await testDevice(webuiDevice(port));
   assert.equal(result.reachable, false);
   assert.match(result.error, /Not authenticated \/ login rejected/);
-  assert.match(result.error, /Login page served \(GET \/login\.html\):/, "the diagnostic must survive Test Connection's error cap");
+  assert.match(result.error, /Login page served \(GET \/action\/login\.html\):/, "the diagnostic must survive Test Connection's error cap");
   assert.match(result.error, /action="\/boaform\/formLogin"/);
   assert.match(result.error, /script functions: \[hex_md5, doLogin\]/);
   assert.match(result.error, /CAPTCHA\/verification: none detected/);
 });
 
-test("(g) the /login.html re-fetch is best effort: when it 404s, the auth error still stands without the diagnostic", async () => {
+test("(g) the login-page re-fetch is best effort: when both /action/login.html and /login.html 404, the auth error still stands without the diagnostic", async () => {
   const { port } = await startMock("session-dead-login-gone");
   await assert.rejects(
     pollDevice(webuiDevice(port)),

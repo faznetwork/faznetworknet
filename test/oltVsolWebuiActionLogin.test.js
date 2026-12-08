@@ -200,14 +200,14 @@ test.after(() => {
   }
 });
 
-test("single source of truth: LOGIN_PATHS is the transport's DEFAULT_LOGIN_PATHS, /login.html first", () => {
+test("single source of truth: LOGIN_PATHS is the transport's DEFAULT_LOGIN_PATHS, /action/login.html first", () => {
   assert.equal(vsolWebui.LOGIN_PATHS, DEFAULT_LOGIN_PATHS, "adapter must import the transport list, not keep a copy");
-  assert.equal(DEFAULT_LOGIN_PATHS[0], "/login.html", "/login.html must be tried FIRST (live: protected pages bounce to login.html)");
+  assert.equal(DEFAULT_LOGIN_PATHS[0], "/action/login.html", "/action/login.html must be tried FIRST (user: they log in there on the live OLT)");
   assert.deepEqual([...DEFAULT_LOGIN_PATHS], [
+    "/action/login.html",
     "/login.html",
     "/",
     "/action/main.html",
-    "/action/login.html",
     "/action/index.html",
     "/login",
     "/index.html"
