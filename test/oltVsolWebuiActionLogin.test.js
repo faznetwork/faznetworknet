@@ -200,15 +200,15 @@ test.after(() => {
   }
 });
 
-test("single source of truth: LOGIN_PATHS is the transport's DEFAULT_LOGIN_PATHS, /action/main.html first", () => {
+test("single source of truth: LOGIN_PATHS is the transport's DEFAULT_LOGIN_PATHS, /login.html first", () => {
   assert.equal(vsolWebui.LOGIN_PATHS, DEFAULT_LOGIN_PATHS, "adapter must import the transport list, not keep a copy");
-  assert.equal(DEFAULT_LOGIN_PATHS[0], "/action/main.html", "/action/main.html must be tried FIRST");
+  assert.equal(DEFAULT_LOGIN_PATHS[0], "/login.html", "/login.html must be tried FIRST (live: protected pages bounce to login.html)");
   assert.deepEqual([...DEFAULT_LOGIN_PATHS], [
+    "/login.html",
+    "/",
     "/action/main.html",
     "/action/login.html",
     "/action/index.html",
-    "/",
-    "/login.html",
     "/login",
     "/index.html"
   ]);
@@ -289,8 +289,8 @@ test("(b) diagnostic names the /action/ login paths when every path returns 200 
       assert.match(error.message, /\/action\/login\.html/);
       assert.match(error.message, /\/action\/index\.html/);
       assert.ok(
-        error.message.indexOf("/action/main.html") < error.message.indexOf("/login.html"),
-        "/action/main.html must be listed before the legacy /login.html"
+        error.message.indexOf("/login.html (HTTP 200") < error.message.indexOf("/action/main.html (HTTP 200"),
+        "/login.html must be listed before /action/main.html"
       );
       return true;
     }
