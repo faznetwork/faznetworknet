@@ -65,28 +65,12 @@ const VENDOR_PROFILES = Object.freeze({
       verified: true,
       status: 'verified',
       transports: ['snmp'],
-      // Connection protocols the panel can speak to this device. SNMP is
-      // verified (see notes); the Web UI protocols are NOT verified — the
-      // login URL, form field names and OPM Diag page paths of the
-      // installed firmware have never been confirmed against a live OLT,
-      // so the Web UI adapter parses the login form generically and
-      // reports needs_verification instead of claiming a verified path.
-      protocols: ['snmp', 'web-https', 'web-http'],
-      protocolVerification: Object.freeze({
-        snmp: 'verified',
-        'web-https': 'needs_verification',
-        'web-http': 'needs_verification'
-      }),
-      webuiVerified: false,
       oidSlots: { ...VSOL_EPON_OIDS },
       cliCommands: {},
       notes: 'VSOL EPON (e.g. V1600D4) via SNMPv2c. OIDs verified from the live collector ' +
         '(scripts/olt-collector.js). No ONU serial or status OID is published by this ' +
         'device, so those slots are unconfigured and status defaults to unknown; ' +
-        'oid_overrides may supply them per device. The Web UI (HTTPS/HTTP) protocol ' +
-        'is supported but UNVERIFIED: it speaks HTTP(S) to a forwarded Web UI port ' +
-        '(e.g. public port 1101) with a generic login-form parser, and its page ' +
-        'structure must be confirmed against the live firmware before it is trusted.'
+        'oid_overrides may supply them per device.'
     },
     gpon: unverifiedProfile('vsol', 'gpon')
   },
@@ -144,46 +128,13 @@ function missingOidSlots(profile) {
   return OID_SLOT_NAMES.filter((name) => !profile.oidSlots[name]);
 }
 
-/** Connection protocols the panel may use for a device. */
-const DEVICE_PROTOCOLS = Object.freeze(['snmp', 'telnet', 'ssh', 'web-https', 'web-http']);
-
-/** Normalise a stored protocol value; unknown/blank values fall back to 'snmp'. */
-function normalizeProtocol(protocol) {
-  const value = String(protocol || '').trim().toLowerCase();
-  return DEVICE_PROTOCOLS.includes(value) ? value : 'snmp';
-}
-
-function isWebuiProtocol(protocol) {
-  return normalizeProtocol(protocol) === 'web-https' || normalizeProtocol(protocol) === 'web-http';
-}
-
-/**
- * Verification status of one protocol on a profile: 'verified' or
- * 'needs_verification'. The VSOL EPON profile is verified for SNMP only;
- * its Web UI protocols are explicitly needs_verification. A profile with
- * no protocolVerification map reports every protocol as needs_verification
- * except when the profile itself is verified and the protocol is 'snmp'.
- */
-function protocolVerificationStatus(profile, protocol) {
-  const normalized = normalizeProtocol(protocol);
-  if (profile?.protocolVerification && profile.protocolVerification[normalized]) {
-    return profile.protocolVerification[normalized];
-  }
-  if (profile?.verified && normalized === 'snmp') return 'verified';
-  return 'needs_verification';
-}
-
 module.exports = {
   VSOL_EPON_OIDS,
   OID_SLOT_NAMES,
   VENDOR_PROFILES,
-  DEVICE_PROTOCOLS,
   getVendorProfile,
   listVendorProfiles,
   missingOidSlots,
   normalizeVendor,
-  normalizeTechnology,
-  normalizeProtocol,
-  isWebuiProtocol,
-  protocolVerificationStatus
+  normalizeTechnology
 };
