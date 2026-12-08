@@ -34,7 +34,12 @@
  * rejected", never a success and never a parseable page. If no usable
  * form is found, or the page structure is not recognised, the error
  * says so with the HTTP status and the path that was tried — a success
- * is never invented.
+ * is never invented. Live evidence on 2026-12-08 then proved the login
+ * page (/login.html) has NO <form> at all — the firmware logs in from
+ * its own JS (/js/mainPage.js, jQuery $.ajax). So when no form is
+ * found, the adapter fetches the login page's app scripts and surfaces
+ * the login $.ajax call (URL, method, field names, hashing) in the
+ * diagnostic instead of only saying "no form" — see fetchLoginJsDiag.
  */
 const http = require('node:http');
 const https = require('node:https');
@@ -375,6 +380,18 @@ function isLoginRedirectPage(html) {
  * (md5(, btoa(, challenge, sha256) that suggest client-side password
  * encoding. Never includes field values.
  */
+/** Extract <script src> values from an HTML page, in document order. */
+function extractScriptSrcs(html) {
+  const srcs = [];
+  const scriptRe = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  let sm;
+  while ((sm = scriptRe.exec(String(html || ''))) !== null) {
+    const src = (sm[1] ?? sm[2] ?? sm[3] ?? '').trim();
+    if (src) srcs.push(src);
+  }
+  return srcs;
+}
+
 function describeLoginPage(html) {
   const source = String(html || '');
   const parts = [];
@@ -386,12 +403,7 @@ function describeLoginPage(html) {
   } else {
     parts.push(/<form\b/i.test(source) ? 'a <form> exists but has no password field' : 'no <form> at all');
   }
-  const scripts = [];
-  const scriptRe = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
-  let sm;
-  while ((sm = scriptRe.exec(source)) !== null && scripts.length < 5) {
-    scripts.push(sm[1] ?? sm[2] ?? sm[3] ?? '');
-  }
+  const scripts = extractScriptSrcs(source).slice(0, 5);
   if (scripts.length) parts.push('scripts: [' + scripts.join(', ') + ']');
   const jsHints = [];
   if (/md5\s*\(/i.test(source)) jsHints.push('md5(');
@@ -405,6 +417,163 @@ function describeLoginPage(html) {
   parts.push(captchaReason ? 'CAPTCHA/verification: YES (' + captchaReason + ')' : 'CAPTCHA/verification: none detected');
   if (isLoginRedirectPage(source)) parts.push('login redirect: window.top.location.href="login.html" (not authenticated)');
   return parts.join('; ');
+}
+
+/** Balanced-brace substring starting at `start` (which must point at '{'). Null when unbalanced. Strings and escapes are skipped. */
+function balancedBraces(text, start) {
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Field names from a jQuery data argument: object-literal keys, or query-string keys. Never values. */
+function fieldsFromDataArg(arg) {
+  const a = String(arg || '').trim();
+  if (!a) return [];
+  if (a.startsWith('{')) {
+    const keys = [];
+    const keyRe = /([A-Za-z_$][\w$]*)\s*:/g;
+    let m;
+    while ((m = keyRe.exec(a)) !== null) keys.push(m[1]);
+    return [...new Set(keys)];
+  }
+  if (/^['"]/.test(a)) {
+    const inner = a.replace(/^['"]|['"]$/g, '');
+    return inner.split('&').map((p) => {
+      try { return decodeURIComponent((p.split('=')[0] || '').trim()); } catch (_) { return (p.split('=')[0] || '').trim(); }
+    }).filter(Boolean);
+  }
+  return [];
+}
+
+/** First password-hashing/encoding hint in a JS snippet, or null. Name only. */
+function hashHintIn(snippet) {
+  const m = String(snippet || '').match(/hex_md5\s*\(|md5\s*\(|sha\s*256\s*\(|sha256\s*\(|btoa\s*\(|encodeURIComponent\s*\(/i);
+  if (!m) return null;
+  return m[0].replace(/\s*\($/, '').toLowerCase();
+}
+
+/**
+ * Extract jQuery AJAX calls from a JS file: $.ajax({...}) blocks and
+ * $.post/$.get/$.getJSON(url, data, ...) shorthand calls. Returns
+ * [{method, url, fields, hash}] — field NAMES only, never values, so a
+ * diagnostic built from this can never leak a password or token.
+ */
+function extractAjaxCalls(js) {
+  const calls = [];
+  const text = String(js || '');
+  const ajaxRe = /\$\s*\.\s*ajax\s*\(/g;
+  let m;
+  while ((m = ajaxRe.exec(text)) !== null) {
+    const openAt = text.indexOf('{', m.index);
+    if (openAt === -1) continue;
+    const block = balancedBraces(text, openAt);
+    if (!block) continue;
+    const urlMatch = block.match(/\burl\s*:\s*(['"])([^'"]+)\1/);
+    const typeMatch = block.match(/\btype\s*:\s*(['"])(GET|POST|PUT|DELETE)\1/i);
+    const dataMatch = block.match(/\bdata\s*:\s*(\{[\s\S]*?\}|['"][^'"]*['"]|[A-Za-z_$][\w$]*)/);
+    calls.push({
+      method: (typeMatch ? typeMatch[2] : 'GET').toUpperCase(),
+      url: urlMatch ? urlMatch[2] : '',
+      fields: dataMatch ? fieldsFromDataArg(dataMatch[1]) : [],
+      // The password is usually hashed BEFORE the $.ajax call (in the
+      // same function, e.g. `var pass = hex_md5(...)`), so look back
+      // up to 1000 chars for the hash hint as well as inside the block.
+      hash: hashHintIn(block) || hashHintIn(text.slice(Math.max(0, m.index - 1000), m.index))
+    });
+  }
+  const shortRe = /\$\s*\.\s*(post|get|getJSON)\s*\(\s*(['"])([^'"]+)\2\s*(?:,\s*(\{[\s\S]*?\}|['"][^'"]*['"]|[A-Za-z_$][\w$]*))?/g;
+  while ((m = shortRe.exec(text)) !== null) {
+    calls.push({
+      method: m[1] === 'post' ? 'POST' : 'GET',
+      url: m[3],
+      fields: m[4] ? fieldsFromDataArg(m[4]) : [],
+      hash: hashHintIn(text.slice(m.index, m.index + 600))
+    });
+  }
+  return calls;
+}
+
+/**
+ * Describe the login AJAX call in a JS file for the diagnostic: the
+ * call whose URL or field names mention login/auth/user/pass wins;
+ * every other call's method + URL is listed too — those are the data
+ * endpoints (ONU list, OPM, MAC table) the next fix needs. Field
+ * names only, never values.
+ */
+function describeLoginAjax(js) {
+  const calls = extractAjaxCalls(js).filter((c) => c.url);
+  if (!calls.length) return 'no $.ajax/$.post call found';
+  let login = null;
+  let best = 0;
+  for (const call of calls) {
+    let score = 0;
+    if (/login/i.test(call.url)) score += 2;
+    if (call.fields.some((f) => /pass/i.test(f))) score += 2;
+    if (call.fields.some((f) => /user|account/i.test(f))) score += 1;
+    if (score > best) { best = score; login = call; }
+  }
+  const parts = [];
+  if (login && best > 0) {
+    parts.push('login AJAX: ' + login.method + ' ' + login.url + ' fields=[' + login.fields.join(', ') + ']' + (login.hash ? ' hash=' + login.hash : ' hash=none'));
+  } else {
+    parts.push('no login $.ajax/$.post call found');
+  }
+  const others = calls.filter((c) => c !== login).slice(0, 6).map((c) => c.method + ' ' + c.url);
+  if (others.length) parts.push('other AJAX: [' + others.join(', ') + ']');
+  return parts.join('; ');
+}
+
+/**
+ * Best-effort diagnostic for a form-less login page: fetch the login
+ * page's own app scripts (the live V-SOL firmware logs in from
+ * /js/mainPage.js via jQuery $.ajax, not from a <form>) and describe
+ * the login AJAX call + the other data endpoints they contain.
+ * Vendor libraries (jquery, i18n) are skipped — they never hold the
+ * login call. At most 3 scripts, fetched in parallel, each body
+ * truncated to 200KB before parsing. Never throws: a failed fetch is
+ * reported per file, and a page with no app scripts yields ''.
+ */
+async function fetchLoginJsDiag({ scheme = 'https', host, port, timeoutMs = 5000, rejectUnauthorized = true, cookie = '' } = {}, pageBody, loginPath) {
+  try {
+    const srcs = extractScriptSrcs(pageBody)
+      .filter((s) => /\.js(\?[^ ]*)?$/i.test(s) && !/jquery|i18n/i.test(s))
+      .slice(0, 3);
+    if (!srcs.length) return '';
+    const target = String(host || '').trim();
+    if (!target) return '';
+    const results = await Promise.allSettled(srcs.map((src) =>
+      fetchWebuiPage({ scheme, host: target, port, path: resolveRedirectLocation(src, loginPath), cookie, timeoutMs, rejectUnauthorized })
+    ));
+    const parts = [];
+    for (let i = 0; i < srcs.length; i++) {
+      const src = srcs[i];
+      const result = results[i];
+      if (result.status !== 'fulfilled' || result.value.status !== 200) {
+        parts.push('login JS (' + src + '): ' + (result.status === 'fulfilled' ? 'fetch failed (HTTP ' + result.value.status + ')' : 'fetch failed'));
+        continue;
+      }
+      const js = String(result.value.body || '').slice(0, 200000);
+      parts.push('login JS (' + src + '): ' + describeLoginAjax(js));
+    }
+    return parts.join('; ');
+  } catch (_) {
+    return '';
+  }
 }
 
 function resolveFormAction(action, loginPath) {
@@ -509,6 +678,7 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
   if (!password) throw loginError('Web UI password is required for protocol ' + (scheme === 'http' ? 'web-http' : 'web-https') + ' (management password).');
   const paths = Array.isArray(loginPaths) && loginPaths.length ? loginPaths : DEFAULT_LOGIN_PATHS;
   const attempts = [];
+  let jsDiagDone = false;
   for (const loginPath of paths) {
     let page;
     try {
@@ -551,7 +721,21 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
           alreadyLoggedIn: true
         };
       }
-      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found; ' + describeLoginPage(page.body) + ')');
+      // No <form> at all: this firmware logs in from its own JS
+      // (live V-SOL: /js/mainPage.js, jQuery $.ajax). Fetch those
+      // scripts once — best effort, in parallel — and surface the
+      // login AJAX call + data endpoints in the diagnostic, so the
+      // next Test Connection names the live login flow. The diagnostic
+      // is attached to the first no-form page that actually carries
+      // app scripts (a page with no scripts leaves the flag clear, so
+      // a later candidate with scripts still triggers one fetch);
+      // it is never repeated on the other attempts.
+      let pageJsDiag = '';
+      if (!jsDiagDone) {
+        pageJsDiag = await fetchLoginJsDiag({ scheme, host: target, port, timeoutMs, rejectUnauthorized, cookie: page.cookie || '' }, page.body, loginPath);
+        if (pageJsDiag) jsDiagDone = true;
+      }
+      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found; ' + describeLoginPage(page.body) + (pageJsDiag ? '; ' + pageJsDiag : '') + ')');
       continue;
     }
     const detected = detectLoginFields(form);
@@ -654,6 +838,10 @@ module.exports = {
   detectLoginFields,
   describeLoginForm,
   describeLoginPage,
+  extractScriptSrcs,
+  extractAjaxCalls,
+  describeLoginAjax,
+  fetchLoginJsDiag,
   detectCaptcha,
   extractScriptFunctionNames,
   isLoginRedirectPage,
