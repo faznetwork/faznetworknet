@@ -34,7 +34,7 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage, describeLoginPage } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
@@ -744,9 +744,28 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
       // login.html. This is "Not authenticated / login rejected" —
       // never "no ONU table found", and there is no point trying the
       // remaining candidates: they will all bounce the same way.
+      // Before throwing, fetch GET /login.html once more (best effort)
+      // and describe what it actually serves — the exact <form>
+      // action, <input> field names/types, CAPTCHA detection and
+      // <script> function names — so the diagnostic names the live
+      // login flow instead of only saying the session is dead. Field
+      // VALUES are never included (describeLoginPage never emits
+      // them), so no password or token can leak. If the fetch fails,
+      // the auth error stands on its own.
+      let loginPageDiag = '';
+      try {
+        const loginPage = await fetchWebuiPage({ ...opts, path: '/login.html', cookie: login.cookie });
+        if (loginPage.status === 200) {
+          loginPageDiag = ' Login page served (GET /login.html): ' + describeLoginPage(loginPage.body) + '.';
+        }
+      } catch (_) {
+        // Best effort only — a failed re-fetch must never mask the
+        // "Not authenticated / login rejected" error.
+      }
       throw new Error(
-        'Not authenticated / login rejected: the OLT returned window.top.location.href="login.html" for ' + path + ' — the login did not establish a session, so every protected page bounces back to login.html. ' +
-        'Check the management username/password stored for this OLT and run Test Connection again.'
+        'Not authenticated / login rejected: the OLT returned window.top.location.href="login.html" for ' + path + ' — the login did not establish a session, so every protected page bounces back to login.html.' +
+        loginPageDiag +
+        ' Check the management username/password stored for this OLT and run Test Connection again.'
       );
     }
     const candidate = parseOnuTable(page.body);
@@ -833,9 +852,12 @@ async function testWebui(device, { timeoutMs = 8000 } = {}) {
       technology: 'epon',
       ponPortsDetected: 0,
       onuCount: 0,
-      // 1000 chars: the poll error now leads with the discovered-pages
-      // sentence, so the most actionable part survives truncation.
-      error: message.slice(0, 1000),
+      // 2000 chars: the poll error now leads with the discovered-pages
+      // sentence and the "Not authenticated" error carries the login
+      // page's form action, fields, CAPTCHA status and script
+      // functions — both are the most actionable parts and must
+      // survive truncation.
+      error: message.slice(0, 2000),
       checkedAt
     };
   }
