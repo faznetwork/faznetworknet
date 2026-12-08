@@ -15,9 +15,15 @@
  * root paths, and a page whose structure is not recognised returns a
  * diagnostic (HTTP status + the path tried + what was expected) instead
  * of invented rows. After login the adapter also reads the authenticated
- * frameset / left-menu links to DISCOVER the live ONU / OPM / MAC URLs;
- * discovered URLs are tried first, the candidates below remain the
- * fallback. Missing or unparseable RX power is null, never invented. This protocol is marked needs_verification in
+ * frameset / left-menu links to DISCOVER the live ONU / OPM / MAC URLs
+ * (the frameset is tried at the login path, then /action/main.html,
+ * then / and /index.html); discovered URLs are tried first, the
+ * candidates below remain the fallback. ONU / MAC rows are read from
+ * BOTH static <table> rows AND <script> data arrays (`var onuList =
+ * [...]`, `ponOnuInfo`) — many VSOL firmwares render the tables from
+ * JS. A page that matches neither yields a diagnostic naming the
+ * discovered links and a sanitized summary of its table/script
+ * structure. Missing or unparseable RX power is null, never invented. This protocol is marked needs_verification in
  * services/olt/vendors.js and in the facade result.
  *
  * Reading shape matches pollVsol exactly (same fields, same Auto-Match
@@ -147,7 +153,12 @@ function parseOnuId(text) {
  */
 function parseOnuTable(html) {
   const tables = extractTables(html);
-  if (!tables.length) return { rows: [], tableFound: false };
+  if (!tables.length) {
+    // No static <table>: the firmware may render ONU rows from JS data
+    // arrays instead (see parseOnuJsData).
+    const jsRows = parseOnuJsData(html);
+    return { rows: jsRows, tableFound: jsRows.length > 0 };
+  }
   const byId = new Map();
   for (const rows of tables) {
     let header = null;
@@ -202,6 +213,12 @@ function parseOnuTable(html) {
       }
     }
   }
+  if (!byId.size) {
+    // Tables exist but hold no ONU rows: fall back to JS data arrays.
+    for (const row of parseOnuJsData(html)) {
+      if (!byId.has(row.onuId)) byId.set(row.onuId, row);
+    }
+  }
   return { rows: [...byId.values()], tableFound: true };
 }
 
@@ -227,6 +244,12 @@ function parseMacTable(html) {
       allMacs.add(mac);
     }
   }
+  if (!allMacs.size) {
+    // No static table rows: the firmware may render learned MACs from
+    // JS data arrays instead (see parseMacJsData).
+    const jsMacs = parseMacJsData(html);
+    return jsMacs;
+  }
   for (const onuId of Object.keys(macsByOnu)) {
     macsByOnu[onuId] = [...new Set(macsByOnu[onuId])].sort();
   }
@@ -236,6 +259,273 @@ function parseMacTable(html) {
 function fetchOptions(device, timeoutMs) {
   const webui = deviceWebui(device);
   return { ...webui, timeoutMs, rejectUnauthorized: false };
+}
+
+/**
+ * JavaScript-rendered data: many VSOL firmwares build the ONU / OPM /
+ * MAC tables dynamically from JS arrays in <script> tags (e.g.
+ * `var onuList = [...]` or `ponOnuInfo`) instead of static <table>
+ * rows — a page can return HTTP 200 with the title "OLT Web
+ * Management Interface" and no <table> at all while still carrying
+ * every ONU row in JS. The helpers below extract those arrays and
+ * normalize them into the same row shape as the table parser.
+ * Safety: a JS row only counts when it holds BOTH a valid ONU ID and
+ * a MAC address; RX/TX are null when absent — never invented.
+ */
+
+/** Extract the bodies of all <script> blocks in an HTML page. */
+function extractScriptBodies(html) {
+  const bodies = [];
+  const scriptRe = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  let m;
+  while ((m = scriptRe.exec(String(html || ''))) !== null) {
+    if (m[1] && m[1].trim()) bodies.push(m[1]);
+  }
+  return bodies;
+}
+
+/** Variable names assigned in script bodies (diagnostics only). */
+function findScriptVarNames(html) {
+  const names = new Set();
+  const nameRe = /(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=/g;
+  let m;
+  for (const body of extractScriptBodies(html)) {
+    while ((m = nameRe.exec(body)) !== null) names.add(m[1]);
+  }
+  return [...names];
+}
+
+/**
+ * Extract the balanced bracketed value starting at `start` (which must
+ * point at '[' or '{'): walks the string tracking bracket depth while
+ * skipping over '...', "..." and `...` literals (with backslash
+ * escapes). Returns the substring, or null when unbalanced.
+ */
+function extractBalancedValue(text, start) {
+  const open = text[start];
+  const close = open === '[' ? ']' : '}';
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+    if (ch === open) depth++;
+    else if (ch === close) {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Parse a JS array/object literal: strict JSON first, then a light single-quote / unquoted-key normalization. */
+function parseJsLiteral(text) {
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    try {
+      const normalized = text
+        .replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, (_, s) => '"' + s.replace(/"/g, '\\"') + '"')
+        .replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":');
+      return JSON.parse(normalized);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/**
+ * Extract data values assigned in <script> blocks: every
+ * `var/let/const name = [...]` or `name = {...}` whose value parses.
+ * Only names that look data-ish are kept (onu/opm/pon/fdb/mac/data/
+ * list/info/table/row/client) — a login handler or a chart config is
+ * not ONU data. Returns [{name, value}].
+ */
+function extractJsDataValues(html) {
+  const found = [];
+  const assignRe = /(?:var|let|const)?\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*=\s*(\[|\{)/g;
+  for (const body of extractScriptBodies(html)) {
+    let m;
+    while ((m = assignRe.exec(body)) !== null) {
+      const name = m[1];
+      if (!/onu|opm|pon|fdb|mac|data|list|info|table|row|client/i.test(name)) continue;
+      const bracketAt = m.index + m[0].length - 1;
+      const literal = extractBalancedValue(body, bracketAt);
+      if (!literal) continue;
+      const value = parseJsLiteral(literal);
+      if (value == null) continue;
+      found.push({ name, value });
+      // Skip past the extracted literal: the regex would otherwise
+      // keep scanning inside the array it just consumed.
+      assignRe.lastIndex = bracketAt + literal.length;
+    }
+  }
+  return found;
+}
+
+/**
+ * Normalize a parsed JS value into candidate rows. Each row is
+ * {keys: {lowercaseKey: value}, fields: [all scalar values]} so both
+ * object records ({onuId, mac, rxPower}) and positional arrays
+ * (["EPON0/1:2", "aa:bb:...", "2.10 dBm", "-20.50 dBm", "Online"])
+ * are handled by the same row reader.
+ */
+function jsRowsFromValue(value) {
+  const rows = [];
+  const toRow = (item) => {
+    if (Array.isArray(item)) {
+      return { keys: {}, fields: item.filter((v) => v != null && typeof v !== 'object') };
+    }
+    if (item && typeof item === 'object') {
+      const keys = {};
+      const fields = [];
+      for (const [k, v] of Object.entries(item)) {
+        if (v != null && typeof v !== 'object') {
+          keys[String(k).toLowerCase()] = v;
+          fields.push(v);
+        }
+      }
+      return { keys, fields };
+    }
+    return null;
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const row = toRow(item);
+      if (row) rows.push(row);
+    }
+  } else if (value && typeof value === 'object') {
+    const values = Object.values(value);
+    if (values.some((v) => v && typeof v === 'object')) {
+      for (const item of values) {
+        const row = toRow(item);
+        if (row) rows.push(row);
+      }
+    } else {
+      const row = toRow(value);
+      if (row) rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/** Find an ONU ID in a JS row: "EPON0/1:2" text first, then numeric {pon, onu} keys. */
+function findOnuIdInRow(row) {
+  const text = row.fields.map((v) => String(v)).join(' ');
+  const id = parseOnuId(text);
+  if (id) return id;
+  const ponKey = Object.keys(row.keys).find((k) => /^pon$|^pon_id$|^ponport$/.test(k));
+  const onuKey = Object.keys(row.keys).find((k) => /^onu$|^onu_id$|^onuindex$|^onuno$/.test(k));
+  const pon = ponKey != null ? Number(row.keys[ponKey]) : NaN;
+  const onu = onuKey != null ? Number(row.keys[onuKey]) : NaN;
+  if (Number.isInteger(pon) && Number.isInteger(onu) && pon >= 1 && pon <= 4 && onu >= 1 && onu <= 64) {
+    return { pon, onu, ponPort: 'EPON0/' + pon, onuId: 'EPON0/' + pon + ':' + onu };
+  }
+  return null;
+}
+
+/** Read one JS row as an ONU record. Null unless it holds a valid ONU ID and a MAC. */
+function readOnuJsRow(row) {
+  const text = row.fields.map((v) => String(v)).join(' ');
+  const id = findOnuIdInRow(row);
+  if (!id) return null;
+  const macMatch = text.match(MAC_RE);
+  const mac = normalizeMac(macMatch ? macMatch[0] : null);
+  if (!mac) return null;
+  let rx = null;
+  let tx = null;
+  const rxKey = Object.keys(row.keys).find((k) => /rx|receive|optical/.test(k));
+  const txKey = Object.keys(row.keys).find((k) => /tx|transmit/.test(k));
+  if (rxKey != null) rx = parseDbm(row.keys[rxKey]);
+  if (txKey != null) tx = parseDbm(row.keys[txKey]);
+  if (rx == null && tx == null) {
+    // Positional fallback, same rule as the table parser: the last dBm
+    // value in the row is RX, the one before it is TX.
+    const dbmValues = row.fields
+      .map((v) => String(v).match(/(-?\d+(?:\.\d+)?)\s*dBm/i))
+      .filter(Boolean)
+      .map((m) => parseDbm(m[1]));
+    if (dbmValues.length) rx = dbmValues[dbmValues.length - 1];
+    if (dbmValues.length > 1) tx = dbmValues[dbmValues.length - 2];
+  }
+  let status = 'unknown';
+  const statusKey = Object.keys(row.keys).find((k) => /status|state/.test(k));
+  if (statusKey != null) status = statusValue(row.keys[statusKey]);
+  else {
+    const statusField = row.fields.find((v) => /\bonline\b|\boffline\b|\blos\b/i.test(String(v)));
+    if (statusField != null) status = statusValue(statusField);
+  }
+  return { onuId: id.onuId, onuMac: mac, ponPort: id.ponPort, status, rxPowerDbm: rx, txPowerDbm: tx };
+}
+
+/** Parse ONU rows out of <script> data arrays. Returns [{onuId, onuMac, ponPort, status, rxPowerDbm, txPowerDbm}]. */
+function parseOnuJsData(html) {
+  const byId = new Map();
+  for (const { value } of extractJsDataValues(html)) {
+    for (const row of jsRowsFromValue(value)) {
+      const parsed = readOnuJsRow(row);
+      if (parsed && !byId.has(parsed.onuId)) byId.set(parsed.onuId, parsed);
+    }
+  }
+  return [...byId.values()];
+}
+
+/** Read one JS row as a learned-MAC record. Null unless it holds a valid ONU ID and a MAC. */
+function readMacJsRow(row) {
+  const text = row.fields.map((v) => String(v)).join(' ');
+  const id = findOnuIdInRow(row);
+  if (!id) return null;
+  // The learned MAC is the MAC in the row: when a row holds two MACs
+  // (the ONU's own MAC first, the learned downstream MAC second), the
+  // LAST one is the learned MAC.
+  const macs = text.match(new RegExp(MAC_RE.source, 'gi')) || [];
+  if (!macs.length) return null;
+  const mac = normalizeMac(macs[macs.length - 1]);
+  if (!mac) return null;
+  return { onuId: id.onuId, mac };
+}
+
+/** Parse learned-MAC rows out of <script> data arrays. Returns {macsByOnu, macs}. */
+function parseMacJsData(html) {
+  const macsByOnu = {};
+  const allMacs = new Set();
+  for (const { value } of extractJsDataValues(html)) {
+    for (const row of jsRowsFromValue(value)) {
+      const parsed = readMacJsRow(row);
+      if (!parsed) continue;
+      (macsByOnu[parsed.onuId] = macsByOnu[parsed.onuId] || []).push(parsed.mac);
+      allMacs.add(parsed.mac);
+    }
+  }
+  for (const onuId of Object.keys(macsByOnu)) macsByOnu[onuId] = [...new Set(macsByOnu[onuId])].sort();
+  return { macsByOnu, macs: [...allMacs].sort() };
+}
+
+/**
+ * Safe, sanitized summary of what an unparseable page actually
+ * contains, for the diagnostic: table count + first-table headers,
+ * script count + assigned variable names, and a short visible-text
+ * snippet. No field values, no cookies, no credentials — headers and
+ * variable names only, plus visible text truncated to 200 chars.
+ */
+function describePageStructure(html) {
+  const parts = [];
+  const tables = extractTables(html);
+  parts.push('tables: ' + tables.length);
+  if (tables.length && tables[0].length) {
+    parts.push('first table headers: [' + tables[0][0].slice(0, 8).join(', ') + ']');
+  }
+  const scriptBodies = extractScriptBodies(html);
+  const varNames = findScriptVarNames(html).slice(0, 8);
+  parts.push('scripts: ' + scriptBodies.length + (varNames.length ? ' (vars: ' + varNames.join(', ') + ')' : ''));
+  const text = stripTags(html).replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (text) parts.push('text: "' + text + '"');
+  return parts.join('; ');
 }
 
 /** Extract <frame>/<iframe> src values from a frameset page, in order. */
@@ -281,22 +571,37 @@ function classifyDiscoveredPage(href, text) {
 
 /**
  * Discover the ONU / OPM / MAC page URLs from the authenticated
- * frameset instead of relying only on hardcoded candidates. After
- * login, the main page (session.loginPath) is a frameset; its menu
- * frame carries the left-navigation links. Each frame is fetched (at
- * most 4) and its links classified; frame srcs are classified too.
- * Returns {onu, opm, mac, frames, note} — paths are null when not
- * discovered. Best effort: any failure returns empty discovery, never
- * throws, so the poll always falls back to the hardcoded candidates.
+ * frameset instead of relying only on hardcoded candidates. The
+ * frameset may live at the login path, the site root, or the index
+ * page — each is tried until one yields frames or menu links. Each
+ * frame is fetched (at most 4) and its links classified; frame srcs
+ * are classified too. Returns {onu, opm, mac, frames, framesetPath,
+ * note} — paths are null when not discovered. Best effort: any
+ * failure returns empty discovery, never throws, so the poll always
+ * falls back to the hardcoded candidates.
  */
 async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
-  const empty = { onu: null, opm: null, mac: null, frames: [], note: null };
+  const empty = { onu: null, opm: null, mac: null, frames: [], framesetPath: null, note: null };
   try {
     const opts = fetchOptions(device, timeoutMs);
     const cookie = session?.cookie || '';
-    const framesetPath = session?.loginPath || '/action/main.html';
-    const frameset = await fetchWebuiPage({ ...opts, path: framesetPath, cookie });
-    if (frameset.status !== 200) return { ...empty, note: 'frameset page ' + framesetPath + ' returned HTTP ' + frameset.status };
+    const framesetCandidates = [...new Set([session?.loginPath || '/action/main.html', '/action/main.html', '/', '/index.html'])];
+    let frameset = null;
+    let framesetPath = null;
+    for (const candidate of framesetCandidates) {
+      let page;
+      try {
+        page = await fetchWebuiPage({ ...opts, path: candidate, cookie });
+      } catch (_) {
+        continue;
+      }
+      if (page.status !== 200) continue;
+      if (!extractFrameSrcs(page.body).length && !extractPageLinks(page.body).length) continue;
+      frameset = page;
+      framesetPath = candidate;
+      break;
+    }
+    if (!frameset) return { ...empty, note: 'no frameset/menu page found (tried: ' + framesetCandidates.join(', ') + ')' };
     const frameSrcs = extractFrameSrcs(frameset.body).slice(0, 4);
     const found = { onu: null, opm: null, mac: null };
     const record = (href, text, basePath) => {
@@ -325,6 +630,7 @@ async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
     return {
       ...found,
       frames: frameSrcs.map((s) => resolveRedirectLocation(s, framesetPath)),
+      framesetPath,
       note: foundKinds.length === 3 ? null : 'frameset discovery found ' + (foundKinds.map((k) => k + ': ' + found[k]).join(', ') || 'nothing') + '; falling back to hardcoded candidates for the rest'
     };
   } catch (error) {
@@ -366,7 +672,7 @@ async function getMacTable(device, session = null, { timeoutMs = 5000, discovere
     const parsed = parseMacTable(page.body);
     if (parsed.macs.length) return { ...parsed, note: null, pagePath: path };
     const title = extractTitle(page.body);
-    attempts.push(path + ' (HTTP 200, no learned-MAC rows found' + (title ? '; page title: "' + title + '"' : '') + ')');
+    attempts.push(path + ' (HTTP 200, no learned-MAC rows found' + (title ? '; page title: "' + title + '"' : '') + '; page structure: ' + describePageStructure(page.body) + ')');
   }
   return {
     macsByOnu: {},
@@ -390,7 +696,7 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
   if (!webui.host) throw new Error('VSOL device has no management IP.');
   const opts = fetchOptions(device, timeoutMs);
   const login = await loginWebui({ ...opts, loginPaths: LOGIN_PATHS });
-  let discovered = { onu: null, opm: null, mac: null, frames: [], note: null };
+  let discovered = { onu: null, opm: null, mac: null, frames: [], framesetPath: null, note: null };
   try {
     discovered = await discoverWebuiPages(device, login, { timeoutMs });
   } catch (_) {
@@ -415,7 +721,7 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     const candidate = parseOnuTable(page.body);
     if (!candidate.rows.length) {
       const title = extractTitle(page.body);
-      attempts.push(path + ' (HTTP 200, no ONU table found — expected an OPM Diag table with ONU ID, MAC Address and RX Power (dBm) columns' + (title ? '; page title: "' + title + '"' : '') + ')');
+      attempts.push(path + ' (HTTP 200, no ONU table found — expected an OPM Diag table with ONU ID, MAC Address and RX Power (dBm) columns' + (title ? '; page title: "' + title + '"' : '') + '; page structure: ' + describePageStructure(page.body) + ')');
       continue;
     }
     parsed = candidate;
@@ -423,9 +729,14 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     break;
   }
   if (!parsed) {
+    // The discovered-pages sentence comes FIRST: Test Connection
+    // truncates the error to a bounded length, and the discovered
+    // links are the most actionable part of this diagnostic.
     throw new Error(
-      'VSOL Web UI OPM Diag page structure not recognised (tried: ' + attempts.join('; ') + '). ' +
-      'Expected an ONU table with ONU ID, MAC Address and RX Power (dBm) columns. ' +
+      'VSOL Web UI OPM Diag page structure not recognised. ' +
+      'Discovered pages from the frameset: ' + (discovered.onu || discovered.opm || discovered.mac ? 'onu=' + (discovered.onu || '-') + ' opm=' + (discovered.opm || '-') + ' mac=' + (discovered.mac || '-') + ' (frameset: ' + (discovered.framesetPath || '?') + ')' : 'none — ' + (discovered.note || 'discovery found no frame/menu links')) + '. ' +
+      'Expected an ONU table with ONU ID, MAC Address and RX Power (dBm) columns (static <table> rows or a <script> data array like `var onuList = [...]`). ' +
+      'Tried: ' + attempts.join('; ') + '. ' +
       'The OPM Diag page path for this firmware is not confirmed — check it on the live OLT.'
     );
   }
@@ -455,7 +766,8 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     ponPortsDetected: new Set(readings.map((r) => r.ponPort)).size,
     onuCount: readings.length,
     macTableNote: macTable.note || null,
-    discoveredPages: { onu: discovered.onu, opm: discovered.opm, mac: discovered.mac }
+    discoveredPages: { onu: discovered.onu, opm: discovered.opm, mac: discovered.mac },
+    discoveredFramesetPath: discovered.framesetPath || null
   };
 }
 
@@ -475,6 +787,7 @@ async function testWebui(device, { timeoutMs = 8000 } = {}) {
       ponPortsDetected: result.ponPortsDetected,
       onuCount: result.onuCount,
       discoveredPages: result.discoveredPages || null,
+      discoveredFramesetPath: result.discoveredFramesetPath || null,
       error: null,
       checkedAt
     };
@@ -489,7 +802,9 @@ async function testWebui(device, { timeoutMs = 8000 } = {}) {
       technology: 'epon',
       ponPortsDetected: 0,
       onuCount: 0,
-      error: message.slice(0, 500),
+      // 1000 chars: the poll error now leads with the discovered-pages
+      // sentence, so the most actionable part survives truncation.
+      error: message.slice(0, 1000),
       checkedAt
     };
   }
@@ -504,6 +819,12 @@ module.exports = {
   parseDbm,
   parseOnuTable,
   parseMacTable,
+  extractScriptBodies,
+  findScriptVarNames,
+  extractJsDataValues,
+  parseOnuJsData,
+  parseMacJsData,
+  describePageStructure,
   extractFrameSrcs,
   extractPageLinks,
   classifyDiscoveredPage,
