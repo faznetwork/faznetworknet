@@ -14,8 +14,10 @@
  * /action/ copies below are CANDIDATES, tried alongside the existing
  * root paths, and a page whose structure is not recognised returns a
  * diagnostic (HTTP status + the path tried + what was expected) instead
- * of invented rows. Missing or unparseable RX power is null, never
- * invented. This protocol is marked needs_verification in
+ * of invented rows. After login the adapter also reads the authenticated
+ * frameset / left-menu links to DISCOVER the live ONU / OPM / MAC URLs;
+ * discovered URLs are tried first, the candidates below remain the
+ * fallback. Missing or unparseable RX power is null, never invented. This protocol is marked needs_verification in
  * services/olt/vendors.js and in the facade result.
  *
  * Reading shape matches pollVsol exactly (same fields, same Auto-Match
@@ -24,7 +26,7 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
@@ -236,13 +238,107 @@ function fetchOptions(device, timeoutMs) {
   return { ...webui, timeoutMs, rejectUnauthorized: false };
 }
 
+/** Extract <frame>/<iframe> src values from a frameset page, in order. */
+function extractFrameSrcs(html) {
+  const srcs = [];
+  const frameRe = /<(?:frame|iframe)\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  let m;
+  while ((m = frameRe.exec(String(html || ''))) !== null) {
+    const src = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (src) srcs.push(src);
+  }
+  return srcs;
+}
+
+/** Extract {href, text} pairs from <a href> links in an HTML page. */
+function extractPageLinks(html) {
+  const links = [];
+  const linkRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi;
+  let m;
+  while ((m = linkRe.exec(String(html || ''))) !== null) {
+    const href = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!href || href.startsWith('#') || /^javascript:/i.test(href)) continue;
+    const text = stripTags(m[4] || '').replace(/\s+/g, ' ').trim();
+    links.push({ href, text });
+  }
+  return links;
+}
+
+/**
+ * Classify a discovered page by its menu link text (then its URL):
+ * 'onu' (ONU list), 'opm' (optical power / OPM diag), 'mac' (learned
+ * MAC / FDB table), or null. OPM is checked before ONU because a link
+ * like "ONU OPM Diag" is an optical-power page, not the ONU list.
+ */
+function classifyDiscoveredPage(href, text) {
+  const label = String(text || '').toLowerCase();
+  const path = String(href || '').toLowerCase();
+  if (/opm|optical\s*power|optical\s*info|rx\s*power/.test(label) || /opm|optical/.test(path)) return 'opm';
+  if (/\bonu\b/.test(label) || /onu/.test(path)) return 'onu';
+  if (/\bmac\b|fdb|bridge/.test(label) || /mac|fdb|bridge/.test(path)) return 'mac';
+  return null;
+}
+
+/**
+ * Discover the ONU / OPM / MAC page URLs from the authenticated
+ * frameset instead of relying only on hardcoded candidates. After
+ * login, the main page (session.loginPath) is a frameset; its menu
+ * frame carries the left-navigation links. Each frame is fetched (at
+ * most 4) and its links classified; frame srcs are classified too.
+ * Returns {onu, opm, mac, frames, note} — paths are null when not
+ * discovered. Best effort: any failure returns empty discovery, never
+ * throws, so the poll always falls back to the hardcoded candidates.
+ */
+async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
+  const empty = { onu: null, opm: null, mac: null, frames: [], note: null };
+  try {
+    const opts = fetchOptions(device, timeoutMs);
+    const cookie = session?.cookie || '';
+    const framesetPath = session?.loginPath || '/action/main.html';
+    const frameset = await fetchWebuiPage({ ...opts, path: framesetPath, cookie });
+    if (frameset.status !== 200) return { ...empty, note: 'frameset page ' + framesetPath + ' returned HTTP ' + frameset.status };
+    const frameSrcs = extractFrameSrcs(frameset.body).slice(0, 4);
+    const found = { onu: null, opm: null, mac: null };
+    const record = (href, text, basePath) => {
+      const kind = classifyDiscoveredPage(href, text);
+      if (!kind || found[kind]) return;
+      found[kind] = resolveRedirectLocation(href, basePath);
+    };
+    // The frameset page itself may carry navigation links (a firmware
+    // that serves a plain menu page at the same URL instead of frames).
+    for (const link of extractPageLinks(frameset.body)) record(link.href, link.text, framesetPath);
+    for (const src of frameSrcs) {
+      if (found.onu && found.opm && found.mac) break;
+      const framePath = resolveRedirectLocation(src, framesetPath);
+      // A frame's own URL can name its page (e.g. onu_list.html).
+      record(framePath, '', framesetPath);
+      let frame;
+      try {
+        frame = await fetchWebuiPage({ ...opts, path: framePath, cookie });
+      } catch (_) {
+        continue;
+      }
+      if (frame.status !== 200) continue;
+      for (const link of extractPageLinks(frame.body)) record(link.href, link.text, framePath);
+    }
+    const foundKinds = ['onu', 'opm', 'mac'].filter((k) => found[k]);
+    return {
+      ...found,
+      frames: frameSrcs.map((s) => resolveRedirectLocation(s, framesetPath)),
+      note: foundKinds.length === 3 ? null : 'frameset discovery found ' + (foundKinds.map((k) => k + ': ' + found[k]).join(', ') || 'nothing') + '; falling back to hardcoded candidates for the rest'
+    };
+  } catch (error) {
+    return { ...empty, note: 'frameset discovery failed: ' + error.message };
+  }
+}
+
 /**
  * Fetch the learned-MAC table over the Web UI. Best effort: when no MAC
  * page is recognised it returns an empty table with a diagnostic note —
  * never invented MACs, and never a reason to fail the poll.
  * Returns {macsByOnu, macs, note}.
  */
-async function getMacTable(device, session = null, { timeoutMs = 5000 } = {}) {
+async function getMacTable(device, session = null, { timeoutMs = 5000, discoveredPaths = [] } = {}) {
   const opts = fetchOptions(device, timeoutMs);
   let cookie = session?.cookie || '';
   // Reuse the caller's session whenever one was passed — even a
@@ -254,7 +350,8 @@ async function getMacTable(device, session = null, { timeoutMs = 5000 } = {}) {
     cookie = login.cookie;
   }
   const attempts = [];
-  for (const path of MAC_PAGE_PATHS) {
+  const macCandidates = [...new Set([...(discoveredPaths || []).filter(Boolean), ...MAC_PAGE_PATHS])];
+  for (const path of macCandidates) {
     let page;
     try {
       page = await fetchWebuiPage({ ...opts, path, cookie });
@@ -282,19 +379,28 @@ async function getMacTable(device, session = null, { timeoutMs = 5000 } = {}) {
 
 /**
  * Poll a VSOL EPON device over the Web UI.
- * Returns {readings, ponPortsDetected, onuCount, macTableNote}.
- * Throws a diagnostic error when the OPM Diag page structure is not
- * recognised — never an empty success.
+ * Returns {readings, ponPortsDetected, onuCount, macTableNote, discoveredPages}.
+ * After login the ONU / OPM / MAC URLs are discovered from the
+ * authenticated frameset / menu links and tried FIRST; the hardcoded
+ * candidates are the fallback. Throws a diagnostic error when the OPM
+ * Diag page structure is not recognised — never an empty success.
  */
 async function pollWebui(device, { timeoutMs = 5000 } = {}) {
   const webui = deviceWebui(device);
   if (!webui.host) throw new Error('VSOL device has no management IP.');
   const opts = fetchOptions(device, timeoutMs);
   const login = await loginWebui({ ...opts, loginPaths: LOGIN_PATHS });
+  let discovered = { onu: null, opm: null, mac: null, frames: [], note: null };
+  try {
+    discovered = await discoverWebuiPages(device, login, { timeoutMs });
+  } catch (_) {
+    // Discovery is best effort; the hardcoded candidates are the fallback.
+  }
+  const onuCandidates = [...new Set([discovered.onu, discovered.opm, ...ONU_PAGE_PATHS].filter(Boolean))];
   const attempts = [];
   let parsed = null;
   let onuPagePath = null;
-  for (const path of ONU_PAGE_PATHS) {
+  for (const path of onuCandidates) {
     let page;
     try {
       page = await fetchWebuiPage({ ...opts, path, cookie: login.cookie });
@@ -325,7 +431,7 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
   }
   let macTable = { macsByOnu: {}, macs: [], note: null };
   try {
-    macTable = await getMacTable(device, login, { timeoutMs });
+    macTable = await getMacTable(device, login, { timeoutMs, discoveredPaths: discovered.mac ? [discovered.mac] : [] });
   } catch (error) {
     macTable = { macsByOnu: {}, macs: [], note: 'Learned-MAC page lookup failed: ' + error.message };
   }
@@ -348,7 +454,8 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     readings,
     ponPortsDetected: new Set(readings.map((r) => r.ponPort)).size,
     onuCount: readings.length,
-    macTableNote: macTable.note || null
+    macTableNote: macTable.note || null,
+    discoveredPages: { onu: discovered.onu, opm: discovered.opm, mac: discovered.mac }
   };
 }
 
@@ -367,6 +474,7 @@ async function testWebui(device, { timeoutMs = 8000 } = {}) {
       technology: 'epon',
       ponPortsDetected: result.ponPortsDetected,
       onuCount: result.onuCount,
+      discoveredPages: result.discoveredPages || null,
       error: null,
       checkedAt
     };
@@ -396,6 +504,10 @@ module.exports = {
   parseDbm,
   parseOnuTable,
   parseMacTable,
+  extractFrameSrcs,
+  extractPageLinks,
+  classifyDiscoveredPage,
+  discoverWebuiPages,
   getMacTable,
   pollWebui,
   testWebui,
