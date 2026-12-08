@@ -9,7 +9,10 @@
  *
  * HONESTY — the VSOL Web UI login URL for the installed firmware IS
  * confirmed by the user on the live OLT (V-SOL V1601E04-DP, firmware
- * V1.0.2R): the login page is /action/main.html. The OPM Diag and
+ * V1.0.2R): the login page is /action/login.html (corrected by the
+ * user on 2026-12-08 — /login.html serves a form-less page on this
+ * firmware and /action/main.html is the management UI once logged
+ * in). The OPM Diag and
  * learned-MAC page paths are NOT verified against a live OLT — the
  * /action/ copies below are CANDIDATES, tried alongside the existing
  * root paths, and a page whose structure is not recognised returns a
@@ -34,13 +37,13 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage, describeLoginPage, parseLoginForm, fetchLoginJsDiag } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage, describeLoginPage, parseLoginForm, fetchLoginJsDiag, extractLoginSnippet } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
 const WEBUI_SOURCE_AGENT = 'faznetwork-vsol-v1600d4-webui';
 
-// Login pages are tried in order; /action/main.html first — confirmed
+// Login pages are tried in order; /action/login.html first — confirmed
 // by the user as the login page on the live OLT (V-SOL V1601E04-DP,
 // firmware V1.0.2R). Single source of truth: this is the transport's
 // DEFAULT_LOGIN_PATHS, imported, not a second copy — LOGIN_PATHS is kept
@@ -744,26 +747,35 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
       // login.html. This is "Not authenticated / login rejected" —
       // never "no ONU table found", and there is no point trying the
       // remaining candidates: they will all bounce the same way.
-      // Before throwing, fetch GET /login.html once more (best effort)
-      // and describe what it actually serves — the exact <form>
-      // action, <input> field names/types, CAPTCHA detection and
-      // <script> function names — so the diagnostic names the live
+      // Before throwing, fetch GET /action/login.html once more (best
+      // effort) and describe what it actually serves — the exact
+      // <form> action, <input> field names/types, CAPTCHA detection,
+      // <script> function names, and the actual sanitized <form> /
+      // login <script> snippet — so the diagnostic names the live
       // login flow instead of only saying the session is dead. Field
-      // VALUES are never included (describeLoginPage never emits
-      // them), so no password or token can leak. If the fetch fails,
-      // the auth error stands on its own.
+      // VALUES are never included (describeLoginPage never emits them
+      // and the snippet masks values), so no password or token can
+      // leak. /login.html is the fallback when /action/login.html
+      // does not answer 200. If the fetch fails, the auth error
+      // stands on its own.
       let loginPageDiag = '';
       try {
-        const loginPage = await fetchWebuiPage({ ...opts, path: '/login.html', cookie: login.cookie });
+        let loginPage = await fetchWebuiPage({ ...opts, path: '/action/login.html', cookie: login.cookie });
+        let servedPath = '/action/login.html';
+        if (loginPage.status !== 200) {
+          loginPage = await fetchWebuiPage({ ...opts, path: '/login.html', cookie: login.cookie });
+          servedPath = '/login.html';
+        }
         if (loginPage.status === 200) {
           // When the login page has no <form>, the firmware logs in
           // from its own JS — surface the login AJAX call too (same
           // helper as the login step uses).
           let loginJsDiag = '';
           if (!parseLoginForm(loginPage.body)) {
-            loginJsDiag = await fetchLoginJsDiag({ ...opts, cookie: login.cookie }, loginPage.body, '/login.html');
+            loginJsDiag = await fetchLoginJsDiag({ ...opts, cookie: login.cookie }, loginPage.body, servedPath);
           }
-          loginPageDiag = ' Login page served (GET /login.html): ' + describeLoginPage(loginPage.body) + (loginJsDiag ? ' ' + loginJsDiag : '') + '.';
+          const pageSnippet = extractLoginSnippet(loginPage.body, 600);
+          loginPageDiag = ' Login page served (GET ' + servedPath + '): ' + describeLoginPage(loginPage.body) + (loginJsDiag ? ' ' + loginJsDiag : '') + (pageSnippet ? ' login page snippet: ' + pageSnippet : '') + '.';
         }
       } catch (_) {
         // Best effort only — a failed re-fetch must never mask the
