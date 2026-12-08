@@ -24,7 +24,7 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
@@ -245,7 +245,11 @@ function fetchOptions(device, timeoutMs) {
 async function getMacTable(device, session = null, { timeoutMs = 5000 } = {}) {
   const opts = fetchOptions(device, timeoutMs);
   let cookie = session?.cookie || '';
-  if (!cookie) {
+  // Reuse the caller's session whenever one was passed — even a
+  // cookie-less one (VSOL IP-bound sessions issue no cookie, so
+  // `cookie === ''` does NOT mean "not logged in"). Only log in when
+  // no session object was supplied at all.
+  if (!session) {
     const login = await loginWebui({ ...opts, loginPaths: LOGIN_PATHS });
     cookie = login.cookie;
   }
@@ -264,7 +268,8 @@ async function getMacTable(device, session = null, { timeoutMs = 5000 } = {}) {
     }
     const parsed = parseMacTable(page.body);
     if (parsed.macs.length) return { ...parsed, note: null, pagePath: path };
-    attempts.push(path + ' (HTTP 200, no learned-MAC rows found)');
+    const title = extractTitle(page.body);
+    attempts.push(path + ' (HTTP 200, no learned-MAC rows found' + (title ? '; page title: "' + title + '"' : '') + ')');
   }
   return {
     macsByOnu: {},
@@ -303,7 +308,8 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     }
     const candidate = parseOnuTable(page.body);
     if (!candidate.rows.length) {
-      attempts.push(path + ' (HTTP 200, no ONU table found — expected an OPM Diag table with ONU ID, MAC Address and RX Power (dBm) columns)');
+      const title = extractTitle(page.body);
+      attempts.push(path + ' (HTTP 200, no ONU table found — expected an OPM Diag table with ONU ID, MAC Address and RX Power (dBm) columns' + (title ? '; page title: "' + title + '"' : '') + ')');
       continue;
     }
     parsed = candidate;
