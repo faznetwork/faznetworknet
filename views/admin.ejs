@@ -5218,11 +5218,9 @@ window.editHotspotUser=function(username,event){
                 const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/test',{method:'POST',timeout:30000});
                 if(!d||d.success===false)throw new Error(d?.message||d?.error||'OLT test failed.');
                 const rows=[];
-                rows.push('<div><strong>'+(d.reachable?'Reachable':'Unreachable')+'</strong>'+(d.protocol?' · Protocol: '+escapeHtml(d.protocol):'')+(d.authOk!=null?' · Auth: '+(d.authOk?'OK':'failed'):'')+'</div>');
-                if(d.protocolVerification)rows.push('<div>Protocol verification: '+escapeHtml(d.protocolVerification)+(d.protocolVerification==='needs_verification'?' — the Web UI protocol is not yet confirmed against the live OLT firmware.':'')+'</div>');
+                rows.push('<div><strong>'+(d.reachable?'Reachable':'Unreachable')+'</strong>'+(d.authOk!=null?' · Auth: '+(d.authOk?'OK':'failed'):'')+'</div>');
                 if(d.vendor||d.technology)rows.push('<div>'+escapeHtml([d.vendor,d.technology].filter(Boolean).join(' · '))+'</div>');
                 if(d.ponPortsDetected!=null||d.onuCount!=null)rows.push('<div>PON ports detected: '+(d.ponPortsDetected??'—')+' · ONUs: '+(d.onuCount??'—')+'</div>');
-                if(d.connectionMode==='via_mikrotik')rows.push('<div>Router reachable: '+(d.routerReachable?'Yes':'No')+(d.arpMac?' · ARP MAC: '+escapeHtml(d.arpMac):'')+(d.collectorLastPushAt?' · Collector last push: '+escapeHtml(new Date(d.collectorLastPushAt).toLocaleString()):'')+'</div>');
                 if(d.note)rows.push('<div class="text-muted">'+escapeHtml(d.note)+'</div>');
                 if(d.error)rows.push('<div class="text-danger">'+escapeHtml(d.error)+'</div>');
                 if(d.checkedAt)rows.push('<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>');
@@ -5343,16 +5341,6 @@ window.editHotspotUser=function(username,event){
         // every loadOltManagement call, so the cache is always fresh).
         let oltInventoryCache=[];
         let oltEditingId=null;
-        function oltProtocolLabel(p){const v=String(p||'snmp').toLowerCase();return v==='web-https'?'Web UI (HTTPS)':v==='web-http'?'Web UI (HTTP)':v==='telnet'?'Telnet':v==='ssh'?'SSH':'SNMP v2c';}
-        function updateOltProtocolFields(){
-            const sel=document.getElementById('oltProtocol');if(!sel)return;
-            const isWebui=sel.value==='web-https'||sel.value==='web-http';
-            for(const id of ['oltSnmpVersion','oltSnmpPort','oltSnmpCommunity']){const el=document.getElementById(id);if(el)el.disabled=isWebui;}
-            const help=document.getElementById('oltSnmpPortHelp');
-            if(help)help.textContent=isWebui
-                ?'Web UI protocol uses the management port + login (username/password) over HTTP(S) — a TCP forward of the OLT web UI (e.g. public port 1101). SNMP settings are not used for this device.'
-                :'Direct SNMP mode needs a UDP forward to the OLT\'s SNMP (161). A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out for SNMP — choose the Web UI (HTTPS/HTTP) protocol for a web-UI forward instead. Leave blank to use the management port.';
-        }
         function oltSetFormField(id,value){const el=document.getElementById(id);if(el)el.value=value==null?'':String(value);}
         function oltResetForm(){
             oltEditingId=null;
@@ -5360,7 +5348,6 @@ window.editHotspotUser=function(username,event){
             const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save OLT inventory';
             const form=document.getElementById('oltCreateForm');if(form)form.reset();
             const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
-            updateOltProtocolFields();
         }
         function oltEditDevice(id){
             const device=oltInventoryCache.find(d=>String(d.id)===String(id));
@@ -5370,27 +5357,16 @@ window.editHotspotUser=function(username,event){
             const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save changes';
             oltSetFormField('oltName',device.name);
             oltSetFormField('oltVendor',device.vendor||'VSOL');
-            oltSetFormField('oltTechnology',device.technology||'epon');
-            oltSetFormField('oltModel',device.model);
             oltSetFormField('oltManagementIp',device.managementIp);
             oltSetFormField('oltManagementPort',device.managementPort);
             oltSetFormField('oltManagementUsername',device.managementUsername);
             // Passwords are never shown back: leaving them blank keeps the
             // stored (encrypted) value; entering a new one replaces it.
             oltSetFormField('oltManagementPassword','');
-            oltSetFormField('oltConnectionMode',device.connectionMode||'direct');
-            oltSetFormField('oltProtocol',device.protocol||'snmp');
-            oltSetFormField('oltSnmpVersion',device.snmpVersion||'v2c');
-            oltSetFormField('oltSnmpPort',device.snmpPort);
-            oltSetFormField('oltSnmpCommunity','');
-            oltSetFormField('oltOidOverrides',device.oidOverrides&&Object.keys(device.oidOverrides).length?JSON.stringify(device.oidOverrides):'');
+            oltSetFormField('oltSerialNumber',device.serialNumber);
             oltSetFormField('oltLocation',device.location);
-            oltSetFormField('oltNotes',device.notes);
             const drawer=document.getElementById('oltCreateWrap');
             drawer?.classList.remove('d-none');
-            const connSel=document.getElementById('oltConnectionMode'),connHint=document.getElementById('oltConnectionHint');
-            if(connHint)connHint.textContent=connSel&&connSel.value==='via_mikrotik'?'The OLT is on a private LAN behind the MikroTik. Direct polling is not possible from the panel server; reachability is checked via the router and telemetry arrives from a local collector.':'The panel server connects directly to the OLT IP + port.';
-            updateOltProtocolFields();
             document.getElementById('oltName')?.focus();
             drawer?.scrollIntoView({behavior:'smooth',block:'start'});
         }
@@ -5447,7 +5423,7 @@ window.editHotspotUser=function(username,event){
                     <div class="small d-flex justify-content-between mt-1"><span>Credentials</span><span class="badge ${device.hasManagementPassword?'text-bg-success':'text-bg-secondary'}">${device.hasManagementPassword?'Password stored encrypted':'Password not configured'}</span></div>
                     ${device.notes?'<div class="small mt-2"><span class="text-muted">Notes:</span> '+esc(device.notes)+'</div>':''}
                     <div class="small text-muted mt-2">Inventory last seen: ${esc(stamp(device.lastSeenAt))}</div>
-                    <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span><span class="badge text-bg-light border">${esc(device.connectionMode==='via_mikrotik'?'Via MikroTik':'Direct')}</span><span class="badge text-bg-light border">${esc(oltProtocolLabel(device.protocol))}</span>${device.snmpVersion&&(!device.protocol||device.protocol==='snmp')?'<span class="badge text-bg-light border">SNMP '+esc(device.snmpVersion)+'</span>':''}</div>
+                    <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span></div>
                     <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
                     <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
                     <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
@@ -5459,22 +5435,12 @@ window.editHotspotUser=function(username,event){
                     <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
                       <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
                       <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltTechnology">Technology</label><select id="oltTechnology" name="technology" class="form-select"><option value="epon" selected>EPON</option><option value="gpon">GPON</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltModel">Model</label><input id="oltModel" name="model" class="form-control" maxlength="120"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP / IP-based URL</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="172.21.21.2"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementUsername">Management username</label><input id="oltManagementUsername" name="managementUsername" class="form-control" maxlength="160" autocomplete="off"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementPassword">Management password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltConnectionMode">Connection mode</label><select id="oltConnectionMode" name="connectionMode" class="form-select"><option value="direct" selected>Direct / Port-Forwarded IP</option><option value="via_mikrotik">Local Private IP (via MikroTik)</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltProtocol">Protocol</label><select id="oltProtocol" name="protocol" class="form-select"><option value="snmp" selected>SNMP v2c</option><option value="telnet">Telnet</option><option value="ssh">SSH</option><option value="web-https">Web UI (HTTPS)</option><option value="web-http">Web UI (HTTP)</option></select><div class="form-text">Web UI (HTTPS/HTTP) connects to a forwarded OLT web UI port (e.g. public port 1101) with the management username/password. The Web UI protocol is unverified — its login/page structure must still be confirmed against the live OLT.</div></div>
-                      <div class="col-12"><div id="oltConnectionHint" class="form-text">The panel server connects directly to the OLT IP + port.</div></div>
-                      <div class="col-md-6"><label class="form-label" for="oltSnmpVersion">SNMP version</label><select id="oltSnmpVersion" name="snmpVersion" class="form-select"><option value="v2c" selected>SNMP v2c</option><option value="v3">SNMP v3</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltSnmpPort">SNMP port</label><input id="oltSnmpPort" name="snmpPort" type="number" min="1" max="65535" class="form-control" placeholder="161"><div class="form-text" id="oltSnmpPortHelp">Direct SNMP mode needs a UDP forward to the OLT's SNMP (161). A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out for SNMP — choose the Web UI (HTTPS/HTTP) protocol for a web-UI forward instead. Leave blank to use the management port.</div></div>
-                      <div class="col-md-6"><label class="form-label" for="oltSnmpCommunity">SNMP community</label><input id="oltSnmpCommunity" name="snmpCommunity" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
-                      <div class="col-12"><label class="form-label" for="oltOidOverrides">OID overrides (JSON, optional)</label><textarea id="oltOidOverrides" name="oidOverrides" class="form-control" rows="2" placeholder='{"onuMacTable":"1.3.6.1.4.1...."}'></textarea><div class="form-text">For unverified vendors only — enter OIDs from the firmware's official MIB.</div></div>
                       <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
                       <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
-                      <div class="col-12"><label class="form-label" for="oltNotes">Notes</label><textarea id="oltNotes" name="notes" class="form-control" rows="2" maxlength="2000"></textarea></div>
                     </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button">Cancel</button><button class="btn btn-success" id="oltFormSubmit" type="submit">Save OLT inventory</button></div></form></div>
                   </div></div>
                 </section>`;
@@ -5485,11 +5451,6 @@ window.editHotspotUser=function(username,event){
                 document.getElementById('oltAddBtn')?.addEventListener('click',()=>{oltResetForm();drawer?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
                 document.getElementById('oltFormClose')?.addEventListener('click',closeDrawer);
                 document.getElementById('oltFormCancel')?.addEventListener('click',closeDrawer);
-                const oltConnSel=document.getElementById('oltConnectionMode'),oltConnHint=document.getElementById('oltConnectionHint');
-                const updateOltConnHint=()=>{if(oltConnHint)oltConnHint.textContent=oltConnSel&&oltConnSel.value==='via_mikrotik'?'The OLT is on a private LAN behind the MikroTik. Direct polling is not possible from the panel server; reachability is checked via the router and telemetry arrives from a local collector.':'The panel server connects directly to the OLT IP + port.';};
-                oltConnSel?.addEventListener('change',updateOltConnHint);updateOltConnHint();
-                const oltProtoSel=document.getElementById('oltProtocol');
-                oltProtoSel?.addEventListener('change',updateOltProtocolFields);updateOltProtocolFields();
                 if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
                 document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
                 refreshOltLiveCounts();
@@ -5498,11 +5459,6 @@ window.editHotspotUser=function(username,event){
                     const form=event.currentTarget,msg=document.getElementById('oltFormMessage'),button=form.querySelector('button[type="submit"]');
                     const payload=Object.fromEntries(new FormData(form).entries());
                     payload.deviceType='olt';
-                    if(String(payload.snmpPort||'').trim()==='')payload.snmpPort='';else payload.snmpPort=Number(payload.snmpPort);
-                    if(String(payload.snmpCommunity||'').trim()==='')delete payload.snmpCommunity;
-                    const oltOidRaw=String(payload.oidOverrides||'').trim();
-                    if(!oltOidRaw)delete payload.oidOverrides;
-                    else{try{payload.oidOverrides=JSON.parse(oltOidRaw);}catch(_){msg.className='small text-danger';msg.textContent='OID overrides must be valid JSON.';return;}}
                     button.disabled=true;msg.className='small text-muted';msg.textContent='Saving OLT inventory…';
                     try{
                         const url=oltEditingId?'/api/devices/'+encodeURIComponent(oltEditingId):'/api/devices';
