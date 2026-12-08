@@ -237,6 +237,85 @@ function detectLoginFields(form) {
   return { usernameField: username.name, passwordField: password.name };
 }
 
+/**
+ * One-line description of a parsed login form for diagnostics:
+ * `action="/action/main.html" method="post"
+ *  fields=[username(text), password(password), csrf_token(hidden)]`.
+ * Field VALUES are never included (they may hold credentials/tokens).
+ */
+function describeLoginForm(form) {
+  if (!form) return 'no login form';
+  const fields = (form.fields || [])
+    .map((f) => f.name + '(' + (f.type || 'text') + ')')
+    .join(', ');
+  return 'action="' + (form.action || '') + '" method="' + (form.method || 'post') + '" fields=[' + fields + ']';
+}
+
+/**
+ * Detect an interactive CAPTCHA / verification-code challenge on a
+ * login page. Returns a short reason string, or null when none is
+ * found. Signals: an input named like captcha/verifycode/checkcode, an
+ * <img> whose src mentions captcha, or visible "verification code" /
+ * "captcha" text. A CAPTCHA means the panel cannot log in on its own —
+ * the caller must surface this instead of retrying blindly.
+ */
+function detectCaptcha(html) {
+  const source = String(html || '');
+  const inputRe = /<input\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  let m;
+  while ((m = inputRe.exec(source)) !== null) {
+    const name = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (/captcha|verify\s*code|check\s*code|vcode|captchacode/i.test(name)) {
+      return 'a verification-code field named "' + name + '" was found';
+    }
+  }
+  const imgRe = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  while ((m = imgRe.exec(source)) !== null) {
+    const src = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (/captcha/i.test(src)) return 'a CAPTCHA image was found (' + src.slice(0, 80) + ')';
+  }
+  const text = source
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ');
+  if (/verification\s+code|captcha/i.test(text)) return 'the page asks for a verification code / CAPTCHA';
+  return null;
+}
+
+/**
+ * Compact description of what a login page actually contains, for the
+ * "structure not recognised" diagnostic: page title, any form found
+ * (with its action + field names), <script> srcs, and inline-JS hints
+ * (md5(, btoa(, challenge, sha256) that suggest client-side password
+ * encoding. Never includes field values.
+ */
+function describeLoginPage(html) {
+  const source = String(html || '');
+  const parts = [];
+  const title = extractTitle(source);
+  if (title) parts.push('page title: "' + title + '"');
+  const form = parseLoginForm(source);
+  if (form) {
+    parts.push('login form: ' + describeLoginForm(form));
+  } else {
+    parts.push(/<form\b/i.test(source) ? 'a <form> exists but has no password field' : 'no <form> at all');
+  }
+  const scripts = [];
+  const scriptRe = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  let sm;
+  while ((sm = scriptRe.exec(source)) !== null && scripts.length < 5) {
+    scripts.push(sm[1] ?? sm[2] ?? sm[3] ?? '');
+  }
+  if (scripts.length) parts.push('scripts: [' + scripts.join(', ') + ']');
+  const jsHints = [];
+  if (/md5\s*\(/i.test(source)) jsHints.push('md5(');
+  if (/btoa\s*\(/i.test(source)) jsHints.push('btoa(');
+  if (/challenge/i.test(source)) jsHints.push('challenge');
+  if (/sha\s*256\s*\(|sha256/i.test(source)) jsHints.push('sha256');
+  if (jsHints.length) parts.push('inline-JS hints: [' + jsHints.join(', ') + ']');
+  return parts.join('; ');
+}
+
 function resolveFormAction(action, loginPath) {
   if (!action) return loginPath;
   if (/^https?:\/\//i.test(action)) {
@@ -346,6 +425,13 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
       attempts.push(loginPath + ' (HTTP ' + page.status + ')');
       continue;
     }
+    const captchaReason = detectCaptcha(page.body);
+    if (captchaReason) {
+      throw loginError(
+        'CAPTCHA is enabled on the OLT Web UI login page at ' + loginPath + ' (' + captchaReason + '). ' +
+        'The panel cannot log in automatically while a verification code is required — disable the CAPTCHA / verification code on the OLT Web UI, then run Test Connection again.'
+      );
+    }
     const form = parseLoginForm(page.body);
     if (!form) {
       if (isAuthenticatedPage(page.body)) {
@@ -361,12 +447,12 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
           alreadyLoggedIn: true
         };
       }
-      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found)');
+      attempts.push(loginPath + ' (HTTP 200, no login form with a password field found; ' + describeLoginPage(page.body) + ')');
       continue;
     }
     const detected = detectLoginFields(form);
     if (!detected) {
-      attempts.push(loginPath + ' (HTTP 200, login form found but username/password fields could not be detected)');
+      attempts.push(loginPath + ' (HTTP 200, login form found but username/password fields could not be detected; ' + describeLoginForm(form) + ')');
       continue;
     }
     const submitPath = resolveFormAction(form.action, loginPath);
@@ -405,16 +491,19 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
     const loginFormStillThere = parseLoginForm(afterLogin.body);
     if (loginFormStillThere) {
       // The server returned the login form again: the credentials were
-      // not accepted — whether or not a cookie was issued.
+      // not accepted — whether or not a cookie was issued. Name the
+      // returned form exactly (action + field names) so the live login
+      // flow can be read off the diagnostic.
+      const returnedForm = describeLoginForm(loginFormStillThere);
       if (cookie) {
         throw loginError(
-          'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form — the credentials were not accepted. ' +
+          'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form (' + returnedForm + ') — the credentials were not accepted. ' +
           'Check the management username/password stored for this OLT.',
           { authOk: false }
         );
       }
       throw loginError(
-        'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the page returned the login form again and no session cookie was issued. ' +
+        'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the page returned the login form again (' + returnedForm + ') and no session cookie was issued. ' +
         'Check the management username/password stored for this OLT.',
         { authOk: false }
       );
@@ -441,7 +530,11 @@ module.exports = {
   fetchWebuiPage,
   parseLoginForm,
   detectLoginFields,
+  describeLoginForm,
+  describeLoginPage,
+  detectCaptcha,
   extractTitle,
   isAuthenticatedPage,
+  resolveRedirectLocation,
   loginWebui
 };
