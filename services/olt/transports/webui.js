@@ -16,19 +16,25 @@
  * connect. The caller passes rejectUnauthorized explicitly; the default
  * is true (verify).
  *
- * HONESTY: the VSOL Web UI login URL for the installed firmware IS
- * confirmed by the user on the live OLT (V-SOL V1601E04-DP, firmware
- * V1.0.2R): the login page is /action/main.html, which serves the login
- * form when unauthenticated and the management interface at the same URL
- * once logged in. That path is therefore tried FIRST (see
- * DEFAULT_LOGIN_PATHS). The login form's field names and the OPM Diag /
- * MAC page paths are still NOT verified against a live OLT, so the login
- * flow below stays generic — it GETs the login page, parses the HTML form
- * it actually finds (action + input[name] fields, hidden fields carried
- * as-is so any CSRF token survives), detects the username/password
- * fields, and submits them. If no usable form is found, or the page
- * structure is not recognised, the error says so with the HTTP status and
- * the path that was tried — a success is never invented.
+ * HONESTY: the VSOL Web UI login URL for the installed firmware was
+ * first reported by the user on the live OLT (V-SOL V1601E04-DP,
+ * firmware V1.0.2R) as /action/main.html — it serves the login form
+ * when unauthenticated and the management interface at the same URL
+ * once logged in. Live evidence on 2026-12-08 then proved the login
+ * does NOT succeed: every protected page returns
+ * `window.top.location.href="login.html";` when the session is not
+ * authenticated. So /login.html (and /) are now tried FIRST (see
+ * DEFAULT_LOGIN_PATHS) and /action/main.html is kept as a candidate,
+ * not assumed. The login flow below stays generic — it GETs the login
+ * page, parses the HTML form it actually finds (action + input/select
+ * field names, hidden fields carried as-is so any CSRF token survives),
+ * detects the username/password fields, and submits them to that exact
+ * form action with the cookies from the login-page GET. A page that
+ * only bounces back to login.html is "Not authenticated / login
+ * rejected", never a success and never a parseable page. If no usable
+ * form is found, or the page structure is not recognised, the error
+ * says so with the HTTP status and the path that was tried — a success
+ * is never invented.
  */
 const http = require('node:http');
 const https = require('node:https');
@@ -214,6 +220,32 @@ function parseLoginForm(html) {
         value: decodeEntities(valueMatch ? (valueMatch[1] ?? valueMatch[2] ?? valueMatch[3] ?? '') : '')
       });
     }
+    // <select> fields too (e.g. a login-type / language selector):
+    // submitted with the selected option's value, else the first
+    // option's. Parsed AFTER the inputs so a text username field
+    // always wins over a select whose name merely contains "login".
+    const selectRe = /<select\b([^>]*)>([\s\S]*?)<\/select\s*>/gi;
+    let selectMatch;
+    while ((selectMatch = selectRe.exec(formBody)) !== null) {
+      const attrs = selectMatch[1] || '';
+      const nameMatch = attrs.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!nameMatch) continue;
+      const name = decodeEntities(nameMatch[1] ?? nameMatch[2] ?? nameMatch[3] ?? '').trim();
+      if (!name) continue;
+      let value = '';
+      let firstValue = null;
+      const optionRe = /<option\b([^>]*)>([\s\S]*?)<\/option\s*>/gi;
+      let optionMatch;
+      while ((optionMatch = optionRe.exec(selectMatch[2] || '')) !== null) {
+        const optAttrs = optionMatch[1] || '';
+        const valueMatch = optAttrs.match(/\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        const optValue = decodeEntities(valueMatch ? (valueMatch[1] ?? valueMatch[2] ?? valueMatch[3] ?? '') : String(optionMatch[2] || '').trim());
+        if (firstValue == null) firstValue = optValue;
+        if (/\bselected\b/i.test(optAttrs)) { value = optValue; break; }
+      }
+      if (!value && firstValue != null) value = firstValue;
+      fields.push({ name, type: 'select', value });
+    }
     if (fields.some((f) => f.type === 'password')) {
       return {
         action: decodeEntities(actionMatch ? (actionMatch[1] ?? actionMatch[2] ?? actionMatch[3] ?? '') : '').trim(),
@@ -283,6 +315,60 @@ function detectCaptcha(html) {
 }
 
 /**
+ * Function names defined in a page's inline <script> blocks, for the
+ * login diagnostic (e.g. hex_md5, doLogin, checkForm). Covers function
+ * declarations (`function name(`), assignments (`name = function(`,
+ * `var name = function(`) and arrow functions assigned to a name
+ * (`const name = (...) =>`). Names only — never bodies or values.
+ */
+function extractScriptFunctionNames(html) {
+  const names = new Set();
+  const bodyRe = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  let bodyMatch;
+  while ((bodyMatch = bodyRe.exec(String(html || ''))) !== null) {
+    const body = bodyMatch[1] || '';
+    const patterns = [
+      /function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+      /(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*=\s*function\s*\(/g,
+      /(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/g
+    ];
+    for (const pattern of patterns) {
+      let m;
+      while ((m = pattern.exec(body)) !== null) names.add(m[1]);
+    }
+  }
+  return [...names];
+}
+
+/**
+ * Does this page just bounce the browser back to the login page?
+ *
+ * Live fact (user, 2026-12-08): every protected page on the live OLT
+ * returns `window.top.location.href="login.html";` when the session is
+ * NOT authenticated. Such a page is never a valid page — it is the
+ * firmware saying "not logged in" — and must never be treated as a
+ * successful login or a parseable ONU/MAC/frameset page.
+ *
+ * Strict on purpose: a real authenticated page can carry the same
+ * string in a Logout handler, so the redirect only counts when the
+ * page has NO frameset, NO Logout action and NO login form — i.e. the
+ * page is essentially just the bounce script. Covers the common
+ * spellings (window.top.location.href / top.location / location.href /
+ * location.replace, single or double quotes, optional leading / or ./
+ * and query string).
+ */
+function isLoginRedirectPage(html) {
+  const source = String(html || '');
+  const hasRedirect = /(?:window\.top|top|window|parent|self)?\.?location(?:\.href)?\s*=\s*["'](?:\.\/|\/)?login\.html(?:\?[^"']*)?["']/i.test(source)
+    || /(?:window\.top|top|window|parent|self)?\.?location\.replace\(\s*["'](?:\.\/|\/)?login\.html(?:\?[^"']*)?["']\s*\)/i.test(source);
+  if (!hasRedirect) return false;
+  if (/<frameset[\s>]/i.test(source)) return false;
+  if (/>Logout</.test(source)) return false;
+  if (parseLoginForm(source)) return false;
+  return true;
+}
+
+/**
  * Compact description of what a login page actually contains, for the
  * "structure not recognised" diagnostic: page title, any form found
  * (with its action + field names), <script> srcs, and inline-JS hints
@@ -313,6 +399,11 @@ function describeLoginPage(html) {
   if (/challenge/i.test(source)) jsHints.push('challenge');
   if (/sha\s*256\s*\(|sha256/i.test(source)) jsHints.push('sha256');
   if (jsHints.length) parts.push('inline-JS hints: [' + jsHints.join(', ') + ']');
+  const fnNames = extractScriptFunctionNames(source);
+  if (fnNames.length) parts.push('script functions: [' + fnNames.slice(0, 12).join(', ') + ']');
+  const captchaReason = detectCaptcha(source);
+  parts.push(captchaReason ? 'CAPTCHA/verification: YES (' + captchaReason + ')' : 'CAPTCHA/verification: none detected');
+  if (isLoginRedirectPage(source)) parts.push('login redirect: window.top.location.href="login.html" (not authenticated)');
   return parts.join('; ');
 }
 
@@ -360,22 +451,24 @@ function resolveRedirectLocation(location, requestPath) {
  * (services/olt/vsolWebui.js) imports this list instead of keeping its
  * own copy, so adding a path here fixes every caller.
  *
- * /action/main.html FIRST: confirmed by the user on the live OLT
- * (V-SOL V1601E04-DP, firmware V1.0.2R) — it serves the login form when
- * unauthenticated and the management interface at the same URL once
- * logged in. Then the other /action/ candidates, then the legacy
- * root paths (kept as fallbacks for other firmware builds).
+ * /login.html and / FIRST: live evidence on 2026-12-08 proved the login
+ * does NOT succeed — every protected page returns
+ * `window.top.location.href="login.html";` when the session is not
+ * authenticated, so the login form itself is read from /login.html
+ * (and /) before any /action/ page is assumed. /action/main.html is
+ * kept next: the user reported logging in there on 2026-12-08, and it
+ * serves the login form when unauthenticated on some firmware builds.
+ * Then the other /action/ candidates, then the legacy root paths.
  *
  * ORDER IS LOAD-BEARING: a path that yields a login form but rejects the
  * credentials aborts the loop (authOk:false), so the confirmed page must
  * come before any path that could serve a stale/different form.
  */
 const DEFAULT_LOGIN_PATHS = Object.freeze([
-  '/action/main.html',
+  '/login.html',
+  '/', '/action/main.html',
   '/action/login.html',
   '/action/index.html',
-  '/',
-  '/login.html',
   '/login',
   '/index.html'
 ]);
@@ -390,17 +483,20 @@ function loginError(message, { authOk = null } = {}) {
  * Authenticate against the OLT Web UI.
  *
  * Tries each login path in order (default: DEFAULT_LOGIN_PATHS —
- * /action/main.html first, the confirmed live login page — then the
- * other /action/ candidates, then the legacy root paths). For each page that returns HTTP 200 with a
+ * /login.html and / first, then /action/main.html and the other
+ * /action/ candidates, then the legacy root paths). For each page that returns HTTP 200 with a
  * usable login form, submits the configured username/password with all
- * hidden fields carried as-is. Success = the post-login page no longer
- * shows a password field. A session cookie is NOT required: many VSOL
+ * hidden fields carried as-is, to that form's exact action, with the
+ * cookies received from the login-page GET. Success = the post-login page no longer
+ * shows a password field AND is not a bounce back to login.html. A session cookie is NOT required: many VSOL
  * EPON firmwares run IP-bound sessions (or URL/frame tokens) and never
  * issue a Set-Cookie header — the authenticated frameset/dashboard HTML
  * is the success signal, and subsequent requests simply go without a
  * Cookie header. A login path that already returns the authenticated
  * frameset/dashboard (IP-bound session still alive from an earlier
- * login) is also a success, without a POST. Returns {cookie, loginUrl,
+ * login) is also a success, without a POST. A page that only returns
+ * `window.top.location.href="login.html";` is "Not authenticated /
+ * login rejected", never a success. Returns {cookie, loginUrl,
  * loginPath, cookieIssued, alreadyLoggedIn}. Throws a diagnostic error
  * (HTTP status + path tried) when the login page structure is not
  * recognised, or when the login page is returned again (credentials
@@ -432,8 +528,16 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
         'The panel cannot log in automatically while a verification code is required — disable the CAPTCHA / verification code on the OLT Web UI, then run Test Connection again.'
       );
     }
+
     const form = parseLoginForm(page.body);
     if (!form) {
+      // A page that only bounces back to login.html is NOT an
+      // authenticated page — even if it carries a frameset shell:
+      // check the redirect BEFORE the authenticated-page check.
+      if (isLoginRedirectPage(page.body)) {
+        attempts.push(loginPath + ' (HTTP 200, login redirect — the OLT returned window.top.location.href="login.html"; not a login form, the session is not authenticated)');
+        continue;
+      }
       if (isAuthenticatedPage(page.body)) {
         // No login form because the session is already authenticated
         // (e.g. an IP-bound VSOL session still alive from an earlier
@@ -488,23 +592,41 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
         throw loginError('Web UI login succeeded at ' + submitUrl + ' but the post-login page ' + redirectPath + ' could not be fetched: ' + error.message);
       }
     }
+
     const loginFormStillThere = parseLoginForm(afterLogin.body);
     if (loginFormStillThere) {
       // The server returned the login form again: the credentials were
       // not accepted — whether or not a cookie was issued. Name the
       // returned form exactly (action + field names) so the live login
-      // flow can be read off the diagnostic.
+      // flow can be read off the diagnostic. The login page's own form,
+      // fields, CAPTCHA status and script functions are named too.
       const returnedForm = describeLoginForm(loginFormStillThere);
+      const loginPageDiag = ' Login page served: ' + describeLoginPage(page.body) + '.';
       if (cookie) {
         throw loginError(
           'Web UI login at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + ') issued a cookie but the page still shows a login form (' + returnedForm + ') — the credentials were not accepted. ' +
-          'Check the management username/password stored for this OLT.',
+          'Check the management username/password stored for this OLT.' + loginPageDiag,
           { authOk: false }
         );
       }
       throw loginError(
         'Web UI login rejected the credentials at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the page returned the login form again (' + returnedForm + ') and no session cookie was issued. ' +
-        'Check the management username/password stored for this OLT.',
+        'Check the management username/password stored for this OLT.' + loginPageDiag,
+        { authOk: false }
+      );
+    }
+    if (isLoginRedirectPage(afterLogin.body)) {
+      // The OLT answered the login request with a bounce back to
+      // login.html: the login did NOT establish a session. This is
+      // "Not authenticated / login rejected", never a success — a page
+      // that only says "go to login.html" has no frameset, no Logout
+      // action and no usable content. The login page's own form,
+      // fields, CAPTCHA status and script functions are named so the
+      // live login flow can be read off the diagnostic.
+      throw loginError(
+        'Web UI login rejected at ' + submitUrl + ' (HTTP ' + submitted.status + ' at ' + submitPath + '): the OLT returned window.top.location.href="login.html" after the login request — Not authenticated / login rejected. ' +
+        'The login did not establish a session; check the management username/password stored for this OLT. ' +
+        'Login page served: ' + describeLoginPage(page.body) + '.',
         { authOk: false }
       );
     }
@@ -533,6 +655,8 @@ module.exports = {
   describeLoginForm,
   describeLoginPage,
   detectCaptcha,
+  extractScriptFunctionNames,
+  isLoginRedirectPage,
   extractTitle,
   isAuthenticatedPage,
   resolveRedirectLocation,
