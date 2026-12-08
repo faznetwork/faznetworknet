@@ -34,7 +34,7 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage, describeLoginPage } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage, describeLoginPage, parseLoginForm, fetchLoginJsDiag } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
@@ -756,7 +756,14 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
       try {
         const loginPage = await fetchWebuiPage({ ...opts, path: '/login.html', cookie: login.cookie });
         if (loginPage.status === 200) {
-          loginPageDiag = ' Login page served (GET /login.html): ' + describeLoginPage(loginPage.body) + '.';
+          // When the login page has no <form>, the firmware logs in
+          // from its own JS — surface the login AJAX call too (same
+          // helper as the login step uses).
+          let loginJsDiag = '';
+          if (!parseLoginForm(loginPage.body)) {
+            loginJsDiag = await fetchLoginJsDiag({ ...opts, cookie: login.cookie }, loginPage.body, '/login.html');
+          }
+          loginPageDiag = ' Login page served (GET /login.html): ' + describeLoginPage(loginPage.body) + (loginJsDiag ? ' ' + loginJsDiag : '') + '.';
         }
       } catch (_) {
         // Best effort only — a failed re-fetch must never mask the
@@ -768,6 +775,7 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
         ' Check the management username/password stored for this OLT and run Test Connection again.'
       );
     }
+
     const candidate = parseOnuTable(page.body);
     if (!candidate.rows.length) {
       const title = extractTitle(page.body);
