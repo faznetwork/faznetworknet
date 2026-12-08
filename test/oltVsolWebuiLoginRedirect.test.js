@@ -18,6 +18,12 @@
 //    exact form action, input field names, whether a CAPTCHA /
 //    verification field was detected, and the <script> function names
 //    found in login.html (never passwords or values).
+//  - FOLLOW-UP (this file's (e)/(g)): when the poll itself hits the
+//    bounce on a protected page, it re-fetches GET /login.html and
+//    appends that page's diagnostic (same four items) to the
+//    "Not authenticated / login rejected" error, so Test OLT
+//    Connection shows the live login flow; the re-fetch is best
+//    effort and a failure leaves the auth error standing alone.
 //
 // Mocks below use local HTTP servers only. No live DB, no live OLT, no
 // live network beyond 127.0.0.1.
@@ -59,7 +65,7 @@ const NO_FORM_HTML = `<!DOCTYPE html><html><head><title>VSOL OLT</title></head><
 </body></html>`;
 
 const FRAMESET_HTML = `<!DOCTYPE html><html><head><title>VSOL OLT</title></head>
-<frameset rows="60,*"><frame src="/action/top.html" name="topFrame">
+<frameset rows="60, *"><frame src="/action/top.html" name="topFrame">
 <frameset cols="180,*"><frame src="/action/menu.html" name="menuFrame">
 <frame src="/action/status.html" name="mainFrame"></frameset></frameset></html>`;
 
@@ -89,6 +95,7 @@ function createMockServer(mode) {
   const requests = [];
   const postBodies = [];
   let loggedIn = false; // IP-bound session: no cookie, flag on the server.
+  let loginHtmlGets = 0; // "session-dead-login-gone": the login page vanishes after the first GET.
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     requests.push(req.method + " " + url.pathname);
@@ -136,6 +143,10 @@ function createMockServer(mode) {
     }
     if (url.pathname === "/login.html") {
       if (mode === "login-html-redirect" || mode === "all-redirect") { html(200, REDIRECT_HTML); return; }
+      if (mode === "session-dead-login-gone" && ++loginHtmlGets > 1) {
+        send(404, { "Content-Type": "text/plain" }, "Not found: /login.html");
+        return;
+      }
       html(200, LOGIN_FORM_HTML, { "Set-Cookie": "prelogin=abc123; Path=/" });
       return;
     }
@@ -169,12 +180,12 @@ function createMockServer(mode) {
       return;
     }
     if (url.pathname === "/action/onu_list.html" || url.pathname === "/action/onu_opm_diag.html" || url.pathname === "/onu_opm_diag.html") {
-      if (mode === "session-dead" || mode === "session-dead-discovery") { html(200, REDIRECT_HTML); return; }
+      if (mode === "session-dead" || mode === "session-dead-discovery" || mode === "session-dead-login-gone") { html(200, REDIRECT_HTML); return; }
       html(200, ACTION_ONU_HTML);
       return;
     }
     if (url.pathname === "/action/mac_table.html" || url.pathname === "/mac_table.html") {
-      if (mode === "session-dead" || mode === "session-dead-discovery") { html(200, REDIRECT_HTML); return; }
+      if (mode === "session-dead" || mode === "session-dead-discovery" || mode === "session-dead-login-gone") { html(200, REDIRECT_HTML); return; }
       html(200, ACTION_MAC_HTML);
       return;
     }
@@ -323,7 +334,7 @@ test("(d) every login path bounces: 'structure not recognised' names the redirec
   assert.equal(result.authOk, null);
 });
 
-test("(e) session dies after login: the poll fails as 'Not authenticated / login rejected', never 'no ONU table found'", async () => {
+test("(e) session dies after login: the poll fails as 'Not authenticated / login rejected', never 'no ONU table found', and the error carries the GET /login.html diagnostic", async () => {
   const { port } = await startMock("session-dead");
   await assert.rejects(
     pollDevice(webuiDevice(port)),
@@ -331,12 +342,41 @@ test("(e) session dies after login: the poll fails as 'Not authenticated / login
       assert.match(error.message, /Not authenticated \/ login rejected/);
       assert.match(error.message, /window\.top\.location\.href="login\.html"/);
       assert.doesNotMatch(error.message, /no ONU table found/, "a dead session must not be misreported as a missing table");
+      // The diagnostic is parsed from GET /login.html directly: the
+      // exact form action, input field names/types, CAPTCHA status and
+      // script function names — never field values or passwords.
+      assert.match(error.message, /Login page served \(GET \/login\.html\):/);
+      assert.match(error.message, /action="\/boaform\/formLogin"/, "the diagnostic must name the live form's action");
+      assert.match(error.message, /challengeToken\(hidden\)/);
+      assert.match(error.message, /user\(text\)/);
+      assert.match(error.message, /pass\(password\)/);
+      assert.match(error.message, /loginType\(select\)/);
+      assert.match(error.message, /script functions: \[hex_md5, doLogin\]/);
+      assert.match(error.message, /CAPTCHA\/verification: none detected/);
+      assert.doesNotMatch(error.message, /tok-123/, "hidden field VALUES must never leak into a diagnostic");
+      assert.doesNotMatch(error.message, /oltpass/, "passwords must never leak into a diagnostic");
       return true;
     }
   );
   const result = await testDevice(webuiDevice(port));
   assert.equal(result.reachable, false);
   assert.match(result.error, /Not authenticated \/ login rejected/);
+  assert.match(result.error, /Login page served \(GET \/login\.html\):/, "the diagnostic must survive Test Connection's error cap");
+  assert.match(result.error, /action="\/boaform\/formLogin"/);
+  assert.match(result.error, /script functions: \[hex_md5, doLogin\]/);
+  assert.match(result.error, /CAPTCHA\/verification: none detected/);
+});
+
+test("(g) the /login.html re-fetch is best effort: when it 404s, the auth error still stands without the diagnostic", async () => {
+  const { port } = await startMock("session-dead-login-gone");
+  await assert.rejects(
+    pollDevice(webuiDevice(port)),
+    (error) => {
+      assert.match(error.message, /Not authenticated \/ login rejected/);
+      assert.doesNotMatch(error.message, /Login page served/, "a failed re-fetch must not add a half-built diagnostic");
+      return true;
+    }
+  );
 });
 
 test("(f) frameset discovery skips redirect candidates and says so in its note", async () => {
