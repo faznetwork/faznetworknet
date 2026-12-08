@@ -15,9 +15,11 @@
 //       ALTERs it issues match db/schema.sql verbatim, a fresh DB is a
 //       clean skip, an already-synced DB is a no-op, and a sync failure
 //       never fails the boot;
-//   (b) a NULL / missing `protocol` routes to SNMP everywhere (never
-//       Web UI, never a crash): normaliser, facade, Web UI helper,
-//       controller deviceForPoll, and the admin UI defaults;
+//   (b) the protocol dimension is gone: there is no Web UI protocol to
+//       select anywhere — the facade always polls SNMP, deviceForPoll
+//       carries no protocol/connectionMode, and the admin UI has no
+//       Protocol select. A stored `protocol` value (e.g. 'web-https'
+//       from before the removal) is ignored, never routed on.
 //   (c) initializeDatabase() still runs cleanup -> sync -> schema, in
 //       that order.
 const test = require("node:test");
@@ -26,8 +28,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const db = require("../db");
 const dbInit = require("../db/init");
-const { normalizeProtocol, isWebuiProtocol } = require("../services/olt/vendors");
-const { deviceWebui } = require("../services/olt/vsolWebui");
 const { testDevice } = require("../services/olt");
 const { deviceForPoll } = require("../controllers/oltController");
 
@@ -273,80 +273,55 @@ test("(c) initializeDatabase runs cleanup, then the OLT column sync, then the sc
 });
 
 // ---------------------------------------------------------------------------
-// (b) NULL / missing protocol is SNMP everywhere — never Web UI, never a
-// crash. (The live failure was a missing COLUMN, not a NULL value; these
-// tests pin the NULL handling so a NULL protocol can never be mistaken
-// for a Web UI protocol once the column exists.)
+// (b) The protocol dimension is gone: no Web UI protocol exists anywhere
+// — the facade always polls SNMP, deviceForPoll carries no
+// protocol/connectionMode, and the admin UI has no Protocol select.
+// A stored `protocol` value (e.g. 'web-https' from before the removal)
+// is ignored, never routed on.
 // ---------------------------------------------------------------------------
-test("(b) normalizeProtocol defaults NULL / missing / unknown protocol to snmp", () => {
-  assert.equal(normalizeProtocol(null), "snmp");
-  assert.equal(normalizeProtocol(undefined), "snmp");
-  assert.equal(normalizeProtocol(""), "snmp");
-  assert.equal(normalizeProtocol("   "), "snmp");
-  assert.equal(normalizeProtocol("bogus"), "snmp");
-  assert.equal(normalizeProtocol("SNMP"), "snmp");
-  assert.equal(normalizeProtocol("web-https"), "web-https");
-  assert.equal(normalizeProtocol("web-http"), "web-http");
-});
-
-test("(b) isWebuiProtocol is false for NULL / missing protocol", () => {
-  assert.equal(isWebuiProtocol(null), false, "NULL must never select the Web UI path");
-  assert.equal(isWebuiProtocol(undefined), false);
-  assert.equal(isWebuiProtocol(""), false);
-  assert.equal(isWebuiProtocol("snmp"), false);
-  assert.equal(isWebuiProtocol("web-https"), true, "control: web-https still selects Web UI");
-  assert.equal(isWebuiProtocol("web-http"), true, "control: web-http still selects Web UI");
-});
-
-test("(b) deviceWebui normalises a NULL protocol to snmp", () => {
-  const webui = deviceWebui({ protocol: null, management_ip: "127.0.0.1", management_port: 1101 });
-  assert.equal(webui.protocol, "snmp");
-  const missing = deviceWebui({ management_ip: "127.0.0.1" });
-  assert.equal(missing.protocol, "snmp");
-});
-
-test("(b) deviceForPoll returns protocol snmp for a NULL / missing protocol", () => {
+test("(b) deviceForPoll carries no protocol or connectionMode — only SNMP fields", () => {
   const baseRow = {
     id: 1, vendor: "V-SOL", technology: "epon",
     managementIp: "127.0.0.1", managementPort: 1101,
     managementUsername: null, snmpPort: null, snmpVersion: "v2c",
     snmpCommunityEncrypted: null, encryptedManagementPassword: null,
-    oidOverrides: {}, connectionMode: "direct"
+    oidOverrides: {}
   };
-  assert.equal(deviceForPoll({ ...baseRow, protocol: null }).protocol, "snmp");
-  const { protocol, ...withoutProtocol } = baseRow;
-  void protocol;
-  assert.equal(deviceForPoll(withoutProtocol).protocol, "snmp");
-  assert.equal(deviceForPoll({ ...baseRow, protocol: "web-https" }).protocol, "web-https",
-    "control: an explicit Web UI protocol still passes through");
+  const poll = deviceForPoll({ ...baseRow, protocol: "web-https", connectionMode: "via_mikrotik" });
+  assert.equal(poll.protocol, undefined, "a stored Web UI protocol must not pass through");
+  assert.equal(poll.connectionMode, undefined, "a stored connection mode must not pass through");
+  assert.equal(poll.snmp_port, null);
+  assert.equal(poll.snmp_version, "v2c");
+  assert.equal(poll.management_port, 1101, "the management port is the SNMP fallback port");
 });
 
-test("(b) the OLT facade routes a NULL-protocol VSOL device to SNMP, not Web UI", async () => {
+test("(b) the OLT facade always polls SNMP, whatever the stored protocol says", async () => {
   // Unreachable host on an unused port: the SNMP walk must time out
-  // cleanly and the result must still report protocol 'snmp'.
-  const device = {
-    vendor: "VSOL",
-    technology: "epon",
-    management_ip: "127.0.0.1",
-    management_port: 11619,
-    protocol: null
-  };
-  const result = await testDevice(device, { timeoutMs: 1000 });
-  assert.equal(result.protocol, "snmp", "a NULL protocol must default to SNMP in the facade");
-  assert.equal(result.reachable, false);
-  assert.equal(result.supported, true);
-
-  const missing = await testDevice({ ...device, protocol: undefined }, { timeoutMs: 1000 });
-  assert.equal(missing.protocol, "snmp", "a missing protocol must default to SNMP in the facade");
-  assert.equal(missing.reachable, false);
+  // cleanly, the result must carry no protocol dimension, and a stored
+  // 'web-https' must be ignored — it can never select a Web UI path.
+  for (const protocol of [null, undefined, "web-https", "web-http", "bogus"]) {
+    const device = {
+      vendor: "VSOL",
+      technology: "epon",
+      management_ip: "127.0.0.1",
+      management_port: 11619,
+      protocol
+    };
+    const result = await testDevice(device, { timeoutMs: 1000 });
+    assert.equal(result.protocol, undefined, "no protocol dimension for stored protocol: " + String(protocol));
+    assert.equal(result.protocolVerification, undefined);
+    assert.equal(result.reachable, false);
+    assert.equal(result.supported, true);
+  }
 });
 
-test("(b) the admin UI defaults a NULL protocol to SNMP", () => {
+test("(b) the admin UI has no Protocol select and no connection-mode field", () => {
   const adminEjs = read("views/admin.ejs");
-  assert.ok(adminEjs.includes("function oltProtocolLabel(p){const v=String(p||'snmp')"),
-    "the OLT protocol label defaults a NULL protocol to snmp");
-  assert.ok(adminEjs.includes("oltSetFormField('oltProtocol',device.protocol||'snmp')"),
-    "the OLT edit form fills a NULL protocol as snmp");
-  assert.ok(adminEjs.includes('<option value="snmp" selected>SNMP v2c</option>'),
-    "the protocol select defaults to SNMP v2c");
+  assert.ok(!adminEjs.includes('id="oltProtocol"'), "the OLT form must have no Protocol select");
+  assert.ok(!adminEjs.includes('id="oltConnectionMode"'), "the OLT form must have no connection-mode select");
+  assert.ok(!adminEjs.includes("oltProtocolLabel"), "no protocol label helper may remain");
+  assert.ok(!adminEjs.includes("updateOltProtocolFields"), "no protocol field updater may remain");
+  assert.ok(adminEjs.includes('id="oltName"'), "the simple form keeps the Name field");
+  assert.ok(adminEjs.includes('id="oltManagementIp"'), "the simple form keeps the Host / IP field");
+  assert.ok(adminEjs.includes('id="oltManagementPort"'), "the simple form keeps the Port field");
 });
