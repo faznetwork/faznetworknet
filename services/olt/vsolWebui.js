@@ -23,7 +23,9 @@
  * [...]`, `ponOnuInfo`) — many VSOL firmwares render the tables from
  * JS. A page that matches neither yields a diagnostic naming the
  * discovered links and a sanitized summary of its table/script
- * structure. Missing or unparseable RX power is null, never invented. This protocol is marked needs_verification in
+ * structure. A page that only bounces back to login.html
+ * (`window.top.location.href="login.html"`) is "Not authenticated /
+ * login rejected", never a parseable page. Missing or unparseable RX power is null, never invented. This protocol is marked needs_verification in
  * services/olt/vendors.js and in the facade result.
  *
  * Reading shape matches pollVsol exactly (same fields, same Auto-Match
@@ -32,7 +34,7 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS, extractTitle, resolveRedirectLocation, isLoginRedirectPage } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
@@ -588,6 +590,7 @@ async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
     const framesetCandidates = [...new Set([session?.loginPath || '/action/main.html', '/action/main.html', '/', '/index.html'])];
     let frameset = null;
     let framesetPath = null;
+    let sawLoginRedirect = false;
     for (const candidate of framesetCandidates) {
       let page;
       try {
@@ -596,12 +599,18 @@ async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
         continue;
       }
       if (page.status !== 200) continue;
+      // A bounce back to login.html is not a frameset: the session is
+      // not authenticated, and this candidate names no pages.
+      if (isLoginRedirectPage(page.body)) {
+        sawLoginRedirect = true;
+        continue;
+      }
       if (!extractFrameSrcs(page.body).length && !extractPageLinks(page.body).length) continue;
       frameset = page;
       framesetPath = candidate;
       break;
     }
-    if (!frameset) return { ...empty, note: 'no frameset/menu page found (tried: ' + framesetCandidates.join(', ') + ')' };
+    if (!frameset) return { ...empty, note: 'no frameset/menu page found (tried: ' + framesetCandidates.join(', ') + ')' + (sawLoginRedirect ? '; a candidate returned a login redirect (window.top.location.href="login.html") — the session is not authenticated' : '') };
     const frameSrcs = extractFrameSrcs(frameset.body).slice(0, 4);
     const found = { onu: null, opm: null, mac: null };
     const record = (href, text, basePath) => {
@@ -615,6 +624,7 @@ async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
     for (const src of frameSrcs) {
       if (found.onu && found.opm && found.mac) break;
       const framePath = resolveRedirectLocation(src, framesetPath);
+      const before = { ...found };
       // A frame's own URL can name its page (e.g. onu_list.html).
       record(framePath, '', framesetPath);
       let frame;
@@ -624,6 +634,12 @@ async function discoverWebuiPages(device, session, { timeoutMs = 5000 } = {}) {
         continue;
       }
       if (frame.status !== 200) continue;
+      if (isLoginRedirectPage(frame.body)) {
+        // The frame bounced to login.html: the session is not
+        // authenticated, and this frame's URL names nothing.
+        for (const k of ['onu', 'opm', 'mac']) found[k] = before[k];
+        continue;
+      }
       for (const link of extractPageLinks(frame.body)) record(link.href, link.text, framePath);
     }
     const foundKinds = ['onu', 'opm', 'mac'].filter((k) => found[k]);
@@ -667,6 +683,10 @@ async function getMacTable(device, session = null, { timeoutMs = 5000, discovere
     }
     if (page.status !== 200) {
       attempts.push(path + ' (HTTP ' + page.status + ')');
+      continue;
+    }
+    if (isLoginRedirectPage(page.body)) {
+      attempts.push(path + ' (HTTP 200, login redirect — window.top.location.href="login.html"; the session is not authenticated)');
       continue;
     }
     const parsed = parseMacTable(page.body);
@@ -717,6 +737,17 @@ async function pollWebui(device, { timeoutMs = 5000 } = {}) {
     if (page.status !== 200) {
       attempts.push(path + ' (HTTP ' + page.status + ')');
       continue;
+    }
+    if (isLoginRedirectPage(page.body)) {
+      // The session died between login and this fetch (or the login
+      // never established one): every protected page bounces back to
+      // login.html. This is "Not authenticated / login rejected" —
+      // never "no ONU table found", and there is no point trying the
+      // remaining candidates: they will all bounce the same way.
+      throw new Error(
+        'Not authenticated / login rejected: the OLT returned window.top.location.href="login.html" for ' + path + ' — the login did not establish a session, so every protected page bounces back to login.html. ' +
+        'Check the management username/password stored for this OLT and run Test Connection again.'
+      );
     }
     const candidate = parseOnuTable(page.body);
     if (!candidate.rows.length) {
