@@ -3,11 +3,6 @@ const mikrotikService = require("../services/mikrotikService");
 const deviceCredentials = require("../services/deviceCredentials");
 
 const TYPES = new Set(["mikrotik","olt","onu","ont","access_point","cpe","other"]);
-// Connection protocols for OLT devices (network_devices.protocol).
-// SNMP is the verified VSOL path; Web UI (HTTPS/HTTP) is supported but
-// unverified — see services/olt/vendors.js. Telnet/SSH are accepted and
-// stored but have no live adapter yet.
-const PROTOCOLS = new Set(["snmp","telnet","ssh","web-https","web-http"]);
 function clean(value, max = 240) { return String(value ?? "").trim().slice(0, max); }
 function sendError(res, error) {
   console.error("[Devices API]", error?.message || error);
@@ -88,21 +83,17 @@ exports.create = async (req, res) => {
       if (duplicate.rowCount) return res.status(409).json({success:false,code:"DEVICE_DUPLICATE",message:"A MikroTik device with this name or IP already exists.",duplicate:duplicate.rows[0]});
     }    if (mac && !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) return res.status(400).json({ success: false, message: "Enter a valid MAC address." });
     // OLT-only fields. They are ignored for other device types and are never
-    // returned with the (encrypted) SNMP community value.
-    let connectionMode = "direct";
+    // returned with the (encrypted) SNMP community value. The OLT form is
+    // simple: the protocol is always SNMP and there is no connection mode —
+    // the stored columns keep their safe defaults ('snmp' / 'direct').
+    const connectionMode = "direct";
     let snmpVersion = "v2c";
     let snmpPort = null;
     let snmpCommunityEncrypted = null;
-    let protocol = "snmp";
-    let technology = null;
+    const protocol = "snmp";
+    let technology = "epon";
     let oidOverrides = {};
     if (deviceType === "olt") {
-      const rawProtocol = clean(body.protocol, 20).toLowerCase();
-      if (rawProtocol && !PROTOCOLS.has(rawProtocol)) return res.status(400).json({ success: false, message: "protocol must be one of: snmp, telnet, ssh, web-https, web-http." });
-      if (rawProtocol) protocol = rawProtocol;
-      const rawConnectionMode = clean(body.connectionMode, 20).toLowerCase();
-      if (rawConnectionMode && !["direct", "via_mikrotik"].includes(rawConnectionMode)) return res.status(400).json({ success: false, message: "connectionMode must be 'direct' or 'via_mikrotik'." });
-      if (rawConnectionMode) connectionMode = rawConnectionMode;
       const rawSnmpVersion = clean(body.snmpVersion, 10).toLowerCase();
       if (rawSnmpVersion && !["v2c", "v3"].includes(rawSnmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
       if (rawSnmpVersion) snmpVersion = rawSnmpVersion;
@@ -160,9 +151,9 @@ exports.update = async (req, res) => {
     const existing = await db.query(
       `SELECT device_type AS "deviceType",
               host(management_ip) AS "managementIp",
-              connection_mode AS "connectionMode", snmp_version AS "snmpVersion",
+              snmp_version AS "snmpVersion",
               snmp_port AS "snmpPort", management_port AS "managementPort",
-              management_username AS "managementUsername", protocol
+              management_username AS "managementUsername", technology
          FROM network_devices WHERE id=$1 LIMIT 1`,
       [id]
     );
@@ -189,17 +180,15 @@ exports.update = async (req, res) => {
         [id, name]
       );
       if (duplicate.rowCount) return res.status(409).json({success:false,code:"DEVICE_DUPLICATE",message:"Another OLT device already uses this name.",duplicate:duplicate.rows[0]});
-      const connectionMode = clean(body.connectionMode, 20).toLowerCase() || stored.connectionMode || "direct";
-      if (connectionMode && !["direct", "via_mikrotik"].includes(connectionMode)) return res.status(400).json({ success: false, message: "connectionMode must be 'direct' or 'via_mikrotik'." });
+      const connectionMode = "direct";
       const snmpVersion = clean(body.snmpVersion, 10).toLowerCase() || stored.snmpVersion || "v2c";
       if (snmpVersion && !["v2c", "v3"].includes(snmpVersion)) return res.status(400).json({ success: false, message: "snmpVersion must be 'v2c' or 'v3'." });
       let snmpPort = body.snmpPort === "" ? null : body.snmpPort == null ? stored.snmpPort : Number(body.snmpPort);
       if (snmpPort !== null && (!Number.isInteger(snmpPort) || snmpPort < 1 || snmpPort > 65535)) return res.status(400).json({ success: false, message: "SNMP port must be from 1 to 65535." });
-      const technology = clean(body.technology, 10).toLowerCase();
+      const technology = clean(body.technology, 10).toLowerCase() || stored.technology || "epon";
       if (technology && !["epon", "gpon"].includes(technology)) return res.status(400).json({ success: false, message: "technology must be 'epon' or 'gpon'." });
-      // Absent keeps the stored protocol; absent on a legacy row defaults to 'snmp'.
-      const protocol = clean(body.protocol, 20).toLowerCase() || stored.protocol || "snmp";
-      if (!PROTOCOLS.has(protocol)) return res.status(400).json({ success: false, message: "protocol must be one of: snmp, telnet, ssh, web-https, web-http." });
+      // Protocol is always SNMP; the stored column keeps its safe default.
+      const protocol = "snmp";
       let oidOverrides = null;
       if (body.oidOverrides !== undefined && body.oidOverrides !== null && body.oidOverrides !== "") {
         let parsed = body.oidOverrides;
