@@ -64,6 +64,7 @@ function cookiesFromHeaders(headers, previousCookie) {
   }
   return [...jar.entries()].map(([name, value]) => name + '=' + value).join('; ');
 }
+
 /**
  * One bounded HTTP(S) request. Never hangs: the request is raced against
  * timeoutMs and destroyed on timeout. Returns {status, headers, body, url}.
@@ -179,6 +180,7 @@ function isAuthenticatedPage(html) {
   if (/>Logout</.test(source)) return true;
   return false;
 }
+
 /**
  * Parse the FIRST <form> in an HTML page that contains a password field.
  * Returns {action, method, fields: [{name, type, value}]} or null when no
@@ -273,6 +275,7 @@ function resolveRedirectLocation(location, requestPath) {
   const base = String(requestPath || '/').split('/').slice(0, -1).join('/') || '';
   return (base ? base + '/' : '/') + String(location);
 }
+
 /**
  * Login pages, tried in order. Single source of truth — the VSOL adapter
  * (services/olt/vsolWebui.js) imports this list instead of keeping its
