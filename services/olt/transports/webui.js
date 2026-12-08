@@ -16,11 +16,16 @@
  * connect. The caller passes rejectUnauthorized explicitly; the default
  * is true (verify).
  *
- * HONESTY: the VSOL Web UI login URL, form field names and page paths for
- * the installed firmware are NOT verified against a live OLT. The login
- * flow below is therefore generic — it GETs the login page, parses the
- * HTML form it actually finds (action + input[name] fields, hidden fields
- * carried as-is so any CSRF token survives), detects the username/password
+ * HONESTY: the VSOL Web UI login URL for the installed firmware IS
+ * confirmed by the user on the live OLT (V-SOL V1601E04-DP, firmware
+ * V1.0.2R): the login page is /action/main.html, which serves the login
+ * form when unauthenticated and the management interface at the same URL
+ * once logged in. That path is therefore tried FIRST (see
+ * DEFAULT_LOGIN_PATHS). The login form's field names and the OPM Diag /
+ * MAC page paths are still NOT verified against a live OLT, so the login
+ * flow below stays generic — it GETs the login page, parses the HTML form
+ * it actually finds (action + input[name] fields, hidden fields carried
+ * as-is so any CSRF token survives), detects the username/password
  * fields, and submits them. If no usable form is found, or the page
  * structure is not recognised, the error says so with the HTTP status and
  * the path that was tried — a success is never invented.
@@ -136,9 +141,7 @@ async function fetchWebuiPage({ scheme = 'https', host, port, path = '/', cookie
   const nextCookie = cookiesFromHeaders(first.headers, cookie);
   const location = first.headers && first.headers.location;
   if ([301, 302, 303, 307, 308].includes(first.status) && location) {
-    const redirectPath = String(location).startsWith('http')
-      ? new URL(String(location)).pathname + (new URL(String(location)).search || '')
-      : String(location);
+    const redirectPath = resolveRedirectLocation(location, path);
     const second = await requestWebui({ scheme, host, port, path: redirectPath, method: 'GET', cookie: nextCookie, timeoutMs, rejectUnauthorized });
     return { ...second, cookie: cookiesFromHeaders(second.headers, nextCookie) };
   }
@@ -226,6 +229,55 @@ function resolveFormAction(action, loginPath) {
   return (base ? base + '/' : '/') + action;
 }
 
+/**
+ * Resolve a redirect `Location` against the requesting URL's directory,
+ * mirroring resolveFormAction. An absolute URL keeps its own path; an
+ * absolute path is used as-is; a RELATIVE location (e.g. `main.html`
+ * after a POST to `/action/main.html`) resolves against the requesting
+ * path's directory (`/action/main.html`), NOT against the site root —
+ * passing it verbatim to buildUrl would prefix `/` and lose the
+ * `/action/` base, yielding the wrong `/main.html`.
+ */
+function resolveRedirectLocation(location, requestPath) {
+  if (!location) return null;
+  if (/^https?:\/\//i.test(location)) {
+    try {
+      const parsed = new URL(location);
+      return parsed.pathname + (parsed.search || '');
+    } catch (_) {
+      return requestPath;
+    }
+  }
+  if (String(location).startsWith('/')) return String(location);
+  const base = String(requestPath || '/').split('/').slice(0, -1).join('/') || '';
+  return (base ? base + '/' : '/') + String(location);
+}
+
+/**
+ * Login pages, tried in order. Single source of truth — the VSOL adapter
+ * (services/olt/vsolWebui.js) imports this list instead of keeping its
+ * own copy, so adding a path here fixes every caller.
+ *
+ * /action/main.html FIRST: confirmed by the user on the live OLT
+ * (V-SOL V1601E04-DP, firmware V1.0.2R) — it serves the login form when
+ * unauthenticated and the management interface at the same URL once
+ * logged in. Then the other /action/ candidates, then the legacy
+ * root paths (kept as fallbacks for other firmware builds).
+ *
+ * ORDER IS LOAD-BEARING: a path that yields a login form but rejects the
+ * credentials aborts the loop (authOk:false), so the confirmed page must
+ * come before any path that could serve a stale/different form.
+ */
+const DEFAULT_LOGIN_PATHS = Object.freeze([
+  '/action/main.html',
+  '/action/login.html',
+  '/action/index.html',
+  '/',
+  '/login.html',
+  '/login',
+  '/index.html'
+]);
+
 function loginError(message, { authOk = null } = {}) {
   const error = new Error(message);
   error.authOk = authOk;
@@ -235,8 +287,9 @@ function loginError(message, { authOk = null } = {}) {
 /**
  * Authenticate against the OLT Web UI.
  *
- * Tries each login path in order (default: the site root first, then the
- * common login page paths). For each page that returns HTTP 200 with a
+ * Tries each login path in order (default: DEFAULT_LOGIN_PATHS —
+ * /action/main.html first, the confirmed live login page — then the
+ * other /action/ candidates, then the legacy root paths). For each page that returns HTTP 200 with a
  * usable login form, submits the configured username/password with all
  * hidden fields carried as-is. Success = a session cookie is issued AND
  * the post-login page no longer shows a password field. Returns
@@ -244,12 +297,12 @@ function loginError(message, { authOk = null } = {}) {
  * path tried) when the login page structure is not recognised, or when
  * the credentials are rejected (error.authOk === false).
  */
-async function loginWebui({ scheme = 'https', host, port, username = '', password = '', timeoutMs = 5000, rejectUnauthorized = true, loginPaths = ['/', '/login.html', '/login', '/index.html'] } = {}) {
+async function loginWebui({ scheme = 'https', host, port, username = '', password = '', timeoutMs = 5000, rejectUnauthorized = true, loginPaths = DEFAULT_LOGIN_PATHS } = {}) {
   const target = String(host || '').trim();
   if (!target) throw loginError('Web UI host is required.');
   if (!username) throw loginError('Web UI username is required for protocol ' + (scheme === 'http' ? 'web-http' : 'web-https') + ' (management username).');
   if (!password) throw loginError('Web UI password is required for protocol ' + (scheme === 'http' ? 'web-http' : 'web-https') + ' (management password).');
-  const paths = Array.isArray(loginPaths) && loginPaths.length ? loginPaths : ['/'];
+  const paths = Array.isArray(loginPaths) && loginPaths.length ? loginPaths : DEFAULT_LOGIN_PATHS;
   const attempts = [];
   for (const loginPath of paths) {
     let page;
@@ -298,9 +351,7 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
     let afterLogin = submitted;
     const location = submitted.headers && submitted.headers.location;
     if ([301, 302, 303, 307, 308].includes(submitted.status) && location) {
-      const redirectPath = String(location).startsWith('http')
-        ? new URL(String(location)).pathname + (new URL(String(location)).search || '')
-        : String(location);
+      const redirectPath = resolveRedirectLocation(location, submitPath);
       try {
         afterLogin = await fetchWebuiPage({ scheme, host: target, port, path: redirectPath, cookie, timeoutMs, rejectUnauthorized });
         cookie = cookiesFromHeaders(afterLogin.headers, cookie);
@@ -332,6 +383,7 @@ async function loginWebui({ scheme = 'https', host, port, username = '', passwor
 }
 
 module.exports = {
+  DEFAULT_LOGIN_PATHS,
   boundedTimeout,
   buildUrl,
   requestWebui,

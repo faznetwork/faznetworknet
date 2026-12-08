@@ -7,16 +7,16 @@
  * instead of UDP/161 SNMP. Port 1101 is a TCP forward of the OLT web UI,
  * so SNMP to it times out — this adapter is the answer to that finding.
  *
- * HONESTY — the VSOL Web UI login URL, form field names and OPM Diag page
- * paths for the installed firmware are NOT verified against a live OLT.
- * Nothing here is hardcoded as if it were: the login flow parses whatever
- * form the live login page serves (services/olt/transports/webui.js), the
- * ONU page is found by trying the standard OPM Diag page paths and parsing
- * whatever ONU table the page actually contains, and a page whose
- * structure is not recognised returns a diagnostic (HTTP status + the path
- * tried + what was expected) instead of invented rows. Missing or
- * unparseable RX power is null, never invented. This protocol is marked
- * needs_verification in services/olt/vendors.js and in the facade result.
+ * HONESTY — the VSOL Web UI login URL for the installed firmware IS
+ * confirmed by the user on the live OLT (V-SOL V1601E04-DP, firmware
+ * V1.0.2R): the login page is /action/main.html. The OPM Diag and
+ * learned-MAC page paths are NOT verified against a live OLT — the
+ * /action/ copies below are CANDIDATES, tried alongside the existing
+ * root paths, and a page whose structure is not recognised returns a
+ * diagnostic (HTTP status + the path tried + what was expected) instead
+ * of invented rows. Missing or unparseable RX power is null, never
+ * invented. This protocol is marked needs_verification in
+ * services/olt/vendors.js and in the facade result.
  *
  * Reading shape matches pollVsol exactly (same fields, same Auto-Match
  * inputs): {onuId, onuMac, ponPort, status, rxPowerDbm, txPowerDbm,
@@ -24,19 +24,31 @@
  * differs ('...-webui' instead of '...-snmp'), so upsertReadings,
  * inventoryRowToOnu and autoMatch.js work unchanged.
  */
-const { loginWebui, fetchWebuiPage } = require('./transports/webui');
+const { loginWebui, fetchWebuiPage, DEFAULT_LOGIN_PATHS } = require('./transports/webui');
 const { normalizeMac, statusValue } = require('./vsol');
 const { normalizeProtocol } = require('./vendors');
 
 const WEBUI_SOURCE_AGENT = 'faznetwork-vsol-v1600d4-webui';
 
-// Login pages are tried in order; the site root first (many VSOL builds
-// serve the login form at /), then the common login page paths.
-const LOGIN_PATHS = Object.freeze(['/', '/login.html', '/login', '/index.html']);
+// Login pages are tried in order; /action/main.html first — confirmed
+// by the user as the login page on the live OLT (V-SOL V1601E04-DP,
+// firmware V1.0.2R). Single source of truth: this is the transport's
+// DEFAULT_LOGIN_PATHS, imported, not a second copy — LOGIN_PATHS is kept
+// as an export for compatibility with existing callers/tests.
+const LOGIN_PATHS = DEFAULT_LOGIN_PATHS;
 
 // OPM Diag pages, most specific first. The first page that yields at
-// least one parsed ONU row wins.
+// least one parsed ONU row wins. The /action/ copies come first because
+// the live firmware serves its UI under /action/ (login at
+// /action/main.html); they are CANDIDATES, not verified facts — the
+// root paths are kept as fallbacks for other firmware builds.
 const ONU_PAGE_PATHS = Object.freeze([
+  '/action/onu_opm_diag.html',
+  '/action/opm_diag.html',
+  '/action/opm.html',
+  '/action/onu.html',
+  '/action/pon_onu.html',
+  '/action/onu_list.html',
   '/onu_opm_diag.html',
   '/opm_diag.html',
   '/opm.html',
@@ -48,8 +60,14 @@ const ONU_PAGE_PATHS = Object.freeze([
 // Learned-MAC / FDB pages, most specific first. Best effort only: when
 // none is recognised the poll still succeeds with empty clientMacs and a
 // diagnostic note — learned MACs are enrichment, never a reason to drop
-// telemetry.
+// telemetry. The /action/ copies are CANDIDATES (same /action/ UI base
+// as the confirmed login page), the root paths are kept as fallbacks.
 const MAC_PAGE_PATHS = Object.freeze([
+  '/action/mac_table.html',
+  '/action/mac.html',
+  '/action/onu_mac.html',
+  '/action/fdb.html',
+  '/action/bridge_mac.html',
   '/mac_table.html',
   '/mac.html',
   '/onu_mac.html',
