@@ -268,7 +268,7 @@ test("POST /bind by onuInventoryId writes only ONU identity columns + OLT_ONU_BI
   t.mock.method(db, "query", async (sql, params = []) => {
     calls.push({ sql, params });
     if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [onu] };
-    if (sql.includes("FROM customers WHERE id=$1")) return { rows: [{ id: 7, username: "cust7" }] };
+    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [{ id: 7, username: "cust7" }] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -307,7 +307,7 @@ test("POST /bind by onuMac resolves the latest inventory row for that MAC", asyn
   t.mock.method(db, "query", async (sql, params = []) => {
     calls.push({ sql, params });
     if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: [onu] };
-    if (sql.includes("FROM customers WHERE id=$1")) return { rows: [{ id: 8, username: "cust8" }] };
+    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [{ id: 8, username: "cust8" }] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -322,7 +322,7 @@ test("POST /bind by onuMac resolves the latest inventory row for that MAC", asyn
 test("POST /bind validation: missing customerId -> 400, unknown ONU -> 404, unknown customer -> 404", async (t) => {
   t.mock.method(db, "query", async (sql) => {
     if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [] };
-    if (sql.includes("FROM customers WHERE id=$1")) return { rows: [] };
+    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -337,4 +337,42 @@ test("POST /bind validation: missing customerId -> 400, unknown ONU -> 404, unkn
   const noBody = mockRes();
   await oltController.bindOnu(req({}, { customerId: 7 }), noBody);
   assert.equal(noBody.statusCode, 400);
+});
+
+// Live bug (Dec 9 18:17-18:24 Dhaka): the Bind form's "Customer username
+// or ID" field rejected the customer code "10003" with "Customer not
+// found." — the lookup only matched the INTERNAL numeric id (Dulal's is
+// 1). The bind must resolve id OR username, and must UPDATE the resolved
+// internal id, not the typed code (otherwise the UPDATE matches no row).
+test("POST /bind by customer code resolves the internal id and updates the right row", async (t) => {
+  const calls = [];
+  const onu = inventoryRow({ id: 44, onuId: "EPON0/29:28", onuMac: "A0:94:6A:0A:5C:8E", onuSerial: null, ponPort: "EPON0/29", rxPowerDbm: null, txPowerDbm: null, status: "unknown" });
+  const dulal = { id: 1, username: "10003" };
+  t.mock.method(db, "query", async (sql, params = []) => {
+    calls.push({ sql, params });
+    if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [onu] };
+    if (sql.includes("FROM customers WHERE")) {
+      if (sql.includes("LOWER(username)")) return { rows: (params[0] === 10003 || params[0] === 1) ? [dulal] : [] };
+      return { rows: params[0] === 1 ? [dulal] : [] };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+
+  const res = mockRes();
+  await oltController.bindOnu(req({}, { onuInventoryId: 44, customerId: 10003 }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.deepEqual(res.payload.customer, {
+    id: 1,
+    username: "10003",
+    onuMac: "A0:94:6A:0A:5C:8E",
+    onuSerial: null,
+    oltPonPort: "EPON0/29"
+  });
+  const update = calls.find((c) => c.sql.includes("UPDATE customers SET"));
+  assert.ok(update, "must UPDATE customers");
+  assert.deepEqual(update.params.slice(0, 2), [1, "A0:94:6A:0A:5C:8E"], "UPDATE must target the resolved internal id, not the typed code");
+  const audit = calls.find((c) => c.sql.includes("INSERT INTO audit_logs"));
+  assert.ok(audit, "must write an audit row");
+  assert.equal(audit.params[0], 1);
 });
