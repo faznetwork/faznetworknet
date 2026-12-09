@@ -17,6 +17,10 @@ const deviceCredentials = require('../services/deviceCredentials');
 const { parseOpticalRows } = require('../lib/network/opticalRows');
 const { normalizeMac } = require('../lib/network/macMatcher');
 const { rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
+// VSOL EPON status mapping (MIB 1.3.6.1.4.1.37950.1.1.5.12.1.12.1.5):
+// statusRaw "1" = online, "2" = offline, "3" = los. The RouterOS collector
+// sends status "unknown" and the real SNMP status in raw.statusRaw.
+const { statusValue: vsolStatusValue } = require('../services/olt/vsol');
 const { logAuditAction, getAdminId, getIpAddress } = require('../utils/auditLogger');
 
 const DEVICE_COLUMNS = `
@@ -31,6 +35,7 @@ const DEVICE_COLUMNS = `
   snmp_community_encrypted AS "snmpCommunityEncrypted",
   (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity",
   technology, oid_overrides AS "oidOverrides",
+  last_seen_at AS "lastSeenAt",
   last_test_at AS "lastTestAt",
   last_test_status AS "lastTestStatus",
   last_test_message AS "lastTestMessage"`;
@@ -49,6 +54,21 @@ const CUSTOMER_MATCH_COLUMNS = `
   onu_serial AS "onuSerial", olt_pon_port AS "oltPonPort"`;
 
 const ALLOWED_STATUSES = new Set(['online', 'offline', 'los', 'power_off', 'unknown']);
+
+// A private LAN address (RFC 1918) is unreachable from Render, so probing
+// it always fails with a timeout. The OLT's real health signal is the
+// RouterOS collector push, not a probe.
+function isPrivateIp(host) {
+  const ip = String(host || '').trim();
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
 
 function parseId(value) {
   const id = Number(value);
@@ -104,12 +124,22 @@ function normalizeIncomingReading(reading) {
   }
   const observedRaw = reading.observedAt || reading.observed_at;
   const observedAt = observedRaw ? new Date(observedRaw) : new Date();
+  // The RouterOS collector sends status "unknown" and the real SNMP status
+  // in raw.statusRaw (VSOL EPON: "1" = online, "2" = offline, "3" = los).
+  // Map it so online ONUs are saved as online and counted, instead of
+  // every reading landing as "unknown" and the card showing "0 online".
+  let status = normalizeStatus(reading.status);
+  if (status === 'unknown') {
+    const raw = reading.raw && typeof reading.raw === 'object' ? reading.raw : {};
+    const mapped = vsolStatusValue(raw.statusRaw ?? raw.status_raw ?? null);
+    if (mapped !== 'unknown') status = mapped;
+  }
   return {
     onuId,
     onuMac: mac,
     onuSerial: String(reading.onuSerial || reading.onu_serial || '').trim() || null,
     ponPort: String(reading.ponPort || reading.pon_port || '').trim() || null,
-    status: normalizeStatus(reading.status),
+    status,
     rxPowerDbm,
     txPowerDbm: validPower(reading.txPowerDbm ?? reading.tx_power_dbm),
     learnedMacs: normalizeLearnedMacs(reading),
@@ -508,6 +538,17 @@ async function syncTelemetry(req, res) {
     const normalized = readings.map(normalizeIncomingReading).filter(Boolean);
     const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
     const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+    // A successful collector push proves the device is reachable through
+    // the RouterOS collector. Record it on the device row so the OLT card
+    // shows a real "Inventory last seen" and the stale "Last test: failed —
+    // OLT probe timed out" is replaced by a live status. A device-row
+    // failure must never fail the telemetry push itself.
+    try {
+      await db.query('UPDATE network_devices SET last_seen_at=NOW() WHERE id=$1', [device.id]);
+    } catch (error) {
+      console.warn('[OLT] Could not record collector push last-seen:', error.message);
+    }
+    await updateLastTest(device.id, 'ok', 'Connected via RouterOS collector push');
     return res.json({
       success: true,
       processed,
@@ -529,6 +570,59 @@ async function testOlt(req, res) {
     const device = await loadOltDevice(id);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
+
+    // Private LAN IP (e.g. 172.21.21.2): Render cannot reach it, so probing
+    // would always fail with "OLT probe timed out after 8000ms." and leave
+    // a stale red error on the card. Report whether the RouterOS collector
+    // push is delivering telemetry instead. A reading is stale after 30
+    // minutes (same threshold as the telemetry health bands).
+    if (isPrivateIp(device.managementIp)) {
+      const rows = await loadLatestInventory(device.id);
+      const ponPorts = new Set(rows.map((r) => r.ponPort).filter(Boolean)).size;
+      const lastSeenMs = rows.reduce((latest, r) => {
+        const t = r.observedAt ? new Date(r.observedAt).getTime() : 0;
+        return t > latest ? t : latest;
+      }, 0);
+      const deviceSeenMs = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : 0;
+      const seenMs = Math.max(lastSeenMs, Number.isFinite(deviceSeenMs) ? deviceSeenMs : 0);
+      const lastSeenAt = seenMs ? new Date(seenMs).toISOString() : null;
+      const recent = Boolean(seenMs) && (Date.now() - seenMs <= 30 * 60 * 1000);
+      if (recent) {
+        await updateLastTest(device.id, 'ok', 'Receiving live RouterOS collector telemetry');
+        return res.json({
+          success: true,
+          reachable: true,
+          verified: null,
+          authOk: null,
+          vendor: device.vendor || null,
+          technology: device.technology || null,
+          ponPortsDetected: ponPorts,
+          onuCount: rows.length,
+          error: null,
+          checkedAt,
+          collectorPush: true,
+          lastSeenAt
+        });
+      }
+      const message = lastSeenAt
+        ? 'No recent collector telemetry — last seen ' + lastSeenAt
+        : 'No collector telemetry received yet';
+      await updateLastTest(device.id, 'failed', message);
+      return res.json({
+        success: false,
+        reachable: false,
+        verified: null,
+        authOk: null,
+        vendor: device.vendor || null,
+        technology: device.technology || null,
+        ponPortsDetected: ponPorts,
+        onuCount: rows.length,
+        error: message,
+        checkedAt,
+        collectorPush: true,
+        lastSeenAt
+      });
+    }
 
     let pollDevice;
     try {
@@ -871,7 +965,7 @@ async function oltStatus(req, res) {
   try {
     const devicesResult = await db.query(
       `SELECT id, name, vendor, model, host(management_ip) AS "managementIp",
-              technology,
+              technology, last_seen_at AS "lastSeenAt",
               last_test_status AS "lastTestStatus", last_test_at AS "lastTestAt",
               last_test_message AS "lastTestMessage"
          FROM network_devices WHERE device_type='olt' ORDER BY lower(name), id`
@@ -913,7 +1007,11 @@ async function oltStatus(req, res) {
         lastObservedAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null,
         // The OLT page renders "Inventory last seen" from device.lastSeenAt;
         // the backend only sent lastObservedAt, so the page always showed "—".
-        lastSeenAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null
+        // Prefer the device row's last_seen_at (maintained by every
+        // successful collector push); fall back to the latest inventory row.
+        lastSeenAt: device.lastSeenAt
+          ? new Date(device.lastSeenAt).toISOString()
+          : (lastObservedAt ? new Date(lastObservedAt).toISOString() : null)
       };
     });
     return res.json({ success: true, devices, checkedAt: new Date().toISOString() });

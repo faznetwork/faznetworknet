@@ -366,6 +366,54 @@ test('readings as a single reading object (exact live payload) is accepted', asy
   assert.equal(inserts[0][7], null);
 });
 
+// Live bug (2026-12-09): the OLT card showed "0 online" even though the
+// OLT has online ONUs, because faz-olt-telemetry-v2 sends status "unknown"
+// and the real SNMP status in raw.statusRaw. The VSOL EPON mapping
+// (services/olt/vsol.js statusValue: "1" = online, "2" = offline,
+// "3" = los) applies when the reading status is unknown. An explicit
+// reading status is authoritative and is not overridden by statusRaw.
+test('statusRaw is mapped to online/offline/los when reading status is unknown', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([
+    routerOsReading({ onuId: 'EPON0/1:1', onuMac: '4C:46:D1:B8:6A:51', status: 'unknown', raw: { statusRaw: '1' } }),
+    routerOsReading({ onuId: 'EPON0/1:2', onuMac: '4C:46:D1:B8:6A:52', status: 'unknown', raw: { statusRaw: '2' } }),
+    routerOsReading({ onuId: 'EPON0/1:3', onuMac: '4C:46:D1:B8:6A:53', status: 'unknown', raw: { statusRaw: '3' } }),
+    routerOsReading({ onuId: 'EPON0/1:4', onuMac: '4C:46:D1:B8:6A:54', status: 'unknown', raw: { statusRaw: '9' } }),
+    routerOsReading({ onuId: 'EPON0/1:5', onuMac: '4C:46:D1:B8:6A:55', status: 'online', raw: { statusRaw: '2' } })
+  ])), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 5);
+  assert.deepEqual(inserts.map((p) => p[5]), ['online', 'offline', 'los', 'unknown', 'online']);
+});
+
+// A successful collector push proves the device is reachable through the
+// RouterOS collector. The device row must record last_seen_at and the
+// last-test status must become ok, clearing the stale "OLT probe timed
+// out after 8000ms." error on the OLT card.
+test('a successful push records last_seen_at and clears the stale test error on the device', async (t) => {
+  const calls = [];
+  t.mock.method(db, 'query', async (sql, params = []) => {
+    calls.push({ sql, params });
+    if (sql.includes('INSERT INTO olt_onu_inventory')) return { rows: [], rowCount: 1 };
+    if (sql.includes("lower(name)=lower($1)")) return { rows: [DEVICE_ROW] };
+    if (sql.includes('FROM customers ORDER BY id')) return { rows: [] };
+    return { rows: [] };
+  });
+  t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()])), res);
+  assert.equal(res.statusCode, 200);
+  const seen = calls.find((c) => c.sql.includes('UPDATE network_devices SET last_seen_at'));
+  assert.ok(seen, 'must record last_seen_at on the device');
+  assert.deepEqual(seen.params, [7]);
+  const lastTest = calls.find((c) => c.sql.includes('UPDATE network_devices SET last_test_at'));
+  assert.ok(lastTest, 'must record the last test result on the device');
+  assert.equal(lastTest.params[1], 'ok');
+  assert.equal(lastTest.params[2], 'Connected via RouterOS collector push');
+});
+
 // The EXACT bytes the live script sent at 18:12 on 2026-12-09 (Render log:
 // len=297), delivered as a raw Buffer — the shape RouterOS :fetch actually
 // posts (a bare single reading object, not an array, not a numeric-keyed
