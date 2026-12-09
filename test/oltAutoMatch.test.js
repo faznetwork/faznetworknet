@@ -378,6 +378,44 @@ test("POST /bind by customer code resolves the internal id and updates the right
   assert.equal(audit.params[0], 1);
 });
 
+// Live bug (2026-12-09): the Bind form's "Customer username or ID" field
+// rejected an ALPHANUMERIC username with 400 "customerId is required." —
+// the parseId guard ran before the id-or-username query, so the PR #330
+// query fix was dead code for usernames like shafikul404. The bind must
+// resolve an alphanumeric username and UPDATE the resolved internal id.
+test("POST /bind by alphanumeric username resolves the internal id and updates the right row", async (t) => {
+  const calls = [];
+  const onu = inventoryRow({ id: 45, onuId: "EPON0/29:29", onuMac: "A0:94:6A:0A:5C:8F", onuSerial: null, ponPort: "EPON0/29", rxPowerDbm: null, txPowerDbm: null, status: "unknown" });
+  const shafikul = { id: 42, username: "shafikul404" };
+  t.mock.method(db, "query", async (sql, params = []) => {
+    calls.push({ sql, params });
+    if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [onu] };
+    if (sql.includes("FROM customers WHERE")) {
+      if (sql.includes("LOWER(username)")) return { rows: (String(params[1] || "").toLowerCase() === "shafikul404" || params[0] === 42) ? [shafikul] : [] };
+      return { rows: params[0] === 42 ? [shafikul] : [] };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+
+  const res = mockRes();
+  await oltController.bindOnu(req({}, { onuInventoryId: 45, customerId: "shafikul404" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.deepEqual(res.payload.customer, {
+    id: 42,
+    username: "shafikul404",
+    onuMac: "A0:94:6A:0A:5C:8F",
+    onuSerial: null,
+    oltPonPort: "EPON0/29"
+  });
+  const update = calls.find((c) => c.sql.includes("UPDATE customers SET"));
+  assert.ok(update, "must UPDATE customers");
+  assert.deepEqual(update.params.slice(0, 2), [42, "A0:94:6A:0A:5C:8F"], "UPDATE must target the resolved internal id, not the typed username");
+  const audit = calls.find((c) => c.sql.includes("INSERT INTO audit_logs"));
+  assert.ok(audit, "must write an audit row");
+  assert.equal(audit.params[0], 42);
+});
+
 // Audit (2026-12-09): the system was reported to process/match only ONE
 // customer (and the wrong one). These tests prove the matcher handles
 // MANY customers and MANY ONUs, and never guesses when the evidence is
