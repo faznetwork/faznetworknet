@@ -83,10 +83,32 @@
     # (e.g. -2050 = -20.5 dBm). Convert only when the magnitude is outside
     # the dBm range (-50..10); a value already in dBm passes through.
     # Unparseable values become "" and the panel stores NULL for them.
+    # NOTE: the conversion is kept OUT of the :onerror blocks on purpose.
+    # A :local + nested :if inside :onerror failed to parse on the live
+    # router ("expected end of command"). Only a plain :set goes in
+    # :onerror; the scaling happens in plain :if blocks below, and the
+    # two halves of the range check are separate :if lines, with no
+    # logical-OR operator anywhere in the script.
     :local rxPowerDbm "";
     :local txPowerDbm "";
-    :onerror e in={ :local rxNum [:tonum $rxRaw]; :if (($rxNum < -50) || ($rxNum > 10)) do={ :set rxNum ($rxNum * 0.01); } :set rxPowerDbm $rxNum; } do={ :set rxPowerDbm ""; }
-    :onerror e in={ :local txNum [:tonum $txRaw]; :if (($txNum < -50) || ($txNum > 10)) do={ :set txNum ($txNum * 0.01); } :set txPowerDbm $txNum; } do={ :set txPowerDbm ""; }
+    :local rxNum "";
+    :local txNum "";
+    :onerror e in={ :set rxNum [:tonum $rxRaw]; } do={ :set rxNum ""; }
+    :onerror e in={ :set txNum [:tonum $txRaw]; } do={ :set txNum ""; }
+    :if ([:typeof $rxNum] = "num") do={
+      :if ($rxNum < -50) do={ :set rxNum ($rxNum * 0.01); }
+      :if ($rxNum > 10) do={ :set rxNum ($rxNum * 0.01); }
+      :set rxPowerDbm $rxNum;
+    } else={
+      :set rxPowerDbm "";
+    }
+    :if ([:typeof $txNum] = "num") do={
+      :if ($txNum < -50) do={ :set txNum ($txNum * 0.01); }
+      :if ($txNum > 10) do={ :set txNum ($txNum * 0.01); }
+      :set txPowerDbm $txNum;
+    } else={
+      :set txPowerDbm "";
+    }
     :local reading {"onuId"=$onuId;"onuMac"=$mac;"ponPort"=$ponPort;"status"="unknown";"rxPowerDbm"=$rxPowerDbm;"txPowerDbm"=$txPowerDbm;"sourceAgent"="RouterOS-SNMP-VSOL";"raw"={"snmpIndex"=$key;"statusRaw"=$statusRaw;"ponRaw"=$ponRaw;"onuIdRaw"=$onuRaw;"rxRaw"=$rxRaw;"txRaw"=$txRaw}};
     :set readings ($readings, $reading);
     :set count ($count + 1);
