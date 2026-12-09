@@ -271,3 +271,60 @@ test('readings as a non-numeric-keyed object still returns 400', async (t) => {
   assert.equal(res.statusCode, 400);
   assert.match(res.payload.message, /readings must be an array/);
 });
+
+// The script sends the ONU MAC exactly as the SNMP walk returns it — a
+// raw octet string, never converted to colon-hex (faz-olt-telemetry-v2:
+// :local mac ($item->"value") goes straight into "onuMac"). A raw
+// double-quote (0x22) or backslash (0x5C) byte inside that value breaks
+// JSON.parse, and PR #326's control-byte retry covers neither byte. PR
+// #327 merged and deployed live (b41112c, Dec 9 17:10 Dhaka) yet the
+// manual run at 17:12 still 400'd, so the body itself must be
+// unparseable. The endpoint must repair those bytes inside string
+// values — the bad MAC then fails per-row, never the whole batch — and
+// log the exact 400 cause with a body preview so the next run shows
+// what the router actually sent.
+test('raw double-quote byte inside onuMac is repaired, good rows still accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  // A raw " byte in the middle of the MAC value, as a binary SNMP
+  // octet string can produce. Strict JSON.parse throws on it.
+  const text = '{"oltId":"V-SOL-V1601E04-DP","readings":[{"onuId":"EPON0/1:2","onuMac":"4C:46"D1:B8:6A:56","ponPort":"EPON0/1","status":"unknown","rxPowerDbm":"-20.50","txPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","raw":{"snmpIndex":"1.2","statusRaw":"1","ponRaw":"1","onuIdRaw":"2","rxRaw":"-2050","txRaw":""}},{"onuId":"EPON0/1:3","onuMac":"4C:46:D1:B8:6A:57","ponPort":"EPON0/1","status":"unknown","rxPowerDbm":"-21.00","txPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","raw":{"snmpIndex":"1.3","statusRaw":"1","ponRaw":"1","onuIdRaw":"3","rxRaw":"-2100","txRaw":""}}]}';
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(Buffer.from(text, 'utf8')), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 1);
+  assert.equal(res.payload.skipped, 1);
+  assert.deepEqual(inserts.map((p) => p[1]), ['EPON0/1:3']);
+});
+
+test('raw backslash byte inside onuMac is repaired, good rows still accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  // A raw \ byte followed by 'D': "\D" is not a valid JSON escape, so
+  // strict JSON.parse throws on it.
+  const text = '{"oltId":"V-SOL-V1601E04-DP","readings":[{"onuId":"EPON0/1:2","onuMac":"4C:46\\D1:B8:6A:56","ponPort":"EPON0/1","status":"unknown","rxPowerDbm":"-20.50","txPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","raw":{"snmpIndex":"1.2","statusRaw":"1","ponRaw":"1","onuIdRaw":"2","rxRaw":"-2050","txRaw":""}},{"onuId":"EPON0/1:3","onuMac":"4C:46:D1:B8:6A:57","ponPort":"EPON0/1","status":"unknown","rxPowerDbm":"-21.00","txPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","raw":{"snmpIndex":"1.3","statusRaw":"1","ponRaw":"1","onuIdRaw":"3","rxRaw":"-2100","txRaw":""}}]}';
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(Buffer.from(text, 'utf8')), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 1);
+  assert.equal(res.payload.skipped, 1);
+  assert.deepEqual(inserts.map((p) => p[1]), ['EPON0/1:3']);
+});
+
+test('sanitizeCollectorJson leaves valid JSON unchanged', async () => {
+  const text = JSON.stringify(routerOsBody([routerOsReading()]));
+  assert.equal(oltController.sanitizeCollectorJson(text), text);
+  assert.equal(oltController.sanitizeCollectorJson('{"a":"x\\"y"}'), '{"a":"x\\"y"}');
+});
+
+test('parseCollectorBody reports whether the body needed repair', async () => {
+  const good = oltController.parseCollectorBody(JSON.stringify(routerOsBody([routerOsReading()])));
+  assert.equal(good.repaired, false);
+  assert.equal(good.body.oltId, 'V-SOL-V1601E04-DP');
+  const withControl = oltController.parseCollectorBody(Buffer.from('{"oltId":"V-SOL-V1601E04-DP","readings":[],"x":"a\0b"}', 'utf8'));
+  assert.equal(withControl.repaired, true);
+  assert.equal(withControl.body.oltId, 'V-SOL-V1601E04-DP');
+  assert.throws(() => oltController.parseCollectorBody(Buffer.from('{not json', 'utf8')));
+});
