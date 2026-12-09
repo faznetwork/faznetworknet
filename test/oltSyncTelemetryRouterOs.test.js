@@ -218,3 +218,56 @@ test('unknown oltId still 404', async (t) => {
   await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()], 'NO-SUCH-OLT')), res);
   assert.equal(res.statusCode, 404);
 });
+
+// RouterOS :serialize renders an array as a JSON object with numeric keys
+// ({"0": {...}, "1": {...}}) instead of a JSON array. The live script
+// builds readings exactly this way ([:toarray ""] + append), so the
+// endpoint must accept the numeric-keyed object form. On 2026-12-09 the
+// manual run still 400'd AFTER PR #326 was proven live on Render, and
+// 'readings must be an array.' is the only remaining 400 that fits.
+test('readings as a numeric-keyed object is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  const readings = {
+    0: routerOsReading(),
+    1: routerOsReading({ onuId: 'EPON0/1:3', onuMac: '4C:46:D1:B8:6A:57', rxPowerDbm: '', txPowerDbm: '' }),
+    10: routerOsReading({ onuId: 'EPON0/2:1', onuMac: '4C:46:D1:B8:6A:58', rxPowerDbm: -20, txPowerDbm: 2 })
+  };
+  await oltController.syncTelemetry(syncReq({ oltId: 'V-SOL-V1601E04-DP', readings }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 3);
+  assert.equal(res.payload.skipped, 0);
+  assert.equal(res.payload.oltDeviceId, 7);
+  // Values are processed in numeric key order (0, 1, 10 — not
+  // lexicographic, which would put "10" before "1").
+  assert.deepEqual(inserts.map((p) => p[1]), ['EPON0/1:2', 'EPON0/1:3', 'EPON0/2:1']);
+  const emptyPowerRow = inserts.find((p) => p[1] === 'EPON0/1:3');
+  assert.equal(emptyPowerRow[6], null);
+  assert.equal(emptyPowerRow[7], null);
+  const goodRow = inserts.find((p) => p[1] === 'EPON0/1:2');
+  assert.equal(goodRow[6], -20.5);
+  assert.equal(goodRow[7], 1.2);
+  const numericRow = inserts.find((p) => p[1] === 'EPON0/2:1');
+  assert.equal(numericRow[6], -20);
+  assert.equal(numericRow[7], 2);
+});
+
+test('readings as a single-entry numeric-keyed object is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq({ oltId: 'V-SOL-V1601E04-DP', readings: { 0: routerOsReading() } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 1);
+});
+
+test('readings as a non-numeric-keyed object still returns 400', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq({ oltId: 'V-SOL-V1601E04-DP', readings: { a: routerOsReading() } }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.payload.message, /readings must be an array/);
+});
