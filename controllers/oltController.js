@@ -334,18 +334,88 @@ function checkCollectorToken(req, res) {
   return true;
 }
 
+// One-line preview of a collector body for the Render log: first 300
+// chars, non-printable bytes escaped, so raw SNMP bytes are visible.
+// The body never carries the collector token (it travels in the header).
+function bodyPreview(raw) {
+  const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+  let out = '';
+  for (const ch of text.slice(0, 300)) {
+    const code = ch.codePointAt(0);
+    if (code < 0x20 || code === 0x7f) out += '\\x' + code.toString(16).padStart(2, '0');
+    else if (code > 0x7e) out += '\\u' + code.toString(16).padStart(4, '0');
+    else out += ch;
+  }
+  return out;
+}
+
+// RouterOS :serialize emits SNMP octet-string bytes raw into the JSON
+// text. A raw double-quote (0x22) or backslash (0x5C) inside a string
+// value breaks JSON.parse, and the control-byte retry does not cover
+// either byte. Walk the text tracking string state and repair exactly
+// those bytes: a " inside a string is data unless the next
+// non-whitespace char is a structural one (: , } ]), in which case it
+// closes the string; a \ is kept only when it starts a valid JSON
+// escape, otherwise the backslash itself is escaped. Control bytes
+// become spaces. Valid JSON passes through unchanged.
+function sanitizeCollectorJson(text) {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!inString) {
+      out += ch;
+      if (ch === '"') inString = true;
+      continue;
+    }
+    if (ch === '\\') {
+      const next = text[i + 1];
+      if (next !== undefined && '"\\/bfnrtu'.includes(next)) {
+        out += ch + next;
+        i += 1;
+      } else {
+        out += '\\\\';
+      }
+      continue;
+    }
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j += 1;
+      const next = text[j];
+      if (next === ':' || next === ',' || next === '}' || next === ']') {
+        out += ch;
+        inString = false;
+      } else {
+        out += '\\"';
+      }
+      continue;
+    }
+    out += ch < ' ' ? ' ' : ch;
+  }
+  return out;
+}
+
 // Parse a collector body that arrived as raw bytes or text. Strict
 // JSON.parse first; if RouterOS emitted raw control bytes (e.g. from
-// binary SNMP octet-string MACs), retry with them replaced by spaces —
-// values they corrupt are rejected per-row downstream, never the
-// whole batch. Throws when the text is not JSON at all.
+// binary SNMP octet-string MACs), retry with them replaced by spaces;
+// finally retry with sanitizeCollectorJson (raw " and \ inside string
+// values). Values the repairs corrupt are rejected per-row downstream,
+// never the whole batch. Returns { body, repaired }; throws when the
+// text is not JSON at all.
 function parseCollectorBody(raw) {
   const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
   try {
-    return JSON.parse(text);
+    return { body: JSON.parse(text), repaired: false };
   } catch (_) {
-    return JSON.parse(text.replace(/[\u0000-\u001F]/g, ' '));
+    // fall through to the repair attempts
   }
+  const cleaned = text.replace(/[\u0000-\u001F]/g, ' ');
+  try {
+    return { body: JSON.parse(cleaned), repaired: true };
+  } catch (_) {
+    // fall through to the string-aware repair
+  }
+  return { body: JSON.parse(sanitizeCollectorJson(text)), repaired: true };
 }
 
 // RouterOS :serialize renders an array as a JSON object with numeric keys
@@ -370,30 +440,54 @@ async function syncTelemetry(req, res) {
   try {
     if (!checkCollectorToken(req, res)) return;
     let body = req.body;
+    // Raw text for the log, so a 400 shows exactly what the router
+    // sent. The body never carries the collector token.
+    let previewText = Buffer.isBuffer(body) || typeof body === 'string'
+      ? (Buffer.isBuffer(body) ? body.toString('utf8') : body)
+      : null;
+    const log400 = (reason) => {
+      const text = previewText !== null ? previewText : JSON.stringify(body);
+      console.info('[OLT sync-telemetry] 400 ' + reason + ' len=' + text.length + ' preview=' + bodyPreview(text));
+    };
+    const applyParsed = (parsed) => {
+      body = parsed.body;
+      if (parsed.repaired) {
+        console.info('[OLT sync-telemetry] repaired body len=' + previewText.length + ' preview=' + bodyPreview(previewText));
+      }
+    };
     if (Buffer.isBuffer(body) || typeof body === 'string') {
       // Raw body (route captured it regardless of Content-Type) or a
       // JSON string (text content-type). Unparseable bodies get an
       // honest 400 instead of falling through to 'oltId is required.'
       try {
-        body = parseCollectorBody(body);
+        applyParsed(parseCollectorBody(body));
       } catch (_) {
+        log400('Invalid JSON body.');
         return sendError(res, 400, 'Invalid JSON body.');
       }
     } else if (body && typeof body === 'object' && !body.oltId && !body.readings) {
       // Form-mangled body: the JSON text arrived as a single form key.
       const keys = Object.keys(body);
       if (keys.length === 1 && keys[0].trim().startsWith('{')) {
+        previewText = keys[0];
         try {
-          body = parseCollectorBody(keys[0]);
+          applyParsed(parseCollectorBody(keys[0]));
         } catch (_) {
+          log400('Invalid JSON body.');
           return sendError(res, 400, 'Invalid JSON body.');
         }
       }
     }
     body = body || {};
-    if (!body.oltId) return sendError(res, 400, 'oltId is required.');
+    if (!body.oltId) {
+      log400('oltId is required.');
+      return sendError(res, 400, 'oltId is required.');
+    }
     const readings = normalizeReadings(body.readings);
-    if (!readings) return sendError(res, 400, 'readings must be an array.');
+    if (!readings) {
+      log400('readings must be an array.');
+      return sendError(res, 400, 'readings must be an array.');
+    }
     const device = await resolveOltDevice(body.oltId);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const { processed, skipped } = await upsertReadings(device.id, readings);
@@ -807,6 +901,8 @@ module.exports = {
   oltInventory,
   // Exported for testability (no HTTP involved).
   deviceForPoll,
+  parseCollectorBody,
+  sanitizeCollectorJson,
   normalizeIncomingReading,
   upsertReadings,
   rederiveCustomerCache,
