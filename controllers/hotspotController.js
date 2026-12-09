@@ -1072,11 +1072,15 @@ async function getSubscriberUsageDetails(req, res) {
     const voucher = await findHotspotVoucherByIdentifier(identifier);
     if (!voucher) return res.status(404).json({ success: false, message: "Hotspot subscriber not found." });
 
-    const [profileMetaMap, routerUser, activeSession, routerProfiles, paymentsRes] = await Promise.all([
+    const [profileMetaMap, liveSnapshot, paymentsRes] = await Promise.all([
       readProfileMetadata().catch(() => ({})),
-      mikrotikService.getHotspotUser(voucher.username).catch(() => null),
-      mikrotikService.getHotspotActiveSession(voucher.username).catch(() => null),
-      mikrotikService.getHotspotProfiles().catch(() => []),
+      mikrotikService.getHotspotSubscriberLiveSnapshot(
+        { username: voucher.username, macAddress: voucher.mac_address },
+        { operationTimeoutMs: 20000, handshakeTimeoutMs: 20000 }
+      ).catch((err) => {
+        console.warn("[HOTSPOT USAGE] Live snapshot unavailable:", err?.message || err);
+        return { routerUser: null, activeSession: null, routerProfiles: [] };
+      }),
       db.query(
         `SELECT DISTINCT ON (t.id)
                 t.id AS transaction_id, t.trx_id, t.channel, t.amount, t.status,
@@ -1093,6 +1097,9 @@ async function getSubscriberUsageDetails(req, res) {
         [voucher.id, voucher.transaction_id || null, voucher.username || "", String(voucher.phone || "").trim()]
       ).catch(() => ({ rows: [] }))
     ]);
+    const routerUser = liveSnapshot?.routerUser || null;
+    const activeSession = liveSnapshot?.activeSession || null;
+    const routerProfiles = Array.isArray(liveSnapshot?.routerProfiles) ? liveSnapshot.routerProfiles : [];
 
     if (routerUser || activeSession) {
       await recordHotspotSample(db.query.bind(db), voucher, { userRow: routerUser, activeSession }).catch((err) => {

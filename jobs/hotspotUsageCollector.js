@@ -63,9 +63,12 @@ async function collectHotspotUsage() {
     }
 
     const userByName = new Map();
+    const userByMac = new Map();
     for (const u of Array.isArray(routerUsers) ? routerUsers : []) {
       const key = normalizeKey(u.username);
       if (key) userByName.set(key, u);
+      const macKey = normalizeMacKey(u.macAddress) || normalizeMacKey(u.username);
+      if (macKey) userByMac.set(macKey, u);
     }
 
     const activeByName = new Map();
@@ -81,7 +84,7 @@ async function collectHotspotUsage() {
     for (const voucher of vouchersRes.rows || []) {
       const nameKey = normalizeKey(voucher.username);
       const macKey = normalizeMacKey(voucher.mac_address) || normalizeMacKey(voucher.username);
-      const userRow = (nameKey && userByName.get(nameKey)) || null;
+      const userRow = (nameKey && userByName.get(nameKey)) || (macKey && userByMac.get(macKey)) || null;
       const activeSession = (nameKey && activeByName.get(nameKey)) || (macKey && activeByMac.get(macKey)) || null;
       if (!userRow && !activeSession) continue;
       try {

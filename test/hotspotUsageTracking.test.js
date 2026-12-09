@@ -209,6 +209,69 @@ test('hotspotController quick actions: disconnectSubscriberSession and unlockSub
   assert.equal(clearedMacUser, 'AA:BB:CC:DD:EE:77');
 });
 
+test('getSubscriberUsageDetails matches live active session by MAC fallback and returns Online, IP, Uptime, Traffic & sessionId', async (t) => {
+  let receivedArgs = null;
+  t.mock.method(mikrotikService, 'getHotspotSubscriberLiveSnapshot', async (args) => {
+    receivedArgs = args;
+    return {
+      activeSession: {
+        id: '*7100470A',
+        username: 'CA:3E:69:AD:93:A4',
+        address: '10.71.0.113',
+        macAddress: 'CA:3E:69:AD:93:A4',
+        uptime: '35m44s',
+        bytesIn: 5249966,
+        bytesOut: 29349298,
+        sessionTimeLeft: '4w1d23h24m16s',
+        idleTime: '0s',
+        server: 'hotspot1',
+        profile: ''
+      },
+      routerUser: {
+        id: '*12',
+        username: 'CA:3E:69:AD:93:A4',
+        profile: '30-Day',
+        uptime: '35m44s',
+        limitBytesTotal: 0,
+        limitUptime: '',
+        bytesIn: 0,
+        bytesOut: 0
+      },
+      routerProfiles: [{ id: '*1', name: '30-Day', sessionTimeout: '30d' }]
+    };
+  });
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('FROM hotspot_vouchers')) {
+      return {
+        rows: [{
+          id: 129, username: 'LM8O', customer_name: 'Rabbi', phone: '01700000129',
+          mac_address: 'CA:3E:69:AD:93:A4', profile: '30-Day', validity: '30d',
+          price: 300, status: 'active', server: 'hotspot1', mac_lock: true,
+          expires_at: new Date(Date.now() + 29 * 86400000).toISOString(),
+          first_login_at: new Date().toISOString(), created_at: new Date().toISOString()
+        }]
+      };
+    }
+    if (sql.includes("FROM app_settings WHERE key='hotspot_profile_metadata'")) {
+      return { rows: [{ value: JSON.stringify({ '30-Day': { validityUnit: 'days', validityValue: 30 } }) }] };
+    }
+    return { rows: [] };
+  });
+
+  const res = mockRes();
+  await hotspotController.getSubscriberUsageDetails({ params: { id: '129' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(receivedArgs.username, 'LM8O');
+  assert.equal(receivedArgs.macAddress, 'CA:3E:69:AD:93:A4');
+  assert.equal(res.payload.liveSession.online, true);
+  assert.equal(res.payload.liveSession.sessionId, '*7100470A');
+  assert.equal(res.payload.liveSession.ip, '10.71.0.113');
+  assert.equal(res.payload.liveSession.uptime, '35m44s');
+  assert.equal(res.payload.liveSession.bytesOut, 29349298);
+  assert.equal(res.payload.liveSession.bytesIn, 5249966);
+});
+
 test('Hotspot Subscriber 360 UI includes live session, dynamic usage/quota, quick actions, and payment history', () => {
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'hotspot-users-clean.js'), 'utf8');
   for (const token of [

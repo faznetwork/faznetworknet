@@ -1056,6 +1056,7 @@ class MikroTikService {
         id: this._str(item[".id"]), username: this._str(item.name), password: this._str(item.password),
         profile: this._str(item.profile), disabled: this._bool(item.disabled), server: this._str(item.server),
         comment: this._str(item.comment), comment_phone: "", uptime: this._str(item.uptime),
+        macAddress: this._str(item["mac-address"]),
         limitUptime: this._str(item["limit-uptime"]), limitBytesTotal: this._number(item["limit-bytes-total"]),
         bytesIn: this._number(item["bytes-in"]), bytesOut: this._number(item["bytes-out"]), raw: item
       })).filter((item) => item.username);
@@ -1312,25 +1313,90 @@ class MikroTikService {
       return {username,profile,comment,passwordUpdated:true,credentials:"mac",updated:true};
     });
   }
-  async getHotspotUser(usernameValue) {
-    const username=this._str(usernameValue).trim();
-    if(!username||username.length>100) throw new Error("A valid Hotspot username is required.");
+  async getHotspotUser(usernameValue, macAddressValue = "") {
+    const username=this._str(usernameValue).trim().toLowerCase();
+    const targetMac=normalizeHotspotMac(macAddressValue) || normalizeHotspotMac(usernameValue);
+    if(!username && !targetMac) throw new Error("A valid Hotspot username or MAC address is required.");
     return this._withConnection("Hotspot user lookup",async(connection)=>{
       const rows=await connection.write("/ip/hotspot/user/print");
-      const item=(Array.isArray(rows)?rows:[]).find(row=>this._str(row.name).toLowerCase()===username.toLowerCase());
+      const list=Array.isArray(rows)?rows:[];
+      const item=list.find(row=>username && this._str(row.name).trim().toLowerCase()===username)
+        || (targetMac ? list.find(row=>normalizeHotspotMac(row["mac-address"])===targetMac || normalizeHotspotMac(row.name)===targetMac) : null);
       if(!item) return null;
-      return {id:this._str(item[".id"]),username:this._str(item.name),password:this._str(item.password),profile:this._str(item.profile),disabled:this._bool(item.disabled),limitUptime:this._str(item["limit-uptime"]),limitBytesTotal:this._number(item["limit-bytes-total"]),comment:this._str(item.comment),bytesIn:this._number(item["bytes-in"]),bytesOut:this._number(item["bytes-out"]),raw:item};
+      return {id:this._str(item[".id"]),username:this._str(item.name),password:this._str(item.password),profile:this._str(item.profile),disabled:this._bool(item.disabled),uptime:this._str(item.uptime),macAddress:this._str(item["mac-address"]),limitUptime:this._str(item["limit-uptime"]),limitBytesTotal:this._number(item["limit-bytes-total"]),comment:this._str(item.comment),bytesIn:this._number(item["bytes-in"]),bytesOut:this._number(item["bytes-out"]),raw:item};
     });
   }
-  async getHotspotActiveSession(usernameValue) {
-    const username=this._str(usernameValue).trim();
-    if(!username||username.length>100) throw new Error("A valid Hotspot username is required.");
+  async getHotspotActiveSession(usernameValue, macAddressValue = "") {
+    const username=this._str(usernameValue).trim().toLowerCase();
+    const targetMac=normalizeHotspotMac(macAddressValue) || normalizeHotspotMac(usernameValue);
+    if(!username && !targetMac) throw new Error("A valid Hotspot username or MAC address is required.");
     return this._withConnection("Hotspot active session lookup",async(connection)=>{
       const rows=await connection.write("/ip/hotspot/active/print");
-      const item=(Array.isArray(rows)?rows:[]).find(row=>this._str(row.user).toLowerCase()===username.toLowerCase());
+      const list=Array.isArray(rows)?rows:[];
+      const item=list.find(row=>username && this._str(row.user).trim().toLowerCase()===username)
+        || (targetMac ? list.find(row=>normalizeHotspotMac(row["mac-address"])===targetMac || normalizeHotspotMac(row.user)===targetMac) : null);
       if(!item) return null;
-      return {username:this._str(item.user),address:this._str(item.address),uptime:this._str(item.uptime),bytesIn:this._number(item["bytes-in"]),bytesOut:this._number(item["bytes-out"]),mac:this._str(item["mac-address"])};
+      const macAddress=this._str(item["mac-address"]);
+      return {id:this._str(item[".id"]),username:this._str(item.user),address:this._str(item.address),macAddress,mac:macAddress,uptime:this._str(item.uptime),bytesIn:this._number(item["bytes-in"]),bytesOut:this._number(item["bytes-out"]),sessionTimeLeft:this._str(item["session-time-left"]),idleTime:this._str(item["idle-time"]),server:this._str(item.server),profile:this._str(item.profile),raw:item};
     });
+  }
+  async getHotspotSubscriberLiveSnapshot({ username = "", macAddress = "" } = {}, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const targetUser = this._str(username).trim().toLowerCase();
+    const targetMac = normalizeHotspotMac(macAddress) || normalizeHotspotMac(username);
+    if (!targetUser && !targetMac) return { routerUser: null, activeSession: null, routerProfiles: [] };
+    return this._withConnection("Hotspot subscriber live snapshot", async (connection) => {
+      const [activeRows, userRows, profileRows] = await Promise.all([
+        connection.write("/ip/hotspot/active/print").catch(() => []),
+        connection.write("/ip/hotspot/user/print").catch(() => []),
+        connection.write("/ip/hotspot/user/profile/print").catch(() => [])
+      ]);
+      const actives = Array.isArray(activeRows) ? activeRows : [];
+      const activeHit = actives.find((row) => targetUser && this._str(row.user).trim().toLowerCase() === targetUser)
+        || (targetMac ? actives.find((row) => normalizeHotspotMac(row["mac-address"]) === targetMac || normalizeHotspotMac(row.user) === targetMac) : null);
+      const activeSession = activeHit ? {
+        id: this._str(activeHit[".id"]),
+        username: this._str(activeHit.user),
+        address: this._str(activeHit.address),
+        macAddress: this._str(activeHit["mac-address"]),
+        uptime: this._str(activeHit.uptime),
+        bytesIn: this._number(activeHit["bytes-in"]),
+        bytesOut: this._number(activeHit["bytes-out"]),
+        sessionTimeLeft: this._str(activeHit["session-time-left"]),
+        idleTime: this._str(activeHit["idle-time"]),
+        server: this._str(activeHit.server),
+        profile: this._str(activeHit.profile),
+        raw: activeHit
+      } : null;
+
+      const users = Array.isArray(userRows) ? userRows : [];
+      const userHit = users.find((row) => targetUser && this._str(row.name).trim().toLowerCase() === targetUser)
+        || (targetMac ? users.find((row) => normalizeHotspotMac(row["mac-address"]) === targetMac || normalizeHotspotMac(row.name) === targetMac) : null);
+      const routerUser = userHit ? {
+        id: this._str(userHit[".id"]),
+        username: this._str(userHit.name),
+        password: this._str(userHit.password),
+        profile: this._str(userHit.profile),
+        disabled: this._bool(userHit.disabled),
+        uptime: this._str(userHit.uptime),
+        macAddress: this._str(userHit["mac-address"]),
+        limitUptime: this._str(userHit["limit-uptime"]),
+        limitBytesTotal: this._number(userHit["limit-bytes-total"]),
+        comment: this._str(userHit.comment),
+        bytesIn: this._number(userHit["bytes-in"]),
+        bytesOut: this._number(userHit["bytes-out"]),
+        raw: userHit
+      } : null;
+
+      const routerProfiles = (Array.isArray(profileRows) ? profileRows : []).map((p) => ({
+        id: this._str(p[".id"]),
+        name: this._str(p.name),
+        sessionTimeout: this._str(p["session-timeout"]),
+        raw: p
+      })).filter((p) => p.name);
+
+      return { routerUser, activeSession, routerProfiles };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
   async getHotspotServers(options) {
     const timeouts=resolveProbeTimeouts(options);
