@@ -2708,7 +2708,7 @@
                                     </div>
                                 </div>
                                 <div class="row g-4 mt-1">
-                                    <div class="col-lg-5"><label for="customerEmail" class="form-label">Email Address <span id="emailVerifiedBadge" class="badge badge-verified d-none">Verified</span> <span id="emailUnverifiedBadge" class="badge text-bg-warning d-none">Unverified</span></label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input type="email" class="form-control" id="customerEmail" maxlength="254" placeholder="customer@example.com" autocomplete="email"><button id="emailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="emailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="emailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="emailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="emailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="emailVerifyStatus" class="form-text"></div></div></div>
+                                    <div class="col-lg-5"><label for="customerEmail" class="form-label">Email Address <span class="text-muted fw-normal">(Optional)</span> <span id="emailVerifiedBadge" class="badge badge-verified d-none">Verified</span> <span id="emailUnverifiedBadge" class="badge text-bg-warning d-none">Unverified</span></label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input type="email" class="form-control" id="customerEmail" maxlength="254" placeholder="customer@example.com (optional)" autocomplete="email"><button id="emailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="emailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="emailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="emailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="emailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="emailVerifyStatus" class="form-text"></div></div></div>
                                 </div>
                             </div>
                         </div>
@@ -2751,16 +2751,13 @@
                             <div class="card-custom-header"><i class="bi bi-router text-success fs-5"></i><div><div class="fw-semibold">PPPoE Credentials &amp; Package</div><small class="text-muted fw-normal">Profile selection controls the preset monthly bill</small></div></div>
                             <div class="card-body p-4">
                                 <div class="row g-4">
-                                    <div class="col-lg-4">
+                                    <div class="col-lg-6">
                                         <label for="username" class="form-label">PPPoE Username <span class="text-danger">*</span></label>
-                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-at"></i></span><input type="text" class="form-control" id="username" placeholder="pppoe_user" autocomplete="username" required></div>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-at"></i></span><input type="text" class="form-control" id="username" placeholder="Auto-filled next serial (editable)" autocomplete="username" required></div>
                                     </div>
-                                    <div class="col-lg-4">
+                                    <div class="col-lg-6">
                                         <label for="password" class="form-label">PPPoE Password <span class="text-danger">*</span></label>
-                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-key"></i></span><input type="password" class="form-control" id="password" placeholder="Enter PPPoE password" autocomplete="new-password" required><button type="button" class="btn btn-outline-secondary" id="toggleCustomerPassword" title="Show password"><i class="bi bi-eye"></i></button></div>
-                                    </div>
-                                    <div class="col-lg-4 d-flex align-items-end">
-                                        <div class="form-check form-switch customer-helper-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="phoneCredentialHelper"><label class="form-check-label" for="phoneCredentialHelper"><strong>Use phone for credentials</strong><small class="d-block text-muted">Auto-fill username &amp; password from phone</small></label></div>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-key"></i></span><input type="password" class="form-control" id="password" placeholder="Enter PPPoE password manually" autocomplete="new-password" required><button type="button" class="btn btn-outline-secondary" id="toggleCustomerPassword" title="Show password"><i class="bi bi-eye"></i></button></div>
                                     </div>
                                     <div class="col-lg-8">
                                         <label for="packageSelect" class="form-label">Package / Profile <span class="text-danger">*</span></label>
@@ -2786,10 +2783,11 @@
                                                 <div class="col-12">
                                                     <div class="small text-muted mb-2">Quick Duration</div>
                                                     <div class="billing-presets d-flex flex-wrap gap-2">
-                                                        <button type="button" class="billing-preset" data-months="1">1 Month</button>
-                                                        <button type="button" class="billing-preset" data-months="3">3 Months</button>
-                                                        <button type="button" class="billing-preset" data-months="6">6 Months</button>
-                                                        <button type="button" class="billing-preset" data-months="12">1 Year</button>
+                                                        <button type="button" class="billing-preset" data-months="1" data-label="1 Month">1 Month</button>
+                                                        <button type="button" class="billing-preset" data-months="3" data-label="3 Months">3 Months</button>
+                                                        <button type="button" class="billing-preset" data-months="6" data-label="6 Months">6 Months</button>
+                                                        <button type="button" class="billing-preset" data-months="12" data-label="1 Year">1 Year</button>
+                                                        <button type="button" class="billing-preset billing-preset-expired text-danger border-danger-subtle" data-preset="expired" data-label="Expired">Expired</button>
                                                     </div>
                                                     <div id="customerDateFormatHelp" class="form-text">Enter dates as DD/MM/YYYY (day/month/year). Example: 05/11/2026 = 5 November 2026.</div>
                                                     <div class="form-text">Manual expiration date always takes precedence over presets.</div>
@@ -9395,18 +9393,48 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate(); target.setUTCDate(Math.min(day,last));
             return target.toISOString().slice(0,10);
         }
+        let selectedBillingDurationLabel = '1 Month';
+        function yesterdayLocalDateValue() {
+            const d = new Date(localDateValue() + 'T00:00:00Z');
+            d.setUTCDate(d.getUTCDate() - 1);
+            return d.toISOString().slice(0, 10);
+        }
         function updateCustomerValidityStatus() {
             const input=document.getElementById('expirationDate'), badge=document.getElementById('customerStatusPreview'); if(!input||!badge) return;
             const expirationIso=dateInputToIso(input.value);
             if(!expirationIso){badge.className='badge bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2';badge.textContent=input.value?'Status: Enter DD/MM/YYYY':'Status: Select expiration date';return;}
-            const expired=expirationIso<localDateValue(); badge.className=expired?'badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2':'badge bg-success-subtle text-success border border-success-subtle px-3 py-2'; badge.textContent=expired?'Status: Expired / Suspended':'Status: Active';
+            const expired=expirationIso<=localDateValue(); badge.className=expired?'badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2':'badge bg-success-subtle text-success border border-success-subtle px-3 py-2'; badge.textContent=expired?'Status: Expired (Expired Profile)':'Status: Active';
         }
-        function applyBillingPreset(months) {
+        function applyBillingPreset(months, label) {
             const activation=document.getElementById('activationDate'), expiration=document.getElementById('expirationDate'); if(!activation||!expiration)return;
             const activationIso=dateInputToIso(activation.value)||localDateValue();
             setCustomerDateValue(activation,activationIso);
             setCustomerDateValue(expiration,addCalendarMonths(activationIso,months));
-            document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.months)===Number(months))); updateCustomerValidityStatus();
+            selectedBillingDurationLabel=label||(months===12?'1 Year':months+' Month'+(months===1?'':'s'));
+            document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.months)===Number(months)));
+            updateCustomerValidityStatus();
+        }
+        function applyExpiredPreset() {
+            const activation=document.getElementById('activationDate'), expiration=document.getElementById('expirationDate'); if(!activation||!expiration)return;
+            const activationIso=dateInputToIso(activation.value)||localDateValue();
+            setCustomerDateValue(activation,activationIso);
+            setCustomerDateValue(expiration,yesterdayLocalDateValue());
+            const billingStatus=document.getElementById('customerBillingStatus');
+            if(billingStatus)billingStatus.value='unpaid';
+            selectedBillingDurationLabel='Expired';
+            document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',btn.dataset.preset==='expired'));
+            updateCustomerValidityStatus();
+        }
+        async function prefillNextPppoeUsername() {
+            const editId=document.getElementById('customerEditId')?.value||'';
+            const input=document.getElementById('username');
+            if(editId||!input||input.value.trim())return;
+            try{
+                const data=await jsonFetch('/api/customers/next-username',{timeout:8000});
+                if(data&&data.success&&data.nextUsername&&!input.value.trim()&&!(document.getElementById('customerEditId')?.value)){
+                    input.value=String(data.nextUsername);
+                }
+            }catch(_){/* keep field empty and editable if lookup fails */}
         }
         function syncActivationDate(){const activation=document.getElementById('activationDate'),expiration=document.getElementById('expirationDate');if(!activation||!expiration)return;const activationIso=dateInputToIso(activation.value)||localDateValue();if(!dateInputToIso(activation.value))setCustomerDateValue(activation,activationIso);setCustomerDateValue(expiration,addCalendarMonths(activationIso,1));document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));updateCustomerValidityStatus();}
 
@@ -9458,31 +9486,18 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             phoneVerification.reset();emailVerification.reset();
             const today=localDateValue(), connection=document.getElementById('connectionDate'), activation=document.getElementById('activationDate'), expiration=document.getElementById('expirationDate'), editId=document.getElementById('customerEditId');
             setCustomerDateValue(connection,today);setCustomerDateValue(activation,today);setCustomerDateValue(expiration,addCalendarMonths(today,1));if(editId)editId.value='';
-            document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));updateCustomerValidityStatus();await loadCustomerPackages();
+            selectedBillingDurationLabel='1 Month';
+            document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.months)===1));updateCustomerValidityStatus();
+            await Promise.all([loadCustomerPackages(), prefillNextPppoeUsername()]);
             const save=document.getElementById('saveCustomerBtn');if(save)save.innerHTML='<i class="bi bi-person-plus-fill me-1"></i><span>Save & Provision Customer</span>';
             if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
-        }
-
-        function applyPhoneCredentials() {
-            const helper = document.getElementById('phoneCredentialHelper');
-            const phone = document.getElementById('phoneNumber');
-            const username = document.getElementById('username');
-            const password = document.getElementById('password');
-            if (!helper || !phone || !username || !password || !helper.checked) return;
-            const value = phone.value.trim();
-            if (value) {
-                username.value = value;
-                password.value = value;
-            }
         }
 
         document.getElementById('packageSelect')?.addEventListener('change', applyCustomerPackagePrice);
         document.getElementById('customerBillingCycle')?.addEventListener('change',function(){const w=document.getElementById('customerBillingDaysWrap');if(w)w.classList.toggle('d-none',this.value!=='custom_days');});
         document.getElementById('activationDate')?.addEventListener('change', syncActivationDate);
-        document.getElementById('expirationDate')?.addEventListener('change', function(){document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));updateCustomerValidityStatus();});
-        document.querySelectorAll('.billing-preset').forEach(btn=>btn.addEventListener('click',function(){applyBillingPreset(Number(this.dataset.months));}));
-        document.getElementById('phoneCredentialHelper')?.addEventListener('change', function(){ if(this.checked) applyPhoneCredentials(); });
-        document.getElementById('phoneNumber')?.addEventListener('input', applyPhoneCredentials);
+        document.getElementById('expirationDate')?.addEventListener('change', function(){selectedBillingDurationLabel='';document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));updateCustomerValidityStatus();});
+        document.querySelectorAll('.billing-preset').forEach(btn=>btn.addEventListener('click',function(){if(this.dataset.preset==='expired'){applyExpiredPreset();}else{applyBillingPreset(Number(this.dataset.months),this.dataset.label);}}));
         document.getElementById('toggleCustomerPassword')?.addEventListener('click', function(){
             const input=document.getElementById('password');
             if(!input) return;
@@ -9501,6 +9516,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 clearDuplicatePhoneError();clearNidOcrState();clearCustomerLocation();
                 document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.remove('active'));
                 document.getElementById('addCustomerForm').querySelectorAll('#connectionDate, #activationDate, #expirationDate').forEach(input => { if (input._flatpickr) input._flatpickr.clear(); });
+                void prefillNextPppoeUsername();
             },0);
         });
 
@@ -9688,6 +9704,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                     fiberDropCore: String(valueOf('fiberDropCore')).trim(),
                     billingCycle: String(valueOf('customerBillingCycle')||'monthly'),
                     billingDurationDays: String(valueOf('customerBillingDays')).trim(),
+                    durationLabel: selectedBillingDurationLabel || undefined,
                     billingStatus: String(valueOf('customerBillingStatus')||'unpaid'),
                     billingExpiryOverride: !Boolean(document.getElementById('customerAutoExpire')?.checked),
                     billing_expiry_override: !Boolean(document.getElementById('customerAutoExpire')?.checked),
@@ -9837,7 +9854,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
         // created, and an email (when entered) must be verified too. A changed phone/email
         // needs a fresh code; an unchanged value keeps the stored stamp (legacy NULL included).
         function makeVerificationController(channel, ids) {
-            const state = { verified: false, token: '', target: '', original: '', originalVerified: false, cooldownUntil: 0, timer: null };
+            const state = { verified: false, codeSent: false, token: '', target: '', original: '', originalVerified: false, cooldownUntil: 0, timer: null };
             const els = {};
             ['verifyBtn', 'badge', 'unverifiedBadge', 'box', 'codeInput', 'confirmBtn', 'resendBtn', 'status'].forEach(k => { els[k] = document.getElementById(ids[k]); });
             const input = () => document.getElementById(ids.input);
@@ -9854,14 +9871,15 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             function render() {
                 const t = target();
                 const showVerified = (state.verified && state.target && state.target === t) || (state.original && state.original === t && state.originalVerified);
+                const showCodeBox = !showVerified && state.codeSent && Boolean(state.target) && state.target === t;
                 if (els.badge) els.badge.classList.toggle('d-none', !showVerified);
-                if (els.unverifiedBadge) els.unverifiedBadge.classList.toggle('d-none', showVerified);
+                if (els.unverifiedBadge) els.unverifiedBadge.classList.toggle('d-none', showVerified || (channel === 'email' && !t));
                 if (els.verifyBtn) els.verifyBtn.classList.toggle('d-none', showVerified);
-                if (els.box) els.box.classList.toggle('d-none', showVerified);
+                if (els.box) els.box.classList.toggle('d-none', !showCodeBox);
                 if (els.status && showVerified) els.status.textContent = 'Verified.';
             }
             function clear() {
-                state.verified = false; state.token = ''; state.target = '';
+                state.verified = false; state.codeSent = false; state.token = ''; state.target = '';
                 if (state.timer) { clearInterval(state.timer); state.timer = null; }
                 if (els.codeInput) els.codeInput.value = '';
                 if (els.resendBtn) { els.resendBtn.disabled = false; els.resendBtn.textContent = 'Resend code'; }
@@ -9880,19 +9898,28 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             }
             async function send() {
                 const t = target();
-                if (!t) { if (els.status) els.status.textContent = channel === 'phone' ? 'Enter a valid Bangladesh mobile number first.' : 'Enter a valid email address first.'; return; }
-                state.verified = false; state.token = ''; state.target = t;
-                if (els.status) els.status.textContent = 'Sending code...';
+                if (!t) {
+                    if (els.box) els.box.classList.add('d-none');
+                    alert(channel === 'phone' ? 'Enter a valid Bangladesh mobile number first.' : 'Enter a valid email address first.');
+                    return;
+                }
+                state.verified = false; state.codeSent = false; state.token = ''; state.target = t;
+                if (els.verifyBtn) els.verifyBtn.disabled = true;
                 try {
                     const res = await fetch('/api/customers/verify/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: t }) });
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok || data.success === false) throw new Error(data.message || 'Could not send the code.');
-                    if (els.box) els.box.classList.remove('d-none');
+                    state.codeSent = true;
+                    render();
                     if (els.status) els.status.textContent = 'Code sent. Enter the 6-digit code.';
                     startCooldown(Number(data.retryAfterSeconds) || 60);
                     els.codeInput?.focus();
                 } catch (error) {
-                    if (els.status) els.status.textContent = error.message || 'Could not send the code.';
+                    state.codeSent = false;
+                    render();
+                    alert(error.message || 'Could not send the code.');
+                } finally {
+                    if (els.verifyBtn) els.verifyBtn.disabled = false;
                 }
             }
             async function confirm() {

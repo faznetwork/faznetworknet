@@ -233,6 +233,86 @@ function dateStatus(expirationDate) {
   return expiryDate <= bangladeshToday() ? "expired" : "active";
 }
 
+// Pure dynamic next-serial username detector (multi-tenant safe, zero hardcoded
+// starting numbers). Detects the dominant numeric or prefix+digits sequence
+// among existing usernames and returns max + 1 (preserving zero-padding), or
+// null when no serial sequence exists yet.
+function computeNextSerialUsername(usernames = []) {
+  const list = (Array.isArray(usernames) ? usernames : [])
+    .map((u) => String(u || "").trim())
+    .filter(Boolean);
+  if (!list.length) return null;
+  const existingLower = new Set(list.map((u) => u.toLowerCase()));
+  const groups = new Map();
+  for (const raw of list) {
+    let prefix = "";
+    let digits = "";
+    if (/^\d+$/.test(raw)) {
+      prefix = "";
+      digits = raw;
+    } else {
+      const m = raw.match(/^([A-Za-z][A-Za-z0-9_-]*?[-_]?)(\d+)$/);
+      if (!m) continue;
+      prefix = m[1];
+      digits = m[2];
+    }
+    const isPhoneLike = prefix === "" && digits.length >= 10 && digits.startsWith("01");
+    const key = isPhoneLike ? "__phone__" : prefix.toLowerCase();
+    const num = Number.parseInt(digits, 10);
+    if (!Number.isSafeInteger(num)) continue;
+    const entry = groups.get(key) || { prefix, count: 0, max: -1, width: 0, isPhoneLike };
+    entry.count += 1;
+    if (num > entry.max) {
+      entry.max = num;
+      entry.prefix = prefix;
+      entry.width = digits.startsWith("0") ? digits.length : 0;
+    }
+    groups.set(key, entry);
+  }
+  const nonPhone = [...groups.values()].filter((g) => !g.isPhoneLike);
+  const candidates = nonPhone.length ? nonPhone : [...groups.values()];
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => (b.count - a.count) || (b.max - a.max));
+  const best = candidates[0];
+  let nextNum = best.max + 1;
+  for (let i = 0; i < 1000; i++) {
+    const numStr = best.width > 0 ? String(nextNum).padStart(best.width, "0") : String(nextNum);
+    const candidate = best.prefix + numStr;
+    if (!existingLower.has(candidate.toLowerCase())) return candidate;
+    nextNum += 1;
+  }
+  return null;
+}
+
+async function getNextUsername(req, res) {
+  try {
+    const popIds = tenantPopIds(req);
+    const result = await db.query(
+      "SELECT username FROM customers WHERE COALESCE(BTRIM(username),'') <> '' AND ($1::bigint[] IS NULL OR pop_id = ANY($1::bigint[]))",
+      [popIds]
+    );
+    const nextUsername = computeNextSerialUsername((result.rows || []).map((r) => r.username));
+    return res.set("Cache-Control", "no-store").json({ success: true, nextUsername });
+  } catch (error) {
+    console.error("[CUSTOMER NEXT USERNAME]", error?.message || error);
+    return res.status(503).json({ success: false, message: "Unable to compute next PPPoE username." });
+  }
+}
+
+function formatDurationLabel(activationDate, expirationDate, explicitLabel) {
+  const cleanLabel = clean(explicitLabel || "", 40);
+  if (cleanLabel && cleanLabel.toLowerCase() !== "expired") return cleanLabel;
+  const a = new Date(String(activationDate || "").slice(0, 10) + "T00:00:00Z");
+  const e = new Date(String(expirationDate || "").slice(0, 10) + "T00:00:00Z");
+  if (!Number.isFinite(a.getTime()) || !Number.isFinite(e.getTime()) || e <= a) return "";
+  const days = Math.round((e.getTime() - a.getTime()) / 86400000);
+  if (days >= 355 && days <= 375) return "1 Year";
+  if (days >= 175 && days <= 190) return "6 Months";
+  if (days >= 85 && days <= 95) return "3 Months";
+  if (days >= 27 && days <= 33) return "1 Month";
+  return days + " Day" + (days === 1 ? "" : "s");
+}
+
 function effectiveProfile(profile, expirationDate) {
   return dateStatus(expirationDate) === "expired" ? clean(process.env.EXPIRED_PROFILE_NAME || "EXPIRED-PROFILE", 100) : clean(profile, 100);
 }
@@ -481,18 +561,24 @@ async function createCustomer(req, res) {
         customer.routerId=activeRouter.rows.length===1?String(activeRouter.rows[0].id):null;
       }
       if (routerReady) {
+        const isExpiredOnCreate = dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride;
+        if (isExpiredOnCreate && typeof routerService.ensureExpiredProfile === "function") {
+          await routerService.ensureExpiredProfile().catch((err) => {
+            console.warn("[CUSTOMER PROVISION] Could not ensure expired profile on MikroTik:", err?.message || err);
+          });
+        }
         await routerService.createSecret({
           username: customer.username,
           password: customer.password,
           profile: customer.effectiveProfile,
           callerId: customer.routerMac || undefined,
           comment: buildExpirationComment(customer.fullName, customer.phone, customer.expirationDate, customer.remarks),
-          disabled: (dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride) || customer.disabled
+          disabled: isExpiredOnCreate ? false : Boolean(customer.disabled)
         });
         provisioning = "provisioned";
         await db.query(
           `UPDATE customers SET provisioning_status='provisioned', router_id=$1, status=$2, updated_at=NOW() WHERE id=$3`,
-          [customer.routerId, (dateStatus(customer.expirationDate)==="expired"&&!customer.billingExpiryOverride)?"expired":customer.disabled?"inactive":"active", customerId]
+          [customer.routerId, isExpiredOnCreate ? "expired" : customer.disabled ? "inactive" : "active", customerId]
         );
         await db.query(
           `INSERT INTO pppoe_users
@@ -506,12 +592,12 @@ async function createCustomer(req, res) {
             customer.username,
             customer.password,
             customer.effectiveProfile,
-            (dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride) || customer.disabled,
+            isExpiredOnCreate ? false : Boolean(customer.disabled),
             buildExpirationComment(customer.fullName, customer.phone, customer.expirationDate, customer.remarks),
             customer.phone,
             customer.routerId,
             customer.expirationDate,
-            dateStatus(customer.expirationDate)==="expired"?"expired":customer.disabled?"inactive":"active",
+            isExpiredOnCreate ? "expired" : customer.disabled ? "inactive" : "active",
             customer.routerMac || null
           ]
         );
@@ -525,7 +611,41 @@ async function createCustomer(req, res) {
       );
     }
 
-    if(provisioning==="provisioned"&&customer.phone){require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"welcome",to:customer.phone,username:customer.username,message:"Welcome to FAZ NETWORK, "+(customer.fullName||customer.username)+". Your PPPoE service is ready.",variables:{name:customer.fullName||customer.username,username:customer.username,profile:customer.effectiveProfile,expiry_date:customer.expirationDate}});}
+    // Trigger recharge / activation notification ONLY for active (non-expired)
+    // new customers; never block customer creation if messaging fails.
+    const createdAsExpired = dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride;
+    if (!createdAsExpired && !customer.disabled && (customer.whatsappPhone || customer.phone)) {
+      try {
+        const durationLabel = formatDurationLabel(customer.activationDate, customer.expirationDate, req.body?.durationLabel || req.body?.duration_label);
+        const pkgLabel = customer.packageName || customer.profile || customer.effectiveProfile;
+        const notifyTarget = customer.whatsappPhone || customer.phone;
+        const msg = "Welcome to FAZ NETWORK, " + (customer.fullName || customer.username) +
+          ". Your PPPoE package (" + pkgLabel + (durationLabel ? " — " + durationLabel : "") +
+          ") is active. Username: " + customer.username + ". Expiry: " + customer.expirationDate + ".";
+        const dispatch = require("../services/notificationDispatcher").dispatchNotification({
+          userType: "pppoe",
+          event: "renewal",
+          to: notifyTarget,
+          username: customer.username,
+          message: msg,
+          variables: {
+            name: customer.fullName || customer.username,
+            username: customer.username,
+            package: pkgLabel,
+            profile: customer.effectiveProfile,
+            duration: durationLabel,
+            amount: customer.monthlyBill,
+            expiry_date: customer.expirationDate,
+            new_expiry_date: customer.expirationDate
+          }
+        });
+        if (dispatch && dispatch.task && typeof dispatch.task.catch === "function") {
+          dispatch.task.catch((err) => console.warn("[CUSTOMER CREATE] Notification delivery failed:", err?.message || err));
+        }
+      } catch (notifyErr) {
+        console.warn("[CUSTOMER CREATE] Notification dispatch skipped:", notifyErr?.message || notifyErr);
+      }
+    }
 
     return res.status(201).json({
       success: true,
@@ -2545,4 +2665,4 @@ async function getCustomerMedia(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

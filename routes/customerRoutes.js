@@ -31,6 +31,7 @@ router.post('/verify/send',requireAdminOnly,controller.sendVerificationCode);
 router.post('/verify/check',requireAdminOnly,controller.checkVerificationCode);
 router.post('/:id/verify/complete',requireAdminOnly,controller.completeCustomerVerification);
 router.get('/check-phone',requireAdminOnly,controller.checkPhone);
+router.get('/next-username',requireAdminOnly,controller.getNextUsername);
 router.get('/profile',requireCustomerOwnership,controller.profile);
 router.get('/:id/audit-logs',requireCustomerOwnership,controller.getAuditLogs);
 router.get('/:id/wallet',requireCustomerOwnership,controller.getWallet);
