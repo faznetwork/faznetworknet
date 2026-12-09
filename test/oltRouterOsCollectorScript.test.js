@@ -41,16 +41,22 @@ test('JSON body carries oltId and readings', () => {
   );
 });
 
-test('RX/TX power is converted from raw hundredths to dBm with a magnitude guard', () => {
+test('RX/TX power is converted from raw hundredths to dBm as a decimal string', () => {
   // The OLT reports raw hundredths of dBm (e.g. -2050 = -20.5 dBm) while
   // the panel expects dBm; convert only outside the dBm range (-50..10).
+  // RouterOS has NO decimal numbers: a literal like 0.01 is a TIME value
+  // (10 ms), so multiplying by 0.01 yields a time, not dBm — live proof
+  // 2026-12-09: :put (100 * 0.01) printed 00:00:01. The scaled value is
+  // therefore built as a decimal string ("-20.50") by inserting "." before
+  // the last two digits; the panel parses numeric strings (Number() in
+  // parseOpticalRows / validPower), so the string posts exactly.
   // The conversion must live OUTSIDE the :onerror blocks: a :local plus a
   // nested :if inside :onerror failed to parse on the live router
   // ("expected end of command", 2026-12-09), so only a plain :set goes
   // in :onerror and the scaling happens in plain :if blocks below.
   assert.ok(script.includes(':tonum $rxRaw'), 'RX raw value must be parsed with :tonum');
   assert.ok(script.includes(':tonum $txRaw'), 'TX raw value must be parsed with :tonum');
-  assert.ok(script.includes('* 0.01'), 'the conversion must multiply by 0.01 (not integer division)');
+  assert.ok(!script.includes('* 0.01'), 'the script must NEVER multiply by 0.01 (RouterOS time trap)');
   assert.ok(
     script.includes(':onerror e in={ :set rxNum [:tonum $rxRaw]; } do={ :set rxNum ""; }'),
     'the RX :onerror must contain only a plain :set'
@@ -68,21 +74,33 @@ test('RX/TX power is converted from raw hundredths to dBm with a magnitude guard
     'TX conversion must check the parsed value is a number'
   );
   assert.ok(
-    script.includes(':if ($rxNum < -50) do={ :set rxNum ($rxNum * 0.01); }'),
-    'RX values below -50 must be scaled by 0.01 in their own :if'
+    script.includes(':if (($rxNum < -50) or ($rxNum > 10)) do={'),
+    'RX scaling must be guarded by the -50/10 magnitude check'
   );
   assert.ok(
-    script.includes(':if ($rxNum > 10) do={ :set rxNum ($rxNum * 0.01); }'),
-    'RX values above 10 must be scaled by 0.01 in their own :if'
+    script.includes(':if (($txNum < -50) or ($txNum > 10)) do={'),
+    'TX scaling must be guarded by the -50/10 magnitude check'
   );
   assert.ok(
-    script.includes(':if ($txNum < -50) do={ :set txNum ($txNum * 0.01); }'),
-    'TX values below -50 must be scaled by 0.01 in their own :if'
+    script.includes(':local dbmStr ($whole . "." . $frac);'),
+    'the scaled value must be built as a decimal string'
   );
   assert.ok(
-    script.includes(':if ($txNum > 10) do={ :set txNum ($txNum * 0.01); }'),
-    'TX values above 10 must be scaled by 0.01 in their own :if'
+    script.includes(':if ($neg) do={ :set dbmStr ("-" . $dbmStr); }'),
+    'the decimal string must keep the minus sign in front'
   );
+  assert.ok(
+    script.includes(':if ($dlen > 2) do={ :set whole [:pick $digits 0 ($dlen - 2)]; :set frac [:pick $digits ($dlen - 2) $dlen]; }'),
+    'the string split must put the decimal point before the last two digits'
+  );
+  assert.ok(
+    script.includes(':if ($dlen = 1) do={ :set frac ("0" . $digits); }'),
+    'single-digit values must be zero-padded after the decimal point'
+  );
+  assert.ok(script.includes(':set rxPowerDbm $dbmStr;'), 'the reading must send the RX decimal string');
+  assert.ok(script.includes(':set txPowerDbm $dbmStr;'), 'the reading must send the TX decimal string');
+  assert.ok(script.includes(':set rxPowerDbm $rxNum;'), 'in-range RX values must pass through as numbers');
+  assert.ok(script.includes(':set txPowerDbm $txNum;'), 'in-range TX values must pass through as numbers');
   assert.ok(!script.includes('||'), 'the script must not use || anywhere');
   assert.ok(script.includes('"rxPowerDbm"=$rxPowerDbm'), 'the reading must send the converted RX power');
   assert.ok(script.includes('"txPowerDbm"=$txPowerDbm'), 'the reading must send the converted TX power');
