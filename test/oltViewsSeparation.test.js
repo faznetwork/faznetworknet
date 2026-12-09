@@ -121,3 +121,27 @@ test('admin.ejs separates OLT Management, ONT Information, and Fiber Topology in
   assert.match(adminEjs, /oltPonSummary-/);
   assert.match(adminEjs, /\/api\/olt\/inventory\/.*\/splitter/);
 });
+
+test('PPPoE Add/Edit Customer form uses dynamic OLT/PON/Unbound ONU pickers, separates ONU MAC from Router MAC, and has splitter datalist', () => {
+  const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  for (const id of [
+    'customerOltDevice',
+    'customerPonSelect',
+    'oltPonPort',
+    'customerUnboundOnu',
+    'onuMac',
+    'routerMac',
+    'fiberBox',
+    'splitterBoxSuggestions',
+    'onuSerial',
+    'fiberDropCore'
+  ]) {
+    assert.ok(adminEjs.includes('id="' + id + '"'), 'Customer form missing #' + id);
+  }
+  assert.match(adminEjs, /Mainly for GPON OLTs; optional for EPON/);
+  assert.match(adminEjs, /async function loadCustomerNetworkOptions/);
+  assert.match(adminEjs, /routerMac: String\(valueOf\('routerMac'\)\)\.trim\(\)/);
+  assert.match(adminEjs, /\/api\/olt\/bind/);
+  const customerController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'customerController.js'), 'utf8');
+  assert.match(customerController, /routerMac: clean\(body\.routerMac \|\| body\.router_mac, 100\)/);
+});

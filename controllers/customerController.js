@@ -292,6 +292,7 @@ async function createCustomer(req, res) {
     fiberBox: clean(body.fiberBox, 150),
     areaZone: clean(body.areaZone || body.area_zone, 150),
     onuMac: null,
+    routerMac: clean(body.routerMac || body.router_mac, 100),
     alternativePhone: clean(body.alternativePhone || body.alternative_phone, 40),
     oltPonPort: null,
     distributionBox: clean(body.distributionBox || body.distribution_box || body.fiberBox, 150),
@@ -464,9 +465,9 @@ async function createCustomer(req, res) {
     const inserted = { rows: [creation.inserted] };
 
     const customerId = inserted.rows[0].id;
-    // Persist the selected router before attempting network provisioning. An
-    // offline router must not erase the customer's intended router assignment.
-    await db.query("UPDATE customers SET router_id=$1 WHERE id=$2", [customer.routerId, customerId]);
+    // Persist the selected router (and optional Router MAC / PPPoE Caller ID)
+    // before attempting network provisioning.
+    await db.query("UPDATE customers SET router_id=$1, router_mac=COALESCE(NULLIF($2,''), router_mac) WHERE id=$3", [customer.routerId, customer.routerMac || "", customerId]);
     // A new admin-created customer explicitly revives its username, so clear
     // any previous deletion tombstone before router synchronization.
     await db.query("DELETE FROM customer_deletion_tombstones WHERE LOWER(username)=LOWER($1)",[customer.username]);
