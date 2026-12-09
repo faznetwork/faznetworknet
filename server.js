@@ -69,6 +69,10 @@ const sessionMiddleware=session({
   }
 });
 app.use(sessionMiddleware);
+// The RouterOS OLT collector posts JSON with a Content-Type Express does
+// not always recognise as JSON, so capture its raw body here (before the
+// global parsers) and let the OLT route parse it leniently.
+app.use("/api/olt/sync-telemetry", express.raw({ type: () => true, limit: "1mb" }));
 app.use(express.json({limit:"1mb"}));
 app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
 app.use(express.static(path.join(__dirname,"public")));

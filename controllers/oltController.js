@@ -130,11 +130,18 @@ async function resolveOltDevice(oltId) {
   const raw = String(oltId || '').trim();
   if (!raw) return null;
   if (/^\d+$/.test(raw)) return loadOltDevice(Number(raw));
-  const result = await db.query(
+  const byName = await db.query(
     'SELECT ' + DEVICE_COLUMNS + ' FROM network_devices WHERE device_type=\'olt\' AND lower(name)=lower($1) LIMIT 1',
     [raw]
   );
-  return result.rows[0] || null;
+  if (byName.rows[0]) return byName.rows[0];
+  // The RouterOS collector sends the panel OLT device Name, but a serial
+  // is an equally exact identity — match it too (exact, never fuzzy).
+  const bySerial = await db.query(
+    'SELECT ' + DEVICE_COLUMNS + ' FROM network_devices WHERE device_type=\'olt\' AND serial_number=$1 LIMIT 1',
+    [raw]
+  );
+  return bySerial.rows[0] || null;
 }
 
 function deviceForPoll(row) {
@@ -327,11 +334,46 @@ function checkCollectorToken(req, res) {
   return true;
 }
 
+// Parse a collector body that arrived as raw bytes or text. Strict
+// JSON.parse first; if RouterOS emitted raw control bytes (e.g. from
+// binary SNMP octet-string MACs), retry with them replaced by spaces —
+// values they corrupt are rejected per-row downstream, never the
+// whole batch. Throws when the text is not JSON at all.
+function parseCollectorBody(raw) {
+  const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    return JSON.parse(text.replace(/[\u0000-\u001F]/g, ' '));
+  }
+}
+
 // POST /api/olt/sync-telemetry — Bearer OLT_COLLECTOR_TOKEN (local collector push).
 async function syncTelemetry(req, res) {
   try {
     if (!checkCollectorToken(req, res)) return;
-    const body = req.body || {};
+    let body = req.body;
+    if (Buffer.isBuffer(body) || typeof body === 'string') {
+      // Raw body (route captured it regardless of Content-Type) or a
+      // JSON string (text content-type). Unparseable bodies get an
+      // honest 400 instead of falling through to 'oltId is required.'
+      try {
+        body = parseCollectorBody(body);
+      } catch (_) {
+        return sendError(res, 400, 'Invalid JSON body.');
+      }
+    } else if (body && typeof body === 'object' && !body.oltId && !body.readings) {
+      // Form-mangled body: the JSON text arrived as a single form key.
+      const keys = Object.keys(body);
+      if (keys.length === 1 && keys[0].trim().startsWith('{')) {
+        try {
+          body = parseCollectorBody(keys[0]);
+        } catch (_) {
+          return sendError(res, 400, 'Invalid JSON body.');
+        }
+      }
+    }
+    body = body || {};
     if (!body.oltId) return sendError(res, 400, 'oltId is required.');
     if (!Array.isArray(body.readings)) return sendError(res, 400, 'readings must be an array.');
     const device = await resolveOltDevice(body.oltId);
