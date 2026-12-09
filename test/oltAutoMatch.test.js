@@ -236,7 +236,8 @@ test("GET /:id/auto-match returns matched/unmatched/mismatched with counts (mock
     assert.equal(res.payload.unmatchedOnus.length, 1);
     assert.equal(res.payload.unmatchedOnus[0].onu.onuId, "EPON0/1:3");
     assert.equal(res.payload.mismatched.length, 1);
-    assert.deepEqual(res.payload.counts, { matched: 2, unmatched: 1, mismatched: 1 });
+    assert.deepEqual(res.payload.ambiguous, []);
+    assert.deepEqual(res.payload.counts, { matched: 2, unmatched: 1, mismatched: 1, ambiguous: 0 });
     const byOnuMac = new Map(res.payload.matched.map((m) => [m.onuMac, m]));
     assert.equal(byOnuMac.get("AA:BB:CC:DD:EE:01").evidence.rule, "learned_mac_router_mac");
     assert.equal(byOnuMac.get("AA:BB:CC:DD:EE:01").customer.id, 1);
@@ -375,4 +376,106 @@ test("POST /bind by customer code resolves the internal id and updates the right
   const audit = calls.find((c) => c.sql.includes("INSERT INTO audit_logs"));
   assert.ok(audit, "must write an audit row");
   assert.equal(audit.params[0], 1);
+});
+
+// Audit (2026-12-09): the system was reported to process/match only ONE
+// customer (and the wrong one). These tests prove the matcher handles
+// MANY customers and MANY ONUs, and never guesses when the evidence is
+// shared or conflicting.
+test('audit: multiple customers and multiple ONUs all match, none is skipped or mis-linked', () => {
+  const customers = [
+    { id: 1, username: '10001', onu_mac: 'AA:BB:CC:DD:EE:01', router_mac: null },
+    { id: 2, username: '10002', onu_mac: null, router_mac: 'AA:BB:CC:DD:EE:12' },
+    { id: 3, username: '10003', onu_mac: null, router_mac: null }
+  ];
+  const onus = [
+    { onuId: 'EPON0/1:1', onuMac: 'aa:bb:cc:dd:ee:01', ponPort: 'EPON0/1' },
+    { onuId: 'EPON0/1:2', onuMac: 'aa:bb:cc:dd:ee:02', ponPort: 'EPON0/1', learnedMacs: ['AA:BB:CC:DD:EE:12'] },
+    { onuId: 'EPON0/1:3', onuMac: 'aa:bb:cc:dd:ee:03', ponPort: 'EPON0/1', pppoeUsername: '10003' }
+  ];
+  const result = matchOnusToCustomers({ onus, customers, pppoeSessions: [] });
+  assert.equal(result.matched.length, 3);
+  assert.equal(result.unmatchedOnus.length, 0);
+  assert.equal(result.ambiguous.length, 0);
+  const byOnu = new Map(result.matched.map((m) => [m.onuId, m]));
+  assert.equal(byOnu.get('EPON0/1:1').customer.id, 1);
+  assert.equal(byOnu.get('EPON0/1:1').evidence.rule, 'onu_mac');
+  assert.equal(byOnu.get('EPON0/1:2').customer.id, 2);
+  assert.equal(byOnu.get('EPON0/1:2').evidence.rule, 'learned_mac_router_mac');
+  assert.equal(byOnu.get('EPON0/1:3').customer.id, 3);
+  assert.equal(byOnu.get('EPON0/1:3').evidence.rule, 'pppoe_username');
+});
+
+test('audit: a PPPoE caller-id shared by two customers matches neither', () => {
+  const customers = [
+    { id: 11, username: '10011', onu_mac: null, router_mac: null },
+    { id: 12, username: '10012', onu_mac: null, router_mac: null }
+  ];
+  const onus = [
+    { onuId: 'EPON0/2:1', onuMac: 'aa:bb:cc:dd:ee:21', ponPort: 'EPON0/2', learnedMacs: ['AA:BB:CC:DD:EE:99'] }
+  ];
+  const sessions = [
+    { username: '10011', callerId: 'AA:BB:CC:DD:EE:99' },
+    { username: '10012', callerId: 'AA:BB:CC:DD:EE:99' }
+  ];
+  const result = matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
+  assert.equal(result.matched.length, 0);
+  assert.equal(result.unmatchedOnus.length, 1);
+  assert.equal(result.ambiguous.length, 0);
+});
+
+test('audit: learned MACs pointing at two different customers are ambiguous, never guessed', () => {
+  const customers = [
+    { id: 21, username: '10021', onu_mac: null, router_mac: 'AA:BB:CC:DD:EE:31' },
+    { id: 22, username: '10022', onu_mac: null, router_mac: 'AA:BB:CC:DD:EE:32' }
+  ];
+  const onus = [
+    { onuId: 'EPON0/2:2', onuMac: 'aa:bb:cc:dd:ee:22', ponPort: 'EPON0/2', learnedMacs: ['AA:BB:CC:DD:EE:31', 'AA:BB:CC:DD:EE:32'] }
+  ];
+  const result = matchOnusToCustomers({ onus, customers, pppoeSessions: [] });
+  assert.equal(result.matched.length, 0);
+  assert.equal(result.unmatchedOnus.length, 1);
+  assert.equal(result.ambiguous.length, 1);
+  assert.equal(result.ambiguous[0].onu.onuId, 'EPON0/2:2');
+  assert.deepEqual(result.ambiguous[0].candidates.map((c) => c.id).sort(), [21, 22]);
+});
+
+test('POST /unbind clears only the ONU identity columns + OLT_ONU_UNBIND audit row', async (t) => {
+  const calls = [];
+  t.mock.method(db, 'query', async (sql, params = []) => {
+    calls.push({ sql, params });
+    if (sql.includes('FROM customers WHERE (id=$1')) return { rows: [{ id: 1, username: '10003' }] };
+    return { rows: [], rowCount: 1 };
+  });
+
+  const res = mockRes();
+  await oltController.unbindOnu(req({}, { customerId: 10003 }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.deepEqual(res.payload.customer, { id: 1, username: '10003', onuMac: null, oltPonPort: null });
+
+  const update = calls.find((c) => c.sql.includes('UPDATE customers SET'));
+  assert.ok(update, 'must UPDATE customers');
+  assert.match(update.sql, /onu_mac=NULL/);
+  assert.match(update.sql, /olt_pon_port=NULL/);
+  assert.doesNotMatch(update.sql, /package|profile|router_mac|monthly_bill|password|billing_status/i,
+    'unbind must not touch package/profile/router/billing fields: ' + update.sql);
+  assert.deepEqual(update.params, [1]);
+
+  const audit = calls.find((c) => c.sql.includes('INSERT INTO audit_logs'));
+  assert.ok(audit, 'must write an audit row');
+  assert.equal(audit.params[0], 1);
+  assert.equal(audit.params[2], 'OLT_ONU_UNBIND');
+});
+
+test('POST /unbind validation: missing customerId -> 400, unknown customer -> 404', async (t) => {
+  t.mock.method(db, 'query', async () => ({ rows: [] }));
+
+  const missing = mockRes();
+  await oltController.unbindOnu(req({}, {}), missing);
+  assert.equal(missing.statusCode, 400);
+
+  const unknown = mockRes();
+  await oltController.unbindOnu(req({}, { customerId: 999 }), unknown);
+  assert.equal(unknown.statusCode, 404);
 });

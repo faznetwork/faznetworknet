@@ -9,6 +9,9 @@
  *      session caller-id for that customer's username
  *  (3) the ONU's pppoe_username == customers.username
  *
+ * Every rule requires the evidence to point at EXACTLY ONE customer. A
+ * learned MAC, router MAC or username shared by two customers identifies
+ * nobody: the ONU is reported ambiguous and is never linked to either.
  * A learned/bridge MAC alone never identifies a customer: rule (2) only
  * fires when the MAC corroborates a customer record (router_mac) or a live
  * session for that customer's own username.
@@ -55,6 +58,10 @@ function matchOnusToCustomers({ onus = [], customers = [], pppoeSessions = [] } 
   const matched = [];
   const unmatchedOnus = [];
   const mismatched = [];
+  // ONUs that could not be linked because the evidence points at more than
+  // one customer (or at conflicting customers). They are NEVER guessed:
+  // an ambiguous ONU stays unmatched for a human to resolve.
+  const ambiguous = [];
 
   for (const onuRaw of Array.isArray(onus) ? onus : []) {
     const onu = onuFields(onuRaw);
@@ -71,23 +78,39 @@ function matchOnusToCustomers({ onus = [], customers = [], pppoeSessions = [] } 
     }
 
     // Rule 2: learned downstream MAC corroborated by a customer record.
+    // A learned MAC only identifies a customer when EXACTLY ONE customer
+    // corroborates it (saved router MAC or live PPPoE caller-id). A MAC
+    // shared by two customers identifies nobody. Candidates from every
+    // learned MAC must agree on one customer; disagreement means the ONU
+    // is ambiguous and must NOT be linked to anyone.
     if (!match) {
+      const candidates = [];
       for (const learnedMac of onu.learnedMacs) {
-        const byRouterMac = customerList.filter((c) => c.routerMac && c.routerMac === learnedMac);
-        if (byRouterMac.length === 1) {
-          match = byRouterMac[0];
-          evidence = { rule: 'learned_mac_router_mac', learnedMac };
-          break;
-        }
-        for (const customer of customerList) {
-          const session = customer.username ? sessionByUsername.get(customer.username.toLowerCase()) : null;
-          if (session?.callerId && session.callerId === learnedMac) {
-            match = customer;
-            evidence = { rule: 'learned_mac_pppoe_caller_id', learnedMac, pppoeUsername: customer.username };
-            break;
-          }
-        }
-        if (match) break;
+        const corroborated = customerList.filter((c) => {
+          if (c.routerMac && c.routerMac === learnedMac) return true;
+          const session = c.username ? sessionByUsername.get(c.username.toLowerCase()) : null;
+          return Boolean(session?.callerId && session.callerId === learnedMac);
+        });
+        if (corroborated.length !== 1) continue;
+        const candidate = corroborated[0];
+        const viaRouterMac = Boolean(candidate.routerMac && candidate.routerMac === learnedMac);
+        candidates.push({
+          customer: candidate,
+          evidence: viaRouterMac
+            ? { rule: 'learned_mac_router_mac', learnedMac }
+            : { rule: 'learned_mac_pppoe_caller_id', learnedMac, pppoeUsername: candidate.username }
+        });
+      }
+      const owners = [...new Set(candidates.map((c) => c.customer.id))];
+      if (owners.length === 1) {
+        match = candidates[0].customer;
+        evidence = candidates[0].evidence;
+      } else if (owners.length > 1) {
+        ambiguous.push({
+          onu: onuRaw,
+          learnedMacs: onu.learnedMacs,
+          candidates: candidates.map((c) => c.customer.raw)
+        });
       }
     }
 
@@ -132,7 +155,7 @@ function matchOnusToCustomers({ onus = [], customers = [], pppoeSessions = [] } 
     }
   }
 
-  return { matched, unmatchedOnus, mismatched };
+  return { matched, unmatchedOnus, mismatched, ambiguous };
 }
 
 module.exports = { matchOnusToCustomers };

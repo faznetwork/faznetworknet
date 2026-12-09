@@ -26,6 +26,9 @@ router.get('/status', adminOnly, controller.oltStatus);
 // 1-click ONU -> customer bind.
 router.post('/bind', adminOnly, controller.bindOnu);
 
+// Clear a customer's ONU link (a wrong or manual link).
+router.post('/unbind', adminOnly, controller.unbindOnu);
+
 // Customer 360 live telemetry (DB cache; optional bounded refresh).
 router.get('/customers/:id/telemetry', adminOrStaff, controller.customerTelemetry);
 

@@ -615,10 +615,12 @@ async function autoMatch(req, res) {
       matched: result.matched,
       unmatchedOnus: result.unmatchedOnus,
       mismatched: result.mismatched,
+      ambiguous: result.ambiguous || [],
       counts: {
         matched: result.matched.length,
         unmatched: result.unmatchedOnus.length,
-        mismatched: result.mismatched.length
+        mismatched: result.mismatched.length,
+        ambiguous: (result.ambiguous || []).length
       },
       checkedAt: new Date().toISOString()
     });
@@ -694,6 +696,52 @@ async function bindOnu(req, res) {
   } catch (error) {
     console.error('[OLT bind]', error?.message || error);
     return sendError(res, 503, 'OLT bind failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// POST /api/olt/unbind — admin only. Clears a customer's ONU link (a
+// wrong or manual link) so the ONU returns to unmatched and can be
+// re-matched by evidence on the next push. Only the ONU identity columns
+// are cleared (+ one audit row). The PPPoE secret and the router are
+// never touched. Accepts the internal id or the customer code/username,
+// same as bind and telemetry.
+async function unbindOnu(req, res) {
+  try {
+    const body = req.body || {};
+    const key = String(body.customerId ?? body.customer ?? '').trim();
+    if (!key) return sendError(res, 400, 'customerId is required.');
+    const id = parseId(key);
+    let customer = null;
+    if (id) {
+      const result = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1', [id]);
+      customer = result.rows[0] || null;
+    } else {
+      const result = await db.query('SELECT id, username FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1', [key]);
+      customer = result.rows[0] || null;
+    }
+    if (!customer) return sendError(res, 404, 'Customer not found.');
+    await db.query(
+      `UPDATE customers SET
+         onu_mac=NULL, onu_serial=NULL, olt_pon_port=NULL,
+         onu_rx_power_dbm=NULL, onu_rx_power_observed_at=NULL,
+         onu_rx_power_source_device_id=NULL
+       WHERE id=$1`,
+      [customer.id]
+    );
+    await logAuditAction({
+      customerId: customer.id,
+      adminId: getAdminId(req),
+      action: 'OLT_ONU_UNBIND',
+      details: { username: customer.username },
+      ipAddress: getIpAddress(req)
+    });
+    return res.json({
+      success: true,
+      customer: { id: customer.id, username: customer.username, onuMac: null, oltPonPort: null }
+    });
+  } catch (error) {
+    console.error('[OLT unbind]', error?.message || error);
+    return sendError(res, 503, 'OLT unbind failed: ' + String(error?.message || error).slice(0, 240));
   }
 }
 
@@ -905,6 +953,7 @@ module.exports = {
   syncOlt,
   autoMatch,
   bindOnu,
+  unbindOnu,
   customerTelemetry,
   oltStatus,
   oltInventory,
