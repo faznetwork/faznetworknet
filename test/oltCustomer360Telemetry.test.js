@@ -159,13 +159,18 @@ test("no ONU data -> 200 with null fields, freshness 'awaiting', health 'unknown
   assert.equal(res.payload.deviceName, null);
 });
 
-test("telemetry: unknown customer -> 404, bad id -> 400", async (t) => {
+test("telemetry: unknown customer -> 404, missing id -> 400", async (t) => {
   t.mock.method(db, "query", async () => ({ rows: [] }));
   const missing = mockRes();
   await oltController.customerTelemetry(req({ id: "999" }), missing);
   assert.equal(missing.statusCode, 404);
+  // An alphanumeric key is a USERNAME, not a bad id: with no matching
+  // customer it is 404 (live shafikul404 case), never 400.
+  const unknownName = mockRes();
+  await oltController.customerTelemetry(req({ id: "abc" }), unknownName);
+  assert.equal(unknownName.statusCode, 404);
   const bad = mockRes();
-  await oltController.customerTelemetry(req({ id: "abc" }), bad);
+  await oltController.customerTelemetry(req({ id: "" }), bad);
   assert.equal(bad.statusCode, 400);
 });
 
@@ -361,4 +366,68 @@ test("telemetry resolves a customer by username/code when it differs from the in
   await oltController.customerTelemetry(req({ id: "1" }), byId);
   assert.equal(byId.statusCode, 200);
   assert.equal(byId.payload.onuId, "EPON0/29:28");
+});
+
+// Live bug (2026-12-09, Customer 360 DevTools): GET
+// /api/olt/customers/shafikul404/telemetry returned 400 "Invalid customer
+// ID." The parseId guard rejected every alphanumeric username before the
+// id-or-username query ever ran, so the query fix from PR #330 was dead
+// code for usernames like shafikul404. A username must resolve by username.
+test("telemetry resolves an alphanumeric username (live shafikul404 case)", async (t) => {
+  const shafikul = {
+    id: 42,
+    username: "shafikul404",
+    onuMac: "A0:94:6A:0A:5C:8F",
+    onuSerial: null,
+    oltPonPort: "EPON0/29",
+    rxPowerDbm: null,
+    observedAt: null,
+    sourceDeviceId: 11
+  };
+  const inventory = inventoryRow({
+    id: 302,
+    oltDeviceId: 11,
+    onuId: "EPON0/29:29",
+    ponPort: "EPON0/29",
+    onuMac: "A0:94:6A:0A:5C:8F",
+    onuSerial: null,
+    status: "unknown",
+    rxPowerDbm: null,
+    txPowerDbm: null
+  });
+  installTelemetryDbStub(t, { customer: shafikul, inventory });
+  const res = mockRes();
+  await oltController.customerTelemetry(req({ id: "shafikul404" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.ponPort, "EPON0/29");
+  assert.equal(res.payload.onuId, "EPON0/29:29");
+  assert.equal(res.payload.onuMac, "A0:94:6A:0A:5C:8F");
+  assert.equal(res.payload.deviceId, 11);
+  assert.equal(res.payload.deviceName, "VSOL-OLT-1");
+});
+
+// Live bug (2026-12-09): the OLT page always showed "Inventory last seen:
+// —" even after the successful 18:12 push, because the page reads
+// device.lastSeenAt while GET /api/olt/status only returned lastObservedAt.
+// The status response must carry lastSeenAt (same value) so the page shows
+// the real last-seen time.
+test("oltStatus returns lastSeenAt so the OLT page shows the real last-seen time", async (t) => {
+  const observedAt = new Date("2026-12-09T18:12:00+06:00");
+  t.mock.method(db, "query", async (sql) => {
+    if (sql.includes("FROM network_devices WHERE device_type='olt'")) {
+      return { rows: [{ id: 11, name: "V-SOL-V1601E04-DP", vendor: "V-SOL", model: "V1601E04-DP", managementIp: "172.21.21.2", technology: "epon", lastTestStatus: "failed", lastTestAt: null, lastTestMessage: "OLT probe timed out after 8000ms" }] };
+    }
+    if (sql.includes("FROM olt_onu_inventory ORDER BY")) {
+      return { rows: [{ oltDeviceId: 11, onuId: "EPON0/29:28", ponPort: "EPON0/29", status: "unknown", observedAt }] };
+    }
+    return { rows: [] };
+  });
+  const res = mockRes();
+  await oltController.oltStatus(req(), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.devices.length, 1);
+  assert.equal(res.payload.devices[0].onuTotal, 1);
+  assert.equal(res.payload.devices[0].lastObservedAt, observedAt.toISOString());
+  assert.equal(res.payload.devices[0].lastSeenAt, observedAt.toISOString());
 });
