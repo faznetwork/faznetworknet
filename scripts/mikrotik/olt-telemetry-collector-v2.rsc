@@ -86,9 +86,15 @@
     # NOTE: the conversion is kept OUT of the :onerror blocks on purpose.
     # A :local + nested :if inside :onerror failed to parse on the live
     # router ("expected end of command"). Only a plain :set goes in
-    # :onerror; the scaling happens in plain :if blocks below, and the
-    # two halves of the range check are separate :if lines, with no
-    # logical-OR operator anywhere in the script.
+    # :onerror; the scaling happens in plain :if blocks below.
+    # NOTE 2: RouterOS has NO decimal numbers — a literal like 0.01 is a
+    # TIME value (10 ms), so multiplying by 0.01 yields a time, not dBm
+    # (live proof 2026-12-09: 100 times 0.01 printed 00:00:01).
+    # NEVER use 0.01 as a multiplier here. Instead the scaled value is
+    # built as a decimal STRING ("-20.50") by inserting "." before the
+    # last two digits; the panel parses numeric strings to dBm (Number()
+    # in lib/network/opticalRows.js parseOpticalRows + validPower), so
+    # the string posts exactly. Values already in dBm stay numbers.
     :local rxPowerDbm "";
     :local txPowerDbm "";
     :local rxNum "";
@@ -96,16 +102,42 @@
     :onerror e in={ :set rxNum [:tonum $rxRaw]; } do={ :set rxNum ""; }
     :onerror e in={ :set txNum [:tonum $txRaw]; } do={ :set txNum ""; }
     :if ([:typeof $rxNum] = "num") do={
-      :if ($rxNum < -50) do={ :set rxNum ($rxNum * 0.01); }
-      :if ($rxNum > 10) do={ :set rxNum ($rxNum * 0.01); }
-      :set rxPowerDbm $rxNum;
+      :if (($rxNum < -50) or ($rxNum > 10)) do={
+        :local s [:tostr $rxNum];
+        :local neg false;
+        :local digits $s;
+        :if ([:pick $s 0 1] = "-") do={ :set neg true; :set digits [:pick $s 1 [:len $s]]; }
+        :local dlen [:len $digits];
+        :local whole "0";
+        :local frac $digits;
+        :if ($dlen > 2) do={ :set whole [:pick $digits 0 ($dlen - 2)]; :set frac [:pick $digits ($dlen - 2) $dlen]; }
+        :if ($dlen = 1) do={ :set frac ("0" . $digits); }
+        :local dbmStr ($whole . "." . $frac);
+        :if ($neg) do={ :set dbmStr ("-" . $dbmStr); }
+        :set rxPowerDbm $dbmStr;
+      } else={
+        :set rxPowerDbm $rxNum;
+      }
     } else={
       :set rxPowerDbm "";
     }
     :if ([:typeof $txNum] = "num") do={
-      :if ($txNum < -50) do={ :set txNum ($txNum * 0.01); }
-      :if ($txNum > 10) do={ :set txNum ($txNum * 0.01); }
-      :set txPowerDbm $txNum;
+      :if (($txNum < -50) or ($txNum > 10)) do={
+        :local s [:tostr $txNum];
+        :local neg false;
+        :local digits $s;
+        :if ([:pick $s 0 1] = "-") do={ :set neg true; :set digits [:pick $s 1 [:len $s]]; }
+        :local dlen [:len $digits];
+        :local whole "0";
+        :local frac $digits;
+        :if ($dlen > 2) do={ :set whole [:pick $digits 0 ($dlen - 2)]; :set frac [:pick $digits ($dlen - 2) $dlen]; }
+        :if ($dlen = 1) do={ :set frac ("0" . $digits); }
+        :local dbmStr ($whole . "." . $frac);
+        :if ($neg) do={ :set dbmStr ("-" . $dbmStr); }
+        :set txPowerDbm $dbmStr;
+      } else={
+        :set txPowerDbm $txNum;
+      }
     } else={
       :set txPowerDbm "";
     }
