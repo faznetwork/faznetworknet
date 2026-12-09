@@ -1,0 +1,220 @@
+'use strict';
+
+// POST /api/olt/sync-telemetry must accept the exact payload the live
+// RouterOS script faz-olt-telemetry-v2 sends. On 2026-12-09 the script
+// walked the OLT and reached the endpoint (auth passed) but got
+// Status 400, Bad Request. The endpoint's own field checks cannot 400
+// on this payload — "" powers, string dBm, "unknown" status and
+// "EPON0/1:2" ids all normalise per-row — so the 400 came from the body
+// layer: Express never parsed the RouterOS body as JSON (wrong or
+// missing JSON Content-Type), and syncTelemetry then saw no oltId.
+// These tests call the handler directly with a stubbed DB (same pattern
+// as test/oltCustomer360Telemetry.test.js) and reproduce the live
+// payload shapes: a raw Buffer body (what a lenient route parser
+// delivers), a plain string body, and a form-mangled body.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const db = require('../db');
+const mikrotikService = require('../services/mikrotikService');
+const oltController = require('../controllers/oltController');
+
+const TOKEN = 'test-collector-token';
+const savedToken = process.env.OLT_COLLECTOR_TOKEN;
+process.env.OLT_COLLECTOR_TOKEN = TOKEN;
+
+const DEVICE_ROW = { id: 7, name: 'V-SOL-V1601E04-DP' };
+
+// One reading exactly as faz-olt-telemetry-v2 builds it.
+function routerOsReading(overrides = {}) {
+  return {
+    onuId: 'EPON0/1:2',
+    onuMac: '4C:46:D1:B8:6A:56',
+    ponPort: 'EPON0/1',
+    status: 'unknown',
+    rxPowerDbm: '-20.50',
+    txPowerDbm: '1.20',
+    sourceAgent: 'RouterOS-SNMP-VSOL',
+    raw: { snmpIndex: '1.2', statusRaw: '1', ponRaw: '1', onuIdRaw: '2', rxRaw: '-2050', txRaw: '120' },
+    ...overrides
+  };
+}
+
+function routerOsBody(readings, oltId = 'V-SOL-V1601E04-DP') {
+  return { oltId, readings };
+}
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    payload: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.payload = payload; return this; }
+  };
+}
+
+function syncReq(body, token = TOKEN) {
+  return { body, headers: { authorization: 'Bearer ' + token }, ip: '127.0.0.1' };
+}
+
+// DB stub: resolve the OLT by name (case-insensitive), by serial, or by
+// numeric id; accept the inventory upserts; no customers (so the
+// auto-match cache step matches nothing). Captures upsert params so the
+// tests can assert "" powers became NULL.
+function installDbStub(t, inserts) {
+  t.mock.method(db, 'query', async (sql, params = []) => {
+    if (sql.includes('INSERT INTO olt_onu_inventory')) {
+      inserts.push(params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes('lower(name)=lower($1)')) {
+      return { rows: String(params[0] || '').toLowerCase() === 'v-sol-v1601e04-dp' ? [DEVICE_ROW] : [] };
+    }
+    if (sql.includes('serial_number=$1')) {
+      return { rows: params[0] === 'V2510310625' ? [DEVICE_ROW] : [] };
+    }
+    if (sql.includes("WHERE id=$1 AND device_type='olt'")) {
+      return { rows: params[0] === 7 ? [DEVICE_ROW] : [] };
+    }
+    if (sql.includes('FROM customers ORDER BY id')) return { rows: [] };
+    return { rows: [] };
+  });
+  t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
+}
+
+test('raw Buffer body (RouterOS fetch) is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const body = Buffer.from(JSON.stringify(routerOsBody([
+    routerOsReading(),
+    routerOsReading({ onuId: 'EPON0/1:3', onuMac: '4C:46:D1:B8:6A:57', rxPowerDbm: '', txPowerDbm: '' }),
+    routerOsReading({ onuId: 'EPON0/2:1', onuMac: '4C:46:D1:B8:6A:58', rxPowerDbm: -20, txPowerDbm: 2 })
+  ])), 'utf8');
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(body), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 3);
+  assert.equal(res.payload.skipped, 0);
+  assert.equal(res.payload.oltDeviceId, 7);
+});
+
+test('empty-string powers are stored as NULL, good rows still accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([
+    routerOsReading(),
+    routerOsReading({ onuId: 'EPON0/1:3', onuMac: '4C:46:D1:B8:6A:57', rxPowerDbm: '', txPowerDbm: '' })
+  ])), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 2);
+  assert.equal(res.payload.skipped, 0);
+  // INSERT params: [deviceId, onuId, ponPort, onuMac, onuSerial, status,
+  // rxPowerDbm, txPowerDbm, learnedMacs, observedAt]
+  const emptyPowerRow = inserts.find((p) => p[1] === 'EPON0/1:3');
+  assert.ok(emptyPowerRow, 'the empty-power reading must be upserted');
+  assert.equal(emptyPowerRow[6], null);
+  assert.equal(emptyPowerRow[7], null);
+  const goodRow = inserts.find((p) => p[1] === 'EPON0/1:2');
+  assert.equal(goodRow[6], -20.5);
+  assert.equal(goodRow[7], 1.2);
+});
+
+test('string body (text content-type) is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(JSON.stringify(routerOsBody([routerOsReading()]))), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 1);
+});
+
+test('form-mangled body (JSON text as a single key) is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  const body = { [JSON.stringify(routerOsBody([routerOsReading()]))]: '' };
+  await oltController.syncTelemetry(syncReq(body), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 1);
+});
+
+test('raw control byte in the JSON is sanitised, batch still accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  // A raw NUL byte inside a string value (as binary SNMP octet-string
+  // bytes can produce) makes strict JSON.parse throw. The endpoint must
+  // sanitise and accept the batch instead of failing it with 400.
+  const text = '{"oltId":"V-SOL-V1601E04-DP","readings":[{"onuId":"EPON0/1:2","onuMac":"4C:46:D1:B8:6A:56","ponPort":"EPON0/1","status":"unknown","rxPowerDbm":"-20.50","txPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","raw":{"snmpIndex":"1.2","statusRaw":"a\0b","ponRaw":"1","onuIdRaw":"2","rxRaw":"-2050","txRaw":""}}]}';
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(Buffer.from(text, 'utf8')), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 1);
+});
+
+test('oltId matches by serial number', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()], 'V2510310625')), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.oltDeviceId, 7);
+  assert.equal(res.payload.processed, 1);
+});
+
+test('oltId matches by numeric id', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()], '7')), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.oltDeviceId, 7);
+});
+
+test('unrecoverable JSON still returns 400, not 503', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(Buffer.from('{not json', 'utf8')), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.payload.message, /Invalid JSON body/);
+});
+
+test('missing oltId / non-array readings still 400', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const missingId = mockRes();
+  await oltController.syncTelemetry(syncReq({}), missingId);
+  assert.equal(missingId.statusCode, 400);
+  assert.match(missingId.payload.message, /oltId is required/);
+  const badReadings = mockRes();
+  await oltController.syncTelemetry(syncReq({ oltId: 'V-SOL-V1601E04-DP', readings: 'nope' }), badReadings);
+  assert.equal(badReadings.statusCode, 400);
+  assert.match(badReadings.payload.message, /readings must be an array/);
+});
+
+test('auth is still enforced', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const wrongToken = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()]), 'wrong-token'), wrongToken);
+  assert.equal(wrongToken.statusCode, 401);
+  process.env.OLT_COLLECTOR_TOKEN = '';
+  try {
+    const unconfigured = mockRes();
+    await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()])), unconfigured);
+    assert.equal(unconfigured.statusCode, 503);
+  } finally {
+    process.env.OLT_COLLECTOR_TOKEN = TOKEN;
+  }
+});
+
+test('unknown oltId still 404', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()], 'NO-SUCH-OLT')), res);
+  assert.equal(res.statusCode, 404);
+});
