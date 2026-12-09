@@ -414,9 +414,14 @@ test("telemetry resolves an alphanumeric username (live shafikul404 case)", asyn
 // the real last-seen time.
 test("oltStatus returns lastSeenAt so the OLT page shows the real last-seen time", async (t) => {
   const observedAt = new Date("2026-12-09T18:12:00+06:00");
+  // The device row's last_seen_at is maintained by every successful
+  // collector push; it is newer than the latest inventory row here, so it
+  // is the lastSeenAt the OLT card shows. lastObservedAt stays the
+  // inventory-derived value.
+  const deviceSeenAt = new Date("2026-12-09T18:15:00+06:00");
   t.mock.method(db, "query", async (sql) => {
     if (sql.includes("FROM network_devices WHERE device_type='olt'")) {
-      return { rows: [{ id: 11, name: "V-SOL-V1601E04-DP", vendor: "V-SOL", model: "V1601E04-DP", managementIp: "172.21.21.2", technology: "epon", lastTestStatus: "failed", lastTestAt: null, lastTestMessage: "OLT probe timed out after 8000ms" }] };
+      return { rows: [{ id: 11, name: "V-SOL-V1601E04-DP", vendor: "V-SOL", model: "V1601E04-DP", managementIp: "172.21.21.2", technology: "epon", lastSeenAt: deviceSeenAt, lastTestStatus: "ok", lastTestAt: deviceSeenAt, lastTestMessage: "Connected via RouterOS collector push" }] };
     }
     if (sql.includes("FROM olt_onu_inventory ORDER BY")) {
       return { rows: [{ oltDeviceId: 11, onuId: "EPON0/29:28", ponPort: "EPON0/29", status: "unknown", observedAt }] };
@@ -429,5 +434,7 @@ test("oltStatus returns lastSeenAt so the OLT page shows the real last-seen time
   assert.equal(res.payload.devices.length, 1);
   assert.equal(res.payload.devices[0].onuTotal, 1);
   assert.equal(res.payload.devices[0].lastObservedAt, observedAt.toISOString());
-  assert.equal(res.payload.devices[0].lastSeenAt, observedAt.toISOString());
+  assert.equal(res.payload.devices[0].lastSeenAt, deviceSeenAt.toISOString());
+  assert.equal(res.payload.devices[0].lastTestStatus, "ok");
+  assert.equal(res.payload.devices[0].lastTestMessage, "Connected via RouterOS collector push");
 });
