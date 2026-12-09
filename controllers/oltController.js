@@ -422,17 +422,26 @@ function parseCollectorBody(raw) {
 // ({"0": {...}, "1": {...}}) instead of a JSON array — RouterOS uses {}
 // for both, and a JSON array of objects needs double braces. The OLT
 // collector builds readings by appending to [:toarray ""], so the live
-// payload arrives in that object form. Convert a plain object whose keys
-// are ALL numeric to an array (values sorted by numeric key ascending);
-// anything else non-array returns null so the caller keeps the 400.
+// payload arrives in that object form. And when the walk finds exactly
+// ONE ONU, :serialize sends that single reading as a BARE OBJECT
+// ({"onuId": "EPON0/29:28", ...}) — no array wrapper at all (proven by
+// the Render log, Dec 9 17:37/17:40 Dhaka). Convert a plain object whose
+// keys are ALL numeric to an array (values sorted by numeric key
+// ascending); accept a single reading object (it carries onuId) as a
+// one-element batch; anything else non-array returns null so the caller
+// keeps the 400.
 function normalizeReadings(value) {
   if (Array.isArray(value)) return value;
   if (!value || typeof value !== 'object') return null;
   const keys = Object.keys(value);
-  if (!keys.every((key) => /^\d+$/.test(key))) return null;
-  return keys
-    .sort((a, b) => Number(a) - Number(b))
-    .map((key) => value[key]);
+  if (keys.every((key) => /^\d+$/.test(key))) {
+    return keys
+      .sort((a, b) => Number(a) - Number(b))
+      .map((key) => value[key]);
+  }
+  if (typeof value.onuId === 'string' && value.onuId.trim() !== '') return [value];
+  if (typeof value.onu_id === 'string' && value.onu_id.trim() !== '') return [value];
+  return null;
 }
 
 // POST /api/olt/sync-telemetry — Bearer OLT_COLLECTOR_TOKEN (local collector push).
