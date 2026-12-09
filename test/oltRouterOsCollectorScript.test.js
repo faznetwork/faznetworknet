@@ -44,17 +44,46 @@ test('JSON body carries oltId and readings', () => {
 test('RX/TX power is converted from raw hundredths to dBm with a magnitude guard', () => {
   // The OLT reports raw hundredths of dBm (e.g. -2050 = -20.5 dBm) while
   // the panel expects dBm; convert only outside the dBm range (-50..10).
+  // The conversion must live OUTSIDE the :onerror blocks: a :local plus a
+  // nested :if inside :onerror failed to parse on the live router
+  // ("expected end of command", 2026-12-09), so only a plain :set goes
+  // in :onerror and the scaling happens in plain :if blocks below.
   assert.ok(script.includes(':tonum $rxRaw'), 'RX raw value must be parsed with :tonum');
   assert.ok(script.includes(':tonum $txRaw'), 'TX raw value must be parsed with :tonum');
   assert.ok(script.includes('* 0.01'), 'the conversion must multiply by 0.01 (not integer division)');
   assert.ok(
-    script.includes('($rxNum < -50) || ($rxNum > 10)'),
-    'RX conversion must be guarded by the -50/10 magnitude check'
+    script.includes(':onerror e in={ :set rxNum [:tonum $rxRaw]; } do={ :set rxNum ""; }'),
+    'the RX :onerror must contain only a plain :set'
   );
   assert.ok(
-    script.includes('($txNum < -50) || ($txNum > 10)'),
-    'TX conversion must be guarded by the -50/10 magnitude check'
+    script.includes(':onerror e in={ :set txNum [:tonum $txRaw]; } do={ :set txNum ""; }'),
+    'the TX :onerror must contain only a plain :set'
   );
+  assert.ok(
+    script.includes('[:typeof $rxNum] = "num"'),
+    'RX conversion must check the parsed value is a number'
+  );
+  assert.ok(
+    script.includes('[:typeof $txNum] = "num"'),
+    'TX conversion must check the parsed value is a number'
+  );
+  assert.ok(
+    script.includes(':if ($rxNum < -50) do={ :set rxNum ($rxNum * 0.01); }'),
+    'RX values below -50 must be scaled by 0.01 in their own :if'
+  );
+  assert.ok(
+    script.includes(':if ($rxNum > 10) do={ :set rxNum ($rxNum * 0.01); }'),
+    'RX values above 10 must be scaled by 0.01 in their own :if'
+  );
+  assert.ok(
+    script.includes(':if ($txNum < -50) do={ :set txNum ($txNum * 0.01); }'),
+    'TX values below -50 must be scaled by 0.01 in their own :if'
+  );
+  assert.ok(
+    script.includes(':if ($txNum > 10) do={ :set txNum ($txNum * 0.01); }'),
+    'TX values above 10 must be scaled by 0.01 in their own :if'
+  );
+  assert.ok(!script.includes('||'), 'the script must not use || anywhere');
   assert.ok(script.includes('"rxPowerDbm"=$rxPowerDbm'), 'the reading must send the converted RX power');
   assert.ok(script.includes('"txPowerDbm"=$txPowerDbm'), 'the reading must send the converted TX power');
 });
