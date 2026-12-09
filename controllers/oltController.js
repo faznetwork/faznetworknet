@@ -494,7 +494,12 @@ async function syncTelemetry(req, res) {
     }
     const readings = normalizeReadings(body.readings);
     if (!readings) {
-      log400('readings must be an array.');
+      // Name the rejected field AND its shape, so a future 400 is
+      // diagnosable from the log alone (the body preview below is capped).
+      const got = body.readings && typeof body.readings === 'object'
+        ? 'object keys=' + Object.keys(body.readings).join(',')
+        : typeof body.readings;
+      log400('readings must be an array. got ' + got + '.');
       return sendError(res, 400, 'readings must be an array.');
     }
     const device = await resolveOltDevice(body.oltId);
@@ -636,8 +641,13 @@ async function autoMatch(req, res) {
 async function bindOnu(req, res) {
   try {
     const body = req.body || {};
-    const customerId = parseId(body.customerId);
-    if (!customerId) return sendError(res, 400, 'customerId is required.');
+    // The Bind field promises "Customer username or ID". The old parseId
+    // guard rejected every alphanumeric username with 400 before the
+    // id-or-username query ever ran. Resolve the same way as telemetry:
+    // $1 is the parsed id (or NULL), $2 is the raw key for the username.
+    const customerKey = String(body.customerId ?? '').trim();
+    if (!customerKey) return sendError(res, 400, 'customerId is required.');
+    const customerId = parseId(customerKey);
     let onuRow = null;
     if (body.onuInventoryId !== undefined && body.onuInventoryId !== null && body.onuInventoryId !== '') {
       const inventoryId = parseId(body.onuInventoryId);
@@ -656,7 +666,7 @@ async function bindOnu(req, res) {
       return sendError(res, 400, 'onuInventoryId or onuMac is required.');
     }
     if (!onuRow) return sendError(res, 404, 'ONU not found in OLT inventory.');
-    const customerResult = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1', [customerId]);
+    const customerResult = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1', [customerId, customerKey]);
     const customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
     const onuMac = normalizeMac(onuRow.onuMac);
@@ -749,16 +759,23 @@ async function unbindOnu(req, res) {
 // ?refresh=1 (bounded poll, cache fallback on failure).
 async function customerTelemetry(req, res) {
   try {
-    const id = parseId(req.params.id);
-    if (!id) return sendError(res, 400, 'Invalid customer ID.');
+    // The Customer 360 page calls this with the customer's USERNAME
+    // (e.g. "shafikul404" or "10006"), not always the numeric id. The old
+    // parseId guard rejected every alphanumeric username with 400
+    // "Invalid customer ID." before the id-or-username query ever ran.
+    // Resolve by numeric id OR username: $1 is the parsed id (or NULL
+    // when the key is not numeric), $2 is the raw key for the username.
+    const key = String(req.params.id || '').trim();
+    if (!key) return sendError(res, 400, 'Invalid customer ID.');
+    const id = parseId(key);
     let customerResult = await db.query(
       `SELECT id, username, onu_mac AS "onuMac", onu_serial AS "onuSerial",
               olt_pon_port AS "oltPonPort",
               onu_rx_power_dbm AS "rxPowerDbm",
               onu_rx_power_observed_at AS "observedAt",
               onu_rx_power_source_device_id AS "sourceDeviceId"
-         FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1`,
-      [id]
+         FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1`,
+      [id, key]
     );
     let customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
@@ -784,8 +801,8 @@ async function customerTelemetry(req, res) {
                       onu_rx_power_dbm AS "rxPowerDbm",
                       onu_rx_power_observed_at AS "observedAt",
                       onu_rx_power_source_device_id AS "sourceDeviceId"
-                 FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1`,
-              [id]
+                 FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1`,
+              [id, key]
             );
             customer = customerResult.rows[0] || customer;
           }
@@ -893,7 +910,10 @@ async function oltStatus(req, res) {
         onuOffline: onus.filter((o) => o.status === 'offline').length,
         onuLos: onus.filter((o) => o.status === 'los').length,
         ponActive,
-        lastObservedAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null
+        lastObservedAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null,
+        // The OLT page renders "Inventory last seen" from device.lastSeenAt;
+        // the backend only sent lastObservedAt, so the page always showed "—".
+        lastSeenAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null
       };
     });
     return res.json({ success: true, devices, checkedAt: new Date().toISOString() });

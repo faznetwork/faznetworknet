@@ -366,6 +366,28 @@ test('readings as a single reading object (exact live payload) is accepted', asy
   assert.equal(inserts[0][7], null);
 });
 
+// The EXACT bytes the live script sent at 18:12 on 2026-12-09 (Render log:
+// len=297), delivered as a raw Buffer — the shape RouterOS :fetch actually
+// posts (a bare single reading object, not an array, not a numeric-keyed
+// object). Must be 200 OK with processed 1. If this ever 400s, the
+// handler's 400 log now names the rejected field and its shape.
+test('exact live RouterOS bytes (297-char body) as a raw Buffer is accepted with 200', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const body = Buffer.from('{"oltId":"V-SOL-V1601E04-DP","readings":{"onuId":"EPON0/29:28","onuMac":"a0:94:6a:0a:5c:8e","ponPort":"EPON0/29","raw":{"onuIdRaw":"28","ponRaw":"29","rxRaw":null,"snmpIndex":"28","statusRaw":"1","txRaw":null},"rxPowerDbm":"","sourceAgent":"RouterOS-SNMP-VSOL","status":"unknown","txPowerDbm":""}}', 'utf8');
+  assert.equal(body.length, 297, 'the test body must be byte-identical to the logged live body');
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(body), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 1);
+  assert.equal(res.payload.skipped, 0);
+  assert.equal(res.payload.oltDeviceId, 7);
+  assert.deepEqual(inserts.map((p) => p[1]), ['EPON0/29:28']);
+  assert.equal(inserts[0][6], null);
+  assert.equal(inserts[0][7], null);
+});
+
 test('readings as a plain object that is not a reading still returns 400', async (t) => {
   const inserts = [];
   installDbStub(t, inserts);
