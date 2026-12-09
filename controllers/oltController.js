@@ -667,6 +667,29 @@ async function syncOlt(req, res) {
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
 
+    // Private LAN OLT (e.g. 172.21.21.2:161): Render cannot reach it, so a
+    // direct SNMP walk always times out. The RouterOS collector pushes the
+    // readings; re-correlate the latest saved ones and clear stale errors.
+    if (isPrivateIp(device.managementIp)) {
+      const rows = await loadLatestInventory(device.id);
+      const deviceSeenMs = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : 0;
+      if (!rows.length && !deviceSeenMs) {
+        return sendError(res, 409, 'No RouterOS collector telemetry received yet for this private-LAN OLT; direct SNMP sync from the cloud is not possible.');
+      }
+      const onus = rows.map(inventoryRowToOnu);
+      const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
+      const cache = await rederiveCustomerCache(device.id, onus, readingsByOnuId);
+      await updateLastTest(device.id, 'ok', 'Synced from saved RouterOS collector telemetry');
+      return res.json({
+        success: true,
+        collectorPush: true,
+        processed: onus.length,
+        matched: cache.matched,
+        counts: { onus: onus.length, matched: cache.matched, unmatched: cache.unmatched },
+        checkedAt
+      });
+    }
+
     let pollDevice;
     try {
       pollDevice = deviceForPoll(device);
