@@ -225,16 +225,141 @@
     if (window.bootstrap?.Modal && modal) window.bootstrap.Modal.getOrCreateInstance(modal).hide();
     else if (modal) { modal.hidden = true; modal.classList.remove("show"); }
   }
+  let profileDetailsReqSeq = 0;
+  function renderProfileUsageSkeleton() {
+    const live = $("#freshProfileLiveSession");
+    const usage = $("#freshProfileUsageSection");
+    const payments = $("#freshProfilePayments");
+    if (live) live.innerHTML = '<div class="small text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading live session…</div>';
+    if (usage) usage.innerHTML = '<div class="small text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading usage &amp; quota…</div>';
+    if (payments) payments.innerHTML = '<div class="small text-muted">Loading payment history…</div>';
+  }
+  function renderProfileDetails(data) {
+    const sub = data?.subscriber || selected || {};
+    const live = data?.liveSession || {};
+    const today = data?.today || { downloadBytes: 0, uploadBytes: 0, totalBytes: 0 };
+    const cycle = data?.cycle || { downloadBytes: 0, uploadBytes: 0, totalBytes: 0 };
+    const quota = data?.quota || { isDataCapped: false };
+    const daily = Array.isArray(data?.daily) ? data.daily : [];
+    const payments = Array.isArray(data?.paymentHistory) ? data.paymentHistory : [];
+
+    const nameBadge = $("#freshProfileUsername");
+    if (nameBadge) nameBadge.textContent = sub.username || "—";
+    const statusBadge = $("#freshProfileStatusBadge");
+    if (statusBadge) {
+      statusBadge.textContent = live.online ? "● Online" : "Offline";
+      statusBadge.className = "badge " + (live.online ? "text-bg-success" : "text-bg-secondary");
+    }
+    const kickBtn = $("#freshProfileKickBtn");
+    if (kickBtn) {
+      kickBtn.disabled = !live.online;
+      kickBtn.dataset.sessionId = live.sessionId || "";
+    }
+
+    const liveEl = $("#freshProfileLiveSession");
+    if (liveEl) {
+      liveEl.innerHTML = '<div class="row g-2 small">'
+        + '<div class="col-6 col-md-3"><div class="text-muted">Status</div><strong class="' + (live.online ? 'text-success' : 'text-muted') + '">' + (live.online ? 'Online' : 'Offline') + '</strong></div>'
+        + '<div class="col-6 col-md-3"><div class="text-muted">Current IP</div><strong class="font-monospace">' + esc(live.ip || "—") + '</strong></div>'
+        + '<div class="col-6 col-md-3"><div class="text-muted">Uptime</div><strong>' + esc(live.uptime || "—") + '</strong></div>'
+        + '<div class="col-6 col-md-3"><div class="text-muted">Live Session Traffic</div><strong>↓ ' + esc(bytesLabel(live.bytesOut)) + ' · ↑ ' + esc(bytesLabel(live.bytesIn)) + '</strong></div>'
+        + (live.sessionTimeLeft ? '<div class="col-6 col-md-3"><div class="text-muted">Session Time Left</div><strong>' + esc(live.sessionTimeLeft) + '</strong></div>' : '')
+        + (live.idleTime ? '<div class="col-6 col-md-3"><div class="text-muted">Idle Time</div><strong>' + esc(live.idleTime) + '</strong></div>' : '')
+        + '</div>';
+    }
+
+    const usageEl = $("#freshProfileUsageSection");
+    if (usageEl) {
+      let quotaHtml = "";
+      if (quota.isDataCapped && Number(quota.limitBytesTotal) > 0) {
+        const pct = Math.max(0, Math.min(100, Number(quota.percentUsed || 0)));
+        const barCls = pct >= 90 ? "bg-danger" : pct >= 75 ? "bg-warning" : "bg-success";
+        quotaHtml = '<div class="col-12 col-md-4"><div class="border rounded-3 p-2 h-100 bg-light-subtle">'
+          + '<div class="d-flex justify-content-between small"><span class="text-muted">Data Quota</span><strong>' + esc(pct.toFixed(1) + '%') + '</strong></div>'
+          + '<div class="fw-bold mt-1">' + esc(bytesLabel(quota.usedBytes)) + ' <span class="text-muted fw-normal">/ ' + esc(bytesLabel(quota.limitBytesTotal)) + '</span></div>'
+          + '<div class="progress mt-2" style="height:8px"><div class="progress-bar ' + barCls + '" role="progressbar" style="width:' + pct + '%" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"></div></div>'
+          + '<div class="small text-muted mt-1">Remaining: <strong>' + esc(bytesLabel(quota.remainingBytes)) + '</strong></div>'
+          + '</div></div>';
+      } else {
+        const expText = quota.expiresAt ? expiryLabel(quota.expiresAt) : (quota.limitUptime ? "Uptime limit: " + quota.limitUptime : "No expiry set");
+        const expMs = quota.expiresAt ? new Date(quota.expiresAt).getTime() : NaN;
+        const remainText = Number.isFinite(expMs) ? (expMs > Date.now() ? formatCountdown(expMs - Date.now()) + " left" : "Expired") : (quota.validity || "Unlimited data");
+        quotaHtml = '<div class="col-12 col-md-4"><div class="border rounded-3 p-2 h-100 bg-light-subtle">'
+          + '<div class="d-flex justify-content-between align-items-center small"><span class="text-muted">Package Type</span><span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">Unlimited Data</span></div>'
+          + '<div class="fw-bold mt-1">' + esc(remainText) + '</div>'
+          + '<div class="small text-muted mt-1">Expiry: ' + esc(expText) + '</div>'
+          + '</div></div>';
+      }
+
+      const maxDayBytes = daily.reduce((m, r) => Math.max(m, Number(r.totalBytes || 0)), 0) || 1;
+      const dailyRows = daily.slice(0, 14).map((r) => {
+        const w = Math.max(2, Math.round((Number(r.totalBytes || 0) / maxDayBytes) * 100));
+        return '<tr><td class="text-nowrap">' + esc(r.date) + '</td>'
+          + '<td style="min-width:90px"><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:' + w + '%"></div></div></td>'
+          + '<td class="text-end text-nowrap">' + esc(bytesLabel(r.downloadBytes)) + '</td>'
+          + '<td class="text-end text-nowrap">' + esc(bytesLabel(r.uploadBytes)) + '</td>'
+          + '<td class="text-end fw-semibold text-nowrap">' + esc(bytesLabel(r.totalBytes)) + '</td></tr>';
+      }).join("");
+
+      usageEl.innerHTML = '<div class="row g-2 mb-3">'
+        + '<div class="col-6 col-md-4"><div class="border rounded-3 p-2 h-100 bg-light-subtle"><div class="small text-muted">Today&apos;s Usage</div><div class="fs-5 fw-bold mt-1">' + esc(bytesLabel(today.totalBytes)) + '</div><div class="small text-muted">↓ ' + esc(bytesLabel(today.downloadBytes)) + ' · ↑ ' + esc(bytesLabel(today.uploadBytes)) + '</div></div></div>'
+        + '<div class="col-6 col-md-4"><div class="border rounded-3 p-2 h-100 bg-light-subtle"><div class="small text-muted">Cycle Total (' + esc(sub.profile || "Plan") + ')</div><div class="fs-5 fw-bold mt-1">' + esc(bytesLabel(cycle.totalBytes)) + '</div><div class="small text-muted">↓ ' + esc(bytesLabel(cycle.downloadBytes)) + ' · ↑ ' + esc(bytesLabel(cycle.uploadBytes)) + '</div></div></div>'
+        + quotaHtml
+        + '</div>'
+        + '<div class="small fw-semibold mb-1">Daily Usage History</div>'
+        + (dailyRows
+          ? '<div class="table-responsive" style="max-height:190px"><table class="table table-sm align-middle mb-0 small"><thead><tr><th>Date</th><th>Activity</th><th class="text-end">Download</th><th class="text-end">Upload</th><th class="text-end">Total</th></tr></thead><tbody>' + dailyRows + '</tbody></table></div>'
+          : '<div class="small text-muted">No daily usage recorded yet — the collector samples active Hotspot sessions every 5 minutes.</div>');
+    }
+
+    const payEl = $("#freshProfilePayments");
+    if (payEl) {
+      if (!payments.length) {
+        payEl.innerHTML = '<div class="small text-muted">No recorded payment transactions for this subscriber yet.</div>';
+      } else {
+        payEl.innerHTML = '<div class="table-responsive" style="max-height:170px"><table class="table table-sm align-middle mb-0 small"><thead><tr><th>Date</th><th>Channel</th><th>TrxID</th><th class="text-end">Amount</th><th>Status</th></tr></thead><tbody>'
+          + payments.map((p) => '<tr><td class="text-nowrap">' + esc(expiryLabel(p.createdAt)) + '</td><td>' + esc(p.channel || "—") + '</td><td class="font-monospace">' + esc(p.trxId || "—") + '</td><td class="text-end fw-semibold">৳' + esc(Number(p.amount || 0).toFixed(2)) + '</td><td><span class="badge text-bg-light border">' + esc(p.status || "—") + '</span></td></tr>').join("")
+          + '</tbody></table></div>';
+      }
+    }
+  }
+  async function loadProfileDetails(userId) {
+    const seq = ++profileDetailsReqSeq;
+    renderProfileUsageSkeleton();
+    try {
+      const data = await request(endpoint(userId) + "/usage");
+      if (seq !== profileDetailsReqSeq) return;
+      renderProfileDetails(data);
+    } catch (error) {
+      if (seq !== profileDetailsReqSeq) return;
+      const usage = $("#freshProfileUsageSection");
+      if (usage) usage.innerHTML = '<div class="small text-danger">' + esc(error.message || "Unable to load usage details.") + '</div>';
+      const live = $("#freshProfileLiveSession");
+      if (live) live.innerHTML = '<div class="small text-muted">Live session status temporarily unavailable.</div>';
+      const pay = $("#freshProfilePayments");
+      if (pay) pay.innerHTML = '<div class="small text-muted">Payment history unavailable.</div>';
+    }
+  }
   function openEdit() {
     if (!selected) return;
     const form = $("#freshEditProfileForm");
+    if (form.elements.username_display) form.elements.username_display.value = selected.username || "";
     form.elements.customer_name.value = selected.customer_name || "";
     form.elements.phone.value = selected.phone || "";
     form.elements.mac_address.value = selected.mac_address || "";
     form.elements.note.value = selected.note || "";
     form.elements.mac_lock.checked = selected.mac_lock !== false;
     $("#freshEditProfileResult").textContent = "";
+    const nameBadge = $("#freshProfileUsername");
+    if (nameBadge) nameBadge.textContent = selected.username || "—";
+    const statusBadge = $("#freshProfileStatusBadge");
+    if (statusBadge) {
+      const online = stateOf(selected) === "online";
+      statusBadge.textContent = online ? "● Online" : "Offline";
+      statusBadge.className = "badge " + (online ? "text-bg-success" : "text-bg-secondary");
+    }
     modalShow("freshEditProfileModal");
+    void loadProfileDetails(selected.id);
   }
   async function submitEdit(event) {
     event.preventDefault();
@@ -342,7 +467,7 @@
       const detail = $("#freshHotspotDetail"); if (detail) detail.innerHTML = '<div class="alert alert-danger">'+esc(error.message || "Unable to load subscribers.")+'</div>';
     } finally { loading = false; }
   }
-  function workspaceMarkup(){return `<section id="freshHotspotWorkspace" class="hotspot-dynamic-view admin-view fresh-hs-workspace"><div class="fresh-hs-title-row"><div class="fresh-hs-title-copy"><h2>Hotspot Subscribers</h2><p>Manage active sessions, plans, and renewals</p></div><div class="hs-header-actions"><span id="freshHotspotCount" class="hs-total-badge">Loading…</span><div class="hs-header-buttons"><button type="button" id="freshHotspotRefresh" class="btn hs-utility-btn" title="Refresh subscribers"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Refresh</span></button><button type="button" id="freshHotspotSync" class="btn hs-utility-btn" title="Import subscribers from MikroTik into the panel"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Sync with MikroTik</span></button><button type="button" id="freshHotspotPanelSync" class="btn hs-utility-btn" title="Add or update panel subscribers on MikroTik"><i class="bi bi-cloud-upload" aria-hidden="true"></i><span>Sync from Panel</span></button><button type="button" id="freshHotspotExport" class="btn hs-utility-btn" title="Export filtered subscribers"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span>Export CSV</span></button></div></div></div><div class="fresh-hs-list-panel"><div class="hs-main-toolbar"><input id="freshHotspotSearch" class="form-control" type="search" placeholder="Search name, phone, MAC, IP…" aria-label="Search Hotspot subscribers"></div><div id="freshHotspotUserList"><div class="fresh-hs-empty">Loading subscribers…</div></div></div></section>` + '<div class="modal fade fresh-hs-mobile-modal" id="freshSubscriberMobileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Subscriber 360</h5><button type="button" class="btn btn-dark btn-lg" data-bs-dismiss="modal">✕ Close</button></div><div class="modal-body" id="freshHotspotMobileBody"></div></div></div></div><div class="modal fade hs-edit-modal" id="freshEditProfileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content"><form id="freshEditProfileForm"><div class="modal-header"><div><span class="fresh-hs-eyebrow">SUBSCRIBER MANAGEMENT</span><h5 class="modal-title">Edit Subscriber Profile</h5><p class="small text-muted mb-0">Update customer identity and device access preferences.</p></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><div class="hs-edit-grid"><label class="hs-edit-field">Customer Name <span class="text-danger">*</span><input class="form-control" name="customer_name" maxlength="160" autocomplete="name" required></label><label class="hs-edit-field">Mobile Number<input class="form-control" name="phone" inputmode="tel" autocomplete="tel" maxlength="20"></label><label class="hs-edit-field">MAC Address<input class="form-control" name="mac_address" maxlength="32" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label><label class="hs-edit-field hs-edit-full">Notes<textarea class="form-control" name="note" rows="3" maxlength="1000" placeholder="Optional customer notes"></textarea></label></div><div class="hs-edit-security"><label class="form-check"><input class="form-check-input" type="checkbox" name="mac_lock"><span class="form-check-label fw-semibold">Enforce MAC lock</span></label><p class="small mb-0 text-muted">Changing device binding may affect the subscriber’s next login. Confirm the MAC address before saving.</p></div><div id="freshEditProfileResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Save Changes</button></div></form></div></div></div><div class="modal fade" id="freshRenewModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="freshRenewForm"><div class="modal-header"><h5 class="modal-title">Quick Renew</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close">✕</button></div><div class="modal-body"><label class="form-label">Package<select id="freshRenewProfile" class="form-select" required><option value="">Loading packages…</option></select></label><div class="fresh-hs-renew-summary"><div><span>Price</span><strong id="freshRenewPrice">৳0.00</strong></div><div><span>Estimated new expiry</span><strong id="freshRenewExpiry">Choose package</strong></div></div><label class="form-check mt-3"><input class="form-check-input" id="freshRenewNotify" type="checkbox" checked><span class="form-check-label">Send SMS / WhatsApp notification</span></label><div id="freshRenewResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button id="freshRenewSubmit" type="submit" class="btn btn-success">Confirm Renewal</button></div></form></div></div></div>';}
+  function workspaceMarkup(){return `<section id="freshHotspotWorkspace" class="hotspot-dynamic-view admin-view fresh-hs-workspace"><div class="fresh-hs-title-row"><div class="fresh-hs-title-copy"><h2>Hotspot Subscribers</h2><p>Manage active sessions, plans, and renewals</p></div><div class="hs-header-actions"><span id="freshHotspotCount" class="hs-total-badge">Loading…</span><div class="hs-header-buttons"><button type="button" id="freshHotspotRefresh" class="btn hs-utility-btn" title="Refresh subscribers"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Refresh</span></button><button type="button" id="freshHotspotSync" class="btn hs-utility-btn" title="Import subscribers from MikroTik into the panel"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Sync with MikroTik</span></button><button type="button" id="freshHotspotPanelSync" class="btn hs-utility-btn" title="Add or update panel subscribers on MikroTik"><i class="bi bi-cloud-upload" aria-hidden="true"></i><span>Sync from Panel</span></button><button type="button" id="freshHotspotExport" class="btn hs-utility-btn" title="Export filtered subscribers"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span>Export CSV</span></button></div></div></div><div class="fresh-hs-list-panel"><div class="hs-main-toolbar"><input id="freshHotspotSearch" class="form-control" type="search" placeholder="Search name, phone, MAC, IP…" aria-label="Search Hotspot subscribers"></div><div id="freshHotspotUserList"><div class="fresh-hs-empty">Loading subscribers…</div></div></div></section>` + '<div class="modal fade fresh-hs-mobile-modal" id="freshSubscriberMobileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Subscriber 360</h5><button type="button" class="btn btn-dark btn-lg" data-bs-dismiss="modal">✕ Close</button></div><div class="modal-body" id="freshHotspotMobileBody"></div></div></div></div><div class="modal fade hs-edit-modal" id="freshEditProfileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"><div class="modal-content"><form id="freshEditProfileForm"><div class="modal-header"><div class="d-flex flex-column gap-1"><span class="fresh-hs-eyebrow">HOTSPOT SUBSCRIBER 360</span><div class="d-flex align-items-center gap-2 flex-wrap"><h5 class="modal-title mb-0">Subscriber Profile &amp; Usage</h5><span id="freshProfileUsername" class="badge text-bg-light border font-monospace">—</span><span id="freshProfileStatusBadge" class="badge text-bg-secondary">Offline</span></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><div class="border rounded-3 p-3 mb-3 bg-white"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"><span class="fw-bold small text-uppercase text-muted">Live Session &amp; Quick Actions</span><div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="freshProfileRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button><button type="button" class="btn btn-sm btn-outline-warning" id="freshProfileKickBtn" disabled><i class="bi bi-lightning-charge me-1"></i>Kick / Disconnect</button><button type="button" class="btn btn-sm btn-outline-primary" id="freshProfileUnlockMacBtn"><i class="bi bi-unlock me-1"></i>Unlock / Reset MAC</button><button type="button" class="btn btn-sm btn-success" id="freshProfileRenewBtn"><i class="bi bi-arrow-repeat me-1"></i>Quick Renew</button></div></div><div id="freshProfileLiveSession"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Data Usage &amp; Quota</div><div id="freshProfileUsageSection"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Subscriber Identity &amp; Device Lock</div><div class="hs-edit-grid"><label class="hs-edit-field">Name (Username)<input class="form-control font-monospace bg-light" name="username_display" readonly></label><label class="hs-edit-field">Customer Name <span class="text-danger">*</span><input class="form-control" name="customer_name" maxlength="160" autocomplete="name" required></label><label class="hs-edit-field">Mobile Number<input class="form-control" name="phone" inputmode="tel" autocomplete="tel" maxlength="20"></label><label class="hs-edit-field">MAC Address<input class="form-control" name="mac_address" maxlength="32" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label><label class="hs-edit-field hs-edit-full">Notes<textarea class="form-control" name="note" rows="2" maxlength="1000" placeholder="Optional customer notes"></textarea></label></div><div class="hs-edit-security mt-2"><label class="form-check" title="Locks Hotspot login for this account to the saved device MAC address so other devices cannot reuse it."><input class="form-check-input" type="checkbox" name="mac_lock"><span class="form-check-label fw-semibold">Enforce MAC lock <i class="bi bi-info-circle text-muted ms-1" aria-hidden="true"></i></span></label><p class="small mb-0 text-muted">When enabled, Hotspot login is locked strictly to this MAC address. Turn off or click Unlock / Reset MAC to allow login from a different device.</p></div><div id="freshEditProfileResult" class="small mt-2" role="status" aria-live="polite"></div></div><div class="border rounded-3 p-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Payment &amp; Package History</div><div id="freshProfilePayments"></div></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button><button type="submit" class="btn btn-success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Save Changes</button></div></form></div></div></div><div class="modal fade" id="freshRenewModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="freshRenewForm"><div class="modal-header"><h5 class="modal-title">Quick Renew</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close">✕</button></div><div class="modal-body"><label class="form-label">Package<select id="freshRenewProfile" class="form-select" required><option value="">Loading packages…</option></select></label><div class="fresh-hs-renew-summary"><div><span>Price</span><strong id="freshRenewPrice">৳0.00</strong></div><div><span>Estimated new expiry</span><strong id="freshRenewExpiry">Choose package</strong></div></div><label class="form-check mt-3"><input class="form-check-input" id="freshRenewNotify" type="checkbox" checked><span class="form-check-label">Send SMS / WhatsApp notification</span></label><div id="freshRenewResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button id="freshRenewSubmit" type="submit" class="btn btn-success">Confirm Renewal</button></div></form></div></div></div>';}
   function exportCsv() {
     const q=($("#freshHotspotSearch")?.value||"").trim().toLowerCase();
     const filtered=users.filter(u=>(selectedFilter==="all"||selectedFilter==="online"&&stateOf(u)==="online"||selectedFilter==="active"&&isValidPackage(u)||selectedFilter==="offline"&&stateOf(u)==="offline"&&isValidPackage(u)||selectedFilter==="expired"&&stateOf(u)==="expired")&&[u.username,u.customer_name,u.phone,u.mac_address,u.macAddress,u.profile,u.ip,u.address].some(v=>String(v||"").toLowerCase().includes(q)));
@@ -383,6 +508,53 @@
     window.addEventListener("resize",()=>closeActionMenus());
     window.addEventListener("scroll",()=>closeActionMenus(),true);
     $("#freshEditProfileForm")?.addEventListener("submit", submitEdit);
+    $("#freshProfileRefreshBtn")?.addEventListener("click", () => { if (selected) void loadProfileDetails(selected.id); });
+    $("#freshProfileKickBtn")?.addEventListener("click", async () => {
+      if (!selected) return;
+      if (!window.confirm("Disconnect this active Hotspot session?")) return;
+      const btn = $("#freshProfileKickBtn");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await request(endpoint(selected.id) + "/disconnect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: btn?.dataset?.sessionId || "" })
+        });
+        toast(res.message || "Active session disconnected.");
+        await loadProfileDetails(selected.id);
+        await loadUsers(selected.id);
+      } catch (error) {
+        toast(error.message || "Disconnect failed.", false);
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("#freshProfileUnlockMacBtn")?.addEventListener("click", async () => {
+      if (!selected) return;
+      if (!window.confirm("Unlock MAC lock for this subscriber so they can log in from a new device?")) return;
+      const btn = $("#freshProfileUnlockMacBtn");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await request(endpoint(selected.id) + "/unlock-mac", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        });
+        toast(res.message || "MAC lock unlocked.");
+        const form = $("#freshEditProfileForm");
+        if (form?.elements?.mac_lock) form.elements.mac_lock.checked = false;
+        await loadProfileDetails(selected.id);
+        await loadUsers(selected.id);
+      } catch (error) {
+        toast(error.message || "MAC unlock failed.", false);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("#freshProfileRenewBtn")?.addEventListener("click", () => {
+      if (!selected) return;
+      modalHide("freshEditProfileModal");
+      openRenew();
+    });
     $("#freshRenewForm")?.addEventListener("submit", submitRenew);
     $("#freshRenewProfile")?.addEventListener("change", updateRenewPreview);
     loadUsers();

@@ -1748,6 +1748,46 @@ class MikroTikService {
     });
   }
 
+  async disconnectHotspotActiveSessions({ username = "", macAddress = "", sessionId = "" } = {}, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const targetUser = this._str(username).trim().toLowerCase();
+    const targetMac = normalizeHotspotMac(macAddress);
+    const targetId = this._str(sessionId).trim();
+    if (!targetUser && !targetMac && !targetId) throw new Error("A Hotspot username, MAC address, or session ID is required.");
+    return this._withConnection("Hotspot active session disconnect", async (connection) => {
+      const rows = await connection.write("/ip/hotspot/active/print");
+      const matches = (Array.isArray(rows) ? rows : []).filter((item) => {
+        if (!item || !item[".id"]) return false;
+        if (targetId && this._str(item[".id"]).trim() === targetId) return true;
+        if (targetUser && this._str(item.user).trim().toLowerCase() === targetUser) return true;
+        if (targetMac && normalizeHotspotMac(item["mac-address"]) === targetMac) return true;
+        return false;
+      });
+      let disconnected = 0;
+      for (const session of matches) {
+        await connection.write("/ip/hotspot/active/remove", ["=.id=" + session[".id"]]);
+        disconnected++;
+      }
+      return { disconnected };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async clearHotspotUserMac(usernameValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const target = this._str(usernameValue).trim().toLowerCase();
+    if (!target) throw new Error("Hotspot username is required.");
+    return this._withConnection("Hotspot user MAC unlock", async (connection) => {
+      const rows = await connection.write("/ip/hotspot/user/print");
+      const matches = (Array.isArray(rows) ? rows : []).filter((item) => item && item[".id"] && this._str(item.name).trim().toLowerCase() === target);
+      let updated = 0;
+      for (const user of matches) {
+        await connection.write("/ip/hotspot/user/set", ["=.id=" + user[".id"], "=mac-address="]);
+        updated++;
+      }
+      return { updated };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
   async getRouterIdentity(options) {
     const timeouts = resolveProbeTimeouts(options);
     try {

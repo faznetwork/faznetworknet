@@ -242,6 +242,44 @@ async function syncOltInventoryColumns() {
   }
 }
 
+async function syncHotspotUsageTables() {
+  const result = { skipped: false, created: false, error: null };
+  try {
+    const probe = await db.query("SELECT to_regclass('public.hotspot_vouchers') AS vouchers_table");
+    if (!probe.rows[0] || !probe.rows[0].vouchers_table) {
+      return { ...result, skipped: true };
+    }
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS hotspot_usage_daily (
+        voucher_id BIGINT NOT NULL REFERENCES hotspot_vouchers(id) ON DELETE CASCADE,
+        usage_date DATE NOT NULL,
+        download_bytes BIGINT NOT NULL DEFAULT 0 CHECK (download_bytes >= 0),
+        upload_bytes BIGINT NOT NULL DEFAULT 0 CHECK (upload_bytes >= 0),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (voucher_id, usage_date)
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_hotspot_usage_daily_date ON hotspot_usage_daily(usage_date DESC)");
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS hotspot_usage_counters (
+        voucher_id BIGINT PRIMARY KEY REFERENCES hotspot_vouchers(id) ON DELETE CASCADE,
+        username VARCHAR(100) NOT NULL,
+        download_bytes BIGINT NOT NULL DEFAULT 0,
+        upload_bytes BIGINT NOT NULL DEFAULT 0,
+        active_session_id VARCHAR(80),
+        active_download_bytes BIGINT NOT NULL DEFAULT 0,
+        active_upload_bytes BIGINT NOT NULL DEFAULT 0,
+        uptime VARCHAR(80),
+        sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    result.created = true;
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -258,9 +296,10 @@ async function initializeDatabase() {
   // back (which is what left `protocol` missing on live after PR #313).
   await syncOltDeviceColumns();
   await syncOltInventoryColumns();
+  await syncHotspotUsageTables();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables };

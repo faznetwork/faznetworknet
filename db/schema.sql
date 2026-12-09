@@ -577,6 +577,28 @@ CREATE TABLE IF NOT EXISTS customer_usage_counters (
   sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Hotspot usage records: daily deltas collected from MikroTik /ip/hotspot/user and /ip/hotspot/active counters.
+CREATE TABLE IF NOT EXISTS hotspot_usage_daily (
+  voucher_id BIGINT NOT NULL REFERENCES hotspot_vouchers(id) ON DELETE CASCADE,
+  usage_date DATE NOT NULL,
+  download_bytes BIGINT NOT NULL DEFAULT 0 CHECK (download_bytes >= 0),
+  upload_bytes BIGINT NOT NULL DEFAULT 0 CHECK (upload_bytes >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (voucher_id, usage_date)
+);
+CREATE INDEX IF NOT EXISTS idx_hotspot_usage_daily_date ON hotspot_usage_daily(usage_date DESC);
+CREATE TABLE IF NOT EXISTS hotspot_usage_counters (
+  voucher_id BIGINT PRIMARY KEY REFERENCES hotspot_vouchers(id) ON DELETE CASCADE,
+  username VARCHAR(100) NOT NULL,
+  download_bytes BIGINT NOT NULL DEFAULT 0,
+  upload_bytes BIGINT NOT NULL DEFAULT 0,
+  active_session_id VARCHAR(80),
+  active_download_bytes BIGINT NOT NULL DEFAULT 0,
+  active_upload_bytes BIGINT NOT NULL DEFAULT 0,
+  uptime VARCHAR(80),
+  sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 
 -- Reporting suite: expense tracking.
 CREATE TABLE IF NOT EXISTS expenses (

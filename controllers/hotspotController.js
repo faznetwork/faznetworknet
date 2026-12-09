@@ -1045,4 +1045,192 @@ async function manualRenew(req,res){
  }catch(e){if(operationId)await hotspotRenewalOperations.failRenewal(db,operationId,e).catch(()=>{});return errorResponse(res,e);}
 }
 
-module.exports={page,servers,profiles,listServerProfiles,listMikrotikFiles,listServerProfileOptions,createServerProfile,updateServerProfile,previewProfileScript,createProfile,updateProfile,deleteProfile,syncProfiles,list,active,disconnectActive,generate,voucherBatches,voucherBatch,createUser,manualRenew,dashboardMetrics,voucherStats,voucherRecords,voucherSales,kick,remove,updateUser,deleteHotspotUser,importFromMikrotik,pushToMikrotik,invalidateListCache:()=>{hotspotListCache.expiresAt=0;},refreshHotspotListCache};
+async function findHotspotVoucherByIdentifier(identifier) {
+  const cleanId = String(identifier || "").trim().slice(0, 255);
+  if (!cleanId) return null;
+  const numeric = /^\d+$/.test(cleanId) && Number.isSafeInteger(Number(cleanId)) ? Number(cleanId) : null;
+  const result = await db.query(
+    `SELECT id, username, customer_name, phone, mac_address, profile, profile_id,
+            validity, data_limit, time_limit, price, status, server, mac_lock,
+            comment, note, expires_at, first_login_at, transaction_id, created_at, updated_at
+       FROM hotspot_vouchers
+      WHERE ($1::bigint IS NOT NULL AND id=$1)
+         OR LOWER(username)=LOWER($2)
+         OR LOWER(COALESCE(mac_address,''))=LOWER($2)
+      ORDER BY CASE WHEN ($1::bigint IS NOT NULL AND id=$1) THEN 0 ELSE 1 END, id DESC
+      LIMIT 1`,
+    [numeric, cleanId]
+  );
+  return result.rows?.[0] || null;
+}
+
+async function getSubscriberUsageDetails(req, res) {
+  const { recordHotspotSample, getHotspotSubscriberUsage } = require("../services/hotspotUsageService");
+  const identifier = String(req.params.id || "").trim();
+  if (!identifier) return res.status(400).json({ success: false, message: "Subscriber identifier is required." });
+  try {
+    const voucher = await findHotspotVoucherByIdentifier(identifier);
+    if (!voucher) return res.status(404).json({ success: false, message: "Hotspot subscriber not found." });
+
+    const [profileMetaMap, routerUser, activeSession, routerProfiles, paymentsRes] = await Promise.all([
+      readProfileMetadata().catch(() => ({})),
+      mikrotikService.getHotspotUser(voucher.username).catch(() => null),
+      mikrotikService.getHotspotActiveSession(voucher.username).catch(() => null),
+      mikrotikService.getHotspotProfiles().catch(() => []),
+      db.query(
+        `SELECT DISTINCT ON (t.id)
+                t.id AS transaction_id, t.trx_id, t.channel, t.amount, t.status,
+                t.sender_phone, t.sale_type, t.created_at
+           FROM transactions t
+           LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id = t.id
+          WHERE hp.voucher_id = $1
+             OR ($2::bigint IS NOT NULL AND t.id = $2)
+             OR (t.claim_flow IN ('hotspot','manual_hotspot')
+                 AND (LOWER(COALESCE(t.matched_username,'')) = LOWER($3)
+                      OR ($4 <> '' AND LOWER(COALESCE(t.sender_phone,'')) = LOWER($4))))
+          ORDER BY t.id DESC
+          LIMIT 15`,
+        [voucher.id, voucher.transaction_id || null, voucher.username || "", String(voucher.phone || "").trim()]
+      ).catch(() => ({ rows: [] }))
+    ]);
+
+    if (routerUser || activeSession) {
+      await recordHotspotSample(db.query.bind(db), voucher, { userRow: routerUser, activeSession }).catch((err) => {
+        console.warn("[HOTSPOT USAGE] On-demand sample skipped:", err?.message || err);
+      });
+    }
+
+    const profileName = String(voucher.profile || "").trim();
+    const profileMeta = (profileMetaMap && profileName && profileMetaMap[profileName]) || {};
+    const mikrotikProfile = (Array.isArray(routerProfiles) ? routerProfiles : []).find(
+      (p) => String(p?.name || "").trim().toLowerCase() === profileName.toLowerCase()
+    ) || {};
+
+    const usage = await getHotspotSubscriberUsage(db.query.bind(db), voucher, {
+      profileMeta,
+      mikrotikProfile,
+      mikrotikUser: routerUser,
+      activeSession
+    });
+
+    const isOnline = Boolean(activeSession && String(activeSession.address || activeSession.ip || "").trim());
+    const liveSession = {
+      online: isOnline,
+      sessionId: activeSession?.id || null,
+      ip: String(activeSession?.address || activeSession?.ip || "").trim() || null,
+      macAddress: String(activeSession?.macAddress || voucher.mac_address || "").trim() || null,
+      uptime: String(activeSession?.uptime || routerUser?.uptime || "").trim() || null,
+      idleTime: String(activeSession?.idleTime || "").trim() || null,
+      sessionTimeLeft: String(activeSession?.sessionTimeLeft || "").trim() || null,
+      bytesIn: Number(activeSession?.bytesIn || 0),
+      bytesOut: Number(activeSession?.bytesOut || 0),
+      server: String(activeSession?.server || voucher.server || "").trim() || null
+    };
+
+    const paymentHistory = (paymentsRes.rows || [])
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+      .map((row) => ({
+        transactionId: row.transaction_id,
+        trxId: row.trx_id || "",
+        channel: row.channel || "",
+        amount: Number(row.amount || 0),
+        status: row.status || "",
+        senderPhone: row.sender_phone || "",
+        saleType: row.sale_type || "",
+        createdAt: row.created_at || null
+      }));
+
+    return res.set("Cache-Control", "no-store").json({
+      success: true,
+      subscriber: {
+        id: voucher.id,
+        username: voucher.username,
+        customer_name: voucher.customer_name || "",
+        phone: voucher.phone || "",
+        mac_address: voucher.mac_address || "",
+        profile: voucher.profile || "",
+        validity: voucher.validity || "",
+        price: Number(voucher.price || 0),
+        status: voucher.status || "",
+        server: voucher.server || "all",
+        mac_lock: voucher.mac_lock !== false,
+        note: voucher.note || "",
+        comment: voucher.comment || "",
+        expires_at: voucher.expires_at || null,
+        first_login_at: voucher.first_login_at || null,
+        created_at: voucher.created_at || null
+      },
+      liveSession,
+      today: usage.today,
+      cycle: usage.cycle,
+      quota: usage.quota,
+      daily: usage.daily,
+      paymentHistory
+    });
+  } catch (error) {
+    console.error("[HOTSPOT USAGE] Details lookup failed:", error?.message || error);
+    return res.status(503).json({ success: false, message: "Unable to load Hotspot usage details." });
+  }
+}
+
+async function disconnectSubscriberSession(req, res) {
+  const identifier = String(req.params.id || "").trim();
+  if (!identifier) return res.status(400).json({ success: false, message: "Subscriber identifier is required." });
+  try {
+    const voucher = await findHotspotVoucherByIdentifier(identifier);
+    if (!voucher) return res.status(404).json({ success: false, message: "Hotspot subscriber not found." });
+    const sessionId = String(req.body?.sessionId || "").trim();
+    const result = await mikrotikService.disconnectHotspotActiveSessions(
+      { username: voucher.username, macAddress: voucher.mac_address, sessionId },
+      { operationTimeoutMs: 30000, handshakeTimeoutMs: 30000 }
+    );
+    return res.json({
+      success: true,
+      disconnected: result.disconnected,
+      message: result.disconnected > 0
+        ? "Active Hotspot session disconnected."
+        : "Subscriber is already offline (no active session found)."
+    });
+  } catch (error) {
+    console.error("[HOTSPOT DISCONNECT] Failed:", error?.message || error);
+    return res.status(503).json({ success: false, message: error?.message || "Failed to disconnect active session." });
+  }
+}
+
+async function unlockSubscriberMac(req, res) {
+  const identifier = String(req.params.id || "").trim();
+  if (!identifier) return res.status(400).json({ success: false, message: "Subscriber identifier is required." });
+  try {
+    const voucher = await findHotspotVoucherByIdentifier(identifier);
+    if (!voucher) return res.status(404).json({ success: false, message: "Hotspot subscriber not found." });
+    const saved = await db.query(
+      `UPDATE hotspot_vouchers SET mac_lock=FALSE, updated_at=NOW()
+        WHERE id=$1
+        RETURNING id, username, customer_name, phone, mac_address, mac_lock, profile, status, expires_at`,
+      [voucher.id]
+    );
+    let routerSync = true;
+    let routerSyncMessage = null;
+    try {
+      await mikrotikService.clearHotspotUserMac(voucher.username, { operationTimeoutMs: 30000, handshakeTimeoutMs: 30000 });
+    } catch (routerErr) {
+      routerSync = false;
+      routerSyncMessage = String(routerErr?.message || routerErr).slice(0, 240);
+      console.warn("[HOTSPOT MAC UNLOCK] Router clear failed:", routerSyncMessage);
+    }
+    return res.json({
+      success: true,
+      subscriber: saved.rows[0],
+      router_sync: routerSync,
+      ...(routerSyncMessage ? { router_sync_message: routerSyncMessage } : {}),
+      message: routerSync
+        ? "MAC lock unlocked on panel and MikroTik. The subscriber can now log in from a new device."
+        : "MAC lock unlocked in panel (MikroTik sync unavailable: " + routerSyncMessage + ")."
+    });
+  } catch (error) {
+    console.error("[HOTSPOT MAC UNLOCK] Failed:", error?.message || error);
+    return res.status(503).json({ success: false, message: "Failed to unlock MAC binding." });
+  }
+}
+
+module.exports={page,servers,profiles,listServerProfiles,listMikrotikFiles,listServerProfileOptions,createServerProfile,updateServerProfile,previewProfileScript,createProfile,updateProfile,deleteProfile,syncProfiles,list,active,disconnectActive,generate,voucherBatches,voucherBatch,createUser,manualRenew,dashboardMetrics,voucherStats,voucherRecords,voucherSales,kick,remove,updateUser,deleteHotspotUser,importFromMikrotik,pushToMikrotik,getSubscriberUsageDetails,disconnectSubscriberSession,unlockSubscriberMac,invalidateListCache:()=>{hotspotListCache.expiresAt=0;},refreshHotspotListCache};
