@@ -654,7 +654,7 @@ async function bindOnu(req, res) {
       return sendError(res, 400, 'onuInventoryId or onuMac is required.');
     }
     if (!onuRow) return sendError(res, 404, 'ONU not found in OLT inventory.');
-    const customerResult = await db.query('SELECT id, username FROM customers WHERE id=$1 LIMIT 1', [customerId]);
+    const customerResult = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1', [customerId]);
     const customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
     const onuMac = normalizeMac(onuRow.onuMac);
@@ -665,7 +665,7 @@ async function bindOnu(req, res) {
          onu_rx_power_source_device_id=$7
        WHERE id=$1`,
       [
-        customerId,
+        customer.id,
         onuMac,
         onuRow.onuSerial || null,
         onuRow.ponPort || null,
@@ -675,7 +675,7 @@ async function bindOnu(req, res) {
       ]
     );
     await logAuditAction({
-      customerId,
+      customerId: customer.id,
       adminId: getAdminId(req),
       action: 'OLT_ONU_BIND',
       details: { onuId: onuRow.onuId, onuMac, onuSerial: onuRow.onuSerial || null, ponPort: onuRow.ponPort || null },
@@ -709,7 +709,7 @@ async function customerTelemetry(req, res) {
               onu_rx_power_dbm AS "rxPowerDbm",
               onu_rx_power_observed_at AS "observedAt",
               onu_rx_power_source_device_id AS "sourceDeviceId"
-         FROM customers WHERE id=$1 LIMIT 1`,
+         FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1`,
       [id]
     );
     let customer = customerResult.rows[0];
@@ -736,7 +736,7 @@ async function customerTelemetry(req, res) {
                       onu_rx_power_dbm AS "rxPowerDbm",
                       onu_rx_power_observed_at AS "observedAt",
                       onu_rx_power_source_device_id AS "sourceDeviceId"
-                 FROM customers WHERE id=$1 LIMIT 1`,
+                 FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1`,
               [id]
             );
             customer = customerResult.rows[0] || customer;
