@@ -374,3 +374,36 @@ test('readings as a plain object that is not a reading still returns 400', async
   assert.equal(res.statusCode, 400);
   assert.match(res.payload.message, /readings must be an array/);
 });
+
+test('audit: one push with multiple readings processes and matches ALL customers', async (t) => {
+  const inserts = [];
+  const updates = [];
+  const customers = [
+    { id: 1, username: '10001', fullName: 'Customer One', phone: '01700000001', routerMac: null, onuMac: 'AA:BB:CC:DD:EE:01', onuSerial: null, oltPonPort: null },
+    { id: 2, username: '10002', fullName: 'Customer Two', phone: '01700000002', routerMac: 'AA:BB:CC:DD:EE:12', onuMac: null, onuSerial: null, oltPonPort: null },
+    { id: 3, username: '10003', fullName: 'Customer Three', phone: '01700000003', routerMac: null, onuMac: null, onuSerial: null, oltPonPort: null }
+  ];
+  t.mock.method(db, 'query', async (sql, params = []) => {
+    if (sql.includes('INSERT INTO olt_onu_inventory')) { inserts.push(params); return { rows: [], rowCount: 1 }; }
+    if (sql.includes('lower(name)=lower($1)')) return { rows: [DEVICE_ROW] };
+    if (sql.includes('FROM customers ORDER BY id')) return { rows: customers };
+    if (sql.includes('UPDATE customers SET')) { updates.push(params); return { rows: [], rowCount: 1 }; }
+    return { rows: [] };
+  });
+  t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
+
+  const body = routerOsBody([
+    routerOsReading({ onuId: 'EPON0/1:1', onuMac: 'AA:BB:CC:DD:EE:01', ponPort: 'EPON0/1' }),
+    routerOsReading({ onuId: 'EPON0/1:2', onuMac: 'AA:BB:CC:DD:EE:02', ponPort: 'EPON0/1', raw: { snmpIndex: '1.2', clientMacs: ['AA:BB:CC:DD:EE:12'] } }),
+    routerOsReading({ onuId: 'EPON0/1:3', onuMac: 'AA:BB:CC:DD:EE:03', ponPort: 'EPON0/1', pppoeUsername: '10003' })
+  ]);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(body), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 3);
+  assert.equal(res.payload.skipped, 0);
+  assert.equal(res.payload.matched, 3);
+  assert.equal(inserts.length, 3);
+  assert.equal(updates.length, 3);
+  assert.deepEqual(updates.map((u) => u[0]).sort(), [1, 2, 3]);
+});

@@ -182,3 +182,90 @@ test('the 5-minute scheduler is present as comments only', () => {
     }
   }
 });
+
+test('learned-MAC walk sends clientMacs so a new ONU can auto-match', () => {
+  // v3 (2026-12-09): the panel auto-matches on every push, but a NEW ONU
+  // could never match — the readings carried no learned client MACs, so
+  // rule 2 (learned MAC == customers.router_mac or a live PPPoE caller-id)
+  // had nothing to match on and every new ONU needed a manual Bind. The
+  // script must walk the V-SOL learned-MAC table (panel VSOL_EPON_OIDS)
+  // and send each ONU's client MACs as raw.clientMacs.
+  assert.ok(
+    script.includes(':local learnedMacRoot "1.3.6.1.4.1.37950.1.1.5.10.3.8.1.1";'),
+    'must walk the V-SOL learned-MAC table'
+  );
+  assert.ok(
+    script.includes(':local learnedMacTypeRoot "1.3.6.1.4.1.37950.1.1.5.10.3.8.1.3";'),
+    'must read the learned-MAC type column'
+  );
+  assert.ok(
+    script.includes(':local learnedMacPortRoot "1.3.6.1.4.1.37950.1.1.5.10.3.8.1.4";'),
+    'must read the learned-MAC port column'
+  );
+  assert.ok(
+    script.includes('"clientMacs"=$clientMacs'),
+    'each reading must carry the learned client MACs in raw.clientMacs'
+  );
+  assert.ok(
+    script.includes('("EPON0/" . $lpon . ":" . $lonu . "|" . $lmac)'),
+    'learned entries must be keyed by the panel EPON0/pon:onu id'
+  );
+  assert.ok(
+    script.includes('[:find $lportRaw ":"]'),
+    'the port value must be parsed for the ONU number'
+  );
+  assert.ok(
+    script.indexOf(':local learnedMacRoot') < script.indexOf(':local readings'),
+    'the learned walk must run before the readings are built'
+  );
+  // A failed learned walk must never abort the push: the walk flags the
+  // failure and the readings still post (clientMacs empty = v2 behaviour).
+  assert.ok(
+    script.includes(':set learnedOk false;'),
+    'a failed learned GETNEXT must only flag the walk, not :error'
+  );
+  assert.ok(
+    !script.includes(':error "Learned-MAC'),
+    'the learned walk must never abort the script with :error'
+  );
+});
+
+test('panel-root walk merges ONUs the observed root missed (audit: only one ONU)', () => {
+  // Audit (2026-12-09): the collector walked only the observed MAC table
+  // (...12.1.12.1.6), which returned exactly ONE ONU on this OLT, so only
+  // one customer could ever be processed or matched. The panel's verified
+  // full table is ...12.1.1.2 (scripts/olt-collector.js, VSOL_EPON_OIDS).
+  // The script must walk both roots and merge by onuId/onuMac.
+  assert.ok(
+    script.includes(':local panelMacRoot "1.3.6.1.4.1.37950.1.1.5.12.1.1.2";'),
+    'must walk the panel-verified ONU MAC table'
+  );
+  assert.ok(
+    script.includes(':local panelRxRoot "1.3.6.1.4.1.37950.1.1.5.12.2.1.8";'),
+    'must read RX power from the panel-verified RX table'
+  );
+  assert.ok(
+    script.includes(':local panelTxRoot "1.3.6.1.4.1.37950.1.1.5.12.2.1.7";'),
+    'must read TX power from the panel-verified TX table'
+  );
+  assert.ok(
+    script.includes('("EPON0/" . $ppon . ":" . $ponu)'),
+    'panel-root rows must build the panel EPON0/pon:onu id'
+  );
+  assert.ok(
+    script.includes('(($existing->"onuId") = $ponuId) or (($existing->"onuMac") = $pmac)'),
+    'the merge must skip an ONU already known by id or by MAC'
+  );
+  assert.ok(
+    script.includes(':set panelOk false;'),
+    'a failed panel GETNEXT must only flag the walk, not :error'
+  );
+  assert.ok(
+    !script.includes(':error "Panel-root'),
+    'the panel walk must never abort the script with :error'
+  );
+  assert.ok(
+    script.indexOf(':local panelMacRoot') < script.indexOf(':if ($count = 0)'),
+    'the panel walk must run before the empty-readings check'
+  );
+});
