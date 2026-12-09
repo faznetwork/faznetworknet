@@ -5374,14 +5374,28 @@ window.editHotspotUser=function(username,event){
         }
         async function refreshOltLiveCounts(){
             const countEl=document.getElementById('oltLiveOnuCount'),subEl=document.getElementById('oltLiveOnuSub');
-            if(!countEl)return;
             try{
                 const d=await jsonFetch('/api/olt/status',{timeout:8000});
                 if(!d||d.success===false||!Array.isArray(d.devices))throw new Error('status unavailable');
                 const total=d.devices.reduce((n,x)=>n+Number(x.onuTotal||0),0);
                 const online=d.devices.reduce((n,x)=>n+Number(x.onuOnline||0),0);
-                countEl.textContent=String(total);
+                if(countEl)countEl.textContent=String(total);
                 if(subEl)subEl.textContent=d.devices.length?online+' online · '+d.devices.length+' OLT'+(d.devices.length===1?'':'s'):'No OLT configured';
+                // Populate per-OLT / per-PON-port summary badges on OLT Management cards.
+                for(const dev of d.devices){
+                    const ponHost=document.getElementById('oltPonSummary-'+dev.id);
+                    if(!ponHost)continue;
+                    const ports=Array.isArray(dev.ponSummary)?dev.ponSummary:[];
+                    if(!ports.length){ponHost.innerHTML='<span class="text-muted small">No PON port readings yet</span>';continue;}
+                    ponHost.innerHTML=ports.map(p=>{
+                        const off=Number(p.offline||0)+Number(p.los||0);
+                        return '<span class="badge text-bg-light border text-dark fw-normal">'
+                            +'<strong>'+escapeHtml(p.ponPort)+'</strong>: '+Number(p.total||0)+' ONUs · '
+                            +'<span class="text-success">'+Number(p.online||0)+' online</span>'
+                            +(off?' · <span class="text-danger">'+off+' offline</span>':'')
+                            +'</span>';
+                    }).join(' ');
+                }
             }catch(e){if(subEl)subEl.textContent='Live readings unavailable';}
         }
 
@@ -5428,6 +5442,234 @@ window.editHotspotUser=function(username,event){
                 await loadOltManagement('overview');
             }catch(error){alert(error.message||'Unable to delete OLT device');}
         }
+        async function fetchAllOltInventories(){
+            const status=await jsonFetch('/api/olt/status',{timeout:10000});
+            const devices=(status&&Array.isArray(status.devices))?status.devices:[];
+            const inventories=await Promise.all(devices.map(dev=>
+                jsonFetch('/api/olt/'+encodeURIComponent(dev.id)+'/inventory',{timeout:15000})
+                    .then(inv=>({device:inv?.device||dev,onus:Array.isArray(inv?.onus)?inv.onus:[],counts:inv?.counts||{}}))
+                    .catch(()=>({device:dev,onus:[],counts:{}}))
+            ));
+            return {devices,inventories};
+        }
+
+        async function renderOntInformationView(dynamic){
+            const esc=escapeHtml;
+            dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading live ONU / ONT optical inventory…</div></section>';
+            const {devices,inventories}=await fetchAllOltInventories();
+            const allOnus=inventories.flatMap(inv=>inv.onus.map(o=>({...o,oltDeviceId:inv.device.id,oltDeviceName:inv.device.name})));
+            const classify=(rx,st)=>(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
+                ?window.OltSignalHealth.classifyOpticalSignal(rx,st)
+                :{tier:'unknown',label:'No OPM data',hint:'',badgeClass:'text-bg-secondary',textClass:'text-muted'};
+            const total=allOnus.length;
+            const online=allOnus.filter(o=>String(o.status||'').toLowerCase()==='online').length;
+            const offline=allOnus.filter(o=>['offline','los','power_off'].includes(String(o.status||'').toLowerCase())).length;
+            const goodCount=allOnus.filter(o=>classify(o.rxPowerDbm,o.status).tier==='good').length;
+            const warnCount=allOnus.filter(o=>classify(o.rxPowerDbm,o.status).tier==='warning').length;
+            const critCount=allOnus.filter(o=>{const t=classify(o.rxPowerDbm,o.status).tier;return t==='critical'||t==='overload';}).length;
+            const ponPorts=[...new Set(allOnus.map(o=>o.ponPort).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+
+            dynamic.innerHTML=`<section class="admin-view p-3" id="ontInformationView">
+              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / OPTICAL MONITOR</div>
+                <h3 class="mb-1">ONT Information</h3>
+                <div class="text-muted">Live ONU / ONT inventory and 3-tier optical signal monitor across all registered OLTs.</div></div>
+                <button class="btn btn-outline-success" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
+                <button class="btn btn-outline-secondary" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
+              </div>
+              <div class="d-flex flex-wrap gap-2 mb-3">
+                <span class="badge rounded-pill text-bg-dark fs-6 px-3 py-2">Total ONUs: ${total}</span>
+                <span class="badge rounded-pill text-bg-success fs-6 px-3 py-2">Online: ${online}</span>
+                <span class="badge rounded-pill text-bg-secondary fs-6 px-3 py-2">Offline: ${offline}</span>
+                <span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle fs-6 px-3 py-2">Good: ${goodCount}</span>
+                <span class="badge rounded-pill text-bg-warning text-dark fs-6 px-3 py-2">Warning: ${warnCount}</span>
+                <span class="badge rounded-pill text-bg-danger fs-6 px-3 py-2">Critical / Loss: ${critCount}</span>
+              </div>
+              <div class="card border-0 shadow-sm mb-3"><div class="card-body">
+                <div class="row g-2 align-items-end">
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterOlt">OLT</label><select id="ontFilterOlt" class="form-select form-select-sm"><option value="">All OLTs</option>${devices.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('')}</select></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterPon">PON Port</label><select id="ontFilterPon" class="form-select form-select-sm"><option value="">All PON Ports</option>${ponPorts.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('')}</select></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterStatus">Status</label><select id="ontFilterStatus" class="form-select form-select-sm"><option value="">All</option><option value="online">Online</option><option value="offline">Offline / LOS</option></select></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterHealth">Signal Health</label><select id="ontFilterHealth" class="form-select form-select-sm"><option value="">All</option><option value="good">Good</option><option value="warning">Warning</option><option value="critical">Critical / Loss</option><option value="overload">Overload</option><option value="unknown">No OPM data</option></select></div>
+                  <div class="col-12 col-md-4"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, or Customer name / username…"></div>
+                </div>
+              </div></div>
+              <div class="card border-0 shadow-sm"><div class="card-body p-0">
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light"><tr><th>ONU ID</th><th>PON Port</th><th>ONU MAC</th><th>Customer</th><th>Status</th><th>RX dBm</th><th>TX dBm</th><th>Signal Health</th><th>Last Seen</th></tr></thead>
+                  <tbody id="ontTableBody"></tbody>
+                </table></div>
+              </div></div>
+            </section>`;
+
+            const renderRows=()=>{
+                const fOlt=document.getElementById('ontFilterOlt')?.value||'';
+                const fPon=document.getElementById('ontFilterPon')?.value||'';
+                const fStatus=document.getElementById('ontFilterStatus')?.value||'';
+                const fHealth=document.getElementById('ontFilterHealth')?.value||'';
+                const q=(document.getElementById('ontSearch')?.value||'').trim().toLowerCase();
+                const filtered=allOnus.filter(o=>{
+                    if(fOlt&&String(o.oltDeviceId)!==fOlt)return false;
+                    if(fPon&&String(o.ponPort||'')!==fPon)return false;
+                    const st=String(o.status||'').toLowerCase();
+                    if(fStatus==='online'&&st!=='online')return false;
+                    if(fStatus==='offline'&&st==='online')return false;
+                    const h=classify(o.rxPowerDbm,o.status);
+                    if(fHealth&&h.tier!==fHealth)return false;
+                    if(q){
+                        const hay=[o.onuId,o.onuMac,o.ponPort,o.oltDeviceName,o.customer?.fullName,o.customer?.username,o.customer?.id].filter(Boolean).join(' ').toLowerCase();
+                        if(!hay.includes(q))return false;
+                    }
+                    return true;
+                });
+                const tbody=document.getElementById('ontTableBody');
+                if(!tbody)return;
+                if(!filtered.length){tbody.innerHTML='<tr><td colspan="9" class="text-center text-muted py-4">No ONUs match the selected filters.</td></tr>';return;}
+                tbody.innerHTML=filtered.map((o,idx)=>{
+                    const h=classify(o.rxPowerDbm,o.status);
+                    const key='ont'+idx;
+                    const st=String(o.status||'unknown').toLowerCase();
+                    const stCls=st==='online'?'text-bg-success':(st==='los'||st==='offline'||st==='power_off')?'text-bg-danger':'text-bg-secondary';
+                    const custHtml=o.customer
+                        ?'<a href="/admin/customers/'+encodeURIComponent(o.customer.username||o.customer.id)+'" class="fw-semibold text-decoration-none">'+esc(o.customer.fullName||o.customer.username)+'</a><div class="small text-muted font-monospace">'+esc(o.customer.username)+'</div>'
+                        :'<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-bind-toggle="'+key+'">Bind</button>';
+                    const rxText=o.rxPowerDbm!=null?Number(o.rxPowerDbm).toFixed(1)+' dBm':'—';
+                    const txText=o.txPowerDbm!=null?Number(o.txPowerDbm).toFixed(1)+' dBm':'—';
+                    const seen=o.observedAt?new Date(o.observedAt).toLocaleString():'—';
+                    return '<tr>'
+                        +'<td class="font-monospace fw-semibold">'+esc(o.onuId||'—')+'<div class="small text-muted fw-normal">'+esc(o.oltDeviceName||'')+'</div></td>'
+                        +'<td class="font-monospace">'+esc(o.ponPort||'—')+'</td>'
+                        +'<td class="font-monospace small">'+esc(o.onuMac||'—')+'</td>'
+                        +'<td>'+custHtml+'</td>'
+                        +'<td><span class="badge '+stCls+'">'+esc(oltStatusLabel(o.status))+'</span></td>'
+                        +'<td class="fw-semibold '+esc(h.textClass)+'">'+esc(rxText)+'</td>'
+                        +'<td class="text-muted">'+esc(txText)+'</td>'
+                        +'<td><span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(h.label)+'</span></td>'
+                        +'<td class="small text-muted text-nowrap">'+esc(seen)+'</td>'
+                        +'</tr>'
+                        +(o.customer?'':'<tr id="oltBindPicker-'+key+'" class="d-none table-light"><td colspan="9"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'" data-olt-onu-id="'+esc(String(o.id||''))+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'">Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div></td></tr>');
+                }).join('');
+            };
+
+            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
+            document.getElementById('ontSearch')?.addEventListener('input',renderRows);
+            document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
+            document.getElementById('ontGoOltBtn')?.addEventListener('click',()=>void loadOltManagement('overview'));
+            if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
+            renderRows();
+        }
+
+        async function renderFiberTopologyView(dynamic){
+            const esc=escapeHtml;
+            dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Building live optical PON distribution tree…</div></section>';
+            const {inventories}=await fetchAllOltInventories();
+            const classify=(rx,st)=>(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
+                ?window.OltSignalHealth.classifyOpticalSignal(rx,st)
+                :{tier:'unknown',label:'No OPM data',hint:'',badgeClass:'text-bg-secondary',textClass:'text-muted'};
+            const dotColor=tier=>tier==='good'?'#198754':tier==='warning'?'#f59e0b':(tier==='critical'||tier==='overload')?'#dc3545':'#6c757d';
+            const worstRxOf=list=>{
+                const nums=list.map(o=>o.rxPowerDbm).filter(v=>v!==null&&v!==undefined&&Number.isFinite(Number(v))).map(Number);
+                return nums.length?Math.min(...nums):null;
+            };
+            const renderOnuLeaf=o=>{
+                const h=classify(o.rxPowerDbm,o.status);
+                const rxText=o.rxPowerDbm!=null?Number(o.rxPowerDbm).toFixed(1)+' dBm':'No OPM';
+                const cust=o.customer
+                    ?'<a href="/admin/customers/'+encodeURIComponent(o.customer.username||o.customer.id)+'" class="fw-semibold text-decoration-none">'+esc(o.customer.fullName||o.customer.username)+' <span class="text-muted small font-monospace">('+esc(o.customer.username)+')</span></a>'
+                    :'<span class="text-muted small">Unbound ONU</span>';
+                return '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 border-bottom bg-white">'
+                    +'<div class="d-flex align-items-center gap-2 flex-wrap">'
+                    +'<span style="width:10px;height:10px;border-radius:50%;display:inline-block;background:'+dotColor(h.tier)+'" title="'+esc(h.label)+'"></span>'
+                    +'<code class="fw-bold">'+esc(o.onuId||'—')+'</code>'
+                    +'<span class="small text-muted font-monospace">'+esc(o.onuMac||'—')+'</span>'
+                    +'<span class="text-muted">→</span>'
+                    +cust
+                    +'</div>'
+                    +'<div class="d-flex align-items-center gap-2">'
+                    +'<span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(rxText)+' · '+esc(h.label)+'</span>'
+                    +'<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-topology-splitter-id="'+esc(String(o.id||''))+'" data-topology-splitter-current="'+esc(o.splitterLabel||'')+'" title="Assign or edit Splitter / TJ Box label"><i class="bi bi-box-seam me-1"></i>'+(o.splitterLabel?esc(o.splitterLabel):'Set Splitter')+'</button>'
+                    +'</div></div>';
+            };
+
+            const treeHtml=inventories.length?inventories.map(inv=>{
+                const dev=inv.device,onus=inv.onus;
+                const byPon=new Map();
+                for(const o of onus){
+                    const p=o.ponPort||'Unassigned PON';
+                    const list=byPon.get(p)||[];list.push(o);byPon.set(p,list);
+                }
+                const ponBlocks=[...byPon.entries()].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([ponPort,ponOnus])=>{
+                    const online=ponOnus.filter(o=>String(o.status||'').toLowerCase()==='online').length;
+                    const offline=ponOnus.length-online;
+                    const worst=worstRxOf(ponOnus);
+                    const worstH=classify(worst,online===0&&ponOnus.length>0?'offline':'online');
+                    const bySplitter=new Map();
+                    const direct=[];
+                    for(const o of ponOnus){
+                        const sp=String(o.splitterLabel||'').trim();
+                        if(sp){const arr=bySplitter.get(sp)||[];arr.push(o);bySplitter.set(sp,arr);}
+                        else direct.push(o);
+                    }
+                    const splitterBlocks=[...bySplitter.entries()].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([spName,spOnus])=>{
+                        const spWorst=worstRxOf(spOnus);
+                        const spH=classify(spWorst,'online');
+                        return '<details open class="border rounded-3 ms-3 my-2 overflow-hidden">'
+                            +'<summary class="px-3 py-2 bg-light d-flex flex-wrap align-items-center justify-content-between gap-2" style="cursor:pointer">'
+                            +'<span><i class="bi bi-box-seam text-success me-2"></i><strong>'+esc(spName)+'</strong> <span class="badge text-bg-light border ms-1">'+spOnus.length+' ONUs</span></span>'
+                            +(spWorst!=null?'<span class="badge '+esc(spH.badgeClass)+'">Worst RX: '+spWorst.toFixed(1)+' dBm</span>':'')
+                            +'</summary>'
+                            +'<div>'+spOnus.map(renderOnuLeaf).join('')+'</div>'
+                            +'</details>';
+                    }).join('');
+                    const directBlock=direct.length?'<div class="ms-3 my-2 border rounded-3 overflow-hidden">'+direct.map(renderOnuLeaf).join('')+'</div>':'';
+                    return '<details open class="border rounded-3 mb-3 overflow-hidden">'
+                        +'<summary class="px-3 py-2 bg-success-subtle d-flex flex-wrap align-items-center justify-content-between gap-2" style="cursor:pointer">'
+                        +'<span><i class="bi bi-diagram-2-fill text-success me-2"></i><strong class="font-monospace">'+esc(ponPort)+'</strong></span>'
+                        +'<span class="d-flex flex-wrap gap-2 align-items-center">'
+                        +'<span class="badge text-bg-dark">'+ponOnus.length+' ONUs</span>'
+                        +'<span class="badge text-bg-success">'+online+' online</span>'
+                        +(offline?'<span class="badge text-bg-danger">'+offline+' offline</span>':'')
+                        +(worst!=null?'<span class="badge '+esc(worstH.badgeClass)+'">Worst RX: '+worst.toFixed(1)+' dBm</span>':'')
+                        +'</span></summary>'
+                        +'<div class="p-2 bg-light-subtle">'+splitterBlocks+directBlock+'</div>'
+                        +'</details>';
+                }).join('');
+
+                return '<div class="card border-0 shadow-sm mb-4"><div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">'
+                    +'<div><i class="bi bi-hdd-network text-success me-2"></i><strong>'+esc(dev.name||'OLT')+'</strong> <code class="ms-2">'+esc(dev.managementIp||'')+'</code></div>'
+                    +'<div class="small text-muted">'+onus.length+' ONUs across '+byPon.size+' PON port'+(byPon.size===1?'':'s')+'</div>'
+                    +'</div><div class="card-body">'+(ponBlocks||'<div class="text-muted text-center py-4">No ONU telemetry collected for this OLT yet.</div>')+'</div></div>';
+            }).join(''):'<div class="card border-0 shadow-sm"><div class="card-body text-center text-muted py-5">No registered OLTs found.</div></div>';
+
+            dynamic.innerHTML=`<section class="admin-view p-3" id="fiberTopologyView">
+              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / OPTICAL DISTRIBUTION</div>
+                <h3 class="mb-1">Fiber Topology</h3>
+                <div class="text-muted">Live optical PON distribution tree (OLT → PON Port → Splitter / TJ Box → ONU → Customer) with port health rollups.</div></div>
+                <button class="btn btn-outline-success" id="topoRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Tree</button>
+                <button class="btn btn-outline-secondary" id="topoGoOntBtn"><i class="bi bi-hdd-stack me-1"></i>ONT Information</button>
+              </div>
+              ${treeHtml}
+            </section>`;
+
+            document.getElementById('topoRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('topology'));
+            document.getElementById('topoGoOntBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
+            dynamic.querySelectorAll('[data-topology-splitter-id]').forEach(btn=>{
+                btn.addEventListener('click',async()=>{
+                    const onuId=btn.dataset.topologySplitterId;
+                    const current=btn.dataset.topologySplitterCurrent||'';
+                    const next=window.prompt('Enter Splitter / TJ Box label (e.g. TJ-01 (1:8)). Leave blank to unassign:',current);
+                    if(next===null)return;
+                    btn.disabled=true;
+                    try{
+                        const r=await jsonFetch('/api/olt/inventory/'+encodeURIComponent(onuId)+'/splitter',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({splitterLabel:next.trim()})});
+                        if(!r||r.success===false)throw new Error(r?.message||'Failed to save splitter label.');
+                        await loadOltManagement('topology');
+                    }catch(err){alert(err.message||'Could not update splitter label.');btn.disabled=false;}
+                });
+            });
+        }
+
         window.loadOltManagement = loadOltManagement;
         async function loadOltManagement(mode='overview'){
             purgeStuckBackdrops();
@@ -5441,19 +5683,29 @@ window.editHotspotUser=function(username,event){
             if(!dynamic)return;
             dynamic.style.display='block';
             const esc=escapeHtml;
-            dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading registered OLT inventory…</div></section>';
             try{
+                if(activeMode==='onts'){
+                    await renderOntInformationView(dynamic);
+                    if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
+                    return;
+                }
+                if(activeMode==='topology'){
+                    await renderFiberTopologyView(dynamic);
+                    if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
+                    return;
+                }
+                dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading registered OLT inventory…</div></section>';
                 const response=await jsonFetch('/api/devices');
                 if(response?.success===false)throw new Error(response.message||'Unable to load device inventory');
                 const devices=Array.isArray(response)?response:(Array.isArray(response?.devices)?response.devices:[]);
                 const olts=devices.filter(device=>String(device.deviceType||'').toLowerCase()==='olt');
                 oltInventoryCache=olts;
                 const stamp=value=>value?new Date(value).toLocaleString():'—';
-                dynamic.innerHTML=`<section class="admin-view p-3">
+                dynamic.innerHTML=`<section class="admin-view p-3" id="oltManagementView">
                   <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
                     <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / FIBER OPERATIONS</div>
-                    <h3 class="mb-1">${activeMode==='onts'?'ONT Information':activeMode==='topology'?'Fiber Topology':'OLT Management'}</h3>
-                    <div class="text-muted">Registered device inventory. Test the connection, sync ONUs and auto-match customers from live OLT telemetry.</div></div>
+                    <h3 class="mb-1">OLT Management</h3>
+                    <div class="text-muted">OLT hardware &amp; device hub. Test reachability, sync ONUs, and run customer Auto-Match.</div></div>
                     <button class="btn btn-outline-success" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh inventory</button>
                     <button class="btn btn-success" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
                     <button class="btn btn-outline-secondary" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
@@ -5472,6 +5724,7 @@ window.editHotspotUser=function(username,event){
                     ${device.notes?'<div class="small mt-2"><span class="text-muted">Notes:</span> '+esc(device.notes)+'</div>':''}
                     <div class="small text-muted mt-2">Inventory last seen: ${esc(stamp(device.lastSeenAt))}</div>
                     <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span></div>
+                    <div class="d-flex flex-wrap gap-1 mt-2" id="oltPonSummary-${esc(device.id)}"><span class="small text-muted">Loading PON summary…</span></div>
                     <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
                     <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
                     <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>

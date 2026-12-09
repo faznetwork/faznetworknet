@@ -876,6 +876,7 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_onu_mac
 -- only a few ONUs) must not wipe a recent Web UI OPM Diag reading.
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMESTAMPTZ;
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ;
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(120);
 
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct'
   CHECK (connection_mode IN ('direct', 'via_mikrotik'));

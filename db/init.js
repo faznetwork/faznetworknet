@@ -216,7 +216,8 @@ async function syncOltDeviceColumns() {
 
 const OLT_INVENTORY_COLUMN_ALTERS = [
   { name: "optical_observed_at", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMESTAMPTZ" },
-  { name: "learned_macs_observed_at", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ" }
+  { name: "learned_macs_observed_at", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ" },
+  { name: "splitter_label", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(120)" }
 ];
 
 async function syncOltInventoryColumns() {

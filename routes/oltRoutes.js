@@ -37,5 +37,6 @@ router.post('/:id/test', adminOnly, controller.testOlt);
 router.post('/:id/sync', adminOnly, controller.syncOlt);
 router.get('/:id/auto-match', adminOnly, controller.autoMatch);
 router.get('/:id/inventory', adminOnly, controller.oltInventory);
+router.patch('/inventory/:id/splitter', adminOnly, controller.updateOnuSplitter);
 
 module.exports = router;

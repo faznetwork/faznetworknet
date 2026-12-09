@@ -48,7 +48,8 @@ const INVENTORY_COLUMNS = `
   rx_power_dbm AS "rxPowerDbm", tx_power_dbm AS "txPowerDbm",
   learned_macs AS "learnedMacs",
   observed_at AS "observedAt", received_at AS "receivedAt",
-  optical_observed_at AS "opticalObservedAt"`;
+  optical_observed_at AS "opticalObservedAt",
+  splitter_label AS "splitterLabel"`;
 
 const CUSTOMER_MATCH_COLUMNS = `
   id, username, full_name AS "fullName", phone,
@@ -1274,6 +1275,17 @@ async function oltStatus(req, res) {
         const t = o.observedAt ? new Date(o.observedAt).getTime() : 0;
         return t > latest ? t : latest;
       }, 0);
+      const ponMap = new Map();
+      for (const o of onus) {
+        const port = o.ponPort || 'Unassigned';
+        const entry = ponMap.get(port) || { ponPort: port, total: 0, online: 0, offline: 0, los: 0 };
+        entry.total += 1;
+        if (o.status === 'online') entry.online += 1;
+        else if (o.status === 'los') entry.los += 1;
+        else if (o.status === 'offline' || o.status === 'power_off') entry.offline += 1;
+        ponMap.set(port, entry);
+      }
+      const ponSummary = [...ponMap.values()].sort((a, b) => a.ponPort.localeCompare(b.ponPort, undefined, { numeric: true }));
       return {
         id: device.id,
         name: device.name,
@@ -1289,6 +1301,7 @@ async function oltStatus(req, res) {
         onuOffline: onus.filter((o) => o.status === 'offline').length,
         onuLos: onus.filter((o) => o.status === 'los').length,
         ponActive,
+        ponSummary,
         lastObservedAt: lastObservedAt ? new Date(lastObservedAt).toISOString() : null,
         // The OLT page renders "Inventory last seen" from device.lastSeenAt;
         // the backend only sent lastObservedAt, so the page always showed "—".
@@ -1314,18 +1327,55 @@ async function oltInventory(req, res) {
     const device = await loadOltDevice(id);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const rows = await loadLatestInventory(device.id);
-    const onus = rows.map((row) => ({
-      id: row.id,
-      onuId: row.onuId,
-      ponPort: row.ponPort,
-      onuMac: row.onuMac ? normalizeMac(row.onuMac) : null,
-      onuSerial: row.onuSerial,
-      status: row.status,
-      rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
-      txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
-      learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
-      observedAt: row.observedAt ? new Date(row.observedAt).toISOString() : null
-    }));
+    // Attach bound customer identity (by normalized onu_mac) so ONT Information
+    // and Fiber Topology can link directly to Customer 360.
+    const customerByOnuMac = new Map();
+    try {
+      const custRes = await db.query(
+        `SELECT id, username, full_name AS "fullName", phone, onu_mac AS "onuMac",
+                COALESCE(NULLIF(BTRIM(distribution_box),''), NULLIF(BTRIM(fiber_box),'')) AS "fiberBox"
+           FROM customers
+          WHERE onu_mac IS NOT NULL AND BTRIM(onu_mac) <> ''`
+      );
+      for (const c of custRes.rows || []) {
+        const mac = normalizeMac(c.onuMac);
+        if (mac && !customerByOnuMac.has(mac)) {
+          customerByOnuMac.set(mac, {
+            id: c.id,
+            username: c.username,
+            fullName: c.fullName || c.username || '',
+            phone: c.phone || '',
+            fiberBox: c.fiberBox || null
+          });
+        }
+      }
+    } catch (_) { /* customer enrichment is best-effort */ }
+
+    const onus = rows.map((row) => {
+      const mac = row.onuMac ? normalizeMac(row.onuMac) : null;
+      const customer = mac ? (customerByOnuMac.get(mac) || null) : null;
+      const rxPowerDbm = row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm);
+      const txPowerDbm = row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm);
+      const obsRaw = (rxPowerDbm !== null && row.opticalObservedAt) ? row.opticalObservedAt : row.observedAt;
+      const splitterLabel = String(row.splitterLabel || '').trim() || customer?.fiberBox || null;
+      return {
+        id: row.id,
+        oltDeviceId: device.id,
+        oltDeviceName: device.name,
+        onuId: row.onuId,
+        ponPort: row.ponPort,
+        onuMac: mac,
+        onuSerial: row.onuSerial,
+        status: row.status,
+        rxPowerDbm,
+        txPowerDbm,
+        signalHealth: classifyOpticalSignal(rxPowerDbm, row.status),
+        learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
+        splitterLabel,
+        customer,
+        observedAt: obsRaw ? new Date(obsRaw).toISOString() : null
+      };
+    });
     return res.json({
       success: true,
       device: {
@@ -1340,13 +1390,32 @@ async function oltInventory(req, res) {
       counts: {
         total: onus.length,
         online: onus.filter((o) => o.status === 'online').length,
-        offline: onus.filter((o) => o.status === 'offline').length,
+        offline: onus.filter((o) => o.status === 'offline' || o.status === 'power_off').length,
         los: onus.filter((o) => o.status === 'los').length
       }
     });
   } catch (error) {
     console.error('[OLT inventory]', error?.message || error);
     return sendError(res, 503, 'OLT inventory failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// PATCH /api/olt/inventory/:id/splitter — admin only.
+async function updateOnuSplitter(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid ONU inventory ID.');
+    const raw = req.body && typeof req.body === 'object' ? (req.body.splitterLabel ?? req.body.splitter_label ?? '') : '';
+    const label = String(raw || '').trim().slice(0, 120) || null;
+    const result = await db.query(
+      'UPDATE olt_onu_inventory SET splitter_label=$2 WHERE id=$1 RETURNING id, onu_id AS "onuId", splitter_label AS "splitterLabel"',
+      [id, label]
+    );
+    if (!result.rows?.length) return sendError(res, 404, 'ONU inventory record not found.');
+    return res.json({ success: true, onu: result.rows[0] });
+  } catch (error) {
+    console.error('[OLT splitter update]', error?.message || error);
+    return sendError(res, 503, 'Could not update splitter label: ' + String(error?.message || error).slice(0, 240));
   }
 }
 
@@ -1360,6 +1429,7 @@ module.exports = {
   customerTelemetry,
   oltStatus,
   oltInventory,
+  updateOnuSplitter,
   // Exported for testability (no HTTP involved).
   deviceForPoll,
   parseCollectorBody,
