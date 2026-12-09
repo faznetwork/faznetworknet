@@ -1601,6 +1601,7 @@
 .hotspot-all-users-view .hotspot-mobile-card-bottom .hotspot-validity-remaining{display:inline-flex;margin-left:0}
 </style>
 <script src="/js/date-format.js"></script>
+<script src="/js/olt-signal-health.js"></script>
 
 <style id="mobile-all-customers-layout">
 /* Keep the full desktop table, but turn All Customers rows into readable cards on phones. */
@@ -5236,16 +5237,24 @@ window.editHotspotUser=function(username,event){
                 oltSetDiag(deviceId,'<div>Sync complete: '+Number(d.processed||0)+' processed · '+Number(d.matched||0)+' matched'+(c.unmatched!=null?' · '+Number(c.unmatched)+' unmatched':'')+(d.note?' — '+escapeHtml(d.note):'')+'</div>'+(d.checkedAt?'<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>':''),'text-success');
             }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'ONU sync failed.')+'</span>');}
         }
+        function oltRxBadgeHtml(rxPowerDbm,status){
+            const info=(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
+                ?window.OltSignalHealth.classifyOpticalSignal(rxPowerDbm,status)
+                :{label:'No OPM data',hint:'No optical power reading',badgeClass:'text-bg-secondary'};
+            const rxNum=rxPowerDbm!==null&&rxPowerDbm!==undefined&&rxPowerDbm!==''?Number(rxPowerDbm):NaN;
+            const text=Number.isFinite(rxNum)?(rxNum.toFixed(1)+' dBm · '+info.label):info.label;
+            return '<span class="badge '+escapeHtml(info.badgeClass)+'" title="'+escapeHtml(info.hint||info.label)+'">'+escapeHtml(text)+'</span>';
+        }
         function oltAutoMatchHtml(d){
             const macSn=onu=>[escapeHtml(onu.onuMac||'—'),onu.onuSerial?' / '+escapeHtml(onu.onuSerial):''].join('');
             const matched=Array.isArray(d.matched)?d.matched:[];
             const unmatched=Array.isArray(d.unmatchedOnus)?d.unmatchedOnus:[];
             const mismatched=Array.isArray(d.mismatched)?d.mismatched:[];
             const table=(head,rows,empty)=>'<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="text-center text-muted py-3">'+empty+'</td></tr>')+'</tbody></table></div>';
-            const matchedRows=matched.map(m=>{const o=m.onu||{},c=m.customer||{};return '<tr><td>'+escapeHtml(c.fullName||c.username||'—')+'<div class="small text-muted">'+escapeHtml(c.username||'')+'</div></td><td>'+escapeHtml(m.ponPort||o.ponPort||'—')+'</td><td>'+escapeHtml(m.onuId||o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td class="text-break">'+escapeHtml(m.routerMac||'—')+'</td></tr>';});
-            const unmatchedRows=unmatched.map((item,idx)=>{const o=item.onu||item;const key='u'+idx;const onuKey=o.id!=null?String(o.id):'';return '<tr><td>'+escapeHtml(o.ponPort||'—')+'</td><td>'+escapeHtml(o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td>'+escapeHtml(o.status||'—')+'</td><td>'+(o.rxPowerDbm!=null?escapeHtml(Number(o.rxPowerDbm).toFixed(1)+' dBm'):'—')+'</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-olt-bind-toggle="'+key+'">Bind</button></td></tr><tr id="oltBindPicker-'+key+'" class="d-none"><td colspan="6"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" aria-label="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'"'+(onuKey?' data-olt-onu-id="'+escapeHtml(onuKey)+'"':' data-olt-onu-mac="'+escapeHtml(o.onuMac||'')+'"')+'>Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div><div class="form-text">Binds this ONU to the customer. The customer must already exist.</div></td></tr>';});
+            const matchedRows=matched.map(m=>{const o=m.onu||{},c=m.customer||{};return '<tr><td>'+escapeHtml(c.fullName||c.username||'—')+'<div class="small text-muted">'+escapeHtml(c.username||'')+'</div></td><td>'+escapeHtml(m.ponPort||o.ponPort||'—')+'</td><td>'+escapeHtml(m.onuId||o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td>'+oltRxBadgeHtml(o.rxPowerDbm,o.status)+'</td><td class="text-break">'+escapeHtml(m.routerMac||'—')+'</td></tr>';});
+            const unmatchedRows=unmatched.map((item,idx)=>{const o=item.onu||item;const key='u'+idx;const onuKey=o.id!=null?String(o.id):'';return '<tr><td>'+escapeHtml(o.ponPort||'—')+'</td><td>'+escapeHtml(o.onuId||'—')+'</td><td>'+macSn(o)+'</td><td>'+escapeHtml(o.status||'—')+'</td><td>'+oltRxBadgeHtml(o.rxPowerDbm,o.status)+'</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-olt-bind-toggle="'+key+'">Bind</button></td></tr><tr id="oltBindPicker-'+key+'" class="d-none"><td colspan="6"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" aria-label="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'"'+(onuKey?' data-olt-onu-id="'+escapeHtml(onuKey)+'"':' data-olt-onu-mac="'+escapeHtml(o.onuMac||'')+'"')+'>Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div><div class="form-text">Binds this ONU to the customer. The customer must already exist.</div></td></tr>';});
             const mismatchedRows=mismatched.map(m=>{const o=m.onu||{},c=m.customer||{};return '<tr><td>'+escapeHtml(c.fullName||c.username||'—')+'<div class="small text-muted">'+escapeHtml(c.username||'')+'</div></td><td class="text-break">'+escapeHtml(m.savedRouterMac||'—')+'</td><td class="text-break">'+escapeHtml(m.observedRouterMac||'—')+'</td><td>'+escapeHtml(m.onuId||o.onuId||'—')+'</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-olt-rebind data-olt-customer-id="'+escapeHtml(String(c.id||''))+'" data-olt-customer-name="'+escapeHtml(c.username||'')+'"'+(o.id!=null?' data-olt-onu-id="'+escapeHtml(String(o.id))+'"':' data-olt-onu-mac="'+escapeHtml(o.onuMac||'')+'"')+'>Bind</button></td></tr>';});
-            return '<h6 class="fw-bold mt-1">Matched Customers</h6>'+table(['Customer','PON Port','ONU ID','ONU MAC / SN','Router MAC'],matchedRows,'No matched customers in this run.')
+            return '<h6 class="fw-bold mt-1">Matched Customers</h6>'+table(['Customer','PON Port','ONU ID','ONU MAC / SN','RX dBm','Router MAC'],matchedRows,'No matched customers in this run.')
                 +'<h6 class="fw-bold mt-4">Unmatched ONUs</h6>'+table(['PON Port','ONU ID','ONU MAC / SN','Status','RX dBm',''],unmatchedRows,'No unmatched ONUs.')
                 +'<h6 class="fw-bold mt-4">Mismatched / Changed Router MACs</h6>'+table(['Customer','Saved Router MAC','Observed Router MAC','ONU ID',''],mismatchedRows,'No mismatched router MACs.');
         }
@@ -8309,15 +8318,11 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
         // Live OLT telemetry for the Customer 360 modal. Non-blocking: any failure
         // leaves the saved-inventory placeholders in place.
-        function oltHealthInfo(health,rxPowerDbm){
-            const h=String(health||'').toLowerCase();
-            if(h==='good')return {label:'Good',cls:'text-bg-success'};
-            if(h==='weak')return {label:'Weak signal',cls:'text-bg-warning'};
-            if(h==='critical')return {label:'Critical',cls:'text-bg-danger'};
-            if(h==='los')return {label:'LOS',cls:'text-bg-danger'};
-            const rx=Number(rxPowerDbm);
-            if(Number.isFinite(rx)){if(rx<=-27)return {label:'Critical',cls:'text-bg-danger'};if(rx<=-25)return {label:'Weak signal',cls:'text-bg-warning'};return {label:'Good',cls:'text-bg-success'};}
-            return {label:'Awaiting reading',cls:'text-bg-secondary'};
+        function oltHealthInfo(rxPowerDbm,status){
+            if(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function'){
+                return window.OltSignalHealth.classifyOpticalSignal(rxPowerDbm,status);
+            }
+            return {band:'unknown',tier:'unknown',label:'No OPM data',shortLabel:'No OPM data',hint:'No optical power reading',badgeClass:'text-bg-secondary',textClass:'text-muted'};
         }
         function oltStatusLabel(status){
             const s=String(status||'').toLowerCase();
@@ -8353,14 +8358,16 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 if(d.ponPort)setText('cpOnuIdentityPon',String(d.ponPort));
                 const statusEl=modalEl.querySelector('#cpOnuStatus');
                 if(statusEl){statusEl.textContent=oltStatusLabel(d.status);statusEl.className='badge '+oltStatusBadgeClass(d.status);}
-                setText('cpOnuRxPower',oltDbm(d.rxPowerDbm));
+                const health=oltHealthInfo(d.rxPowerDbm,d.status);
+                const onuRxEl=modalEl.querySelector('#cpOnuRxPower');
+                if(onuRxEl){onuRxEl.textContent=oltDbm(d.rxPowerDbm);onuRxEl.className='fw-semibold '+(hasReading?health.textClass:'');}
                 setText('cpOnuTxPower',oltDbm(d.txPowerDbm));
-                const health=oltHealthInfo(d.health,d.rxPowerDbm);
                 const badge=modalEl.querySelector('#cpOnuHealthBadge');
-                if(badge){badge.textContent=health.label;badge.className='badge '+health.cls;}
+                if(badge){badge.textContent=hasReading?health.label:'Awaiting reading';badge.className='badge '+(hasReading?health.badgeClass:'text-bg-secondary');}
                 const opticalBadge=modalEl.querySelector('#cpOpticalHealthBadge');
-                if(opticalBadge){opticalBadge.textContent=health.label;opticalBadge.className='badge '+health.cls;}
-                setText('cpOpticalRx',oltDbm(d.rxPowerDbm));
+                if(opticalBadge){opticalBadge.textContent=hasReading?health.label:'Awaiting reading';opticalBadge.className='badge '+(hasReading?health.badgeClass:'text-bg-secondary');}
+                const optRxEl=modalEl.querySelector('#cpOpticalRx');
+                if(optRxEl){optRxEl.textContent=oltDbm(d.rxPowerDbm);optRxEl.className='fs-5 fw-bold '+(hasReading?health.textClass:'');}
                 setText('cpOpticalTx',oltDbm(d.txPowerDbm));
                 setText('cpOpticalObservedAt',hasReading?oltFreshnessLabel(d.freshness,d.observedAt):'Awaiting OLT reading');
                 setText('cpOnuIdentitySource',hasReading?oltFreshnessLabel(d.freshness,d.observedAt)+(d.deviceName?' · '+d.deviceName:''):'Awaiting OLT reading');

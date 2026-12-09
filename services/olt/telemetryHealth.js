@@ -3,18 +3,13 @@
 /**
  * OLT telemetry health bands and freshness, derived only from real readings.
  * Never invents a reading: no RX value means 'unknown' / 'awaiting'.
+ *
+ * Thresholds live in the shared UMD helper public/js/olt-signal-health.js so
+ * backend APIs and browser views always agree on Good / Warning / Critical /
+ * Overload classification.
  */
 const { getRxPowerStatus } = require('../../lib/network/rxPowerStatus');
-
-function rxHealthBand(rxPowerDbm, status) {
-  if (String(status || '').trim().toLowerCase() === 'los') return 'los';
-  if (rxPowerDbm === null || rxPowerDbm === undefined || rxPowerDbm === '') return 'unknown';
-  const rx = Number(rxPowerDbm);
-  if (!Number.isFinite(rx)) return 'unknown';
-  if (rx >= -25) return 'good';
-  if (rx >= -27) return 'weak';
-  return 'critical';
-}
+const { THRESHOLDS, classifyOpticalSignal, rxHealthBand } = require('../../public/js/olt-signal-health');
 
 function getTelemetryFreshness(observedAt, rxPowerDbm) {
   const status = getRxPowerStatus(observedAt, rxPowerDbm);
@@ -23,4 +18,4 @@ function getTelemetryFreshness(observedAt, rxPowerDbm) {
   return 'awaiting';
 }
 
-module.exports = { rxHealthBand, getTelemetryFreshness };
+module.exports = { THRESHOLDS, classifyOpticalSignal, rxHealthBand, getTelemetryFreshness };

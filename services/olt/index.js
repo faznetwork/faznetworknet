@@ -10,7 +10,7 @@
 const { getVendorProfile, listVendorProfiles, missingOidSlots, normalizeVendor, normalizeTechnology } = require('./vendors');
 const vsol = require('./vsol');
 const { matchOnusToCustomers } = require('./autoMatch');
-const { rxHealthBand, getTelemetryFreshness } = require('./telemetryHealth');
+const { classifyOpticalSignal, rxHealthBand, getTelemetryFreshness } = require('./telemetryHealth');
 
 function deviceVendor(device) {
   return normalizeVendor(device?.vendor);
@@ -81,6 +81,7 @@ module.exports = {
   pollDevice,
   testDevice,
   matchOnusToCustomers,
+  classifyOpticalSignal,
   rxHealthBand,
   getTelemetryFreshness
 };

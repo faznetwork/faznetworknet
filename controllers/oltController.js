@@ -17,7 +17,7 @@ const mikrotikService = require('../services/mikrotikService');
 const deviceCredentials = require('../services/deviceCredentials');
 const { parseOpticalRows } = require('../lib/network/opticalRows');
 const { normalizeMac } = require('../lib/network/macMatcher');
-const { rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
+const { classifyOpticalSignal, rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
 // VSOL EPON status mapping (MIB 1.3.6.1.4.1.37950.1.1.5.12.1.12.1.5):
 // statusRaw "1" = online, "2" = offline, "3" = los. The RouterOS collector
 // sends status "unknown" and the real SNMP status in raw.statusRaw.
@@ -1198,12 +1198,17 @@ async function customerTelemetry(req, res) {
     }
 
     let deviceName = null;
+    let deviceTechnology = null;
     let deviceId = customer.sourceDeviceId || (inventoryRow ? inventoryRow.oltDeviceId : null);
     if (deviceId) {
       try {
         const deviceResult = await db.query('SELECT name FROM network_devices WHERE id=$1 LIMIT 1', [deviceId]);
         deviceName = deviceResult.rows[0]?.name || null;
       } catch (_) { /* name is enrichment only */ }
+      try {
+        const techResult = await db.query('SELECT technology FROM network_devices WHERE id=$1 LIMIT 1', [deviceId]);
+        deviceTechnology = techResult.rows[0]?.technology || null;
+      } catch (_) { /* technology is enrichment only */ }
     }
 
     const custRx = customer.rxPowerDbm === null || customer.rxPowerDbm === undefined ? null : Number(customer.rxPowerDbm);
@@ -1228,8 +1233,10 @@ async function customerTelemetry(req, res) {
       observedAt: observedAt ? new Date(observedAt).toISOString() : null,
       freshness: getTelemetryFreshness(observedAt, rxPowerDbm),
       health: rxHealthBand(rxPowerDbm, status),
+      signalHealth: classifyOpticalSignal(rxPowerDbm, status),
       deviceId: deviceId || null,
-      deviceName
+      deviceName,
+      deviceTechnology
     });
   } catch (error) {
     console.error('[OLT customer telemetry]', error?.message || error);

@@ -278,7 +278,7 @@ body{background:#ebeeea;font-family:Segoe UI,Arial,sans-serif;color:#0f172a}.her
 .badge.badge-verified{display:inline-flex;align-items:center;gap:3px;background:#2563eb;color:#fff;font-weight:700;font-size:11px}
 .badge.badge-verified .bi{color:#fff}
 @media print{body{background:#fff}body *{visibility:hidden}#receiptModal.receipt-open,#receiptModal.receipt-open *{visibility:visible}#receiptModal.receipt-open{position:absolute!important;inset:0;display:flex!important;background:#fff!important;padding:0}#receiptModalCard{box-shadow:none!important;max-width:100%!important;max-height:none!important}#receiptPrintBtn,#receiptCloseBtn{display:none!important}}
-</style><script src="/js/date-format.js"></script>
+</style><script src="/js/date-format.js"></script><script src="/js/olt-signal-health.js"></script>
 </head>
 <body>
 <div class="sticky border-bottom py-2 mb-3"><div class="container-fluid px-3 px-lg-4 d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2"><a href="/admin" class="btn btn-sm btn-outline-secondary align-self-start"><i class="bi bi-arrow-left me-1"></i>Back to Customers</a><span class="small text-muted text-sm-end">Customer 360 / Master Management Hub</span></div></div>
@@ -300,7 +300,7 @@ body{background:#ebeeea;font-family:Segoe UI,Arial,sans-serif;color:#0f172a}.her
 <div class="col-6 col-md-3"><div class="label">ONU ID</div><div id="oltOnuId" class="fw-bold mt-1 mono">—</div></div>
 <div class="col-6 col-md-3"><div class="label">ONU Status</div><div id="oltOnuStatus" class="fw-bold mt-1">—</div></div>
 <div class="col-6 col-md-3"><div class="label">ONU MAC</div><div id="oltOnuMac" class="fw-bold mt-1 mono text-break">—</div></div>
-<div class="col-6 col-md-3"><div class="label">ONU Serial</div><div id="oltOnuSerial" class="fw-bold mt-1 mono text-break">—</div></div>
+<div class="col-6 col-md-3"><div id="oltSerialOrHealthLabel" class="label">ONU Serial</div><div id="oltOnuSerial" class="fw-bold mt-1 mono text-break">—</div><div id="oltSignalHealthSlot" class="mt-1 d-none"></div></div>
 <div class="col-6 col-md-3"><div class="label">RX Optical Power</div><div id="oltRxPower" class="fw-bold mt-1">—</div></div>
 <div class="col-6 col-md-3"><div class="label">TX Power</div><div id="oltTxPower" class="fw-bold mt-1">—</div></div>
 <div class="col-6 col-md-3"><div class="label">OLT Device</div><div id="oltDeviceName" class="fw-bold mt-1 text-break">—</div></div>
@@ -461,15 +461,11 @@ async function loadLiveSession(){
  }finally{livePollBusy=false;}
 }
 let oltTelemetryBusy=false;
-function oltHealthInfo(health,rxPowerDbm){
- const h=String(health||'').toLowerCase();
- if(h==='good')return{label:'Good',cls:'text-bg-success'};
- if(h==='weak')return{label:'Weak signal',cls:'text-bg-warning'};
- if(h==='critical')return{label:'Critical',cls:'text-bg-danger'};
- if(h==='los')return{label:'LOS',cls:'text-bg-danger'};
- const rx=Number(rxPowerDbm);
- if(Number.isFinite(rx)){if(rx<=-27)return{label:'Critical',cls:'text-bg-danger'};if(rx<=-25)return{label:'Weak signal',cls:'text-bg-warning'};return{label:'Good',cls:'text-bg-success'};}
- return{label:'Awaiting reading',cls:'text-bg-secondary'};
+function oltHealthInfo(rxPowerDbm,status){
+ if(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function'){
+  return window.OltSignalHealth.classifyOpticalSignal(rxPowerDbm,status);
+ }
+ return{band:'unknown',tier:'unknown',label:'No OPM data',shortLabel:'No OPM data',hint:'No optical power reading',badgeClass:'text-bg-secondary',textClass:'text-muted'};
 }
 function oltStatusLabel(status){
  const s=String(status||'').toLowerCase();
@@ -487,16 +483,29 @@ async function loadOltTelemetry(refresh){
   const d=await api('/api/olt/customers/'+encodeURIComponent(id)+'/telemetry'+(refresh?'?refresh=1':''),{timeout:15000});
   if(!d||d.success===false)throw new Error((d&&d.message)||'OLT telemetry unavailable');
   const hasReading=d.onuMac||d.onuId||d.ponPort||d.rxPowerDbm!=null;
+  const health=oltHealthInfo(d.rxPowerDbm,d.status);
   $('oltPonPort').textContent=d.ponPort||'—';
   $('oltOnuId').textContent=d.onuId!=null?String(d.onuId):'—';
   $('oltOnuMac').textContent=d.onuMac||'—';
   $('oltOnuSerial').textContent=d.onuSerial||'—';
   $('oltOnuStatus').textContent=oltStatusLabel(d.status);
-  $('oltRxPower').textContent=oltDbm(d.rxPowerDbm);
+  const rxEl=$('oltRxPower');
+  if(rxEl){
+   rxEl.textContent=oltDbm(d.rxPowerDbm);
+   rxEl.className='fw-bold mt-1 '+(hasReading?health.textClass:'');
+  }
   $('oltTxPower').textContent=oltDbm(d.txPowerDbm);
   $('oltDeviceName').textContent=d.deviceName||'—';
-  const health=oltHealthInfo(d.health,d.rxPowerDbm);
-  if(badge){badge.textContent=hasReading?health.label:'Awaiting reading';badge.className='badge '+health.cls;}
+  const serialLabelEl=$('oltSerialOrHealthLabel'),serialValEl=$('oltOnuSerial'),healthSlotEl=$('oltSignalHealthSlot');
+  const isGpon=String(d.deviceTechnology||'').toLowerCase()==='gpon';
+  const showSignalSlot=Boolean(hasReading&&!d.onuSerial&&!isGpon);
+  if(serialLabelEl)serialLabelEl.textContent=showSignalSlot?'Signal Health':'ONU Serial';
+  if(serialValEl)serialValEl.classList.toggle('d-none',showSignalSlot);
+  if(healthSlotEl){
+   healthSlotEl.classList.toggle('d-none',!showSignalSlot);
+   healthSlotEl.innerHTML=showSignalSlot?('<span class="badge '+esc(health.badgeClass)+'">'+esc(health.label)+'</span><div class="small text-muted mt-1">'+esc(health.hint)+'</div>'):'';
+  }
+  if(badge){badge.textContent=hasReading?health.label:'Awaiting reading';badge.className='badge '+(hasReading?health.badgeClass:'text-bg-secondary');}
   const when=d.observedAt?new Date(d.observedAt):null;
   const whenText=when&&!Number.isNaN(when.getTime())?FazDate.formatDateTime(d.observedAt):'';
   const freshnessLabel=d.freshness==='live'?'Live':d.freshness==='stale'?'Last known (stale)':'Awaiting OLT reading';

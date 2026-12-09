@@ -13,7 +13,8 @@ const db = require("../db");
 const mikrotik = require("../services/mikrotikService");
 const oltService = require("../services/olt");
 const oltController = require("../controllers/oltController");
-const { rxHealthBand, getTelemetryFreshness } = require("../services/olt/telemetryHealth");
+const { classifyOpticalSignal, rxHealthBand, getTelemetryFreshness } = require("../services/olt/telemetryHealth");
+const sharedSignalHealth = require("../public/js/olt-signal-health");
 const { getRxPowerStatus } = require("../lib/network/rxPowerStatus");
 
 const root = path.resolve(__dirname, "..");
@@ -174,23 +175,51 @@ test("telemetry: unknown customer -> 404, missing id -> 400", async (t) => {
   assert.equal(bad.statusCode, 400);
 });
 
-test("health bands: RX thresholds and LOS override", () => {
-  assert.equal(rxHealthBand(-20, "online"), "good");
-  assert.equal(rxHealthBand(-25, "online"), "good"); // >= -25 is good
-  assert.equal(rxHealthBand(-25.01, "online"), "weak");
-  assert.equal(rxHealthBand(-26, "online"), "weak");
-  assert.equal(rxHealthBand(-27, "online"), "weak"); // >= -27 is weak
-  assert.equal(rxHealthBand(-27.01, "online"), "critical");
-  assert.equal(rxHealthBand(-28, "online"), "critical");
+test("health bands: 3-tier RX thresholds, overload guard, and offline/LOS override", () => {
+  // Backend telemetryHealth delegates to the exact same shared helper as the browser.
+  assert.equal(rxHealthBand, sharedSignalHealth.rxHealthBand);
+  assert.equal(classifyOpticalSignal, sharedSignalHealth.classifyOpticalSignal);
+
+  // Overload: > -8.0 dBm
+  assert.equal(rxHealthBand(-7.9, "online"), "overload");
+  assert.equal(rxHealthBand(-5.0, "online"), "overload");
+  assert.equal(classifyOpticalSignal(-7.9, "online").label, "Overload");
+  assert.equal(classifyOpticalSignal(-7.9, "online").badgeClass, "text-bg-danger");
+
+  // Good: -23.0 dBm to -8.0 dBm (inclusive)
+  assert.equal(rxHealthBand(-8.0, "online"), "good");
+  assert.equal(rxHealthBand(-20.0, "online"), "good");
+  assert.equal(rxHealthBand(-23.0, "online"), "good");
+  assert.equal(classifyOpticalSignal(-19.59, "online").label, "Good");
+  assert.equal(classifyOpticalSignal(-19.59, "online").badgeClass, "text-bg-success");
+
+  // Warning: -26.0 dBm to -23.1 dBm
+  assert.equal(rxHealthBand(-23.1, "online"), "warning");
+  assert.equal(rxHealthBand(-24.5, "online"), "warning");
+  assert.equal(rxHealthBand(-26.0, "online"), "warning");
+  assert.equal(rxHealthBand("-26", "online"), "warning"); // numeric strings work
+  assert.equal(classifyOpticalSignal(-24.5, "online").label, "Warning");
+  assert.match(classifyOpticalSignal(-24.5, "online").badgeClass, /text-bg-warning/);
+
+  // Critical / Loss: < -26.0 dBm OR offline / LOS / power_off
+  assert.equal(rxHealthBand(-26.1, "online"), "critical");
+  assert.equal(rxHealthBand(-28.0, "online"), "critical");
+  assert.equal(classifyOpticalSignal(-26.1, "online").label, "Critical / Loss");
+  assert.equal(classifyOpticalSignal(-26.1, "online").badgeClass, "text-bg-danger");
   assert.equal(rxHealthBand(-20, "los"), "los"); // LOS beats a good reading
   assert.equal(rxHealthBand(null, "los"), "los");
+  assert.equal(rxHealthBand(-20, "LOS"), "los"); // status is case-insensitive
+  assert.equal(rxHealthBand(-20, "offline"), "critical"); // offline is Critical / Loss
+  assert.equal(classifyOpticalSignal(-20, "offline").label, "Critical / Loss");
+  assert.equal(rxHealthBand(null, "power_off"), "critical");
+
+  // Null / unavailable while online -> No OPM data
   assert.equal(rxHealthBand(null, "online"), "unknown");
   assert.equal(rxHealthBand(undefined, "online"), "unknown");
   assert.equal(rxHealthBand("", "online"), "unknown");
   assert.equal(rxHealthBand("not-a-number", "online"), "unknown");
-  assert.equal(rxHealthBand("-26", "online"), "weak"); // numeric strings work
-  assert.equal(rxHealthBand(-20, "LOS"), "los"); // status is case-insensitive
-  assert.equal(rxHealthBand(-20, "offline"), "good"); // offline without LOS still bands on RX
+  assert.equal(classifyOpticalSignal(null, "online").label, "No OPM data");
+  assert.equal(classifyOpticalSignal(null, "online").badgeClass, "text-bg-secondary");
 });
 
 test("freshness: live / stale / awaiting from observedAt + RX", () => {
@@ -296,9 +325,13 @@ test("customer-profile.ejs has the Live OLT panel and fetches the telemetry endp
   assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
   assert.match(view, /loadOltTelemetry/);
   assert.match(view, /\?refresh=1/);
+  assert.match(view, /\/js\/olt-signal-health\.js/);
+  assert.match(view, /id="oltSerialOrHealthLabel"/);
+  assert.match(view, /id="oltSignalHealthSlot"/);
+  assert.match(view, /OltSignalHealth\.classifyOpticalSignal/);
 });
 
-test("admin.ejs 360 modal has the OLT telemetry fields and calls loadCustomer360OltTelemetry", () => {
+test("admin.ejs 360 modal and OLT Auto-Match table use the shared optical signal helper", () => {
   const view = read("views/admin.ejs");
   for (const id of ["cpOnuIdentityMac", "cpOnuStatus", "cpOnuRxPower", "cpOnuTxPower", "cpOnuHealthBadge"]) {
     assert.match(view, new RegExp('id="' + id + '"'), "360 modal must contain #" + id);
@@ -306,6 +339,9 @@ test("admin.ejs 360 modal has the OLT telemetry fields and calls loadCustomer360
   assert.match(view, /async function loadCustomer360OltTelemetry\(customerId\)/);
   assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
   assert.match(view, /loadCustomer360OltTelemetry\(customer\.id\)/);
+  assert.match(view, /\/js\/olt-signal-health\.js/);
+  assert.match(view, /function oltRxBadgeHtml\(rxPowerDbm,status\)/);
+  assert.match(view, /OltSignalHealth\.classifyOpticalSignal/);
 });
 
 // Live bug (Dec 9 18:48 Dhaka): GET /api/olt/customers/10003/telemetry
