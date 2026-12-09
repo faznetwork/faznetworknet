@@ -26,8 +26,6 @@ const DEVICE_COLUMNS = `
   management_username AS "managementUsername",
   (encrypted_management_password IS NOT NULL) AS "hasManagementPassword",
   encrypted_management_password AS "encryptedManagementPassword",
-  protocol,
-  connection_mode AS "connectionMode",
   snmp_version AS "snmpVersion",
   snmp_port AS "snmpPort",
   snmp_community_encrypted AS "snmpCommunityEncrypted",
@@ -144,7 +142,7 @@ function deviceForPoll(row) {
   if (row.snmpCommunityEncrypted) {
     community = deviceCredentials.decrypt(row.snmpCommunityEncrypted);
   }
-  // The Web UI protocol logs in with the management username/password
+  // The management username/password are the OLT login credentials
   // (NOT the SNMP community — separate credentials). Decrypt only when a
   // stored password exists; a missing key therefore only breaks devices
   // that actually have a management password, exactly like the community.
@@ -163,14 +161,11 @@ function deviceForPoll(row) {
     managementUsername: row.managementUsername,
     management_password: managementPassword,
     managementPassword,
-    protocol: row.protocol || 'snmp',
     snmp_port: row.snmpPort,
     snmp_version: row.snmpVersion,
     snmp_community: community,
     oid_overrides: row.oidOverrides || {},
-    oidOverrides: row.oidOverrides || {},
-    connection_mode: row.connectionMode,
-    connectionMode: row.connectionMode
+    oidOverrides: row.oidOverrides || {}
   };
 }
 
@@ -366,39 +361,6 @@ async function testOlt(req, res) {
     const device = await loadOltDevice(id);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
-    const connectionMode = device.connectionMode || 'direct';
-
-    if (connectionMode === 'via_mikrotik') {
-      const managementIp = device.managementIp;
-      const [ping, arp] = await Promise.all([
-        mikrotikService.pingFromRouter(managementIp).catch((e) => ({ reachable: false, error: e.message })),
-        mikrotikService.getArpEntry(managementIp).catch(() => null)
-      ]);
-      let collectorLastPushAt = null;
-      try {
-        const latest = await db.query(
-          'SELECT MAX(received_at) AS "lastPushAt" FROM olt_onu_inventory WHERE olt_device_id=$1',
-          [device.id]
-        );
-        collectorLastPushAt = latest.rows[0]?.lastPushAt || null;
-      } catch (error) {
-        console.warn('[OLT] Collector push lookup failed:', error.message);
-      }
-      const reachable = Boolean(ping.reachable);
-      await updateLastTest(device.id, reachable ? 'ok' : 'failed', reachable
-        ? 'Router can reach the OLT at ' + managementIp + '.'
-        : 'Router cannot reach the OLT at ' + managementIp + ': ' + (ping.error || 'no reply.'));
-      return res.json({
-        success: reachable,
-        reachable,
-        routerReachable: reachable,
-        arpMac: arp?.macAddress || null,
-        collectorLastPushAt,
-        error: ping.error || null,
-        checkedAt,
-        note: 'Direct polling is not possible from the panel server for a private IP; the OLT is reached via the MikroTik router and telemetry arrives from the local collector.'
-      });
-    }
 
     let pollDevice;
     try {
@@ -415,17 +377,14 @@ async function testOlt(req, res) {
     const timedOut = Boolean(probe.__timeout);
     const reachable = !timedOut && Boolean(probe.reachable);
     const probeError = timedOut ? probe.error : (probe.error || null);
-    await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? (probe.protocol || 'snmp').toUpperCase() + ' probe succeeded.' : (probe.protocol || 'snmp').toUpperCase() + ' probe failed.'));
+    await updateLastTest(device.id, reachable ? 'ok' : (probe.supported === false ? 'needs_verification' : 'failed'), probeError || (reachable ? 'SNMP probe succeeded.' : 'SNMP probe failed.'));
     return res.json({
       success: reachable,
       reachable,
-      protocol: probe.protocol || 'snmp',
       verified: probe.verified ?? null,
-      protocolVerification: probe.protocolVerification || null,
       authOk: probe.authOk ?? null,
       vendor: device.vendor || null,
       technology: device.technology || null,
-      connectionMode,
       ponPortsDetected: probe.ponPortsDetected || 0,
       onuCount: probe.onuCount || 0,
       error: probeError,
@@ -445,22 +404,6 @@ async function syncOlt(req, res) {
     const device = await loadOltDevice(id);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const checkedAt = new Date().toISOString();
-    const connectionMode = device.connectionMode || 'direct';
-
-    if (connectionMode === 'via_mikrotik') {
-      const rows = await loadLatestInventory(device.id);
-      const onus = rows.map(inventoryRowToOnu);
-      const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
-      const cache = await rederiveCustomerCache(device.id, onus, readingsByOnuId);
-      return res.json({
-        success: true,
-        processed: 0,
-        matched: cache.matched,
-        counts: { onus: onus.length, matched: cache.matched, unmatched: cache.unmatched },
-        checkedAt,
-        note: 'Direct polling is not possible from the panel server for a private IP; the customer cache was re-derived from the latest collector push.'
-      });
-    }
 
     let pollDevice;
     try {
@@ -592,7 +535,7 @@ async function bindOnu(req, res) {
 }
 
 // GET /api/olt/customers/:id/telemetry — admin/staff. DB CACHE ONLY, unless
-// ?refresh=1 on a direct-mode device (bounded poll, cache fallback on failure).
+// ?refresh=1 (bounded poll, cache fallback on failure).
 async function customerTelemetry(req, res) {
   try {
     const id = parseId(req.params.id);
@@ -612,7 +555,7 @@ async function customerTelemetry(req, res) {
     if (String(req.query.refresh || '') === '1' && customer.sourceDeviceId) {
       try {
         const device = await loadOltDevice(customer.sourceDeviceId);
-        if (device && (device.connectionMode || 'direct') === 'direct') {
+        if (device) {
           const pollDevice = deviceForPoll(device);
           const poll = await withTimeout(
             oltService.pollDevice(pollDevice, { timeoutMs: 5000 }),
@@ -700,7 +643,7 @@ async function oltStatus(req, res) {
   try {
     const devicesResult = await db.query(
       `SELECT id, name, vendor, model, host(management_ip) AS "managementIp",
-              connection_mode AS "connectionMode", technology,
+              technology,
               last_test_status AS "lastTestStatus", last_test_at AS "lastTestAt",
               last_test_message AS "lastTestMessage"
          FROM network_devices WHERE device_type='olt' ORDER BY lower(name), id`
@@ -730,7 +673,6 @@ async function oltStatus(req, res) {
         vendor: device.vendor,
         model: device.model,
         managementIp: device.managementIp,
-        connectionMode: device.connectionMode,
         technology: device.technology,
         lastTestStatus: device.lastTestStatus,
         lastTestAt: device.lastTestAt,
@@ -778,7 +720,6 @@ async function oltInventory(req, res) {
         vendor: device.vendor,
         model: device.model,
         managementIp: device.managementIp,
-        connectionMode: device.connectionMode,
         technology: device.technology
       },
       onus,

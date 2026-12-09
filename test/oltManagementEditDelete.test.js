@@ -35,14 +35,14 @@ test("OLT Edit pre-fills the form from the cached device and opens it in edit mo
   assert.ok(adminEjs.includes("oltEditingId=device.id"), "edit must record which device is being edited");
   assert.ok(adminEjs.includes("oltSetFormField('oltName',device.name)"), "edit must pre-fill the name");
   assert.ok(adminEjs.includes("oltSetFormField('oltVendor'"), "edit must pre-fill the vendor");
-  assert.ok(adminEjs.includes("oltSetFormField('oltTechnology'"), "edit must pre-fill the technology");
   assert.ok(adminEjs.includes("oltSetFormField('oltManagementIp'"), "edit must pre-fill the management IP");
-  assert.ok(adminEjs.includes("oltSetFormField('oltSnmpPort'"), "edit must pre-fill the SNMP port");
-  assert.ok(adminEjs.includes("oltSetFormField('oltOidOverrides'"), "edit must pre-fill the OID overrides");
+  assert.ok(adminEjs.includes("oltSetFormField('oltManagementPort'"), "edit must pre-fill the management port");
+  assert.ok(adminEjs.includes("oltSetFormField('oltManagementUsername'"), "edit must pre-fill the management username");
+  assert.ok(adminEjs.includes("oltSetFormField('oltSerialNumber'"), "edit must pre-fill the serial number");
+  assert.ok(adminEjs.includes("oltSetFormField('oltLocation'"), "edit must pre-fill the location");
   assert.ok(adminEjs.includes("'Edit OLT inventory'"), "form title must switch to Edit mode");
   // Passwords are never shown back: blank keeps the stored value.
   assert.ok(adminEjs.includes("oltSetFormField('oltManagementPassword','')"), "password must be left blank on edit");
-  assert.ok(adminEjs.includes("oltSetFormField('oltSnmpCommunity','')"), "SNMP community must be left blank on edit");
 });
 
 test("OLT form submit uses PUT for an edit and POST for a new device", () => {

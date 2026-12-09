@@ -89,8 +89,9 @@ test("multi-vendor migration exists and is idempotent", () => {
 test("admin.ejs has the OLT Management form, Test/Sync/Auto-Match UI, NOC widgets, and 360 telemetry", () => {
   const adminView = read("views/admin.ejs");
 
-  // OLT Management form: vendor / technology / connection mode / SNMP / OID overrides.
-  for (const id of ["oltVendor", "oltTechnology", "oltConnectionMode", "oltSnmpVersion", "oltSnmpCommunity", "oltOidOverrides"]) {
+  // OLT Management form: the simple fields only — Name, Vendor, IP,
+  // Port, Username, Password, Serial, Location.
+  for (const id of ["oltName", "oltVendor", "oltManagementIp", "oltManagementPort", "oltManagementUsername", "oltManagementPassword", "oltSerialNumber", "oltLocation"]) {
     assert.match(adminView, new RegExp('id="' + id + '"'), "OLT form must contain #" + id);
   }
   assert.match(adminView, /VSOL/);

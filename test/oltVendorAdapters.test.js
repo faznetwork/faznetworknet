@@ -386,7 +386,8 @@ test("testDevice dispatches a 'V-SOL' device with no stored technology to the VS
   assert.equal(result.supported, true, "must dispatch to the VSOL adapter, not needs_verification");
   assert.equal(result.vendor, "vsol");
   assert.equal(result.technology, "epon");
-  assert.equal(result.protocol, "snmp");
+  assert.equal(result.protocol, undefined, "the facade exposes no protocol dimension");
+  assert.equal(result.protocolVerification, undefined, "the facade exposes no protocol verification");
   assert.equal(result.reachable, false);
   assert.ok(typeof result.error === "string" && result.error.length > 0, "must carry a diagnostic");
   assert.ok(!/not verified/i.test(result.error), "must not report the vendor as unverified");
@@ -439,7 +440,7 @@ test("testVsol on a TCP-only port says the port is a TCP (web UI / Telnet) forwa
     assert.match(result.error, /accepts TCP connections/);
     assert.match(result.error, /web UI \/ Telnet forward/);
     assert.match(result.error, /not UDP\/SNMP/);
-    assert.match(result.error, /via-MikroTik/);
+    assert.match(result.error, /local collector push/);
   } finally {
     server.close();
   }
@@ -456,22 +457,23 @@ test("testVsol on a closed port says the port did not accept a TCP connection ei
   assert.ok(!/accepts TCP connections/.test(result.error), "a closed port must not be reported as a TCP forward");
 });
 
-test("OLT form warns that Direct mode needs a UDP (SNMP) forward, not a TCP one", () => {
+test("OLT form is simple: only Name, Vendor, IP, Port, Username, Password, Serial, Location — no Protocol, connection mode, SNMP or OID fields", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.ok(adminEjs.includes("Direct SNMP mode needs a UDP forward to the OLT's SNMP (161)"), "SNMP port hint must explain the UDP-forward requirement");
-  assert.ok(adminEjs.includes("A TCP forward (the OLT web UI / Telnet, e.g. public port 1101) will time out for SNMP"), "SNMP port hint must name the TCP-forward trap");
-  assert.ok(adminEjs.includes("choose the Web UI (HTTPS/HTTP) protocol for a web-UI forward instead"), "SNMP port hint must point at the Web UI protocol for a web-UI forward");
-});
-
-test("OLT form offers a Protocol select with the Web UI (HTTPS/HTTP) options", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.ok(adminEjs.includes('id="oltProtocol"'), "the OLT form must have a Protocol select");
-  assert.ok(adminEjs.includes('value="web-https"'), "the Protocol select must offer Web UI (HTTPS)");
-  assert.ok(adminEjs.includes('value="web-http"'), "the Protocol select must offer Web UI (HTTP)");
-  assert.ok(adminEjs.includes('value="snmp"'), "the Protocol select must offer SNMP");
-  assert.ok(adminEjs.includes("Web UI protocol uses the management port + login"), "the Web UI help text must explain the login-based connection");
+  // The eight simple fields the form keeps.
+  for (const id of ["oltName", "oltVendor", "oltManagementIp", "oltManagementPort", "oltManagementUsername", "oltManagementPassword", "oltSerialNumber", "oltLocation"]) {
+    assert.ok(adminEjs.includes('id="' + id + '"'), "the OLT form must keep the " + id + " field");
+  }
+  // Everything removed: Protocol select, connection mode, SNMP fields,
+  // OID overrides, Technology/Model/Notes, and the 1101 warning text.
+  for (const gone of ["oltProtocol", "oltConnectionMode", "oltConnectionHint", "oltSnmpVersion", "oltSnmpPort", "oltSnmpCommunity", "oltOidOverrides", "oltTechnology", "oltModel", "oltNotes", "updateOltProtocolFields", "oltProtocolLabel"]) {
+    assert.ok(!adminEjs.includes(gone), "the OLT form must not contain " + gone);
+  }
+  assert.ok(!adminEjs.includes('value="web-https"'), "the OLT form must not offer a Web UI protocol");
+  assert.ok(!adminEjs.includes('value="web-http"'), "the OLT form must not offer a Web UI protocol");
+  assert.ok(!adminEjs.includes("choose the Web UI (HTTPS/HTTP) protocol"), "the 1101 warning text must be gone from the OLT form");
+  // The card keeps vendor + technology badges only — no mode/protocol badges.
+  assert.ok(!adminEjs.includes("Via MikroTik"), "the OLT card must not show a connection-mode badge");
+  assert.ok(!adminEjs.includes("oltProtocolLabel"), "the OLT card must not render a protocol badge");
 });
