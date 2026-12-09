@@ -328,3 +328,49 @@ test('parseCollectorBody reports whether the body needed repair', async () => {
   assert.equal(withControl.body.oltId, 'V-SOL-V1601E04-DP');
   assert.throws(() => oltController.parseCollectorBody(Buffer.from('{not json', 'utf8')));
 });
+
+// PR #328's logging finally showed the live body (Render log, Dec 9
+// 17:37 and 17:40 Dhaka): the 400 was 'readings must be an array.',
+// NOT 'Invalid JSON body.' — the JSON parses fine and no repair was
+// needed. The walk found exactly ONE ONU, and RouterOS :serialize sent
+// that single reading as a BARE OBJECT, not an array and not a
+// numeric-keyed object:
+// {"oltId":"V-SOL-V1601E04-DP","readings":{"onuId":"EPON0/29:28",
+// "onuMac":"a0:94:6a:0a:5c:8e",...}} — so normalizeReadings rejected
+// it. A single reading object must be accepted as a one-element batch.
+test('readings as a single reading object (exact live payload) is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const body = {
+    oltId: 'V-SOL-V1601E04-DP',
+    readings: {
+      onuId: 'EPON0/29:28',
+      onuMac: 'a0:94:6a:0a:5c:8e',
+      ponPort: 'EPON0/29',
+      raw: { onuIdRaw: '28', ponRaw: '29', rxRaw: null, snmpIndex: '28', statusRaw: '1', txRaw: null },
+      rxPowerDbm: '',
+      sourceAgent: 'RouterOS-SNMP-VSOL',
+      status: 'unknown',
+      txPowerDbm: ''
+    }
+  };
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(body), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.processed, 1);
+  assert.equal(res.payload.skipped, 0);
+  assert.equal(res.payload.oltDeviceId, 7);
+  assert.deepEqual(inserts.map((p) => p[1]), ['EPON0/29:28']);
+  assert.equal(inserts[0][6], null);
+  assert.equal(inserts[0][7], null);
+});
+
+test('readings as a plain object that is not a reading still returns 400', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq({ oltId: 'V-SOL-V1601E04-DP', readings: { foo: 'bar' } }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.payload.message, /readings must be an array/);
+});
