@@ -97,7 +97,7 @@ function inventoryRow(overrides = {}) {
 // MAC, device name. Anything else returns no rows.
 function installTelemetryDbStub(t, { customer, inventory }) {
   t.mock.method(db, "query", async (sql) => {
-    if (sql.includes("FROM customers WHERE id=$1")) return { rows: [customer] };
+    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [customer] };
     if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: inventory ? [inventory] : [] };
     if (sql.includes("FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2")) return { rows: inventory ? [inventory] : [] };
     if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
@@ -249,7 +249,7 @@ test("refresh path serves the fresh reading when the poll succeeds", async (t) =
   const freshCustomer = cachedCustomer({ rxPowerDbm: -19.9, observedAt: freshAt });
   t.mock.method(db, "query", async (sql, params = []) => {
     calls.push({ sql, params });
-    if (sql.includes("FROM customers WHERE id=$1")) {
+    if (sql.includes("FROM customers WHERE (id=$1")) {
       customerReads += 1;
       return { rows: [customerReads === 1 ? staleCustomer : freshCustomer] };
     }
@@ -301,4 +301,64 @@ test("admin.ejs 360 modal has the OLT telemetry fields and calls loadCustomer360
   assert.match(view, /async function loadCustomer360OltTelemetry\(customerId\)/);
   assert.match(view, /\/api\/olt\/customers\/.*\/telemetry/);
   assert.match(view, /loadCustomer360OltTelemetry\(customer\.id\)/);
+});
+
+// Live bug (Dec 9 18:48 Dhaka): GET /api/olt/customers/10003/telemetry
+// returns {"success":false,"message":"Customer not found."} even though
+// Dulal Uddin exists and his ONU is bound. The handler looks the
+// customer up by the INTERNAL numeric id only (WHERE id=$1), but the
+// Customer 360 page sends the customer CODE (username "10003") — Dulal's
+// internal id is 1. The page's own resolver (resolveCustomer360) accepts
+// id OR username; this handler must do the same.
+test("telemetry resolves a customer by username/code when it differs from the internal id", async (t) => {
+  const dulal = {
+    id: 1,
+    username: "10003",
+    onuMac: "A0:94:6A:0A:5C:8E",
+    onuSerial: null,
+    oltPonPort: "EPON0/29",
+    rxPowerDbm: null,
+    observedAt: null,
+    sourceDeviceId: 11
+  };
+  const inventory = inventoryRow({
+    id: 301,
+    oltDeviceId: 11,
+    onuId: "EPON0/29:28",
+    ponPort: "EPON0/29",
+    onuMac: "A0:94:6A:0A:5C:8E",
+    onuSerial: null,
+    status: "unknown",
+    rxPowerDbm: null,
+    txPowerDbm: null
+  });
+  // Models the real customers table: a row exists with id=1 AND
+  // username="10003". The old WHERE id=$1 form matches only id=1; the
+  // new id-or-username form matches both.
+  t.mock.method(db, "query", async (sql, params = []) => {
+    if (sql.includes("FROM customers WHERE")) {
+      if (sql.includes("LOWER(username)")) return { rows: (params[0] === 10003 || params[0] === 1) ? [dulal] : [] };
+      return { rows: params[0] === 1 ? [dulal] : [] };
+    }
+    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: [inventory] };
+    if (sql.includes("FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2")) return { rows: [inventory] };
+    if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "V-SOL-V1601E04-DP" }] };
+    return { rows: [], rowCount: 1 };
+  });
+
+  const byCode = mockRes();
+  await oltController.customerTelemetry(req({ id: "10003" }), byCode);
+  assert.equal(byCode.statusCode, 200);
+  assert.equal(byCode.payload.success, true);
+  assert.equal(byCode.payload.ponPort, "EPON0/29");
+  assert.equal(byCode.payload.onuId, "EPON0/29:28");
+  assert.equal(byCode.payload.onuMac, "A0:94:6A:0A:5C:8E");
+  assert.equal(byCode.payload.rxPowerDbm, null);
+  assert.equal(byCode.payload.deviceId, 11);
+  assert.equal(byCode.payload.deviceName, "V-SOL-V1601E04-DP");
+
+  const byId = mockRes();
+  await oltController.customerTelemetry(req({ id: "1" }), byId);
+  assert.equal(byId.statusCode, 200);
+  assert.equal(byId.payload.onuId, "EPON0/29:28");
 });
