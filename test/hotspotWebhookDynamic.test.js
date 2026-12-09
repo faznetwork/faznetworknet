@@ -104,37 +104,36 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
   }
 });
 
-test("Admin voucher creation skips SMS when no phone is supplied",async()=>{
-  const oldQuery=db.query,oldTransaction=db.withTransaction;
-  const oldProfiles=mikrotik.getHotspotProfiles,dispatcher=require("../services/notificationDispatcher");
-  const oldDispatch=dispatcher.dispatchNotification;
-  let dispatchCount=0;
-  try{
-    db.query=async(sql)=>{
-      if(sql.includes("key='hotspot_profile_metadata'"))return {rows:[{value:JSON.stringify(profileMetadata())}]};
-      throw new Error("Unexpected database query: "+sql);
-    };
-    db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
-      if(sql.startsWith("INSERT INTO hotspot_vouchers"))return {rows:[{id:502,username:params[0],password:params[1],profile:params[2],validity:params[3],price:params[4],status:"unused",created_at:new Date(),batch_id:params[7]}]};
-      if(sql.startsWith("INSERT INTO transactions"))return {rows:[{id:902,trx_id:params[0]}]};
-      if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[{transaction_id:params[0]}]};
-      if(sql.includes("SET transaction_id="))return {rows:[{id:502,transaction_id:params[0]}]};
-      if(sql.includes("UPDATE hotspot_vouchers")&&sql.includes("subscriber_type = 'admin_voucher'"))return {rows:[{id:502,username:"PIN12345",password:"PASS12345",profile:"1-Hour",profile_id:params[4],validity:"1h",price:10,status:"unused",phone:null,customer_name:null,server:params[8],time_limit:params[5],data_limit:null,expires_at:null,batch_id:"batch-test",created_at:new Date()}]};
-      throw new Error("Unexpected transactional query: "+sql);
-    }});
-    mikrotik.getHotspotProfiles=async()=>oneHourProfile();
-    dispatcher.dispatchNotification=()=>{dispatchCount++;return {accepted:true};};
-    const res=responseRecorder();
-    await hotspotController.createUser({body:{profile_id:"pkg-1-hour"}},res);
-    assert.equal(res.statusCode,201,JSON.stringify(res.body));
-    assert.equal(res.body.success,true);
-    assert.equal(res.body.sms.requested,false);
-    assert.equal(dispatchCount,0);
-  }finally{
-    db.query=oldQuery;db.withTransaction=oldTransaction;
-    mikrotik.getHotspotProfiles=oldProfiles;
-    dispatcher.dispatchNotification=oldDispatch;
-  }
+test("Admin voucher creation requires Customer Name and a valid 11-digit Bangladesh mobile number (aligned with Captive Portal)",async()=>{
+  const fs=require("fs");
+  const path=require("path");
+
+  const missingName=responseRecorder();
+  await hotspotController.createUser({body:{phone:"01712345678",profile_id:"pkg-1-hour"}},missingName);
+  assert.equal(missingName.statusCode,400);
+  assert.equal(missingName.body.code,"CUSTOMER_NAME_REQUIRED");
+
+  const missingPhone=responseRecorder();
+  await hotspotController.createUser({body:{customer_name:"Md. Rahim",profile_id:"pkg-1-hour"}},missingPhone);
+  assert.equal(missingPhone.statusCode,400);
+  assert.equal(missingPhone.body.code,"INVALID_ACCOUNT_PHONE");
+
+  const invalidPhone=responseRecorder();
+  await hotspotController.createUser({body:{customer_name:"Md. Rahim",phone:"01212345678",profile_id:"pkg-1-hour"}},invalidPhone);
+  assert.equal(invalidPhone.statusCode,400);
+  assert.equal(invalidPhone.body.code,"INVALID_ACCOUNT_PHONE");
+
+  const shortPhone=responseRecorder();
+  await hotspotController.createUser({body:{customer_name:"Md. Rahim",phone:"12345",profile_id:"pkg-1-hour"}},shortPhone);
+  assert.equal(shortPhone.statusCode,400);
+  assert.equal(shortPhone.body.code,"INVALID_ACCOUNT_PHONE");
+
+  const adminView=fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8");
+  assert.match(adminView,/id="hsCustomerName"[^>]*required/);
+  assert.match(adminView,/id="hsUsername"[^>]*pattern="01\[3-9\]\[0-9\]\{8\}"[^>]*required/);
+  assert.match(adminView,/id="hsNameFeedback"/);
+  assert.match(adminView,/id="hsPreviewCustomerName"/);
+  assert.match(adminView,/id="hsPreviewPhone"/);
 });
 test("verifyTrx validates payment and stages a pending phone package without RouterOS writes",async()=>{
   const oldQuery=db.query,oldTransaction=db.withTransaction,oldProfiles=mikrotik.getHotspotProfiles;

@@ -488,25 +488,33 @@ async function createUser(req, res) {
   try {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const requestedProfile = clean(body.profile_id || body.profileId || body.profile || "", 100);
-    const customerName = clean(body.customer_name || body.name || "", 160);
-    const phone = normalizeHotspotPhone(body.phone || body.customer_phone || "");
+    const customerName = clean(body.customer_name || body.customerName || body.name || "", 120);
+    const phone = normalizeHotspotPhone(body.phone || body.customer_phone || body.mobile || "");
     const note = clean(body.note || body.address || "", 1000);
     const server = clean(body.server || "all", 100) || "all";
     const customExpiryRaw = String(body.custom_expiry || body.expires_at || "").trim();
+
+    if (!customerName) {
+      return res.status(400).json({
+        success: false,
+        code: "CUSTOMER_NAME_REQUIRED",
+        message: "Customer Name is required."
+      });
+    }
+
+    if (!phone || !/^01[3-9][0-9]{8}$/.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_ACCOUNT_PHONE",
+        message: "Enter a valid 11-digit Bangladesh mobile number starting with 013–019."
+      });
+    }
 
     if (!requestedProfile) {
       return res.status(400).json({
         success: false,
         code: "PROFILE_REQUIRED",
         message: "Select a Hotspot package/profile."
-      });
-    }
-
-    if (body.phone && !phone) {
-      return res.status(400).json({
-        success: false,
-        code: "INVALID_ACCOUNT_PHONE",
-        message: "The supplied phone number is invalid. Leave it empty to skip SMS."
       });
     }
 

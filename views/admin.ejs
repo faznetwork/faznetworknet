@@ -3580,16 +3580,17 @@
                         <div class="hs-create-step">
                           <span class="hs-create-step-number" aria-hidden="true">1</span>
                           <div class="hs-create-step-content">
-                            <label class="hs-create-label" for="hsCustomerName">Customer Name <span class="text-muted fw-normal">(Optional)</span></label>
-                            <input id="hsCustomerName" name="customer_name" type="text" class="hs-create-input mb-3" maxlength="160" autocomplete="name" placeholder="Md. Rahim">
-                            <label class="hs-create-label" for="hsUsername">Customer Phone Number <span class="text-muted fw-normal">(Optional — SMS credentials)</span></label>
-                            <p class="hs-create-help">Leave empty to create the voucher without an SMS notification.</p>
+                            <label class="hs-create-label" for="hsCustomerName">Customer Name <span class="text-danger">*</span></label>
+                            <input id="hsCustomerName" name="customer_name" type="text" class="hs-create-input" maxlength="120" required autocomplete="name" placeholder="Md. Rahim" aria-describedby="hsNameFeedback">
+                            <div id="hsNameFeedback" class="hs-create-feedback mb-3" aria-live="polite">Customer name is required.</div>
+                            <label class="hs-create-label" for="hsUsername">Mobile / Phone Number <span class="text-danger">*</span></label>
+                            <p class="hs-create-help">Required — used for captive portal matching and SMS credentials (11-digit Bangladesh mobile number).</p>
                             <div class="hs-create-input-shell">
                               <i class="bi bi-telephone hs-create-input-icon" aria-hidden="true"></i>
-                              <input id="hsUsername" name="phone" type="tel" class="hs-create-input" maxlength="11" pattern="01[0-9]{9}" autocomplete="tel" inputmode="numeric" placeholder="01712345678" aria-describedby="hsPhoneFeedback">
+                              <input id="hsUsername" name="phone" type="tel" class="hs-create-input" maxlength="11" pattern="01[3-9][0-9]{8}" required autocomplete="tel" inputmode="numeric" placeholder="01712345678" aria-describedby="hsPhoneFeedback">
                               <span id="hsPhoneValid" class="hs-create-valid-mark" aria-hidden="true">✓</span>
                             </div>
-                            <div id="hsPhoneFeedback" class="hs-create-feedback" aria-live="polite">Phone is optional; enter a valid 11-digit number to request SMS.</div>
+                            <div id="hsPhoneFeedback" class="hs-create-feedback" aria-live="polite">Mobile number is required (11 digits starting with 013–019).</div>
                           </div>
                         </div>
 
@@ -3662,6 +3663,14 @@
                       <div class="hs-create-card-body">
                         <div class="hs-create-credential-list">
                           <div class="hs-create-credential-row">
+                            <span class="hs-create-credential-label">Customer Name</span>
+                            <strong id="hsPreviewCustomerName" class="hs-create-credential-value">—</strong>
+                          </div>
+                          <div class="hs-create-credential-row">
+                            <span class="hs-create-credential-label">Mobile Number</span>
+                            <strong id="hsPreviewPhone" class="hs-create-credential-value">—</strong>
+                          </div>
+                          <div class="hs-create-credential-row">
                             <span class="hs-create-credential-label">RouterOS Username</span>
                             <strong id="hsPreviewUsername" class="hs-create-credential-value">Assigned at first login (Device MAC)</strong>
                           </div>
@@ -3711,6 +3720,8 @@
             </section>`);
 
             const form = document.getElementById('addHotspotUserForm');
+            const customerNameInput = document.getElementById('hsCustomerName');
+            const nameFeedback = document.getElementById('hsNameFeedback');
             const phone = document.getElementById('hsUsername');
             const phoneValidMark = document.getElementById('hsPhoneValid');
             const phoneFeedback = document.getElementById('hsPhoneFeedback');
@@ -3758,22 +3769,39 @@
                 if (element) element.textContent = value;
             };
 
-            const updatePhoneFeedback = () => {
+            const updateNameFeedback = (showEmptyError = false) => {
+                const value = String(customerNameInput?.value || '').trim();
+                const valid = Boolean(value);
+                if (customerNameInput) {
+                    customerNameInput.classList.toggle('hs-phone-valid', valid);
+                    customerNameInput.classList.toggle('hs-phone-invalid', !valid && showEmptyError);
+                }
+                if (nameFeedback) {
+                    nameFeedback.textContent = valid
+                        ? '✓ Customer name entered.'
+                        : 'Customer name is required.';
+                    nameFeedback.classList.toggle('is-valid', valid);
+                    nameFeedback.classList.toggle('is-invalid', !valid && showEmptyError);
+                }
+                return valid;
+            };
+
+            const updatePhoneFeedback = (showEmptyError = false) => {
                 const normalized = asciiDigits(phone.value);
                 if (phone.value !== normalized) phone.value = normalized;
                 const hasPhone = Boolean(normalized);
-                const valid = !hasPhone || /^01[3-9][0-9]{8}$/.test(normalized);
-                phone.classList.toggle('hs-phone-valid', hasPhone && valid);
-                phone.classList.toggle('hs-phone-invalid', hasPhone && !valid);
-                if (phoneValidMark) phoneValidMark.classList.toggle('is-visible', hasPhone && valid);
+                const valid = /^01[3-9][0-9]{8}$/.test(normalized);
+                phone.classList.toggle('hs-phone-valid', valid);
+                phone.classList.toggle('hs-phone-invalid', (hasPhone && !valid) || (!hasPhone && showEmptyError));
+                if (phoneValidMark) phoneValidMark.classList.toggle('is-visible', valid);
                 if (phoneFeedback) {
                     phoneFeedback.textContent = !hasPhone
-                        ? 'Phone is optional; SMS will be skipped.'
+                        ? 'Mobile number is required (11 digits starting with 013–019).'
                         : valid
-                            ? '✓ Valid Bangladesh mobile number. SMS will be requested.'
-                            : 'Enter a valid 11-digit number beginning with 013–019.';
-                    phoneFeedback.classList.toggle('is-valid', hasPhone && valid);
-                    phoneFeedback.classList.toggle('is-invalid', hasPhone && !valid);
+                            ? '✓ Valid Bangladesh mobile number. SMS credentials will be sent.'
+                            : 'Enter a valid 11-digit Bangladesh mobile number beginning with 013–019.';
+                    phoneFeedback.classList.toggle('is-valid', valid);
+                    phoneFeedback.classList.toggle('is-invalid', (hasPhone && !valid) || (!hasPhone && showEmptyError));
                 }
                 return valid;
             };
@@ -3783,6 +3811,8 @@
                 const validity = validityText(p);
                 const selectedServer = server.value || 'all';
                 if (validityLabel) validityLabel.textContent = p ? validity : 'Select a profile';
+                putText('hsPreviewCustomerName', String(customerNameInput?.value || '').trim() || '—');
+                putText('hsPreviewPhone', asciiDigits(phone.value) || '—');
                 putText('hsPreviewUsername', 'Generated after voucher creation');
                 putText('hsPreviewPassword', 'Generated securely');
                 putText('hsPreviewProfile', p ? String(p.name || '—') : '—');
@@ -3794,8 +3824,9 @@
             };
 
             const updateButton = () => {
-                const validPhone = updatePhoneFeedback();
-                button.disabled = !(validPhone && profile.value && profileReady);
+                const validName = updateNameFeedback(false);
+                const validPhone = updatePhoneFeedback(false);
+                button.disabled = !(validName && validPhone && profile.value && profileReady);
             };
 
             const toast = message => {
@@ -3818,7 +3849,10 @@
                 }, 4500);
             };
 
+            customerNameInput?.addEventListener('input', () => { updatePreview(); updateButton(); });
+            customerNameInput?.addEventListener('blur', () => { updateNameFeedback(true); });
             phone.addEventListener('input', () => { updatePreview(); updateButton(); });
+            phone.addEventListener('blur', () => { updatePhoneFeedback(true); });
             expiryInput?.addEventListener('input', () => { updatePreview(); updateButton(); });
             profile.addEventListener('change', () => { updatePreview(); updateButton(); });
             server.addEventListener('change', updatePreview);
@@ -3893,13 +3927,18 @@
                     if (result) result.innerHTML = '';
                     updatePreview();
                     updateButton();
-                    phone.focus();
+                    (customerNameInput || phone).focus();
                 });
             }
 
             form.addEventListener('submit', async event => {
                 event.preventDefault();
-                if (!updatePhoneFeedback()) {
+                if (!updateNameFeedback(true)) {
+                    customerNameInput?.focus();
+                    updateButton();
+                    return;
+                }
+                if (!updatePhoneFeedback(true)) {
                     phone.focus();
                     updateButton();
                     return;
