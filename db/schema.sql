@@ -849,6 +849,11 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_device_observed
   ON olt_onu_inventory (olt_device_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_onu_mac
   ON olt_onu_inventory (onu_mac);
+-- When RX/TX power and the downstream learned MACs were last actually
+-- measured. SNMP pushes that carry no power (V-SOL V1600D4 answers RX for
+-- only a few ONUs) must not wipe a recent Web UI OPM Diag reading.
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMESTAMPTZ;
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ;
 
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct'
   CHECK (connection_mode IN ('direct', 'via_mikrotik'));

@@ -12,6 +12,7 @@
  */
 const db = require('../db');
 const oltService = require('../services/olt');
+const vsolWebui = require('../services/olt/vsolWebui');
 const mikrotikService = require('../services/mikrotikService');
 const deviceCredentials = require('../services/deviceCredentials');
 const { parseOpticalRows } = require('../lib/network/opticalRows');
@@ -46,7 +47,8 @@ const INVENTORY_COLUMNS = `
   onu_serial AS "onuSerial", status,
   rx_power_dbm AS "rxPowerDbm", tx_power_dbm AS "txPowerDbm",
   learned_macs AS "learnedMacs",
-  observed_at AS "observedAt", received_at AS "receivedAt"`;
+  observed_at AS "observedAt", received_at AS "receivedAt",
+  optical_observed_at AS "opticalObservedAt"`;
 
 const CUSTOMER_MATCH_COLUMNS = `
   id, username, full_name AS "fullName", phone,
@@ -229,7 +231,28 @@ async function loadLatestInventory(deviceId) {
       ORDER BY onu_id, observed_at DESC, received_at DESC`,
     [deviceId]
   );
-  return result.rows;
+  return dedupeInventoryByMac(result.rows);
+}
+
+// Ghost rows left by an earlier mismatched-OID run share the real ONU's MAC
+// under a different onu_id (e.g. EPON0/29:28 beside EPON0/1:29). Keep one
+// row per MAC — the most recently received — so counts and Auto-Match never
+// see the same ONU (and customer) twice, even before the stale rows are pruned.
+function dedupeInventoryByMac(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const macOf = (row) => (row && row.onuMac ? normalizeMac(row.onuMac) : null);
+  const stamp = (row) => (row && row.receivedAt ? new Date(row.receivedAt).getTime() || 0 : 0);
+  const winner = new Map();
+  for (const row of list) {
+    const mac = macOf(row);
+    if (!mac) continue;
+    const current = winner.get(mac);
+    if (!current || stamp(row) > stamp(current)) winner.set(mac, row);
+  }
+  return list.filter((row) => {
+    const mac = macOf(row);
+    return !mac || winner.get(mac) === row;
+  });
 }
 
 function inventoryRowToOnu(row) {
@@ -242,13 +265,23 @@ function inventoryRowToOnu(row) {
     rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
     txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
     learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
-    observedAt: row.observedAt
+    // A power value that was kept from an earlier (Web UI) measurement is
+    // timestamped with when it was measured, not when the row was last pushed.
+    observedAt: (row.rxPowerDbm !== null && row.rxPowerDbm !== undefined && row.opticalObservedAt) ? row.opticalObservedAt : row.observedAt
   };
 }
 
-async function upsertReadings(deviceId, readings) {
+// Window in which a previously measured RX/TX power (or learned-MAC set) is
+// kept when a later push carries none — e.g. V-SOL V1600D4 SNMP answers RX
+// for only a few ONUs, so the RouterOS collector pushes null for the rest.
+const KEEP_MEASUREMENT_MINUTES = 30;
+
+// opts.authoritativeLearned: the reading's learned-MAC list is a complete
+// read of the OLT MAC table (Web UI), so an empty list really means "none".
+async function upsertReadings(deviceId, readings, opts = {}) {
   let processed = 0;
   let skipped = 0;
+  const authoritativeLearned = Boolean(opts && opts.authoritativeLearned);
   for (const reading of readings) {
     const row = normalizeIncomingReading(reading);
     if (!row) {
@@ -259,17 +292,39 @@ async function upsertReadings(deviceId, readings) {
       await db.query(
         `INSERT INTO olt_onu_inventory
            (olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status,
-            rx_power_dbm, tx_power_dbm, learned_macs, observed_at)
-         VALUES ($1,$2,$3,$4::macaddr,$5,$6,$7,$8,$9::jsonb,$10)
+            rx_power_dbm, tx_power_dbm, learned_macs, observed_at,
+            optical_observed_at, learned_macs_observed_at)
+         VALUES ($1,$2,$3,$4::macaddr,$5,$6,$7,$8,$9::jsonb,$10,
+                 CASE WHEN $7::numeric IS NOT NULL THEN $10::timestamptz END,
+                 CASE WHEN $9::jsonb <> '[]'::jsonb OR $11::boolean THEN $10::timestamptz END)
          ON CONFLICT (olt_device_id, onu_id) DO UPDATE SET
-           pon_port=EXCLUDED.pon_port, onu_mac=EXCLUDED.onu_mac,
-           onu_serial=EXCLUDED.onu_serial, status=EXCLUDED.status,
-           rx_power_dbm=EXCLUDED.rx_power_dbm, tx_power_dbm=EXCLUDED.tx_power_dbm,
-           learned_macs=EXCLUDED.learned_macs, observed_at=EXCLUDED.observed_at,
-           received_at=NOW()`,
+            pon_port=EXCLUDED.pon_port, onu_mac=EXCLUDED.onu_mac,
+            onu_serial=COALESCE(EXCLUDED.onu_serial, olt_onu_inventory.onu_serial),
+            status=CASE WHEN EXCLUDED.status='unknown' AND olt_onu_inventory.status<>'unknown'
+                         AND olt_onu_inventory.received_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                        THEN olt_onu_inventory.status ELSE EXCLUDED.status END,
+            rx_power_dbm=CASE WHEN EXCLUDED.rx_power_dbm IS NULL AND olt_onu_inventory.rx_power_dbm IS NOT NULL
+                               AND olt_onu_inventory.optical_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                              THEN olt_onu_inventory.rx_power_dbm ELSE EXCLUDED.rx_power_dbm END,
+            tx_power_dbm=CASE WHEN EXCLUDED.rx_power_dbm IS NULL AND olt_onu_inventory.rx_power_dbm IS NOT NULL
+                               AND olt_onu_inventory.optical_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                              THEN COALESCE(EXCLUDED.tx_power_dbm, olt_onu_inventory.tx_power_dbm) ELSE EXCLUDED.tx_power_dbm END,
+            optical_observed_at=CASE WHEN EXCLUDED.rx_power_dbm IS NOT NULL THEN EXCLUDED.optical_observed_at
+                                     WHEN olt_onu_inventory.rx_power_dbm IS NOT NULL
+                                      AND olt_onu_inventory.optical_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                                     THEN olt_onu_inventory.optical_observed_at ELSE NULL END,
+            learned_macs=CASE WHEN EXCLUDED.learned_macs <> '[]'::jsonb OR $11::boolean THEN EXCLUDED.learned_macs
+                              WHEN olt_onu_inventory.learned_macs_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                              THEN olt_onu_inventory.learned_macs ELSE EXCLUDED.learned_macs END,
+            learned_macs_observed_at=CASE WHEN EXCLUDED.learned_macs <> '[]'::jsonb OR $11::boolean THEN EXCLUDED.learned_macs_observed_at
+                                          WHEN olt_onu_inventory.learned_macs_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
+                                          THEN olt_onu_inventory.learned_macs_observed_at ELSE NULL END,
+            observed_at=EXCLUDED.observed_at,
+            received_at=NOW()`,
         [
           deviceId, row.onuId, row.ponPort, row.onuMac, row.onuSerial, row.status,
-          row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt
+          row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt,
+          authoritativeLearned
         ]
       );
       processed += 1;
@@ -280,6 +335,160 @@ async function upsertReadings(deviceId, readings) {
     }
   }
   return { processed, skipped };
+}
+
+// A push/poll carrying at least this many distinct ONUs (and not flagged
+// fullSnapshot:false) is treated as the OLT's complete inventory, so rows for
+// ONUs absent from it are ghosts and are pruned. Smaller pushes only prune
+// rows that duplicate a pushed ONU's MAC under a different onu_id.
+const MIN_FULL_SNAPSHOT_ONUS = 5;
+
+function isFullSnapshot(flag, onuCount) {
+  if (flag === true || flag === 'true' || flag === 1) return onuCount > 0;
+  if (flag === false || flag === 'false' || flag === 0) return false;
+  return onuCount >= MIN_FULL_SNAPSHOT_ONUS;
+}
+
+/**
+ * Stale / duplicate ONU cleanup for one OLT after a fresh snapshot.
+ *  1. Customer binding migration: customers bound (customers.onu_mac) to an
+ *     ONU whose MAC is now reported under a canonical onu_id get their
+ *     olt_pon_port moved to the canonical row's PON port, so the Bind
+ *     survives the removal of the stale duplicate row.
+ *  2. Prune: delete rows of this OLT whose onu_id is NOT in the snapshot and
+ *     that either duplicate a snapshot ONU's MAC (always) or - for a full
+ *     snapshot - are simply absent. Never throws (ingest must not fail).
+ */
+async function pruneStaleInventory(deviceId, readings, { full = false } = {}) {
+  const summary = { migrated: 0, removed: 0 };
+  const ids = [...new Set((readings || []).map((r) => r && r.onuId).filter(Boolean))];
+  const macs = [...new Set((readings || []).map((r) => r && r.onuMac).filter(Boolean))];
+  if (!ids.length) return summary;
+  try {
+    if (macs.length) {
+      const migrated = await db.query(
+        `UPDATE customers c SET olt_pon_port=s.pon_port
+           FROM (SELECT DISTINCT ON (onu_mac) onu_mac, pon_port
+                   FROM olt_onu_inventory
+                  WHERE olt_device_id=$1 AND onu_id = ANY($2::text[])
+                    AND onu_mac IS NOT NULL AND pon_port IS NOT NULL
+                  ORDER BY onu_mac, received_at DESC) s
+          WHERE lower(replace(c.onu_mac,'-',':'))=s.onu_mac::text
+            AND c.olt_pon_port IS DISTINCT FROM s.pon_port
+            AND EXISTS (SELECT 1 FROM olt_onu_inventory st
+                         WHERE st.olt_device_id=$1 AND st.onu_mac=s.onu_mac
+                           AND st.onu_id <> ALL($2::text[]))`,
+        [deviceId, ids]
+      );
+      summary.migrated = Number(migrated?.rowCount) || 0;
+    }
+    const removed = await db.query(
+      `DELETE FROM olt_onu_inventory
+        WHERE olt_device_id=$1 AND onu_id <> ALL($2::text[])
+          AND ($3::boolean OR onu_mac = ANY($4::macaddr[]))`,
+      [deviceId, ids, Boolean(full), macs]
+    );
+    summary.removed = Number(removed?.rowCount) || 0;
+  } catch (error) {
+    console.warn('[OLT] Stale ONU cleanup failed (ingest continues):', error.message);
+  }
+  return summary;
+}
+
+/**
+ * Overlay the stored inventory (which already applied the keep-last-measured
+ * rules in upsertReadings) onto the readings used for customer correlation,
+ * so a push with null RX still correlates with the Web UI dBm and learned
+ * downstream MACs saved for that ONU.
+ */
+function overlayInventory(readings, rows) {
+  const byId = new Map((rows || []).map((r) => [r.onuId, r]));
+  return (readings || []).map((reading) => {
+    const inv = byId.get(reading.onuId);
+    if (!inv) return reading;
+    const out = { ...reading };
+    const rx = inv.rxPowerDbm === null || inv.rxPowerDbm === undefined ? null : Number(inv.rxPowerDbm);
+    if (rx !== null && Number.isFinite(rx)) {
+      out.rxPowerDbm = rx;
+      if (inv.txPowerDbm !== null && inv.txPowerDbm !== undefined) out.txPowerDbm = Number(inv.txPowerDbm);
+      if (inv.opticalObservedAt) out.observedAt = new Date(inv.opticalObservedAt);
+    }
+    if (inv.status && inv.status !== 'unknown') out.status = inv.status;
+    if ((!out.learnedMacs || !out.learnedMacs.length) && Array.isArray(inv.learnedMacs) && inv.learnedMacs.length) {
+      out.learnedMacs = inv.learnedMacs;
+    }
+    return out;
+  });
+}
+
+// Re-correlate customers against the saved inventory of one OLT.
+async function correlateInventory(deviceId) {
+  const rows = await loadLatestInventory(deviceId);
+  const onus = rows.map(inventoryRowToOnu);
+  const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
+  const cache = await rederiveCustomerCache(deviceId, onus, readingsByOnuId);
+  return { rows, onus, cache };
+}
+
+/**
+ * Read live RX/TX dBm + the ONU-learned MAC table from the OLT Web UI
+ * (device.oid_overrides.webuiUrl) and merge them into the saved inventory.
+ * Never throws: returns { attempted, ok, ... } so callers can degrade.
+ */
+async function refreshFromWebui(device, { timeoutMs = 8000 } = {}) {
+  let target = null;
+  try { target = vsolWebui.webuiTarget(device && { oid_overrides: device.oidOverrides || device.oid_overrides }); } catch (_) { target = null; }
+  if (!target) return { attempted: false, ok: false };
+  try {
+    const pollDevice = deviceForPoll(device);
+    const result = await withTimeout(
+      vsolWebui.fetchWebuiTelemetry(pollDevice, { timeoutMs }),
+      30000,
+      'OLT Web UI read timed out after 30000ms.'
+    );
+    if (result.__timeout) throw new Error(result.error);
+    const normalized = result.readings.map(normalizeIncomingReading).filter(Boolean);
+    const { processed } = await upsertReadings(device.id, result.readings, { authoritativeLearned: result.macPages > 0 });
+    // Web UI OPM lists only ONUs that are optically up, so it is never a full
+    // snapshot: only MAC-duplicate ghosts are pruned here.
+    const pruned = await pruneStaleInventory(device.id, normalized, { full: false });
+    return {
+      attempted: true,
+      ok: true,
+      onus: normalized.length,
+      processed,
+      withRx: normalized.filter((r) => r.rxPowerDbm !== null).length,
+      learnedMacs: result.macRows.length,
+      pruned,
+      notes: result.notes
+    };
+  } catch (error) {
+    console.warn('[OLT] Web UI refresh failed:', error?.message || error);
+    return { attempted: true, ok: false, error: String(error?.message || error).slice(0, 240) };
+  }
+}
+
+// Collector pushes arrive every few minutes; each one may kick off a
+// non-overlapping, rate-limited Web UI refresh in the background (SNMP on
+// V-SOL V1600D4 omits RX for most ONUs). The OLT Web UI session is
+// IP-bound, so keep this infrequent.
+const WEBUI_BACKGROUND_INTERVAL_MS = 5 * 60 * 1000;
+const webuiBackground = new Map();
+
+function scheduleBackgroundWebuiRefresh(device, { now = Date.now() } = {}) {
+  let target = null;
+  try { target = vsolWebui.webuiTarget({ oid_overrides: device.oidOverrides || device.oid_overrides }); } catch (_) { target = null; }
+  if (!target) return false;
+  const state = webuiBackground.get(device.id) || { running: false, last: 0 };
+  if (state.running || now - state.last < WEBUI_BACKGROUND_INTERVAL_MS) return false;
+  state.running = true;
+  state.last = now;
+  webuiBackground.set(device.id, state);
+  refreshFromWebui(device)
+    .then((result) => (result.ok ? correlateInventory(device.id) : null))
+    .catch((error) => console.warn('[OLT] Background Web UI sync failed:', error?.message || error))
+    .finally(() => { state.running = false; });
+  return true;
 }
 
 /**
@@ -536,8 +745,15 @@ async function syncTelemetry(req, res) {
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const { processed, skipped } = await upsertReadings(device.id, readings);
     const normalized = readings.map(normalizeIncomingReading).filter(Boolean);
-    const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
-    const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+    // Stale/duplicate ONU cleanup + customer Bind migration before correlating,
+    // so ghost rows (e.g. EPON0/29:28 beside EPON0/1:29) never persist.
+    const snapshotSize = new Set(normalized.map((r) => r.onuId)).size;
+    const pruned = await pruneStaleInventory(device.id, normalized, { full: isFullSnapshot(body.fullSnapshot, snapshotSize) });
+    let inventoryRows = [];
+    try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
+    const correlated = overlayInventory(normalized, inventoryRows);
+    const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
+    const cache = await rederiveCustomerCache(device.id, correlated, readingsByOnuId);
     // A successful collector push proves the device is reachable through
     // the RouterOS collector. Record it on the device row so the OLT card
     // shows a real "Inventory last seen" and the stale "Last test: failed —
@@ -549,11 +765,16 @@ async function syncTelemetry(req, res) {
       console.warn('[OLT] Could not record collector push last-seen:', error.message);
     }
     await updateLastTest(device.id, 'ok', 'Connected via RouterOS collector push');
+    // Fill the RX dBm / learned MACs the SNMP walk cannot see from the OLT
+    // Web UI (rate-limited, non-overlapping, never blocks the push).
+    const webuiScheduled = scheduleBackgroundWebuiRefresh(device);
     return res.json({
       success: true,
       processed,
       skipped,
       matched: cache.matched,
+      pruned,
+      webuiRefreshScheduled: webuiScheduled,
       oltDeviceId: device.id
     });
   } catch (error) {
@@ -668,21 +889,30 @@ async function syncOlt(req, res) {
     const checkedAt = new Date().toISOString();
 
     // Private LAN OLT (e.g. 172.21.21.2:161): Render cannot reach it, so a
-    // direct SNMP walk always times out. The RouterOS collector pushes the
-    // readings; re-correlate the latest saved ones and clear stale errors.
+    // direct SNMP walk always times out. If a forwarded Web UI URL is
+    // configured (oid_overrides.webuiUrl / OLT_WEBUI_URL), pull live OPM Diag
+    // RX/TX dBm and the downstream learned-MAC table first; then prune stale
+    // duplicate rows, re-correlate saved readings, and clear stale errors.
     if (isPrivateIp(device.managementIp)) {
+      const webui = await refreshFromWebui(device);
       const rows = await loadLatestInventory(device.id);
       const deviceSeenMs = device.lastSeenAt ? new Date(device.lastSeenAt).getTime() : 0;
-      if (!rows.length && !deviceSeenMs) {
+      if (!rows.length && !deviceSeenMs && !webui.ok) {
         return sendError(res, 409, 'No RouterOS collector telemetry received yet for this private-LAN OLT; direct SNMP sync from the cloud is not possible.');
       }
       const onus = rows.map(inventoryRowToOnu);
+      const pruned = onus.length ? await pruneStaleInventory(device.id, onus, { full: false }) : { migrated: 0, removed: 0 };
       const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
       const cache = await rederiveCustomerCache(device.id, onus, readingsByOnuId);
-      await updateLastTest(device.id, 'ok', 'Synced from saved RouterOS collector telemetry');
+      const syncMsg = webui.ok
+        ? 'Synced from RouterOS collector + OLT Web UI (' + webui.withRx + ' RX readings, ' + webui.learnedMacs + ' learned MACs)'
+        : 'Synced from saved RouterOS collector telemetry';
+      await updateLastTest(device.id, 'ok', syncMsg);
       return res.json({
         success: true,
         collectorPush: true,
+        webui,
+        pruned,
         processed: onus.length,
         matched: cache.matched,
         counts: { onus: onus.length, matched: cache.matched, unmatched: cache.unmatched },
@@ -705,13 +935,21 @@ async function syncOlt(req, res) {
     if (poll.supported === false) return sendError(res, 503, poll.message || 'OLT vendor is not verified for polling.');
     const { processed } = await upsertReadings(device.id, poll.readings || []);
     const normalized = (poll.readings || []).map(normalizeIncomingReading).filter(Boolean);
-    const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
-    const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+    const snapshotSize = new Set(normalized.map((r) => r.onuId)).size;
+    const pruned = await pruneStaleInventory(device.id, normalized, { full: isFullSnapshot(undefined, snapshotSize) });
+    const webui = await refreshFromWebui(device);
+    let inventoryRows = [];
+    try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
+    const correlated = inventoryRows.length ? inventoryRows.map(inventoryRowToOnu) : normalized;
+    const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
+    const cache = await rederiveCustomerCache(device.id, correlated, readingsByOnuId);
     return res.json({
       success: true,
       processed,
+      pruned,
+      webui,
       matched: cache.matched,
-      counts: { onus: normalized.length, matched: cache.matched, unmatched: cache.unmatched },
+      counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
       checkedAt
     });
   } catch (error) {
@@ -901,17 +1139,29 @@ async function customerTelemetry(req, res) {
       try {
         const device = await loadOltDevice(customer.sourceDeviceId);
         if (device) {
-          const pollDevice = deviceForPoll(device);
-          const poll = await withTimeout(
-            oltService.pollDevice(pollDevice, { timeoutMs: 5000 }),
-            5500,
-            'OLT refresh poll timed out after 5000ms.'
-          );
-          if (!poll.__timeout && poll.supported !== false && Array.isArray(poll.readings)) {
-            await upsertReadings(device.id, poll.readings);
-            const normalized = poll.readings.map(normalizeIncomingReading).filter(Boolean);
-            const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
-            await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+          let refreshed = false;
+          if (isPrivateIp(device.managementIp)) {
+            const webui = await refreshFromWebui(device, { timeoutMs: 5000 });
+            if (webui.ok) {
+              await correlateInventory(device.id);
+              refreshed = true;
+            }
+          } else {
+            const pollDevice = deviceForPoll(device);
+            const poll = await withTimeout(
+              oltService.pollDevice(pollDevice, { timeoutMs: 5000 }),
+              5500,
+              'OLT refresh poll timed out after 5000ms.'
+            );
+            if (!poll.__timeout && poll.supported !== false && Array.isArray(poll.readings)) {
+              await upsertReadings(device.id, poll.readings);
+              const normalized = poll.readings.map(normalizeIncomingReading).filter(Boolean);
+              const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
+              await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+              refreshed = true;
+            }
+          }
+          if (refreshed) {
             customerResult = await db.query(
               `SELECT id, username, onu_mac AS "onuMac", onu_serial AS "onuSerial",
                       olt_pon_port AS "oltPonPort",
@@ -956,10 +1206,14 @@ async function customerTelemetry(req, res) {
       } catch (_) { /* name is enrichment only */ }
     }
 
-    const rxPowerDbm = customer.rxPowerDbm === null || customer.rxPowerDbm === undefined
-      ? (inventoryRow?.rxPowerDbm === null || inventoryRow?.rxPowerDbm === undefined ? null : Number(inventoryRow.rxPowerDbm))
-      : Number(customer.rxPowerDbm);
-    const observedAt = customer.observedAt || inventoryRow?.observedAt || null;
+    const custRx = customer.rxPowerDbm === null || customer.rxPowerDbm === undefined ? null : Number(customer.rxPowerDbm);
+    const invRx = inventoryRow?.rxPowerDbm === null || inventoryRow?.rxPowerDbm === undefined ? null : Number(inventoryRow.rxPowerDbm);
+    const custObsMs = customer.observedAt ? new Date(customer.observedAt).getTime() : 0;
+    const invObsRaw = inventoryRow?.opticalObservedAt || inventoryRow?.observedAt || null;
+    const invObsMs = invObsRaw ? new Date(invObsRaw).getTime() : 0;
+    const useInvRx = invRx !== null && (custRx === null || invObsMs > custObsMs);
+    const rxPowerDbm = useInvRx ? invRx : custRx;
+    const observedAt = useInvRx ? invObsRaw : (customer.observedAt || invObsRaw || null);
     const status = inventoryRow?.status || 'unknown';
     const hasOnu = Boolean(onuMac || customer.oltPonPort || inventoryRow);
     return res.json({
@@ -995,7 +1249,8 @@ async function oltStatus(req, res) {
     );
     const latestResult = await db.query(
       `SELECT olt_device_id AS "oltDeviceId", onu_id AS "onuId", pon_port AS "ponPort",
-              status, observed_at AS "observedAt"
+              onu_mac::text AS "onuMac", status, observed_at AS "observedAt",
+              received_at AS "receivedAt"
          FROM (SELECT DISTINCT ON (olt_device_id, onu_id) *
                  FROM olt_onu_inventory ORDER BY olt_device_id, onu_id, observed_at DESC) latest`
     );
@@ -1006,7 +1261,7 @@ async function oltStatus(req, res) {
       byDevice.set(row.oltDeviceId, list);
     }
     const devices = devicesResult.rows.map((device) => {
-      const onus = byDevice.get(device.id) || [];
+      const onus = dedupeInventoryByMac(byDevice.get(device.id) || []);
       const ponActive = new Set(onus.filter((o) => o.status === 'online').map((o) => o.ponPort).filter(Boolean)).size;
       const lastObservedAt = onus.reduce((latest, o) => {
         const t = o.observedAt ? new Date(o.observedAt).getTime() : 0;
@@ -1106,5 +1361,9 @@ module.exports = {
   upsertReadings,
   rederiveCustomerCache,
   loadLatestInventory,
-  inventoryRowToOnu
+  inventoryRowToOnu,
+  dedupeInventoryByMac,
+  pruneStaleInventory,
+  overlayInventory,
+  refreshFromWebui
 };

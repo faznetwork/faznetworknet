@@ -214,6 +214,34 @@ async function syncOltDeviceColumns() {
   }
 }
 
+const OLT_INVENTORY_COLUMN_ALTERS = [
+  { name: "optical_observed_at", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMESTAMPTZ" },
+  { name: "learned_macs_observed_at", sql: "ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ" }
+];
+
+async function syncOltInventoryColumns() {
+  const result = { skipped: false, added: [], error: null };
+  try {
+    const probe = await db.query(
+      "SELECT to_regclass('public.olt_onu_inventory') AS inventory_table"
+    );
+    if (!probe.rows[0] || !probe.rows[0].inventory_table) {
+      return { ...result, skipped: true };
+    }
+    for (const column of OLT_INVENTORY_COLUMN_ALTERS) {
+      try {
+        await db.query(column.sql);
+        result.added.push(column.name);
+      } catch (alterError) {
+        result.error = (result.error ? result.error + "; " : "") + column.name + ": " + alterError.message;
+      }
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -229,9 +257,10 @@ async function initializeDatabase() {
   // even if the single all-or-nothing schema query later fails and rolls
   // back (which is what left `protocol` missing on live after PR #313).
   await syncOltDeviceColumns();
+  await syncOltInventoryColumns();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns };
