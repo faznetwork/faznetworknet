@@ -348,6 +348,23 @@ function parseCollectorBody(raw) {
   }
 }
 
+// RouterOS :serialize renders an array as a JSON object with numeric keys
+// ({"0": {...}, "1": {...}}) instead of a JSON array — RouterOS uses {}
+// for both, and a JSON array of objects needs double braces. The OLT
+// collector builds readings by appending to [:toarray ""], so the live
+// payload arrives in that object form. Convert a plain object whose keys
+// are ALL numeric to an array (values sorted by numeric key ascending);
+// anything else non-array returns null so the caller keeps the 400.
+function normalizeReadings(value) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return null;
+  const keys = Object.keys(value);
+  if (!keys.every((key) => /^\d+$/.test(key))) return null;
+  return keys
+    .sort((a, b) => Number(a) - Number(b))
+    .map((key) => value[key]);
+}
+
 // POST /api/olt/sync-telemetry — Bearer OLT_COLLECTOR_TOKEN (local collector push).
 async function syncTelemetry(req, res) {
   try {
@@ -375,11 +392,12 @@ async function syncTelemetry(req, res) {
     }
     body = body || {};
     if (!body.oltId) return sendError(res, 400, 'oltId is required.');
-    if (!Array.isArray(body.readings)) return sendError(res, 400, 'readings must be an array.');
+    const readings = normalizeReadings(body.readings);
+    if (!readings) return sendError(res, 400, 'readings must be an array.');
     const device = await resolveOltDevice(body.oltId);
     if (!device) return sendError(res, 404, 'OLT device not found.');
-    const { processed, skipped } = await upsertReadings(device.id, body.readings);
-    const normalized = body.readings.map(normalizeIncomingReading).filter(Boolean);
+    const { processed, skipped } = await upsertReadings(device.id, readings);
+    const normalized = readings.map(normalizeIncomingReading).filter(Boolean);
     const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
     const cache = await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
     return res.json({
