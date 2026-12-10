@@ -251,8 +251,57 @@ async function archiveFromBody(req, res) {
   return archive({ params: { id } }, res);
 }
 
+// Bulk delete: one canonical deletion per voucher (verified MikroTik purge +
+// financial-safe soft-delete via deleteHotspotSubscriber). A single failed
+// purge never aborts the rest of the batch. NEVER a DELETE FROM
+// hotspot_vouchers here: reseller issuance (RESTRICT) and renewal operations
+// (RESTRICT) forbid a hard delete, and
+// test/hotspotDeletionFinancialInvariant.test.js pins the soft-delete
+// contract. Tenant safety: hotspot_vouchers is tenant-scoped in
+// services/tenantSqlScope, so deleteHotspotSubscriber's lookup and update
+// only ever match the current tenant's rows; the tenant is read explicitly
+// below so the batch is auditable.
+const BULK_DELETE_MAX = 100;
+async function bulkDelete(req, res) {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const raw = Array.isArray(body.usernames) ? body.usernames : [];
+  const usernames = [...new Set(raw.map(value => clean(value, 160)).filter(Boolean))];
+  if (!usernames.length) {
+    return res.status(400).json({ success: false, message: "Select at least one voucher to delete." });
+  }
+  if (usernames.length > BULK_DELETE_MAX) {
+    return res.status(400).json({ success: false, message: `Select at most ${BULK_DELETE_MAX} vouchers per batch.` });
+  }
+  const tenantId = require("../services/tenantContext").getCurrentTenantId();
+  const deleted = [];
+  const failed = [];
+  // Resolve the deleter at call time (module object, not a destructured
+  // binding) so tests can stub services/hotspotDeletionService.
+  const deletionService = require("../services/hotspotDeletionService");
+  for (const username of usernames) {
+    try {
+      await deletionService.deleteHotspotSubscriber({ identifier: username, options: SLOW_ROUTER_TIMEOUTS });
+      deleted.push(username);
+    } catch (e) {
+      failed.push({ username, reason: String(e?.message || e).slice(0, 300) });
+    }
+  }
+  return res.json({
+    success: true,
+    tenantId,
+    requested: usernames.length,
+    deleted,
+    failed,
+    deletedCount: deleted.length,
+    failedCount: failed.length,
+    message: failed.length
+      ? `${deleted.length} voucher(s) deleted, ${failed.length} failed. Voucher sales, payment ledger, transactions, and MAC audit history were retained.`
+      : `${deleted.length} voucher(s) deleted. Voucher sales, payment ledger, transactions, and MAC audit history were retained.`
+  });
+}
+
 function blockRouterMutation(req, res) {
   return res.status(409).json({ success: false, message: "This action is disabled in the safety-scoped Subscriber 360 rebuild. RouterOS users and active sessions remain untouched." });
 }
 
-module.exports = { list, getProfile, updateProfile, renew, archive, updateFromBody, renewFromBody, archiveFromBody, blockRouterMutation, normalizeMac, normalizePhone, validityMs };
+module.exports = { list, getProfile, updateProfile, renew, archive, updateFromBody, renewFromBody, archiveFromBody, bulkDelete, BULK_DELETE_MAX, blockRouterMutation, normalizeMac, normalizePhone, validityMs };
