@@ -505,4 +505,47 @@ async function getReferrals(req,res){
   return res.json({success:true,referral:summary});
  }catch(e){console.error("[Customer self-care referrals]",e);return res.status(503).json({success:false,message:"Unable to load referral details right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};
+async function downloadInvoicePdf(req,res){
+ res.set("Cache-Control","no-store, private");
+ const resolved=await resolveWalletCustomer(req,res);
+ if(!resolved)return;
+ try{
+  const {loadCustomerForInvoice}=require("./customerController");
+  const customer=await loadCustomerForInvoice(resolved.customer.username);
+  if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
+  const appSettings=require("../services/appSettings");
+  const invoicePdfService=require("../services/invoicePdfService");
+  const [brand,settings]=await Promise.all([appSettings.getBrandSettings().catch(()=>({})),appSettings.getAllSettings().catch(()=>({}))]);
+  const pdfBuffer=await invoicePdfService.generateInvoicePdfBuffer({customer,brand,settings});
+  const safeUser=String(customer.username||customer.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
+  const stamp=new Date().toISOString().slice(0,7);
+  res.setHeader("Content-Type","application/pdf");
+  res.setHeader("Content-Disposition",`attachment; filename="FAZ-Invoice-${safeUser}-${stamp}.pdf"`);
+  res.setHeader("Cache-Control","no-store");
+  return res.send(pdfBuffer);
+ }catch(e){console.error("[Customer self-care invoice PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF invoice."});}
+}
+async function downloadReceiptPdf(req,res){
+ res.set("Cache-Control","no-store, private");
+ const resolved=await resolveWalletCustomer(req,res);
+ if(!resolved)return;
+ try{
+  const {loadTransactionReceipt,loadCustomerForInvoice}=require("./customerController");
+  // loadTransactionReceipt only returns a transaction whose matched_username
+  // is this customer's username, so another customer's trxId is a 404 here.
+  const tx=await loadTransactionReceipt(resolved.customer.username,req.params.txId);
+  if(!tx)return res.status(404).json({success:false,message:"Receipt not found."});
+  const customer=await loadCustomerForInvoice(resolved.customer.username);
+  if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
+  const appSettings=require("../services/appSettings");
+  const invoicePdfService=require("../services/invoicePdfService");
+  const [brand,settings]=await Promise.all([appSettings.getBrandSettings().catch(()=>({})),appSettings.getAllSettings().catch(()=>({}))]);
+  const pdfBuffer=await invoicePdfService.buildTransactionReceiptPdf({customer,transaction:tx,brand,settings});
+  const safeTx=String(tx.trx_id||tx.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
+  res.setHeader("Content-Type","application/pdf");
+  res.setHeader("Content-Disposition",`attachment; filename="FAZ-Receipt-${safeTx}.pdf"`);
+  res.setHeader("Cache-Control","no-store");
+  return res.send(pdfBuffer);
+ }catch(e){console.error("[Customer self-care receipt PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF receipt."});}
+}
+module.exports={login,logout,profile,renew,usage,photo,getWallet,downloadInvoicePdf,downloadReceiptPdf,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};

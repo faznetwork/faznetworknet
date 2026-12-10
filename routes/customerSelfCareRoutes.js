@@ -9,6 +9,8 @@ router.get("/photo",controller.photo);
 router.get("/usage",controller.usage);
 router.post("/renew",controller.renew);
 router.get("/wallet",controller.getWallet);
+router.get("/invoice/pdf",controller.downloadInvoicePdf);
+router.get("/payments/:txId/receipt/pdf",controller.downloadReceiptPdf);
 router.post("/wallet/auto-renew",controller.setWalletAutoRenew);
 router.get("/packages",controller.listPackages);
 router.post("/package-change-requests",controller.createPackageChangeRequest);

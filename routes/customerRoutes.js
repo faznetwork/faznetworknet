@@ -41,6 +41,7 @@ router.post('/:id/wallet/topup-requests/:requestId/reject',requireCustomerOwners
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);
 router.get('/:id/usage-records',requireCustomerOwnership,controller.getCustomerUsageRecords);
 router.get('/:id/invoice/pdf',requireCustomerOwnership,controller.downloadInvoicePdf);
+router.get('/:id/payments/:txId/receipt/pdf',requireCustomerOwnership,controller.downloadTransactionReceiptPdf);
 router.post('/:id/invoice/email',requireCustomerOwnership,requireAdminOnly,controller.emailInvoicePdf);
 router.get('/:id/profile',requireCustomerOwnership,controller.getCustomerProfileById);
 router.post('/:id/sync-mikrotik',requireCustomerOwnership,controller.syncSingleCustomerToMikroTik);

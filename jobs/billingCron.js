@@ -14,7 +14,7 @@ async function runExpiryWarnings(){
     const settings=await appSettings.getAllSettings();
     const dueDateSql="(NOW() AT TIME ZONE 'Asia/Dhaka')::date + 2";
     const [pppoe,hotspot]=await Promise.all([
-      db.query("SELECT username,full_name,monthly_bill AS amount,phone,expiration_date FROM customers WHERE expiration_date="+dueDateSql+" AND phone IS NOT NULL AND BTRIM(phone)<>'' AND LOWER(COALESCE(status,'')) NOT IN ('expired','inactive','left','suspended') ORDER BY expiration_date,username"),
+      db.query("SELECT id,username,full_name,email,package_name,profile,monthly_bill,monthly_bill AS amount,phone,expiration_date,billing_status FROM customers WHERE expiration_date="+dueDateSql+" AND phone IS NOT NULL AND BTRIM(phone)<>'' AND LOWER(COALESCE(status,'')) NOT IN ('expired','inactive','left','suspended') ORDER BY expiration_date,username"),
       db.query("SELECT username,phone,price AS amount,(expires_at AT TIME ZONE 'Asia/Dhaka')::date AS expiration_date FROM hotspot_vouchers WHERE expires_at IS NOT NULL AND (expires_at AT TIME ZONE 'Asia/Dhaka')::date="+dueDateSql+" AND phone IS NOT NULL AND BTRIM(phone)<>'' AND LOWER(COALESCE(status,'')) IN ('active','unused','pending_claim') ORDER BY expires_at,username")
     ]);
     let checked=0,sent=0;
@@ -40,7 +40,9 @@ async function runExpiryWarnings(){
         const channels=['sms','whatsapp'].filter(channel=>['pending','failed'].includes(String(claimed[channel+'_status']||'pending')));
         let dispatchedOutcomes=null;
         try{
-          const result=await dispatch({userType,event:"expiry_warning",to:customer.phone,username,message:"Reminder from FAZ NETWORK: your internet service expires in 2 days. Please renew on time to avoid service interruption.",channels,variables:{name:customer.full_name||username,username,amount:customer.amount,expiry_date:expiry}});
+          let warningMessage="Reminder from FAZ NETWORK: your internet service expires in 2 days. Please renew on time to avoid service interruption.";
+          if(userType==="pppoe"&&customer.id){const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"expiry_warning",req:null});warningMessage+=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);}
+          const result=await dispatch({userType,event:"expiry_warning",to:customer.phone,username,message:warningMessage,channels,variables:{name:customer.full_name||username,username,amount:customer.amount,expiry_date:expiry}});
           const outcomes=Object.fromEntries((result.results||[]).map(item=>[item.channel,item.status||'failed']));
           dispatchedOutcomes=outcomes;
           const smsStatus=outcomes.sms||claimed.sms_status||'pending',whatsappStatus=outcomes.whatsapp||claimed.whatsapp_status||'pending';
@@ -105,6 +107,7 @@ async function tryWalletAutoRenew(customer){
       // paying customer, and never re-charge on the next run.
       console.warn("[BILLING EXPIRATION] Auto-renew charged but router provisioning is pending for "+customer.username+"; customer stays renewed, expiry skipped.");
       await logAuditAction({customerId:customer.id,adminId:"billing-cron",action:"AUTO_RENEW",details:{message:"Auto-renewed from wallet; router provisioning pending",username:customer.username,amount:price,newExpiration:error.newExpiration||null,balanceAfter:error.balanceAfter||null,routerPending:true},ipAddress:null});
+      require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"renewal",req:null});
       return true;
     }
     if(error&&(error.code==="INSUFFICIENT_BALANCE"||error.code==="NO_PLAN_PRICE"||error.code==="WALLET_NOT_FOUND")){
@@ -117,7 +120,9 @@ async function tryWalletAutoRenew(customer){
   // Success: WhatsApp confirmation (best-effort; a delivery failure never
   // undoes the renewal) + audit.
   const whatsappService=require("../services/whatsappService");
-  const message="FAZ NETWORK: Your "+(result.planName||customer.package_name||"plan")+" plan was auto-renewed from your wallet. Amount charged: ৳"+Number(result.price||price).toFixed(2)+". New expiry: "+String(result.newExpiration||"").slice(0,10)+". Wallet balance: ৳"+Number(result.balanceAfter||0).toFixed(2)+". Thank you!";
+  const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"renewal",req:null});
+  const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+  const message="FAZ NETWORK: Your "+(result.planName||customer.package_name||"plan")+" plan was auto-renewed from your wallet. Amount charged: ৳"+Number(result.price||price).toFixed(2)+". New expiry: "+String(result.newExpiration||"").slice(0,10)+". Wallet balance: ৳"+Number(result.balanceAfter||0).toFixed(2)+". Thank you!"+pdfSuffix;
   try{
     await whatsappService.sendMessage({to:customer.phone,message,event:"wallet_auto_renew",userType:"pppoe"});
   }catch(waError){
@@ -142,7 +147,7 @@ async function runBillingExpiration(){
     // Expiration dates are Bangladesh calendar dates. An explicit migration
     // override allows billing to be marked expired without changing live service.
     const q=await db.query(
-      "SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override,wallet_balance,wallet_auto_renew,monthly_bill FROM customers WHERE expiration_date IS NOT NULL AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY expiration_date ASC,id ASC",
+      "SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override,wallet_balance,wallet_auto_renew,monthly_bill,email,profile,billing_status FROM customers WHERE expiration_date IS NOT NULL AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY expiration_date ASC,id ASC",
       [EXPIRED_PROFILE,graceDays]
     );
     if(!q.rows.length){
@@ -187,7 +192,9 @@ async function runBillingExpiration(){
 
         const notificationDispatcher=require("../services/notificationDispatcher");
         const expiryDate=String(customer.expiration_date||"").slice(0,10);
-        const notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার FAZ NETWORK সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।",variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
+        const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"pppoe_expired",req:null});
+        const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+        const notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার FAZ NETWORK সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।"+pdfSuffix,variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
         await db.withTransaction(async client=>{
           await client.query(
             "UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE id=$1",

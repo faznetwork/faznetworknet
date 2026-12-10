@@ -905,6 +905,34 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
     }
   }
 
+    // Non-blocking PDF delivery for a PPPoE payment: email the receipt and
+    // send a payment confirmation carrying the signed PDF link. Hotspot
+    // voucher purchases have no customer_id and are skipped.
+    if (txResult.session && txResult.session.customer_id) {
+      (async () => {
+        try {
+          const { loadCustomerForInvoice } = require("./customerController");
+          const customer = await loadCustomerForInvoice(txResult.session.customer_id);
+          if (!customer) return;
+          const channel = pgw.mapProviderToChannel(txResult.session.provider);
+          const tx = { trx_id: `PGW-${txResult.session.tran_id}`, channel, amount: Number(txResult.session.amount || 0), status: "PAID", created_at: new Date() };
+          const pdfNotify = require("../services/invoicePdfNotification").sendInvoicePdfNotification({ customer, transaction: tx, event: "payment", req: null });
+          const pdfSuffix = require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+          require("../services/notificationDispatcher").dispatchNotification({
+            userType: "pppoe",
+            event: "payment",
+            customer,
+            to: customer.whatsapp_phone || customer.phone,
+            username: customer.username,
+            message: `Your FAZ NETWORK payment of ৳${Number(tx.amount).toFixed(2)} via ${txResult.session.provider} is complete.` + pdfSuffix,
+            variables: { name: customer.full_name || customer.username, username: customer.username, amount: tx.amount, gateway: txResult.session.provider, trx_id: tx.trx_id }
+          });
+        } catch (err) {
+          console.warn("[PGW] Non-blocking invoice PDF notification failed:", err?.message || err);
+        }
+      })();
+    }
+
   return txResult;
 }
 
