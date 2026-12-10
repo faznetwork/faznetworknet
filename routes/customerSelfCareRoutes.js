@@ -1,7 +1,8 @@
 const express=require("express");
 const controller=require("../controllers/customerSelfCareController");
+const rateLimiter=require("../middleware/postgresRateLimiter");
 const router=express.Router();
-router.post("/login",controller.login);
+router.post("/login",rateLimiter.customerLogin,controller.login);
 router.post("/logout",controller.logout);
 router.get("/profile",controller.profile);
 router.get("/photo",controller.photo);

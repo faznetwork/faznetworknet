@@ -90,7 +90,9 @@ async function sendSmsCore({to,phone,message,event="manual",variables={},token:o
  if(!recipient)throw new Error("Enter a valid Bangladesh mobile number before sending SMS.");
  if(mode==="disabled"||!MODES.has(mode)){if(mode==="disabled")return {success:true,skipped:true,reason:"sms_gateway_disabled"};throw new Error("Unsupported SMS gateway mode.");}
  if(!recipient||!text)throw new Error("SMS recipient and message are required.");
- const sender=safeText(settings.sms_sender_id,80),apiToken=String(overrideToken||settings.sms_api_key||"");
+ const {decryptEmailSecret}=require("./emailService");
+ const rawToken=overrideToken||(mode==="personal_device"?(settings.sms_device_token||settings.sms_api_key):(settings.sms_api_key||""));
+ const sender=safeText(settings.sms_sender_id,80),apiToken=String(decryptEmailSecret(rawToken)||"");
  const context={to:recipient,phone:recipient,recipient,message:text,text,token:apiToken,api_key:apiToken,password:apiToken,secret:apiToken,sender_id:sender,senderid:sender,event,...variables};
  let endpoint,method,mapping;
  if(mode==="personal_device"){

@@ -48,11 +48,11 @@ const CREATE_INBOX_SQL = [
   "  claimed_by VARCHAR(100),",
   "  claim_flow VARCHAR(40),",
   "  transaction_id BIGINT REFERENCES transactions(id) ON DELETE SET NULL",
-  ")",
+  ");",
   "CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_phone_lookup",
-  "  ON mfs_sms_inbox(channel, sender_phone, amount, received_at)",
+  "  ON mfs_sms_inbox(channel, sender_phone, amount, received_at);",
   "CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_claimed",
-  "  ON mfs_sms_inbox(claimed_at) WHERE claimed_at IS NULL",
+  "  ON mfs_sms_inbox(claimed_at) WHERE claimed_at IS NULL;",
 ].join("\n");
 
 const MIGRATE_UNMATCHED_SQL =
@@ -365,6 +365,64 @@ async function syncVpnChrTables() {
   }
 }
 
+async function syncRateLimitsAndIndexes() {
+  const result = { created: [], skipped: false, error: null };
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key VARCHAR(255) PRIMARY KEY,
+        window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        request_count INTEGER NOT NULL DEFAULT 1,
+        expires_at TIMESTAMPTZ NOT NULL
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_rate_limits_expires_at ON rate_limits(expires_at)");
+    result.created.push("rate_limits");
+
+    const customersProbe = await db.query("SELECT to_regclass('public.customers') AS t");
+    if (customersProbe.rows[0]?.t) {
+      const customerIndexes = [
+        { name: "idx_customers_username_lower", sql: "CREATE INDEX IF NOT EXISTS idx_customers_username_lower ON customers(LOWER(username))" },
+        { name: "idx_customers_onu_mac", sql: "CREATE INDEX IF NOT EXISTS idx_customers_onu_mac ON customers(LOWER(onu_mac)) WHERE onu_mac IS NOT NULL" },
+        { name: "idx_customers_router_mac", sql: "CREATE INDEX IF NOT EXISTS idx_customers_router_mac ON customers(LOWER(router_mac)) WHERE router_mac IS NOT NULL" }
+      ];
+      for (const idx of customerIndexes) {
+        try {
+          await db.query(idx.sql);
+          result.created.push(idx.name);
+        } catch (idxErr) {
+          result.error = (result.error ? result.error + "; " : "") + idx.name + ": " + idxErr.message;
+        }
+      }
+    }
+
+    const oltProbe = await db.query("SELECT to_regclass('public.olt_onu_inventory') AS t");
+    if (oltProbe.rows[0]?.t) {
+      try {
+        await db.query("CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_device_pon ON olt_onu_inventory(olt_device_id, pon_port)");
+        result.created.push("idx_olt_onu_inventory_device_pon");
+      } catch (idxErr) {
+        result.error = (result.error ? result.error + "; " : "") + "idx_olt_onu_inventory_device_pon: " + idxErr.message;
+      }
+      // If a deployment has a customer_id column on olt_onu_inventory, index it too.
+      const colProbe = await db.query(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='olt_onu_inventory' AND column_name='customer_id' LIMIT 1"
+      );
+      if (colProbe.rows?.length) {
+        try {
+          await db.query("CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_customer_id ON olt_onu_inventory(customer_id) WHERE customer_id IS NOT NULL");
+          result.created.push("idx_olt_onu_inventory_customer_id");
+        } catch (idxErr) {
+          result.error = (result.error ? result.error + "; " : "") + "idx_olt_onu_inventory_customer_id: " + idxErr.message;
+        }
+      }
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -383,9 +441,10 @@ async function initializeDatabase() {
   await syncOltInventoryColumns();
   await syncHotspotUsageTables();
   await syncVpnChrTables();
+  await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

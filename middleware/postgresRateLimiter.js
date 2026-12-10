@@ -58,10 +58,15 @@ function createRateLimiter({ name, windowMs, max, message }) {
       res.set('RateLimit-Reset', String(row.retry_after_seconds));
       if (Number(row.request_count) > max) {
         res.set('Retry-After', String(row.retry_after_seconds));
+        const rateLimitMsg = message || 'Too many requests. Please wait before trying again.';
+        const wantsHtml = !req.xhr && !String(req.originalUrl || '').startsWith('/api/') && String(req.get('accept') || '').includes('text/html');
+        if (wantsHtml && typeof res.render === 'function' && req.path === '/login') {
+          return res.status(429).render('login', { next: String(req.body?.next || req.query?.next || '/admin'), error: rateLimitMsg });
+        }
         return res.status(429).json({
           success: false,
           code: 'RATE_LIMITED',
-          message: message || 'Too many requests. Please wait before trying again.',
+          message: rateLimitMsg,
           retryAfter: Number(row.retry_after_seconds)
         });
       }
@@ -92,5 +97,21 @@ module.exports = {
   }),
   resellerAdminResend: createRateLimiter({
     name: 'reseller-admin-resend', windowMs: 60 * 60 * 1000, max: 10
+  }),
+  adminLogin: createRateLimiter({
+    name: 'admin-login', windowMs: 15 * 60 * 1000, max: 15,
+    message: 'Too many login attempts. Please wait 15 minutes before trying again.'
+  }),
+  customerLogin: createRateLimiter({
+    name: 'customer-login', windowMs: 15 * 60 * 1000, max: 15,
+    message: 'Too many login attempts. Please wait 15 minutes before trying again.'
+  }),
+  verifyTrx: createRateLimiter({
+    name: 'verify-trx', windowMs: 15 * 60 * 1000, max: 30,
+    message: 'Too many transaction verification attempts. Please wait a few minutes and try again.'
+  }),
+  publicPayment: createRateLimiter({
+    name: 'public-payment', windowMs: 15 * 60 * 1000, max: 40,
+    message: 'Too many payment requests. Please wait a few minutes before retrying.'
   })
 };

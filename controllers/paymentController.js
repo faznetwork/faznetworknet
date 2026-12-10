@@ -145,7 +145,9 @@ async function webhook(req,res){
  try{
   const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled','personal_payment_webhook_secret','mfs_bkash_number','mfs_nagad_number','mfs_rocket_number','mfs_upay_number')");
   const settings=Object.fromEntries((configured.rows||[]).map(row=>[row.key,row.value]));
-  let webhookConfig={secret:String(settings.personal_payment_webhook_secret||""),senders:require("../services/paymentWebhookParser").OFFICIAL_SENDERS,recipients:{bkash:settings.mfs_bkash_number,nagad:settings.mfs_nagad_number,rocket:settings.mfs_rocket_number,upay:settings.mfs_upay_number}};
+  const {decryptEmailSecret}=require("../services/emailService");
+  const legacySecretPlain=decryptEmailSecret(settings.personal_payment_webhook_secret||"");
+  let webhookConfig={secret:String(legacySecretPlain||""),senders:require("../services/paymentWebhookParser").OFFICIAL_SENDERS,recipients:{bkash:settings.mfs_bkash_number,nagad:settings.mfs_nagad_number,rocket:settings.mfs_rocket_number,upay:settings.mfs_upay_number}};
   // Do not let a settings-table bootstrap failure turn a disabled legacy webhook into HTTP 400.
   // Existing app_settings remain a safe compatibility fallback while the singleton table initializes.
   try { webhookConfig=await require("../services/webhookSettingsService").get(); }
@@ -154,7 +156,7 @@ async function webhook(req,res){
     console.log("[Payment Webhook] Rejected: automation disabled.");
     return res.status(403).json({success:false,error:"Automation disabled",message:"Personal payment webhook automation is disabled in Hotspot Webhook Settings."});
    }
-  const expected=String(webhookConfig.secret||settings.personal_payment_webhook_secret||"").trim();
+  const expected=String(webhookConfig.secret||legacySecretPlain||"").trim();
   const provided=String((req.get("x-webhook-token")||req.get("x-macrodroid-token")||req.body?.token||req.body?.secret||req.query?.token)||"").trim();
   if(!expected||!provided||Buffer.byteLength(provided)!==Buffer.byteLength(expected)||!require("crypto").timingSafeEqual(Buffer.from(provided),Buffer.from(expected))){
     const reason=expected?"INVALID_WEBHOOK_TOKEN":"WEBHOOK_TOKEN_NOT_CONFIGURED";

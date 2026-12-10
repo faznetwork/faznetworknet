@@ -57,7 +57,8 @@ async function saveHotspotWebhookSettings(req,res){
    const current=await tx.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",["personal_payment_webhook_secret"]);
    const currentSecret=String(current.rows[0]?.value||"");
    if(webhookEnabled&&!newSecret&&!currentSecret)throw new Error("Webhook Secret Key / Token is required when automation is enabled.");
-   const secret=newSecret||currentSecret;
+   const emailService=require("../services/emailService");
+   const secret=newSecret?emailService.encryptEmailSecret(newSecret):currentSecret;
    for(const [key,value] of [["personal_payment_webhook_url",webhookUrl],["personal_payment_webhook_enabled",webhookEnabled?"true":"false"],["personal_payment_webhook_secret",secret]]){
     await tx.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,value]);
    }
@@ -196,11 +197,11 @@ const SETTINGS_RULES={
  // intentionally NOT settable here; updateSettings ignores them if an older
  // client still sends them.
  grace_period_days:{numberMin:0,numberMax:7},
- personal_payment_webhook_url:{pathOrUrl:true,max:500},personal_payment_webhook_enabled:{bool:true},personal_payment_webhook_secret:{secret:true,max:300},
+ personal_payment_webhook_url:{pathOrUrl:true,max:500},personal_payment_webhook_enabled:{bool:true},personal_payment_webhook_secret:{secret:true,encrypt:true,max:300},
  mfs_bkash_number:{phone:true,max:24},mfs_nagad_number:{phone:true,max:24},mfs_rocket_number:{phone:true,max:24},mfs_upay_number:{phone:true,max:24},
  sms_gateway_mode:{oneOf:["bulk_sms","personal_device","provider_preset","custom_http","disabled"]},sms_provider_mode:{oneOf:["bulk_sms","personal_device","provider_preset","custom_http","disabled"]},
- sms_provider_preset:{oneOf:["greenweb","alpha_sms","elitbuzz","custom"]},sms_api_url:{url:true,max:1000},sms_api_key:{secret:true,max:1000},sms_sender_id:{max:80},sms_api_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},
- sms_http_param_mapping:{json:true,max:4000},sms_device_url:{url:true,max:1000},sms_device_webhook_url:{url:true,max:1000},sms_device_token:{secret:true,max:500},sms_device_http_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},sms_device_param_mapping:{json:true,max:4000},
+ sms_provider_preset:{oneOf:["greenweb","alpha_sms","elitbuzz","custom"]},sms_api_url:{url:true,max:1000},sms_api_key:{secret:true,encrypt:true,max:1000},sms_sender_id:{max:80},sms_api_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},
+ sms_http_param_mapping:{json:true,max:4000},sms_device_url:{url:true,max:1000},sms_device_webhook_url:{url:true,max:1000},sms_device_token:{secret:true,encrypt:true,max:500},sms_device_http_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},sms_device_param_mapping:{json:true,max:4000},
  notification_channel_sms_enabled:{bool:true},notification_channel_whatsapp_enabled:{bool:true},notification_channel_email_enabled:{bool:true},whatsapp_enabled:{bool:true},
  email_provider_mode:{oneOf:["resend","smtp","apps_script"]},resend_api_key:{secret:true,encrypt:true,max:300},email_reply_to:{email:true,max:254},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,encrypt:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
  sms_event_expiry_warning:{bool:true},sms_event_payment_receipt:{bool:true},sms_event_line_expiry:{bool:true},sms_event_welcome:{bool:true},
@@ -226,9 +227,12 @@ function sanitizeSettingsOutput(map){
  const out={...map};
  for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password"])delete out[key];
  out.personal_payment_webhook_secret_configured=Boolean(map.personal_payment_webhook_secret);
+ out.personal_payment_webhook_secret_masked=map.personal_payment_webhook_secret?emailService.maskEmailSecret(map.personal_payment_webhook_secret):null;
  out.email_apps_script_token_configured=Boolean(map.email_apps_script_token);
  out.sms_api_key_configured=Boolean(map.sms_api_key);
+ out.sms_api_key_masked=map.sms_api_key?emailService.maskEmailSecret(map.sms_api_key):null;
  out.sms_device_token_configured=Boolean(map.sms_device_token);
+ out.sms_device_token_masked=map.sms_device_token?emailService.maskEmailSecret(map.sms_device_token):null;
  out.smtp_password_configured=Boolean(map.smtp_password);
  out.resend_api_key_configured=Boolean(map.resend_api_key);
  out.resend_api_key_masked=map.resend_api_key?emailService.maskEmailSecret(map.resend_api_key):null;

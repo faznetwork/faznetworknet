@@ -522,6 +522,17 @@ ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_status_check;
 -- Hotspot verification claims a transaction before calling RouterOS; keep this state durable on ambiguous failures.
 ALTER TABLE transactions ADD CONSTRAINT transactions_status_check CHECK(status IN ('processed','PAID','processing'));
 CREATE INDEX IF NOT EXISTS idx_customers_area_zone ON customers(area_zone);
+CREATE INDEX IF NOT EXISTS idx_customers_username_lower ON customers(LOWER(username));
+CREATE INDEX IF NOT EXISTS idx_customers_onu_mac ON customers(LOWER(onu_mac)) WHERE onu_mac IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_customers_router_mac ON customers(LOWER(router_mac)) WHERE router_mac IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key VARCHAR(255) PRIMARY KEY,
+  window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  request_count INTEGER NOT NULL DEFAULT 1,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_expires_at ON rate_limits(expires_at);
 
 
 -- Enterprise customer 360 audit trail.
@@ -943,6 +954,8 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_device_observed
   ON olt_onu_inventory (olt_device_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_onu_mac
   ON olt_onu_inventory (onu_mac);
+CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_device_pon
+  ON olt_onu_inventory (olt_device_id, pon_port);
 -- When RX/TX power and the downstream learned MACs were last actually
 -- measured. SNMP pushes that carry no power (V-SOL V1600D4 answers RX for
 -- only a few ONUs) must not wipe a recent Web UI OPM Diag reading.
