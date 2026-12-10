@@ -23,4 +23,5 @@ router.post("/wallet/otp/send",controller.sendWalletOtp);
 router.post("/wallet/otp/verify",controller.verifyWalletOtp);
 router.post("/wallet/topup",controller.topupWallet);
 router.post("/wallet/renew",controller.renewWallet);
+router.get("/referrals",controller.getReferrals);
 module.exports=router;

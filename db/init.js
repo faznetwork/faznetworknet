@@ -597,6 +597,48 @@ async function syncInventoryAndDispatchSchema() {
   }
 }
 
+async function syncReferralSchema() {
+  const result = { created: [], skipped: false, error: null };
+  try {
+    const custProbe = await db.query("SELECT to_regclass('public.customers') AS t");
+    if (custProbe.rows[0]?.t) {
+      await db.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32)");
+      await db.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS referred_by_customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL");
+      await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_referral_code ON customers (UPPER(referral_code)) WHERE referral_code IS NOT NULL");
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS customer_referrals (
+          id BIGSERIAL PRIMARY KEY,
+          referrer_customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+          referred_customer_id BIGINT NOT NULL UNIQUE REFERENCES customers(id) ON DELETE CASCADE,
+          referral_code VARCHAR(32) NOT NULL,
+          bonus_amount NUMERIC(12,2) NOT NULL DEFAULT 200 CHECK (bonus_amount >= 0),
+          status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'credited', 'cancelled')),
+          credited_transaction_id BIGINT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          credited_at TIMESTAMPTZ,
+          CHECK (referrer_customer_id <> referred_customer_id)
+        )
+      `);
+      await db.query("CREATE INDEX IF NOT EXISTS idx_customer_referrals_referrer ON customer_referrals (referrer_customer_id, created_at DESC)");
+      result.created.push("customer_referrals");
+    }
+    const reqProbe = await db.query("SELECT to_regclass('public.connection_requests') AS t");
+    if (reqProbe.rows[0]?.t) {
+      await db.query("ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS referral_code_used VARCHAR(32)");
+    }
+    const walletProbe = await db.query("SELECT to_regclass('public.customer_wallet_transactions') AS t");
+    if (walletProbe.rows[0]?.t) {
+      try {
+        await db.query("ALTER TABLE customer_wallet_transactions DROP CONSTRAINT IF EXISTS customer_wallet_transactions_type_check");
+        await db.query("ALTER TABLE customer_wallet_transactions ADD CONSTRAINT customer_wallet_transactions_type_check CHECK (type IN ('topup', 'renewal_debit', 'admin_credit', 'admin_debit', 'refund', 'referral_bonus'))");
+      } catch (_) {}
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -619,10 +661,11 @@ async function initializeDatabase() {
   await syncIpdrTable();
   await syncRouterBackupAndHandoverTables();
   await syncInventoryAndDispatchSchema();
+  await syncReferralSchema();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

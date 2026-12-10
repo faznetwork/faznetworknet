@@ -108,6 +108,29 @@ app.use(sessionMiddleware);
 app.use("/api/olt/sync-telemetry", express.raw({ type: () => true, limit: "1mb" }));
 app.use(express.json({limit:"1mb"}));
 app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
+app.get("/manifest.json",(req,res)=>{
+  const brandName=String(res.locals.brandSettings?.company_name||"FAZ NETWORK").trim();
+  const shortName=brandName.length>14?brandName.slice(0,14):brandName;
+  res.setHeader("Content-Type","application/manifest+json; charset=utf-8");
+  res.setHeader("Cache-Control","public, max-age=3600");
+  return res.json({
+    name:brandName+" Self-Care",
+    short_name:shortName,
+    description:"Manage your internet connection, live usage, wallet balance, referrals, and support tickets.",
+    start_url:"/customer/dashboard",
+    scope:"/",
+    display:"standalone",
+    orientation:"portrait-primary",
+    theme_color:"#ffffff",
+    background_color:"#ffffff",
+    icons:[
+      {src:"/icons/icon-192.png",sizes:"192x192",type:"image/png",purpose:"any"},
+      {src:"/icons/icon-512.png",sizes:"512x512",type:"image/png",purpose:"any"},
+      {src:"/icons/icon-maskable-192.png",sizes:"192x192",type:"image/png",purpose:"maskable"},
+      {src:"/icons/icon-maskable-512.png",sizes:"512x512",type:"image/png",purpose:"maskable"}
+    ]
+  });
+});
 app.use(express.static(path.join(__dirname,"public")));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.

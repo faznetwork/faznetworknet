@@ -132,6 +132,10 @@ footer .text-slate-300{color:#cbd5e1!important}
           </select>
         </div>
       </div>
+      <div class="mt-5">
+        <label class="form-label" for="reqReferralCode">Referral Code <span class="font-normal text-slate-400">(Optional — earn your referrer a wallet bonus)</span></label>
+        <input id="reqReferralCode" name="referral_code" class="form-input" type="text" maxlength="32" placeholder="e.g. FAZ7K9M2" autocomplete="off">
+      </div>
       <div id="requestFormError" class="mt-5 hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800" role="alert"></div>
       <button type="submit" class="cta-primary mt-6" id="requestSubmitBtn">Submit Request <span>↗</span></button>
       <p class="mt-4 text-center text-xs leading-5 text-slate-500">By submitting, you agree to be contacted on the phone number above about this connection request. Helpline: <a class="font-bold text-slate-600" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a></p>
@@ -158,6 +162,8 @@ footer .text-slate-300{color:#cbd5e1!important}
 (function(){
   var form=document.getElementById('newConnectionForm');
   if(!form)return;
+  var refInput=document.getElementById('reqReferralCode');
+  try{var qRef=new URLSearchParams(window.location.search).get('ref');if(qRef&&refInput&&!refInput.value)refInput.value=String(qRef).trim().toUpperCase().slice(0,32);}catch(_){}
   var errorBox=document.getElementById('requestFormError');
   var submitBtn=document.getElementById('requestSubmitBtn');
   function showErrors(messages){
@@ -173,6 +179,7 @@ footer .text-slate-300{color:#cbd5e1!important}
     var payload={
       name:document.getElementById('reqName').value.trim(),
       phone:document.getElementById('reqPhone').value.trim(),
+      referral_code:(document.getElementById('reqReferralCode')?.value||'').trim().toUpperCase(),
       address:document.getElementById('reqAddress').value.trim(),
       area:document.getElementById('reqArea').value.trim(),
       package:document.getElementById('reqPackage').value

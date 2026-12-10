@@ -66,10 +66,12 @@ async function createConnectionRequest(database, input, packages) {
   const checked = validateConnectionRequest(input, packages);
   if (!checked.ok) throw validationError(checked.errors);
   const v = checked.value;
+  const { normalizeReferralCode } = require('./referralService');
+  const referralCodeUsed = normalizeReferralCode(input && (input.referral_code || input.referralCode || input.ref));
   const result = await database.query(
-    'INSERT INTO connection_requests(name,phone,address,area,package_id,package_name,package_speed,package_price,status) ' +
-    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
-    [v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending']
+    'INSERT INTO connection_requests(name,phone,address,area,package_id,package_name,package_speed,package_price,status,referral_code_used) ' +
+    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
+    [v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending', referralCodeUsed]
   );
   return result.rows[0];
 }

@@ -548,6 +548,21 @@ async function createCustomer(req, res) {
     // Persist the selected router (and optional Router MAC / PPPoE Caller ID)
     // before attempting network provisioning.
     await db.query("UPDATE customers SET router_id=$1, router_mac=COALESCE(NULLIF($2,''), router_mac) WHERE id=$3", [customer.routerId, customer.routerMac || "", customerId]);
+    // Optional referral code attachment & first-payment bonus trigger (non-blocking)
+    try {
+      const referralService = require("../services/referralService");
+      await referralService.ensureCustomerReferralCode(customerId);
+      const refCode = req.body?.referralCode || req.body?.referral_code || req.body?.ref || "";
+      if (refCode) {
+        await referralService.attachReferralOnCustomerCreate({ referredCustomerId: customerId, referralCode: refCode });
+        const initialPaid = Number(customer.paidAmount || 0);
+        if (initialPaid > 0 && String(customer.billingStatus || "").toLowerCase() === "paid") {
+          void referralService.creditReferralBonusIfEligible({ referredCustomerId: customerId, paymentAmount: initialPaid }).catch(() => {});
+        }
+      }
+    } catch (refErr) {
+      console.warn("[Referral] Customer create hook warning:", refErr?.message || refErr);
+    }
     // A new admin-created customer explicitly revives its username, so clear
     // any previous deletion tombstone before router synchronization.
     await db.query("DELETE FROM customer_deletion_tombstones WHERE LOWER(username)=LOWER($1)",[customer.username]);
@@ -1982,7 +1997,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     const comment=buildExpirationComment(payload.customer.name,payload.customer.phone,newExpDate,"Renewed via "+method);
     const routerService=await getCustomerRouterService(payload.customer);
     await routerService.updateSecret(payload.customer.username,{password:payload.customer.password,profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
-    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
+    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const notificationName=payload.customer.name||payload.customer.fullName||payload.customer.username;
     const packageName=payload.package?.name||payload.package?.planName||payload.customer.packageName||payload.customer.profile||"";
     const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({

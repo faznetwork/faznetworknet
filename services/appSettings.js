@@ -29,7 +29,10 @@ const DEFAULTS={
  router_cpu_threshold_pct:"85",
  router_ram_threshold_pct:"90",
  router_wan_threshold_pct:"90",
- router_health_cooldown_minutes:"30"
+ router_health_cooldown_minutes:"30",
+ referral_enabled:"true",
+ referral_bonus_amount:"200",
+ referral_min_first_payment:"0"
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}

@@ -494,4 +494,15 @@ async function photo(req,res){
   return res.send(body);
  }catch(e){console.error("[Customer self-care photo]",e);return res.status(503).json({success:false,message:"Unable to load your photo right now."});}
 }
-module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};
+async function getReferrals(req,res){
+ res.set("Cache-Control","no-store, private");
+ try{
+  const resolved=await resolveWalletCustomer(req,res);
+  if(!resolved)return;
+  const {customer}=resolved;
+  const referralService=require("../services/referralService");
+  const summary=await referralService.getCustomerReferralSummary(customer.id);
+  return res.json({success:true,referral:summary});
+ }catch(e){console.error("[Customer self-care referrals]",e);return res.status(503).json({success:false,message:"Unable to load referral details right now."});}
+}
+module.exports={login,logout,profile,renew,usage,photo,getWallet,setWalletAutoRenew,getReferrals,createSupportTicket,listSupportTickets,listPackages,createPackageChangeRequest,listPackageChangeRequests,createMacResetRequest,listMacResetRequests,topupWallet,renewWallet,sendWalletOtp,verifyWalletOtp,sendMacResetOtp,verifyMacResetOtp,readToken,issueToken};

@@ -356,6 +356,7 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
         "UPDATE transactions SET status='PAID', used=true, needs_reconciliation=false WHERE id=$1 AND status='processing'",
         [verifiedTx.id]
       );
+      void require('./referralService').creditReferralBonusIfEligible({ referredCustomerId: customer.id, paymentAmount: Number(amount) }).catch(() => {});
       return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount: Number(amount) };
     }
     // (e) No SMS log row yet: park it as a pending request for admin
@@ -463,6 +464,7 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
     if (marked.rowCount !== 1) {
       throw walletError('TOPUP_REQUEST_NOT_PENDING', 'This top-up request has already been reviewed.');
     }
+    void require('./referralService').creditReferralBonusIfEligible({ referredCustomerId: customer.id, paymentAmount: Number(amount) }).catch(() => {});
     return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount, trxId: normalizedTrx, method: request.method, channel: request.channel };
   });
 }

@@ -624,6 +624,25 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
 );
 CREATE INDEX IF NOT EXISTS idx_inventory_movements_item_created ON inventory_movements (item_id, created_at DESC);
 
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS referred_by_customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_referral_code ON customers (UPPER(referral_code)) WHERE referral_code IS NOT NULL;
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS referral_code_used VARCHAR(32);
+
+CREATE TABLE IF NOT EXISTS customer_referrals (
+  id BIGSERIAL PRIMARY KEY,
+  referrer_customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  referred_customer_id BIGINT NOT NULL UNIQUE REFERENCES customers(id) ON DELETE CASCADE,
+  referral_code VARCHAR(32) NOT NULL,
+  bonus_amount NUMERIC(12,2) NOT NULL DEFAULT 200 CHECK (bonus_amount >= 0),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'credited', 'cancelled')),
+  credited_transaction_id BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  credited_at TIMESTAMPTZ,
+  CHECK (referrer_customer_id <> referred_customer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_referrals_referrer ON customer_referrals (referrer_customer_id, created_at DESC);
+
 
 -- Enterprise customer 360 audit trail.
 CREATE TABLE IF NOT EXISTS audit_logs (
