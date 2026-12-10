@@ -136,28 +136,41 @@ function injectWhereCondition(sql, condition, stopRegex, searchStart = 0) {
   return `${before} WHERE ${condition}${after ? (after.startsWith(" ") || after.startsWith(";") ? after : " " + after) : ""}`;
 }
 
-function wrapFromAndJoinTables(sql, tenantId) {
+function wrapFromAndJoinTables(sql, tenantId, preserveAliases = null, collectedConditions = null) {
   return sql.replace(
-    /\b(FROM|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:(AS)\s+)?([a-z_][a-z0-9_]*)\b)?/gi,
-    (full, kw, tableName, asKw, maybeAlias) => {
+    /\b((?:LEFT|RIGHT|FULL|INNER|CROSS)\s+(?:OUTER\s+)?)?(FROM|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:(AS)\s+)?([a-z_][a-z0-9_]*)\b)?/gi,
+    (full, joinType, kw, tableName, asKw, maybeAlias) => {
       const tbl = String(tableName || "").toLowerCase();
+      const prefix = joinType || "";
       if (tbl === "app_settings" && tenantId > 1) {
         const hasAlias = Boolean(maybeAlias) && !SQL_KEYWORDS.has(String(maybeAlias).toLowerCase());
         if (hasAlias) {
           const aliasPart = asKw ? `${asKw} ${maybeAlias}` : maybeAlias;
-          return `${kw} (SELECT key, value, updated_at FROM tenant_settings WHERE tenant_id = ${tenantId}) ${aliasPart}`;
+          return `${prefix}${kw} (SELECT key, value, updated_at FROM tenant_settings WHERE tenant_id = ${tenantId}) ${aliasPart}`;
         }
         const trailing = maybeAlias ? ` ${asKw ? asKw + " " : ""}${maybeAlias}` : "";
-        return `${kw} (SELECT key, value, updated_at FROM tenant_settings WHERE tenant_id = ${tenantId}) AS app_settings${trailing}`;
+        return `${prefix}${kw} (SELECT key, value, updated_at FROM tenant_settings WHERE tenant_id = ${tenantId}) AS app_settings${trailing}`;
       }
       if (!TENANT_SCOPED_TABLES.has(tbl)) return full;
       const hasAlias = Boolean(maybeAlias) && !SQL_KEYWORDS.has(String(maybeAlias).toLowerCase());
+      const aliasName = hasAlias ? String(maybeAlias) : tbl;
+      if (preserveAliases && preserveAliases.has(aliasName.toLowerCase())) {
+        if (collectedConditions) {
+          const isLeftJoin = /^\s*LEFT\b/i.test(prefix);
+          collectedConditions.push(
+            isLeftJoin
+              ? `(${aliasName}.tenant_id IS NULL OR ${aliasName}.tenant_id = ${tenantId})`
+              : `${aliasName}.tenant_id = ${tenantId}`
+          );
+        }
+        return full;
+      }
       if (hasAlias) {
         const aliasPart = asKw ? `${asKw} ${maybeAlias}` : maybeAlias;
-        return `${kw} (SELECT * FROM ${tbl} WHERE tenant_id = ${tenantId}) ${aliasPart}`;
+        return `${prefix}${kw} (SELECT * FROM ${tbl} WHERE tenant_id = ${tenantId}) ${aliasPart}`;
       }
       const trailing = maybeAlias ? ` ${asKw ? asKw + " " : ""}${maybeAlias}` : "";
-      return `${kw} (SELECT * FROM ${tbl} WHERE tenant_id = ${tenantId}) AS ${tbl}${trailing}`;
+      return `${prefix}${kw} (SELECT * FROM ${tbl} WHERE tenant_id = ${tenantId}) AS ${tbl}${trailing}`;
     }
   );
 }
@@ -261,6 +274,25 @@ function scopeSelectForUpdate(sql, tenantId) {
   );
 }
 
+function scopeSelectWithGroupBy(sql, tenantId) {
+  const gbHit = findTopLevelKeyword(sql, /^GROUP\s+BY\b/i, 0);
+  if (!gbHit) return wrapFromAndJoinTables(sql, tenantId);
+  const gbEndHit = findTopLevelKeyword(sql, /^(HAVING\b|ORDER\s+BY\b|LIMIT\b|OFFSET\b|UNION\b|INTERSECT\b|EXCEPT\b|FOR\b|;)/i, gbHit.index + gbHit.match.length);
+  const gbClause = sql.slice(gbHit.index + gbHit.match.length, gbEndHit ? gbEndHit.index : sql.length);
+  const preserveAliases = new Set();
+  for (const m of gbClause.matchAll(/\b([a-z_][a-z0-9_]*)\.id\b/gi)) {
+    preserveAliases.add(m[1].toLowerCase());
+  }
+  if (!preserveAliases.size) {
+    return wrapFromAndJoinTables(sql, tenantId);
+  }
+  const conditions = [];
+  const rewritten = wrapFromAndJoinTables(sql, tenantId, preserveAliases, conditions);
+  if (!conditions.length) return rewritten;
+  const uniqueConds = [...new Set(conditions)];
+  return injectWhereCondition(rewritten, uniqueConds.join(" AND "), /^(GROUP\s+BY\b|ORDER\s+BY\b|LIMIT\b|OFFSET\b|;)/i, 0);
+}
+
 function scopeSqlForTenant(rawSql, tenantId) {
   if (typeof rawSql !== "string") return rawSql;
   const tid = Number(tenantId);
@@ -289,6 +321,8 @@ function scopeSqlForTenant(rawSql, tenantId) {
   } else if (/^\s*(SELECT|WITH)\b/i.test(masked)) {
     if (/\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i.test(masked)) {
       scoped = scopeSelectForUpdate(masked, tid);
+    } else if (findTopLevelKeyword(masked, /^GROUP\s+BY\b/i, 0)) {
+      scoped = scopeSelectWithGroupBy(masked, tid);
     } else {
       scoped = wrapFromAndJoinTables(masked, tid);
     }

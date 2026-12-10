@@ -98,9 +98,12 @@ async function generalSettings(req,res){
  try{
   const keys=["personal_payment_webhook_url","personal_payment_webhook_enabled","personal_payment_webhook_secret",...Object.values(MFS_KEYS)];
   const s=await getSettingsMap(keys);
-  const router=await resolveSettingsRouter(req.query?.router_id);
+  let router=null;
+  try{router=await resolveSettingsRouter(req.query?.router_id);}catch(rErr){
+   if(rErr?.code!=="ROUTER_NOT_CONFIGURED"&&!tenantContext.getTenantId||tenantContext.getTenantId()<=1&&rErr?.code!=="ROUTER_NOT_CONFIGURED")throw rErr;
+  }
   return res.set("Cache-Control","no-store").json({success:true,settings:{
-   router:{id:String(router.id),router_name:router.router_name,host:router.host,port:Number(router.api_port||8728),user:router.username,passwordConfigured:Boolean(router.password_encrypted),passwordSource:router.password_encrypted?"encrypted_router_record":"unset"},
+   router:router?{id:String(router.id),router_name:router.router_name,host:router.host,port:Number(router.api_port||8728),user:router.username,passwordConfigured:Boolean(router.password_encrypted),passwordSource:router.password_encrypted?"encrypted_router_record":"unset"}:{id:null,router_name:"",host:"",port:8728,user:"",passwordConfigured:false,passwordSource:"unset"},
    webhook:{url:s.personal_payment_webhook_url||"/api/webhooks/macrodroid-sms",enabled:parseBool(s.personal_payment_webhook_enabled),secretConfigured:Boolean(s.personal_payment_webhook_secret)},
    mfs:Object.fromEntries(Object.entries(MFS_KEYS).map(([name,key])=>[name,String(s[key]||"")]))
   }});

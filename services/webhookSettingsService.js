@@ -61,7 +61,7 @@ async function ensure() {
       const secret = crypto.randomBytes(32).toString("hex");
       const storedSecret = encryptForStorage(secret);
       await db.query(
-        "INSERT INTO webhook_settings(id, tenant_id, secret_key, sender_ids, recipient_numbers) VALUES($1, $1, $2, $3::jsonb, $4::jsonb) ON CONFLICT (tenant_id) DO NOTHING",
+        "INSERT INTO webhook_settings(id, tenant_id, secret_key, sender_ids, recipient_numbers) VALUES($1::smallint, $1::integer, $2, $3::jsonb, $4::jsonb) ON CONFLICT (tenant_id) DO NOTHING",
         [tenantId, storedSecret, JSON.stringify(DEFAULTS.senders), JSON.stringify(DEFAULTS.recipients)]
       );
     }
@@ -109,7 +109,7 @@ async function save(input, actor) {
   const storedSecret = encryptForStorage(current.secret);
   await db.query(
     `INSERT INTO webhook_settings(id, tenant_id, secret_key, sender_ids, recipient_numbers, updated_at, updated_by)
-     VALUES($1, $1, $2, $3::jsonb, $4::jsonb, NOW(), $5)
+     VALUES($1::smallint, $1::integer, $2, $3::jsonb, $4::jsonb, NOW(), $5)
      ON CONFLICT (tenant_id) DO UPDATE
      SET secret_key = EXCLUDED.secret_key,
          sender_ids = EXCLUDED.sender_ids,

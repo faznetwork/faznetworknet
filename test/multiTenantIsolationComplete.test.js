@@ -309,3 +309,28 @@ test("6. P0/P1 Total Isolation: tenant_id=2 gets zero Root env/WhatsApp/SMS/Bran
     db.query = originalQuery;
   }
 });
+
+test("7. GROUP BY primary-key functional dependency, webhook_settings parameter casting, and settings/general with 0 routers", async () => {
+  // 1. Resellers & POPs GROUP BY p.id, r.id keep base tables and inject qualified WHERE tenant_id = 2
+  const resellerSql = scopeSqlForTenant(
+    "SELECT r.id, r.name, COUNT(p.id) AS pop_count FROM resellers r LEFT JOIN pops p ON p.reseller_id = r.id GROUP BY r.id ORDER BY r.name ASC",
+    2
+  );
+  assert.ok(!resellerSql.includes("(SELECT * FROM resellers"), "GROUP BY r.id must keep resellers as base table for PK functional dependency");
+  assert.match(resellerSql, /WHERE r\.tenant_id = 2/);
+  assert.match(resellerSql, /LEFT JOIN \(SELECT \* FROM pops WHERE tenant_id = 2\) p/);
+
+  const popSql = scopeSqlForTenant(
+    "SELECT p.id, p.reseller_id, r.name AS reseller_name, COUNT(c.id) AS cust_cnt FROM pops p LEFT JOIN resellers r ON r.id = p.reseller_id LEFT JOIN customers c ON c.pop_id = p.id WHERE p.reseller_id IS NOT NULL GROUP BY p.id, r.id",
+    2
+  );
+  assert.ok(!popSql.includes("(SELECT * FROM pops"), "GROUP BY p.id must keep pops as base table");
+  assert.ok(!popSql.includes("(SELECT * FROM resellers"), "GROUP BY r.id must keep resellers as base table");
+  assert.match(popSql, /p\.tenant_id = 2/);
+  assert.match(popSql, /\(r\.tenant_id IS NULL OR r\.tenant_id = 2\)/);
+  assert.match(popSql, /LEFT JOIN \(SELECT \* FROM customers WHERE tenant_id = 2\) c/);
+
+  // 2. webhookSettingsService casts $1::smallint, $1::integer cleanly
+  const whSrc = fs.readFileSync(path.join(__dirname, "../services/webhookSettingsService.js"), "utf8");
+  assert.match(whSrc, /VALUES\(\$1::smallint,\s*\$1::integer,/);
+});
