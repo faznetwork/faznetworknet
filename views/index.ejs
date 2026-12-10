@@ -161,61 +161,85 @@ footer .border-t{border-color:#1e293b!important}
 }
 
 
-/* Premium light-theme finish: soft hero glow, richer package surfaces, and unified coverage styling. */
-main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(29,78,216,.08) 0%,#f3f5f8 70%)!important;background-color:#f3f5f8!important}
+/* Disciplined 3-layer corporate ISP theme: alternating #ffffff / #f8fafc surfaces, #0f172a / #475569 type, single #1d4ed8 brand accent, unchanged navy footer. */
+:root{color-scheme:light;--bg:#ffffff;--surface:#f8fafc;--brand:#1d4ed8;--brand-hover:#1e40af;--ink:#0f172a;--muted:#475569;--border:#e2e8f0}
+html,body{background:#ffffff!important;color:#0f172a!important}
+body:before{display:none!important;background:none!important}
+h1,h2,h3,h4,h5,h6,.brand-word{color:#0f172a}
+main p,main li,main label,main small{color:#475569}
+header{background:#ffffff!important;border-color:#e2e8f0!important;box-shadow:0 1px 2px rgba(15,23,42,.04);backdrop-filter:none}
+header a,header nav a{color:#334155!important}
+header a:hover,header nav a:hover{color:#1d4ed8!important}
+header .brand-word,header .brand-word span{color:#0f172a!important}
+#customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;border:1px solid #1d4ed8!important;box-shadow:none!important}
+#customerLoginBtn:hover{background:#1e40af!important;border-color:#1e40af!important}
+#supportBtn,header a[href="/login"]{background:#ffffff!important;color:#0f172a!important;border-color:#cbd5e1!important}
+main>section:first-child{background:#ffffff!important;background-image:none!important;border-bottom:1px solid #e2e8f0}
 main>section:first-child:after{content:none!important;display:none!important;background-image:none!important;mask-image:none!important}
 main>section:first-child h1,main>section:first-child h2,main>section:first-child h3{color:#0f172a!important}
-main>section:first-child p{color:#334155!important}
-main>section:first-child .eyebrow,main>section:first-child .inline-flex.rounded-full{background:#bfdbfe!important;border:1px solid #93c5fd!important;color:#1d4ed8!important}
-#packages{background:linear-gradient(180deg,#f3f5f8 0%,#f1f5f9 100%)!important}
-#packages .eyebrow{background:#bfdbfe!important;border:1px solid #93c5fd!important;color:#1d4ed8!important}
-#packages .live-dot{background:#1d4ed8!important;box-shadow:none!important}
+main>section:first-child p{color:#475569!important}
+main>section:first-child .eyebrow,main>section:first-child .inline-flex.rounded-full{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
+main>section:first-child a[href="#packages"]{background:#ffffff!important;color:#0f172a!important;border:1px solid #cbd5e1!important}
+main>section:first-child a[href="#packages"]:hover{background:#f8fafc!important;border-color:#94a3b8!important;color:#0f172a!important}
+main>section:first-child .rounded-3xl{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:20px!important;box-shadow:0 4px 16px rgba(15,23,42,.05)!important;backdrop-filter:none}
+main>section:first-child .rounded-2xl{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:none!important}
+main>section:first-child .rounded-2xl:before{content:none!important;display:none!important}
+main>section:nth-of-type(2){background:#f8fafc!important;border-bottom:1px solid #e2e8f0;max-width:none!important}
+main>section:nth-of-type(2)>div{max-width:80rem;margin-left:auto;margin-right:auto}
+#packages,.packages-shell{background:#f3f5f8!important;background-image:none!important;border-bottom:1px solid #e2e8f0}
+.packages-grid-glow{display:none!important;background:none!important}
+#packages .eyebrow,.eyebrow{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
+#packages .live-dot,.live-dot{background:#1d4ed8!important;box-shadow:none!important}
 #packages h2{color:#0f172a!important}
-#packages h2 .gradient-text{color:#1d4ed8!important;-webkit-text-fill-color:#1d4ed8!important}
-#packages>div.relative>div:first-of-type>p{color:#475569!important}
-#packages .package-tab{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 2px 5px rgba(15,23,42,.025)!important}
-#packages .package-tab.is-active{background:linear-gradient(120deg,#eff6ff,#eff6ff)!important;border-color:#93c5fd!important}
+#packages h2 .gradient-text,.gradient-text{background:none!important;-webkit-text-fill-color:#1d4ed8!important;color:#1d4ed8!important}
+#packages>div.relative>div:first-of-type>p,#packages>div.relative>p{color:#475569!important}
+#packages .package-tab,.package-tab{background:#ffffff!important;border:1px solid #e2e8f0!important;box-shadow:none!important;color:#334155!important}
+#packages .package-tab:hover,.package-tab:hover{background:#f8fafc!important;border-color:#cbd5e1!important}
+#packages .package-tab strong,.package-tab strong{color:#0f172a!important}
+#packages .package-tab small,.package-tab small{color:#475569!important}
+#packages .package-tab .tab-icon,.package-tab .tab-icon{background:#f1f5f9!important;color:#475569!important}
+#packages .package-tab.is-active,.package-tab.is-active{background:#eff6ff!important;border-color:#1d4ed8!important;box-shadow:none!important}
 #packages .package-tab.is-active strong,#packages .package-tab.is-active small,#packages .package-tab.is-active .tab-icon{color:#1d4ed8!important}
-#packages .package-card,#packages .package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(15,23,42,.055)!important}
-#packages .package-card:before{opacity:.35!important;background:radial-gradient(ellipse at 100% 0%,rgba(29,78,216,.12),transparent 48%)!important}
-#packages .package-card:hover{transform:translateY(-4px);border-color:#93c5fd!important;box-shadow:0 10px 25px -5px rgba(0,0,0,.09)!important}
-
-#packages .price-value{color:#0f172a!important}
-#packages .price-period,#packages .plan-index{color:#475569!important}
-#packages .plan-chip,#packages .price-badge{background:#bfdbfe!important;border-color:#93c5fd!important;color:#1d4ed8!important}
-#packages .hotspot-chip,#packages .hotspot-price-badge{background:#e0f2fe!important;border-color:#7dd3fc!important;color:#0369a1!important}
-#packages .feature-list{color:#334155!important}
-#packages .feature-list li span{color:#1d4ed8!important}
-#packages .cta-primary,#packages .cta-secondary{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
-#packages .cta-primary:hover,#packages .cta-secondary:hover{background:#1d4ed8!important}
-#packages .package-empty{background:#fff!important;border-color:#cbd5e1!important}
-#packages>div.relative>p{color:#475569!important}
-#coverage>div.rounded-3xl{background:linear-gradient(135deg,#f1f5f9,#fff)!important;color:#0f172a!important;border:1px solid #e2e8f0!important;box-shadow:0 10px 28px rgba(15,23,42,.055)!important}
+#packages .package-tab.is-active .tab-icon{background:#dbeafe!important}
+#packageCategoryLabel{color:#1d4ed8!important}
+#packageCountLabel{color:#475569!important}
+#packages .package-card,#packages .package-card-featured,.package-card,.package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 2px 10px rgba(15,23,42,.04)!important}
+#packages .package-card:before,#packages .package-card:after,.package-card:before,.package-card:after{content:none!important;display:none!important;opacity:0!important;background:none!important}
+#packages .package-card:hover,.package-card:hover{transform:translateY(-2px);border-color:#93c5fd!important;box-shadow:0 8px 22px rgba(15,23,42,.08)!important}
+#packages .price-value,.price-value{color:#0f172a!important}
+#packages .price-period,#packages .plan-index,.price-period,.plan-index{color:#475569!important}
+#packages .plan-chip,#packages .price-badge,#packages .hotspot-chip,#packages .hotspot-price-badge,.plan-chip,.price-badge,.hotspot-chip,.hotspot-price-badge{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
+#packages .feature-list,.feature-list{color:#475569!important}
+#packages .feature-list li span,.feature-list li span{color:#1d4ed8!important}
+#packages .cta-primary,.cta-primary{background:#1d4ed8!important;border:1px solid #1d4ed8!important;color:#ffffff!important}
+#packages .cta-primary:hover,.cta-primary:hover{background:#1e40af!important;border-color:#1e40af!important;color:#ffffff!important;filter:none}
+#packages .cta-secondary,.cta-secondary{background:#ffffff!important;border:1px solid #cbd5e1!important;color:#0f172a!important}
+#packages .cta-secondary:hover,.cta-secondary:hover{background:#f8fafc!important;border-color:#94a3b8!important;color:#0f172a!important;filter:none}
+#packages .package-empty,.package-empty{background:#ffffff!important;border-color:#cbd5e1!important}
+#coverage{background:#ffffff!important}
+#coverage>div.rounded-3xl{background:#f8fafc!important;background-image:none!important;color:#0f172a!important;border:1px solid #e2e8f0!important;box-shadow:none!important}
 #coverage>div.rounded-3xl>p:first-child{color:#1d4ed8!important}
 #coverage>div.rounded-3xl h2,#coverage>div.rounded-3xl h3,#coverage>div.rounded-3xl .font-black{color:#0f172a!important}
 #coverage>div.rounded-3xl>p,#coverage>div.rounded-3xl p{color:#475569!important}
-
-#coverage>div.rounded-3xl .rounded-2xl{background:#fff!important;border:1px solid #dbe5e9!important;box-shadow:0 4px 12px rgba(15,23,42,.035)!important}
-#coverage>div.rounded-3xl .rounded-2xl p.font-black{color:#1d4ed8!important}
+#coverage>div.rounded-3xl .rounded-2xl{background:#ffffff!important;border:1px solid #e2e8f0!important;box-shadow:none!important}
+#coverage>div.rounded-3xl .rounded-2xl p.font-black{color:#0f172a!important}
 #coverage>div.rounded-3xl .rounded-2xl p.text-slate-300{color:#475569!important}
-header{background:rgba(255,255,255,.95)!important;backdrop-filter:blur(14px);border-color:#e2e8f0!important}
 footer{background:#0b1120!important;border-top:1px solid #1e293b!important}
 footer h3,footer .text-xl,footer .text-xl span{color:#ffffff!important}
 footer p,footer .text-xs{color:#cbd5e1!important}
 footer #supportBtnFooter{color:#38bdf8!important;text-decoration:underline;text-underline-offset:3px}
 footer .border-t{border-color:#1e293b!important}
 @media(max-width:767px){
- main>section:first-child{background:radial-gradient(circle at 50% 0%,rgba(29,78,216,.07) 0%,#f3f5f8 72%)!important}
+ main>section:first-child{background:#ffffff!important}
  #packages .package-tab{min-width:0}
  #packages .package-card{padding:20px!important}
  #coverage>div.rounded-3xl{padding:22px!important}
 }
 
-
-/* Unified online payment navigation */
-.online-payment-cta{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #1d4ed8;border-radius:11px;padding:10px 12px;background:#1d4ed8;color:#fff!important;-webkit-text-fill-color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 3px 9px rgba(29,78,216,.14);transition:background-color .15s ease,border-color .15s ease}
-.online-payment-cta:visited{color:#fff!important;-webkit-text-fill-color:#fff}
-.online-payment-cta:hover,.online-payment-cta:focus,.online-payment-cta:focus-visible,.online-payment-cta:active{background:#1e40af;border-color:#1e40af;color:#fff!important;-webkit-text-fill-color:#fff}
+/* Unified online payment navigation — clean neutral secondary button beside primary Customer Login */
+.online-payment-cta{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #cbd5e1;border-radius:11px;padding:10px 12px;background:#ffffff;color:#0f172a!important;-webkit-text-fill-color:#0f172a;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:none;transition:background-color .15s ease,border-color .15s ease}
+.online-payment-cta:visited{color:#0f172a!important;-webkit-text-fill-color:#0f172a}
+.online-payment-cta:hover,.online-payment-cta:focus,.online-payment-cta:focus-visible,.online-payment-cta:active{background:#f8fafc;border-color:#94a3b8;color:#0f172a!important;-webkit-text-fill-color:#0f172a}
 .online-payment-cta:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
 @media(max-width:767px){.online-payment-cta{padding:8px 9px;font-size:11px}header>div>div:last-child{flex-wrap:wrap}}
 .brand-logo-img{width:130px;height:100px;object-fit:contain}

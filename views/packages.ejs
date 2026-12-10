@@ -40,8 +40,8 @@ header a:hover,header nav a:hover{color:var(--brand)}
 .brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}
 .brand-has-logo .brand-name-text{display:none}
 @media(max-width:767px){.brand-logo-img{height:64px;max-width:110px}}
-.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #bfdbfe;border-radius:12px;padding:9px 13px;background:#eff6ff;color:#1d4ed8!important;font-size:12px;font-weight:800;white-space:nowrap}
-.online-payment-cta:hover{background:#dbeafe}
+.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:12px;padding:9px 13px;background:#ffffff;color:#0f172a!important;font-size:12px;font-weight:700;white-space:nowrap}
+.online-payment-cta:hover{background:#f8fafc;border-color:#94a3b8}
 #customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;box-shadow:none}
 #customerLoginBtn:hover{background:#1e40af!important}
 header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:flex-start;gap:0;padding:8px 16px 14px;background:#ffffff;border-bottom:1px solid #e2e8f0}
@@ -145,24 +145,30 @@ footer .text-slate-300{color:#cbd5e1!important}
 #packages .border-white\/10{border-color:#e2e8f0!important}
 #packages .bg-white\/\[0\.04\],#packages .bg-white\/5{background:#f1f5f9!important}
 #packages .text-blue-700{color:#1d4ed8!important}
-#packages .eyebrow{background:#bfdbfe!important;border:1px solid #93c5fd!important;color:#1d4ed8!important}
+.packages-shell{background:#f3f5f8!important}
+.packages-grid-glow{display:none!important;background:none!important}
+#packages .eyebrow,.eyebrow{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
 #packages .live-dot{background:#1d4ed8!important;box-shadow:none!important}
 #packages h2{color:#0f172a!important}
 #packages h2 .gradient-text{color:#1d4ed8!important;-webkit-text-fill-color:#1d4ed8!important}
-#packages .package-tab{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 2px 5px rgba(15,23,42,.025)!important}
-#packages .package-tab.is-active{background:linear-gradient(120deg,#eff6ff,#eff6ff)!important;border-color:#93c5fd!important}
+#packages .package-tab{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:none!important}
+#packages .package-tab:hover{background:#f8fafc!important;border-color:#cbd5e1!important}
+#packages .package-tab .tab-icon{background:#f1f5f9!important;color:#475569!important}
+#packages .package-tab.is-active{background:#eff6ff!important;border-color:#1d4ed8!important;box-shadow:none!important}
 #packages .package-tab.is-active strong,#packages .package-tab.is-active small,#packages .package-tab.is-active .tab-icon{color:#1d4ed8!important}
-#packages .package-card,#packages .package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(15,23,42,.055)!important}
-#packages .package-card:before{opacity:.35!important;background:radial-gradient(ellipse at 100% 0%,rgba(29,78,216,.12),transparent 48%)!important}
-#packages .package-card:hover{transform:translateY(-4px);border-color:#93c5fd!important;box-shadow:0 10px 25px -5px rgba(0,0,0,.09)!important}
+#packages .package-tab.is-active .tab-icon{background:#dbeafe!important}
+#packages .package-card,#packages .package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 2px 10px rgba(15,23,42,.04)!important}
+#packages .package-card:before,#packages .package-card:after{content:none!important;display:none!important;opacity:0!important;background:none!important}
+#packages .package-card:hover{transform:translateY(-2px);border-color:#93c5fd!important;box-shadow:0 8px 22px rgba(15,23,42,.08)!important}
 #packages .price-value{color:#0f172a!important}
 #packages .price-period,#packages .plan-index{color:#475569!important}
-#packages .plan-chip,#packages .price-badge{background:#bfdbfe!important;border-color:#93c5fd!important;color:#1d4ed8!important}
-#packages .hotspot-chip,#packages .hotspot-price-badge{background:#e0f2fe!important;border-color:#7dd3fc!important;color:#0369a1!important}
-#packages .feature-list{color:#334155!important}
+#packages .plan-chip,#packages .price-badge,#packages .hotspot-chip,#packages .hotspot-price-badge{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
+#packages .feature-list{color:#475569!important}
 #packages .feature-list li span{color:#1d4ed8!important}
-#packages .cta-primary,#packages .cta-secondary{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important}
-#packages .cta-primary:hover,#packages .cta-secondary:hover{background:#1d4ed8!important}
+#packages .cta-primary{background:#1d4ed8!important;border:1px solid #1d4ed8!important;color:#fff!important}
+#packages .cta-primary:hover{background:#1e40af!important;border-color:#1e40af!important;filter:none}
+#packages .cta-secondary{background:#ffffff!important;border:1px solid #cbd5e1!important;color:#0f172a!important}
+#packages .cta-secondary:hover{background:#f8fafc!important;border-color:#94a3b8!important;color:#0f172a!important;filter:none}
 #packages .package-empty{background:#fff!important;border-color:#cbd5e1!important}
 .package-grid-1{display:grid;grid-template-columns:minmax(0, 420px);justify-content:center}
 .package-grid-2{display:grid;grid-template-columns:repeat(2, 1fr);max-width: 820px;margin: 0 auto}
