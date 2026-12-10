@@ -206,7 +206,8 @@ const SETTINGS_RULES={
  email_provider_mode:{oneOf:["resend","smtp","apps_script"]},resend_api_key:{secret:true,encrypt:true,max:300},email_reply_to:{email:true,max:254},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,encrypt:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
  sms_event_expiry_warning:{bool:true},sms_event_payment_receipt:{bool:true},sms_event_line_expiry:{bool:true},sms_event_welcome:{bool:true},
  sms_template_expiry_warning:{max:1200},sms_template_payment_receipt:{max:1200},sms_template_line_block:{max:1200},sms_template_welcome:{max:1200},
- olt_outage_alert_enabled:{bool:true},olt_outage_min_offline_count:{numberMin:2,numberMax:500},olt_outage_cooldown_minutes:{numberMin:1,numberMax:1440},olt_outage_alert_phones:{max:500},olt_outage_alert_emails:{max:500}
+ olt_outage_alert_enabled:{bool:true},olt_outage_min_offline_count:{numberMin:2,numberMax:500},olt_outage_cooldown_minutes:{numberMin:1,numberMax:1440},olt_outage_alert_phones:{max:500},olt_outage_alert_emails:{max:500},
+ router_health_alert_enabled:{bool:true},router_cpu_threshold_pct:{numberMin:50,numberMax:100},router_ram_threshold_pct:{numberMin:50,numberMax:100},router_wan_threshold_pct:{numberMin:50,numberMax:100},router_health_cooldown_minutes:{numberMin:1,numberMax:1440}
 };
 for(const type of ["hotspot","pppoe"])for(const event of ["payment","recharge","renewal","welcome","expiry_warning","expired"])for(const channel of ["sms","whatsapp","email"])SETTINGS_RULES["notification_rule_"+type+"_"+event+"_"+channel+"_enabled"]={bool:true};
 function validateSettingValue(key,value,rule){

@@ -205,6 +205,10 @@ async function probeOnce() {
       if (Array.isArray(sessions) && sessions.length) {
         void stampCustomerLastSeen(extractSessionUsernames(sessions));
       }
+      // Best-effort router overload & WAN saturation alert evaluation.
+      try {
+        void require('./routerHealthAlertService').evaluateRouterHealth(state.data).catch(() => {});
+      } catch (_) {}
     } catch (error) {
       state.lastFailureAt = Date.now();
       state.lastError = error && error.message ? error.message : String(error);

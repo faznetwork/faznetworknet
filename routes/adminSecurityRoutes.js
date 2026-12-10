@@ -7,5 +7,7 @@ router.get('/audit-logs',requireRole(['super_admin']),controller.listAuditLogs);
 router.get('/tickets',requireRole(['super_admin','admin','staff']),controller.listTickets);
 router.post('/tickets',requireRole(['super_admin','admin']),controller.createTicket);
 router.patch('/tickets/:id',requireRole(['super_admin','admin']),controller.updateTicket);
+router.patch('/tickets/:id/dispatch',requireRole(['super_admin','admin']),controller.dispatchTicket);
 router.get('/staff',requireRole(['super_admin','admin']),controller.listStaff);
+router.get('/technicians',requireRole(['super_admin','admin','staff']),controller.listTechnicians);
 module.exports=router;

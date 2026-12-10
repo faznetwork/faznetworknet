@@ -2665,4 +2665,77 @@ async function getCustomerMedia(req, res) {
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+async function loadCustomerForInvoice(idOrUsername) {
+  const raw = String(idOrUsername || '').trim();
+  const isNumeric = /^\d+$/.test(raw);
+  const res = isNumeric
+    ? await db.query('SELECT * FROM customers WHERE id=$1 LIMIT 1', [Number(raw)])
+    : await db.query('SELECT * FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1', [raw]);
+  return res.rows?.[0] || null;
+}
+
+async function downloadInvoicePdf(req, res) {
+  try {
+    const customer = await loadCustomerForInvoice(req.params.id);
+    if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
+    const appSettings = require('../services/appSettings');
+    const invoicePdfService = require('../services/invoicePdfService');
+    const [brand, settings] = await Promise.all([
+      appSettings.getBrandSettings().catch(() => ({})),
+      appSettings.getAllSettings().catch(() => ({}))
+    ]);
+    const vatPercent = Number(req.query?.vat || 0);
+    const cycleLabel = String(req.query?.cycle || '').trim().slice(0, 60);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings, vatPercent, cycleLabel });
+    const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
+    const stamp = new Date().toISOString().slice(0, 7);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="FAZ-Invoice-${safeUser}-${stamp}.pdf"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(pdfBuffer);
+  } catch (err) {
+    console.error('[Customer Invoice PDF]', err?.message || err);
+    return res.status(500).json({ success: false, message: 'Unable to generate PDF invoice.' });
+  }
+}
+
+async function emailInvoicePdf(req, res) {
+  try {
+    const customer = await loadCustomerForInvoice(req.params.id);
+    if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
+    const recipient = String(req.body?.email || customer.email || '').trim();
+    if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      return res.status(400).json({ success: false, message: 'Customer does not have a valid email address.' });
+    }
+    const appSettings = require('../services/appSettings');
+    const invoicePdfService = require('../services/invoicePdfService');
+    const emailService = require('../services/emailService');
+    const [brand, settings] = await Promise.all([
+      appSettings.getBrandSettings().catch(() => ({})),
+      appSettings.getAllSettings().catch(() => ({}))
+    ]);
+    const vatPercent = Number(req.body?.vat || 0);
+    const cycleLabel = String(req.body?.cycle || '').trim().slice(0, 60);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings, vatPercent, cycleLabel });
+    const company = brand.company_name || 'FAZ NETWORK';
+    const stamp = new Date().toISOString().slice(0, 7);
+    const filename = `FAZ-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
+    const sendRes = await emailService.sendEmail({
+      to: recipient,
+      subject: `${company} Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`,
+      text: `Dear ${customer.full_name || customer.username},\n\nPlease find attached your monthly broadband invoice from ${company}.\nAccount: ${customer.username}\nPackage: ${customer.package_name || customer.profile || 'Broadband'}\nAmount: BDT ${Number(customer.monthly_bill || 0).toFixed(2)}\n\nThank you,\n${company}`,
+      html: `<p>Dear ${String(customer.full_name || customer.username).replace(/</g, '&lt;')},</p><p>Please find attached your monthly broadband invoice from <strong>${String(company).replace(/</g, '&lt;')}</strong>.</p><p><strong>Account:</strong> ${String(customer.username || '').replace(/</g, '&lt;')}<br><strong>Amount:</strong> BDT ${Number(customer.monthly_bill || 0).toFixed(2)}</p><p>Thank you,<br>${String(company).replace(/</g, '&lt;')}</p>`,
+      event: 'monthly_invoice_pdf',
+      attachments: [{ filename, content: pdfBuffer }]
+    });
+    if (!sendRes || sendRes.success === false) {
+      return res.status(502).json({ success: false, message: sendRes?.error || 'Email delivery failed.' });
+    }
+    return res.json({ success: true, message: `PDF invoice emailed to ${recipient}.`, messageId: sendRes.messageId || null });
+  } catch (err) {
+    console.error('[Customer Invoice Email]', err?.message || err);
+    return res.status(500).json({ success: false, message: 'Unable to email PDF invoice.' });
+  }
+}
+
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, downloadInvoicePdf, emailInvoicePdf, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

@@ -40,6 +40,8 @@ router.post('/:id/wallet/topup-requests/:requestId/approve',requireCustomerOwner
 router.post('/:id/wallet/topup-requests/:requestId/reject',requireCustomerOwnership,requireAdminOnly,controller.rejectTopupRequest);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);
 router.get('/:id/usage-records',requireCustomerOwnership,controller.getCustomerUsageRecords);
+router.get('/:id/invoice/pdf',requireCustomerOwnership,controller.downloadInvoicePdf);
+router.post('/:id/invoice/email',requireCustomerOwnership,requireAdminOnly,controller.emailInvoicePdf);
 router.get('/:id/profile',requireCustomerOwnership,controller.getCustomerProfileById);
 router.post('/:id/sync-mikrotik',requireCustomerOwnership,controller.syncSingleCustomerToMikroTik);
 router.put('/:id',requireCustomerOwnership,controller.updateCustomer);

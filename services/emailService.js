@@ -186,7 +186,7 @@ async function sendSmtpEmail({ recipient, title, html, text, event }, settings, 
 
 const SMTP_NETWORK_ERROR_CODES = new Set(["ETIMEDOUT", "ECONNECTION", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ESOCKET", "ECONNRESET", "EAI_AGAIN"]);
 
-async function sendResendEmail({ recipient, title, html, text, event }, settings, externalSignal) {
+async function sendResendEmail({ recipient, title, html, text, event, attachments }, settings, externalSignal) {
   const { apiKey } = resolveResendApiKey(settings);
   if (!apiKey) { const error = new Error("Resend API key is not configured. Add your Resend API Key in SMS & Alerts -> Email (or set RESEND_API_KEY in the server environment)."); error.code = "ERESEND_NOT_CONFIGURED"; throw error; }
   const securityAlert = event === "admin_login_alert" || event === "admin_logout_alert";
@@ -212,7 +212,13 @@ async function sendResendEmail({ recipient, title, html, text, event }, settings
         to: [recipient], subject: title,
         ...(replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo) ? { reply_to: replyTo } : {}),
         ...(html ? { html: String(html) } : {}),
-        ...(text ? { text: String(text) } : {})
+        ...(text ? { text: String(text) } : {}),
+        ...(Array.isArray(attachments) && attachments.length ? {
+          attachments: attachments.map((a) => ({
+            filename: String(a.filename || "attachment.pdf"),
+            content: Buffer.isBuffer(a.content) ? a.content.toString("base64") : String(a.content || "")
+          }))
+        } : {})
       }),
       signal: controller.signal
     });
@@ -236,7 +242,7 @@ async function sendResendEmail({ recipient, title, html, text, event }, settings
   }
 }
 
-async function sendEmail({ to, subject, html, text, event = "manual", sensitive = false, signal } = {}) {
+async function sendEmail({ to, subject, html, text, event = "manual", sensitive = false, signal, attachments } = {}) {
   const recipient = String(to || "").trim();
   const body = String(text || html || "").slice(0, 4000);
   let result;
@@ -249,12 +255,12 @@ async function sendEmail({ to, subject, html, text, event = "manual", sensitive 
     const useResend = rawMode === RESEND_MODE || (rawMode !== SMTP_MODE && rawMode !== "apps_script" && Boolean(resendResolved.apiKey));
     if (useResend) {
       provider = RESEND_MODE;
-      result = await sendResendEmail({ recipient: validatedRecipient, title, html, text, event }, settings, signal);
+      result = await sendResendEmail({ recipient: validatedRecipient, title, html, text, event, attachments }, settings, signal);
       return result;
     }
     provider = SMTP_MODE;
     try {
-      result = await sendSmtpEmail({ recipient: validatedRecipient, title, html, text, event }, settings, signal);
+      result = await sendSmtpEmail({ recipient: validatedRecipient, title, html, text, event, attachments }, settings, signal);
       return result;
     } catch (smtpError) {
       const smtpCode = String(smtpError && smtpError.code || "");

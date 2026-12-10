@@ -595,6 +595,35 @@ CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_staff_date
 CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_status_created
   ON staff_cash_handovers (status, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(160) NOT NULL,
+  category VARCHAR(30) NOT NULL DEFAULT 'accessory' CHECK (category IN ('onu', 'router', 'splitter', 'cable', 'accessory')),
+  sku_or_model VARCHAR(120),
+  unit VARCHAR(20) NOT NULL DEFAULT 'pcs' CHECK (unit IN ('pcs', 'meters', 'boxes')),
+  quantity_in_stock NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity_in_stock >= 0),
+  low_stock_threshold NUMERIC(12,2) NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),
+  unit_cost NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_items_category ON inventory_items (category);
+
+CREATE TABLE IF NOT EXISTS inventory_movements (
+  id BIGSERIAL PRIMARY KEY,
+  item_id BIGINT NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  movement_type VARCHAR(30) NOT NULL CHECK (movement_type IN ('stock_in', 'assign_customer', 'issue_tech', 'return', 'damaged')),
+  quantity NUMERIC(12,2) NOT NULL CHECK (quantity > 0),
+  serial_or_mac VARCHAR(120),
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  technician_id BIGINT REFERENCES admin_users(id) ON DELETE SET NULL,
+  ownership_type VARCHAR(30) NOT NULL DEFAULT 'internal' CHECK (ownership_type IN ('sold', 'company_asset', 'internal')),
+  note TEXT,
+  created_by VARCHAR(120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_item_created ON inventory_movements (item_id, created_at DESC);
+
 
 -- Enterprise customer 360 audit trail.
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -848,6 +877,11 @@ ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS category VARCHAR(40) NOT NU
 -- Customer-facing tickets: link to the customer row + an admin resolution note.
 ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL;
 ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS admin_note TEXT;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS assigned_staff_name VARCHAR(160);
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS dispatch_status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (dispatch_status IN ('pending', 'assigned', 'on_the_way', 'completed'));
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS completion_note TEXT;
 -- Widen the category CHECK to the customer-facing categories (idempotent).
 DO $$
 DECLARE
@@ -940,6 +974,12 @@ CREATE TABLE IF NOT EXISTS connection_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_connection_requests_status_created ON connection_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_connection_requests_phone ON connection_requests(phone);
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS assigned_to_user_id BIGINT REFERENCES admin_users(id) ON DELETE SET NULL;
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS assigned_staff_name VARCHAR(160);
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS dispatch_status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (dispatch_status IN ('pending', 'assigned', 'on_the_way', 'completed'));
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS completion_note TEXT;
 
 
 -- Email invitations are separate from accounts until OTP verification and password setup succeed.

@@ -2164,6 +2164,7 @@
                         </ul>
                     </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
+                    <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span>Stock Inventory</span></a></li>
                 </ul>
             </li>
 
@@ -2621,6 +2622,26 @@
                   <label class="form-label small fw-semibold" for="oltOutageAlertEmails">Admin Alert Emails</label>
                   <input id="oltOutageAlertEmails" type="text" class="form-control" maxlength="500" placeholder="noc@isp.com (blank = default)">
                 </div>
+              </div>
+            </div>
+          </div>
+          <div class="card border mt-3">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                  <h6 class="fw-bold mb-0"><i class="bi bi-cpu-fill text-warning me-2"></i>Router Overload &amp; WAN Saturation Alerts</h6>
+                  <div class="small text-muted">Alert admins via WhatsApp &amp; Email (using the alert recipients above) when MikroTik CPU, RAM, or WAN bandwidth exceeds thresholds, plus automatic recovery notice.</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" id="routerHealthAlertEnabled" type="checkbox" checked>
+                  <label class="form-check-label fw-semibold" for="routerHealthAlertEnabled">Enabled</label>
+                </div>
+              </div>
+              <div class="row g-3 mt-1">
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerCpuThresholdPct">CPU Threshold (%)</label><input id="routerCpuThresholdPct" type="number" min="50" max="100" class="form-control" value="85"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerRamThresholdPct">RAM Threshold (%)</label><input id="routerRamThresholdPct" type="number" min="50" max="100" class="form-control" value="90"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerWanThresholdPct">WAN Bandwidth (%)</label><input id="routerWanThresholdPct" type="number" min="50" max="100" class="form-control" value="90"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerHealthCooldownMinutes">Cooldown (min)</label><input id="routerHealthCooldownMinutes" type="number" min="1" max="1440" class="form-control" value="30"></div>
               </div>
             </div>
           </div>
@@ -6670,6 +6691,16 @@ async function deletePlan(id,name){
           if(outagePhones)outagePhones.value=String(settings.olt_outage_alert_phones||'');
           const outageEmails=document.getElementById('oltOutageAlertEmails');
           if(outageEmails)outageEmails.value=String(settings.olt_outage_alert_emails||'');
+          const rhEn=document.getElementById('routerHealthAlertEnabled');
+          if(rhEn)rhEn.checked=String(settings.router_health_alert_enabled??'true')!=='false';
+          const rhCpu=document.getElementById('routerCpuThresholdPct');
+          if(rhCpu)rhCpu.value=String(settings.router_cpu_threshold_pct||'85');
+          const rhRam=document.getElementById('routerRamThresholdPct');
+          if(rhRam)rhRam.value=String(settings.router_ram_threshold_pct||'90');
+          const rhWan=document.getElementById('routerWanThresholdPct');
+          if(rhWan)rhWan.value=String(settings.router_wan_threshold_pct||'90');
+          const rhCool=document.getElementById('routerHealthCooldownMinutes');
+          if(rhCool)rhCool.value=String(settings.router_health_cooldown_minutes||'30');
         }
         function toggleSmsProviderFields(){
           let mode=document.getElementById('setSmsMode')?.value||'disabled';
@@ -6943,6 +6974,11 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
           if(document.getElementById('oltOutageCooldownMinutes'))payload.olt_outage_cooldown_minutes=document.getElementById('oltOutageCooldownMinutes').value;
           if(document.getElementById('oltOutageAlertPhones'))payload.olt_outage_alert_phones=document.getElementById('oltOutageAlertPhones').value;
           if(document.getElementById('oltOutageAlertEmails'))payload.olt_outage_alert_emails=document.getElementById('oltOutageAlertEmails').value;
+          if(document.getElementById('routerHealthAlertEnabled'))payload.router_health_alert_enabled=document.getElementById('routerHealthAlertEnabled').checked;
+          if(document.getElementById('routerCpuThresholdPct'))payload.router_cpu_threshold_pct=document.getElementById('routerCpuThresholdPct').value;
+          if(document.getElementById('routerRamThresholdPct'))payload.router_ram_threshold_pct=document.getElementById('routerRamThresholdPct').value;
+          if(document.getElementById('routerWanThresholdPct'))payload.router_wan_threshold_pct=document.getElementById('routerWanThresholdPct').value;
+          if(document.getElementById('routerHealthCooldownMinutes'))payload.router_health_cooldown_minutes=document.getElementById('routerHealthCooldownMinutes').value;
           const apiKey=document.getElementById('setSmsApiKey').value,deviceToken=document.getElementById('setSmsDeviceToken').value,smtpPassword=document.getElementById('smtpPassword').value,resendApiKey=document.getElementById('resendApiKey')?.value||'';
           if(apiKey)payload.sms_api_key=apiKey;if(deviceToken)payload.sms_device_token=deviceToken;if(smtpPassword)payload.smtp_password=smtpPassword;if(resendApiKey)payload.resend_api_key=resendApiKey;
           return payload;
@@ -7242,9 +7278,12 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     const statusCell = canManageTickets
                         ? '<select class="form-select form-select-sm" aria-label="Ticket status" data-ticket-status="' + id + '">' + statusOptions + '</select>'
                         : '<span class="badge ' + (ticket.status === 'resolved' || ticket.status === 'closed' ? 'text-bg-success' : 'text-bg-warning') + '">' + escapeHtml(ticket.status || 'open') + '</span>';
+                    const dStatus = ticket.dispatch_status || 'pending';
+                    const dLabels = {pending:'Pending',assigned:'Assigned',on_the_way:'On the Way',completed:'Completed'};
+                    const dispatchOptions = ['pending','assigned','on_the_way','completed'].map(s => '<option value="' + s + '"' + (dStatus === s ? ' selected' : '') + '>' + dLabels[s] + '</option>').join('');
                     const assigneeCell = canManageTickets
-                        ? '<select class="form-select form-select-sm" aria-label="Assigned staff" data-ticket-assignee="' + id + '">' + staffOptions + '</select>'
-                        : escapeHtml(ticket.assigned_to_username || 'Assigned staff');
+                        ? '<select class="form-select form-select-sm mb-1" aria-label="Assigned staff" data-ticket-assignee="' + id + '">' + staffOptions + '</select><select class="form-select form-select-sm" aria-label="Dispatch status" data-ticket-dispatch="' + id + '">' + dispatchOptions + '</select>'
+                        : escapeHtml(ticket.assigned_to_username || ticket.assigned_staff_name || 'Assigned staff') + ' <span class="badge text-bg-light border">' + escapeHtml(dLabels[dStatus] || dStatus) + '</span>';
                     const noteCell = canManageTickets
                         ? '<textarea class="form-control form-control-sm mt-2" rows="2" maxlength="2000" placeholder="Admin note (shown to the customer)" aria-label="Admin note" data-ticket-note="' + id + '">' + escapeHtml(ticket.admin_note || '') + '</textarea>'
                         : (ticket.admin_note ? '<div class="small mt-1"><strong>Admin note:</strong> ' + escapeHtml(ticket.admin_note) + '</div>' : '');
@@ -7258,6 +7297,22 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                         '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(ticket.created_at) : ticket.created_at || '—') + '</td>' +
                         '<td>' + actionCell + '</td></tr>';
                 }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No tickets in this category.</td></tr>';
+                body.querySelectorAll('[data-ticket-dispatch]').forEach(sel => {
+                    sel.addEventListener('change', async () => {
+                        const id = Number(sel.dataset.ticketDispatch);
+                        const assignee = body.querySelector('[data-ticket-assignee="' + id + '"]')?.value || null;
+                        sel.disabled = true;
+                        try {
+                            await window.jsonFetch('/api/admin/security/tickets/' + id + '/dispatch', {
+                                method: 'PATCH', body: JSON.stringify({ assignedToUserId: assignee, dispatchStatus: sel.value })
+                            });
+                            await window.loadSupportTickets(currentSupportCategory);
+                        } catch (error) {
+                            window.alert(error.message || 'Unable to update ticket dispatch.');
+                            sel.disabled = false;
+                        }
+                    });
+                });
                 body.querySelectorAll('[data-ticket-save]').forEach(button => {
                     button.addEventListener('click', async () => {
                         const id = Number(button.dataset.ticketSave);
@@ -7465,24 +7520,71 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             }
             body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading requests…</td></tr>';
             try {
-                const data = await window.jsonFetch('/api/admin/connection-requests?status=' + encodeURIComponent(filter));
+                const [data, techRes] = await Promise.all([
+                    window.jsonFetch('/api/admin/connection-requests?status=' + encodeURIComponent(filter)),
+                    window.jsonFetch('/api/admin/security/technicians').catch(() => ({ technicians: [] }))
+                ]);
                 const requests = Array.isArray(data.requests) ? data.requests : [];
+                const technicians = Array.isArray(techRes?.technicians) ? techRes.technicians : [];
                 const statusLabels = {pending:'Pending',contacted:'Contacted',installed:'Installed',cancelled:'Cancelled'};
+                const dispatchLabels = {pending:'Pending',assigned:'Assigned',on_the_way:'On the Way',completed:'Completed'};
                 body.innerHTML = requests.length ? requests.map(request => {
                     const id = Number(request.id);
                     const statusOptions = ['pending','contacted','installed','cancelled'].map(s =>
                         '<option value="' + s + '"' + (request.status === s ? ' selected' : '') + '>' + statusLabels[s] + '</option>'
                     ).join('');
+                    const dStatus = request.dispatch_status || 'pending';
+                    const dispatchOptions = ['pending','assigned','on_the_way','completed'].map(s =>
+                        '<option value="' + s + '"' + (dStatus === s ? ' selected' : '') + '>' + dispatchLabels[s] + '</option>'
+                    ).join('');
+                    const techOptions = '<option value="">Assign technician…</option>' + technicians.map(t => {
+                        const val = t.userId ? ('u:' + t.userId + ':' + t.name) : ('n:' + t.name);
+                        const sel = (request.assigned_to_user_id && String(request.assigned_to_user_id) === String(t.userId)) || (request.assigned_staff_name && request.assigned_staff_name === t.name);
+                        return '<option value="' + escapeHtml(val) + '"' + (sel ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>';
+                    }).join('');
                     const badgeClass = request.status === 'installed' ? 'text-bg-success' : request.status === 'cancelled' ? 'text-bg-secondary' : request.status === 'contacted' ? 'text-bg-info' : 'text-bg-warning';
-                    return '<tr><td><strong>' + escapeHtml(request.name || '—') + '</strong></td>' +
+                    const dBadgeClass = dStatus === 'completed' ? 'text-bg-success' : dStatus === 'on_the_way' ? 'text-bg-primary' : dStatus === 'assigned' ? 'text-bg-info' : 'text-bg-light border text-dark';
+                    return '<tr><td><strong>' + escapeHtml(request.name || '—') + '</strong><div class="small mt-1"><span class="badge ' + dBadgeClass + '">Dispatch: ' + escapeHtml(dispatchLabels[dStatus] || dStatus) + '</span>' + (request.assigned_staff_name ? ' <span class="text-muted">· ' + escapeHtml(request.assigned_staff_name) + '</span>' : '') + '</div></td>' +
                         '<td class="text-nowrap">' + escapeHtml(request.phone || '—') + '</td>' +
                         '<td>' + escapeHtml(request.address || '—') + '</td>' +
                         '<td>' + escapeHtml(request.area || '—') + '</td>' +
                         '<td>' + escapeHtml(request.package_name || '—') + (request.package_price != null ? '<div class="small text-muted">৳' + escapeHtml(String(request.package_price)) + '</div>' : '') + '</td>' +
                         '<td><span class="badge ' + badgeClass + '">' + escapeHtml(statusLabels[request.status] || request.status || 'pending') + '</span><select class="form-select form-select-sm mt-1" aria-label="Request status" data-request-status="' + id + '">' + statusOptions + '</select></td>' +
-                        '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</td>' +
+                        '<td class="text-nowrap"><select class="form-select form-select-sm mb-1" aria-label="Technician" data-request-tech="' + id + '">' + techOptions + '</select><select class="form-select form-select-sm" aria-label="Dispatch status" data-request-dispatch="' + id + '">' + dispatchOptions + '</select></td>' +
                         '<td><button type="button" class="btn btn-sm btn-outline-success text-nowrap" data-request-view="' + id + '">View</button></td></tr>';
                 }).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No connection requests in this status.</td></tr>';
+                const saveDispatch = async (id, techEl, statusEl) => {
+                    const rawTech = String(techEl?.value || '');
+                    let assignedToUserId = null, assignedStaffName = null;
+                    if (rawTech.startsWith('u:')) { const parts = rawTech.split(':'); assignedToUserId = Number(parts[1]); assignedStaffName = parts.slice(2).join(':'); }
+                    else if (rawTech.startsWith('n:')) { assignedStaffName = rawTech.slice(2); }
+                    const dispatchStatus = statusEl?.value || (assignedStaffName ? 'assigned' : 'pending');
+                    if (techEl) techEl.disabled = true;
+                    if (statusEl) statusEl.disabled = true;
+                    try {
+                        await window.jsonFetch('/api/admin/connection-requests/' + id + '/dispatch', { method: 'PATCH', body: JSON.stringify({ assignedToUserId, assignedStaffName, dispatchStatus }) });
+                        await window.loadConnectionRequests(filter);
+                    } catch (err) {
+                        window.alert(err.message || 'Unable to update technician dispatch.');
+                        if (techEl) techEl.disabled = false;
+                        if (statusEl) statusEl.disabled = false;
+                    }
+                };
+                body.querySelectorAll('[data-request-tech]').forEach(sel => {
+                    sel.addEventListener('change', () => {
+                        const id = Number(sel.dataset.requestTech);
+                        const statusEl = body.querySelector('[data-request-dispatch="' + id + '"]');
+                        if (statusEl && statusEl.value === 'pending' && sel.value) statusEl.value = 'assigned';
+                        void saveDispatch(id, sel, statusEl);
+                    });
+                });
+                body.querySelectorAll('[data-request-dispatch]').forEach(sel => {
+                    sel.addEventListener('change', () => {
+                        const id = Number(sel.dataset.requestDispatch);
+                        const techEl = body.querySelector('[data-request-tech="' + id + '"]');
+                        void saveDispatch(id, techEl, sel);
+                    });
+                });
                 body.querySelectorAll('[data-request-status]').forEach(select => {
                     select.addEventListener('change', async () => {
                         const id = Number(select.dataset.requestStatus);
@@ -8420,6 +8522,170 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             });
 
             await loadData();
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
+        window.loadStockInventoryModule = async function loadStockInventoryModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('Stock Inventory');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            const role = String(document.body?.dataset?.userRole || '').toLowerCase();
+            const canEdit = role === 'super_admin' || role === 'admin';
+            const fmtTk = (v) => '৳' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            dynamic.innerHTML = `<section class="admin-view p-3" id="stockInventoryView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold">CORE SYSTEM / WAREHOUSE OPERATIONS</div>
+                  <h3 class="mb-1">Hardware &amp; Warehouse Stock Inventory</h3>
+                  <div class="text-muted small">Track ONUs, routers, splitters, fiber drop cable, atomic stock movements, and low-stock alerts.</div>
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="invRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                  ${canEdit ? '<button type="button" class="btn btn-success btn-sm" id="invToggleAddBtn"><i class="bi bi-plus-lg me-1"></i>Add Stock Item</button>' : ''}
+                  ${canEdit ? '<button type="button" class="btn btn-primary btn-sm" id="invToggleMoveBtn"><i class="bi bi-arrow-left-right me-1"></i>Record Movement</button>' : ''}
+                </div>
+              </div>
+              <div id="invFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+
+              <div id="invAddCard" class="card border shadow-sm mb-3 d-none"><div class="card-body">
+                <h6 class="fw-bold mb-3">Add Hardware / Stock Item</h6>
+                <form id="invAddForm" class="row g-2 align-items-end">
+                  <div class="col-md-3"><label class="form-label small fw-semibold" for="invName">Item Name</label><input id="invName" class="form-control form-control-sm" required placeholder="e.g. V-SOL EPON ONU"></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invCategory">Category</label><select id="invCategory" class="form-select form-select-sm"><option value="onu">ONU</option><option value="router">Router</option><option value="splitter">Splitter</option><option value="cable">Cable</option><option value="accessory">Accessory</option></select></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invSku">SKU / Model</label><input id="invSku" class="form-control form-control-sm" placeholder="Optional"></div>
+                  <div class="col-md-1"><label class="form-label small fw-semibold" for="invUnit">Unit</label><select id="invUnit" class="form-select form-select-sm"><option value="pcs">pcs</option><option value="meters">meters</option><option value="boxes">boxes</option></select></div>
+                  <div class="col-md-1"><label class="form-label small fw-semibold" for="invQty">Stock</label><input id="invQty" type="number" step="0.01" min="0" class="form-control form-control-sm" value="0"></div>
+                  <div class="col-md-1"><label class="form-label small fw-semibold" for="invLow">Low ≤</label><input id="invLow" type="number" step="0.01" min="0" class="form-control form-control-sm" value="5"></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invCost">Unit Cost (৳)</label><input id="invCost" type="number" step="0.01" min="0" class="form-control form-control-sm" value="0"></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invAddCancel">Cancel</button><button type="submit" class="btn btn-success btn-sm">Save Item</button></div>
+                </form>
+              </div></div>
+
+              <div id="invMoveCard" class="card border shadow-sm mb-3 d-none"><div class="card-body">
+                <h6 class="fw-bold mb-3">Record Stock Movement (Atomic Transaction)</h6>
+                <form id="invMoveForm" class="row g-2 align-items-end">
+                  <div class="col-md-3"><label class="form-label small fw-semibold" for="invMoveItem">Item</label><select id="invMoveItem" class="form-select form-select-sm" required></select></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveType">Movement</label><select id="invMoveType" class="form-select form-select-sm"><option value="stock_in">Stock In (+)</option><option value="assign_customer">Assign Customer (−)</option><option value="issue_tech">Issue to Tech (−)</option><option value="return">Return (+)</option><option value="damaged">Damaged (−)</option></select></div>
+                  <div class="col-md-1"><label class="form-label small fw-semibold" for="invMoveQty">Qty</label><input id="invMoveQty" type="number" step="0.01" min="0.01" class="form-control form-control-sm" value="1" required></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveOwnership">Ownership</label><select id="invMoveOwnership" class="form-select form-select-sm"><option value="internal">Internal</option><option value="company_asset">Company Asset</option><option value="sold">Sold</option></select></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveSerial">Serial / MAC</label><input id="invMoveSerial" class="form-control form-control-sm" placeholder="Optional"></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveNote">Note</label><input id="invMoveNote" class="form-control form-control-sm" placeholder="Customer / Tech ref"></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invMoveCancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Apply Movement</button></div>
+                </form>
+              </div></div>
+
+              <div class="row g-3 mb-3" id="invKpiRow"></div>
+              <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2"><strong class="small">Warehouse Stock Items</strong><select id="invCatFilter" class="form-select form-select-sm" style="width:auto"><option value="all">All Categories</option><option value="onu">ONU</option><option value="router">Router</option><option value="splitter">Splitter</option><option value="cable">Cable</option><option value="accessory">Accessory</option></select></div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Item</th><th>Category</th><th>SKU / Model</th><th class="text-end">In Stock</th><th class="text-end">Low Alert ≤</th><th class="text-end">Unit Cost</th><th>Status</th><th class="text-end">Action</th></tr></thead><tbody id="invItemsBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading inventory…</td></tr></tbody></table></div>
+              </div>
+              <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white fw-bold small">Recent Stock Movements</div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Time</th><th>Item</th><th>Movement</th><th class="text-end">Qty</th><th>Ownership</th><th>Serial / MAC</th><th>Note</th><th>By</th></tr></thead><tbody id="invMovesBody"></tbody></table></div>
+              </div>
+            </section>`;
+
+            const loadInv = async () => {
+                const cat = document.getElementById('invCatFilter')?.value || 'all';
+                const fb = document.getElementById('invFeedback');
+                try {
+                    const res = await jsonFetch('/api/inventory?category=' + encodeURIComponent(cat));
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load inventory');
+                    const s = res.summary || {};
+                    document.getElementById('invKpiRow').innerHTML = `
+                      <div class="col-4"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Total SKUs</div><div class="fs-4 fw-bold">${esc(s.totalItems || 0)}</div></div></div></div>
+                      <div class="col-4"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Low Stock Alerts</div><div class="fs-4 fw-bold ${(s.lowStockCount || 0) > 0 ? 'text-danger' : 'text-success'}">${esc(s.lowStockCount || 0)}</div></div></div></div>
+                      <div class="col-4"><div class="card border-0 shadow-sm"><div class="card-body"><div class="small text-muted">Warehouse Value</div><div class="fs-4 fw-bold text-primary">${esc(fmtTk(s.totalValue || 0))}</div></div></div></div>`;
+                    const items = Array.isArray(res.items) ? res.items : [];
+                    const sel = document.getElementById('invMoveItem');
+                    if (sel) sel.innerHTML = items.map(i => `<option value="${esc(i.id)}">${esc(i.name)} (${esc(i.quantity_in_stock)} ${esc(i.unit)})</option>`).join('');
+                    document.getElementById('invItemsBody').innerHTML = items.length ? items.map(i => {
+                        const low = Number(i.quantity_in_stock) <= Number(i.low_stock_threshold);
+                        return `<tr>
+                          <td class="fw-semibold">${esc(i.name)}</td>
+                          <td><span class="badge text-bg-light border text-uppercase">${esc(i.category)}</span></td>
+                          <td class="small text-muted">${esc(i.sku_or_model || '—')}</td>
+                          <td class="text-end fw-bold ${low ? 'text-danger' : 'text-success'}">${esc(i.quantity_in_stock)} ${esc(i.unit)}</td>
+                          <td class="text-end small text-muted">${esc(i.low_stock_threshold)}</td>
+                          <td class="text-end small">${esc(fmtTk(i.unit_cost))}</td>
+                          <td><span class="badge ${low ? 'text-bg-danger' : 'text-bg-success'}">${low ? 'Low Stock' : 'Healthy'}</span></td>
+                          <td class="text-end">${canEdit ? `<button type="button" class="btn btn-sm btn-outline-danger" data-inv-del="${esc(i.id)}"><i class="bi bi-trash"></i></button>` : '—'}</td>
+                        </tr>`;
+                    }).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No inventory items yet. Click Add Stock Item to begin.</td></tr>';
+                    const moves = Array.isArray(res.movements) ? res.movements : [];
+                    document.getElementById('invMovesBody').innerHTML = moves.length ? moves.map(m => `<tr>
+                      <td class="small">${esc(m.created_at ? new Date(m.created_at).toLocaleString() : '—')}</td>
+                      <td class="fw-semibold">${esc(m.item_name)}</td>
+                      <td><span class="badge ${['stock_in','return'].includes(m.movement_type) ? 'text-bg-success' : 'text-bg-warning text-dark'}">${esc(m.movement_type)}</span></td>
+                      <td class="text-end fw-semibold">${esc(m.quantity)} ${esc(m.item_unit || '')}</td>
+                      <td class="small text-muted">${esc(m.ownership_type)}</td>
+                      <td class="small"><code>${esc(m.serial_or_mac || '—')}</code></td>
+                      <td class="small text-muted">${esc(m.note || '—')}</td>
+                      <td class="small text-muted">${esc(m.created_by || '—')}</td>
+                    </tr>`).join('') : '<tr><td colspan="8" class="text-center text-muted py-3">No stock movements recorded yet.</td></tr>';
+                    dynamic.querySelectorAll('[data-inv-del]').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            if (!confirm('Delete this inventory item and its movement history?')) return;
+                            try { await jsonFetch('/api/inventory/items/' + encodeURIComponent(btn.dataset.invDel), { method: 'DELETE' }); await loadInv(); }
+                            catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Delete failed'; } }
+                        });
+                    });
+                } catch (err) {
+                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Unable to load inventory'; }
+                }
+            };
+
+            document.getElementById('invToggleAddBtn')?.addEventListener('click', () => document.getElementById('invAddCard')?.classList.toggle('d-none'));
+            document.getElementById('invAddCancel')?.addEventListener('click', () => document.getElementById('invAddCard')?.classList.add('d-none'));
+            document.getElementById('invToggleMoveBtn')?.addEventListener('click', () => document.getElementById('invMoveCard')?.classList.toggle('d-none'));
+            document.getElementById('invMoveCancel')?.addEventListener('click', () => document.getElementById('invMoveCard')?.classList.add('d-none'));
+            document.getElementById('invRefreshBtn')?.addEventListener('click', () => void loadInv());
+            document.getElementById('invCatFilter')?.addEventListener('change', () => void loadInv());
+            document.getElementById('invAddForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const fb = document.getElementById('invFeedback');
+                try {
+                    const r = await jsonFetch('/api/inventory/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                        name: document.getElementById('invName').value,
+                        category: document.getElementById('invCategory').value,
+                        skuOrModel: document.getElementById('invSku').value,
+                        unit: document.getElementById('invUnit').value,
+                        quantityInStock: document.getElementById('invQty').value,
+                        lowStockThreshold: document.getElementById('invLow').value,
+                        unitCost: document.getElementById('invCost').value
+                    }) });
+                    if (!r || r.success === false) throw new Error(r?.message || 'Save failed');
+                    e.target.reset();
+                    document.getElementById('invAddCard')?.classList.add('d-none');
+                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Item added.'; }
+                    await loadInv();
+                } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Save failed'; } }
+            });
+            document.getElementById('invMoveForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const fb = document.getElementById('invFeedback');
+                try {
+                    const r = await jsonFetch('/api/inventory/movements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                        itemId: document.getElementById('invMoveItem').value,
+                        movementType: document.getElementById('invMoveType').value,
+                        quantity: document.getElementById('invMoveQty').value,
+                        ownershipType: document.getElementById('invMoveOwnership').value,
+                        serialOrMac: document.getElementById('invMoveSerial').value,
+                        note: document.getElementById('invMoveNote').value
+                    }) });
+                    if (!r || r.success === false) throw new Error(r?.message || 'Movement failed');
+                    e.target.reset();
+                    document.getElementById('invMoveCard')?.classList.add('d-none');
+                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Movement saved.'; }
+                    await loadInv();
+                } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Movement failed'; } }
+            });
+            await loadInv();
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
         };
         window.loadVpnModule = async function() {
@@ -12652,6 +12918,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'vpn-port-forwarding') return { view: 'vpn-port-forwarding' };
                 if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
                 if (route.view === 'cash-handovers') return { view: 'cash-handovers' };
+                if (route.view === 'stock-inventory') return { view: 'stock-inventory' };
                 if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps', 'connection-requests', 'mac-reset-requests', 'package-change-requests'].indexOf(route.view) !== -1) {
                     return { view: route.view };
                 }
@@ -12730,7 +12997,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/network/pop-management': { view: 'pop-management' },
                     '/admin/resellers/accounts': { view: 'reseller-accounts' },
                     '/admin/reports/ipdr': { view: 'ipdr-reports' },
-                    '/admin/reports/cash-handovers': { view: 'cash-handovers' }
+                    '/admin/reports/cash-handovers': { view: 'cash-handovers' },
+                    '/admin/operations/stock-inventory': { view: 'stock-inventory' }
                 };
                 return Object.prototype.hasOwnProperty.call(routes, path) ? cleanRoute(routes[path]) : null;
             }
@@ -12825,6 +13093,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'vpn-port-forwarding') return '/admin/vpn/port-forwarding';
                 if (normalized.view === 'ipdr-reports') return '/admin/reports/ipdr';
                 if (normalized.view === 'cash-handovers') return '/admin/reports/cash-handovers';
+                if (normalized.view === 'stock-inventory') return '/admin/operations/stock-inventory';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
                     const modulePaths = {
                         'usage': '/admin/monitor/usage',
@@ -12917,6 +13186,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
                     case 'ipdr-reports': return callIfAvailable('loadIpdrReportsModule');
                     case 'cash-handovers': return callIfAvailable('loadCashHandoverModule');
+                    case 'stock-inventory': return callIfAvailable('loadStockInventoryModule');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
                     case 'settings':
                         if (typeof window.switchView !== 'function' || typeof window.showGeneralSettingsSection !== 'function') return false;

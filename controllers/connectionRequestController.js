@@ -161,6 +161,23 @@ async function updateRequest(req, res) {
   }
 }
 
+async function dispatchRequest(req, res) {
+  try {
+    const dispatchService = require('../services/dispatchService');
+    const updated = await dispatchService.updateDispatch({
+      table: 'connection_requests',
+      id: req.params.id,
+      assignedToUserId: req.body?.assignedToUserId ?? req.body?.assigned_to_user_id,
+      assignedStaffName: req.body?.assignedStaffName ?? req.body?.assigned_staff_name,
+      dispatchStatus: req.body?.dispatchStatus ?? req.body?.dispatch_status,
+      completionNote: req.body?.completionNote ?? req.body?.completion_note
+    });
+    return res.json({ success: true, message: 'Dispatch updated.', request: updated });
+  } catch (error) {
+    return res.status(error?.statusCode || 500).json({ success: false, message: error?.message || 'Unable to update dispatch.' });
+  }
+}
+
 module.exports = {
   renderNewConnectionPage,
   submitConnectionRequest,
@@ -168,6 +185,7 @@ module.exports = {
   listConnectionRequests: listRequests,
   getConnectionRequest: getRequest,
   updateConnectionRequest: updateRequest,
+  dispatchConnectionRequest: dispatchRequest,
   fetchPublicPackages,
   STATUSES,
   validateConnectionRequest,

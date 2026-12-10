@@ -107,4 +107,21 @@ async function listStaff(req,res){
   try{const result=await db.query("SELECT id,username,email FROM admin_users WHERE role='staff' AND status='active' ORDER BY username ASC");return res.json({success:true,staff:result.rows});}
   catch(error){return res.status(500).json({success:false,message:'Unable to load staff list.'});}
 }
-module.exports={listAuditLogs,listTickets,createTicket,updateTicket,listStaff};
+async function listTechnicians(req,res){
+  try{const technicians=await require('../services/dispatchService').listTechnicians();return res.json({success:true,technicians});}
+  catch(error){return res.status(500).json({success:false,message:'Unable to load technicians.'});}
+}
+async function dispatchTicket(req,res){
+  try{
+    const updated=await require('../services/dispatchService').updateDispatch({
+      table:'support_tickets',
+      id:req.params.id,
+      assignedToUserId:req.body?.assignedToUserId??req.body?.assigned_to_user_id,
+      assignedStaffName:req.body?.assignedStaffName??req.body?.assigned_staff_name,
+      dispatchStatus:req.body?.dispatchStatus??req.body?.dispatch_status,
+      completionNote:req.body?.completionNote??req.body?.completion_note
+    });
+    return res.json({success:true,message:'Ticket dispatch updated.',ticket:updated});
+  }catch(error){return res.status(error?.statusCode||500).json({success:false,message:error?.message||'Unable to update ticket dispatch.'});}
+}
+module.exports={listAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket};

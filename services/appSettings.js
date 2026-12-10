@@ -24,7 +24,12 @@ const DEFAULTS={
  olt_outage_alert_phones:"",
  olt_outage_alert_emails:"",
  ipdr_retention_days:"180",
- router_backup_retention_days:"30"
+ router_backup_retention_days:"30",
+ router_health_alert_enabled:"true",
+ router_cpu_threshold_pct:"85",
+ router_ram_threshold_pct:"90",
+ router_wan_threshold_pct:"90",
+ router_health_cooldown_minutes:"30"
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}
