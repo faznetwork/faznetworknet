@@ -43,8 +43,22 @@
         const created=inv.created_at?new Date(inv.created_at).toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}):'—';
         const expires=inv.expires_at?new Date(inv.expires_at).toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}):'—';
         const canCancel=inv.status==='pending';
-        return '<tr><td>'+esc(inv.email)+'</td><td>'+esc(inv.role)+'</td><td>'+esc(created)+'</td><td>'+esc(expires)+'</td><td>'+(canCancel?'<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-invitation="'+Number(inv.id)+'" data-invitation-email="'+esc(inv.email)+'"><i class="bi bi-x-circle me-1"></i>Cancel</button>':'<span class="badge text-bg-danger">Email failed</span>')+'</td></tr>';
+        const statusBadge=inv.status==='failed'?'<span class="badge text-bg-danger me-1">Email failed</span>':'';
+        const resendBtn='<button class="btn btn-sm btn-outline-primary me-1" type="button" data-resend-pending-invitation="'+Number(inv.id)+'" data-invitation-email="'+esc(inv.email)+'"><i class="bi bi-send me-1"></i>Resend</button>';
+        const cancelBtn=canCancel?'<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-invitation="'+Number(inv.id)+'" data-invitation-email="'+esc(inv.email)+'"><i class="bi bi-x-circle me-1"></i>Cancel</button>':'';
+        return '<tr><td>'+esc(inv.email)+'</td><td>'+esc(inv.role)+'</td><td>'+esc(created)+'</td><td>'+esc(expires)+'</td><td>'+statusBadge+resendBtn+cancelBtn+'</td></tr>';
       }).join('')||'<tr><td colspan="5" class="text-center text-muted py-4">No pending invitations.</td></tr>';
+      tbody.querySelectorAll('[data-resend-pending-invitation]').forEach(button=>button.addEventListener('click',async()=>{
+        if(!window.confirm('Resend the invitation email to '+button.dataset.invitationEmail+'?'))return;
+        button.disabled=true;
+        try{
+          const response=await fetch('/api/admin/users/invitations/'+button.dataset.resendPendingInvitation+'/resend',{method:'POST',credentials:'same-origin',headers:{Accept:'application/json'}});
+          const data=await response.json();
+          if(!response.ok||!data.success)throw new Error(data.message||'Unable to resend invitation email.');
+          window.alert(data.message||'Invitation email resent.');
+          await window.loadStaffInvitations();
+        }catch(error){window.alert(error.message);await window.loadStaffInvitations();}
+      }));
       tbody.querySelectorAll('[data-cancel-invitation]').forEach(button=>button.addEventListener('click',async()=>{
         if(!window.confirm('Cancel the invitation for '+button.dataset.invitationEmail+'? The link will stop working.'))return;
         button.disabled=true;
@@ -146,8 +160,11 @@
       const payload=Object.fromEntries(new FormData(form).entries());
       const response=await fetch('/api/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
       const data=await response.json();
-      if(!response.ok||!data.success)throw new Error(data.message||'Unable to create account.');
-      result.className='small text-success';result.textContent=data.message||'Invitation sent.';form.reset();
+      if(!response.ok||!data.success){
+        await window.loadStaffInvitations();
+        throw new Error(data.message||'Unable to send invitation.');
+      }
+      result.className='small text-success';result.textContent=data.message||'Invitation email sent.';form.reset();
       await window.loadStaffInvitations();
       await window.loadStaffManagement();
     }catch(error){result.className='small text-danger';result.textContent=error.message;}

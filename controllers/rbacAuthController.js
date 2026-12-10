@@ -391,21 +391,65 @@ async function listUsers(req, res) {
   }
 }
 
-async function sendInvitationEmail(invitation, rawToken, client = null) {
-  const configuredBase = String(process.env.BASE_URL || process.env.APP_URL || 'https://faznetwork.com').trim().replace(/\/+$/, '');
+function resolveInviteBaseUrl(req = null) {
+  const configured = String(process.env.BASE_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  let candidate = configured;
+  if (!candidate && req && typeof req.get === 'function') {
+    const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    if (host) candidate = (proto === 'http' || proto === 'https' ? proto : 'https') + '://' + host;
+  }
+  if (!candidate) candidate = 'https://faznetwork.com';
   let base;
-  try { base = new URL(configuredBase); } catch { throw new Error('PUBLIC_BASE_URL is invalid.'); }
-  if (base.protocol !== 'https:' && base.hostname !== 'localhost') throw new Error('PUBLIC_BASE_URL must use HTTPS.');
-  const link = base.toString().replace(/\/+$/, '') + '/invite/' + encodeURIComponent(rawToken);
-  const roleLabel = invitation.role === 'super_admin' ? 'Super Admin' : invitation.role === 'admin' ? 'Admin' : 'Staff';
-  const title = 'Invitation to FAZ NETWORK';
-  const text = 'Hello,\n\nYou have been invited to join FAZ NETWORK as ' + roleLabel + '. Accept the invitation and activate your account here: ' + link + '\n\nThis invitation expires in 24 hours.';
-  const html = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px"><h2>FAZ NETWORK</h2><p>Hello,</p><p>You have been invited to join as <b>' + escapeHtml(roleLabel) + '</b>.</p><p><a href="' + escapeHtml(link) + '" style="background:#047857;color:white;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:700">Accept invitation</a></p><p>If the button does not work, copy this link:</p><p style="word-break:break-all">' + escapeHtml(link) + '</p><p>This invitation expires in 24 hours.</p></div>';
-  return require('../services/emailOutboxService').enqueueEmail({
-    to: invitation.email, subject: title, text, html, event: 'admin_invitation',
-    sensitive: true, expiresAt: invitation.expires_at,
-    idempotencyKey: 'admin-invitation:' + String(invitation.id), client
+  try { base = new URL(candidate); } catch { throw new Error('BASE_URL is invalid.'); }
+  const isLocal = base.hostname === 'localhost' || base.hostname === '127.0.0.1';
+  if (base.protocol !== 'https:' && !isLocal) throw new Error('BASE_URL must use HTTPS.');
+  return base.toString().replace(/\/+$/, '');
+}
+
+function roleSummaryFor(role) {
+  if (role === 'super_admin') return { label: 'Super Admin', permissions: 'Full system administration, routers, OLTs, billing, and staff management' };
+  if (role === 'admin') return { label: 'Admin', permissions: 'Customer management, billing, reports, payments, and staff invitations' };
+  return { label: 'Staff', permissions: 'Customer directory viewing, live status checks, and support ticket handling' };
+}
+
+async function sendInvitationEmail(invitation, rawToken, req = null) {
+  const baseUrl = resolveInviteBaseUrl(req);
+  const link = baseUrl + '/invite/' + encodeURIComponent(rawToken);
+  const { label: roleLabel, permissions: rolePermissions } = roleSummaryFor(invitation.role);
+  const title = 'Invitation to join FAZ NETWORK (' + roleLabel + ')';
+  const text =
+    'Hello,\n\n' +
+    'You have been invited to join FAZ NETWORK as ' + roleLabel + '.\n' +
+    'Permissions: ' + rolePermissions + '.\n\n' +
+    'Accept the invitation and set up your account here:\n' + link + '\n\n' +
+    'This invitation link expires in 24 hours.';
+  const html =
+    '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px;color:#0f172a;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px">' +
+    '<h2 style="margin:0 0 12px;color:#0f172a">FAZ NETWORK</h2>' +
+    '<p style="margin:0 0 12px">Hello,</p>' +
+    '<p style="margin:0 0 8px">You have been invited to join the FAZ NETWORK admin portal as <b>' + escapeHtml(roleLabel) + '</b>.</p>' +
+    '<p style="margin:0 0 20px;font-size:13px;color:#475569"><b>Role scope:</b> ' + escapeHtml(rolePermissions) + '.</p>' +
+    '<p style="margin:0 0 20px"><a href="' + escapeHtml(link) + '" style="display:inline-block;background:#047857;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700">Accept Invitation &amp; Set Password</a></p>' +
+    '<p style="margin:0 0 6px;font-size:13px;color:#475569">If the button does not work, copy and open this link:</p>' +
+    '<p style="margin:0 0 16px;word-break:break-all;font-size:13px;color:#1d4ed8">' + escapeHtml(link) + '</p>' +
+    '<p style="margin:0;font-size:12px;color:#64748b">This invitation expires in 24 hours. If you did not expect this email, you can safely ignore it.</p>' +
+    '</div>';
+  const result = await require('../services/emailService').sendEmail({
+    to: invitation.email,
+    subject: title,
+    text,
+    html,
+    event: 'admin_invitation',
+    sensitive: true
   });
+  if (!result || result.success !== true) {
+    const err = new Error(String(result?.error || 'Email provider rejected the invitation email.'));
+    err.code = String(result?.code || 'EMAIL_DELIVERY_FAILED');
+    err.provider = result?.provider || null;
+    throw err;
+  }
+  return result;
 }
 
 async function createUser(req, res) {
@@ -478,15 +522,35 @@ async function createUser(req, res) {
         error.code = 'INVITATION_ROW_NOT_CREATED';
         throw error;
       }
-      await sendInvitationEmail(invitation.rows[0], rawToken, client);
       return invitation;
     });
 
-    await writeAudit(req, 'admin_invitation_created', null, { email, role, invitationId: created.rows[0].id });
+    const createdRow = created.rows[0];
+    let delivery;
+    try {
+      delivery = await sendInvitationEmail(createdRow, rawToken, req);
+    } catch (mailError) {
+      const mailMsg = String(mailError?.message || mailError || 'Email delivery failed.');
+      console.error('[RBAC] Sub-staff invitation email failed:', { invitationId: createdRow.id, email, code: mailError?.code || 'EMAIL_DELIVERY_FAILED', message: mailMsg });
+      await db.query("UPDATE admin_invitations SET status='failed', updated_at=NOW() WHERE id=$1", [createdRow.id]).catch(() => {});
+      await writeAudit(req, 'admin_invitation_email_failed', null, { email, role, invitationId: createdRow.id, code: mailError?.code || 'EMAIL_DELIVERY_FAILED', error: mailMsg.slice(0, 300) });
+      return res.status(502).json({
+        success: false,
+        emailSent: false,
+        code: String(mailError?.code || 'EMAIL_DELIVERY_FAILED'),
+        invitation: { ...createdRow, status: 'failed' },
+        message: 'Invitation email could not be delivered to ' + email + ': ' + mailMsg
+      });
+    }
+
+    await writeAudit(req, 'admin_invitation_created', null, { email, role, invitationId: createdRow.id, provider: delivery.provider || 'resend', messageId: delivery.messageId || null });
     return res.status(201).json({
       success: true,
-      invitation: created.rows[0],
-      message: 'Invitation email queued for ' + email + '. Delivery is asynchronous; the account will be created when the invitation link is accepted and a password is set.'
+      emailSent: true,
+      provider: delivery.provider || 'resend',
+      messageId: delivery.messageId || null,
+      invitation: createdRow,
+      message: 'Invitation email sent to ' + email + '. The account will be activated when the recipient accepts the link and sets a password.'
     });
   } catch (error) {
     const message = String(error?.message || error || 'Unknown invitation creation error');
@@ -543,19 +607,75 @@ async function resendInvitation(req,res) {
     const expiresAt=new Date(Date.now()+24*60*60*1000);
     const invite=await db.withTransaction(async client=>{
       await client.query("UPDATE admin_invitations SET status='cancelled',token_hash=NULL,otp_code_hash=NULL,otp_expires_at=NULL,updated_at=NOW() WHERE target_user_id=$1 AND status='pending'",[id]);
-      const inserted=await client.query("INSERT INTO admin_invitations (username,email,role,target_user_id,token_hash,status,created_by,expires_at) VALUES ($1,$2,$3,$4,$5,'pending',$6,$7) RETURNING id,username,email,role,status,created_at,expires_at",[user.username,user.email,user.role,id,tokenHash,String(req.session.adminUser||'owner'),expiresAt]);
+      const inserted=await client.query("INSERT INTO admin_invitations (email,role,target_user_id,token_hash,status,created_by,expires_at) VALUES ($1,$2,$3,$4,'pending',$5,$6) RETURNING id,username,email,role,status,created_at,expires_at",[user.email,user.role,id,tokenHash,String(req.session.adminUser||'owner'),expiresAt]);
       if(!inserted.rows.length)throw new Error('Replacement invitation was not created.');
-      await sendInvitationEmail(inserted.rows[0],rawToken,client);
       return inserted;
     });
-    await writeAudit(req,'admin_invitation_resent',id,{invitationId:invite.rows[0].id,email:user.email,role:user.role});
-    return res.json({success:true,message:'Invitation email queued for '+user.email+'.'});
+    const inviteRow = invite.rows[0];
+    let delivery;
+    try {
+      delivery = await sendInvitationEmail(inviteRow, rawToken, req);
+    } catch (mailError) {
+      const mailMsg = String(mailError?.message || mailError || 'Email delivery failed.');
+      console.error('[RBAC invitation] Resend email failed:', { invitationId: inviteRow.id, email: user.email, code: mailError?.code || 'EMAIL_DELIVERY_FAILED', message: mailMsg });
+      await db.query("UPDATE admin_invitations SET status='failed', updated_at=NOW() WHERE id=$1", [inviteRow.id]).catch(() => {});
+      return res.status(502).json({ success: false, emailSent: false, code: String(mailError?.code || 'EMAIL_DELIVERY_FAILED'), message: 'Invitation email could not be delivered to ' + user.email + ': ' + mailMsg });
+    }
+    await writeAudit(req,'admin_invitation_resent',id,{invitationId:inviteRow.id,email:user.email,role:user.role,provider:delivery.provider||'resend',messageId:delivery.messageId||null});
+    return res.json({success:true,emailSent:true,provider:delivery.provider||'resend',messageId:delivery.messageId||null,message:'Invitation email sent to '+user.email+'.'});
   } catch(error) {
     console.error('[RBAC invitation] Resend failed:',error.message);
-    if (/email outbox|email worker|EMAIL_PAYLOAD_ENCRYPTION_KEY|email recipient/i.test(String(error.message||''))) {
-      return res.status(503).json({success:false,message:'Replacement invitation was not committed because its email could not be queued. Check the email worker, outbox schema, and payload encryption key.'});
-    }
     return res.status(500).json({success:false,message:'Unable to resend invitation.'});
+  }
+}
+
+async function resendPendingInvitation(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ success: false, message: 'Invalid invitation ID.' });
+  try {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const updated = req.auth?.role === 'super_admin'
+      ? await db.query(
+          "UPDATE admin_invitations SET token_hash=$1, status='pending', expires_at=$2, updated_at=NOW() WHERE id=$3 AND status IN ('pending','failed') RETURNING id,email,role,status,created_by,created_at,expires_at",
+          [tokenHash, expiresAt, id]
+        )
+      : await db.query(
+          "UPDATE admin_invitations SET token_hash=$1, status='pending', expires_at=$2, updated_at=NOW() WHERE id=$3 AND role='staff' AND lower(created_by)=lower($4) AND status IN ('pending','failed') RETURNING id,email,role,status,created_by,created_at,expires_at",
+          [tokenHash, expiresAt, id, String(req.session?.adminUser || '')]
+        );
+    if (!updated.rows.length) {
+      return res.status(404).json({ success: false, message: 'Pending or failed invitation not found.' });
+    }
+    const invitation = updated.rows[0];
+    let delivery;
+    try {
+      delivery = await sendInvitationEmail(invitation, rawToken, req);
+    } catch (mailError) {
+      const mailMsg = String(mailError?.message || mailError || 'Email delivery failed.');
+      console.error('[RBAC invitation] Pending resend email failed:', { invitationId: invitation.id, email: invitation.email, code: mailError?.code || 'EMAIL_DELIVERY_FAILED', message: mailMsg });
+      await db.query("UPDATE admin_invitations SET status='failed', updated_at=NOW() WHERE id=$1", [invitation.id]).catch(() => {});
+      return res.status(502).json({
+        success: false,
+        emailSent: false,
+        code: String(mailError?.code || 'EMAIL_DELIVERY_FAILED'),
+        invitation: { ...invitation, status: 'failed' },
+        message: 'Invitation email could not be delivered to ' + invitation.email + ': ' + mailMsg
+      });
+    }
+    await writeAudit(req, 'admin_invitation_resent', null, { invitationId: invitation.id, email: invitation.email, role: invitation.role, provider: delivery.provider || 'resend', messageId: delivery.messageId || null });
+    return res.json({
+      success: true,
+      emailSent: true,
+      provider: delivery.provider || 'resend',
+      messageId: delivery.messageId || null,
+      invitation,
+      message: 'Invitation email resent to ' + invitation.email + '.'
+    });
+  } catch (error) {
+    console.error('[RBAC invitation] Pending resend failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to resend invitation.' });
   }
 }
 
@@ -704,4 +824,4 @@ async function deleteUser(req, res) {
   }
 }
 
-module.exports = { login, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, listInvitations, cancelInvitation, resendInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };
+module.exports = { login, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, resolveInviteBaseUrl, listInvitations, cancelInvitation, resendInvitation, resendPendingInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };

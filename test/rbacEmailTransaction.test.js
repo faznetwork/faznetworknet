@@ -121,12 +121,18 @@ test("legacy shared credential fails closed when identity mapping is ambiguous",
   }
 });
 
-test("staff invitation and encrypted email job use the same transaction client", async () => {
+test("staff invitation commits DB row and delivers immediately via active emailService", async (t) => {
   setEmailTestEnv();
+  const emailService = require("../services/emailService");
+  const sentPayloads = [];
+  t.mock.method(emailService, "sendEmail", async (payload) => {
+    sentPayloads.push(payload);
+    return { success: true, provider: "resend", messageId: "re_sub_101" };
+  });
   const statements = [];
   let committed = false;
   const invitation = {
-    id: 501, username: "phase3.staff", email: "phase3.staff@example.test", role: "staff",
+    id: 501, username: null, email: "phase3.staff@example.test", role: "staff",
     status: "pending", created_at: new Date(), expires_at: new Date(Date.now() + 86400000)
   };
   db.query = async sql => {
@@ -140,9 +146,7 @@ test("staff invitation and encrypted email job use the same transaction client",
         if (sql.includes("SELECT id FROM admin_users")) return { rows: [] };
         if (sql.includes("SELECT id FROM admin_invitations WHERE status='pending'")) return { rows: [] };
         if (sql.includes("SELECT id FROM admin_invitations WHERE status='failed'")) return { rows: [] };
-        if (sql.includes("app_settings")) return { rows: [{ value: "true" }] };
         if (sql.includes("INSERT INTO admin_invitations")) return { rows: [invitation], rowCount: 1 };
-        if (sql.includes("INSERT INTO email_outbox")) return { rows: [{ id: 77, status: "pending" }], rowCount: 1 };
         throw new Error("Unexpected query in invitation transaction: " + sql);
       }
     };
@@ -158,58 +162,95 @@ test("staff invitation and encrypted email job use the same transaction client",
     ip: "127.0.0.1"
   }, res);
   assert.equal(res.statusCode, 201);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.emailSent, true);
+  assert.equal(res.body.provider, "resend");
   assert.equal(committed, true);
-  assert.equal(statements.length, 6);
-  assert.match(statements[0].sql, /SELECT id FROM admin_users/);
-  assert.match(statements[1].sql, /status='pending'/);
-  assert.match(statements[2].sql, /status='failed'/);
-  assert.match(statements[3].sql, /INSERT INTO admin_invitations/);
+  assert.equal(statements.length, 4);
   assert.match(statements[3].sql, /INSERT INTO admin_invitations \(email,role,token_hash,status,created_by,expires_at\) VALUES \(\$1,\$2,\$3/);
-  assert.match(statements[4].sql, /app_settings/);
-  assert.match(statements[5].sql, /INSERT INTO email_outbox/);
-  assert.equal(statements[5].args[0], "admin-invitation:501");
-  assert.doesNotMatch(statements[5].args[3], /phase3.staff/);
+  assert.equal(sentPayloads.length, 1);
+  assert.equal(sentPayloads[0].to, "phase3.staff@example.test");
+  assert.equal(sentPayloads[0].event, "admin_invitation");
+  assert.equal(sentPayloads[0].sensitive, true);
+  assert.match(sentPayloads[0].subject, /Invitation to join FAZ NETWORK/);
+  assert.match(sentPayloads[0].html, /\/invite\//);
+  assert.match(sentPayloads[0].text, /\/invite\//);
 });
 
-test("invitation is not committed when its transactional outbox insert fails", async () => {
+test("createUser marks invitation failed and returns 502 when emailService rejects delivery", async (t) => {
   setEmailTestEnv();
-  let transactionRolledBack = false;
+  const emailService = require("../services/emailService");
+  t.mock.method(emailService, "sendEmail", async () => ({
+    success: false,
+    provider: "resend",
+    code: "ERESEND_HTTP_403",
+    error: "Domain not verified"
+  }));
+  const failedUpdates = [];
   const invitation = {
-    id: 502, username: "phase3.fail", email: "phase3.fail@example.test", role: "staff",
+    id: 502, username: null, email: "phase3.fail@example.test", role: "staff",
     status: "pending", created_at: new Date(), expires_at: new Date(Date.now() + 86400000)
   };
-  db.query = async sql => {
-    if (sql.startsWith("SELECT 1 FROM admin_users")) return { rows: [] };
+  db.query = async (sql, args) => {
+    if (sql.includes("UPDATE admin_invitations SET status='failed'")) failedUpdates.push(args);
     return { rows: [], rowCount: 1 };
   };
-  db.withTransaction = async callback => {
-    try {
-      return await callback({
-        query: async sql => {
-          if (sql.includes("SELECT id FROM admin_users")) return { rows: [] };
-          if (sql.includes("SELECT id FROM admin_invitations WHERE status='pending'")) return { rows: [] };
-          if (sql.includes("SELECT id FROM admin_invitations WHERE status='failed'")) return { rows: [] };
-          if (sql.includes("app_settings")) return { rows: [{ value: "true" }] };
-          if (sql.includes("INSERT INTO admin_invitations")) return { rows: [invitation], rowCount: 1 };
-          if (sql.includes("INSERT INTO email_outbox")) throw new Error("email outbox insert failure");
-          throw new Error("Unexpected query in invitation transaction: " + sql);
-        }
-      });
-    } catch (error) {
-      transactionRolledBack = true;
-      throw error;
+  db.withTransaction = async callback => callback({
+    query: async sql => {
+      if (sql.includes("SELECT id FROM admin_users")) return { rows: [] };
+      if (sql.includes("SELECT id FROM admin_invitations WHERE status='pending'")) return { rows: [] };
+      if (sql.includes("SELECT id FROM admin_invitations WHERE status='failed'")) return { rows: [] };
+      if (sql.includes("INSERT INTO admin_invitations")) return { rows: [invitation], rowCount: 1 };
+      throw new Error("Unexpected query in invitation transaction: " + sql);
     }
-  };
+  });
   const res = responseRecorder();
   await controller.createUser({
-    body: { username: invitation.username, email: invitation.email, role: "staff" },
+    body: { email: invitation.email, role: "staff" },
     auth: { role: "super_admin" },
     session: { adminUser: "owner", userId: 1, role: "super_admin" },
     ip: "127.0.0.1"
   }, res);
-  assert.equal(transactionRolledBack, true);
-  assert.equal(res.statusCode, 503);
-  assert.match(res.body.message, /Invitation could not be queued/);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.emailSent, false);
+  assert.equal(res.body.code, "ERESEND_HTTP_403");
+  assert.match(res.body.message, /Domain not verified/);
+  assert.deepEqual(failedUpdates, [[502]]);
+});
+
+test("resendPendingInvitation rotates token and sends via active emailService", async (t) => {
+  const emailService = require("../services/emailService");
+  const sentPayloads = [];
+  t.mock.method(emailService, "sendEmail", async (payload) => {
+    sentPayloads.push(payload);
+    return { success: true, provider: "resend", messageId: "re_resend_202" };
+  });
+  db.query = async (sql) => {
+    if (sql.includes("UPDATE admin_invitations SET token_hash=$1")) {
+      return {
+        rows: [{
+          id: 510, email: "resend.staff@example.test", role: "staff", status: "pending",
+          created_by: "owner", created_at: new Date(), expires_at: new Date(Date.now() + 86400000)
+        }],
+        rowCount: 1
+      };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  const res = responseRecorder();
+  await controller.resendPendingInvitation({
+    params: { id: "510" },
+    auth: { role: "super_admin" },
+    session: { adminUser: "owner", userId: 1, role: "super_admin" },
+    ip: "127.0.0.1"
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.emailSent, true);
+  assert.equal(sentPayloads.length, 1);
+  assert.equal(sentPayloads[0].to, "resend.staff@example.test");
+  assert.match(sentPayloads[0].html, /\/invite\//);
 });
 
 test("invitation acceptance requires the invitee-selected username", async () => {
@@ -326,13 +367,13 @@ test("verifyOtp surfaces session persistence failure for malformed OTP input", a
 
 
 test("invitation email uses BASE_URL before APP_URL and puts the same custom-domain link in HTML and text", async () => {
-  const outbox = require("../services/emailOutboxService");
-  const originalEnqueue = outbox.enqueueEmail;
+  const emailService = require("../services/emailService");
+  const originalSend = emailService.sendEmail;
   const originalBaseUrl = process.env.BASE_URL;
   const originalAppUrl = process.env.APP_URL;
   const originalPublicBaseUrl = process.env.PUBLIC_BASE_URL;
   let payload;
-  outbox.enqueueEmail = async value => { payload = value; return { queued: true }; };
+  emailService.sendEmail = async value => { payload = value; return { success: true, provider: "resend", messageId: "re_1" }; };
   process.env.BASE_URL = "https://primary.example.test/";
   process.env.APP_URL = "https://secondary.example.test";
   process.env.PUBLIC_BASE_URL = "https://legacy-render.example.test";
@@ -345,7 +386,7 @@ test("invitation email uses BASE_URL before APP_URL and puts the same custom-dom
     assert.equal((payload.html + payload.text).includes("secondary.example.test"), false);
     assert.equal((payload.html + payload.text).includes("legacy-render.example.test"), false);
   } finally {
-    outbox.enqueueEmail = originalEnqueue;
+    emailService.sendEmail = originalSend;
     for (const [key, value] of [["BASE_URL", originalBaseUrl], ["APP_URL", originalAppUrl], ["PUBLIC_BASE_URL", originalPublicBaseUrl]]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
@@ -353,13 +394,13 @@ test("invitation email uses BASE_URL before APP_URL and puts the same custom-dom
 });
 
 test("invitation email falls back to faznetwork.com when BASE_URL and APP_URL are absent", async () => {
-  const outbox = require("../services/emailOutboxService");
-  const originalEnqueue = outbox.enqueueEmail;
+  const emailService = require("../services/emailService");
+  const originalSend = emailService.sendEmail;
   const originalBaseUrl = process.env.BASE_URL;
   const originalAppUrl = process.env.APP_URL;
   const originalPublicBaseUrl = process.env.PUBLIC_BASE_URL;
   let payload;
-  outbox.enqueueEmail = async value => { payload = value; return { queued: true }; };
+  emailService.sendEmail = async value => { payload = value; return { success: true, provider: "resend", messageId: "re_2" }; };
   delete process.env.BASE_URL;
   delete process.env.APP_URL;
   process.env.PUBLIC_BASE_URL = "https://legacy-render.example.test";
@@ -372,7 +413,7 @@ test("invitation email falls back to faznetwork.com when BASE_URL and APP_URL ar
     assert.equal((payload.html + payload.text).includes("onrender.com"), false);
     assert.equal((payload.html + payload.text).includes("legacy-render.example.test"), false);
   } finally {
-    outbox.enqueueEmail = originalEnqueue;
+    emailService.sendEmail = originalSend;
     for (const [key, value] of [["BASE_URL", originalBaseUrl], ["APP_URL", originalAppUrl], ["PUBLIC_BASE_URL", originalPublicBaseUrl]]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
