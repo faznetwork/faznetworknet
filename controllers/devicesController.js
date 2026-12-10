@@ -277,24 +277,29 @@ exports.remove = async (req, res) => {
 exports.discoverMikrotik = async (req, res) => {
   try {
     // Discovery is deliberately read-only: no RouterOS configuration is changed.
-    const [identity, resources, interfaces, bridgeHosts] = await Promise.all([
-      mikrotikService.testConnection(),
-      mikrotikService.getSystemResources(),
-      mikrotikService.getInterfaces(),
-      mikrotikService.getBridgeHosts().catch(() => [])
+    const requestedId = String(req.query?.deviceId || req.query?.routerId || '').trim();
+    const runtime = requestedId ? await mikrotikService.getMikroTikService(requestedId) : await mikrotikService.getMikroTikService();
+    const discoveryService = require('../services/mikrotikDiscoveryService');
+    const [discovery, bridgeHosts] = await Promise.all([
+      discoveryService.collectRouterDiscovery(runtime),
+      runtime.getBridgeHosts ? runtime.getBridgeHosts().catch(() => []) : Promise.resolve([])
     ]);
-    res.json({
+    res.set('Cache-Control', 'no-store').json({
       success: true,
       readOnly: true,
-      checkedAt: new Date().toISOString(),
-      router: identity,
-      resources,
-      interfaces,
+      checkedAt: discovery.checkedAt,
+      router: {
+        routerName: discovery.system.identity,
+        version: discovery.system.version,
+        boardName: discovery.system.boardName
+      },
+      resources: discovery.system,
+      interfaces: discovery.interfaces,
       bridgeHosts,
+      discovery,
       notes: [
-        "Bridge host MACs are learned observations, not guaranteed customer identities.",
-        "A port-to-customer mapping is only shown when separately matched to a panel record.",
-        "OLT PON/ONU discovery requires the OLT vendor/model and a supported management protocol."
+        "Discovery is strictly read-only — no RouterOS configuration is modified.",
+        "WAN/Input vs LAN/Output roles are derived dynamically from interface lists, default routes, bridges, and active services."
       ]
     });
   } catch (error) {

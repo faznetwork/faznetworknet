@@ -600,3 +600,40 @@ exports.updateDevice = async (req, res) => {
     return publicError(res, error);
   }
 };
+
+exports.discoverSavedDevice = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const result = await db.query(
+      `SELECT id, router_name, host, api_port, username, use_ssl, api_type, is_active, status, identity, board_model
+       FROM mikrotik_routers WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [id]
+    );
+    const router = result.rows[0];
+    if (!router) {
+      return res.status(404).json({ success: false, message: 'Saved MikroTik router not found.' });
+    }
+    const runtime = await mikrotikService.getMikroTikService(id);
+    const discoveryService = require('../services/mikrotikDiscoveryService');
+    const discovery = await discoveryService.collectRouterDiscovery(runtime, router);
+    return res.set('Cache-Control', 'no-store').json({
+      success: true,
+      readOnly: true,
+      router: {
+        id: String(router.id),
+        router_name: router.router_name,
+        host: router.host,
+        api_port: Number(router.api_port),
+        is_active: Boolean(router.is_active),
+        identity: discovery.system?.identity || router.identity || router.router_name,
+        board_model: discovery.system?.boardName || router.board_model || ''
+      },
+      discovery
+    });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'MikroTik discovery failed. Check router connectivity and API permissions.'
+    });
+  }
+};

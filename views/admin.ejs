@@ -5089,7 +5089,7 @@ window.editHotspotUser=function(username,event){
                         '<td><code class="d-inline-block px-2 py-1 rounded bg-light text-dark">' + esc(router.host) + ':' + esc(router.api_port) + '</code><div class="small text-muted mt-1">' + esc(router.api_type || 'native_api') + '</div></td>' +
                         '<td>' + stateBadge + '</td>' +
                         '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span></td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
+                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i>Discovery</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
                         '</tr>';
                 }).join('');
 
@@ -5107,12 +5107,13 @@ window.editHotspotUser=function(username,event){
                             '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">Standby routers</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">Available for failover</div></div></div></article></div>' +
                         '</div>' +
                         '<div class="card border-0 shadow-sm mb-3">' +
-                            '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2"><strong>Saved MikroTik Gateways</strong><span class="small text-muted ms-auto">Exactly one router should be Active.</span></div>' +
+                            '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2"><strong>Saved MikroTik Gateways</strong><span class="small text-muted ms-auto">Exactly one router should be Active. Click <strong>Discovery</strong> on any router for its Digital Network Flow &amp; A-to-Z inspection.</span></div>' +
                             '<div id="routerLifecycleFeedback" class="px-3 pt-3" role="status" aria-live="polite"></div>' +
-                            '<div class="table-responsive"><table class="table table-hover align-middle mb-0" style="min-width: 800px"><colgroup><col style="width:26%"><col style="width:22%"><col style="width:12%"><col style="width:15%"><col style="width:25%"></colgroup><thead class="table-light"><tr><th>Router &amp; Identity</th><th>IP &amp; API Port</th><th>Role / Mode</th><th>Connection Status</th><th class="text-end">Actions</th></tr></thead><tbody>' +
+                            '<div class="table-responsive"><table class="table table-hover align-middle mb-0" style="min-width: 860px"><colgroup><col style="width:24%"><col style="width:19%"><col style="width:11%"><col style="width:14%"><col style="width:32%"></colgroup><thead class="table-light"><tr><th>Router &amp; Identity</th><th>IP &amp; API Port</th><th>Role / Mode</th><th>Connection Status</th><th class="text-end">Actions</th></tr></thead><tbody>' +
                                 (routerRows || '<tr><td colspan="5" class="text-center text-muted py-5">No saved MikroTik routers. Add a router and complete a successful connection test before saving.</td></tr>') +
                             '</tbody></table></div>' +
                         '</div>' +
+                        '<div id="mikrotikDiscoveryPanel" class="d-none"></div>' +
 
 
                     '</section>';
@@ -5144,7 +5145,242 @@ window.editHotspotUser=function(username,event){
                     else if (modal) showFeedback('The router editor could not open because the modal runtime is unavailable. Reload the page and try again.', 'danger');
                 });
 
+                if (window._mkDiscoveryTimer) { clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; }
+                let discoveryActiveRouter = null;
+                let discoveryActiveTab = 'interfaces';
+                let discoveryAutoRefresh = false;
+
+                const fmtBps = bps => {
+                    const n = Number(bps) || 0;
+                    if (n >= 1e9) return (n / 1e9).toFixed(2) + ' Gbps';
+                    if (n >= 1e6) return (n / 1e6).toFixed(2) + ' Mbps';
+                    if (n >= 1e3) return (n / 1e3).toFixed(1) + ' Kbps';
+                    return n + ' bps';
+                };
+                const fmtBytes = bytes => {
+                    const n = Number(bytes) || 0;
+                    if (n >= 1099511627776) return (n / 1099511627776).toFixed(2) + ' TB';
+                    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+                    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+                    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+                    return n + ' B';
+                };
+
+                const renderMikrotikDiscovery = (router, d) => {
+                    const panel = document.getElementById('mikrotikDiscoveryPanel');
+                    if (!panel) return;
+                    const sys = d.system || {};
+                    const flow = d.flow || {};
+                    const inp = flow.input || {};
+                    const core = flow.core || {};
+                    const out = flow.output || {};
+                    const ifaces = Array.isArray(d.interfaces) ? d.interfaces : [];
+                    const bridges = Array.isArray(d.bridges) ? d.bridges : [];
+                    const vlans = Array.isArray(d.vlans) ? d.vlans : [];
+                    const routes = Array.isArray(d.routes) ? d.routes : [];
+                    const svcs = d.services || {};
+
+                    const wanCards = (inp.wanInterfaces || []).length
+                        ? inp.wanInterfaces.map(w =>
+                            '<div class="p-2 rounded-3 border bg-white mb-2">' +
+                            '<div class="d-flex align-items-center justify-content-between gap-2">' +
+                            '<span class="fw-bold text-dark"><i class="bi bi-globe2 text-primary me-1"></i>' + esc(w.name) + '</span>' +
+                            '<span class="badge ' + (w.running ? 'text-bg-success' : 'text-bg-danger') + '">' + (w.running ? 'UP' : 'DOWN') + '</span>' +
+                            '</div>' +
+                            '<div class="small text-muted mt-1">' + esc(w.type.toUpperCase()) + (w.ips && w.ips.length ? ' · <code>' + esc(w.ips.join(', ')) + '</code>' : '') + '</div>' +
+                            '<div class="d-flex justify-content-between small mt-1"><span class="text-success fw-semibold">↓ ' + esc(fmtBps(w.rxBps)) + '</span><span class="text-primary fw-semibold">↑ ' + esc(fmtBps(w.txBps)) + '</span></div>' +
+                            '</div>'
+                          ).join('')
+                        : '<div class="small text-muted p-2 border rounded-3 bg-white">No WAN/Input interface detected from default routes or WAN interface lists.</div>';
+
+                    const gwHtml = (inp.defaultRoutes || []).length
+                        ? '<div class="mt-2 pt-2 border-top"><div class="small fw-semibold text-secondary mb-1">Default Gateways (0.0.0.0/0)</div>' +
+                          inp.defaultRoutes.map(r => '<div class="small d-flex justify-content-between gap-2"><code>' + esc(r.gateway || '—') + (r.gatewayInterface ? ' via ' + esc(r.gatewayInterface) : '') + '</code><span class="badge ' + (r.active ? 'text-bg-success' : 'text-bg-secondary') + '">' + (r.active ? 'Active' : 'Standby') + '</span></div>').join('') +
+                          '</div>'
+                        : '';
+
+                    const coreBridgesHtml = (core.bridges || []).length
+                        ? core.bridges.map(b => '<span class="badge text-bg-light border me-1 mb-1"><i class="bi bi-diagram-2 me-1 text-success"></i>' + esc(b.name) + ' (' + Number(b.portCount || 0) + ' ports)</span>').join('')
+                        : '<span class="small text-muted">No bridges</span>';
+
+                    const coreVlansHtml = (core.vlans || []).length
+                        ? core.vlans.slice(0, 8).map(v => '<span class="badge text-bg-light border me-1 mb-1"><i class="bi bi-tags me-1 text-primary"></i>VLAN ' + esc(v.vlanId) + ' · ' + esc(v.name) + '</span>').join('') + (core.vlans.length > 8 ? '<span class="small text-muted">+' + (core.vlans.length - 8) + ' more</span>' : '')
+                        : '<span class="small text-muted">No VLANs</span>';
+
+                    const outServicesHtml =
+                        '<div class="row g-2 mb-2">' +
+                        '<div class="col-6"><div class="p-2 rounded-3 border bg-white"><div class="small text-muted">PPPoE Servers</div><div class="fw-bold text-dark">' + Number(out.pppoe?.serverCount || 0) + ' <span class="badge text-bg-success ms-1">' + Number(out.pppoe?.activeSessions || 0) + ' online</span></div></div></div>' +
+                        '<div class="col-6"><div class="p-2 rounded-3 border bg-white"><div class="small text-muted">Hotspot Servers</div><div class="fw-bold text-dark">' + Number(out.hotspot?.serverCount || 0) + ' <span class="badge text-bg-primary ms-1">' + Number(out.hotspot?.activeSessions || 0) + ' active</span></div></div></div>' +
+                        '<div class="col-6"><div class="p-2 rounded-3 border bg-white"><div class="small text-muted">DHCP Servers</div><div class="fw-bold text-dark">' + Number(out.dhcp?.serverCount || 0) + '</div></div></div>' +
+                        '<div class="col-6"><div class="p-2 rounded-3 border bg-white"><div class="small text-muted">VPN Tunnels</div><div class="fw-bold text-dark">' + Number(out.vpn?.tunnelCount || 0) + (out.vpn?.activeSessions ? ' <span class="badge text-bg-info ms-1">' + Number(out.vpn.activeSessions) + ' live</span>' : '') + '</div></div></div>' +
+                        '</div>';
+
+                    const outLanHtml = (out.lanInterfaces || []).length
+                        ? '<div class="mt-2 pt-2 border-top"><div class="small fw-semibold text-secondary mb-1">Active Downstream / LAN Ports</div>' +
+                          out.lanInterfaces.slice(0, 5).map(l => '<div class="small d-flex justify-content-between align-items-center gap-2 py-1 border-bottom"><span><strong>' + esc(l.name) + '</strong>' + (l.services && l.services.length ? ' <span class="text-muted">(' + esc(l.services.join(', ')) + ')</span>' : '') + '</span><span class="text-nowrap text-muted">↓ ' + esc(fmtBps(l.rxBps)) + ' · ↑ ' + esc(fmtBps(l.txBps)) + '</span></div>').join('') +
+                          '</div>'
+                        : '';
+
+                    const roleBadge = role => role === 'wan'
+                        ? '<span class="badge text-bg-primary">WAN / Input</span>'
+                        : role === 'lan'
+                            ? '<span class="badge text-bg-success">LAN / Output</span>'
+                            : role === 'vpn'
+                                ? '<span class="badge text-bg-info">VPN Tunnel</span>'
+                                : '<span class="badge text-bg-secondary">Other</span>';
+
+                    const ifaceRows = ifaces.map(i =>
+                        '<tr>' +
+                        '<td><strong>' + esc(i.name) + '</strong>' + (i.comment ? '<div class="small text-muted">' + esc(i.comment) + '</div>' : '') + '</td>' +
+                        '<td><span class="badge text-bg-light border">' + esc(i.type) + '</span></td>' +
+                        '<td>' + (i.disabled ? '<span class="badge text-bg-secondary">Disabled</span>' : (i.running ? '<span class="badge text-bg-success">Up</span>' : '<span class="badge text-bg-danger">Down</span>')) + '</td>' +
+                        '<td>' + roleBadge(i.role) + (i.parentBridge ? '<div class="small text-muted">in ' + esc(i.parentBridge) + '</div>' : '') + '</td>' +
+                        '<td class="small">' + (i.ips && i.ips.length ? i.ips.map(ip => '<code>' + esc(ip) + '</code>').join('<br>') : '<span class="text-muted">—</span>') + '</td>' +
+                        '<td class="text-nowrap small"><span class="text-success fw-semibold">↓ ' + esc(fmtBps(i.rxBps)) + '</span><br><span class="text-primary">↑ ' + esc(fmtBps(i.txBps)) + '</span></td>' +
+                        '<td class="text-nowrap small text-muted">↓ ' + esc(fmtBytes(i.rxBytes)) + '<br>↑ ' + esc(fmtBytes(i.txBytes)) + '</td>' +
+                        '</tr>'
+                    ).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">No interfaces returned.</td></tr>';
+
+                    const bridgeRows = bridges.map(b =>
+                        '<tr>' +
+                        '<td><strong>' + esc(b.name) + '</strong><div class="small text-muted">' + esc(b.protocolMode.toUpperCase()) + (b.vlanFiltering ? ' · VLAN Filtering ON' : '') + '</div></td>' +
+                        '<td>' + (b.ports.length ? b.ports.map(p => '<span class="badge text-bg-light border me-1 mb-1">' + esc(p.interface) + (p.pvid > 1 ? ' (PVID ' + p.pvid + ')' : '') + '</span>').join('') : '<span class="text-muted">No member ports</span>') + '</td>' +
+                        '<td class="small">' + (b.ips.length ? b.ips.map(ip => '<code>' + esc(ip) + '</code>').join('<br>') : '<span class="text-muted">—</span>') + '</td>' +
+                        '<td class="small">' + (b.services.length ? b.services.map(s => '<span class="badge text-bg-success me-1">' + esc(s) + '</span>').join('') : '<span class="text-muted">—</span>') + '</td>' +
+                        '</tr>'
+                    ).join('') || '<tr><td colspan="4" class="text-center text-muted py-3">No bridges configured on this router.</td></tr>';
+
+                    const vlanRows = vlans.map(v =>
+                        '<tr>' +
+                        '<td><span class="badge text-bg-primary">VLAN ' + esc(v.vlanId) + '</span></td>' +
+                        '<td><strong>' + esc(v.name) + '</strong>' + (v.comment ? '<div class="small text-muted">' + esc(v.comment) + '</div>' : '') + '</td>' +
+                        '<td><code>' + esc(v.parentInterface || '—') + '</code></td>' +
+                        '<td class="small">' + (v.ips.length ? v.ips.map(ip => '<code>' + esc(ip) + '</code>').join('<br>') : '<span class="text-muted">—</span>') + '</td>' +
+                        '<td class="small">' + (v.services.length ? v.services.map(s => '<span class="badge text-bg-success me-1">' + esc(s) + '</span>').join('') : '<span class="text-muted">—</span>') + '</td>' +
+                        '</tr>'
+                    ).join('') || '<tr><td colspan="5" class="text-center text-muted py-3">No VLAN interfaces configured on this router.</td></tr>';
+
+                    const pppoeRows = (svcs.pppoeServers || []).map(s => '<tr><td><strong>' + esc(s.serviceName) + '</strong></td><td><code>' + esc(s.interface) + '</code></td><td>' + esc(s.defaultProfile) + '</td><td>' + (s.disabled ? '<span class="badge text-bg-secondary">Disabled</span>' : '<span class="badge text-bg-success">Enabled</span>') + '</td></tr>').join('') || '<tr><td colspan="4" class="text-center text-muted py-2">No PPPoE servers.</td></tr>';
+                    const hotspotRows = (svcs.hotspotServers || []).map(h => '<tr><td><strong>' + esc(h.name) + '</strong></td><td><code>' + esc(h.interface) + '</code></td><td>' + esc(h.addressPool || '—') + '</td><td>' + (h.disabled ? '<span class="badge text-bg-secondary">Disabled</span>' : '<span class="badge text-bg-success">Enabled</span>') + '</td></tr>').join('') || '<tr><td colspan="4" class="text-center text-muted py-2">No Hotspot servers.</td></tr>';
+                    const dhcpRows = (svcs.dhcpServers || []).map(h => '<tr><td><strong>' + esc(h.name) + '</strong></td><td><code>' + esc(h.interface) + '</code></td><td>' + esc(h.addressPool || '—') + '</td><td>' + esc(h.leaseTime || '—') + '</td></tr>').join('') || '<tr><td colspan="4" class="text-center text-muted py-2">No DHCP servers.</td></tr>';
+                    const routeRows = routes.slice(0, 30).map(r => '<tr><td><code>' + esc(r.dstAddress) + '</code>' + (r.isDefault ? ' <span class="badge text-bg-primary">Default</span>' : '') + '</td><td><code>' + esc(r.gateway || '—') + '</code></td><td>' + esc(r.gatewayInterface || '—') + '</td><td>' + esc(r.distance) + '</td><td>' + (r.active ? '<span class="badge text-bg-success">Active</span>' : '<span class="badge text-bg-secondary">Inactive</span>') + '</td></tr>').join('') || '<tr><td colspan="5" class="text-center text-muted py-2">No routes found.</td></tr>';
+
+                    panel.classList.remove('d-none');
+                    panel.innerHTML =
+                        '<div class="card border shadow-sm rounded-4 mb-4">' +
+                            '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">' +
+                                '<div>' +
+                                    '<div class="small text-success fw-bold text-uppercase">DIGITAL NETWORK FLOW &amp; A-TO-Z ROUTER DISCOVERY (READ-ONLY)</div>' +
+                                    '<h4 class="h5 fw-bold mb-0">' + esc(router.router_name || sys.identity) + ' <span class="small fw-normal text-muted">(' + esc(router.host) + ':' + esc(router.api_port) + ')</span></h4>' +
+                                    '<div class="small text-muted">' + esc(sys.boardName) + ' · RouterOS ' + esc(sys.version) + ' · Uptime: ' + esc(sys.uptime) + '</div>' +
+                                '</div>' +
+                                '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                                    '<div class="form-check form-switch mb-0 me-1"><input class="form-check-input" type="checkbox" id="mkDiscoveryAutoRefresh"' + (discoveryAutoRefresh ? ' checked' : '') + '><label class="form-check-label small fw-semibold" for="mkDiscoveryAutoRefresh">Auto-Refresh (10s)</label></div>' +
+                                    '<button type="button" class="btn btn-sm btn-outline-success" id="mkDiscoveryRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Now</button>' +
+                                    '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkDiscoveryCloseBtn"><i class="bi bi-x-lg"></i></button>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="card-body p-3 p-md-4">' +
+                                '<div class="row g-3 align-items-stretch mb-4">' +
+                                    '<div class="col-12 col-lg-4">' +
+                                        '<div class="h-100 p-3 rounded-4 border bg-light">' +
+                                            '<div class="d-flex align-items-center justify-content-between mb-2"><span class="badge text-bg-primary">1. INPUT / WAN</span><span class="small fw-bold text-dark">↓ ' + esc(fmtBps(inp.totalRxBps)) + ' · ↑ ' + esc(fmtBps(inp.totalTxBps)) + '</span></div>' +
+                                            wanCards + gwHtml +
+                                        '</div>' +
+                                    '</div>' +
+                                    '<div class="col-12 col-lg-4">' +
+                                        '<div class="h-100 p-3 rounded-4 border bg-white">' +
+                                            '<div class="d-flex align-items-center justify-content-between mb-2"><span class="badge text-bg-dark">2. ROUTER CORE &amp; VLANs</span><span class="small text-muted">' + esc(sys.identity) + '</span></div>' +
+                                            '<div class="small mb-2"><div class="d-flex justify-content-between"><span>CPU Load</span><strong>' + Number(sys.cpuLoad || 0) + '%</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.cpuLoad > 80 ? 'bg-danger' : 'bg-success') + '" style="width:' + Math.min(100, Number(sys.cpuLoad || 0)) + '%"></div></div></div>' +
+                                            '<div class="small mb-3"><div class="d-flex justify-content-between"><span>Memory (' + Number(sys.usedMemoryMb || 0) + '/' + Number(sys.totalMemoryMb || 0) + ' MB)</span><strong>' + Number(sys.memoryUsagePercent || 0) + '%</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.memoryUsagePercent > 85 ? 'bg-warning' : 'bg-primary') + '" style="width:' + Math.min(100, Number(sys.memoryUsagePercent || 0)) + '%"></div></div></div>' +
+                                            '<div class="mb-2"><div class="small fw-semibold text-secondary mb-1">Bridges (' + Number(core.bridgeCount || 0) + ')</div>' + coreBridgesHtml + '</div>' +
+                                            '<div><div class="small fw-semibold text-secondary mb-1">VLANs (' + Number(core.vlanCount || 0) + ') · Subnets (' + Number(core.subnetCount || 0) + ')</div>' + coreVlansHtml + '</div>' +
+                                        '</div>' +
+                                    '</div>' +
+                                    '<div class="col-12 col-lg-4">' +
+                                        '<div class="h-100 p-3 rounded-4 border bg-light">' +
+                                            '<div class="d-flex align-items-center justify-content-between mb-2"><span class="badge text-bg-success">3. OUTPUT / SERVICES &amp; LAN</span><span class="small fw-bold text-dark">↓ ' + esc(fmtBps(out.totalRxBps)) + '</span></div>' +
+                                            outServicesHtml + outLanHtml +
+                                        '</div>' +
+                                    '</div>' +
+                                '</div>' +
+                                '<ul class="nav nav-tabs mb-3" role="tablist">' +
+                                    '<li class="nav-item"><button type="button" class="nav-link ' + (discoveryActiveTab === 'interfaces' ? 'active fw-semibold' : '') + '" data-mk-tab="interfaces"><i class="bi bi-ethernet me-1"></i>Interfaces &amp; Live I/O (' + ifaces.length + ')</button></li>' +
+                                    '<li class="nav-item"><button type="button" class="nav-link ' + (discoveryActiveTab === 'bridges' ? 'active fw-semibold' : '') + '" data-mk-tab="bridges"><i class="bi bi-diagram-2 me-1"></i>Bridges &amp; VLANs (' + (bridges.length + vlans.length) + ')</button></li>' +
+                                    '<li class="nav-item"><button type="button" class="nav-link ' + (discoveryActiveTab === 'services' ? 'active fw-semibold' : '') + '" data-mk-tab="services"><i class="bi bi-hdd-rack me-1"></i>Servers &amp; Routing</button></li>' +
+                                '</ul>' +
+                                '<div data-mk-pane="interfaces" class="' + (discoveryActiveTab === 'interfaces' ? '' : 'd-none') + '"><div class="table-responsive border rounded-3"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Interface</th><th>Type</th><th>Link</th><th>Role</th><th>IP Subnet(s)</th><th>Live Rate</th><th>Total Traffic</th></tr></thead><tbody>' + ifaceRows + '</tbody></table></div></div>' +
+                                '<div data-mk-pane="bridges" class="' + (discoveryActiveTab === 'bridges' ? '' : 'd-none') + '">' +
+                                    '<h6 class="fw-bold mb-2">Bridge Port Mapping</h6><div class="table-responsive border rounded-3 mb-3"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Bridge</th><th>Member Ports</th><th>IP Subnet(s)</th><th>Bound Services</th></tr></thead><tbody>' + bridgeRows + '</tbody></table></div>' +
+                                    '<h6 class="fw-bold mb-2">VLAN Mapping</h6><div class="table-responsive border rounded-3"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>VLAN ID</th><th>Name</th><th>Parent Port</th><th>IP Subnet(s)</th><th>Bound Services</th></tr></thead><tbody>' + vlanRows + '</tbody></table></div>' +
+                                '</div>' +
+                                '<div data-mk-pane="services" class="' + (discoveryActiveTab === 'services' ? '' : 'd-none') + '">' +
+                                    '<div class="row g-3 mb-3">' +
+                                        '<div class="col-12 col-lg-4"><h6 class="fw-bold mb-2">PPPoE Servers (' + Number(svcs.activePppoeCount || 0) + ' online)</h6><div class="table-responsive border rounded-3"><table class="table table-sm mb-0"><thead class="table-light"><tr><th>Service</th><th>Interface</th><th>Profile</th><th>State</th></tr></thead><tbody>' + pppoeRows + '</tbody></table></div></div>' +
+                                        '<div class="col-12 col-lg-4"><h6 class="fw-bold mb-2">Hotspot Servers (' + Number(svcs.hotspotActiveCount || 0) + ' active)</h6><div class="table-responsive border rounded-3"><table class="table table-sm mb-0"><thead class="table-light"><tr><th>Name</th><th>Interface</th><th>Pool</th><th>State</th></tr></thead><tbody>' + hotspotRows + '</tbody></table></div></div>' +
+                                        '<div class="col-12 col-lg-4"><h6 class="fw-bold mb-2">DHCP Servers</h6><div class="table-responsive border rounded-3"><table class="table table-sm mb-0"><thead class="table-light"><tr><th>Name</th><th>Interface</th><th>Pool</th><th>Lease</th></tr></thead><tbody>' + dhcpRows + '</tbody></table></div></div>' +
+                                    '</div>' +
+                                    '<h6 class="fw-bold mb-2">Active Routes &amp; Default Gateways</h6><div class="table-responsive border rounded-3"><table class="table table-sm table-hover mb-0"><thead class="table-light"><tr><th>Destination</th><th>Gateway</th><th>Interface</th><th>Dist</th><th>State</th></tr></thead><tbody>' + routeRows + '</tbody></table></div>' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>';
+
+                    panel.querySelectorAll('[data-mk-tab]').forEach(btn => btn.addEventListener('click', () => {
+                        discoveryActiveTab = btn.dataset.mkTab;
+                        panel.querySelectorAll('[data-mk-tab]').forEach(b => b.classList.toggle('active', b === btn));
+                        panel.querySelectorAll('[data-mk-tab]').forEach(b => b.classList.toggle('fw-semibold', b === btn));
+                        panel.querySelectorAll('[data-mk-pane]').forEach(p => p.classList.toggle('d-none', p.dataset.mkPane !== discoveryActiveTab));
+                    }));
+                    panel.querySelector('#mkDiscoveryRefreshBtn')?.addEventListener('click', () => { if (discoveryActiveRouter) openMikrotikDiscovery(discoveryActiveRouter, true); });
+                    panel.querySelector('#mkDiscoveryCloseBtn')?.addEventListener('click', () => {
+                        discoveryActiveRouter = null;
+                        discoveryAutoRefresh = false;
+                        if (window._mkDiscoveryTimer) { clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; }
+                        panel.classList.add('d-none');
+                        panel.innerHTML = '';
+                    });
+                    panel.querySelector('#mkDiscoveryAutoRefresh')?.addEventListener('change', ev => {
+                        discoveryAutoRefresh = Boolean(ev.target.checked);
+                        if (window._mkDiscoveryTimer) { clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; }
+                        if (discoveryAutoRefresh && discoveryActiveRouter) {
+                            window._mkDiscoveryTimer = setInterval(() => {
+                                if (!document.getElementById('mikrotikDiscoveryPanel') || !discoveryActiveRouter) {
+                                    clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; return;
+                                }
+                                openMikrotikDiscovery(discoveryActiveRouter, true);
+                            }, 10000);
+                        }
+                    });
+                };
+
+                const openMikrotikDiscovery = async (router, silent = false) => {
+                    discoveryActiveRouter = router;
+                    const panel = document.getElementById('mikrotikDiscoveryPanel');
+                    if (!panel) return;
+                    if (!silent) {
+                        panel.classList.remove('d-none');
+                        panel.innerHTML = '<div class="card border shadow-sm rounded-4 mb-4"><div class="card-body py-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Discovering live interfaces, VLANs, bridges, routes, and services on <strong>' + esc(router.router_name) + '</strong>…</div></div>';
+                        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                    try {
+                        const data = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/discovery');
+                        if (!data || data.success === false || !data.discovery) throw new Error(data?.message || 'Discovery returned no data.');
+                        renderMikrotikDiscovery(data.router || router, data.discovery);
+                    } catch (err) {
+                        panel.classList.remove('d-none');
+                        panel.innerHTML = '<div class="alert alert-danger d-flex justify-content-between align-items-center"><span><i class="bi bi-exclamation-triangle me-2"></i><strong>MikroTik Discovery failed:</strong> ' + esc(err.message || 'Unable to query router.') + '</span><button type="button" class="btn btn-sm btn-outline-danger" id="mkDiscoveryRetryBtn">Retry</button></div>';
+                        panel.querySelector('#mkDiscoveryRetryBtn')?.addEventListener('click', () => openMikrotikDiscovery(router, false));
+                    }
+                };
+
                 lifecyclePanel?.addEventListener('click', async event => {
+                    const discoverButton = event.target.closest('[data-router-discover]');
+                    if (discoverButton) {
+                        const router = savedRouters.find(item => String(item.id) === String(discoverButton.dataset.routerDiscover));
+                        if (!router) { showFeedback('Router is no longer in this list. Refresh and try again.', 'danger'); return; }
+                        await openMikrotikDiscovery(router, false);
+                        return;
+                    }
                     const editButton = event.target.closest('[data-router-edit]');
                     if (editButton) {
                         const router = savedRouters.find(item => String(item.id) === String(editButton.dataset.routerEdit));

@@ -5,6 +5,7 @@ const controller = require('../controllers/routerDeviceController');
 const router = express.Router();
 
 router.get('/devices', controller.listDevices);
+router.get('/devices/:id/discovery', controller.discoverSavedDevice);
 router.post('/test-connection', controller.testConnection);
 router.post('/add-device', controller.addDevice);
 router.put('/devices/:id', controller.updateDevice);
