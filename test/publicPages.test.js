@@ -265,7 +265,11 @@ test("customer-facing jargon is gone from index, portal, payment and dashboard",
 test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device warning", () => {
   const portal = read("views/portal.ejs");
   const warning = "ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।";
-  assert.equal((portal.split(warning).length - 1), 5, "all five device warnings must use the plain sentence");
+  // All five warnings share one plain sentence, rendered with the saved
+  // brand name (JSON.stringify template in the source, FAZ NETWORK when the
+  // brand is unset).
+  const warningTemplate = '"ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।"';
+  assert.equal((portal.split(warningTemplate).length - 1), 5, "all five device warnings must use the plain sentence");
   assert.ok(portal.includes("হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।"));
   assert.ok(portal.includes('<div class="foot"><%= supportPhone %>'));
   assert.ok(portal.includes('<span id="payNum"><%= supportPhone %></span>'));

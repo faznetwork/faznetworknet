@@ -111,7 +111,7 @@ test("P5: router page keeps the /portal fallback string and link id (P4 contract
 });
 
 test("portal headline is the general hotspot headline, no hardcoded package price", () => {
-  assert.ok(portal.includes("FAZ NETWORK — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন"), "the hero headline must be the general hotspot headline");
+  assert.ok(portal.includes("<%= brandName %> — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন"), "the hero headline must be the general hotspot headline with the saved brand name");
   assert.ok(portal.includes("পছন্দের প্যাকেজ বেছে নিন — পেমেন্ট করা মাত্রই তাৎক্ষণিক কানেকশন"), "the hero subtitle must be present");
   assert.equal(portal.includes("1GB মাত্র ৳10"), false, "the hardcoded 1GB price must be gone from the ticker");
   assert.equal(portal.includes("চলে আসুন"), false, "the old hero headline must be gone");

@@ -16,7 +16,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="FAZ NETWORK terms and conditions — fair use, safe internet rules, payment, and support.">
+<meta name="description" content="<%= brandName %> terms and conditions — fair use, safe internet rules, payment, and support.">
 <title>Terms & Conditions | <%= esc(brandName) %></title>
 <% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -96,7 +96,7 @@ footer .text-slate-300{color:#cbd5e1!important}
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Terms &amp; <span class="gradient-text">Conditions.</span></h1>
   </div>
 
-  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">By using FAZ NETWORK services you agree to these terms. If anything here is unclear, contact support and we will explain it.</p>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">By using <%= brandName %> services you agree to these terms. If anything here is unclear, contact support and we will explain it.</p>
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">The service</h2>
     <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">

@@ -173,11 +173,11 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="left"><div class="logo" id="brand-logo-slot"><span id="brand-logo-fn">FN</span><% if(brand.logo_url){ %><img id="brand-logo-img" src="<%= brand.logo_url %>" alt="<%= brandName %>" onerror="this.style.display='none';document.getElementById('brand-logo-fn').style.display='';"><% } %></div><div><b id="brand-title"><%= brandName %></b><p id="brand-subtitle">স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</p></div></div>
 <a class="right" id="helpline-call" href="tel:<%= supportPhone %>"><small>কাস্টমার কেয়ার</small><b id="helpline-number"><%= supportPhone %></b></a>
 </div>
-<div class="ticker"><span>FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp; FAZ NETWORK &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp;</span></div>
+<div class="ticker"><span><%= brandName %> &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp; <%= brandName %> &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp;</span></div>
 <div class="hero">
 <div class="sw"></div><div class="sw2"></div>
 <div id="status-pill" class="status-pill" aria-live="polite">যাচাই হচ্ছে…</div>
-<h2>FAZ NETWORK — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</h2>
+<h2><%= brandName %> — স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</h2>
 <p class="sub">পছন্দের প্যাকেজ বেছে নিন — পেমেন্ট করা মাত্রই তাৎক্ষণিক কানেকশন</p>
 <div class="price" id="hero-price">৩০ দিন &nbsp;৳১৫০</div>
 <div class="pay hidden" id="hero-pay"><small>পেমেন্ট করুন</small><span id="hero-pay-pills"></span></div>
@@ -215,7 +215,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="slide s1 on"><h4>সুপার ফাস্ট ইন্টারনেট<br>পাবজি গেমিং — বাফার ফ্রি</h4><p>Wi-Fi 6 · লো পিং · গেমিং-এর জন্য সেরা</p><span class="tag">GAMING</span></div>
 <div class="slide s2"><h4>পড়ালেখা ঘরে<br>এখন আরও স্বাধীন</h4><p>অনলাইন ক্লাস, ভিডিও লেকচার — নিরবিচ্ছিন্ন</p><span class="tag">STUDY</span></div>
 <div class="slide s3"><h4>হাই-স্পিড ইন্টারনেটে<br>নিরবিচ্ছিন্ন স্ট্রিমিং</h4><p>Quality First — Speed Always</p><span class="tag">STREAMING</span></div>
-<div class="slide s4"><h4>লাইভ ফুটবল বিশ্বকাপ দেখুন<br>FAZ NETWORK-এর সাথে</h4><p>পরিবারের সাথে বড় পর্দায় — বাফার ফ্রি লাইভ</p><span class="tag">LIVE</span></div>
+<div class="slide s4"><h4>লাইভ ফুটবল বিশ্বকাপ দেখুন<br><%= brandName %>-এর সাথে</h4><p>পরিবারের সাথে বড় পর্দায় — বাফার ফ্রি লাইভ</p><span class="tag">LIVE</span></div>
 <div class="foot"><%= supportPhone %> &nbsp;·&nbsp; faznetwork.com</div>
 </div>
 <div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
@@ -255,7 +255,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <a class="wa" id="helpline-whatsapp" href="<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.7c0 2.7 1.4 5.1 3.7 6.6L4 21l3.5-1.5c1.4.4 2.9.6 4.5.6 5.5 0 10-3.9 10-8.7S17.5 3 12 3zm5.2 12.1c-.2.6-1.2 1.2-1.7 1.2-.4.1-1 .1-1.6-.1-.4-.1-1-.3-1.7-.6-2.9-1.3-4.8-4.2-5-4.4-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.5.5c-.1.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.7-.1l1-1.1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.4.1.1.1.5-.1 1.1z"/></svg></a>
 <a class="ph" href="tel:<%= supportPhone %>" aria-label="Call helpline"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg></a>
 </div>
-<p class="footer">FAZ NETWORK • সহায়তা: <span id="footer-helpline"><%= supportPhone %></span></p>
+<p class="footer"><%= brandName %> • সহায়তা: <span id="footer-helpline"><%= supportPhone %></span></p>
 </main>
 <form id="portal-mikrotik-login" method="post" style="display:none"><input type="hidden" name="username" id="portal-mt-user" value=""><input type="hidden" name="password" id="portal-mt-pass" value=""><input type="hidden" name="dst" id="portal-mt-dst" value=""><input type="hidden" name="popup" value="true"></form><input type="hidden" id="portal-router-mac" value="">
 <div id="qr-scanner-modal" class="qr-modal hidden" role="dialog" aria-modal="true" aria-label="Voucher QR scanner"><div class="qr-modal-card"><h3 style="margin:0;font-size:16px">ভাউচার QR স্ক্যান</h3><video id="qr-scanner-video" autoplay muted playsinline></video><p id="qr-scanner-status" role="status">ক্যামেরা চালু হচ্ছে…</p><button type="button" id="qr-photo-button" class="btn btn-secondary" style="margin-top:6px">QR কোডের ছবি তুলুন</button><button type="button" id="qr-close-button" class="btn btn-primary" style="margin-top:8px">স্ক্যান বন্ধ করুন</button></div></div>
@@ -322,8 +322,8 @@ CLAIM_SECRET_INVALID:"TrxIDটি এই প্যাকেজের সঙ্�
 PHONE_LOCKED:"অনেকবার ভুল চেষ্টা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।",
 PIN_LOCKED:"অনেকবার ভুল চেষ্টা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।",
 RATE_LIMITED:"অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করে আবার চেষ্টা করুন।",
-MAC_NOT_ON_NETWORK:"FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
-NETWORK_CHECK_FAILED:"FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।",
+MAC_NOT_ON_NETWORK:<%- JSON.stringify(brandName + " Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।") %>,
+NETWORK_CHECK_FAILED:<%- JSON.stringify(brandName + " Wi-Fi-তে যুক্ত হয়ে একই ডিভাইস থেকে আবার চেষ্টা করুন।") %>,
 VOUCHER_INVALID:"ভাউচার PIN ভুল হয়েছে।",
 INVALID_VOUCHER_PIN:"ভাউচার PIN সঠিকভাবে লিখুন।",
 VOUCHER_ALREADY_USED:"এই ভাউচারটি ইতিমধ্যে ব্যবহার করা হয়েছে বা মেয়াদ শেষ।",
@@ -337,7 +337,7 @@ TRANSACTION_IN_PROCESS:"এই TrxID অন্য একটি অনুরো�
 PROFILE_NOT_FOUND_OR_AMBIGUOUS:"প্যাকেজটি সঠিকভাবে শনাক্ত করা যায়নি। অন্য প্যাকেজ নির্বাচন করুন।",
 PROFILE_NOT_FOUND:"প্যাকেজটি রাউটারে পাওয়া যাচ্ছে না। সাপোর্টে যোগাযোগ করুন।",
 INVALID_ACCOUNT_PHONE:"সঠিক ১১ ডিজিটের বাংলাদেশি মোবাইল নম্বর দিন।",
-INVALID_MAC:"ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।",
+INVALID_MAC:<%- JSON.stringify("ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।") %>,
 ACTIVE_DATA_ACCOUNT_MISSING:"ডেটা প্যাকেজের অ্যাকাউন্ট রাউটারে পাওয়া যাচ্ছে না। সাপোর্টে যোগাযোগ করুন।"
 };
 function friendlyError(code,fallback){return FRIENDLY_ERRORS[code]||fallback||"কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।";}
@@ -378,12 +378,12 @@ function showSlide(i){promoCur=i;promoSlides.forEach(function(s,k){s.classList.t
 setInterval(function(){if(promoSlides.length)showSlide((promoCur+1)%promoSlides.length);},3000);
 function setPill(kind,text){var pill=$("status-pill");pill.className="status-pill"+(kind?" "+kind:"");pill.textContent=text;}
 async function runDeviceLookup(){
-  if(!deviceMac){setPill("","সংযুক্ত নয় — FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে এই পেজটি খুলুন");return;}
+  if(!deviceMac){setPill("",<%- JSON.stringify("সংযুক্ত নয় — " + brandName + " Wi-Fi-তে যুক্ত হয়ে এই পেজটি খুলুন") %>);return;}
   try{
     var response=await fetch("/api/hotspot-auth/device-lookup",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({mac:deviceMac})});
     var data=await response.json();
     if(!response.ok||!data.success){setPill("","স্ট্যাটাস জানা যাচ্ছে না — নিচে লগইন করতে পারবেন");return;}
-    if(!data.found){setPill("","সংযুক্ত নয় — FAZ NETWORK Wi-Fi-তে যুক্ত হয়ে এই পেজটি খুলুন");return;}
+    if(!data.found){setPill("",<%- JSON.stringify("সংযুক্ত নয় — " + brandName + " Wi-Fi-তে যুক্ত হয়ে এই পেজটি খুলুন") %>);return;}
     if(data.requires_claim_secret){setPill("warn","প্যাকেজ কেনা আছে — claim করা বাকি");switchTab("existing");showClaimCodeBox("");return;}
     if(data.status==="expired"||data.can_recharge){setPill("warn","প্যাকেজের মেয়াদ শেষ — নতুন প্যাকেজ কিনুন");var buyBtn=document.querySelector('[data-tab="buy"]');if(buyBtn&&!buyBtn.classList.contains("hidden"))switchTab("buy");return;}
     setPill("ok","সংযুক্ত — প্যাকেজ সক্রিয় আছে");switchTab("existing");
@@ -406,7 +406,7 @@ function showClaimCodeBox(phone,mac,customerName,prefill){
 async function submitMacLogin(mac,phone,customerName){
   var normalized=normalizePortalMac(mac||deviceMac||$("portal-router-mac").value);
   var button=$("existing-login-submit");
-  if(!normalized){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return false;}
+  if(!normalized){showResult("warn",<%- JSON.stringify("ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।") %>);return false;}
   var phoneInput=normalizePhoneInput(phone||"");
   if(!phoneInput){showResult("err","ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।");return false;}
   if(!/^01[0-9]{9}$/.test(phoneInput)){showResult("err","সঠিক ১১ ডিজিটের ফোন নম্বর দিন অথবা খালি রাখুন।");return false;}
@@ -428,7 +428,7 @@ async function submitMacLogin(mac,phone,customerName){
 async function submitVoucherClaim(){
   var normalized=normalizePortalMac(deviceMac||$("portal-router-mac").value);
   var button=$("voucher-claim-submit");
-  if(!normalized){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return false;}
+  if(!normalized){showResult("warn",<%- JSON.stringify("ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।") %>);return false;}
   var pin=$("voucher-pin").value.trim().toUpperCase();
   if(!pin){showResult("err","ভাউচার PIN লিখুন।");return false;}
   var phoneInput=normalizePhoneInput($("voucher-phone").value);
@@ -503,7 +503,7 @@ function renderPortalConfig(config){
   var qrBtn=$("qr-scan-button");
   if(!qr&&qrBtn)qrBtn.classList.add("hidden");
   if(!online)switchTab("existing");
-  var title=config.brand_title||config.portalTitle||"FAZ NETWORK";
+  var title=config.brand_title||config.portalTitle||<%- JSON.stringify(brandName) %>;
   var subtitle=config.brand_subtitle||"";
   var helpline=String(config.helpline||config.helpline_number||"<%= supportPhone %>").trim();
   document.title=title+" Hotspot";
@@ -577,7 +577,7 @@ $("pay-copy").addEventListener("click",async function(){var num=$("payNum").text
 $("claim-code-submit").addEventListener("click",async function(){
   var claimBox=$("claim-code-box"),value=$("claim-code").value.trim();
   var claimMac=normalizePortalMac(claimBox.dataset.mac||deviceMac||"");
-  if(!claimMac){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return;}
+  if(!claimMac){showResult("warn",<%- JSON.stringify("ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।") %>);return;}
   var phone=normalizePhoneInput($("claim-phone").value||claimBox.dataset.phone||"");
   var name=String($("claim-name").value||claimBox.dataset.customerName||"").trim();
   if(!phone){showResult("err","ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।");return;}
@@ -604,7 +604,7 @@ $("verify-form").addEventListener("submit",async function(event){
   event.preventDefault();
   var phone=normalizePhoneInput($("phone").value),trxId=$("trx").value.trim(),customerName=$("customer-name").value.trim(),deviceMacNow=normalizePortalMac(deviceMac||$("portal-router-mac").value);
   var button=this.querySelector('button[type="submit"]');
-  if(!deviceMacNow){showResult("warn","ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে FAZ NETWORK Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।");return;}
+  if(!deviceMacNow){showResult("warn",<%- JSON.stringify("ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।") %>);return;}
   if(!phone){showResult("err","ফোন নম্বর দিন — রিচার্জ ও SMS নোটিফিকেশনের জন্য লাগবে।");return;}
   if(!/^01[0-9]{9}$/.test(phone)){showResult("err","সঠিক ১১ ডিজিটের বাংলাদেশি মোবাইল নম্বর দিন।");return;}
   if(!customerName){showResult("err","আপনার নাম দিন।");return;}

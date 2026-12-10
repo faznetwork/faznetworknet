@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="<%= brandName %>">
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<% if (brand.logo_is_png && brand.logo_url) { %><link rel="apple-touch-icon" href="<%= brand.logo_url %>"><% } else { %><link rel="apple-touch-icon" href="/icons/icon-192.png"><% } %>
 <title>Customer Self-Care | <%= brandName %></title><% if(brand.favicon_url){ %><link rel="icon" href="<%= brand.favicon_url %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -44,7 +44,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
 <script src="/js/date-format.js"></script>
 <script src="/js/i18n.js"></script>
 </head>
-<body class="min-h-screen text-slate-800">
+<body class="min-h-screen text-slate-800" data-brand-name="<%= brandName %>">
 <header class="sticky top-0 z-30 border-b border-white/70 bg-white backdrop-blur-xl">
  <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
   <a href="/" class="group flex items-center gap-3" aria-label="<%= brandName %> home"><% if(brand.logo_url){ %><img src="<%= brand.logo_url %>" alt="" class="h-10 w-auto max-w-[130px] object-contain"><% } else { %><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><svg viewBox="0 0 24 24" fill="none" class="h-6 w-6" aria-hidden="true"><path d="M4 9.5a12 12 0 0 1 16 0M7 13a7.5 7.5 0 0 1 10 0m-7 3.5a3 3 0 0 1 4 0M12 20h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><% } %><span><span class="block text-[15px] font-extrabold tracking-tight text-slate-900"><%= brandName %></span><span class="block text-[10px] font-bold uppercase tracking-[.2em] text-slate-400" data-key="subscriber_services">Subscriber services</span></span></a>
@@ -70,7 +70,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
     if(!loading||!dashboard||!errorBox||loading.classList.contains("hidden")||!dashboard.classList.contains("hidden"))return;
     loading.classList.add("hidden");
     errorBox.classList.remove("hidden");
-    errorBox.textContent="Dashboard scripts or account request did not finish. Please reload the page. If this repeats, contact FAZ NETWORK support.";
+    errorBox.textContent="Dashboard scripts or account request did not finish. Please reload the page. If this repeats, contact " + (document.body.dataset.brandName || "FAZ NETWORK") + " support.";
     var retry=document.getElementById("dashboardEmergencyRetry");
     if(!retry){
       retry=document.createElement("button");
@@ -131,7 +131,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
  const money=v=>"৳"+Number(v||0).toLocaleString("en-BD",{maximumFractionDigits:2});
  const paymentAccountList=c=>{
    const a=c?.paymentAccounts||{},items=[["bKash","bkash"],["Nagad","nagad"],["Rocket","rocket"],["Upay","upay"]].filter(([label,key])=>String(a[key]||"").trim());
-   if(!items.length)return '<p class="mt-3 text-xs text-slate-500">Please contact FAZ NETWORK support for current payment account details.</p>';
+   if(!items.length)return '<p class="mt-3 text-xs text-slate-500">Please contact ' + ((typeof document!=="undefined"&&document.body&&document.body.dataset&&document.body.dataset.brandName)||(c&&c.brandName)||"FAZ NETWORK") + ' support for current payment account details.</p>';
    return '<div class="mt-3 grid grid-cols-2 gap-2">'+items.map(([label,key])=>'<div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] font-extrabold text-slate-500">'+label+' · Send Money</p><p class="mt-1 break-all text-sm font-extrabold text-slate-800">'+esc(a[key])+'</p><button type="button" class="mt-1 text-[10px] font-extrabold text-blue-700" data-copy-account="'+esc(a[key])+'">Copy number</button></div>').join('')+'</div>';
  };
 
@@ -139,7 +139,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   const a=c?.paymentAccounts||{};
   const methods=[["bkash","bKash","/img/mfs/bkash-logo.png"],["nagad","Nagad","/img/mfs/nagad-logo.png"]];
   const items=methods.filter(function(m){return String(a[m[0]]||"").trim();});
-  if(!items.length)return '<p class="mt-3 text-xs text-slate-500">Please contact FAZ NETWORK support for current payment account details.</p>';
+  if(!items.length)return '<p class="mt-3 text-xs text-slate-500">Please contact ' + ((typeof document!=="undefined"&&document.body&&document.body.dataset&&document.body.dataset.brandName)||(c&&c.brandName)||"FAZ NETWORK") + ' support for current payment account details.</p>';
   return items.map(function(m){const key=m[0],label=m[1],src=m[2];return '<button type="button" id="walletTopup'+(key==="bkash"?"BkashBtn":"NagadBtn")+'" data-method="'+key+'" class="topup-method-card"><span class="topup-method-logo"><img src="'+src+'" alt="'+label+' logo"></span></button>';}).join("");
  };
  const walletTopupPgwHtml=()=>{

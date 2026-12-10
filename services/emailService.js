@@ -90,7 +90,7 @@ function normalizeSmtpConfig(config = {}) {
   const user = String(config.smtp_username || "").trim();
   const pass = decryptEmailSecret(config.smtp_password || "");
   const fromEmail = String(config.email_from_address || user).trim();
-  const fromName = String(config.email_from_name || "FAZ NETWORK").trim();
+  const fromName = String(config.email_from_name || config.company_name || "FAZ NETWORK").trim();
   const replyTo = String(config.email_reply_to || "").trim();
   if (!host) throw new Error("SMTP Host is required in Notification Hub settings.");
   if (!user) throw new Error("SMTP Username / Email Address is required in Notification Hub settings.");
@@ -190,8 +190,9 @@ async function sendResendEmail({ recipient, title, html, text, event, attachment
   const { apiKey } = resolveResendApiKey(settings);
   if (!apiKey) { const error = new Error("Resend API key is not configured. Add your Resend API Key in SMS & Alerts -> Email (or set RESEND_API_KEY in the server environment)."); error.code = "ERESEND_NOT_CONFIGURED"; throw error; }
   const securityAlert = event === "admin_login_alert" || event === "admin_logout_alert";
-  const fromAddress = securityAlert ? "billing@faznetwork.com" : String(settings.email_from_address || settings.smtp_username || "").trim();
-  const fromName = String(settings.email_from_name || "FAZ NETWORK").trim();
+  const configuredFrom = String(settings.email_from_address || settings.smtp_username || "").trim();
+  const fromAddress = securityAlert ? (configuredFrom || "billing@faznetwork.com") : configuredFrom;
+  const fromName = String(settings.email_from_name || settings.company_name || "FAZ NETWORK").trim();
   const replyTo = String(settings.email_reply_to || "").trim();
   if (!fromAddress || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress)) {
     { const error = new Error("Resend sender is not configured: set From Email to an address on a domain verified in Resend."); error.code = "ERESEND_SENDER_NOT_VERIFIED"; throw error; }

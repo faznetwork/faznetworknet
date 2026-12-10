@@ -16,7 +16,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="About FAZ NETWORK — fiber internet and smart hotspot services for home and business, with local support.">
+<meta name="description" content="About <%= brandName %> — fiber internet and smart hotspot services for home and business, with local support.">
 <title>About Us | <%= esc(brandName) %></title>
 <% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -93,19 +93,19 @@ footer .text-slate-300{color:#cbd5e1!important}
 <main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
   <div class="text-center">
     <span class="eyebrow">ABOUT US</span>
-    <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">About <span class="gradient-text">FAZ NETWORK.</span></h1>
+    <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">About <span class="gradient-text"><%= brandName %>.</span></h1>
   </div>
 
-  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">FAZ NETWORK provides fiber internet and smart hotspot services for homes and businesses. We focus on three things: a reliable connection, clear monthly pricing, and local support you can actually reach.</p>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600"><%= brandName %> provides fiber internet and smart hotspot services for homes and businesses. We focus on three things: a reliable connection, clear monthly pricing, and local support you can actually reach.</p>
 <section class="form-card mt-10 p-6 sm:p-8" aria-label="Leadership">
   <div class="grid items-center gap-8 md:grid-cols-[280px_1fr]">
-    <img src="/img/ceo-fozle-rabbi.jpg" alt="MD Fozle Rabbi, Founder and CEO of FAZ NETWORK" width="800" height="1000" loading="lazy" class="mx-auto h-auto w-full max-w-[280px] rounded-3xl border border-slate-200 object-cover object-top shadow-lg">
+    <img src="/img/ceo-fozle-rabbi.jpg" alt="MD Fozle Rabbi, Founder and CEO of <%= brandName %>" width="800" height="1000" loading="lazy" class="mx-auto h-auto w-full max-w-[280px] rounded-3xl border border-slate-200 object-cover object-top shadow-lg">
     <div>
       <span class="eyebrow">LEADERSHIP</span>
       <h2 class="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">A message from our Founder &amp; CEO</h2>
-      <p class="mt-4 text-base leading-7 text-slate-600">Our promise is simple — fast, reliable internet, honest pricing, and support that actually answers. FAZ NETWORK is a local company. Our team works from our office in <%= esc(safeOfficeAddress) %>, and we are here every day, <%= esc(safeSupportHours) %>. When something goes wrong, you reach a real person who knows your connection. That is the service I would want for my own home, and it is the service we give every customer.</p>
+      <p class="mt-4 text-base leading-7 text-slate-600">Our promise is simple — fast, reliable internet, honest pricing, and support that actually answers. <%= brandName %> is a local company. Our team works from our office in <%= esc(safeOfficeAddress) %>, and we are here every day, <%= esc(safeSupportHours) %>. When something goes wrong, you reach a real person who knows your connection. That is the service I would want for my own home, and it is the service we give every customer.</p>
       <p class="mt-6 text-lg font-extrabold text-slate-900">MD Fozle Rabbi</p>
-      <p class="text-sm font-bold text-blue-700">Founder &amp; CEO, FAZ NETWORK</p>
+      <p class="text-sm font-bold text-blue-700">Founder &amp; CEO, <%= brandName %></p>
     </div>
   </div>
 </section>

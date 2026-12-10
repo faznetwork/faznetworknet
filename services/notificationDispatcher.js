@@ -77,7 +77,7 @@ function defaultEmailTemplate(event,context){
   expired:{subject:"Internet service expired - {company_name}",body:"<p>Dear {name},</p><p>Your internet service has expired. Please renew your package to restore service.</p><p>{company_name}</p>"},
   welcome:{subject:"Welcome to {company_name}",body:"<p>Welcome {name}!</p><p>Your account <strong>{username}</strong> is ready. Package: {package}.</p><p>{company_name}</p>"}
  };
- return map[event]||{subject:"Notification from {company_name}",body:"<p>Dear {name},</p><p>This is a notification about your FAZ NETWORK service.</p><p>{company_name}</p>"};
+ return map[event]||{subject:"Notification from {company_name}",body:"<p>Dear {name},</p><p>This is a notification about your {company_name} service.</p><p>{company_name}</p>"};
 }
 
 async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,username,customer,customerName,message,variables={},channels,excludeChannels=[],useMessageDirectly=false,emailClient=null}={}){

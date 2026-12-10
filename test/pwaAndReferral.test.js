@@ -6,10 +6,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const referralService = require("../services/referralService");
+const manifestService = require("../services/manifestService");
 
 test("PWA assets (manifest.json, sw.js, 4 PNG icons) and customer-dashboard wiring exist and are valid", () => {
   const pubDir = path.join(__dirname, "..", "public");
-  const manifest = JSON.parse(fs.readFileSync(path.join(pubDir, "manifest.json"), "utf8"));
+  // The manifest is generated from the saved Brand Identity (no static file:
+  // a static public/manifest.json would shadow the dynamic route and keep the
+  // old company name after a brand save).
+  assert.ok(!fs.existsSync(path.join(pubDir, "manifest.json")), "no static manifest.json may shadow the dynamic /manifest.json route");
+  const manifest = manifestService.buildManifest({});
+  assert.equal(manifest.name, "FAZ NETWORK Self-Care");
   assert.equal(manifest.start_url, "/customer/dashboard");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.icons.length, 4);
@@ -33,6 +39,8 @@ test("PWA assets (manifest.json, sw.js, 4 PNG icons) and customer-dashboard wiri
   const serverSrc = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   assert.match(serverSrc, /app\.get\("\/manifest\.json"/);
   assert.match(serverSrc, /application\/manifest\+json/);
+  assert.match(serverSrc, /manifestService/);
+  assert.match(serverSrc, /Cache-Control","no-store/);
 });
 
 test("Referral bonus enforces minimum ৳200 floor and normalizes codes", () => {

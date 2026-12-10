@@ -30,7 +30,7 @@ test('reseller voucher print view supports readable localized templates and glob
  assert.match(rendered,/CP: 01339-932887/);
  assert.match(rendered,/First login/);
  assert.doesNotMatch(view,/cdnjs\.cloudflare\.com/);
- for(const label of ['ভাউচার পিন','Package','Duration','Validation','Quota','Shared','First login','1 User','FAZ NETWORK ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।'])assert.match(rendered,new RegExp(label));
+ for(const label of ['ভাউচার পিন','Package','Duration','Validation','Quota','Shared','First login','1 User','FAZ Preview ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।'])assert.match(rendered,new RegExp(label));
  assert.doesNotMatch(rendered,/পাসওয়ার্ড/,"a PIN-only card must not show a password line");
  assert.match(view,/\.voucher-body\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1\.25fr\)/);
  assert.match(view,/\.voucher-standard\{[^}]*background:linear-gradient\(135deg,#0f3d2e,#0a2e22\)!important;color:#fff!important/);

@@ -16,7 +16,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="FAZ NETWORK compliance and acceptable use policy — lawful service, BTRC rules, cyber safety, and how to report abuse.">
+<meta name="description" content="<%= brandName %> compliance and acceptable use policy — lawful service, BTRC rules, cyber safety, and how to report abuse.">
 <title>Compliance & Acceptable Use Policy | <%= esc(brandName) %></title>
 <% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -97,10 +97,10 @@ footer .text-slate-300{color:#cbd5e1!important}
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Compliance &amp; <span class="gradient-text">Acceptable Use Policy.</span></h1>
   </div>
 
-  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">FAZ NETWORK provides internet service under the laws of Bangladesh. We operate lawfully, and we expect every customer to use their connection responsibly. This policy explains the rules in plain language.</p>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600"><%= brandName %> provides internet service under the laws of Bangladesh. We operate lawfully, and we expect every customer to use their connection responsibly. This policy explains the rules in plain language.</p>
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Our Commitment to Lawful Service</h2>
-    <p class="mt-4 text-sm leading-6 text-slate-600">FAZ NETWORK strictly complies with the Bangladesh Telecommunication Regulation Act, 2001, Bangladesh Telecommunication Regulatory Commission (BTRC) ISP guidelines, and applicable national laws.</p>
+    <p class="mt-4 text-sm leading-6 text-slate-600"><%= brandName %> strictly complies with the Bangladesh Telecommunication Regulation Act, 2001, Bangladesh Telecommunication Regulatory Commission (BTRC) ISP guidelines, and applicable national laws.</p>
   </div>
   <div class="form-card mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">BTRC &amp; Connection Usage Rules</h2>
@@ -120,13 +120,13 @@ footer .text-slate-300{color:#cbd5e1!important}
   <div class="form-card enforcement-callout mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Enforcement &amp; Law Enforcement Cooperation</h2>
     <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
-      <li>FAZ NETWORK reserves the right to immediately suspend or permanently terminate any connection involved in illegal activity or policy violations without prior notice.</li>
-      <li>Upon lawful orders or official requests from BTRC, courts, or authorized law enforcement agencies, FAZ NETWORK is legally obligated to cooperate and provide required subscriber/compliance records.</li>
+      <li><%= brandName %> reserves the right to immediately suspend or permanently terminate any connection involved in illegal activity or policy violations without prior notice.</li>
+      <li>Upon lawful orders or official requests from BTRC, courts, or authorized law enforcement agencies, <%= brandName %> is legally obligated to cooperate and provide required subscriber/compliance records.</li>
     </ul>
   </div>
   <div class="form-card mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Report Abuse or Violations</h2>
-    <p class="mt-4 text-sm leading-6 text-slate-600">If you see abuse of our network or a violation of this policy, tell us. Contact FAZ NETWORK support — helpline <a class="font-bold text-blue-700" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a>, or visit our office at <%= esc(safeOfficeAddress) %>. Support hours: <%= esc(safeSupportHours) %>.</p>
+    <p class="mt-4 text-sm leading-6 text-slate-600">If you see abuse of our network or a violation of this policy, tell us. Contact <%= brandName %> support — helpline <a class="font-bold text-blue-700" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a>, or visit our office at <%= esc(safeOfficeAddress) %>. Support hours: <%= esc(safeSupportHours) %>.</p>
     <p class="mt-4 text-sm"><a class="font-bold text-blue-700" href="/contact">Contact us</a></p>
   </div>
 </main>

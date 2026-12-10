@@ -1,9 +1,10 @@
 <!DOCTYPE html>
+<% const _brand = typeof brandSettings !== "undefined" && brandSettings ? brandSettings : {}; const brandName = String(_brand.company_name || "FAZ NETWORK"); %>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title><%= title ? title+" | FAZ NETWORK" : "FAZ NETWORK" %></title>
+<title><%= title ? title+" | "+brandName : brandName %></title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <link rel="stylesheet" href="/css/style.css">
@@ -19,7 +20,7 @@ body, button, input, select, textarea {
 <body class="bg-slate-100 text-slate-900">
 <div class="min-h-screen flex">
 <aside class="w-72 bg-white text-slate-700 border-r border-slate-200 hidden lg:flex lg:flex-col shadow-sm">
-<div class="px-6 py-7 border-b border-slate-200"><div class="text-2xl font-black text-slate-900">FAZ <span class="text-blue-700">NETWORK</span></div><p class="mt-1 text-xs text-slate-500">ISP & Hotspot Billing</p></div>
+<div class="px-6 py-7 border-b border-slate-200"><div class="text-2xl font-black text-slate-900"><%= brandName %></div><p class="mt-1 text-xs text-slate-500">ISP & Hotspot Billing</p></div>
 <nav class="flex-1 p-4 space-y-2">
 <a href="/" class="nav-link <%= page === "dashboard" ? "active" : "" %>">Dashboard <span>Overview</span></a>
 <a href="/pppoe" class="nav-link <%= page === "pppoe" ? "active" : "" %>">PPPoE Users & Profiles</a>
@@ -27,7 +28,7 @@ body, button, input, select, textarea {
 <a href="/transactions" class="nav-link <%= page === "transactions" ? "active" : "" %>">Transactions <span>bKash / Nagad / Rocket</span></a>
 <a href="/router" class="nav-link <%= page === "router" ? "active" : "" %>">Router Settings</a>
 </nav>
-<div class="p-5 border-t border-slate-200 bg-slate-50 text-xs text-slate-500">FAZ NETWORK Web Panel</div>
+<div class="p-5 border-t border-slate-200 bg-slate-50 text-xs text-slate-500"><%= brandName %> Web Panel</div>
 </aside>
 <div class="flex-1 min-w-0">
 <header class="bg-white border-b border-slate-200 px-5 lg:px-8 py-4 flex items-center justify-between">

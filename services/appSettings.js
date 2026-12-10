@@ -4,19 +4,19 @@ const CACHE_TTL_MS=30_000;
 const DEFAULTS={
  company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
  support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",
- btrc_license_number:"",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved.",
+ btrc_license_number:"",footer_copyright:"© {year} {company_name}. All Rights Reserved.",
  billing_cycle_type:"same_date_monthly",grace_period_days:"0",expiry_action:"quarantine",
  sms_gateway_mode:"disabled",sms_provider_mode:"disabled",sms_provider_preset:"custom",sms_api_url:"",sms_api_key:"",sms_sender_id:"",sms_api_method:"POST_JSON",sms_http_param_mapping:'{"to":"{to}","message":"{message}","token":"{token}","sender_id":"{sender_id}"}',
  sms_device_url:"",sms_device_webhook_url:"",sms_device_token:"",sms_device_http_method:"POST_JSON",sms_device_param_mapping:'{"to":"{to}","message":"{message}","token":"{token}"}',
  notification_channel_sms_enabled:"true",notification_channel_whatsapp_enabled:"true",notification_channel_email_enabled:"false",
- whatsapp_enabled:"false",email_provider_mode:"resend",resend_api_key:"",email_reply_to:"",smtp_host:"",smtp_port:"587",smtp_secure:"false",smtp_username:"",smtp_password:"",email_from_name:"FAZ NETWORK",email_from_address:"",email_apps_script_url:"",email_apps_script_token:"",
+ whatsapp_enabled:"false",email_provider_mode:"resend",resend_api_key:"",email_reply_to:"",smtp_host:"",smtp_port:"587",smtp_secure:"false",smtp_username:"",smtp_password:"",email_from_name:"",email_from_address:"",email_apps_script_url:"",email_apps_script_token:"",
  sms_event_expiry_warning:"true",sms_event_payment_receipt:"true",sms_event_line_expiry:"true",sms_event_welcome:"true",
- sms_template_welcome:"Welcome to FAZ NETWORK, {name}. Your internet account {username} is ready. Helpline: {support_phone}",
+ sms_template_welcome:"Welcome to {company_name}, {name}. Your internet account {username} is ready. Helpline: {support_phone}",
  ...Object.fromEntries(["hotspot","pppoe"].flatMap(type=>["payment","recharge","renewal","welcome","expiry_warning","expired","suspension"].flatMap(event=>["sms","whatsapp","email"].map(channel=>["notification_rule_"+type+"_"+event+"_"+channel+"_enabled",String(type==="pppoe"&&channel==="sms"&&["payment","expiry_warning","expired"].includes(event))])))),
  notification_rule_hotspot_payment_sms_enabled:"true",notification_rule_hotspot_recharge_sms_enabled:"true",notification_rule_hotspot_renewal_sms_enabled:"true",notification_rule_hotspot_welcome_sms_enabled:"true",
  notification_rule_pppoe_payment_sms_enabled:"true",notification_rule_pppoe_renewal_sms_enabled:"true",notification_rule_pppoe_renewal_whatsapp_enabled:"true",notification_rule_pppoe_expiry_warning_sms_enabled:"true",notification_rule_pppoe_expired_sms_enabled:"true",notification_rule_pppoe_suspension_sms_enabled:"true",
- sms_template_expiry_warning:"Dear {name}, your FAZ NETWORK bill of Tk {amount} is expiring on {expiry_date}. Please pay to avoid line cut. Helpline: {support_phone}",
- sms_template_payment_receipt:"Dear {name}, payment of Tk {amount} received successfully via {gateway}. TrxID: {trx_id}. Your line is active till {new_expiry_date}. Thank you, FAZ NETWORK.",
+ sms_template_expiry_warning:"Dear {name}, your {company_name} bill of Tk {amount} is expiring on {expiry_date}. Please pay to avoid line cut. Helpline: {support_phone}",
+ sms_template_payment_receipt:"Dear {name}, payment of Tk {amount} received successfully via {gateway}. TrxID: {trx_id}. Your line is active till {new_expiry_date}. Thank you, {company_name}.",
  sms_template_line_block:"Dear {name}, your internet connection has expired. Please recharge via bKash/Nagad to reactivate your internet immediately. Helpline: {support_phone}",
  olt_outage_alert_enabled:"true",
  olt_outage_min_offline_count:"3",
@@ -66,6 +66,13 @@ function normalize(map){
  out.btrc_license_number=String(out.btrc_license_number||"").slice(0,200);
  out.footer_copyright=String(out.footer_copyright||DEFAULTS.footer_copyright).slice(0,300);
  out.brand_name=out.company_name;
+ // Logo mime: the brand_assets row when the logo is a /api/brand-media URL,
+ // else the data: URI mime, else the file extension. Only a PNG logo can be
+ // used as a PWA icon / apple-touch-icon, so expose that flag directly.
+ const logoUrl=String(out.logo_url||"");
+ const logoMime=String(map.logo_mime||"").toLowerCase();
+ out.logo_mime=logoMime;
+ out.logo_is_png=logoMime==="image/png"||/^data:image\/png/i.test(logoUrl)||/\.png([?#]|$)/i.test(logoUrl);
  return out;
 }
 async function queryWithTimeout(promise,ms){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Settings lookup timed out.")),ms);})]);}finally{if(timer)clearTimeout(timer);}}
@@ -76,13 +83,14 @@ async function load(force=false){
   const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
   const map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
   try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
+  try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE slot='logo' LIMIT 1"),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   cached=normalize(map);expiresAt=Date.now()+CACHE_TTL_MS;return cached;
  }catch(error){if(cached){expiresAt=Date.now()+CACHE_TTL_MS;return cached;}cached=normalize({});expiresAt=Date.now()+CACHE_TTL_MS;return cached;}finally{refreshPromise=null;}})();
  return refreshPromise;
 }
 function invalidate(){expiresAt=0;}
 async function getBrandSettings(){const s=await load();return {
- company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
+ company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
 };}

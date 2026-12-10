@@ -1,6 +1,106 @@
 "use strict";
 
 const PDFDocument = require("pdfkit");
+const fs = require("fs");
+const path = require("path");
+
+const LOGO_FETCH_TIMEOUT_MS = 3000;
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+// ---------------------------------------------------------------------------
+// Brand logo resolution for the PDF header.
+// Accepts the saved brandSettings logo_url in any form the panel can store:
+//   - data:image/png|jpeg;base64,...  (uploaded image stored as a data URI)
+//   - /api/brand-media/<slot>         (uploaded image stored in PostgreSQL)
+//   - http(s)://...                   (remote logo, short timeout, size cap)
+//   - a local path under public/ or uploads/ (resolved safely, no traversal)
+// SVG / WebP / GIF / corrupt bytes are NOT renderable by pdfkit, so they
+// resolve to null and the header falls back to clean text branding.
+// This function NEVER throws: any failure returns null and the PDF still
+// generates with text branding, so a bad logo can never break an invoice.
+// ---------------------------------------------------------------------------
+function isPng(buf) {
+  return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+}
+function isJpeg(buf) {
+  return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+}
+function isSupportedImage(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 32) return false;
+  if (isPng(buf)) {
+    // A real PNG carries a readable IHDR chunk (width/height) right after the
+    // 8-byte signature. This rejects SVG/WebP/GIF and truncated PNGs.
+    if (buf.length < 24 || buf.toString("ascii", 12, 16) !== "IHDR") return false;
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+    return w > 0 && h > 0 && w <= 10000 && h <= 10000;
+  }
+  return isJpeg(buf);
+}
+
+async function resolveBrandLogoBuffer(logoUrl) {
+  try {
+    const raw = String(logoUrl || "").trim();
+    if (!raw) return null;
+
+    // 1. data: URI - only base64 PNG/JPEG; SVG/WebP data URIs fall back.
+    if (raw.startsWith("data:")) {
+      const m = raw.match(/^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!m) return null;
+      const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+      return isSupportedImage(buf) ? buf : null;
+    }
+
+    // 2. Brand-media URL - bytes live in PostgreSQL (brand_assets, bytea).
+    const mediaMatch = raw.match(/^\/api\/brand-media\/([a-z0-9_]+)$/i);
+    if (mediaMatch) {
+      try {
+        const db = require("../db");
+        const result = await db.query("SELECT mime, data FROM brand_assets WHERE slot=$1 LIMIT 1", [mediaMatch[1]]);
+        const row = (result.rows || [])[0];
+        if (!row || !row.data) return null;
+        const mime = String(row.mime || "").toLowerCase();
+        if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/jpg") return null;
+        const buf = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
+        return isSupportedImage(buf) ? buf : null;
+      } catch (_) { return null; }
+    }
+
+    // 3. Remote URL - short timeout, size cap, must be a real PNG/JPEG.
+    if (/^https?:\/\//i.test(raw)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), LOGO_FETCH_TIMEOUT_MS);
+      try {
+        const res = await fetch(raw, { signal: controller.signal, redirect: "follow" });
+        if (!res.ok) return null;
+        const len = Number(res.headers.get("content-length") || 0);
+        if (len > LOGO_MAX_BYTES) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > LOGO_MAX_BYTES) return null;
+        return isSupportedImage(buf) ? buf : null;
+      } catch (_) { return null; } finally { clearTimeout(timer); }
+    }
+
+    // 4. Local path - only inside public/ or uploads/ (no traversal, no
+    // absolute paths outside the repo). URL-style /uploads/x.png maps to
+    // public/uploads/x.png; repo-relative uploads/x.png maps to uploads/x.png.
+    const repoRoot = path.join(__dirname, "..");
+    const allowedBases = [path.join(repoRoot, "public"), path.join(repoRoot, "uploads")];
+    const clean = raw.replace(/^\/+/, "");
+    for (const candidate of [path.join(repoRoot, "public", clean), path.join(repoRoot, clean)]) {
+      const resolved = path.resolve(candidate);
+      const inside = allowedBases.some((base) => resolved === base || resolved.startsWith(base + path.sep));
+      if (!inside) continue;
+      try {
+        const stat = fs.statSync(resolved);
+        if (!stat.isFile() || stat.size > LOGO_MAX_BYTES) continue;
+        const buf = fs.readFileSync(resolved);
+        return isSupportedImage(buf) ? buf : null;
+      } catch (_) { /* not in this dir; try the next candidate */ }
+    }
+    return null;
+  } catch (_) { return null; }
+}
 
 function fmtMoney(v) {
   const n = Number(v || 0);
@@ -32,13 +132,30 @@ function channelName(channel) {
 // document data (title, lines, totals, payment block) differs.
 // ---------------------------------------------------------------------------
 
-function renderHeader(doc, { companyName, officeAddress, supportPhone, btrcLicense, title, docNoLabel, docNo, issueDate, dueLabel, dueDate, status }) {
-  doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(20).text(companyName, 48, 48);
+function fitFontSize(doc, text, maxWidth, startSize, minSize) {
+  let size = startSize;
+  doc.font("Helvetica-Bold").fontSize(size);
+  while (size > minSize && doc.widthOfString(text) > maxWidth) { size -= 1; doc.fontSize(size); }
+  return size;
+}
+
+function renderHeader(doc, { companyName, officeAddress, supportPhone, btrcLicense, title, docNoLabel, docNo, issueDate, dueLabel, dueDate, status, logoBuffer }) {
+  // Draw the logo first; if pdfkit rejects the bytes, the text layout falls
+  // back to the no-logo positions and the PDF still generates.
+  let hasLogo = false;
+  if (logoBuffer) {
+    try { doc.image(logoBuffer, 48, 44, { fit: [100, 40], align: "left", valign: "top" }); hasLogo = true; }
+    catch (_) { hasLogo = false; }
+  }
+  const textX = hasLogo ? 160 : 48;
+  const textMaxWidth = hasLogo ? 190 : 300;
+  const nameSize = fitFontSize(doc, companyName, textMaxWidth, 20, 13);
+  doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(nameSize).text(companyName, textX, 48, { width: textMaxWidth, ellipsis: true });
   doc.fillColor("#475569").font("Helvetica").fontSize(9.5);
   let y = 74;
-  if (officeAddress) { doc.text(officeAddress, 48, y); y += 13; }
-  if (supportPhone) { doc.text("Helpline: " + supportPhone, 48, y); y += 13; }
-  if (btrcLicense) { doc.text("BTRC License: " + btrcLicense, 48, y); y += 13; }
+  if (officeAddress) { doc.text(officeAddress, textX, y, { width: textMaxWidth, ellipsis: true }); y += 13; }
+  if (supportPhone) { doc.text("Helpline: " + supportPhone, textX, y); y += 13; }
+  if (btrcLicense) { doc.text("BTRC License: " + btrcLicense, textX, y); y += 13; }
 
   doc.fillColor("#1d4ed8").font("Helvetica-Bold").fontSize(22).text(title, 360, 48, { align: "right", width: 187 });
   doc.fillColor("#334155").font("Helvetica").fontSize(10)
@@ -119,7 +236,12 @@ function renderFooter(doc, companyName, docWord) {
   doc.fillColor("#94a3b8").fontSize(8.5).text(`Thank you for choosing ${companyName}. This is a computer-generated ${docWord}.`, 48, 760, { align: "center", width: 499 });
 }
 
-function buildDocument({ brand = {}, settings = {}, customer, doc }) {
+async function buildDocument({ brand = {}, settings = {}, customer, doc }) {
+  // Resolve the brand logo BEFORE creating the PDF so a bad logo can never
+  // break generation: resolveBrandLogoBuffer never throws and returns null
+  // for SVG/WebP/missing/remote-unreachable logos (text branding fallback).
+  const logoUrl = String(brand.logo_url || settings.logo_url || "").trim();
+  const logoBuffer = await resolveBrandLogoBuffer(logoUrl);
   return new Promise((resolve, reject) => {
     try {
       const pdf = new PDFDocument({ size: "A4", margin: 48 });
@@ -137,7 +259,7 @@ function buildDocument({ brand = {}, settings = {}, customer, doc }) {
         companyName, officeAddress, supportPhone, btrcLicense,
         title: doc.title, docNoLabel: doc.docNoLabel, docNo: doc.docNo,
         issueDate: doc.issueDate, dueLabel: doc.dueLabel, dueDate: doc.dueDate,
-        status: doc.status
+        status: doc.status, logoBuffer
       });
       const billY = renderBillTo(pdf, customer, topDividerY);
       const tableY = renderItemsTable(pdf, {
@@ -245,4 +367,4 @@ function buildTransactionReceiptPdf({ customer, transaction, brand = {}, setting
   });
 }
 
-module.exports = { generateInvoicePdfBuffer, buildTransactionReceiptPdf };
+module.exports = { generateInvoicePdfBuffer, buildTransactionReceiptPdf, resolveBrandLogoBuffer };

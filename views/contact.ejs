@@ -16,7 +16,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="Contact FAZ NETWORK support — helpline <%= esc(safeSupportHours) %>, WhatsApp, office address, and answers to common questions.">
+<meta name="description" content="Contact <%= brandName %> support — helpline <%= esc(safeSupportHours) %>, WhatsApp, office address, and answers to common questions.">
 <title>Contact & Support | <%= esc(brandName) %></title>
 <% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com">

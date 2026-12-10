@@ -19,7 +19,7 @@ const waLink=waDigits?("https://wa.me/"+waDigits):("tel:"+safeHelpline.replace(/
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="FAZ NETWORK packages — monthly home fiber and smart hotspot packages with clear monthly pricing.">
+<meta name="description" content="<%= brandName %> packages — monthly home fiber and smart hotspot packages with clear monthly pricing.">
 <title>Packages | <%= esc(brandName) %></title>
 <% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -305,7 +305,7 @@ footer .text-slate-300{color:#cbd5e1!important}
     </div>
     <% const publicPppoePackages=safePackages.filter(pkg=>{const n=String(pkg.plan_name||pkg.profile_name||"").trim();return n&&!/(expired|ex-|disabled|block|default|vpn)/i.test(n)&&Number(pkg.price)>0;}); %>
     <div id="pppoePanel" class="package-panel mt-5 gap-5 <%= publicPppoePackages.length<=1?"package-grid-1":publicPppoePackages.length===2?"package-grid-2":"package-grid-3" %>" role="tabpanel" aria-labelledby="pppoeTab">
-      <% if(!publicPppoePackages.length){ %><div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>No home fiber plans are published yet</h3><p>Contact FAZ NETWORK to confirm current availability and pricing.</p><button type="button" class="cta-secondary mt-5" data-open-support>Talk to support <span>↗</span></button></div><% } %>
+      <% if(!publicPppoePackages.length){ %><div class="package-empty sm:col-span-2 xl:col-span-3"><span class="empty-orbit">⌁</span><h3>No home fiber plans are published yet</h3><p>Contact <%= brandName %> to confirm current availability and pricing.</p><button type="button" class="cta-secondary mt-5" data-open-support>Talk to support <span>↗</span></button></div><% } %>
       <% publicPppoePackages.forEach((pkg,index)=>{ const name=String(pkg.plan_name||pkg.profile_name||"Home Fiber").trim(); const rateText=String(pkg.rate_limit||"").trim(); const price=Number(pkg.price); const duration=Math.max(1,Number(pkg.duration_months||1)); const rateMatch=rateText.match(/([0-9]+(?:\.[0-9]+)?)\s*(mbps|mb\/s|m)?/i); const nameSpeed=Number((String(name).match(/([0-9]+(?:\.[0-9]+)?)\s*(?:mbps|mb\/s|m)\b/i)||[])[1]||0); const speedNum=rateMatch?Number(rateMatch[1]):nameSpeed; const speedCallout=speedNum?speedNum+" Mbps":""; const tierLabel=speedNum===80?"Power Fiber":"Home Fiber"; const speedText=speedCallout; const dbTagline=String(pkg.tagline||"").trim(); const dbFeatures=Array.isArray(pkg.features)?pkg.features.map(f=>String(f||"").trim()).filter(Boolean):String(pkg.features||"").split(/[\n,]/).map(f=>f.trim()).filter(Boolean); const pkgSpecs=speedNum===45?{tagline:"Smooth everyday fiber for families — HD/4K streaming, online classes & social media.",features:["45 Mbps Unlimited Fiber Speed","Buffer-Free HD/4K Streaming, YouTube & Video Calls","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:speedNum===80?{tagline:"High-capacity fiber for heavy users, gaming, freelancing & small offices.",features:["80 Mbps High-Speed Unlimited Fiber","Fast Large-File Downloads, Low-Lag Gaming & Office Work","Installation Charge: ৳1,000 (Router & ONU excluded)"]}:{tagline:"Reliable high-speed fiber for your home and work.",features:[(speedText?speedText+" ":"")+"Unlimited Fiber Speed","Buffer-Free Streaming, Video Calls & Everyday Browsing","Installation Charge: ৳1,000 (Router & ONU excluded)"]}; const tagline=dbTagline||pkgSpecs.tagline; const features=dbFeatures.length?dbFeatures:pkgSpecs.features; %>
         <article class="package-card <%= index===1?'package-card-featured':'' %>" style="--card-hue:<%= [210,220,230][index%3] %>deg">
           <div class="card-topline"><span class="plan-index">PLAN / <%= String(index+1).padStart(2,"0") %> • <%= esc(tierLabel) %></span></div>
@@ -360,13 +360,13 @@ footer .text-slate-300{color:#cbd5e1!important}
       <div><label for="hotspotBuyerTrxId" class="mb-1 block text-sm font-bold">TrxID / TxnID</label><input id="hotspotBuyerTrxId" required maxlength="120" autocomplete="off" class="hotspot-checkout-input w-full px-4 py-3" placeholder="Enter the transaction ID"></div>
       <div id="hotspotPurchaseResult" class="hidden rounded-xl p-4 text-sm" role="status" aria-live="polite"></div>
       <button id="hotspotPurchaseSubmit" type="submit" class="hotspot-submit-button w-full px-5 py-3 font-black disabled:cursor-not-allowed disabled:opacity-60">Verify Payment &amp; Activate Package</button>
-      <p class="text-center text-xs leading-5 text-slate-500">Payment verification requires the transaction SMS to have reached FAZ NETWORK.</p>
+      <p class="text-center text-xs leading-5 text-slate-500">Payment verification requires the transaction SMS to have reached <%= brandName %>.</p>
     </form>
   </div>
 </div>
 
 <div id="supportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-4">
-  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black">FAZ NETWORK Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><div class="mt-5 space-y-3"><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% if (safeWhatsapp) { %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
+  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black"><%= brandName %> Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><div class="mt-5 space-y-3"><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% if (safeWhatsapp) { %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
 </div>
 
 <script>
@@ -481,7 +481,7 @@ footer .text-slate-300{color:#cbd5e1!important}
       const response=await fetch("/api/verify-trx",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({service_type:"hotspot",trxId:$("hotspotBuyerTrxId").value.trim(),amount:selectedHotspotPackage.price,profile_id:selectedHotspotPackage.name,paymentMethod:selectedHotspotProvider})});
       const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||data.message||"Payment verification failed.");
       box.className="rounded-xl p-4 text-sm hotspot-result-success";
-      box.textContent="Payment verified. Connect to FAZ NETWORK Wi-Fi and open the captive login page. Your device MAC is used as both username and password and is bound on first login, when package validity starts.";
+      box.textContent="Payment verified. Connect to " + <%- JSON.stringify(brandName) %> + " Wi-Fi and open the captive login page. Your device MAC is used as both username and password and is bound on first login, when package validity starts.";
       btn.textContent="Package Activated";
     }catch(error){box.className="rounded-xl p-4 text-sm hotspot-result-error";box.textContent=error.message||"Unable to verify payment. Check the TrxID and try again.";btn.textContent="Verify Payment & Activate Package";}
     finally{btn.disabled=Date.now()>=hotspotPaymentExpiresAt;if(btn.disabled&&btn.textContent!=="Package Activated")btn.textContent="Payment Session Expired";}

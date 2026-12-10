@@ -8,6 +8,7 @@
 // The route is public: the logo must render on the login page and the
 // public portal, which have no session.
 const db = require('../db');
+const appSettings = require('../services/appSettings');
 
 const BRAND_MEDIA_SLOTS = ['logo', 'favicon', 'admin_avatar', 'portal_logo', 'portal_banner', 'portal_banner_mobile'];
 const BRAND_MEDIA_URLS = new Set(BRAND_MEDIA_SLOTS.map((slot) => '/api/brand-media/' + slot));
@@ -27,10 +28,14 @@ async function saveBrandAsset(slot, mime, buffer) {
     'INSERT INTO brand_assets (slot, mime, data, size_bytes, created_at, updated_at) VALUES ($1,$2,$3,$4,NOW(),NOW()) ON CONFLICT (slot) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, size_bytes=EXCLUDED.size_bytes, updated_at=NOW()',
     [slot, mime, buffer, buffer.length]
   );
+  // A replaced logo can change its mime (e.g. JPEG -> PNG); drop the cached
+  // settings so the manifest icon / apple-touch-icon pick it up at once.
+  try { appSettings.invalidate(); } catch (_) {}
 }
 
 async function deleteBrandAsset(slot) {
   await db.query('DELETE FROM brand_assets WHERE slot=$1', [slot]);
+  try { appSettings.invalidate(); } catch (_) {}
 }
 
 async function getBrandMedia(req, res) {
