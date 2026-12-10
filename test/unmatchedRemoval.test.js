@@ -90,7 +90,7 @@ test("Customer 360 payment queries are status-filtered to verified rows only", (
 });
 
 test("the migration deletes ONLY unmatched rows and migrates claimable ones first", () => {
-  const migration = read("migrations/20261207_remove_unmatched_transactions.sql");
+  const migration = read("migrations/20261207_remove_unmatched_transactions.sql").replace(/\r\n/g, "\n");
   // Order: migrate into the inbox, delete duplicates, delete unmatched,
   // then narrow the CHECK — the CHECK change cannot fail on a row that
   // is already gone.

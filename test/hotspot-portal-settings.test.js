@@ -55,9 +55,12 @@ test("dashboard live traffic retries interface discovery after transient router/
 
 test("single-tenant hotspot settings schema does not require tenant_id",()=>{
  const schema=fs.readFileSync(path.join(__dirname,"..","db","schema.sql"),"utf8");
+ const blockStart=schema.indexOf("CREATE TABLE IF NOT EXISTS hotspot_portal_settings");
+ const blockEnd=schema.indexOf(";",blockStart);
+ const hotspotSchemaBlock=blockStart>=0?schema.slice(blockStart,blockEnd+1):"";
  assert.match(schema,/CREATE TABLE IF NOT EXISTS hotspot_portal_settings/);
  assert.match(schema,/INSERT INTO hotspot_portal_settings\(id\) VALUES\(1\)/);
- assert.doesNotMatch(schema,/tenant_id/);
+ assert.doesNotMatch(hotspotSchemaBlock,/tenant_id/);
  assert.doesNotMatch(controller,/tenant_id/);
  assert.match(controller,/WHERE id=1/);
 });

@@ -5840,11 +5840,10 @@ window.editHotspotUser=function(username,event){
         async function fetchAllOltInventories(){
             const status=await jsonFetch('/api/olt/status',{timeout:10000});
             const devices=(status&&Array.isArray(status.devices))?status.devices:[];
-            const inventories=await Promise.all(devices.map(dev=>
-                jsonFetch('/api/olt/'+encodeURIComponent(dev.id)+'/inventory',{timeout:15000})
-                    .then(inv=>({device:inv?.device||dev,onus:Array.isArray(inv?.onus)?inv.onus:[],counts:inv?.counts||{}}))
-                    .catch(()=>({device:dev,onus:[],counts:{}}))
-            ));
+            const inventories=await Promise.all(devices.map(async dev=>{
+                try{const inv=await jsonFetch('/api/olt/'+encodeURIComponent(dev.id)+'/inventory',{timeout:15000});return {device:inv?.device||dev,onus:Array.isArray(inv?.onus)?inv.onus:[],counts:inv?.counts||{}};}
+                catch(_){return {device:dev,onus:[],counts:{}};}
+            }));
             return {devices,inventories};
         }
 
@@ -11079,16 +11078,15 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                     const list = Array.isArray(devRes) ? devRes : (Array.isArray(devRes?.devices) ? devRes.devices : []);
                     const olts = list.filter(d => String(d.deviceType || '').toLowerCase() === 'olt');
                     const labels = new Set();
-                    await Promise.all(olts.map(d =>
-                        jsonFetch('/api/olt/' + encodeURIComponent(d.id) + '/inventory', { timeout: 12000 })
-                            .then(inv => {
-                                for (const o of (Array.isArray(inv?.onus) ? inv.onus : [])) {
-                                    if (o.splitterLabel) labels.add(String(o.splitterLabel).trim());
-                                    if (o.customer?.fiberBox) labels.add(String(o.customer.fiberBox).trim());
-                                }
-                            })
-                            .catch(() => {})
-                    ));
+                    await Promise.all(olts.map(async d => {
+                        try {
+                            const inv = await jsonFetch('/api/olt/' + encodeURIComponent(d.id) + '/inventory', { timeout: 12000 });
+                            for (const o of (Array.isArray(inv?.onus) ? inv.onus : [])) {
+                                if (o.splitterLabel) labels.add(String(o.splitterLabel).trim());
+                                if (o.customer?.fiberBox) labels.add(String(o.customer.fiberBox).trim());
+                            }
+                        } catch (_) {}
+                    }));
                     customerOltDataCache = {
                         devices: olts,
                         splitters: [...labels].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
@@ -11107,8 +11105,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 if (prevOlt && customerOltDataCache.devices.some(d => String(d.id) === prevOlt)) oltSel.value = prevOlt;
             }
             if (splitterList) {
-                splitterList.innerHTML = customerOltDataCache.splitters
-                    .map(l => '<option value="' + escapeHtml(l) + '"></option>').join('');
+                splitterList.innerHTML = customerOltDataCache.splitters.map(l => '<option value="' + escapeHtml(l) + '"></option>').join('');
             }
         }
         window.loadCustomerNetworkOptions = loadCustomerNetworkOptions;

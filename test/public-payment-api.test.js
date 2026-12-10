@@ -8,9 +8,9 @@ const read = p => fs.readFileSync(path.join(root, p), "utf8");
 test("public payment API routes are registered and wired to the PPPoE controller", () => {
   const server = read("server.js");
   assert.match(server, /app\.get\("\/api\/public\/payment\/settings",publicPaymentController\.paymentSettings\)/);
-  assert.match(server, /app\.post\("\/api\/public\/payment\/check-bill",publicPaymentController\.checkSubscriber\)/);
-  assert.match(server, /app\.post\("\/api\/public\/payment\/session",publicPaymentController\.createPaymentSession\)/);
-  assert.match(server, /app\.post\("\/api\/public\/payment\/confirm",publicPaymentController\.confirmPayment\)/);
+  assert.match(server, /app\.post\("\/api\/public\/payment\/check-bill",(?:[^,]+,)?publicPaymentController\.checkSubscriber\)/);
+  assert.match(server, /app\.post\("\/api\/public\/payment\/session",(?:[^,]+,)?publicPaymentController\.createPaymentSession\)/);
+  assert.match(server, /app\.post\("\/api\/public\/payment\/confirm",(?:[^,]+,)?publicPaymentController\.confirmPayment\)/);
 });
 
 test("payment sessions persist server-authoritative subscriber, provider, amount, and expiry in PostgreSQL", () => {

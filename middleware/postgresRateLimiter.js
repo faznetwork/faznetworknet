@@ -59,7 +59,8 @@ function createRateLimiter({ name, windowMs, max, message }) {
       if (Number(row.request_count) > max) {
         res.set('Retry-After', String(row.retry_after_seconds));
         const rateLimitMsg = message || 'Too many requests. Please wait before trying again.';
-        const wantsHtml = !req.xhr && !String(req.originalUrl || '').startsWith('/api/') && String(req.get('accept') || '').includes('text/html');
+        const acceptHeader = typeof req.get === 'function' ? String(req.get('accept') || '') : String(req.headers?.accept || '');
+        const wantsHtml = !req.xhr && !String(req.originalUrl || '').startsWith('/api/') && acceptHeader.includes('text/html');
         if (wantsHtml && typeof res.render === 'function' && req.path === '/login') {
           return res.status(429).render('login', { next: String(req.body?.next || req.query?.next || '/admin'), error: rateLimitMsg });
         }

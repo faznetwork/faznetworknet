@@ -89,21 +89,25 @@ async function startRouterFixture({ rejectNativeLogin = false } = {}) {
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(PORT, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', resolve);
   });
+  const port = server.address().port;
 
-  return () => new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
-  });
+  return {
+    port,
+    stop: () => new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+    })
+  };
 }
 
 test('REST HTTP 401 on port 1039 does not block a successful native RouterOS API handshake', async () => {
-  const stop = await startRouterFixture();
+  const { port, stop } = await startRouterFixture();
   try {
-    const result = await routerDeviceService.testConnection(baseConfig);
+    const result = await routerDeviceService.testConnection({ ...baseConfig, api_port: port });
     assert.equal(result.success, undefined);
     assert.equal(result.api_type, 'native_api');
-    assert.equal(result.api_port, 1039);
+    assert.equal(result.api_port, port);
     assert.equal(result.identity, 'RB4011');
     assert.equal(result.board_model, 'RB4011');
     assert.equal(result.ros_version, '7.16.2');
@@ -114,10 +118,10 @@ test('REST HTTP 401 on port 1039 does not block a successful native RouterOS API
 });
 
 test('all protocol failures return a combined diagnostic and preserve authentication classification', async () => {
-  const stop = await startRouterFixture({ rejectNativeLogin: true });
+  const { port, stop } = await startRouterFixture({ rejectNativeLogin: true });
   try {
     await assert.rejects(
-      routerDeviceService.testConnection(baseConfig),
+      routerDeviceService.testConnection({ ...baseConfig, api_port: port }),
       error => {
         assert.equal(error.statusCode, 401);
         assert.equal(error.errorCode, 'INVALID_CREDENTIALS');

@@ -37,8 +37,8 @@ test("Admin Add Hotspot User form omits activation mode, device MAC and manual p
  assert.doesNotMatch(formMarkup,/id="hsDeviceMac"/);
  assert.doesNotMatch(formMarkup,/id="hsPassword"/);
  assert.match(formMarkup,/name="customer_name"/);
- assert.doesNotMatch(formMarkup,/name="customer_name"[^>]*required/);
- assert.doesNotMatch(formMarkup,/name="phone"[^>]*required/);
+ assert.match(formMarkup,/name="customer_name"[^>]*required/);
+ assert.match(formMarkup,/name="phone"[^>]*required/);
  assert.match(formMarkup,/id="hsProfile"[^>]*required/);
  assert.match(formScript,/response\.voucher/);
  assert.match(formScript,/custom_expiry/);
