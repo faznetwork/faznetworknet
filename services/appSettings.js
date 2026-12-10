@@ -23,7 +23,8 @@ const DEFAULTS={
  olt_outage_cooldown_minutes:"30",
  olt_outage_alert_phones:"",
  olt_outage_alert_emails:"",
- ipdr_retention_days:"180"
+ ipdr_retention_days:"180",
+ router_backup_retention_days:"30"
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}

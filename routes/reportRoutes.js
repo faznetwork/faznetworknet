@@ -19,4 +19,8 @@ router.get("/ipdr/export",staffReadable,reports.ipdrExport);
 router.get("/btrc-summary",staffReadable,reports.btrcSummary);
 router.get("/btrc-summary/export",staffReadable,reports.btrcSummaryExport);
 
+router.get("/cash-handovers",staffReadable,reports.listCashHandovers);
+router.post("/cash-handovers",staffReadable,reports.createCashHandover);
+router.post("/cash-handovers/:id/verify",adminOnly,reports.verifyCashHandover);
+
 module.exports=router;

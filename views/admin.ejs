@@ -2068,6 +2068,7 @@
                     <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span>Hotspot Revenue</span></a></li>
                     <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span>Expense Sheet</span></a></li>
                     <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span>IPDR &amp; BTRC Reports</span></a></li>
+                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span>Staff Cash Handover</span></a></li>
                 </ul>
             </li>
 
@@ -5124,7 +5125,7 @@ window.editHotspotUser=function(username,event){
                         '<td><code class="d-inline-block px-2 py-1 rounded bg-light text-dark">' + esc(router.host) + ':' + esc(router.api_port) + '</code><div class="small text-muted mt-1">' + esc(router.api_type || 'native_api') + '</div></td>' +
                         '<td>' + stateBadge + '</td>' +
                         '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span></td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i>Discovery</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
+                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i>Discovery</button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>Backups</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
                         '</tr>';
                 }).join('');
 
@@ -5149,6 +5150,7 @@ window.editHotspotUser=function(username,event){
                             '</tbody></table></div>' +
                         '</div>' +
                         '<div id="mikrotikDiscoveryPanel" class="d-none"></div>' +
+                        '<div id="mikrotikBackupsPanel" class="d-none mt-3"></div>' +
 
 
                     '</section>';
@@ -5511,6 +5513,68 @@ window.editHotspotUser=function(username,event){
                             deleteButton.disabled = false;
                             showFeedback(error.message || 'Router could not be removed.', 'danger');
                         }
+                        return;
+                    }
+
+                    const backupsBtn = event.target.closest('[data-router-backups]');
+                    if (backupsBtn) {
+                        const target = savedRouters.find(item => String(item.id) === String(backupsBtn.dataset.routerBackups));
+                        if (!target) return;
+                        const panel = document.getElementById('mikrotikBackupsPanel');
+                        if (!panel) return;
+                        const loadRouterBackups = async () => {
+                            panel.classList.remove('d-none');
+                            panel.innerHTML = '<div class="card border-0 shadow-sm"><div class="card-body py-3 text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Loading encrypted .rsc backups for <strong>' + esc(target.router_name) + '</strong>…</div></div>';
+                            try {
+                                const res = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/backups');
+                                if (!res || res.success === false) throw new Error(res?.message || 'Unable to load backups');
+                                const list = Array.isArray(res.backups) ? res.backups : [];
+                                panel.innerHTML = '<div class="card border-0 shadow-sm">' +
+                                    '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2">' +
+                                        '<div><strong><i class="bi bi-shield-lock text-success me-1"></i>Encrypted .rsc Config Backups — ' + esc(target.router_name) + '</strong><div class="small text-muted">AES-256-GCM encrypted at rest · Nightly scheduled + manual snapshots</div></div>' +
+                                        '<div class="ms-auto d-flex gap-2">' +
+                                            '<button type="button" class="btn btn-sm btn-success" id="mkBackupNowBtn"><i class="bi bi-cloud-arrow-up me-1"></i>Backup Now</button>' +
+                                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkBackupsCloseBtn">Close</button>' +
+                                        '</div>' +
+                                    '</div>' +
+                                    '<div id="mkBackupStatusMsg" class="px-3 pt-2 small"></div>' +
+                                    '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Timestamp</th><th>Type</th><th>Size</th><th>Status</th><th>SHA-256</th><th>By</th><th class="text-end">Download</th></tr></thead><tbody>' +
+                                    (list.length ? list.map(b => '<tr>' +
+                                        '<td class="small">' + esc(b.created_at ? new Date(b.created_at).toLocaleString() : '—') + '</td>' +
+                                        '<td><span class="badge ' + (b.backup_type === 'scheduled' ? 'text-bg-info' : 'text-bg-secondary') + '">' + esc(b.backup_type) + '</span></td>' +
+                                        '<td class="small">' + esc(fmtBytes(b.size_bytes || 0)) + '</td>' +
+                                        '<td><span class="badge ' + (b.status === 'success' ? 'text-bg-success' : 'text-bg-danger') + '">' + esc(b.status) + '</span>' + (b.error_message ? '<div class="small text-danger">' + esc(b.error_message) + '</div>' : '') + '</td>' +
+                                        '<td><code class="small">' + esc(b.sha256_hash ? String(b.sha256_hash).slice(0, 12) + '…' : '—') + '</code></td>' +
+                                        '<td class="small text-muted">' + esc(b.created_by || '—') + '</td>' +
+                                        '<td class="text-end">' + (b.status === 'success' ? '<a class="btn btn-sm btn-outline-primary" href="/api/mikrotik/backups/' + encodeURIComponent(b.id) + '/download"><i class="bi bi-download me-1"></i>Download .rsc</a>' : '<span class="small text-muted">—</span>') + '</td>' +
+                                    '</tr>').join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No backups stored yet. Click <strong>Backup Now</strong> to capture an encrypted .rsc snapshot.</td></tr>') +
+                                    '</tbody></table></div></div>';
+                                panel.querySelector('#mkBackupsCloseBtn')?.addEventListener('click', () => panel.classList.add('d-none'));
+                                panel.querySelector('#mkBackupNowBtn')?.addEventListener('click', async (ev) => {
+                                    const btn = ev.currentTarget;
+                                    const msgEl = panel.querySelector('#mkBackupStatusMsg');
+                                    const orig = btn.innerHTML;
+                                    btn.disabled = true;
+                                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Backing up…';
+                                    if (msgEl) { msgEl.className = 'px-3 pt-2 small text-muted'; msgEl.textContent = 'Exporting RouterOS .rsc configuration and encrypting…'; }
+                                    try {
+                                        const r = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                                        if (!r || r.success === false) throw new Error(r?.message || 'Backup failed');
+                                        await loadRouterBackups();
+                                        const m2 = panel.querySelector('#mkBackupStatusMsg');
+                                        if (m2) { m2.className = 'px-3 pt-2 small text-success'; m2.textContent = r.message || 'Encrypted .rsc backup created successfully.'; }
+                                    } catch (err) {
+                                        btn.disabled = false;
+                                        btn.innerHTML = orig;
+                                        if (msgEl) { msgEl.className = 'px-3 pt-2 small text-danger'; msgEl.textContent = err.message || 'Backup failed.'; }
+                                    }
+                                });
+                            } catch (err) {
+                                panel.innerHTML = '<div class="alert alert-danger small mb-0">' + esc(err.message || 'Unable to load backups (Super Admin required).') + '</div>';
+                            }
+                        };
+                        await loadRouterBackups();
+                        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                         return;
                     }
 
@@ -8199,6 +8263,164 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             document.getElementById('ipdrPrintBtn')?.addEventListener('click', () => window.print());
 
             await loadIpdr(1, { loadingLabel: 'Loading…', statusPrefix: 'Updated' });
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
+        window.loadCashHandoverModule = async function loadCashHandoverModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('Staff Cash Handover');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            const role = String(document.body?.dataset?.userRole || '').toLowerCase();
+            const canVerify = role === 'super_admin' || role === 'admin';
+            const fmtTk = (v) => '৳' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const fmtDate = (v) => v ? String(v).slice(0, 10) : '—';
+
+            dynamic.innerHTML = `<section class="admin-view p-3" id="cashHandoverView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold">FINANCIAL CONTROL &amp; RECONCILIATION</div>
+                  <h3 class="mb-1">Staff Cash Handover Reconciliation</h3>
+                  <div class="text-muted small">Track collector cash receipts vs. verified office/bank deposits and net cash in hand.</div>
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="chRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                  <button type="button" class="btn btn-success btn-sm" id="chToggleFormBtn"><i class="bi bi-plus-lg me-1"></i>Record Handover</button>
+                </div>
+              </div>
+              <div id="chFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+              <div id="chFormCard" class="card border shadow-sm mb-3 d-none"><div class="card-body">
+                <h6 class="fw-bold mb-3"><i class="bi bi-cash-stack text-success me-2"></i>Record Staff Cash Handover</h6>
+                <form id="chCreateForm" class="row g-2 align-items-end">
+                  <div class="col-md-3" id="chStaffWrap"><label class="form-label small fw-semibold" for="chStaffSelect">Staff Member</label><select id="chStaffSelect" class="form-select form-select-sm"></select></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chAmount">Amount (৳)</label><input id="chAmount" type="number" step="0.01" min="1" class="form-control form-control-sm" required placeholder="0.00"></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chDate">Handover Date</label><input id="chDate" type="date" class="form-control form-control-sm" value="${new Date().toISOString().slice(0,10)}" required></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chMethod">Method</label><select id="chMethod" class="form-select form-select-sm"><option value="cash">Cash</option><option value="bank">Bank Deposit</option><option value="mfs">MFS (bKash/Nagad)</option></select></div>
+                  <div class="col-md-3"><label class="form-label small fw-semibold" for="chNote">Reference / Note</label><input id="chNote" class="form-control form-control-sm" maxlength="500" placeholder="Receipt / deposit ref"></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="chCancelBtn">Cancel</button>
+                    <button type="submit" class="btn btn-success btn-sm" id="chSubmitBtn"><i class="bi bi-check2-circle me-1"></i>Save Handover</button>
+                  </div>
+                </form>
+              </div></div>
+              <div class="row g-3 mb-3" id="chKpiRow"></div>
+              <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-white fw-bold small">Per-Staff Cash Reconciliation (Collected − Verified = Cash in Hand)</div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light"><tr><th>Staff Member</th><th>Role</th><th class="text-end">Cash Collected</th><th class="text-end">Verified Handed Over</th><th class="text-end">Pending Verification</th><th class="text-end">Net Cash in Hand</th></tr></thead>
+                  <tbody id="chStaffSummaryBody"><tr><td colspan="6" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading reconciliation…</td></tr></tbody>
+                </table></div>
+              </div>
+              <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white fw-bold small">Handover History Ledger</div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light"><tr><th>Date</th><th>Staff</th><th class="text-end">Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Verified By</th><th class="text-end">Action</th></tr></thead>
+                  <tbody id="chHistoryBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading handovers…</td></tr></tbody>
+                </table></div>
+              </div>
+            </section>`;
+
+            const loadData = async () => {
+                const fb = document.getElementById('chFeedback');
+                try {
+                    const res = await jsonFetch('/api/reports/cash-handovers');
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load cash handovers');
+                    const t = res.totals || {};
+                    document.getElementById('chKpiRow').innerHTML = `
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Staff Cash Collected</div><div class="fs-4 fw-bold text-dark">${esc(fmtTk(t.total_collected))}</div>${t.unattributed_cash > 0 ? `<div class="small text-muted">+ ${esc(fmtTk(t.unattributed_cash))} legacy unattributed</div>` : ''}</div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Verified Handed Over</div><div class="fs-4 fw-bold text-success">${esc(fmtTk(t.total_verified))}</div></div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Pending Verification</div><div class="fs-4 fw-bold text-warning-emphasis">${esc(fmtTk(t.total_pending))}</div></div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Net Cash in Hand</div><div class="fs-4 fw-bold ${Number(t.total_cash_in_hand) > 0 ? 'text-danger' : 'text-success'}">${esc(fmtTk(t.total_cash_in_hand))}</div></div></div></div>`;
+
+                    const sel = document.getElementById('chStaffSelect');
+                    if (sel) {
+                        const opts = Array.isArray(res.staffOptions) ? res.staffOptions : [];
+                        sel.innerHTML = opts.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
+                        if (!canVerify) document.getElementById('chStaffWrap')?.classList.add('d-none');
+                    }
+
+                    const staffRows = Array.isArray(res.staffSummary) ? res.staffSummary : [];
+                    document.getElementById('chStaffSummaryBody').innerHTML = staffRows.length
+                        ? staffRows.map(r => `<tr>
+                            <td class="fw-semibold">${esc(r.staff_name)}</td>
+                            <td><span class="badge text-bg-light border">${esc(r.role)}</span></td>
+                            <td class="text-end">${esc(fmtTk(r.cash_collected))}</td>
+                            <td class="text-end text-success fw-semibold">${esc(fmtTk(r.verified_handed_over))}</td>
+                            <td class="text-end text-warning-emphasis">${esc(fmtTk(r.pending_verification))}</td>
+                            <td class="text-end fw-bold ${r.net_cash_in_hand > 0 ? 'text-danger' : 'text-success'}">${esc(fmtTk(r.net_cash_in_hand))}</td>
+                          </tr>`).join('')
+                        : '<tr><td colspan="6" class="text-center text-muted py-3">No staff accounts found.</td></tr>';
+
+                    const hist = Array.isArray(res.handovers) ? res.handovers : [];
+                    document.getElementById('chHistoryBody').innerHTML = hist.length
+                        ? hist.map(h => `<tr>
+                            <td class="small">${esc(fmtDate(h.handover_date))}</td>
+                            <td class="fw-semibold">${esc(h.staff_name)}</td>
+                            <td class="text-end fw-semibold">${esc(fmtTk(h.amount))}</td>
+                            <td><span class="badge text-bg-light border text-uppercase">${esc(h.payment_method)}</span></td>
+                            <td class="small text-muted">${esc(h.reference_note || '—')}</td>
+                            <td><span class="badge ${h.status === 'verified' ? 'text-bg-success' : 'text-bg-warning text-dark'}">${esc(h.status)}</span></td>
+                            <td class="small text-muted">${esc(h.verified_by || '—')}</td>
+                            <td class="text-end">${h.status === 'pending' && canVerify ? `<button type="button" class="btn btn-sm btn-outline-success" data-ch-verify="${esc(h.id)}"><i class="bi bi-check2-circle me-1"></i>Verify</button>` : '<span class="small text-muted">—</span>'}</td>
+                          </tr>`).join('')
+                        : '<tr><td colspan="8" class="text-center text-muted py-4">No cash handovers recorded yet.</td></tr>';
+
+                    dynamic.querySelectorAll('[data-ch-verify]').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            const id = btn.dataset.chVerify;
+                            btn.disabled = true;
+                            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+                            try {
+                                const r = await jsonFetch('/api/reports/cash-handovers/' + encodeURIComponent(id) + '/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                                if (!r || r.success === false) throw new Error(r?.message || 'Verification failed');
+                                if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Handover verified.'; }
+                                await loadData();
+                            } catch (err) {
+                                btn.disabled = false;
+                                btn.textContent = 'Verify';
+                                if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Verification failed'; }
+                            }
+                        });
+                    });
+                } catch (err) {
+                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Unable to load cash handovers'; }
+                }
+            };
+
+            document.getElementById('chToggleFormBtn')?.addEventListener('click', () => document.getElementById('chFormCard')?.classList.toggle('d-none'));
+            document.getElementById('chCancelBtn')?.addEventListener('click', () => document.getElementById('chFormCard')?.classList.add('d-none'));
+            document.getElementById('chRefreshBtn')?.addEventListener('click', () => void loadData());
+            document.getElementById('chCreateForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = document.getElementById('chSubmitBtn');
+                const fb = document.getElementById('chFeedback');
+                btn.disabled = true;
+                try {
+                    const payload = {
+                        staffUserId: canVerify ? document.getElementById('chStaffSelect')?.value : undefined,
+                        amount: document.getElementById('chAmount')?.value,
+                        handoverDate: document.getElementById('chDate')?.value,
+                        paymentMethod: document.getElementById('chMethod')?.value,
+                        referenceNote: document.getElementById('chNote')?.value
+                    };
+                    const r = await jsonFetch('/api/reports/cash-handovers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    if (!r || r.success === false) throw new Error(r?.message || 'Unable to record handover');
+                    e.target.reset();
+                    document.getElementById('chDate').value = new Date().toISOString().slice(0, 10);
+                    document.getElementById('chFormCard')?.classList.add('d-none');
+                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Cash handover recorded.'; }
+                    await loadData();
+                } catch (err) {
+                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Unable to record handover'; }
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+
+            await loadData();
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
         };
         window.loadVpnModule = async function() {
@@ -12432,6 +12654,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'vpn') return { view: 'vpn' };
                 if (route.view === 'vpn-port-forwarding') return { view: 'vpn-port-forwarding' };
                 if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
+                if (route.view === 'cash-handovers') return { view: 'cash-handovers' };
                 if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps'].indexOf(route.view) !== -1) {
                     return { view: route.view };
                 }
@@ -12509,7 +12732,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/resellers/sub-staff': { view: 'sub-staff' },
                     '/admin/network/pop-management': { view: 'pop-management' },
                     '/admin/resellers/accounts': { view: 'reseller-accounts' },
-                    '/admin/reports/ipdr': { view: 'ipdr-reports' }
+                    '/admin/reports/ipdr': { view: 'ipdr-reports' },
+                    '/admin/reports/cash-handovers': { view: 'cash-handovers' }
                 };
                 return Object.prototype.hasOwnProperty.call(routes, path) ? cleanRoute(routes[path]) : null;
             }
@@ -12603,6 +12827,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'vpn') return '/admin/vpn';
                 if (normalized.view === 'vpn-port-forwarding') return '/admin/vpn/port-forwarding';
                 if (normalized.view === 'ipdr-reports') return '/admin/reports/ipdr';
+                if (normalized.view === 'cash-handovers') return '/admin/reports/cash-handovers';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
                     const modulePaths = {
                         'usage': '/admin/monitor/usage',
@@ -12694,6 +12919,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'hr': return callIfAvailable('loadHRModule', [r.section]);
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
                     case 'ipdr-reports': return callIfAvailable('loadIpdrReportsModule');
+                    case 'cash-handovers': return callIfAvailable('loadCashHandoverModule');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
                     case 'settings':
                         if (typeof window.switchView !== 'function' || typeof window.showGeneralSettingsSection !== 'function') return false;

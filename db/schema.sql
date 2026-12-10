@@ -559,6 +559,42 @@ CREATE INDEX IF NOT EXISTS idx_ipdr_calling_station_started ON ipdr_session_logs
 CREATE INDEX IF NOT EXISTS idx_ipdr_status_last_seen ON ipdr_session_logs (status, last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ipdr_started_at ON ipdr_session_logs (started_at DESC);
 
+CREATE TABLE IF NOT EXISTS router_config_backups (
+  id BIGSERIAL PRIMARY KEY,
+  router_device_id BIGINT NOT NULL REFERENCES router_devices(id) ON DELETE CASCADE,
+  router_name VARCHAR(160) NOT NULL,
+  backup_type VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (backup_type IN ('scheduled', 'manual')),
+  format VARCHAR(20) NOT NULL DEFAULT 'rsc',
+  size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+  sha256_hash VARCHAR(64),
+  encrypted_content TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'success' CHECK (status IN ('success', 'failed')),
+  error_message TEXT,
+  created_by VARCHAR(120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_router_config_backups_device_created
+  ON router_config_backups (router_device_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS staff_cash_handovers (
+  id BIGSERIAL PRIMARY KEY,
+  staff_user_id BIGINT REFERENCES admin_users(id) ON DELETE SET NULL,
+  staff_name VARCHAR(160) NOT NULL,
+  amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  handover_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  payment_method VARCHAR(20) NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'bank', 'mfs')),
+  reference_note TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified')),
+  verified_by VARCHAR(120),
+  verified_at TIMESTAMPTZ,
+  created_by VARCHAR(120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_staff_date
+  ON staff_cash_handovers (staff_user_id, handover_date DESC);
+CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_status_created
+  ON staff_cash_handovers (status, created_at DESC);
+
 
 -- Enterprise customer 360 audit trail.
 CREATE TABLE IF NOT EXISTS audit_logs (

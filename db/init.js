@@ -489,6 +489,56 @@ async function syncIpdrTable() {
   }
 }
 
+async function syncRouterBackupAndHandoverTables() {
+  const result = { created: [], skipped: false, error: null };
+  try {
+    const routerProbe = await db.query("SELECT to_regclass('public.router_devices') AS t");
+    if (routerProbe.rows[0]?.t) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS router_config_backups (
+          id BIGSERIAL PRIMARY KEY,
+          router_device_id BIGINT NOT NULL REFERENCES router_devices(id) ON DELETE CASCADE,
+          router_name VARCHAR(160) NOT NULL,
+          backup_type VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (backup_type IN ('scheduled', 'manual')),
+          format VARCHAR(20) NOT NULL DEFAULT 'rsc',
+          size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+          sha256_hash VARCHAR(64),
+          encrypted_content TEXT,
+          status VARCHAR(20) NOT NULL DEFAULT 'success' CHECK (status IN ('success', 'failed')),
+          error_message TEXT,
+          created_by VARCHAR(120),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.query("CREATE INDEX IF NOT EXISTS idx_router_config_backups_device_created ON router_config_backups (router_device_id, created_at DESC)");
+      result.created.push("router_config_backups");
+    }
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS staff_cash_handovers (
+        id BIGSERIAL PRIMARY KEY,
+        staff_user_id BIGINT,
+        staff_name VARCHAR(160) NOT NULL,
+        amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+        handover_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        payment_method VARCHAR(20) NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'bank', 'mfs')),
+        reference_note TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified')),
+        verified_by VARCHAR(120),
+        verified_at TIMESTAMPTZ,
+        created_by VARCHAR(120),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_staff_date ON staff_cash_handovers (staff_user_id, handover_date DESC)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_status_created ON staff_cash_handovers (status, created_at DESC)");
+    result.created.push("staff_cash_handovers");
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -509,10 +559,11 @@ async function initializeDatabase() {
   await syncVpnChrTables();
   await syncOltOutageTable();
   await syncIpdrTable();
+  await syncRouterBackupAndHandoverTables();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

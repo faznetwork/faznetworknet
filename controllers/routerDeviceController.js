@@ -637,3 +637,67 @@ exports.discoverSavedDevice = async (req, res) => {
     });
   }
 };
+
+exports.backupSavedDevice = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const result = await db.query(
+      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model
+         FROM router_devices WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    const router = result.rows[0];
+    if (!router) return res.status(404).json({ success: false, message: 'Saved MikroTik router not found.' });
+    const runtime = await mikrotikService.runtimePool.getRuntime(router);
+    const backupService = require('../services/routerBackupService');
+    const actor = req.session?.adminUser || req.session?.username || 'super_admin';
+    const out = await backupService.createRouterBackup({
+      router,
+      runtime,
+      backupType: 'manual',
+      createdBy: actor
+    });
+    return res.status(201).set('Cache-Control', 'no-store').json({
+      success: true,
+      message: 'Encrypted .rsc configuration backup created.',
+      ...out
+    });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'MikroTik backup failed.'
+    });
+  }
+};
+
+exports.listSavedDeviceBackups = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const backupService = require('../services/routerBackupService');
+    const backups = await backupService.listBackupsForRouter(id, { limit: 30 });
+    return res.set('Cache-Control', 'no-store').json({ success: true, backups });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'Unable to load router backups.'
+    });
+  }
+};
+
+exports.downloadDeviceBackup = async (req, res) => {
+  try {
+    const backupId = positiveId(req.params.backupId);
+    const backupService = require('../services/routerBackupService');
+    const file = await backupService.getDecryptedBackup(backupId);
+    if (!file) return res.status(404).json({ success: false, message: 'Backup record not found.' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    return res.send(file.content);
+  } catch (error) {
+    return res.status(error?.statusCode || 500).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'Unable to download router backup.'
+    });
+  }
+};

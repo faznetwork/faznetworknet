@@ -2,10 +2,16 @@
 
 const express = require('express');
 const controller = require('../controllers/routerDeviceController');
+const { requireRole } = require('../middleware/rbac');
 const router = express.Router();
+
+const superAdminOnly = requireRole(['super_admin']);
 
 router.get('/devices', controller.listDevices);
 router.get('/devices/:id/discovery', controller.discoverSavedDevice);
+router.post('/devices/:id/backup', superAdminOnly, controller.backupSavedDevice);
+router.get('/devices/:id/backups', superAdminOnly, controller.listSavedDeviceBackups);
+router.get('/backups/:backupId/download', superAdminOnly, controller.downloadDeviceBackup);
 router.post('/test-connection', controller.testConnection);
 router.post('/add-device', controller.addDevice);
 router.put('/devices/:id', controller.updateDevice);

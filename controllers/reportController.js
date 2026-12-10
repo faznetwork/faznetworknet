@@ -190,4 +190,162 @@ async function btrcSummaryExport(req,res){
  }catch(e){console.error("[Reports:btrcSummaryExport]",e);return res.status(500).json({success:false,message:"Unable to export BTRC summary CSV."});}
 }
 
-module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport};
+function computeCashHandoverSummary({staffUsers=[],cashTxRows=[],auditCashRows=[],handoverRows=[]}={}){
+ const byId=new Map();
+ const byName=new Map();
+ const ensureEntry=(id,name,username,role)=>{
+  const key=id?`id:${id}`:`name:${String(username||name||"unattributed").trim().toLowerCase()}`;
+  let entry=byId.get(key);
+  if(!entry){
+   entry={staff_user_id:id||null,staff_name:name||username||"Unattributed Cash",username:username||"",role:role||"staff",cash_collected:0,verified_handed_over:0,pending_verification:0,net_cash_in_hand:0};
+   byId.set(key,entry);
+  }
+  return entry;
+ };
+ for(const u of staffUsers){
+  const entry=ensureEntry(Number(u.id),u.full_name||u.username,u.username,u.role);
+  if(u.username)byName.set(String(u.username).trim().toLowerCase(),entry);
+  if(u.full_name)byName.set(String(u.full_name).trim().toLowerCase(),entry);
+ }
+ const seenTrx=new Set();
+ let unattributedCash=0;
+ for(const tx of cashTxRows){
+  const amt=Number(tx.amount||0);
+  if(!Number.isFinite(amt)||amt<=0)continue;
+  const trxKey=tx.trx_id?String(tx.trx_id).trim().toUpperCase():null;
+  const actorKey=String(tx.claimed_by||"").trim().toLowerCase();
+  const target=actorKey?byName.get(actorKey):null;
+  if(target){
+   target.cash_collected+=amt;
+   if(trxKey)seenTrx.add(trxKey);
+  }else{
+   unattributedCash+=amt;
+  }
+ }
+ for(const a of auditCashRows){
+  const amt=Number(a.amount||0);
+  if(!Number.isFinite(amt)||amt<=0)continue;
+  const trxKey=a.trx_id?String(a.trx_id).trim().toUpperCase():null;
+  if(trxKey&&seenTrx.has(trxKey))continue;
+  const target=(a.admin_id&&byId.get(`id:${Number(a.admin_id)}`))||(a.admin_username&&byName.get(String(a.admin_username).trim().toLowerCase()))||null;
+  if(target){
+   target.cash_collected+=amt;
+   if(trxKey)seenTrx.add(trxKey);
+   if(unattributedCash>=amt)unattributedCash=Math.max(0,unattributedCash-amt);
+  }
+ }
+ for(const h of handoverRows){
+  const amt=Number(h.amount||0);
+  if(!Number.isFinite(amt)||amt<=0)continue;
+  const target=(h.staff_user_id&&byId.get(`id:${Number(h.staff_user_id)}`))||byName.get(String(h.staff_name||"").trim().toLowerCase())||ensureEntry(h.staff_user_id?Number(h.staff_user_id):null,h.staff_name,h.staff_name,"staff");
+  if(String(h.status||"").toLowerCase()==="verified")target.verified_handed_over+=amt;
+  else target.pending_verification+=amt;
+ }
+ const staffSummary=[...byId.values()].map(e=>({
+  ...e,
+  cash_collected:Number(e.cash_collected.toFixed(2)),
+  verified_handed_over:Number(e.verified_handed_over.toFixed(2)),
+  pending_verification:Number(e.pending_verification.toFixed(2)),
+  net_cash_in_hand:Number((e.cash_collected-e.verified_handed_over).toFixed(2))
+ })).sort((a,b)=>(b.net_cash_in_hand-a.net_cash_in_hand)||(b.cash_collected-a.cash_collected)||a.staff_name.localeCompare(b.staff_name));
+
+ const totals=staffSummary.reduce((acc,r)=>{
+  acc.total_collected+=r.cash_collected;
+  acc.total_verified+=r.verified_handed_over;
+  acc.total_pending+=r.pending_verification;
+  acc.total_cash_in_hand+=r.net_cash_in_hand;
+  return acc;
+ },{total_collected:0,total_verified:0,total_pending:0,total_cash_in_hand:0,unattributed_cash:Number(unattributedCash.toFixed(2))});
+ totals.total_collected=Number(totals.total_collected.toFixed(2));
+ totals.total_verified=Number(totals.total_verified.toFixed(2));
+ totals.total_pending=Number(totals.total_pending.toFixed(2));
+ totals.total_cash_in_hand=Number(totals.total_cash_in_hand.toFixed(2));
+ return {staffSummary,totals};
+}
+
+async function listCashHandovers(req,res){
+ try{
+  const [usersRes,cashTxRes,auditRes,handoversRes]=await Promise.all([
+   db.query("SELECT id,username,full_name,role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY full_name ASC, username ASC"),
+   db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID')"),
+   db.query(`SELECT a.admin_id, u.username AS admin_username,
+                    NULLIF(a.details->>'amount','')::numeric AS amount,
+                    a.details->>'trxId' AS trx_id
+               FROM audit_logs a
+               LEFT JOIN admin_users u ON u.id = a.admin_id
+              WHERE a.action IN ('RENEW','PAYMENT','ADD_PAYMENT')
+                AND LOWER(COALESCE(a.details->>'method',''))='cash'`).catch(()=>({rows:[]})),
+   db.query(`SELECT id,staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,verified_by,verified_at,created_by,created_at
+               FROM staff_cash_handovers
+              ORDER BY created_at DESC, id DESC
+              LIMIT 500`)
+  ]);
+  const {staffSummary,totals}=computeCashHandoverSummary({
+   staffUsers:usersRes.rows||[],
+   cashTxRows:cashTxRes.rows||[],
+   auditCashRows:auditRes.rows||[],
+   handoverRows:handoversRes.rows||[]
+  });
+  return res.json({
+   success:true,
+   totals,
+   staffSummary,
+   staffOptions:(usersRes.rows||[]).map(u=>({id:u.id,username:u.username,name:u.full_name||u.username,role:u.role})),
+   handovers:handoversRes.rows||[]
+  });
+ }catch(e){console.error("[Reports:listCashHandovers]",e);return res.status(500).json({success:false,message:"Unable to load staff cash handover ledger."});}
+}
+
+async function createCashHandover(req,res){
+ try{
+  const role=String(req.session?.role||(req.session?.legacySuperAdmin?"super_admin":"staff")).toLowerCase();
+  const isStaffOnly=role==="staff";
+  const amount=Number(req.body?.amount);
+  const handoverDate=dateOrNull(req.body?.handoverDate||req.body?.handover_date)||new Date().toISOString().slice(0,10);
+  const methodRaw=clean(req.body?.paymentMethod||req.body?.payment_method||"cash",20).toLowerCase();
+  const paymentMethod=["cash","bank","mfs"].includes(methodRaw)?methodRaw:"cash";
+  const referenceNote=clean(req.body?.referenceNote||req.body?.reference_note||"",500);
+  if(!Number.isFinite(amount)||amount<=0||amount>100000000){
+   return res.status(400).json({success:false,message:"Enter a valid handover amount greater than 0."});
+  }
+  let staffUserId=isStaffOnly?(Number(req.session?.userId)||null):(Number(req.body?.staffUserId||req.body?.staff_user_id)||null);
+  let staffName=clean(req.body?.staffName||req.body?.staff_name||"",160);
+  if(staffUserId){
+   const u=await db.query("SELECT id,username,full_name FROM admin_users WHERE id=$1 LIMIT 1",[staffUserId]);
+   if(u.rows?.[0])staffName=u.rows[0].full_name||u.rows[0].username;
+   else staffUserId=null;
+  }
+  if(!staffName)staffName=clean(req.session?.adminUser||"admin",160);
+  const createdBy=clean(req.session?.adminUser||"admin",120);
+  const ins=await db.query(
+   `INSERT INTO staff_cash_handovers(staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,created_by,created_at)
+    VALUES($1,$2,$3,$4::date,$5,$6,'pending',$7,NOW())
+    RETURNING *`,
+   [staffUserId,staffName,amount,handoverDate,paymentMethod,referenceNote||null,createdBy]
+  );
+  return res.status(201).json({success:true,message:"Cash handover recorded (pending verification).",handover:ins.rows[0]});
+ }catch(e){console.error("[Reports:createCashHandover]",e);return res.status(500).json({success:false,message:"Unable to record cash handover."});}
+}
+
+async function verifyCashHandover(req,res){
+ try{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid handover ID."});
+  const verifiedBy=clean(req.session?.adminUser||"admin",120);
+  const upd=await db.query(
+   `UPDATE staff_cash_handovers
+       SET status='verified', verified_by=$2, verified_at=NOW()
+     WHERE id=$1 AND status='pending'
+     RETURNING *`,
+   [id,verifiedBy]
+  );
+  if(!upd.rowCount){
+   const exists=await db.query("SELECT id,status FROM staff_cash_handovers WHERE id=$1 LIMIT 1",[id]);
+   if(!exists.rowCount)return res.status(404).json({success:false,message:"Cash handover record not found."});
+   return res.status(409).json({success:false,message:"This cash handover is already verified."});
+  }
+  return res.json({success:true,message:"Cash handover verified and settled.",handover:upd.rows[0]});
+ }catch(e){console.error("[Reports:verifyCashHandover]",e);return res.status(500).json({success:false,message:"Unable to verify cash handover."});}
+}
+
+module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary};
