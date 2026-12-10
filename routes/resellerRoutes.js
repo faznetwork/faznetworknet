@@ -7,10 +7,12 @@ const resellerAuthController = require('../controllers/resellerAuthController');
 const { requireRole } = require('../middleware/rbac');
 const rateLimiter = require('../middleware/postgresRateLimiter');
 
-// Public reseller authentication endpoints. These must remain above the admin guard.
+// Public reseller authentication & self-service recovery endpoints. These must remain above the admin guard.
 router.post('/accept-invite', rateLimiter.resellerAcceptInvite, resellerAuthController.acceptInvite);
 router.post('/login', rateLimiter.resellerLogin, resellerAuthController.login);
 router.post('/logout', resellerAuthController.logout);
+router.post('/forgot-password', rateLimiter.resellerLogin, resellerAuthController.forgotPassword);
+router.post('/reset-password', rateLimiter.resellerAcceptInvite, resellerAuthController.resetPassword);
 
 // Administrative invitation lifecycle.
 router.post('/invite', requireRole(['super_admin', 'admin']), rateLimiter.resellerAdminInvite, resellerAuthController.invite);
@@ -22,5 +24,7 @@ router.use(requireRole(['super_admin', 'admin']));
 router.get('/', resellerController.list);
 router.put('/:id', resellerController.update);
 router.patch('/:id/status', resellerController.updateStatus);
+router.post('/:id/reset-password', requireRole(['super_admin', 'tenant_admin']), resellerController.adminResetPassword);
+router.delete('/:id', requireRole(['super_admin', 'tenant_admin']), resellerController.deleteReseller);
 
 module.exports = router;

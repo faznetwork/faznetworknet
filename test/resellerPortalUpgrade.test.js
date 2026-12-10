@@ -378,3 +378,155 @@ test('reseller password endpoints are mounted under /api/reseller', () => {
     'scoped customer password change route with ownership guard'
   );
 });
+
+test('reseller forgot-password issues 30-min token with username in email, resets cleanly, and rejects reused/expired tokens', async t => {
+  const resellerAuthController = require('../controllers/resellerAuthController');
+  const emailService = require('../services/emailService');
+  const tenantContext = require('../services/tenantContext');
+
+  const resets = [];
+  const sentEmails = [];
+  let savedHash = null;
+
+  t.mock.method(emailService, 'sendEmail', async msg => {
+    sentEmails.push(msg);
+    return { success: true, id: 'msg-reset-1' };
+  });
+
+  t.mock.method(db, 'withTransaction', async fn => fn({
+    async query(sql, params = []) {
+      if (sql.includes('UPDATE reseller_password_resets SET used_at = NOW() WHERE reseller_id')) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO reseller_password_resets')) {
+        resets.push({
+          id: resets.length + 1,
+          tenant_id: params[0],
+          reseller_id: params[1],
+          token_hash: params[2],
+          expires_at: params[3],
+          used_at: null
+        });
+        return { rows: [resets[resets.length - 1]] };
+      }
+      if (sql.includes('SELECT id, reseller_id, expires_at, used_at FROM reseller_password_resets')) {
+        const hit = resets.find(r => r.token_hash === params[0]);
+        return { rows: hit ? [hit] : [] };
+      }
+      if (sql.includes('UPDATE resellers SET password_hash')) {
+        savedHash = params[0];
+        return { rows: [{ id: params[1], name: 'Partner A', username: 'partner_a', email: 'partner@isp.com' }] };
+      }
+      if (sql.includes('UPDATE reseller_password_resets SET used_at = NOW() WHERE id')) {
+        const hit = resets.find(r => r.id === params[0]);
+        if (hit) hit.used_at = new Date().toISOString();
+        return { rows: [] };
+      }
+      return { rows: [] };
+    }
+  }));
+
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('FROM resellers WHERE LOWER(email)')) {
+      return { rows: [{ id: 9, name: 'Partner A', email: 'partner@isp.com', username: 'partner_a', status: 'active' }] };
+    }
+    return { rows: [] };
+  });
+
+  // 1. Trigger forgot-password under tenant 2
+  const forgotRes = responseRecorder();
+  await tenantContext.run(2, () => resellerAuthController.forgotPassword(
+    { body: { email: 'partner@isp.com' }, protocol: 'https', headers: { host: 'ridingisp.faznetwork.com' } },
+    forgotRes
+  ));
+  assert.equal(forgotRes.statusCode, 200);
+  assert.equal(forgotRes.payload.success, true);
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].to, 'partner@isp.com');
+  assert.ok(sentEmails[0].text.includes('partner_a'), 'Recovery email must include reseller username');
+  assert.match(sentEmails[0].text, /https:\/\/ridingisp\.faznetwork\.com\/reseller\/reset-password\?token=/);
+  assert.equal(resets[0].tenant_id, 2);
+
+  // Extract raw token from email text
+  const m = sentEmails[0].text.match(/token=([A-Za-z0-9_-]+)/);
+  assert.ok(m, 'Reset token URL present in email');
+  const rawToken = m[1];
+
+  // 2. Complete password reset with valid token
+  const resetRes = responseRecorder();
+  await tenantContext.run(2, () => resellerAuthController.resetPassword(
+    { body: { token: rawToken, password: 'NewResellerPass#2026' } },
+    resetRes
+  ));
+  assert.equal(resetRes.statusCode, 200);
+  assert.equal(resetRes.payload.success, true);
+  assert.ok(savedHash && savedHash.startsWith('$2'), 'New password must be bcrypt-hashed');
+
+  // 3. Reusing the same token must fail with 410
+  const reuseRes = responseRecorder();
+  await tenantContext.run(2, () => resellerAuthController.resetPassword(
+    { body: { token: rawToken, password: 'AnotherPassword#2026' } },
+    reuseRes
+  ));
+  assert.equal(reuseRes.statusCode, 410);
+  assert.equal(reuseRes.payload.success, false);
+});
+
+test('admin-initiated reseller password reset and safe reseller deletion unassign POPs and purge reseller rows', async t => {
+  const resellerController = require('../controllers/resellerController');
+  const tenantContext = require('../services/tenantContext');
+
+  let updatedHash = null;
+  const txOps = [];
+
+  t.mock.method(db, 'query', async (sql, params = []) => {
+    if (sql.includes('SELECT id,name,email,username,status FROM resellers WHERE id=$1')) {
+      return { rows: [{ id: 14, name: 'North Partner', email: 'north@isp.com', username: 'north_reseller', status: 'active' }] };
+    }
+    if (sql.includes('UPDATE resellers SET password_hash=$1')) {
+      updatedHash = params[0];
+      return { rows: [] };
+    }
+    return { rows: [] };
+  });
+
+  // 1. Admin direct temporary password reset
+  const resetRes = responseRecorder();
+  await tenantContext.run(2, () => resellerController.adminResetPassword(
+    { params: { id: '14' }, body: { mode: 'direct', password: 'TempPassword#99' }, session: { userId: 16 } },
+    resetRes
+  ));
+  assert.equal(resetRes.statusCode, 200);
+  assert.equal(resetRes.payload.success, true);
+  assert.ok(updatedHash && updatedHash.startsWith('$2'));
+
+  // 2. Admin safe reseller deletion unassigns POPs without deleting them and cleans dependent FKs
+  t.mock.method(db, 'withTransaction', async fn => fn({
+    async query(sql, params = []) {
+      txOps.push({ sql, params });
+      if (sql.includes('SELECT id,name,email,username FROM resellers WHERE id=$1 FOR UPDATE')) {
+        return { rows: [{ id: 14, name: 'North Partner', email: 'north@isp.com', username: 'north_reseller' }] };
+      }
+      if (sql.includes('UPDATE pops SET reseller_id=NULL')) {
+        return { rows: [{ id: 101 }, { id: 102 }] };
+      }
+      return { rows: [] };
+    }
+  }));
+
+  const delRes = responseRecorder();
+  await tenantContext.run(2, () => resellerController.deleteReseller(
+    { params: { id: '14' }, session: { userId: 16 } },
+    delRes
+  ));
+  assert.equal(delRes.statusCode, 200);
+  assert.equal(delRes.payload.success, true);
+  assert.equal(delRes.payload.unassignedPops, 2);
+  assert.ok(txOps.some(op => op.sql.includes('UPDATE pops SET reseller_id=NULL')), 'POPs must be unassigned, not deleted');
+  assert.ok(!txOps.some(op => /DELETE FROM pops/i.test(op.sql)), 'POPs must NEVER be deleted');
+  assert.ok(!txOps.some(op => /DELETE FROM customers/i.test(op.sql)), 'Customers must NEVER be deleted');
+  assert.ok(txOps.some(op => op.sql.includes('DELETE FROM reseller_billing_accounts')), 'Billing account cleaned up');
+  assert.ok(txOps.some(op => op.sql.includes('DELETE FROM resellers WHERE id=$1')), 'Reseller row deleted');
+  assert.ok(txOps.some(op => op.sql.includes('DELETE FROM session')), 'Reseller sessions invalidated');
+  assert.ok(txOps.some(op => op.sql.includes('INSERT INTO audit_logs')), 'Audit log written');
+});

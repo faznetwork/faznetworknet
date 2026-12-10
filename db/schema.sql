@@ -1697,3 +1697,15 @@ CREATE TABLE IF NOT EXISTS saas_signup_requests (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_saas_signup_requests_status_created ON saas_signup_requests (status, created_at DESC);
+
+-- Reseller self-service & admin-initiated password/username recovery tokens
+CREATE TABLE IF NOT EXISTS reseller_password_resets (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  reseller_id BIGINT NOT NULL REFERENCES resellers(id) ON DELETE CASCADE,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_reseller_pwd_resets_tenant ON reseller_password_resets (tenant_id, reseller_id, created_at DESC);

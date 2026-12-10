@@ -142,6 +142,7 @@ app.post("/login",rateLimiter.adminLogin,rbacAuthController.login);
 app.get("/accept-tenant-invite",saasTenantController.renderAcceptInvitePage);
 app.get("/saas-pricing",saasTenantController.renderSaasPricingPage);
 app.get("/reseller/accept-invite",resellerAuthController.showAcceptInvite);
+app.get("/reseller/reset-password",resellerAuthController.showResetPassword);
 app.get("/reseller/login",(req,res)=>res.set("Cache-Control","no-store").render("reseller-login",{title:"FAZ NETWORK Reseller Sign In",error:null}));
 app.get("/reseller/dashboard",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,resellerPortalController.renderDashboard);
 app.get("/reseller/vouchers/generate",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-vouchers",{title:"Generate Vouchers · Reseller Workspace",pageMode:"generate",resellerName:req.session.auth?.name||req.session.resellerName||"Reseller",activePath:req.path,currentPath:req.path}));

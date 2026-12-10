@@ -284,10 +284,12 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
       const status = String(reseller.invite_status || 'inactive').toLowerCase();
       const resend = reseller.status !== 'active' ? '<button type="button" class="btn btn-sm btn-outline-primary" data-action="resend-invite" data-id="' + escapeHtml(reseller.id) + '">Resend Invite</button>' : '';
       const cancel = (status === 'pending' || status === 'expired') ? '<button type="button" class="btn btn-sm btn-outline-danger" data-action="cancel-invite" data-id="' + escapeHtml(reseller.id) + '">Cancel Invite</button>' : '';
+      const resetPwdBtn = '<button type="button" class="btn btn-sm btn-outline-secondary" data-action="reset-reseller-password" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '" data-email="' + escapeHtml(reseller.email || '') + '"><i class="bi bi-key me-1"></i>Reset Password</button>';
+      const deleteBtn = '<button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-reseller" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '"><i class="bi bi-trash3 me-1"></i>Delete</button>';
       return '<tr><td><span>' + escapeHtml(reseller.name) + '</span><div class="small fpr-muted">#' + escapeHtml(reseller.id) + '</div></td>' +
         '<td><div>' + escapeHtml(reseller.email || reseller.username || '—') + '</div><div class="small fpr-muted">' + escapeHtml(reseller.phone || '') + '</div></td>' +
         '<td><div class="fpr-badges">' + badges + '</div></td><td>' + statusPill(status) + '</td>' +
-        '<td><div class="fpr-actions"><button type="button" class="btn btn-sm btn-outline-success" data-action="wallet-topup" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-wallet2 me-1"></i>Top-up Wallet</button>' + resend + cancel + statusButton(reseller.status, reseller.id, 'reseller', status === 'pending' || status === 'expired') + '</div></td></tr>';
+        '<td><div class="fpr-actions"><button type="button" class="btn btn-sm btn-outline-success" data-action="wallet-topup" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-wallet2 me-1"></i>Top-up Wallet</button>' + resetPwdBtn + resend + cancel + statusButton(reseller.status, reseller.id, 'reseller', status === 'pending' || status === 'expired') + deleteBtn + '</div></td></tr>';
     }).join('');
     section.innerHTML = sharedStyles() +
       '<div class="fpr-heading"><div><div class="small text-success text-uppercase">Access & Invitations</div><h1 class="h4 fw-bold mb-1">Reseller Accounts &amp; Access</h1><p class="text-muted small mb-0">Review reseller access, assigned POPs and invitation lifecycle.</p></div>' +
@@ -436,6 +438,33 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
           if (!window.confirm('Cancel this reseller invitation? Its link will no longer work.')) return;
           button.disabled = true;
           await apiRequest('/resellers/' + encodeURIComponent(id) + '/cancel-invite', { method: 'POST', body: {} });
+          await window.loadResellerAccess();
+          return;
+        }
+        if (action === 'reset-reseller-password') {
+          const rName = button.dataset.name || ('Reseller #' + id);
+          const rEmail = button.dataset.email || '';
+          const typed = window.prompt(
+            'Reset password for "' + rName + '":\n\n• Leave BLANK and click OK to email a 30-minute reset link & username' + (rEmail ? (' to ' + rEmail) : '') + '.\n• Or type a new temporary password (min 8 chars) to set it directly:',
+            ''
+          );
+          if (typed === null) return;
+          button.disabled = true;
+          const payload = typed.trim() ? { mode: 'direct', password: typed.trim() } : { mode: 'email' };
+          const resp = await apiRequest('/resellers/' + encodeURIComponent(id) + '/reset-password', { method: 'POST', body: payload });
+          showToast(resp.message || 'Reseller password reset completed.', 'success');
+          if (resp.resetUrl) {
+            window.prompt('Email delivery failed. Copy & share this one-time reset link manually:', resp.resetUrl);
+          }
+          button.disabled = false;
+          return;
+        }
+        if (action === 'delete-reseller') {
+          const rName = button.dataset.name || ('Reseller #' + id);
+          if (!window.confirm('Permanently delete reseller "' + rName + '"?\n\nAny assigned POPs will be unassigned (NOT deleted) and all customer records will be preserved. Active sessions for this reseller will be terminated.')) return;
+          button.disabled = true;
+          const resp = await apiRequest('/resellers/' + encodeURIComponent(id), { method: 'DELETE' });
+          showToast(resp.message || 'Reseller deleted.', 'success');
           await window.loadResellerAccess();
           return;
         }

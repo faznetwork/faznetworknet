@@ -369,4 +369,198 @@ async function changePassword(req, res) {
   }
 }
 
-module.exports = { invite, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword };
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const RESET_PASSWORD_MIN = 8;
+
+function buildResetBaseUrl(req) {
+  const proto = String(req?.headers?.['x-forwarded-proto'] || req?.protocol || 'https').split(',')[0].trim();
+  const safeProto = proto === 'http' ? 'http' : 'https';
+  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
+  if (host) return `${safeProto}://${host}`;
+  const fallback = String(process.env.PUBLIC_BASE_URL || process.env.APP_BASE_URL || process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  return fallback;
+}
+
+function escapeHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function issueResellerResetToken({ reseller, req, dbModule = db, emailSvc = null }) {
+  const tenantContext = require('../services/tenantContext');
+  const appSettings = require('../services/appSettings');
+  const emailService = emailSvc || require('../services/emailService');
+  const tenantId = tenantContext.getCurrentTenantId();
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const hash = tokenHash(rawToken);
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+  await dbModule.withTransaction(async client => {
+    await client.query(
+      'UPDATE reseller_password_resets SET used_at = NOW() WHERE reseller_id = $1 AND tenant_id = $2 AND used_at IS NULL',
+      [reseller.id, tenantId]
+    );
+    await client.query(
+      'INSERT INTO reseller_password_resets (tenant_id, reseller_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::timestamptz)',
+      [tenantId, reseller.id, hash, expiresAt.toISOString()]
+    );
+  });
+
+  const resetUrl = `${buildResetBaseUrl(req)}/reseller/reset-password?token=${encodeURIComponent(rawToken)}`;
+  const brand = await appSettings.getBrandSettings().catch(() => ({ company_name: 'ISP Workspace' }));
+  const companyName = String(brand?.company_name || 'ISP Workspace');
+  const loginId = reseller.username || reseller.email;
+  const subject = `${companyName} — Reseller Username & Password Recovery`;
+  const text = [
+    `Hello ${reseller.name || 'Reseller'},`,
+    ``,
+    `We received a request to recover your Reseller Portal account at ${companyName}.`,
+    `Your Login ID / Username: ${loginId}`,
+    `Your Email: ${reseller.email}`,
+    ``,
+    `Click the one-time link below to set a new password (valid for 30 minutes):`,
+    resetUrl,
+    ``,
+    `If you did not request this, you can safely ignore this email.`
+  ].join('\n');
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;color:#0f172a">
+      <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a">${escapeHtml(companyName)} — Account Recovery</h2>
+      <p style="margin:0 0 12px;font-size:14px;color:#475569">Hello <strong>${escapeHtml(reseller.name || 'Reseller')}</strong>,</p>
+      <p style="margin:0 0 14px;font-size:14px;color:#475569">Here are your Reseller Portal login details and your one-time password reset link:</p>
+      <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:16px;font-size:13px">
+        <div><strong>Username / Login ID:</strong> <code>${escapeHtml(loginId)}</code></div>
+        <div><strong>Email:</strong> ${escapeHtml(reseller.email)}</div>
+      </div>
+      <p style="margin:0 0 18px"><a href="${escapeHtml(resetUrl)}" style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px">Reset Password</a></p>
+      <p style="margin:0;font-size:12px;color:#64748b">This link expires in 30 minutes and can only be used once. Direct link: ${escapeHtml(resetUrl)}</p>
+    </div>
+  `;
+
+  let emailSent = false;
+  let emailError = null;
+  try {
+    const res = await emailService.sendEmail({ to: reseller.email, subject, text, html, event: 'reseller_password_reset', sensitive: true });
+    emailSent = Boolean(res && res.success);
+    if (!emailSent) emailError = res?.error || 'Email delivery failed.';
+  } catch (err) {
+    emailSent = false;
+    emailError = String(err?.message || err);
+  }
+  return { rawToken, resetUrl, expiresAt: expiresAt.toISOString(), emailSent, emailError };
+}
+
+async function forgotPassword(req, res) {
+  const genericMsg = 'If an active reseller account matches that email, we have sent your username and a password reset link.';
+  const email = normalizeEmail(req.body?.email);
+  if (!email) {
+    return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+  }
+  try {
+    const found = await db.query(
+      "SELECT id, name, email, username, status FROM resellers WHERE LOWER(email) = LOWER($1) AND status = 'active' LIMIT 1",
+      [email]
+    );
+    const reseller = found.rows?.[0];
+    if (reseller && reseller.email) {
+      await issueResellerResetToken({ reseller, req });
+    }
+    return res.set('Cache-Control', 'no-store').json({ success: true, message: genericMsg });
+  } catch (error) {
+    console.error('[RESELLER AUTH] Forgot password error:', error.message);
+    return res.set('Cache-Control', 'no-store').json({ success: true, message: genericMsg });
+  }
+}
+
+async function showResetPassword(req, res) {
+  const token = String(req.query?.token || '').trim();
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (!token) {
+    return res.status(400).render('reseller-reset-password', {
+      title: 'Reset Reseller Password',
+      token: '',
+      valid: false,
+      reseller: null,
+      error: 'Missing password reset token.'
+    });
+  }
+  try {
+    const found = await db.query(
+      `SELECT pr.id, pr.expires_at, pr.used_at, r.name, r.email, r.username, r.status
+         FROM reseller_password_resets pr
+         JOIN resellers r ON r.id = pr.reseller_id
+        WHERE pr.token_hash = $1 LIMIT 1`,
+      [tokenHash(token)]
+    );
+    const row = found.rows?.[0];
+    const valid = Boolean(row && !row.used_at && row.status === 'active' && new Date(row.expires_at).getTime() > Date.now());
+    if (!valid) {
+      return res.status(410).render('reseller-reset-password', {
+        title: 'Reset Reseller Password',
+        token: '',
+        valid: false,
+        reseller: null,
+        error: 'This password reset link is invalid, expired, or has already been used.'
+      });
+    }
+    return res.render('reseller-reset-password', {
+      title: 'Reset Reseller Password',
+      token,
+      valid: true,
+      reseller: { name: row.name, email: row.email, username: row.username || row.email },
+      error: null
+    });
+  } catch (error) {
+    return res.status(503).render('reseller-reset-password', {
+      title: 'Reset Reseller Password',
+      token: '',
+      valid: false,
+      reseller: null,
+      error: 'Password reset service is temporarily unavailable.'
+    });
+  }
+}
+
+async function resetPassword(req, res) {
+  const token = String(req.body?.token || '').trim();
+  const password = String(req.body?.password || '');
+  if (!token) {
+    return res.status(400).json({ success: false, message: 'Reset token is required.' });
+  }
+  if (password.length < RESET_PASSWORD_MIN || password.length > PASSWORD_MAX) {
+    return res.status(400).json({ success: false, message: `Password must be between ${RESET_PASSWORD_MIN} and ${PASSWORD_MAX} characters.` });
+  }
+  try {
+    const hash = tokenHash(token);
+    const passwordHash = await bcrypt.hash(password, 12);
+    const outcome = await db.withTransaction(async client => {
+      const found = await client.query(
+        'SELECT id, reseller_id, expires_at, used_at FROM reseller_password_resets WHERE token_hash = $1 FOR UPDATE',
+        [hash]
+      );
+      const row = found.rows?.[0];
+      if (!row || row.used_at || new Date(row.expires_at).getTime() <= Date.now()) {
+        return { ok: false };
+      }
+      const upd = await client.query(
+        "UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND status = 'active' RETURNING id, name, username, email",
+        [passwordHash, row.reseller_id]
+      );
+      if (!upd.rows?.length) return { ok: false };
+      await client.query('UPDATE reseller_password_resets SET used_at = NOW() WHERE id = $1', [row.id]);
+      return { ok: true, reseller: upd.rows[0] };
+    });
+    if (!outcome.ok) {
+      return res.status(410).json({ success: false, message: 'This password reset link is invalid, expired, or has already been used.' });
+    }
+    return res.set('Cache-Control', 'no-store').json({
+      success: true,
+      redirect: '/reseller/login',
+      message: 'Password has been reset successfully. You can now sign in.'
+    });
+  } catch (error) {
+    return sendFailure(res, error, 'Reset password');
+  }
+}
+
+module.exports = { invite, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword, issueResellerResetToken, forgotPassword, showResetPassword, resetPassword };

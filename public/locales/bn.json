@@ -399,6 +399,12 @@
   "saas_pricing_subtitle": "মিনিটের মধ্যেই আপনার নিজের সাবডোমেইনে ব্র্যান্ডেড ISP বিলিং, MikroTik অটোমেশন, OLT/ONT মনিটর, রিসেলার পোর্টাল এবং কাস্টমার সেলফ-কেয়ার PWA চালু করুন।",
   "saas_custom_price": "কাস্টম মূল্য",
   "saas_request_badge": "আপনার হোয়াইট-লেবেল ISP ওয়ার্কস্পেস শুরু করুন",
+  "forgot_username_password": "ইউজারনেম বা পাসওয়ার্ড ভুলে গেছেন?",
+  "recover_reseller_account": "ইউজারনেম ও পাসওয়ার্ড রিকভারি",
+  "recover_reseller_desc": "আপনার নিবন্ধিত ইমেইল দিন। আমরা আপনার ইউজারনেম এবং পাসওয়ার্ড রিসেট লিংক পাঠাব।",
+  "send_recovery_link": "রিকভারি লিংক পাঠান",
+  "reset_password": "পাসওয়ার্ড রিসেট",
+  "delete_reseller": "রিসেলার মুছুন",
   "yes": "হ্যাঁ",
   "your_internet_account": "আপনার ইন্টারনেট অ্যাকাউন্ট",
   "your_private_dashboard": "আপনার নিজের ড্যাশবোর্ড"

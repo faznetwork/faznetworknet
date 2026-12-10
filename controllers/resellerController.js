@@ -70,4 +70,99 @@ async function updateStatus(req,res){
   return res.json({success:true,reseller:r.rows[0],message:'Reseller status updated; POP and customer records were preserved.'});
  }catch(e){return fail(res,e,'Status update');}
 }
-module.exports={list,update,updateStatus};
+const bcrypt=require('bcryptjs');
+const resellerAuthController=require('./resellerAuthController');
+const tenantContext=require('../services/tenantContext');
+
+async function adminResetPassword(req,res){
+ const id=validId(req.params.id);
+ if(!id)return res.status(400).json({success:false,message:'Invalid reseller ID.'});
+ const mode=String(req.body?.mode||(req.body?.password?'direct':'email')).trim().toLowerCase();
+ const newPassword=String(req.body?.password||'');
+ try{
+  const found=await db.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 LIMIT 1',[id]);
+  const reseller=found.rows?.[0];
+  if(!reseller)return res.status(404).json({success:false,message:'Reseller not found.'});
+
+  if(mode==='direct'){
+   if(newPassword.length<8||newPassword.length>128){
+    return res.status(400).json({success:false,message:'Password must be between 8 and 128 characters.'});
+   }
+   const hash=await bcrypt.hash(newPassword,12);
+   await db.query('UPDATE resellers SET password_hash=$1,updated_at=NOW() WHERE id=$2',[hash,id]);
+   try{
+    await db.query('INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',[
+     req.session?.userId||null,'RESELLER_PASSWORD_RESET_DIRECT',String(id),JSON.stringify({resellerName:reseller.name,mode:'direct'})
+    ]);
+   }catch(_){}
+   return res.json({success:true,mode:'direct',message:'Reseller password updated successfully.'});
+  }
+
+  if(!reseller.email){
+   return res.status(400).json({success:false,message:'This reseller has no email address on file. Set a temporary password directly instead.'});
+  }
+  const delivery=await resellerAuthController.issueResellerResetToken({reseller,req});
+  try{
+   await db.query('INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',[
+    req.session?.userId||null,'RESELLER_PASSWORD_RESET_EMAIL',String(id),JSON.stringify({resellerName:reseller.name,email:reseller.email,emailSent:delivery.emailSent})
+   ]);
+  }catch(_){}
+  return res.json({
+   success:true,
+   mode:'email',
+   emailSent:delivery.emailSent,
+   resetUrl:delivery.emailSent?undefined:delivery.resetUrl,
+   message:delivery.emailSent
+    ? 'Password reset link and username emailed to '+reseller.email+'.'
+    : 'Reset link generated, but email delivery failed ('+(delivery.emailError||'check email settings')+'). Share the reset link manually.'
+  });
+ }catch(e){return fail(res,e,'Admin password reset');}
+}
+
+async function deleteReseller(req,res){
+ const id=validId(req.params.id);
+ if(!id)return res.status(400).json({success:false,message:'Invalid reseller ID.'});
+ const tenantId=tenantContext.getCurrentTenantId();
+ try{
+  const deleted=await db.withTransaction(async client=>{
+   const found=await client.query('SELECT id,name,email,username FROM resellers WHERE id=$1 FOR UPDATE',[id]);
+   const reseller=found.rows?.[0];
+   if(!reseller)return null;
+
+   // 1. Preserve all POPs & customers by unassigning the reseller
+   const unassigned=await client.query('UPDATE pops SET reseller_id=NULL,updated_at=NOW() WHERE reseller_id=$1 RETURNING id',[id]);
+
+   // 2. Clean up dependent reseller records in strict FK order
+   await client.query('DELETE FROM reseller_voucher_issuance_items WHERE batch_id IN (SELECT id FROM reseller_voucher_batches WHERE reseller_id=$1)',[id]);
+   await client.query('DELETE FROM reseller_ledger_entries WHERE reseller_id=$1',[id]);
+   await client.query('DELETE FROM reseller_settlements WHERE reseller_id=$1',[id]);
+   await client.query('DELETE FROM reseller_voucher_batches WHERE reseller_id=$1',[id]);
+   await client.query('DELETE FROM reseller_billing_accounts WHERE reseller_id=$1',[id]);
+   await client.query('DELETE FROM reseller_password_resets WHERE reseller_id=$1',[id]).catch(()=>{});
+
+   // 3. Delete the reseller account itself
+   await client.query('DELETE FROM resellers WHERE id=$1',[id]);
+
+   // 4. Invalidate any active sessions for this reseller
+   await client.query("DELETE FROM session WHERE (sess->'auth'->>'resellerId')=$1 OR (sess->>'resellerId')=$1",[String(id)]).catch(()=>{});
+
+   // 5. Write audit log
+   await client.query(
+    'INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',
+    [req.session?.userId||null,'DELETE_RESELLER',String(id),JSON.stringify({name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId})]
+   ).catch(()=>{});
+
+   return {reseller,unassignedPops:unassigned.rows.length};
+  });
+
+  if(!deleted)return res.status(404).json({success:false,message:'Reseller not found.'});
+  return res.json({
+   success:true,
+   deleted:deleted.reseller,
+   unassignedPops:deleted.unassignedPops,
+   message:`Reseller "${deleted.reseller.name}" deleted cleanly. ${deleted.unassignedPops} POP(s) were unassigned and preserved.`
+  });
+ }catch(e){return fail(res,e,'Delete');}
+}
+
+module.exports={list,update,updateStatus,adminResetPassword,deleteReseller};

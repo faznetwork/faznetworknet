@@ -399,6 +399,12 @@
   "saas_pricing_subtitle": "Launch your own branded ISP billing, MikroTik automation, OLT/ONT monitor, Reseller portal, and Customer Self-Care PWA on your own subdomain in minutes.",
   "saas_custom_price": "Custom Quote",
   "saas_request_badge": "Start Your White-Label ISP Workspace",
+  "forgot_username_password": "Forgot Username / Password?",
+  "recover_reseller_account": "Recover Username & Password",
+  "recover_reseller_desc": "Enter your registered email. We will send your username and a one-time password reset link.",
+  "send_recovery_link": "Send Recovery Link",
+  "reset_password": "Reset Password",
+  "delete_reseller": "Delete Reseller",
   "yes": "Yes",
   "your_internet_account": "Your Internet Account",
   "your_private_dashboard": "Your private dashboard"

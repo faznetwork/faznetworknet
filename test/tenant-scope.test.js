@@ -54,13 +54,14 @@ test('customer creation remains administrator-only and assigns the canonical dir
  assert.match(controller,/customer\.popId = selectedPopResult\.rows\[0\]\.id/);
  assert.match(controller,/facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, created_at/);
 });
-test('POP and reseller lifecycle endpoints are soft status updates, not hard deletes',()=>{
+test('POP lifecycle is soft-only while safe reseller deletion unassigns POPs first',()=>{
  const pop=fs.readFileSync(path.join(root,'controllers/popController.js'),'utf8');
  const reseller=fs.readFileSync(path.join(root,'controllers/resellerController.js'),'utf8');
  assert.match(pop,/UPDATE pops SET status=\$1/);
  assert.match(reseller,/UPDATE resellers SET status=\$1/);
  assert.doesNotMatch(pop,/DELETE FROM pops/i);
- assert.doesNotMatch(reseller,/DELETE FROM resellers/i);
+ assert.doesNotMatch(reseller,/DELETE FROM pops/i);
+ assert.match(reseller,/UPDATE pops SET reseller_id=NULL/);
 });
 test('reseller role requires a verified server-side session ID and active database record',()=>{
  const rbac=fs.readFileSync(path.join(root,'middleware/rbac.js'),'utf8');

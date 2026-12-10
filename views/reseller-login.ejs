@@ -25,7 +25,7 @@
 </head>
 <body>
   <main class="brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
-    <div style="display:flex;justify-content:flex-end;margin-bottom:14px"><select id="langSelect" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;font-size:13px;color:#0f172a" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></div>>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:14px"><select id="langSelect" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;font-size:13px;color:#0f172a" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></div>
     <div><span class="eyebrow" data-key="reseller_workspace">Reseller &amp; POP Workspace</span></div>
     <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %>
     <h1 class="brand-name-text"><%= brandName %></h1>
@@ -37,6 +37,18 @@
       <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
       <button id="submitButton" type="submit" data-key="sign_in">Sign in</button>
     </form>
+    <div style="margin-top:14px;text-align:center">
+      <button id="forgotToggleBtn" type="button" style="width:auto;margin:0;padding:6px 10px;border:none;background:transparent;color:#1d4ed8;font-size:13px;font-weight:600;text-decoration:underline" data-key="forgot_username_password">Forgot Username / Password?</button>
+    </div>
+    <div id="forgotBox" style="margin-top:16px;padding:16px;border:1px solid #dbeafe;border-radius:12px;background:#f8fafc" hidden>
+      <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px" data-key="recover_reseller_account">Recover Username &amp; Password</div>
+      <p style="margin:0 0 10px;font-size:12px;color:#475569" data-key="recover_reseller_desc">Enter your registered email. We will send your username and a one-time password reset link.</p>
+      <form id="forgotForm">
+        <input id="forgotEmail" name="email" type="email" autocomplete="email" placeholder="reseller@example.com" required>
+        <button id="forgotSubmitBtn" type="submit" style="margin-top:10px" data-key="send_recovery_link">Send Recovery Link</button>
+      </form>
+      <div id="forgotMessage" class="message" role="status" aria-live="polite" hidden></div>
+    </div>
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
   </main>
   <script>
@@ -58,6 +70,36 @@
         message.className='message error';message.textContent=error.message;button.disabled=false;
       }
     });
+
+    const forgotToggleBtn=document.getElementById('forgotToggleBtn');
+    const forgotBox=document.getElementById('forgotBox');
+    const forgotForm=document.getElementById('forgotForm');
+    if(forgotToggleBtn&&forgotBox){
+      forgotToggleBtn.addEventListener('click',()=>{ forgotBox.hidden=!forgotBox.hidden; });
+    }
+    if(forgotForm){
+      forgotForm.addEventListener('submit',async event=>{
+        event.preventDefault();
+        const btn=document.getElementById('forgotSubmitBtn');
+        const msg=document.getElementById('forgotMessage');
+        const email=String(document.getElementById('forgotEmail')?.value||'').trim();
+        btn.disabled=true;msg.hidden=false;msg.className='message';msg.textContent='Sending recovery email…';
+        try{
+          const resp=await fetch('/api/resellers/forgot-password',{
+            method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
+            body:JSON.stringify({email})
+          });
+          const data=await resp.json().catch(()=>({}));
+          if(!resp.ok||!data.success)throw new Error(data.message||'Unable to send recovery email.');
+          msg.className='message';msg.style.background='#ecfdf5';msg.style.borderColor='#a7f3d0';msg.style.color='#065f46';
+          msg.textContent=data.message||'Recovery instructions sent.';
+          forgotForm.reset();
+        }catch(err){
+          msg.className='message error';msg.style.background='';msg.style.borderColor='';msg.style.color='';
+          msg.textContent=err.message;
+        }finally{btn.disabled=false;}
+      });
+    }
   </script>
 </body>
 </html>

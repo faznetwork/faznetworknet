@@ -39,8 +39,8 @@ test('POP UI uses stable POP totals, direct POP protection and soft status toggl
   assert.ok(ui.includes("method: 'PATCH', body: { status: nextStatus }"));
   assert.ok(ui.includes("if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || ''))"));
   assert.ok(ui.includes("option.textContent = (currentOwner ? currentOwner.name : (pop.reseller_name || 'Current reseller')) + ' — current owner';"));
-  assert.ok(!/method\s*:\s*['"]DELETE['"]/i.test(ui));
   assert.ok(!/api\/pops\/[^'"]+['"]\s*,\s*\{\s*method\s*:\s*['"]DELETE/i.test(ui));
+  assert.ok(ui.includes("'/resellers/' + encodeURIComponent(id), { method: 'DELETE' }"));
 });
 
 test('Reseller UI consumes assigned POP projection and invitation lifecycle actions', () => {
