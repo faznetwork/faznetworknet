@@ -599,6 +599,78 @@ CREATE TABLE IF NOT EXISTS hotspot_usage_counters (
   sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Multi-tenant MikroTik CHR SSTP VPN Hub & Port Forwarding.
+CREATE TABLE IF NOT EXISTS vpn_chr_config (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(120) NOT NULL DEFAULT 'Primary CHR Hub',
+  public_host VARCHAR(255),
+  api_port INTEGER NOT NULL DEFAULT 8728 CHECK (api_port BETWEEN 1 AND 65535),
+  api_username VARCHAR(120),
+  encrypted_api_password TEXT,
+  use_tls BOOLEAN NOT NULL DEFAULT FALSE,
+  sstp_port INTEGER NOT NULL DEFAULT 443 CHECK (sstp_port BETWEEN 1 AND 65535),
+  ip_pool_name VARCHAR(100) NOT NULL DEFAULT 'vpn-sstp-pool',
+  ip_pool_cidr VARCHAR(64) NOT NULL DEFAULT '10.99.0.0/24',
+  pool_start_ip VARCHAR(45) NOT NULL DEFAULT '10.99.0.10',
+  pool_end_ip VARCHAR(45) NOT NULL DEFAULT '10.99.0.250',
+  local_address VARCHAR(45) NOT NULL DEFAULT '10.99.0.1',
+  ppp_profile_name VARCHAR(100) NOT NULL DEFAULT 'vpn-sstp-profile',
+  certificate_name VARCHAR(120) NOT NULL DEFAULT 'sstp-server-cert',
+  port_forward_start INTEGER NOT NULL DEFAULT 10000 CHECK (port_forward_start BETWEEN 1024 AND 65000),
+  status VARCHAR(30) NOT NULL DEFAULT 'pending_chr'
+    CHECK (status IN ('not_configured', 'pending_chr', 'ready', 'connected', 'error')),
+  last_checked_at TIMESTAMPTZ,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS vpn_clients (
+  id BIGSERIAL PRIMARY KEY,
+  chr_config_id BIGINT NOT NULL REFERENCES vpn_chr_config(id) ON DELETE CASCADE,
+  tenant_id BIGINT,
+  reseller_id BIGINT,
+  label VARCHAR(160) NOT NULL,
+  sstp_username VARCHAR(100) NOT NULL,
+  encrypted_sstp_password TEXT NOT NULL,
+  static_ip VARCHAR(45) NOT NULL,
+  validity_days INTEGER NOT NULL DEFAULT 30 CHECK (validity_days BETWEEN 1 AND 3650),
+  activated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  auto_suspend BOOLEAN NOT NULL DEFAULT TRUE,
+  status VARCHAR(30) NOT NULL DEFAULT 'pending_chr'
+    CHECK (status IN ('pending_chr', 'provisioned', 'online', 'offline', 'expired', 'suspended')),
+  chr_secret_id VARCHAR(80),
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (chr_config_id, sstp_username),
+  UNIQUE (chr_config_id, static_ip)
+);
+CREATE INDEX IF NOT EXISTS idx_vpn_clients_chr_status ON vpn_clients(chr_config_id, status);
+CREATE INDEX IF NOT EXISTS idx_vpn_clients_expires_at ON vpn_clients(expires_at) WHERE auto_suspend = TRUE;
+
+CREATE TABLE IF NOT EXISTS vpn_port_forwards (
+  id BIGSERIAL PRIMARY KEY,
+  chr_config_id BIGINT NOT NULL REFERENCES vpn_chr_config(id) ON DELETE CASCADE,
+  vpn_client_id BIGINT NOT NULL REFERENCES vpn_clients(id) ON DELETE CASCADE,
+  purpose VARCHAR(30) NOT NULL DEFAULT 'custom'
+    CHECK (purpose IN ('api', 'olt', 'winbox', 'custom')),
+  public_port INTEGER NOT NULL CHECK (public_port BETWEEN 1 AND 65535),
+  target_ip VARCHAR(45) NOT NULL,
+  target_port INTEGER NOT NULL CHECK (target_port BETWEEN 1 AND 65535),
+  protocol VARCHAR(10) NOT NULL DEFAULT 'tcp' CHECK (protocol IN ('tcp', 'udp')),
+  comment VARCHAR(255),
+  chr_nat_rule_id VARCHAR(80),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  status VARCHAR(30) NOT NULL DEFAULT 'pending_chr'
+    CHECK (status IN ('pending_chr', 'provisioned', 'disabled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (chr_config_id, public_port, protocol)
+);
+CREATE INDEX IF NOT EXISTS idx_vpn_port_forwards_client ON vpn_port_forwards(vpn_client_id);
+
 
 -- Reporting suite: expense tracking.
 CREATE TABLE IF NOT EXISTS expenses (

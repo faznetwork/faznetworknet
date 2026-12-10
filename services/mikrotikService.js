@@ -997,17 +997,17 @@ class MikroTikService {
         {
           key: "l2tp", label: "L2TP Server",
           path: "/interface/l2tp-server/server/print",
-          map: (item) => ({ enabled: !this._bool(item.disabled), useIpsec: this._str(item["use-ipsec"]), defaultProfile: this._str(item["default-profile"]), authentication: this._str(item.authentication), maxSessions: this._str(item["max-sessions"]) })
+          map: (item) => ({ enabled: item.enabled !== undefined ? this._bool(item.enabled) : !this._bool(item.disabled), useIpsec: this._str(item["use-ipsec"]), defaultProfile: this._str(item["default-profile"]), authentication: this._str(item.authentication), maxSessions: this._str(item["max-sessions"]) })
         },
         {
           key: "sstp", label: "SSTP Server",
           path: "/interface/sstp-server/server/print",
-          map: (item) => ({ enabled: !this._bool(item.disabled), port: this._str(item.port), certificate: this._str(item.certificate), authentication: this._str(item.authentication), defaultProfile: this._str(item["default-profile"]), maxSessions: this._str(item["max-sessions"]) })
+          map: (item) => ({ enabled: item.enabled !== undefined ? this._bool(item.enabled) : !this._bool(item.disabled), port: this._str(item.port), certificate: this._str(item.certificate), authentication: this._str(item.authentication), defaultProfile: this._str(item["default-profile"]), maxSessions: this._str(item["max-sessions"]) })
         },
         {
           key: "openvpn", label: "OpenVPN Server",
           path: "/interface/ovpn-server/server/print",
-          map: (item) => ({ enabled: !this._bool(item.disabled), port: this._str(item.port), mode: this._str(item.mode), certificate: this._str(item.certificate), authentication: this._str(item.auth), defaultProfile: this._str(item["default-profile"]), maxSessions: this._str(item["max-sessions"]) })
+          map: (item) => ({ enabled: item.enabled !== undefined ? this._bool(item.enabled) : !this._bool(item.disabled), port: this._str(item.port), mode: this._str(item.mode), certificate: this._str(item.certificate), authentication: this._str(item.auth), defaultProfile: this._str(item["default-profile"]), maxSessions: this._str(item["max-sessions"]) })
         },
         {
           key: "ipsecPeers", label: "IPsec Peers",
