@@ -2588,6 +2588,40 @@
         <section data-notify-panel="rules" style="display:none">
           <h6 class="fw-bold mb-1">Notification Trigger Matrix</h6><p class="small text-muted">Choose the event and channel combinations that may send alerts. Channel-level enable switches above still apply.</p>
           <div class="table-responsive"><table class="table table-sm table-bordered align-middle"><thead class="table-light"><tr><th>Subscriber Type</th><th>Trigger</th><th>SMS</th><th>WhatsApp</th><th>Email</th></tr></thead><tbody id="notificationRulesBody"></tbody></table></div>
+          <div class="card border mt-4">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                  <h6 class="fw-bold mb-0"><i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>Automated PON / Splitter Bulk Fiber-Cut Alerts</h6>
+                  <div class="small text-muted">Automatically alert admins via WhatsApp, Email (and SMS if enabled) when multiple ONUs on the same PON port or Splitter drop offline together, and send a recovery alert once restored.</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" id="oltOutageAlertEnabled" type="checkbox" checked>
+                  <label class="form-check-label fw-semibold" for="oltOutageAlertEnabled">Enabled</label>
+                </div>
+              </div>
+              <div class="row g-3 mt-1">
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageMinOfflineCount">Min Offline ONUs</label>
+                  <input id="oltOutageMinOfflineCount" type="number" min="2" max="500" class="form-control" value="3">
+                  <div class="form-text">Trigger when ≥ N ONUs drop on one PON or Splitter.</div>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageCooldownMinutes">Re-Alert Cooldown (min)</label>
+                  <input id="oltOutageCooldownMinutes" type="number" min="1" max="1440" class="form-control" value="30">
+                  <div class="form-text">Prevents repeat spam unless outage worsens after cooldown.</div>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageAlertPhones">Admin WhatsApp / SMS Numbers</label>
+                  <input id="oltOutageAlertPhones" type="text" class="form-control" maxlength="500" placeholder="017..., 018... (blank = primary)">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageAlertEmails">Admin Alert Emails</label>
+                  <input id="oltOutageAlertEmails" type="text" class="form-control" maxlength="500" placeholder="noc@isp.com (blank = default)">
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
         <div id="systemSmsResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-4"><button type="submit" id="systemSmsSaveBtn" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Notification Hub</button></div>
       </form>
@@ -5945,9 +5979,11 @@ window.editHotspotUser=function(username,event){
                 <button class="btn btn-outline-success" id="topoRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Tree</button>
                 <button class="btn btn-outline-secondary" id="topoGoOntBtn"><i class="bi bi-hdd-stack me-1"></i>ONT Information</button>
               </div>
+              <div id="topoOutageBannerHost" class="mb-3"></div>
               ${treeHtml}
             </section>`;
 
+            void loadOltOutageBanner('topoOutageBannerHost');
             document.getElementById('topoRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('topology'));
             document.getElementById('topoGoOntBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
             dynamic.querySelectorAll('[data-topology-splitter-id]').forEach(btn=>{
@@ -5966,6 +6002,51 @@ window.editHotspotUser=function(username,event){
             });
         }
 
+        async function loadOltOutageBanner(hostId){
+            const host=document.getElementById(hostId);
+            if(!host)return;
+            try{
+                const res=await jsonFetch('/api/olt/outages?limit=8');
+                if(!res||res.success===false)return;
+                const active=Array.isArray(res.active)?res.active:[];
+                const recent=Array.isArray(res.recent)?res.recent:[];
+                const esc=escapeHtml;
+                const fmt=v=>v?new Date(v).toLocaleString():'—';
+                if(!active.length && !recent.length){
+                    host.innerHTML=`<div class="alert alert-success py-2 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2 mb-0 small"><div><i class="bi bi-shield-check me-2"></i><strong>Fiber Outage Monitor Active:</strong> All PON ports &amp; splitters are healthy (threshold ≥ ${esc(res.config?.minOfflineCount||3)} offline ONUs).</div><span class="badge text-bg-success">0 Active Outages</span></div>`;
+                    return;
+                }
+                const activeHtml=active.map(ev=>`<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded border border-danger-subtle bg-danger-subtle text-danger-emphasis mb-2">
+                  <div>
+                    <span class="badge text-bg-danger me-1">${ev.scope_type==='splitter'?'SPLITTER':'PON'} OUTAGE</span>
+                    <strong>${esc(ev.olt_name||'OLT')}</strong> · <code>${esc(ev.scope_key)}</code> —
+                    <strong>${esc(ev.offline_count)} / ${esc(ev.total_count)}</strong> ONUs offline
+                    ${ev.affected_customers_summary?`<div class="small mt-1">Affected: ${esc(ev.affected_customers_summary)}</div>`:''}
+                    <div class="small text-muted">Started: ${esc(fmt(ev.created_at))}${ev.last_alerted_at?' · Last alert: '+esc(fmt(ev.last_alerted_at)):''}</div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-olt-resolve-outage="${esc(ev.id)}"><i class="bi bi-check2-circle me-1"></i>Acknowledge / Resolve</button>
+                </div>`).join('');
+                const recentHtml=recent.length?`<details class="small mt-2"><summary class="text-muted" style="cursor:pointer">Recent resolved outages (${recent.length})</summary><div class="mt-2 d-flex flex-column gap-1">${recent.map(ev=>`<div class="d-flex flex-wrap justify-content-between gap-2 px-2 py-1 rounded bg-light border"><span><span class="badge text-bg-success me-1">Resolved</span><strong>${esc(ev.olt_name||'OLT')}</strong> · <code>${esc(ev.scope_key)}</code> (${esc(ev.scope_type)})</span><span class="text-muted">Resolved ${esc(fmt(ev.resolved_at||ev.updated_at))}</span></div>`).join('')}</div></details>`:'';
+                host.innerHTML=`<div class="card border ${active.length?'border-danger':'border-success-subtle'} shadow-sm"><div class="card-body py-2 px-3">
+                  <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <div class="fw-bold small ${active.length?'text-danger':'text-success'}"><i class="bi ${active.length?'bi-exclamation-octagon-fill':'bi-shield-check'} me-1"></i>${active.length?`Active Fiber Outages (${active.length})`:'No Active Fiber Outages'}</div>
+                    <span class="small text-muted">Auto-alert threshold: ≥ ${esc(res.config?.minOfflineCount||3)} offline ONUs</span>
+                  </div>
+                  ${activeHtml}${recentHtml}
+                </div></div>`;
+                host.querySelectorAll('[data-olt-resolve-outage]').forEach(btn=>{
+                    btn.addEventListener('click',async()=>{
+                        const id=btn.dataset.oltResolveOutage;
+                        btn.disabled=true;
+                        try{
+                            const r=await jsonFetch('/api/olt/outages/'+encodeURIComponent(id)+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+                            if(!r||r.success===false)throw new Error(r?.message||'Could not resolve outage.');
+                            await loadOltOutageBanner(hostId);
+                        }catch(err){alert(err.message||'Resolve failed');btn.disabled=false;}
+                    });
+                });
+            }catch(_){}
+        }
         window.loadOltManagement = loadOltManagement;
         async function loadOltManagement(mode='overview'){
             purgeStuckBackdrops();
@@ -6007,6 +6088,7 @@ window.editHotspotUser=function(username,event){
                     <button class="btn btn-outline-secondary" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
                   </div>
                   <div class="alert alert-info" role="status"><strong>Live OLT telemetry.</strong> Use Test OLT Connection to verify reachability, Sync ONUs to pull the ONU inventory, and Auto-Match to link ONUs to customers.</div>
+                  <div id="oltOutageBannerHost" class="mb-3"></div>
                   <div class="row g-3 mb-4">
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Registered OLTs</div><div class="fs-3 fw-bold">${olts.length}</div></div></div></div>
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Live ONU readings</div><div class="fs-3 fw-bold" id="oltLiveOnuCount">—</div><div class="small text-muted" id="oltLiveOnuSub">Loading live readings…</div></div></div></div>
@@ -6043,6 +6125,7 @@ window.editHotspotUser=function(username,event){
                 </section>`;
                 const drawer=document.getElementById('oltCreateWrap');
                 const closeDrawer=()=>drawer?.classList.add('d-none');
+                void loadOltOutageBanner('oltOutageBannerHost');
                 document.getElementById('oltRefreshBtn')?.addEventListener('click',()=>void loadOltManagement(activeMode));
                 document.getElementById('oltMikrotikBtn')?.addEventListener('click',()=>{if(typeof window.loadDevices==='function')window.loadDevices();});
                 document.getElementById('oltAddBtn')?.addEventListener('click',()=>{oltResetForm();drawer?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
@@ -6513,6 +6596,16 @@ async function deletePlan(id,name){
             for(const [channel,label] of notificationChannels){const td=document.createElement('td');td.className='text-center';const input=document.createElement('input');input.type='checkbox';input.className='form-check-input notify-rule';input.dataset.type=type;input.dataset.event=event;input.dataset.channel=channel;input.setAttribute('aria-label',typeLabel+' '+eventLabel+' '+label);const key='notification_rule_'+type+'_'+event+'_'+channel+'_enabled';input.checked=String(settings[key]??((type==='pppoe'&&channel==='sms'&&['payment','expiry_warning','expired','renewal'].includes(event))||(type==='hotspot'&&channel==='sms'&&['payment','recharge','renewal','welcome'].includes(event))))==='true';td.append(input);tr.append(td);}
             body.append(tr);
           }
+          const outageEn=document.getElementById('oltOutageAlertEnabled');
+          if(outageEn)outageEn.checked=String(settings.olt_outage_alert_enabled??'true')!=='false';
+          const outageMin=document.getElementById('oltOutageMinOfflineCount');
+          if(outageMin)outageMin.value=String(settings.olt_outage_min_offline_count||'3');
+          const outageCool=document.getElementById('oltOutageCooldownMinutes');
+          if(outageCool)outageCool.value=String(settings.olt_outage_cooldown_minutes||'30');
+          const outagePhones=document.getElementById('oltOutageAlertPhones');
+          if(outagePhones)outagePhones.value=String(settings.olt_outage_alert_phones||'');
+          const outageEmails=document.getElementById('oltOutageAlertEmails');
+          if(outageEmails)outageEmails.value=String(settings.olt_outage_alert_emails||'');
         }
         function toggleSmsProviderFields(){
           let mode=document.getElementById('setSmsMode')?.value||'disabled';
@@ -6781,6 +6874,11 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
           };
           document.querySelectorAll('.notify-rule').forEach(el=>{payload['notification_rule_'+el.dataset.type+'_'+el.dataset.event+'_'+el.dataset.channel+'_enabled']=el.checked;});
+          if(document.getElementById('oltOutageAlertEnabled'))payload.olt_outage_alert_enabled=document.getElementById('oltOutageAlertEnabled').checked;
+          if(document.getElementById('oltOutageMinOfflineCount'))payload.olt_outage_min_offline_count=document.getElementById('oltOutageMinOfflineCount').value;
+          if(document.getElementById('oltOutageCooldownMinutes'))payload.olt_outage_cooldown_minutes=document.getElementById('oltOutageCooldownMinutes').value;
+          if(document.getElementById('oltOutageAlertPhones'))payload.olt_outage_alert_phones=document.getElementById('oltOutageAlertPhones').value;
+          if(document.getElementById('oltOutageAlertEmails'))payload.olt_outage_alert_emails=document.getElementById('oltOutageAlertEmails').value;
           const apiKey=document.getElementById('setSmsApiKey').value,deviceToken=document.getElementById('setSmsDeviceToken').value,smtpPassword=document.getElementById('smtpPassword').value,resendApiKey=document.getElementById('resendApiKey')?.value||'';
           if(apiKey)payload.sms_api_key=apiKey;if(deviceToken)payload.sms_device_token=deviceToken;if(smtpPassword)payload.smtp_password=smtpPassword;if(resendApiKey)payload.resend_api_key=resendApiKey;
           return payload;

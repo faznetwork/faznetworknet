@@ -769,6 +769,10 @@ async function syncTelemetry(req, res) {
     // Fill the RX dBm / learned MACs the SNMP walk cannot see from the OLT
     // Web UI (rate-limited, non-overlapping, never blocks the push).
     const webuiScheduled = scheduleBackgroundWebuiRefresh(device);
+    // Evaluate PON / Splitter bulk outage thresholds non-blocking.
+    require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
+      console.warn('[OLT Outage] Evaluation warning (sync-telemetry):', err?.message || err);
+    });
     return res.json({
       success: true,
       processed,
@@ -909,6 +913,9 @@ async function syncOlt(req, res) {
         ? 'Synced from RouterOS collector + OLT Web UI (' + webui.withRx + ' RX readings, ' + webui.learnedMacs + ' learned MACs)'
         : 'Synced from saved RouterOS collector telemetry';
       await updateLastTest(device.id, 'ok', syncMsg);
+      require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
+        console.warn('[OLT Outage] Evaluation warning (sync private-LAN):', err?.message || err);
+      });
       return res.json({
         success: true,
         collectorPush: true,
@@ -944,6 +951,9 @@ async function syncOlt(req, res) {
     const correlated = inventoryRows.length ? inventoryRows.map(inventoryRowToOnu) : normalized;
     const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
     const cache = await rederiveCustomerCache(device.id, correlated, readingsByOnuId);
+    require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
+      console.warn('[OLT Outage] Evaluation warning (sync direct):', err?.message || err);
+    });
     return res.json({
       success: true,
       processed,
@@ -1419,6 +1429,32 @@ async function updateOnuSplitter(req, res) {
   }
 }
 
+// GET /api/olt/outages — admin/staff: active and recent PON/Splitter bulk outages.
+async function listOutages(req, res) {
+  try {
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '15', 10) || 15));
+    const data = await require('../services/oltOutageService').listOutageEvents({ limit });
+    return res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('[OLT outages list]', error?.message || error);
+    return sendError(res, 503, 'Unable to load fiber outage events: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
+// POST /api/olt/outages/:id/resolve — admin: manually acknowledge/resolve an outage event.
+async function resolveOutage(req, res) {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid outage event ID.');
+    const resolved = await require('../services/oltOutageService').resolveOutageEvent(id);
+    if (!resolved) return sendError(res, 404, 'Outage event not found.');
+    return res.json({ success: true, outage: resolved });
+  } catch (error) {
+    console.error('[OLT outage resolve]', error?.message || error);
+    return sendError(res, 503, 'Unable to resolve outage event: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
 module.exports = {
   syncTelemetry,
   testOlt,
@@ -1430,6 +1466,8 @@ module.exports = {
   oltStatus,
   oltInventory,
   updateOnuSplitter,
+  listOutages,
+  resolveOutage,
   // Exported for testability (no HTTP involved).
   deviceForPoll,
   parseCollectorBody,

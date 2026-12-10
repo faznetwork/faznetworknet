@@ -22,6 +22,8 @@ router.post('/sync-telemetry', controller.syncTelemetry);
 
 // Aggregate status (must precede /:id routes).
 router.get('/status', adminOnly, controller.oltStatus);
+router.get('/outages', adminOrStaff, controller.listOutages);
+router.post('/outages/:id/resolve', adminOnly, controller.resolveOutage);
 
 // 1-click ONU -> customer bind.
 router.post('/bind', adminOnly, controller.bindOnu);

@@ -963,6 +963,25 @@ ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMES
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ;
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(120);
 
+CREATE TABLE IF NOT EXISTS olt_outage_events (
+  id BIGSERIAL PRIMARY KEY,
+  olt_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
+  scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('pon', 'splitter')),
+  scope_key VARCHAR(160) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'resolved')),
+  offline_count INTEGER NOT NULL DEFAULT 0,
+  total_count INTEGER NOT NULL DEFAULT 0,
+  affected_customers_summary TEXT,
+  last_alerted_at TIMESTAMPTZ,
+  resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_olt_outage_events_active
+  ON olt_outage_events (olt_device_id, scope_type, scope_key) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_olt_outage_events_created
+  ON olt_outage_events (created_at DESC);
+
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct'
   CHECK (connection_mode IN ('direct', 'via_mikrotik'));
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS protocol VARCHAR(20) NOT NULL DEFAULT 'snmp'

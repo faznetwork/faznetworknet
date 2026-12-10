@@ -423,6 +423,36 @@ async function syncRateLimitsAndIndexes() {
   }
 }
 
+async function syncOltOutageTable() {
+  const result = { created: false, skipped: false, error: null };
+  try {
+    const probe = await db.query("SELECT to_regclass('public.network_devices') AS t");
+    if (!probe.rows[0]?.t) return { ...result, skipped: true };
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS olt_outage_events (
+        id BIGSERIAL PRIMARY KEY,
+        olt_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
+        scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('pon', 'splitter')),
+        scope_key VARCHAR(160) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'resolved')),
+        offline_count INTEGER NOT NULL DEFAULT 0,
+        total_count INTEGER NOT NULL DEFAULT 0,
+        affected_customers_summary TEXT,
+        last_alerted_at TIMESTAMPTZ,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_olt_outage_events_active ON olt_outage_events (olt_device_id, scope_type, scope_key) WHERE status = 'active'");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_olt_outage_events_created ON olt_outage_events (created_at DESC)");
+    result.created = true;
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -441,10 +471,11 @@ async function initializeDatabase() {
   await syncOltInventoryColumns();
   await syncHotspotUsageTables();
   await syncVpnChrTables();
+  await syncOltOutageTable();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

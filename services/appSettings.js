@@ -17,7 +17,12 @@ const DEFAULTS={
  notification_rule_pppoe_payment_sms_enabled:"true",notification_rule_pppoe_renewal_sms_enabled:"true",notification_rule_pppoe_renewal_whatsapp_enabled:"true",notification_rule_pppoe_expiry_warning_sms_enabled:"true",notification_rule_pppoe_expired_sms_enabled:"true",notification_rule_pppoe_suspension_sms_enabled:"true",
  sms_template_expiry_warning:"Dear {name}, your FAZ NETWORK bill of Tk {amount} is expiring on {expiry_date}. Please pay to avoid line cut. Helpline: {support_phone}",
  sms_template_payment_receipt:"Dear {name}, payment of Tk {amount} received successfully via {gateway}. TrxID: {trx_id}. Your line is active till {new_expiry_date}. Thank you, FAZ NETWORK.",
- sms_template_line_block:"Dear {name}, your internet connection has expired. Please recharge via bKash/Nagad to reactivate your internet immediately. Helpline: {support_phone}"
+ sms_template_line_block:"Dear {name}, your internet connection has expired. Please recharge via bKash/Nagad to reactivate your internet immediately. Helpline: {support_phone}",
+ olt_outage_alert_enabled:"true",
+ olt_outage_min_offline_count:"3",
+ olt_outage_cooldown_minutes:"30",
+ olt_outage_alert_phones:"",
+ olt_outage_alert_emails:""
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}
