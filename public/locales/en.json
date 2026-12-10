@@ -393,6 +393,12 @@
   "create_tenant": "Create & Invite ISP Tenant",
   "renew_30_days": "Renew (+30 Days)",
   "resend_invite": "Resend Invite",
+  "saas_pricing_title": "ISP SaaS Pricing",
+  "saas_pricing_badge": "White-Label ISP Cloud SaaS",
+  "saas_pricing_heading": "Simple Customer-Based Pricing for Growing ISPs",
+  "saas_pricing_subtitle": "Launch your own branded ISP billing, MikroTik automation, OLT/ONT monitor, Reseller portal, and Customer Self-Care PWA on your own subdomain in minutes.",
+  "saas_custom_price": "Custom Quote",
+  "saas_request_badge": "Start Your White-Label ISP Workspace",
   "yes": "Yes",
   "your_internet_account": "Your Internet Account",
   "your_private_dashboard": "Your private dashboard"

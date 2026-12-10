@@ -140,6 +140,7 @@ app.get("/login",(req,res)=>{
 });
 app.post("/login",rateLimiter.adminLogin,rbacAuthController.login);
 app.get("/accept-tenant-invite",saasTenantController.renderAcceptInvitePage);
+app.get("/saas-pricing",saasTenantController.renderSaasPricingPage);
 app.get("/reseller/accept-invite",resellerAuthController.showAcceptInvite);
 app.get("/reseller/login",(req,res)=>res.set("Cache-Control","no-store").render("reseller-login",{title:"FAZ NETWORK Reseller Sign In",error:null}));
 app.get("/reseller/dashboard",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,resellerPortalController.renderDashboard);

@@ -2,6 +2,7 @@
 
 const db = require("../db");
 const saasTenantService = require("../services/saasTenantService");
+const saasPlanService = require("../services/saasPlanService");
 const { resolveBaseDomain } = require("../middleware/tenantResolver");
 
 function requireRootTenant(req, res, next) {
@@ -118,6 +119,172 @@ async function updateStatus(req, res) {
   }
 }
 
+async function updateTenant(req, res) {
+  try {
+    const tenant = await saasTenantService.updateTenant(req.params.id, req.body || {});
+    return res.json({
+      success: true,
+      tenant,
+      message: "Tenant plan and quotas updated."
+    });
+  } catch (err) {
+    if (err?.code === "23505") {
+      return res.status(409).json({ success: false, message: "Custom domain is already assigned to another tenant." });
+    }
+    return res.status(err?.statusCode || 400).json({
+      success: false,
+      message: err?.message || "Could not update tenant."
+    });
+  }
+}
+
+async function listPlans(req, res) {
+  try {
+    const plans = await saasPlanService.listPlans({ includeInactive: true });
+    return res.set("Cache-Control", "no-store").json({ success: true, plans });
+  } catch (err) {
+    console.error("[SaaS] List plans failed:", err?.message || err);
+    return res.status(503).json({ success: false, message: "Unable to load SaaS plans." });
+  }
+}
+
+async function listPublicPlans(req, res) {
+  try {
+    const plans = await saasPlanService.listPlans({ includeInactive: false });
+    return res.set("Cache-Control", "no-store").json({
+      success: true,
+      baseDomain: resolveBaseDomain(req),
+      plans
+    });
+  } catch (err) {
+    console.error("[SaaS] List public plans failed:", err?.message || err);
+    return res.status(503).json({ success: false, message: "Unable to load SaaS pricing plans." });
+  }
+}
+
+async function createPlan(req, res) {
+  try {
+    const plan = await saasPlanService.createPlan(req.body || {});
+    return res.status(201).json({ success: true, plan, message: "SaaS plan created." });
+  } catch (err) {
+    if (err?.code === "23505") {
+      return res.status(409).json({ success: false, message: "A SaaS plan with this slug already exists." });
+    }
+    return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || "Could not create SaaS plan." });
+  }
+}
+
+async function updatePlan(req, res) {
+  try {
+    const plan = await saasPlanService.updatePlan(req.params.id, req.body || {});
+    return res.json({ success: true, plan, message: "SaaS plan updated." });
+  } catch (err) {
+    if (err?.code === "23505") {
+      return res.status(409).json({ success: false, message: "A SaaS plan with this slug already exists." });
+    }
+    return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || "Could not update SaaS plan." });
+  }
+}
+
+async function deletePlan(req, res) {
+  try {
+    const deleted = await saasPlanService.deletePlan(req.params.id);
+    return res.json({ success: true, deleted, message: "SaaS plan deleted." });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || "Could not delete SaaS plan." });
+  }
+}
+
+async function checkSlug(req, res) {
+  try {
+    const result = await saasPlanService.checkSlugAvailability(req.query?.slug || "");
+    return res.json({ success: true, ...result, baseDomain: resolveBaseDomain(req) });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({ success: false, available: false, message: err?.message || "Invalid slug." });
+  }
+}
+
+async function submitSignupRequest(req, res) {
+  try {
+    const requestRow = await saasPlanService.createSignupRequest(req.body || {});
+    return res.status(201).json({
+      success: true,
+      request: requestRow,
+      message: "Your ISP workspace request has been submitted! We will review and send your activation email shortly."
+    });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({
+      success: false,
+      code: err?.code || "SIGNUP_REQUEST_FAILED",
+      message: err?.message || "Could not submit signup request."
+    });
+  }
+}
+
+async function listSignupRequests(req, res) {
+  try {
+    const requests = await saasPlanService.listSignupRequests({ status: req.query?.status || "all" });
+    return res.set("Cache-Control", "no-store").json({ success: true, requests });
+  } catch (err) {
+    console.error("[SaaS] List signup requests failed:", err?.message || err);
+    return res.status(503).json({ success: false, message: "Unable to load signup requests." });
+  }
+}
+
+async function approveSignupRequest(req, res) {
+  try {
+    const result = await saasPlanService.approveSignupRequest(req.params.id, {
+      actorUserId: req.session?.userId || null,
+      req,
+      overrides: req.body || {}
+    });
+    return res.status(201).json({
+      success: true,
+      request: result.request,
+      tenant: result.tenant,
+      inviteUrl: result.inviteUrl,
+      emailSent: result.emailSent,
+      emailError: result.emailError,
+      message: result.emailSent
+        ? "Signup request approved! Tenant created and invitation email sent."
+        : `Signup request approved & tenant created, but email failed (${result.emailError || "check email settings"}).`
+    });
+  } catch (err) {
+    if (err?.code === "23505") {
+      return res.status(409).json({ success: false, message: "A tenant with this subdomain slug already exists." });
+    }
+    return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || "Could not approve signup request." });
+  }
+}
+
+async function rejectSignupRequest(req, res) {
+  try {
+    const requestRow = await saasPlanService.rejectSignupRequest(req.params.id, {
+      actorUserId: req.session?.userId || null,
+      notes: req.body?.notes || ""
+    });
+    return res.json({ success: true, request: requestRow, message: "Signup request rejected." });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({ success: false, message: err?.message || "Could not reject signup request." });
+  }
+}
+
+async function renderSaasPricingPage(req, res) {
+  try {
+    const plans = await saasPlanService.listPlans({ includeInactive: false });
+    return res.render("saas-pricing", {
+      plans,
+      baseDomain: resolveBaseDomain(req)
+    });
+  } catch (err) {
+    console.error("[SaaS] Render pricing page failed:", err?.message || err);
+    return res.render("saas-pricing", {
+      plans: [],
+      baseDomain: resolveBaseDomain(req)
+    });
+  }
+}
+
 async function listPayments(req, res) {
   try {
     const id = Number.parseInt(String(req.params.id), 10);
@@ -211,7 +378,19 @@ module.exports = {
   resendInvite,
   renewTenant,
   updateStatus,
+  updateTenant,
   listPayments,
+  listPlans,
+  listPublicPlans,
+  createPlan,
+  updatePlan,
+  deletePlan,
+  checkSlug,
+  submitSignupRequest,
+  listSignupRequests,
+  approveSignupRequest,
+  rejectSignupRequest,
+  renderSaasPricingPage,
   workspaceStatus,
   renderAcceptInvitePage,
   acceptInviteApi

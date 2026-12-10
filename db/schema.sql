@@ -1655,3 +1655,45 @@ CREATE INDEX IF NOT EXISTS idx_ipdr_session_logs_tenant_id ON ipdr_session_logs 
 CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_tenant_id ON pgw_checkout_sessions (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_tenant_id ON staff_cash_handovers (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_hotspot_portal_settings_tenant_id ON hotspot_portal_settings (tenant_id);
+
+-- Dynamic Customer-Based SaaS Plans & ISP Trial/Signup Requests (2026-12-10)
+CREATE TABLE IF NOT EXISTS saas_plans (
+  id SERIAL PRIMARY KEY,
+  slug VARCHAR(64) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  name_bn VARCHAR(120),
+  min_customers INTEGER NOT NULL DEFAULT 0 CHECK (min_customers >= 0),
+  max_customers INTEGER CHECK (max_customers IS NULL OR max_customers >= 1),
+  max_routers INTEGER NOT NULL DEFAULT 5 CHECK (max_routers >= 1),
+  monthly_price NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monthly_price >= 0),
+  validity_days INTEGER NOT NULL DEFAULT 30 CHECK (validity_days >= 1),
+  is_trial BOOLEAN NOT NULL DEFAULT FALSE,
+  is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+  features_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_saas_plans_active_sort ON saas_plans (is_active, sort_order ASC, id ASC);
+
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_tenants_plan_id ON tenants (plan_id);
+
+CREATE TABLE IF NOT EXISTS saas_signup_requests (
+  id BIGSERIAL PRIMARY KEY,
+  isp_name VARCHAR(160) NOT NULL,
+  desired_slug VARCHAR(64) NOT NULL,
+  owner_name VARCHAR(160) NOT NULL,
+  owner_email VARCHAR(254) NOT NULL,
+  owner_phone VARCHAR(40),
+  plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  notes TEXT,
+  tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL,
+  reviewed_by_user_id BIGINT,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_saas_signup_requests_status_created ON saas_signup_requests (status, created_at DESC);

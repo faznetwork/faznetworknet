@@ -178,11 +178,27 @@ async function createAndInviteTenant(input = {}, req = null, deps = {}) {
   const slug = normalizeSlug(input.slug || input.subdomain);
   const ownerEmail = normalizeEmail(input.owner_email || input.ownerEmail);
   const customDomain = normalizeCustomDomain(input.custom_domain || input.customDomain);
-  const planName = String(input.plan_name || input.planName || "Standard").trim().slice(0, 80) || "Standard";
-  const monthlyFee = Number(input.monthly_fee ?? input.monthlyFee ?? 0);
-  const maxCustomers = Number.parseInt(String(input.max_customers ?? input.maxCustomers ?? 500), 10);
-  const maxRouters = Number.parseInt(String(input.max_routers ?? input.maxRouters ?? 5), 10);
-  const validityDays = Number.parseInt(String(input.validity_days ?? input.validityDays ?? 30), 10);
+  const planIdRaw = input.plan_id ?? input.planId;
+  const planId = planIdRaw === null || planIdRaw === undefined || planIdRaw === ""
+    ? null
+    : Number.parseInt(String(planIdRaw), 10);
+  if (planId !== null && (!Number.isInteger(planId) || planId < 1)) {
+    throw Object.assign(new Error("Invalid SaaS plan ID."), { statusCode: 400 });
+  }
+
+  let matchedPlan = null;
+  if (planId !== null && typeof dbModule.query === "function") {
+    try {
+      const pRes = await dbModule.query("SELECT * FROM saas_plans WHERE id = $1 LIMIT 1", [planId]);
+      matchedPlan = pRes.rows?.[0] || null;
+    } catch (_) {}
+  }
+
+  const planName = String(input.plan_name || input.planName || matchedPlan?.name || "Standard").trim().slice(0, 80) || "Standard";
+  const monthlyFee = Number(input.monthly_fee ?? input.monthlyFee ?? matchedPlan?.monthly_price ?? 0);
+  const maxCustomers = Number.parseInt(String(input.max_customers ?? input.maxCustomers ?? matchedPlan?.max_customers ?? 500), 10);
+  const maxRouters = Number.parseInt(String(input.max_routers ?? input.maxRouters ?? matchedPlan?.max_routers ?? 5), 10);
+  const validityDays = Number.parseInt(String(input.validity_days ?? input.validityDays ?? matchedPlan?.validity_days ?? 30), 10);
   const vpnClientIdRaw = input.vpn_client_id ?? input.vpnClientId;
   const vpnClientId = vpnClientIdRaw === null || vpnClientIdRaw === undefined || vpnClientIdRaw === ""
     ? null
@@ -211,14 +227,15 @@ async function createAndInviteTenant(input = {}, req = null, deps = {}) {
   const created = await dbModule.withTransaction(async (client) => {
     const tRes = await client.query(
       `INSERT INTO tenants
-         (slug, name, owner_email, subdomain, custom_domain, is_root, status, plan_name, monthly_fee, max_customers, max_routers, vpn_client_id, expires_at)
-       VALUES ($1, $2, $3, $1, $4, FALSE, 'pending_invite', $5, $6::numeric, $7, $8, $9, $10::timestamptz)
+         (slug, name, owner_email, subdomain, custom_domain, is_root, status, plan_id, plan_name, monthly_fee, max_customers, max_routers, vpn_client_id, expires_at)
+       VALUES ($1, $2, $3, $1, $4, FALSE, 'pending_invite', $5, $6, $7::numeric, $8, $9, $10, $11::timestamptz)
        RETURNING *`,
       [
         slug,
         name,
         ownerEmail,
         customDomain,
+        matchedPlan ? matchedPlan.id : planId,
         planName,
         monthlyFee.toFixed(2),
         maxCustomers,
@@ -482,6 +499,75 @@ async function setTenantStatus(tenantId, status, deps = {}) {
   return res.rows[0];
 }
 
+async function updateTenant(tenantId, input = {}, deps = {}) {
+  const dbModule = deps.db || db;
+  const id = Number.parseInt(String(tenantId), 10);
+  if (!Number.isInteger(id) || id <= 1) {
+    throw Object.assign(new Error("Valid non-root tenant ID is required."), { statusCode: 400 });
+  }
+
+  const found = await dbModule.query("SELECT * FROM tenants WHERE id = $1 AND is_root = FALSE LIMIT 1", [id]);
+  const existing = found.rows?.[0];
+  if (!existing) {
+    throw Object.assign(new Error("Tenant not found or cannot modify root tenant."), { statusCode: 404 });
+  }
+
+  const planIdRaw = input.plan_id ?? input.planId;
+  const planId = planIdRaw === undefined
+    ? existing.plan_id
+    : (planIdRaw === null || planIdRaw === "" ? null : Number.parseInt(String(planIdRaw), 10));
+  if (planId !== null && (!Number.isInteger(planId) || planId < 1)) {
+    throw Object.assign(new Error("Invalid SaaS plan ID."), { statusCode: 400 });
+  }
+
+  let matchedPlan = null;
+  if (planId !== null && planId !== existing.plan_id && typeof dbModule.query === "function") {
+    try {
+      const pRes = await dbModule.query("SELECT * FROM saas_plans WHERE id = $1 LIMIT 1", [planId]);
+      matchedPlan = pRes.rows?.[0] || null;
+    } catch (_) {}
+  }
+
+  const name = input.name !== undefined ? String(input.name || "").trim().slice(0, 160) : existing.name;
+  const customDomain = input.custom_domain !== undefined || input.customDomain !== undefined
+    ? normalizeCustomDomain(input.custom_domain ?? input.customDomain)
+    : existing.custom_domain;
+  const planName = String(input.plan_name ?? input.planName ?? matchedPlan?.name ?? existing.plan_name ?? "Standard").trim().slice(0, 80) || "Standard";
+  const monthlyFee = Number(input.monthly_fee ?? input.monthlyFee ?? matchedPlan?.monthly_price ?? existing.monthly_fee ?? 0);
+  const maxCustomers = Number.parseInt(String(input.max_customers ?? input.maxCustomers ?? matchedPlan?.max_customers ?? existing.max_customers ?? 500), 10);
+  const maxRouters = Number.parseInt(String(input.max_routers ?? input.maxRouters ?? matchedPlan?.max_routers ?? existing.max_routers ?? 5), 10);
+
+  if (!name || name.length < 2) {
+    throw Object.assign(new Error("ISP / Company Name is required."), { statusCode: 400 });
+  }
+  if (!Number.isFinite(monthlyFee) || monthlyFee < 0) {
+    throw Object.assign(new Error("Monthly fee must be 0 or greater."), { statusCode: 400 });
+  }
+  if (!Number.isInteger(maxCustomers) || maxCustomers < 1 || maxCustomers > 1000000) {
+    throw Object.assign(new Error("Max customers must be between 1 and 1,000,000."), { statusCode: 400 });
+  }
+  if (!Number.isInteger(maxRouters) || maxRouters < 1 || maxRouters > 500) {
+    throw Object.assign(new Error("Max routers must be between 1 and 500."), { statusCode: 400 });
+  }
+
+  const res = await dbModule.query(
+    `UPDATE tenants
+        SET name = $2,
+            custom_domain = $3,
+            plan_id = $4,
+            plan_name = $5,
+            monthly_fee = $6::numeric,
+            max_customers = $7,
+            max_routers = $8,
+            updated_at = NOW()
+      WHERE id = $1 AND is_root = FALSE
+      RETURNING *`,
+    [id, name, customDomain, planId, planName, monthlyFee.toFixed(2), maxCustomers, maxRouters]
+  );
+  invalidateTenantCache();
+  return res.rows[0];
+}
+
 async function listTenants(deps = {}) {
   const dbModule = deps.db || db;
   const res = await dbModule.query(`
@@ -566,6 +652,7 @@ module.exports = {
   acceptTenantInvite,
   renewTenant,
   setTenantStatus,
+  updateTenant,
   listTenants,
   getTenantWorkspaceStatus
 };

@@ -132,12 +132,13 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
           custom_domain: params[3],
           is_root: false,
           status: "pending_invite",
-          plan_name: params[4],
-          monthly_fee: params[5],
-          max_customers: params[6],
-          max_routers: params[7],
-          vpn_client_id: params[8],
-          expires_at: params[9]
+          plan_id: params[4],
+          plan_name: params[5],
+          monthly_fee: params[6],
+          max_customers: params[7],
+          max_routers: params[8],
+          vpn_client_id: params[9],
+          expires_at: params[10]
         };
         state.tenants.push(row);
         return { rows: [row] };
@@ -352,4 +353,161 @@ test("tenant_settings isolation, quota enforcement, root-only SaaS guard, and au
   assert.equal(cronResult.suspended, 1);
   assert.equal(sentWarnings.length, 1);
   assert.equal(sentWarnings[0].to, "warn@isp.com");
+});
+
+test("5. Dynamic SaaS Plans CRUD, plan-to-tenant auto-fill, public signup request & 1-click approval", async () => {
+  const saasPlanService = require("../services/saasPlanService");
+  const plans = [];
+  const signupRequests = [];
+  const tenants = [];
+  const invitations = [];
+  const emails = [];
+
+  const mockDb = {
+    async query(sql, params = []) {
+      if (sql.includes("INSERT INTO saas_plans")) {
+        const row = {
+          id: plans.length + 1,
+          slug: params[0],
+          name: params[1],
+          name_bn: params[2],
+          min_customers: params[3],
+          max_customers: params[4],
+          max_routers: params[5],
+          monthly_price: Number(params[6]),
+          validity_days: params[7],
+          is_trial: params[8],
+          is_custom: params[9],
+          features_json: JSON.parse(params[10]),
+          sort_order: params[11],
+          is_active: params[12]
+        };
+        plans.push(row);
+        return { rows: [row] };
+      }
+      if (sql.includes("SELECT * FROM saas_plans WHERE id = $1")) {
+        const p = plans.find((x) => x.id === params[0]);
+        return { rows: p ? [p] : [] };
+      }
+      if (sql.includes("SELECT * FROM saas_plans")) {
+        return { rows: plans.filter((p) => !sql.includes("is_active = TRUE") || p.is_active) };
+      }
+      if (sql.includes("UPDATE saas_plans")) {
+        const p = plans.find((x) => x.id === params[0]);
+        if (!p) return { rows: [] };
+        p.name = params[2];
+        p.monthly_price = Number(params[7]);
+        p.max_customers = params[5];
+        return { rows: [p] };
+      }
+      if (sql.includes("FROM tenants WHERE LOWER(slug)")) {
+        const dup = tenants.find((t) => t.slug.toLowerCase() === String(params[0]).toLowerCase());
+        return { rows: dup ? [dup] : [] };
+      }
+      if (sql.includes("FROM saas_signup_requests WHERE LOWER(desired_slug)")) {
+        const dup = signupRequests.find((r) => r.desired_slug.toLowerCase() === String(params[0]).toLowerCase() && r.status === "pending");
+        return { rows: dup ? [dup] : [] };
+      }
+      if (sql.includes("INSERT INTO saas_signup_requests")) {
+        const reqRow = {
+          id: signupRequests.length + 1,
+          isp_name: params[0],
+          desired_slug: params[1],
+          owner_name: params[2],
+          owner_email: params[3],
+          owner_phone: params[4],
+          plan_id: params[5],
+          status: "pending",
+          notes: params[6]
+        };
+        signupRequests.push(reqRow);
+        return { rows: [reqRow] };
+      }
+      if (sql.includes("FROM saas_signup_requests r") && sql.includes("WHERE r.id = $1")) {
+        const r = signupRequests.find((x) => x.id === params[0]);
+        if (!r) return { rows: [] };
+        const p = plans.find((x) => x.id === r.plan_id) || {};
+        return {
+          rows: [{
+            ...r,
+            plan_name: p.name,
+            plan_monthly_price: p.monthly_price,
+            plan_max_customers: p.max_customers,
+            plan_max_routers: p.max_routers,
+            plan_validity_days: p.validity_days,
+            plan_is_trial: p.is_trial
+          }]
+        };
+      }
+      if (sql.includes("UPDATE saas_signup_requests") && sql.includes("status = 'approved'")) {
+        const r = signupRequests.find((x) => x.id === params[0]);
+        if (r) { r.status = "approved"; r.tenant_id = params[1]; }
+        return { rows: [r] };
+      }
+      if (sql.includes("INSERT INTO tenants")) {
+        const t = {
+          id: tenants.length + 2,
+          slug: params[0],
+          name: params[1],
+          owner_email: params[2],
+          plan_id: params[4],
+          plan_name: params[5],
+          monthly_fee: Number(params[6]),
+          max_customers: params[7],
+          max_routers: params[8],
+          expires_at: params[10],
+          status: "pending_invite"
+        };
+        tenants.push(t);
+        return { rows: [t] };
+      }
+      if (sql.includes("INSERT INTO tenant_settings") || sql.includes("INSERT INTO tenant_invitations")) {
+        if (sql.includes("tenant_invitations")) invitations.push({ tenant_id: params[0], email: params[1] });
+        return { rows: [] };
+      }
+      throw new Error("Unexpected SQL in SaaS plan test: " + sql);
+    },
+    async withTransaction(fn) {
+      return fn({ query: this.query.bind(this) });
+    }
+  };
+
+  // 1. Create a 14-day trial plan and a paid tier plan
+  const trialPlan = await saasPlanService.createPlan(
+    { slug: "trial-14d", name: "14-Day Free Trial", name_bn: "১৪ দিনের ফ্রি ট্রায়াল", min_customers: 0, max_customers: 120, max_routers: 2, monthly_price: 0, validity_days: 14, is_trial: true, features: ["PPPoE", "Hotspot", "OLT"] },
+    { db: mockDb }
+  );
+  assert.equal(trialPlan.validity_days, 14);
+  assert.equal(trialPlan.max_customers, 120);
+
+  // 2. Public ISP submits a signup request selecting the trial plan
+  const signupReq = await saasPlanService.createSignupRequest(
+    { isp_name: "Starlink BD", desired_slug: "starlinkbd", owner_name: "Tanvir Ahmed", owner_email: "tanvir@starlinkbd.com", owner_phone: "01711000000", plan_id: trialPlan.id },
+    { db: mockDb }
+  );
+  assert.equal(signupReq.status, "pending");
+  assert.equal(signupReq.desired_slug, "starlinkbd");
+
+  // 3. Duplicate pending slug is rejected with 409
+  await assert.rejects(
+    saasPlanService.createSignupRequest(
+      { isp_name: "Other ISP", desired_slug: "starlinkbd", owner_name: "Test", owner_email: "x@y.com", plan_id: trialPlan.id },
+      { db: mockDb }
+    ),
+    (err) => err.statusCode === 409 && err.code === "SLUG_TAKEN"
+  );
+
+  // 4. 1-click Approve & Send Invite auto-fills plan quotas (120 customers, 2 routers, 14 days) and emails owner
+  const approved = await saasPlanService.approveSignupRequest(
+    signupReq.id,
+    { actorUserId: 1, req: { protocol: "https", headers: { host: "platform.example.com" } } },
+    { db: mockDb, emailService: { async sendEmail(m) { emails.push(m); return { success: true }; } } }
+  );
+  assert.equal(approved.request.status, "approved");
+  assert.equal(approved.tenant.plan_id, trialPlan.id);
+  assert.equal(approved.tenant.max_customers, 120);
+  assert.equal(approved.tenant.max_routers, 2);
+  assert.equal(approved.emailSent, true);
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].to, "tanvir@starlinkbd.com");
 });

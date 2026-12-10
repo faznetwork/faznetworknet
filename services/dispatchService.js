@@ -11,13 +11,13 @@ function clean(v, max = 500) {
 
 async function listTechnicians({ query = db.query.bind(db) } = {}) {
   const [usersRes, empRes] = await Promise.all([
-    query("SELECT id, username, full_name, role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted','inactive') ORDER BY full_name ASC, username ASC"),
-    query("SELECT id, name, phone, designation FROM hr_employees WHERE LOWER(COALESCE(status,'active'))='active' ORDER BY name ASC").catch(() => ({ rows: [] }))
+    query("SELECT id, username, email, role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted','inactive') ORDER BY username ASC, id ASC"),
+    query("SELECT id, full_name AS name, phone, designation FROM hr_employees WHERE LOWER(COALESCE(status,'active'))='active' ORDER BY full_name ASC").catch(() => ({ rows: [] }))
   ]);
   const list = [];
   const seen = new Set();
   for (const u of usersRes.rows || []) {
-    const name = u.full_name || u.username;
+    const name = u.username || u.email || `Staff #${u.id}`;
     seen.add(name.toLowerCase());
     list.push({ userId: u.id, name, role: u.role, source: "admin_users" });
   }
@@ -96,9 +96,9 @@ async function updateDispatch({
   let techName = assignedStaffName !== undefined ? clean(assignedStaffName, 160) : null;
 
   if (techUserId && Number.isSafeInteger(techUserId) && techUserId > 0) {
-    const uRes = await query("SELECT id, username, full_name FROM admin_users WHERE id=$1 LIMIT 1", [techUserId]);
+    const uRes = await query("SELECT id, username, email FROM admin_users WHERE id=$1 LIMIT 1", [techUserId]);
     if (uRes.rows?.[0]) {
-      techName = techName || uRes.rows[0].full_name || uRes.rows[0].username;
+      techName = techName || uRes.rows[0].username || uRes.rows[0].email;
     } else {
       techUserId = null;
     }

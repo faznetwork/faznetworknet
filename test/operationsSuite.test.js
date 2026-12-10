@@ -50,10 +50,13 @@ test("1. Stock Inventory: atomic movement prevents negative stock and fires low-
 
 test("2. Technician Dispatch: updates dispatch status and notifies customer non-blockingly", async () => {
   const notifications = [];
+  const executedSql = [];
   const query = async (sql, params = []) => {
     const s = String(sql);
+    executedSql.push(s);
     if (s.includes("FROM admin_users WHERE id=$1")) {
-      return { rows: [{ id: 7, username: "tech1", full_name: "Kamal Hossain" }] };
+      assert.ok(!/full_name/i.test(s), "admin_users query must not reference non-existent full_name column");
+      return { rows: [{ id: 7, username: "kamal_tech", email: "kamal@faznetwork.com" }] };
     }
     if (s.includes("UPDATE connection_requests")) {
       return {
@@ -79,11 +82,27 @@ test("2. Technician Dispatch: updates dispatch status and notifies customer non-
     query,
     notify: async (payload) => { notifications.push(payload); }
   });
-  assert.equal(row.assigned_staff_name, "Kamal Hossain");
+  assert.equal(row.assigned_staff_name, "kamal_tech");
   assert.equal(row.dispatch_status, "on_the_way");
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].phone, "01711223344");
   assert.equal(notifications[0].dispatchStatus, "on_the_way");
+});
+
+test("2b. Inventory & Dispatch queries never reference non-existent admin_users.full_name column", async () => {
+  const seenSql = [];
+  const query = async (sql) => {
+    const s = String(sql);
+    seenSql.push(s);
+    return { rows: [] };
+  };
+  await inventoryService.listInventory({ category: "all", query });
+  await dispatchService.listTechnicians({ query });
+  const adminUserQueries = seenSql.filter((s) => /admin_users/i.test(s));
+  assert.ok(adminUserQueries.length >= 2, "Expected inventory and dispatch queries touching admin_users");
+  for (const q of adminUserQueries) {
+    assert.ok(!/u\.full_name|SELECT[^\n]*full_name[^\n]*FROM\s+admin_users/i.test(q), `Invalid admin_users full_name reference in: ${q}`);
+  }
 });
 
 test("3. Router Overload & WAN Saturation: triggers alert, respects cooldown, and sends recovery notice", async () => {

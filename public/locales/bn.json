@@ -393,6 +393,12 @@
   "create_tenant": "নতুন ISP টেন্যান্ট যোগ ও আমন্ত্রণ",
   "renew_30_days": "রিনিউ (+৩০ দিন)",
   "resend_invite": "আবার আমন্ত্রণ পাঠান",
+  "saas_pricing_title": "ISP SaaS মূল্য তালিকা",
+  "saas_pricing_badge": "হোয়াইট-লেবেল ISP ক্লাউড SaaS",
+  "saas_pricing_heading": "ক্রমবর্ধমান ISP-এর জন্য সহজ গ্রাহক-ভিত্তিক মূল্য তালিকা",
+  "saas_pricing_subtitle": "মিনিটের মধ্যেই আপনার নিজের সাবডোমেইনে ব্র্যান্ডেড ISP বিলিং, MikroTik অটোমেশন, OLT/ONT মনিটর, রিসেলার পোর্টাল এবং কাস্টমার সেলফ-কেয়ার PWA চালু করুন।",
+  "saas_custom_price": "কাস্টম মূল্য",
+  "saas_request_badge": "আপনার হোয়াইট-লেবেল ISP ওয়ার্কস্পেস শুরু করুন",
   "yes": "হ্যাঁ",
   "your_internet_account": "আপনার ইন্টারনেট অ্যাকাউন্ট",
   "your_private_dashboard": "আপনার নিজের ড্যাশবোর্ড"

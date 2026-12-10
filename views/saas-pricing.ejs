@@ -1,0 +1,318 @@
+<%
+const brand = typeof brandSettings !== "undefined" && brandSettings ? brandSettings : {};
+const brandName = String(brand.company_name || "FAZ NETWORK");
+const safeOfficeAddress = String(brand.office_address || "Maligaon, Sarkar Para, Atwari, Panchagarh");
+const safeSupportHours = String(brand.support_hours || "09:00 AM – 06:00 PM (7 Days a Week)");
+const safeWhatsapp = String(brand.whatsapp_number || "").replace(/\D/g, "");
+const safeHelpline = String(brand.support_phone || "01339932887");
+const copyrightText = String(brand.footer_copyright || "© {year} {company_name}. All Rights Reserved.")
+  .replace(/\{year\}/g, String(new Date().getFullYear()))
+  .replace(/\{company_name\}/g, brandName);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const safePlans = Array.isArray(plans) ? plans : [];
+const safeBaseDomain = String(typeof baseDomain !== "undefined" && baseDomain ? baseDomain : "");
+const waDigits = safeWhatsapp.indexOf("0") === 0 ? "880" + safeWhatsapp.slice(1) : safeWhatsapp;
+const waLink = waDigits ? ("https://wa.me/" + waDigits) : ("tel:" + safeHelpline.replace(/[^0-9+]/g, ""));
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="<%= esc(brandName) %> White-Label ISP Billing &amp; Network Automation SaaS Pricing — customer-based plans starting with a 14-day free trial.">
+<title>ISP SaaS Pricing | <%= esc(brandName) %></title>
+<% if (brand.favicon_url) { %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:light;--brand:#1d4ed8;--brand-dark:#1e40af}
+body{font-family:Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
+h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}
+.brand-logo-img{height:64px;width:auto;max-width:140px;object-fit:contain}
+.plan-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.plan-card:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(15,23,42,.08);border-color:#93c5fd}
+.plan-card-featured{border:2px solid #1d4ed8;box-shadow:0 16px 36px rgba(29,78,216,.12)}
+.cta-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1px solid #1d4ed8;border-radius:12px;padding:12px 16px;background:#1d4ed8;color:#ffffff!important;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s ease}
+.cta-primary:hover{background:#1e40af;color:#ffffff!important}
+.cta-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1px solid #cbd5e1;border-radius:12px;padding:12px 16px;background:#ffffff;color:#0f172a!important;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.cta-secondary:hover{background:#f1f5f9;border-color:#94a3b8}
+.taka{letter-spacing:normal;font-family:Inter,system-ui,sans-serif;margin-right:2px}
+footer{background:#0b1120;color:#cbd5e1}
+footer a{color:#cbd5e1}
+footer a:hover{color:#ffffff}
+footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-offset:3px}
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+<header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+    <a href="/" class="flex items-center gap-3">
+      <% if (brand.logo_url) { %>
+        <img src="<%= esc(brand.logo_url) %>" alt="<%= esc(brandName) %>" class="brand-logo-img">
+      <% } else { %>
+        <span class="brand-word text-xl font-extrabold text-slate-900"><%= esc(brandName) %></span>
+      <% } %>
+    </a>
+    <nav class="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
+      <a href="/" class="hover:text-blue-700">Home</a>
+      <a href="/packages" class="hover:text-blue-700">Internet Packages</a>
+      <a href="/saas-pricing" class="text-blue-700 font-bold" data-i18n="saas_pricing_title">ISP SaaS Pricing</a>
+      <a href="/contact" class="hover:text-blue-700">Contact</a>
+    </nav>
+    <div class="flex items-center gap-2">
+      <select id="saasLangSelect" aria-label="Language" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold bg-white text-slate-800">
+        <option value="en">English</option>
+        <option value="bn">বাংলা</option>
+      </select>
+      <a href="/login" class="inline-flex items-center px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold">Admin Login</a>
+    </div>
+  </div>
+</header>
+
+<main class="flex-1">
+  <section class="bg-white border-b border-slate-200 py-14 sm:py-16">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 text-center">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-extrabold uppercase tracking-wider mb-4" data-i18n="saas_pricing_badge">White-Label ISP Cloud SaaS</div>
+      <h1 class="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight mb-4" data-i18n="saas_pricing_heading">Simple Customer-Based Pricing for Growing ISPs</h1>
+      <p class="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto mb-6" data-i18n="saas_pricing_subtitle">Launch your own branded ISP billing, MikroTik automation, OLT/ONT monitor, Reseller portal, and Customer Self-Care PWA on your own subdomain in minutes.</p>
+      <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-slate-600">
+        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">PPPoE + Hotspot Automation</span>
+        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">OLT / ONT &amp; Fiber Topology</span>
+        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">bKash / SSLCommerz / aamarpay</span>
+        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">Dedicated Subdomain &amp; Isolation</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="py-12 sm:py-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <% if (!safePlans.length) { %>
+        <div class="bg-white border border-slate-200 rounded-2xl p-10 text-center text-slate-500">
+          Pricing plans are being updated. Please contact us on WhatsApp or try again shortly.
+        </div>
+      <% } else { %>
+        <div id="saasPlansGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <% safePlans.forEach((plan, idx) => {
+               const features = Array.isArray(plan.features_json) ? plan.features_json : [];
+               const isFeatured = Boolean(plan.is_trial) || idx === 1;
+               const capLabel = plan.is_custom || plan.max_customers == null
+                 ? (Number(plan.min_customers || 0) > 0 ? `${plan.min_customers}+ Customers` : "Unlimited / Custom")
+                 : (Number(plan.min_customers || 0) > 0 ? `${plan.min_customers}–${plan.max_customers} Customers` : `Up to ${plan.max_customers} Customers`);
+          %>
+            <div class="plan-card <%= isFeatured ? 'plan-card-featured' : '' %> p-6 flex flex-col justify-between" data-plan-id="<%= plan.id %>">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full <%= plan.is_trial ? 'bg-blue-50 text-blue-700 border border-blue-200' : plan.is_custom ? 'bg-slate-100 text-slate-700 border border-slate-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200' %>">
+                    <%= plan.is_trial ? 'Free Trial' : plan.is_custom ? 'Enterprise' : 'Monthly' %>
+                  </span>
+                  <span class="text-xs font-semibold text-slate-500"><%= Number(plan.validity_days || 30) %> Days</span>
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900 mb-1" data-name-en="<%= esc(plan.name) %>" data-name-bn="<%= esc(plan.name_bn || plan.name) %>"><%= esc(plan.name) %></h3>
+                <div class="text-xs font-semibold text-blue-700 mb-4"><%= esc(capLabel) %> · Up to <%= Number(plan.max_routers || 5) %> Routers</div>
+                <div class="mb-5 pb-5 border-b border-slate-100">
+                  <% if (plan.is_custom && Number(plan.monthly_price || 0) <= 0) { %>
+                    <div class="text-2xl font-extrabold text-slate-900" data-i18n="saas_custom_price">Custom Quote</div>
+                    <div class="text-xs text-slate-500 mt-1">Tailored customer &amp; router quotas</div>
+                  <% } else if (plan.is_trial && Number(plan.monthly_price || 0) <= 0) { %>
+                    <div class="text-3xl font-extrabold text-slate-900"><span class="taka">৳</span>0<span class="text-sm font-semibold text-slate-500"> / <%= Number(plan.validity_days || 14) %>d</span></div>
+                    <div class="text-xs text-slate-500 mt-1">No card required to start</div>
+                  <% } else { %>
+                    <div class="text-3xl font-extrabold text-slate-900"><span class="taka">৳</span><%= Number(plan.monthly_price || 0).toLocaleString("en-BD") %><span class="text-sm font-semibold text-slate-500"> / mo</span></div>
+                    <div class="text-xs text-slate-500 mt-1">Billed every <%= Number(plan.validity_days || 30) %> days</div>
+                  <% } %>
+                </div>
+                <ul class="space-y-2 text-xs text-slate-600 mb-6">
+                  <% features.forEach((feat) => { %>
+                    <li class="flex items-start gap-2">
+                      <span class="text-blue-700 font-bold mt-0.5">✓</span>
+                      <span><%= esc(feat) %></span>
+                    </li>
+                  <% }) %>
+                </ul>
+              </div>
+              <button type="button"
+                class="<%= isFeatured ? 'cta-primary' : 'cta-secondary' %> open-signup-modal"
+                data-plan-id="<%= plan.id %>"
+                data-plan-name="<%= esc(plan.name) %>"
+                data-plan-trial="<%= plan.is_trial ? '1' : '0' %>">
+                <%= plan.is_trial ? 'Start 14-Day Free Trial' : plan.is_custom ? 'Request Custom Plan' : 'Request This Plan' %>
+              </button>
+            </div>
+          <% }) %>
+        </div>
+      <% } %>
+    </div>
+  </section>
+</main>
+
+<!-- Request Trial / Plan Modal -->
+<div id="signupModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+  <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 relative">
+    <button type="button" id="closeSignupModal" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl font-bold" aria-label="Close">×</button>
+    <div class="text-xs font-extrabold uppercase tracking-wider text-blue-700 mb-1" data-i18n="saas_request_badge">Start Your White-Label ISP Workspace</div>
+    <h2 class="text-xl font-extrabold text-slate-900 mb-1" id="signupModalTitle">Request ISP Workspace</h2>
+    <p class="text-xs text-slate-500 mb-4">Choose your subdomain and owner details. Once approved, we email your instant workspace activation link.</p>
+    <div id="signupFeedback" class="hidden mb-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold"></div>
+    <form id="saasSignupForm" class="space-y-3" novalidate>
+      <input type="hidden" id="reqPlanId">
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1" for="reqIspName">ISP / Company Name *</label>
+        <input id="reqIspName" required maxlength="160" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-700" placeholder="e.g. SpeedNet Broadband">
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1" for="reqSlug">Desired Subdomain *</label>
+        <div class="flex items-stretch">
+          <input id="reqSlug" required maxlength="50" class="flex-1 border border-slate-300 rounded-l-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-blue-700" placeholder="speednet">
+          <span class="inline-flex items-center px-3 bg-slate-100 border border-l-0 border-slate-300 rounded-r-xl text-xs font-mono text-slate-600"><%= safeBaseDomain ? ('.' + esc(safeBaseDomain)) : '.subdomain' %></span>
+        </div>
+        <div id="slugCheckHint" class="text-[11px] mt-1 text-slate-500">3–50 lowercase letters, numbers, or hyphens.</div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1" for="reqOwnerName">Your Full Name *</label>
+          <input id="reqOwnerName" required maxlength="160" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-700" placeholder="Md. Karim">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1" for="reqOwnerPhone">Phone / WhatsApp</label>
+          <input id="reqOwnerPhone" maxlength="40" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-700" placeholder="01XXXXXXXXX">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1" for="reqOwnerEmail">Owner Email *</label>
+        <input id="reqOwnerEmail" type="email" required maxlength="254" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-700" placeholder="owner@yourisp.com">
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1" for="reqNotes">Notes (Optional)</label>
+        <textarea id="reqNotes" rows="2" maxlength="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-700" placeholder="Estimated customer count or custom requirements"></textarea>
+      </div>
+      <button type="submit" id="reqSubmitBtn" class="cta-primary">Submit Workspace Request</button>
+    </form>
+  </div>
+</div>
+
+<footer class="py-10 border-t border-slate-800 mt-auto">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
+    <div>
+      <div class="text-white font-extrabold text-sm mb-1"><%= esc(brandName) %></div>
+      <div><%= esc(safeOfficeAddress) %> · <%= esc(safeSupportHours) %></div>
+    </div>
+    <div class="flex items-center gap-4">
+      <a id="supportBtnFooter" href="<%= esc(waLink) %>" target="_blank" rel="noopener">WhatsApp Support</a>
+      <span><%= esc(copyrightText) %></span>
+    </div>
+  </div>
+</footer>
+
+<script src="/js/i18n.js"></script>
+<script>
+(function () {
+  const modal = document.getElementById('signupModal');
+  const closeBtn = document.getElementById('closeSignupModal');
+  const form = document.getElementById('saasSignupForm');
+  const fb = document.getElementById('signupFeedback');
+  const slugInput = document.getElementById('reqSlug');
+  const slugHint = document.getElementById('slugCheckHint');
+  const langSel = document.getElementById('saasLangSelect');
+
+  function applyCardLang(lang) {
+    document.querySelectorAll('[data-name-en]').forEach((el) => {
+      el.textContent = lang === 'bn' ? (el.dataset.nameBn || el.dataset.nameEn) : el.dataset.nameEn;
+    });
+  }
+
+  if (langSel) {
+    const saved = (window.fazI18n && window.fazI18n.getLang) ? window.fazI18n.getLang() : (localStorage.getItem('faz_lang') || 'en');
+    langSel.value = saved === 'bn' ? 'bn' : 'en';
+    applyCardLang(langSel.value);
+    langSel.addEventListener('change', async () => {
+      const lang = langSel.value;
+      applyCardLang(lang);
+      if (window.fazI18n && window.fazI18n.setLang) {
+        await window.fazI18n.setLang(lang);
+      }
+    });
+  }
+
+  function showModal(planId, planName) {
+    document.getElementById('reqPlanId').value = planId || '';
+    document.getElementById('signupModalTitle').textContent = planName ? ('Request: ' + planName) : 'Request ISP Workspace';
+    fb.classList.add('hidden');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function hideModal() {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  document.querySelectorAll('.open-signup-modal').forEach((btn) => {
+    btn.addEventListener('click', () => showModal(btn.dataset.planId, btn.dataset.planName));
+  });
+  closeBtn?.addEventListener('click', hideModal);
+  modal?.addEventListener('click', (e) => { if (e.target === modal) hideModal(); });
+
+  let slugTimer = null;
+  slugInput?.addEventListener('input', () => {
+    clearTimeout(slugTimer);
+    const val = slugInput.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    if (val.length < 3) {
+      slugHint.className = 'text-[11px] mt-1 text-slate-500';
+      slugHint.textContent = '3–50 lowercase letters, numbers, or hyphens.';
+      return;
+    }
+    slugTimer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/saas/check-slug?slug=' + encodeURIComponent(val));
+        const d = await r.json();
+        if (d.available) {
+          slugHint.className = 'text-[11px] mt-1 text-emerald-700 font-semibold';
+          slugHint.textContent = '✓ ' + d.slug + (d.baseDomain ? ('.' + d.baseDomain) : '') + ' is available!';
+        } else {
+          slugHint.className = 'text-[11px] mt-1 text-red-600 font-semibold';
+          slugHint.textContent = d.message || 'Subdomain is already taken.';
+        }
+      } catch (_) {}
+    }, 350);
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('reqSubmitBtn');
+    if (btn) btn.disabled = true;
+    fb.classList.add('hidden');
+    try {
+      const payload = {
+        plan_id: document.getElementById('reqPlanId').value || null,
+        isp_name: document.getElementById('reqIspName').value.trim(),
+        desired_slug: document.getElementById('reqSlug').value.trim(),
+        owner_name: document.getElementById('reqOwnerName').value.trim(),
+        owner_phone: document.getElementById('reqOwnerPhone').value.trim(),
+        owner_email: document.getElementById('reqOwnerEmail').value.trim(),
+        notes: document.getElementById('reqNotes').value.trim()
+      };
+      const resp = await fetch('/api/saas/signup-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok || !d.success) throw new Error(d.message || 'Could not submit request.');
+      fb.className = 'mb-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+      fb.textContent = d.message || 'Request submitted!';
+      fb.classList.remove('hidden');
+      form.reset();
+    } catch (err) {
+      fb.className = 'mb-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold bg-red-50 text-red-700 border border-red-200';
+      fb.textContent = err.message || 'Submission failed.';
+      fb.classList.remove('hidden');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

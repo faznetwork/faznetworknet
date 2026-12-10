@@ -63,7 +63,7 @@ async function listInventory({ category = "all", query = db.query.bind(db) } = {
     query(
       `SELECT m.*, i.name AS item_name, i.unit AS item_unit,
               c.full_name AS customer_name, c.username AS customer_username,
-              u.full_name AS technician_name, u.username AS technician_username
+              COALESCE(NULLIF(u.username, ''), u.email) AS technician_name, u.username AS technician_username
          FROM inventory_movements m
          JOIN inventory_items i ON i.id = m.item_id
          LEFT JOIN customers c ON c.id = m.customer_id

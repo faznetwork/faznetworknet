@@ -266,7 +266,7 @@ function computeCashHandoverSummary({staffUsers=[],cashTxRows=[],auditCashRows=[
 async function listCashHandovers(req,res){
  try{
   const [usersRes,cashTxRes,auditRes,handoversRes]=await Promise.all([
-   db.query("SELECT id,username,full_name,role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY full_name ASC, username ASC"),
+   db.query("SELECT id,username,email,role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY username ASC, id ASC"),
    db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID')"),
    db.query(`SELECT a.admin_id, u.username AS admin_username,
                     NULLIF(a.details->>'amount','')::numeric AS amount,
@@ -290,7 +290,7 @@ async function listCashHandovers(req,res){
    success:true,
    totals,
    staffSummary,
-   staffOptions:(usersRes.rows||[]).map(u=>({id:u.id,username:u.username,name:u.full_name||u.username,role:u.role})),
+   staffOptions:(usersRes.rows||[]).map(u=>({id:u.id,username:u.username,name:u.username||u.email||("Staff #"+u.id),role:u.role})),
    handovers:handoversRes.rows||[]
   });
  }catch(e){console.error("[Reports:listCashHandovers]",e);return res.status(500).json({success:false,message:"Unable to load staff cash handover ledger."});}
@@ -311,8 +311,8 @@ async function createCashHandover(req,res){
   let staffUserId=isStaffOnly?(Number(req.session?.userId)||null):(Number(req.body?.staffUserId||req.body?.staff_user_id)||null);
   let staffName=clean(req.body?.staffName||req.body?.staff_name||"",160);
   if(staffUserId){
-   const u=await db.query("SELECT id,username,full_name FROM admin_users WHERE id=$1 LIMIT 1",[staffUserId]);
-   if(u.rows?.[0])staffName=u.rows[0].full_name||u.rows[0].username;
+   const u=await db.query("SELECT id,username,email FROM admin_users WHERE id=$1 LIMIT 1",[staffUserId]);
+   if(u.rows?.[0])staffName=u.rows[0].username||u.rows[0].email;
    else staffUserId=null;
   }
   if(!staffName)staffName=clean(req.session?.adminUser||"admin",160);

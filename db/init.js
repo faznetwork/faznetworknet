@@ -779,6 +779,87 @@ async function syncMultiTenantSchema() {
         result.altered.push(tbl);
       }
     }
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS saas_plans (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(64) NOT NULL UNIQUE,
+        name VARCHAR(120) NOT NULL,
+        name_bn VARCHAR(120),
+        min_customers INTEGER NOT NULL DEFAULT 0 CHECK (min_customers >= 0),
+        max_customers INTEGER CHECK (max_customers IS NULL OR max_customers >= 1),
+        max_routers INTEGER NOT NULL DEFAULT 5 CHECK (max_routers >= 1),
+        monthly_price NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monthly_price >= 0),
+        validity_days INTEGER NOT NULL DEFAULT 30 CHECK (validity_days >= 1),
+        is_trial BOOLEAN NOT NULL DEFAULT FALSE,
+        is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+        features_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_saas_plans_active_sort ON saas_plans (is_active, sort_order ASC, id ASC)");
+    result.created.push("saas_plans");
+
+    // Seed default customer-based tiers ONLY if saas_plans is completely empty
+    const planCountRes = await db.query("SELECT COUNT(*)::int AS cnt FROM saas_plans");
+    if (Number(planCountRes.rows?.[0]?.cnt || 0) === 0) {
+      const defaultFeatures = JSON.stringify([
+        "PPPoE & Hotspot Billing",
+        "MikroTik Auto Sync",
+        "OLT & ONT Management",
+        "Fiber Topology & Network Diagram",
+        "Reseller / POP Portal",
+        "Customer Self-Care PWA & Referral",
+        "WhatsApp, SMS & Resend Email Alerts"
+      ]);
+      const defaultPlans = [
+        ["trial-14d", "14-Day Free Trial", "১৪ দিনের ফ্রি ট্রায়াল", 0, 120, 2, 0, 14, true, false, defaultFeatures, 10],
+        ["tier-20-120", "20–120 Customers", "২০–১২০ গ্রাহক", 20, 120, 3, 500, 30, false, false, defaultFeatures, 20],
+        ["tier-120-220", "120–220 Customers", "১২০–২২০ গ্রাহক", 120, 220, 5, 700, 30, false, false, defaultFeatures, 30],
+        ["tier-220-350", "220–350 Customers", "২২০–৩৫০ গ্রাহক", 220, 350, 8, 1000, 30, false, false, defaultFeatures, 40],
+        ["tier-350-500", "350–500 Customers", "৩৫০–৫০০ গ্রাহক", 350, 500, 12, 1250, 30, false, false, defaultFeatures, 50],
+        ["tier-501-600", "501–600 Customers", "৫০১–৬০০ গ্রাহক", 501, 600, 15, 1500, 30, false, false, defaultFeatures, 60],
+        ["tier-700-800", "700–800 Customers", "৭০০–৮০০ গ্রাহক", 700, 800, 20, 2000, 30, false, false, defaultFeatures, 70],
+        ["custom-package", "Custom Package", "কাস্টম প্যাকেজ", 801, null, 50, 0, 30, false, true, defaultFeatures, 80]
+      ];
+      for (const p of defaultPlans) {
+        await db.query(
+          `INSERT INTO saas_plans
+             (slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json, sort_order, is_active)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,TRUE)
+           ON CONFLICT (slug) DO NOTHING`,
+          p
+        );
+      }
+    }
+
+    await db.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_plan_id ON tenants (plan_id)");
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS saas_signup_requests (
+        id BIGSERIAL PRIMARY KEY,
+        isp_name VARCHAR(160) NOT NULL,
+        desired_slug VARCHAR(64) NOT NULL,
+        owner_name VARCHAR(160) NOT NULL,
+        owner_email VARCHAR(254) NOT NULL,
+        owner_phone VARCHAR(40),
+        plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+        status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        notes TEXT,
+        tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL,
+        reviewed_by_user_id BIGINT,
+        reviewed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_saas_signup_requests_status_created ON saas_signup_requests (status, created_at DESC)");
+    result.created.push("saas_signup_requests");
+
     return result;
   } catch (error) {
     return { ...result, skipped: true, error: error.message };
