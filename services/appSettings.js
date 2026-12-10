@@ -1,5 +1,6 @@
 "use strict";
 const db=require("../db");
+const tenantContext=require("./tenantContext");
 const CACHE_TTL_MS=30_000;
 const DEFAULTS={
  company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
@@ -46,7 +47,13 @@ const DEFAULTS={
  pgw_aamarpay_store_id:"",
  pgw_aamarpay_signature_key:""
 };
-let cached=null,expiresAt=0,refreshPromise=null;
+const tenantCaches=new Map();
+function getCacheEntry(tenantId){
+ const key=Number(tenantId)||1;
+ let entry=tenantCaches.get(key);
+ if(!entry){entry={cached:null,expiresAt:0,refreshPromise:null};tenantCaches.set(key,entry);}
+ return entry;
+}
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}
 function normalize(map){
  const out={...DEFAULTS,...map};
@@ -76,19 +83,37 @@ function normalize(map){
  return out;
 }
 async function queryWithTimeout(promise,ms){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Settings lookup timed out.")),ms);})]);}finally{if(timer)clearTimeout(timer);}}
-async function load(force=false){
- if(!force&&cached&&Date.now()<expiresAt)return cached;
- if(refreshPromise)return refreshPromise;
- refreshPromise=(async()=>{try{
-  const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
-  const map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
-  try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
-  try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE slot='logo' LIMIT 1"),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
-  cached=normalize(map);expiresAt=Date.now()+CACHE_TTL_MS;return cached;
- }catch(error){if(cached){expiresAt=Date.now()+CACHE_TTL_MS;return cached;}cached=normalize({});expiresAt=Date.now()+CACHE_TTL_MS;return cached;}finally{refreshPromise=null;}})();
- return refreshPromise;
+async function load(force=false,explicitTenantId=null){
+ const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const entry=getCacheEntry(tenantId);
+ if(!force&&entry.cached&&Date.now()<entry.expiresAt)return entry.cached;
+ if(entry.refreshPromise)return entry.refreshPromise;
+ entry.refreshPromise=(async()=>{try{
+  let map={};
+  if(tenantId>1){
+   const result=await queryWithTimeout(db.query("SELECT key,value FROM tenant_settings WHERE tenant_id=$1",[tenantId]),1200);
+   map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
+   const ctx=tenantContext.getTenantContext();
+   if(!map.company_name&&ctx?.tenant?.name)map.company_name=String(ctx.tenant.name);
+   if(!map.support_phone)map.support_phone="";
+   if(!map.whatsapp_number)map.whatsapp_number="";
+   if(!map.office_address)map.office_address="";
+  }else{
+   const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
+   map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
+   try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
+   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE slot='logo' LIMIT 1"),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
+  }
+  entry.cached=normalize(map);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;
+ }catch(error){if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}entry.cached=normalize({});entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}finally{entry.refreshPromise=null;}})();
+ return entry.refreshPromise;
 }
-function invalidate(){expiresAt=0;}
+function invalidate(explicitTenantId=null){
+ if(explicitTenantId==="all"){for(const e of tenantCaches.values())e.expiresAt=0;return;}
+ const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const entry=tenantCaches.get(tenantId);
+ if(entry)entry.expiresAt=0;
+}
 async function getBrandSettings(){const s=await load();return {
  company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,

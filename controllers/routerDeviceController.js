@@ -236,6 +236,12 @@ exports.listDevices = async (_req, res) => {
 
 exports.addDevice = async (req, res) => {
   try {
+    const quota = await require('../services/tenantQuotaService').checkTenantQuota('routers', {
+      tenantId: req.tenantId
+    });
+    if (!quota.allowed) {
+      return res.status(403).json({ success: false, code: quota.code, message: quota.message });
+    }
     const input = inputFrom(req.body || {});
     assertValidInput(input);
     const handshake = consumeConnectionVerification(input, req.body?.verification_token) || await routerDeviceService.testConnection(input);

@@ -2166,6 +2166,7 @@
                     </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
                     <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
+                    <% if (typeof isRootTenant === 'undefined' || isRootTenant) { %><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
                 </ul>
             </li>
 
@@ -2312,6 +2313,7 @@
             </button>
         </div>
 
+        <div id="tenantWorkspaceWidgetHost" class="mb-3" style="display:none"></div>
         <div id="dynamicPageContent">
             <!-- VIEW 1: DASHBOARD — Enterprise NOC -->
             <section id="view-main-dashboard" class="admin-view dashboard-view">
@@ -8674,6 +8676,238 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             await loadData();
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
         };
+        window.loadTenantWorkspaceWidget = async function loadTenantWorkspaceWidget() {
+            const host = document.getElementById('tenantWorkspaceWidgetHost');
+            if (!host) return;
+            try {
+                const res = await fetch('/api/saas/workspace-status', { credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+                const data = await res.json().catch(() => ({}));
+                const ws = data?.workspace;
+                if (!res.ok || !data.success || !ws || ws.isRoot) {
+                    host.style.display = 'none';
+                    return;
+                }
+                const esc = escapeHtml;
+                const custUsed = Number(ws.quotas?.customers?.used || 0);
+                const custMax = Math.max(1, Number(ws.quotas?.customers?.max || 500));
+                const custPct = Math.min(100, Math.round((custUsed / custMax) * 100));
+                const rtrUsed = Number(ws.quotas?.routers?.used || 0);
+                const rtrMax = Math.max(1, Number(ws.quotas?.routers?.max || 5));
+                const rtrPct = Math.min(100, Math.round((rtrUsed / rtrMax) * 100));
+                const days = ws.daysRemaining == null ? '—' : ws.daysRemaining;
+                const c = ws.checklist || {};
+                const steps = [
+                    { ok: Boolean(c.brandConfigured), label: 'Brand Identity', href: '/admin/settings/brand-identity' },
+                    { ok: Boolean(c.routerConfigured), label: 'MikroTik Router', href: '/admin/network/mikrotik-devices' },
+                    { ok: Boolean(c.packagesConfigured), label: 'Plans & Packages', href: '/admin/network/packages' },
+                    { ok: Boolean(c.pgwConfigured), label: 'Payment Gateway', href: '/admin/settings/payment-webhooks' }
+                ];
+                const doneCount = steps.filter(s => s.ok).length;
+                host.style.display = 'block';
+                host.innerHTML =
+                    '<div class="card border-0 shadow-sm"><div class="card-body p-3">' +
+                    '<div class="row g-3 align-items-center">' +
+                    '<div class="col-12 col-lg-5">' +
+                    '<div class="d-flex align-items-center justify-content-between mb-2"><span class="fw-bold small text-dark"><i class="bi bi-building-check text-primary me-1"></i>' + esc(ws.name) + ' · ' + esc(ws.planName || 'Standard') + '</span><span class="badge ' + (Number(days) <= 5 ? 'text-bg-warning' : 'text-bg-primary') + '">Expires in ' + esc(days) + ' day(s)</span></div>' +
+                    '<div class="small text-muted d-flex justify-content-between"><span>Customers</span><strong>' + custUsed + ' / ' + custMax + '</strong></div>' +
+                    '<div class="progress mb-2" style="height:6px"><div class="progress-bar ' + (custPct >= 90 ? 'bg-danger' : 'bg-primary') + '" style="width:' + custPct + '%"></div></div>' +
+                    '<div class="small text-muted d-flex justify-content-between"><span>MikroTik Routers</span><strong>' + rtrUsed + ' / ' + rtrMax + '</strong></div>' +
+                    '<div class="progress" style="height:6px"><div class="progress-bar ' + (rtrPct >= 90 ? 'bg-danger' : 'bg-success') + '" style="width:' + rtrPct + '%"></div></div>' +
+                    '</div>' +
+                    '<div class="col-12 col-lg-7">' +
+                    '<div class="d-flex align-items-center justify-content-between mb-2"><span class="fw-bold small text-dark"><i class="bi bi-list-check text-success me-1"></i>Setup Checklist (' + doneCount + '/4)</span><span class="small text-muted">Complete to launch your ISP</span></div>' +
+                    '<div class="d-flex flex-wrap gap-2">' +
+                    steps.map(s => '<a href="' + s.href + '" class="btn btn-sm ' + (s.ok ? 'btn-outline-success' : 'btn-outline-primary') + '"><i class="bi ' + (s.ok ? 'bi-check-circle-fill' : 'bi-circle') + ' me-1"></i>' + esc(s.label) + '</a>').join('') +
+                    '</div></div></div></div></div>';
+            } catch (_) {}
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => { window.loadTenantWorkspaceWidget(); }, { once: true });
+        } else {
+            window.loadTenantWorkspaceWidget();
+        }
+
+        window.loadSaasTenantsModule = async function loadSaasTenantsModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('SaaS Tenants');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            let baseDomain = '';
+
+            dynamic.innerHTML =
+                '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">' +
+                '<div><h2 class="h4 fw-bold mb-1"><i class="bi bi-buildings text-primary me-2"></i>Commercial White-Label SaaS Tenants</h2><p class="text-muted small mb-0">Provision isolated ISP workspaces on dedicated subdomains, send email invitations, track quotas, and manage 30-day renewals.</p></div>' +
+                '<div class="d-flex gap-2"><button id="saasRefreshBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button><button id="saasToggleCreateBtn" type="button" class="btn btn-primary btn-sm"><i class="bi bi-plus-circle me-1"></i>Create &amp; Invite Tenant</button></div>' +
+                '</div>' +
+                '<div id="saasFeedback" class="small mb-3"></div>' +
+                '<div id="saasCreateCard" class="card border-0 shadow-sm mb-3 d-none"><div class="card-body">' +
+                '<h6 class="fw-bold mb-3">Create &amp; Invite New ISP Tenant</h6>' +
+                '<form id="saasCreateForm" class="row g-3" novalidate autocomplete="off">' +
+                '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasName">ISP / Company Name *</label><input id="saasName" class="form-control form-control-sm" maxlength="160" placeholder="SpeedNet ISP" required></div>' +
+                '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasSlug">Subdomain Slug *</label><div class="input-group input-group-sm"><input id="saasSlug" class="form-control" maxlength="50" placeholder="speednet" required><span id="saasBaseDomainSuffix" class="input-group-text">.domain</span></div></div>' +
+                '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasEmail">Owner Email *</label><input id="saasEmail" type="email" class="form-control form-control-sm" maxlength="254" placeholder="owner@speednet.com" required></div>' +
+                '<div class="col-md-3"><label class="form-label small fw-semibold" for="saasPlan">Plan Name</label><input id="saasPlan" class="form-control form-control-sm" maxlength="80" value="Standard"></div>' +
+                '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasFee">Monthly Fee (৳)</label><input id="saasFee" type="number" min="0" step="1" class="form-control form-control-sm" value="2500"></div>' +
+                '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasMaxCustomers">Max Customers</label><input id="saasMaxCustomers" type="number" min="1" max="1000000" class="form-control form-control-sm" value="500"></div>' +
+                '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasMaxRouters">Max Routers</label><input id="saasMaxRouters" type="number" min="1" max="500" class="form-control form-control-sm" value="5"></div>' +
+                '<div class="col-md-3"><label class="form-label small fw-semibold" for="saasValidityDays">Validity (Days)</label><input id="saasValidityDays" type="number" min="1" max="3650" class="form-control form-control-sm" value="30"></div>' +
+                '<div class="col-md-6"><label class="form-label small fw-semibold" for="saasCustomDomain">Custom Domain (Optional)</label><input id="saasCustomDomain" class="form-control form-control-sm" maxlength="253" placeholder="billing.speednet.com"></div>' +
+                '<div class="col-md-6 d-flex align-items-end justify-content-end gap-2"><button type="button" id="saasCancelCreateBtn" class="btn btn-sm btn-outline-secondary">Cancel</button><button type="submit" id="saasSubmitCreateBtn" class="btn btn-sm btn-primary"><i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite</button></div>' +
+                '</form></div></div>' +
+                '<div class="card border-0 shadow-sm"><div class="card-body p-0 table-responsive">' +
+                '<table class="table table-hover align-middle mb-0 small"><thead class="table-light"><tr><th>ISP / Workspace</th><th>Domain</th><th>Owner</th><th>Plan &amp; Fee</th><th>Quotas</th><th>Validity</th><th>Status</th><th class="text-end">Actions</th></tr></thead>' +
+                '<tbody id="saasTenantsBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading SaaS tenants…</td></tr></tbody></table></div></div>';
+
+            const fb = document.getElementById('saasFeedback');
+            const setFb = (msg, ok = true) => {
+                if (!fb) return;
+                fb.className = 'alert py-2 px-3 small mb-3 ' + (ok ? 'alert-success' : 'alert-danger');
+                fb.textContent = msg;
+            };
+
+            async function loadTenants() {
+                const body = document.getElementById('saasTenantsBody');
+                try {
+                    const r = await jsonFetch('/api/saas/tenants');
+                    baseDomain = r.baseDomain || '';
+                    const suffixEl = document.getElementById('saasBaseDomainSuffix');
+                    if (suffixEl) suffixEl.textContent = baseDomain ? ('.' + baseDomain) : '.subdomain';
+                    const rows = Array.isArray(r.tenants) ? r.tenants : [];
+                    if (!rows.length) {
+                        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No tenants found.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = rows.map(t => {
+                        const isRoot = Boolean(t.is_root);
+                        const domainText = isRoot ? (baseDomain || 'Root Domain') : (t.custom_domain || (baseDomain ? (t.slug + '.' + baseDomain) : t.slug));
+                        const badgeCls = t.status === 'active' ? 'text-bg-success' : t.status === 'pending_invite' ? 'text-bg-info' : t.status === 'trial' ? 'text-bg-primary' : 'text-bg-danger';
+                        const expLabel = isRoot ? '<span class="text-muted">Never (Root)</span>' : ('<div>' + esc(String(t.expires_at || '').slice(0, 10)) + '</div><div class="text-muted">' + Number(t.days_remaining || 0) + ' day(s) left</div>');
+                        const actions = isRoot
+                            ? '<span class="badge text-bg-light border text-muted">Root Platform</span>'
+                            : '<div class="btn-group btn-group-sm">' +
+                              (t.status === 'pending_invite' ? '<button type="button" class="btn btn-outline-primary saas-resend-btn" data-id="' + t.id + '">Resend Invite</button>' : '') +
+                              '<button type="button" class="btn btn-outline-success saas-renew-btn" data-id="' + t.id + '" data-fee="' + Number(t.monthly_fee || 0) + '">+30d Renew</button>' +
+                              '<button type="button" class="btn ' + (t.status === 'suspended' ? 'btn-outline-primary' : 'btn-outline-danger') + ' saas-status-btn" data-id="' + t.id + '" data-next="' + (t.status === 'suspended' ? 'active' : 'suspended') + '">' + (t.status === 'suspended' ? 'Activate' : 'Suspend') + '</button>' +
+                              '</div>';
+                        return '<tr>' +
+                            '<td><div class="fw-semibold">' + esc(t.name) + '</div><div class="text-muted font-monospace">' + esc(t.slug) + '</div></td>' +
+                            '<td class="font-monospace">' + esc(domainText) + '</td>' +
+                            '<td>' + esc(t.owner_email) + '</td>' +
+                            '<td><div>' + esc(t.plan_name || 'Standard') + '</div><div class="text-muted">৳' + Number(t.monthly_fee || 0).toLocaleString('en-BD') + '/mo</div></td>' +
+                            '<td><div>Cust: <strong>' + Number(t.customer_count || 0) + '</strong>/' + Number(t.max_customers || 0) + '</div><div>Routers: <strong>' + Number(t.router_count || 0) + '</strong>/' + Number(t.max_routers || 0) + '</div></td>' +
+                            '<td>' + expLabel + '</td>' +
+                            '<td><span class="badge ' + badgeCls + '">' + esc(t.status) + '</span></td>' +
+                            '<td class="text-end">' + actions + '</td></tr>';
+                    }).join('');
+                } catch (err) {
+                    if (body) body.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + esc(err.message || 'Unable to load tenants.') + '</td></tr>';
+                }
+            }
+
+            document.getElementById('saasToggleCreateBtn')?.addEventListener('click', () => {
+                document.getElementById('saasCreateCard')?.classList.toggle('d-none');
+            });
+            document.getElementById('saasCancelCreateBtn')?.addEventListener('click', () => {
+                document.getElementById('saasCreateCard')?.classList.add('d-none');
+            });
+            document.getElementById('saasRefreshBtn')?.addEventListener('click', loadTenants);
+
+            document.getElementById('saasCreateForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = document.getElementById('saasSubmitCreateBtn');
+                if (btn) btn.disabled = true;
+                try {
+                    const payload = {
+                        name: document.getElementById('saasName').value.trim(),
+                        slug: document.getElementById('saasSlug').value.trim(),
+                        owner_email: document.getElementById('saasEmail').value.trim(),
+                        plan_name: document.getElementById('saasPlan').value.trim(),
+                        monthly_fee: Number(document.getElementById('saasFee').value || 0),
+                        max_customers: Number(document.getElementById('saasMaxCustomers').value || 500),
+                        max_routers: Number(document.getElementById('saasMaxRouters').value || 5),
+                        validity_days: Number(document.getElementById('saasValidityDays').value || 30),
+                        custom_domain: document.getElementById('saasCustomDomain').value.trim()
+                    };
+                    const resp = await fetch('/api/saas/tenants', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const d = await resp.json().catch(() => ({}));
+                    if (!resp.ok || !d.success) throw new Error(d.message || 'Failed to create tenant.');
+                    document.getElementById('saasCreateForm').reset();
+                    document.getElementById('saasCreateCard')?.classList.add('d-none');
+                    setFb((d.message || 'Tenant created.') + (d.inviteUrl ? (' Activation link: ' + d.inviteUrl) : ''), true);
+                    await loadTenants();
+                } catch (err) {
+                    setFb(err.message || 'Failed to create tenant.', false);
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            });
+
+            document.getElementById('saasTenantsBody')?.addEventListener('click', async (e) => {
+                const resendBtn = e.target.closest('.saas-resend-btn');
+                if (resendBtn) {
+                    resendBtn.disabled = true;
+                    try {
+                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(resendBtn.dataset.id) + '/resend-invite', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                        const d = await r.json().catch(() => ({}));
+                        if (!r.ok || !d.success) throw new Error(d.message || 'Resend failed.');
+                        setFb((d.message || 'Invitation resent.') + (d.inviteUrl ? (' Link: ' + d.inviteUrl) : ''), true);
+                    } catch (err) { setFb(err.message || 'Resend failed.', false); }
+                    finally { resendBtn.disabled = false; }
+                    return;
+                }
+                const renewBtn = e.target.closest('.saas-renew-btn');
+                if (renewBtn) {
+                    if (!window.confirm('Extend this tenant subscription by +30 days?')) return;
+                    renewBtn.disabled = true;
+                    try {
+                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(renewBtn.dataset.id) + '/renew', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                            body: JSON.stringify({ days: 30, amount: Number(renewBtn.dataset.fee || 0), note: '30-day renewal' })
+                        });
+                        const d = await r.json().catch(() => ({}));
+                        if (!r.ok || !d.success) throw new Error(d.message || 'Renewal failed.');
+                        setFb(d.message || 'Tenant renewed by +30 days.', true);
+                        await loadTenants();
+                    } catch (err) { setFb(err.message || 'Renewal failed.', false); }
+                    finally { renewBtn.disabled = false; }
+                    return;
+                }
+                const statusBtn = e.target.closest('.saas-status-btn');
+                if (statusBtn) {
+                    const nextStatus = statusBtn.dataset.next;
+                    if (!window.confirm('Set tenant status to "' + nextStatus + '"?')) return;
+                    statusBtn.disabled = true;
+                    try {
+                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(statusBtn.dataset.id) + '/status', {
+                            method: 'PATCH',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                            body: JSON.stringify({ status: nextStatus })
+                        });
+                        const d = await r.json().catch(() => ({}));
+                        if (!r.ok || !d.success) throw new Error(d.message || 'Status update failed.');
+                        setFb(d.message || 'Status updated.', true);
+                        await loadTenants();
+                    } catch (err) { setFb(err.message || 'Status update failed.', false); }
+                    finally { statusBtn.disabled = false; }
+                }
+            });
+
+            await loadTenants();
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
+
         window.loadStockInventoryModule = async function loadStockInventoryModule() {
             purgeStuckBackdrops();
             setPageTitleSafe('Stock Inventory');
@@ -13066,6 +13300,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
                 if (route.view === 'cash-handovers') return { view: 'cash-handovers' };
                 if (route.view === 'stock-inventory') return { view: 'stock-inventory' };
+                if (route.view === 'saas-tenants') return { view: 'saas-tenants' };
                 if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps', 'connection-requests', 'mac-reset-requests', 'package-change-requests'].indexOf(route.view) !== -1) {
                     return { view: route.view };
                 }
@@ -13145,7 +13380,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/resellers/accounts': { view: 'reseller-accounts' },
                     '/admin/reports/ipdr': { view: 'ipdr-reports' },
                     '/admin/reports/cash-handovers': { view: 'cash-handovers' },
-                    '/admin/operations/stock-inventory': { view: 'stock-inventory' }
+                    '/admin/operations/stock-inventory': { view: 'stock-inventory' },
+                    '/admin/saas/tenants': { view: 'saas-tenants' }
                 };
                 return Object.prototype.hasOwnProperty.call(routes, path) ? cleanRoute(routes[path]) : null;
             }
@@ -13241,6 +13477,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'ipdr-reports') return '/admin/reports/ipdr';
                 if (normalized.view === 'cash-handovers') return '/admin/reports/cash-handovers';
                 if (normalized.view === 'stock-inventory') return '/admin/operations/stock-inventory';
+                if (normalized.view === 'saas-tenants') return '/admin/saas/tenants';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
                     const modulePaths = {
                         'usage': '/admin/monitor/usage',
@@ -13334,6 +13571,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'ipdr-reports': return callIfAvailable('loadIpdrReportsModule');
                     case 'cash-handovers': return callIfAvailable('loadCashHandoverModule');
                     case 'stock-inventory': return callIfAvailable('loadStockInventoryModule');
+                    case 'saas-tenants': return callIfAvailable('loadSaasTenantsModule');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
                     case 'settings':
                         if (typeof window.switchView !== 'function' || typeof window.showGeneralSettingsSection !== 'function') return false;

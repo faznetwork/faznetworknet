@@ -355,6 +355,12 @@ async function resolvePackageDefinition(profile, packageName = "") {
 }
 async function packages(req,res){try{const r=await db.query("SELECT plan_name AS name,plan_name AS profile,price,pool_name,rate_limit,duration_months,profile_name FROM packages ORDER BY plan_name ASC");let pools=[];try{pools=await mikrotikService.getIpPools();}catch(e){}const map=new Map((Array.isArray(pools)?pools:[]).map(x=>[String(x.name||"").toLowerCase(),x]));return res.json({success:true,packages:r.rows.map(x=>{const pool=map.get(String(x.pool_name||"").toLowerCase());return {name:x.name,profile:x.profile,profileName:x.profile_name,price:Number(x.price||0),poolName:x.pool_name||"",poolRanges:pool?.ranges||"",rateLimit:x.rate_limit||"",durationMonths:Number(x.duration_months||1)};})});}catch(error){return errorResponse(res,error);}}
 async function createCustomer(req, res) {
+  const quota = await require("../services/tenantQuotaService").checkTenantQuota("customers", {
+    tenantId: req.tenantId
+  });
+  if (!quota.allowed) {
+    return res.status(403).json({ success: false, code: quota.code, message: quota.message });
+  }
   const body = req.body || {};
   const customer = {
     fullName: clean(body.fullName || body.name, 200),

@@ -386,6 +386,13 @@
   "website_setting": "ওয়েবসাইট সেটিং",
   "website_support_tickets": "ওয়েবসাইট সাপোর্ট টিকেট",
   "whatsapp_support": "WhatsApp সাপোর্ট",
+  "saas_tenants": "SaaS টেন্যান্ট",
+  "saas_tenant_manager": "SaaS টেন্যান্ট পরিচালনা",
+  "tenant_setup_checklist": "ওয়ার্কস্পেস সেটআপ তালিকা",
+  "tenant_quotas": "প্ল্যানের সীমা ও মেয়াদ",
+  "create_tenant": "নতুন ISP টেন্যান্ট যোগ ও আমন্ত্রণ",
+  "renew_30_days": "রিনিউ (+৩০ দিন)",
+  "resend_invite": "আবার আমন্ত্রণ পাঠান",
   "yes": "হ্যাঁ",
   "your_internet_account": "আপনার ইন্টারনেট অ্যাকাউন্ট",
   "your_private_dashboard": "আপনার নিজের ড্যাশবোর্ড"

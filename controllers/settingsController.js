@@ -73,8 +73,23 @@ async function saveHotspotWebhookSettings(req,res){
 const mikrotikService=require("../services/mikrotikService");
 const ROUTER_KEYS=["mikrotik_host","mikrotik_port","mikrotik_user","mikrotik_password"];
 const MFS_KEYS={bkash:"mfs_bkash_number",nagad:"mfs_nagad_number",rocket:"mfs_rocket_number",upay:"mfs_upay_number"};
-async function upsertSetting(key,value){await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,String(value??"")]);try{require("../services/appSettings").invalidate();}catch(_){}}
-async function getSettingsMap(keys){const result=await db.query("SELECT key,value FROM app_settings WHERE key=ANY($1::varchar[])",[keys]);return Object.fromEntries((result.rows||[]).map(row=>[row.key,row.value]));}
+const tenantContext=require("../services/tenantContext");
+async function upsertSetting(key,value){
+ const tenantId=tenantContext.getTenantId();
+ if(tenantId>1){
+  await db.query("INSERT INTO tenant_settings(tenant_id,key,value,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(tenant_id,key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[tenantId,key,String(value??"")]);
+ }else{
+  await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,String(value??"")]);
+ }
+ try{require("../services/appSettings").invalidate(tenantId);}catch(_){}
+}
+async function getSettingsMap(keys){
+ const tenantId=tenantContext.getTenantId();
+ const result=tenantId>1
+  ? await db.query("SELECT key,value FROM tenant_settings WHERE tenant_id=$1 AND key=ANY($2::varchar[])",[tenantId,keys])
+  : await db.query("SELECT key,value FROM app_settings WHERE key=ANY($1::varchar[])",[keys]);
+ return Object.fromEntries((result.rows||[]).map(row=>[row.key,row.value]));
+}
 async function resolveSettingsRouter(routerId) {
  return mikrotikService.resolveActiveRouter(routerId);
 }

@@ -386,6 +386,13 @@
   "website_setting": "Hotspot Webhook",
   "website_support_tickets": "Website Support Tickets",
   "whatsapp_support": "WhatsApp Support",
+  "saas_tenants": "SaaS Tenants",
+  "saas_tenant_manager": "SaaS Tenant Manager",
+  "tenant_setup_checklist": "Workspace Setup Checklist",
+  "tenant_quotas": "Plan Quotas & Validity",
+  "create_tenant": "Create & Invite ISP Tenant",
+  "renew_30_days": "Renew (+30 Days)",
+  "resend_invite": "Resend Invite",
   "yes": "Yes",
   "your_internet_account": "Your Internet Account",
   "your_private_dashboard": "Your private dashboard"

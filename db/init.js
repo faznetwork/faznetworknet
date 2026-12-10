@@ -679,6 +679,112 @@ async function syncPgwSchema() {
   }
 }
 
+async function syncMultiTenantSchema() {
+  const result = { created: [], altered: [], skipped: false, error: null };
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS tenants (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(80) NOT NULL UNIQUE,
+        name VARCHAR(160) NOT NULL,
+        owner_email VARCHAR(254) NOT NULL,
+        subdomain VARCHAR(120) UNIQUE,
+        custom_domain VARCHAR(255) UNIQUE,
+        is_root BOOLEAN NOT NULL DEFAULT FALSE,
+        status VARCHAR(24) NOT NULL DEFAULT 'pending_invite'
+          CHECK (status IN ('pending_invite', 'active', 'trial', 'suspended')),
+        plan_name VARCHAR(80) NOT NULL DEFAULT 'Standard',
+        monthly_fee NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monthly_fee >= 0),
+        max_customers INTEGER NOT NULL DEFAULT 500 CHECK (max_customers >= 1),
+        max_routers INTEGER NOT NULL DEFAULT 5 CHECK (max_routers >= 1),
+        vpn_client_id BIGINT,
+        expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
+        expiry_warned_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_status_expires ON tenants (status, expires_at)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_subdomain_lower ON tenants (LOWER(subdomain)) WHERE subdomain IS NOT NULL");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_custom_domain_lower ON tenants (LOWER(custom_domain)) WHERE custom_domain IS NOT NULL");
+    await db.query(`
+      INSERT INTO tenants (id, slug, name, owner_email, subdomain, is_root, status, plan_name, monthly_fee, max_customers, max_routers, expires_at)
+      VALUES (1, 'default', 'FAZ NETWORK', 'admin@faznetwork.local', NULL, TRUE, 'active', 'Root Enterprise', 0, 1000000, 1000, '2099-12-31T23:59:59Z')
+      ON CONFLICT (id) DO NOTHING
+    `);
+    await db.query("SELECT setval(pg_get_serial_sequence('tenants', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM tenants), 1), TRUE)");
+    result.created.push("tenants");
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS tenant_invitations (
+        id BIGSERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        email VARCHAR(254) NOT NULL,
+        token_hash CHAR(64) NOT NULL UNIQUE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        accepted_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenant_invitations_tenant ON tenant_invitations (tenant_id, created_at DESC)");
+    result.created.push("tenant_invitations");
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS tenant_subscription_payments (
+        id BIGSERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+        days_added INTEGER NOT NULL DEFAULT 30 CHECK (days_added >= 1),
+        note TEXT,
+        created_by_user_id BIGINT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_tenant_sub_payments_tenant ON tenant_subscription_payments (tenant_id, created_at DESC)");
+    result.created.push("tenant_subscription_payments");
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS tenant_settings (
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        key VARCHAR(150) NOT NULL,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (tenant_id, key)
+      )
+    `);
+    result.created.push("tenant_settings");
+
+    const tenantTables = [
+      "admin_users",
+      "customers",
+      "packages",
+      "router_devices",
+      "network_devices",
+      "transactions",
+      "resellers",
+      "pops",
+      "connection_requests",
+      "support_tickets",
+      "inventory_items",
+      "ipdr_session_logs",
+      "pgw_checkout_sessions",
+      "staff_cash_handovers",
+      "hotspot_portal_settings"
+    ];
+    for (const tbl of tenantTables) {
+      const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${tbl}`]);
+      if (probe.rows[0]?.t) {
+        await db.query(`ALTER TABLE ${tbl} ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1`);
+        await db.query(`CREATE INDEX IF NOT EXISTS idx_${tbl}_tenant_id ON ${tbl} (tenant_id)`);
+        result.altered.push(tbl);
+      }
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -703,10 +809,11 @@ async function initializeDatabase() {
   await syncInventoryAndDispatchSchema();
   await syncReferralSchema();
   await syncPgwSchema();
+  await syncMultiTenantSchema();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

@@ -1559,3 +1559,99 @@ DO $$ BEGIN
       CHECK (dtmf_result IS NULL OR dtmf_result IN ('confirmed','cancelled','no_input'));
   END IF;
 END $$;
+
+-- Multi-tenant Commercial White-Label SaaS schema (Phase 4B)
+CREATE TABLE IF NOT EXISTS tenants (
+  id SERIAL PRIMARY KEY,
+  slug VARCHAR(80) NOT NULL UNIQUE,
+  name VARCHAR(160) NOT NULL,
+  owner_email VARCHAR(254) NOT NULL,
+  subdomain VARCHAR(120) UNIQUE,
+  custom_domain VARCHAR(255) UNIQUE,
+  is_root BOOLEAN NOT NULL DEFAULT FALSE,
+  status VARCHAR(24) NOT NULL DEFAULT 'pending_invite'
+    CHECK (status IN ('pending_invite', 'active', 'trial', 'suspended')),
+  plan_name VARCHAR(80) NOT NULL DEFAULT 'Standard',
+  monthly_fee NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monthly_fee >= 0),
+  max_customers INTEGER NOT NULL DEFAULT 500 CHECK (max_customers >= 1),
+  max_routers INTEGER NOT NULL DEFAULT 5 CHECK (max_routers >= 1),
+  vpn_client_id BIGINT REFERENCES vpn_clients(id) ON DELETE SET NULL,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
+  expiry_warned_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_tenants_status_expires ON tenants (status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_tenants_subdomain_lower ON tenants (LOWER(subdomain)) WHERE subdomain IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_tenants_custom_domain_lower ON tenants (LOWER(custom_domain)) WHERE custom_domain IS NOT NULL;
+
+INSERT INTO tenants (id, slug, name, owner_email, subdomain, is_root, status, plan_name, monthly_fee, max_customers, max_routers, expires_at)
+VALUES (1, 'default', 'FAZ NETWORK', 'admin@faznetwork.local', NULL, TRUE, 'active', 'Root Enterprise', 0, 1000000, 1000, '2099-12-31T23:59:59Z')
+ON CONFLICT (id) DO NOTHING;
+SELECT setval(pg_get_serial_sequence('tenants', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM tenants), 1), TRUE);
+
+CREATE TABLE IF NOT EXISTS tenant_invitations (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  email VARCHAR(254) NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_invitations_tenant ON tenant_invitations (tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS tenant_subscription_payments (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  days_added INTEGER NOT NULL DEFAULT 30 CHECK (days_added >= 1),
+  note TEXT,
+  created_by_user_id BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_sub_payments_tenant ON tenant_subscription_payments (tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS tenant_settings (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  key VARCHAR(150) NOT NULL,
+  value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (tenant_id, key)
+);
+
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'network_devices' AND column_name = 'tenant_id') THEN
+    ALTER TABLE network_devices ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1;
+  END IF;
+END $$;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE resellers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE pops ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE ipdr_session_logs ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE pgw_checkout_sessions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE staff_cash_handovers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE hotspot_portal_settings ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+
+CREATE INDEX IF NOT EXISTS idx_admin_users_tenant_id ON admin_users (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_id ON customers (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_packages_tenant_id ON packages (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_router_devices_tenant_id ON router_devices (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_id ON network_devices (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_tenant_id ON transactions (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_resellers_tenant_id ON resellers (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_pops_tenant_id ON pops (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_connection_requests_tenant_id ON connection_requests (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_tenant_id ON support_tickets (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_items_tenant_id ON inventory_items (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ipdr_session_logs_tenant_id ON ipdr_session_logs (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_tenant_id ON pgw_checkout_sessions (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_tenant_id ON staff_cash_handovers (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_hotspot_portal_settings_tenant_id ON hotspot_portal_settings (tenant_id);

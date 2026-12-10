@@ -212,18 +212,29 @@ async function login(req, res) {
   const password = String(req.body?.password || '');
   if (!identifier || !password) return res.status(400).json({ success: false, message: 'Email/username and password are required.' });
   try {
+    const activeTenantId = Number(req.tenantId || 1);
     // Email is the canonical identifier. Only fall back to a legacy username
     // when no reseller email matches, avoiding ambiguous cross-namespace matches.
-    const byEmail = await db.query(
-      'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(email)=lower($1) LIMIT 1',
-      [identifier]
-    );
-    const result = byEmail.rows[0] ? byEmail : await db.query(
-      'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(username)=lower($1) LIMIT 1',
-      [identifier]
-    );
+    const byEmail = activeTenantId > 1
+      ? await db.query(
+          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 LIMIT 1',
+          [identifier, activeTenantId]
+        )
+      : await db.query(
+          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(email)=lower($1) LIMIT 1',
+          [identifier]
+        );
+    const result = byEmail.rows[0] ? byEmail : (activeTenantId > 1
+      ? await db.query(
+          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 LIMIT 1',
+          [identifier, activeTenantId]
+        )
+      : await db.query(
+          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(username)=lower($1) LIMIT 1',
+          [identifier]
+        ));
     const reseller = result.rows[0];
-    if (!reseller || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
+    if (!reseller || Number(reseller.tenant_id || 1) !== activeTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
       return res.status(401).json({ success: false, message: 'Invalid credentials or inactive reseller account.' });
     }
     await ensureBillingAccount(reseller.id);
@@ -233,6 +244,7 @@ async function login(req, res) {
         return res.status(500).json({ success: false, message: 'Could not initialize a secure session. Please retry.' });
       }
       req.session.auth = { role: 'reseller', resellerId: reseller.id, isReseller: true, name: reseller.name };
+      req.session.tenantId = activeTenantId;
       req.session.save(saveError => {
         if (saveError) {
           console.error('[RESELLER AUTH] Session save failed:', saveError.message);

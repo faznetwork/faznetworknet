@@ -73,6 +73,14 @@ function requireRole(allowedRoles) {
         : res.redirect('/login?next=' + encodeURIComponent(req.originalUrl || '/admin'));
     }
 
+    const requestTenantId = Number(req.tenantId);
+    const sessionTenantId = Number(req.session?.tenantId ?? req.session?.auth?.tenantId);
+    if (Number.isSafeInteger(requestTenantId) && requestTenantId >= 1 &&
+        Number.isSafeInteger(sessionTenantId) && sessionTenantId >= 1 &&
+        requestTenantId !== sessionTenantId) {
+      return res.status(403).json({ success: false, code: 'TENANT_SESSION_MISMATCH', message: 'Forbidden: session belongs to a different workspace.' });
+    }
+
     let role = roleFromSession;
     let adminUserId = req.session?.userId || null;
     if (req.session.userId && role !== 'reseller') {

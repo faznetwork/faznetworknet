@@ -60,7 +60,12 @@ async function login(req,res){
    // Use phone as the stable self-care subject because RouterOS username becomes the MAC on first login.
    subject=p;name=p;mobile=p;
   }else{
-   const p=phone(identifier),q=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2)) LIMIT 1",[identifier,p]),c=q.rows[0]||null,username=c?.username||identifier;
+   const activeTenantId=Number(req.tenantId||1);
+   const p=phone(identifier),q=activeTenantId>1
+    ? await db.query("SELECT * FROM customers WHERE tenant_id=$3 AND (LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) LIMIT 1",[identifier,p,activeTenantId])
+    : await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2)) LIMIT 1",[identifier,p]);
+   const c=q.rows[0]||null,username=c?.username||identifier;
+   if(activeTenantId>1&&(!c||Number(c.tenant_id)!==activeTenantId))return res.status(401).json({success:false,message:"Invalid PPPoE username/phone or password."});
    const ures=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ures.rows[0]||null;
    let ok=await passwordMatches(password,c?.password)||await passwordMatches(password,u?.password);
    if(!ok){try{const s=await mikrotikService.getPppoeSecret(username);ok=await passwordMatches(password,s?.password)}catch(_){}}

@@ -103,6 +103,7 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
     req.session.adminUser = user.username;
     req.session.role = user.role;
     req.session.userId = userId;
+    req.session.tenantId = Number(user.tenant_id || req.tenantId || 1);
     req.session.legacySuperAdmin = user.legacy === true;
     req.session.loginAt = Date.now();
     req.session.save(async saveErr => {
@@ -138,11 +139,12 @@ async function login(req, res) {
   const nextTarget = safeNext(req.body?.next);
   if (!username || !password) return res.status(400).render('login', { next: nextTarget, error: 'Enter your username and password.' });
 
-  // Preserve the configured shared credential as a permanent super-admin login,
-  // even if an individual account later uses the same username.
+  // Preserve the configured shared credential as a permanent super-admin login
+  // on the root tenant only (never allowed on child SaaS subdomains).
+  const activeTenantId = Number(req.tenantId || 1);
   const { ADMIN_USER } = getAdminCredentials();
   const legacy = require('../middleware/adminAuth');
-  if (username.toLowerCase() === ADMIN_USER.toLowerCase() && await legacy.adminCredentialsValid(username, password)) {
+  if (activeTenantId === 1 && username.toLowerCase() === ADMIN_USER.toLowerCase() && await legacy.adminCredentialsValid(username, password)) {
     let identity;
     try {
       identity = await resolveLegacyAdminIdentity(ADMIN_USER);
@@ -162,12 +164,17 @@ async function login(req, res) {
   }
 
   try {
-    const result = await db.query(
-      'SELECT id, username, email, password_hash, role, is_first_login, status FROM admin_users WHERE lower(username)=lower($1) LIMIT 1',
-      [username]
-    );
+    const result = activeTenantId > 1
+      ? await db.query(
+          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id FROM admin_users WHERE lower(username)=lower($1) AND tenant_id=$2 LIMIT 1',
+          [username, activeTenantId]
+        )
+      : await db.query(
+          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id FROM admin_users WHERE lower(username)=lower($1) LIMIT 1',
+          [username]
+        );
     const user = result.rows?.[0];
-    if (user) {
+    if (user && Number(user.tenant_id || 1) === activeTenantId) {
       if (String(user.status).toLowerCase() !== 'active' || !(await bcrypt.compare(password, user.password_hash))) {
         return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
       }
@@ -189,7 +196,7 @@ async function login(req, res) {
           return res.redirect('/login/verify-otp');
         });
       }
-      return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role) }, nextTarget);
+      return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || activeTenantId) }, nextTarget);
     }
   } catch (error) {
     // Fail closed for database-backed users; only the configured legacy shared account may use fallback.
