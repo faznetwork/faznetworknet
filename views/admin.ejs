@@ -12652,7 +12652,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'vpn-port-forwarding') return { view: 'vpn-port-forwarding' };
                 if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
                 if (route.view === 'cash-handovers') return { view: 'cash-handovers' };
-                if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps'].indexOf(route.view) !== -1) {
+                if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps', 'connection-requests', 'mac-reset-requests', 'package-change-requests'].indexOf(route.view) !== -1) {
                     return { view: route.view };
                 }
                 if (route.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, String(route.module || ''))) {
