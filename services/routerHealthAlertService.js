@@ -74,8 +74,9 @@ async function dispatchRouterAlert({ kind, routerName, metricLabel, valuePct, th
 
   const phones = parseList(settings.olt_outage_alert_phones);
   const targetPhones = phones.length ? phones : parseList(settings.whatsapp_number || settings.support_phone || "");
+  const tenantContext = require("./tenantContext");
   const emails = parseList(settings.olt_outage_alert_emails);
-  const targetEmails = emails.length ? emails : parseList(process.env.ADMIN_ALERT_EMAIL || settings.email_from_address || "");
+  const targetEmails = emails.length ? emails : parseList((tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "") || settings.email_from_address || "");
   const delivery = { whatsapp: 0, email: 0 };
 
   const whatsappService = deps.whatsappService || require("./whatsappService");

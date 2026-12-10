@@ -34,7 +34,7 @@ test("settings save only enabled profile names, and public config resolves exist
 });
 
 test("admin hotspot portal settings reports configuration-store failures",()=>{
- assert.match(controller,/async function getSettings\(_q,res\)\{try\{let settings=\{\.\.\.defaults\}/);
+ assert.match(controller,/async function getSettings\(_q,res\)\{try\{let settings=\{\.\.\.getDefaults\(\)\}/);
  assert.match(controller,/Dedicated settings store unavailable; using safe defaults/);
  assert.match(controller,/Public config unavailable; retaining safe settings/);
  assert.match(controller,/GET handler failed; returning empty settings/);
@@ -53,16 +53,12 @@ test("dashboard live traffic retries interface discovery after transient router/
  assert.match(admin,/nocTrafficHistory\.push\(\{ rx: downloadMbps, tx: uploadMbps \}\)/);
 });
 
-test("single-tenant hotspot settings schema does not require tenant_id",()=>{
+test("hotspot settings schema keeps root id=1 compatibility and supports per-tenant isolation",()=>{
  const schema=fs.readFileSync(path.join(__dirname,"..","db","schema.sql"),"utf8");
- const blockStart=schema.indexOf("CREATE TABLE IF NOT EXISTS hotspot_portal_settings");
- const blockEnd=schema.indexOf(";",blockStart);
- const hotspotSchemaBlock=blockStart>=0?schema.slice(blockStart,blockEnd+1):"";
  assert.match(schema,/CREATE TABLE IF NOT EXISTS hotspot_portal_settings/);
  assert.match(schema,/INSERT INTO hotspot_portal_settings\(id\) VALUES\(1\)/);
- assert.doesNotMatch(hotspotSchemaBlock,/tenant_id/);
- assert.doesNotMatch(controller,/tenant_id/);
  assert.match(controller,/WHERE id=1/);
+ assert.match(controller,/WHERE tenant_id=/);
 });
 
 test("public portal config exposes saved branding, feature flags and only enabled priced profiles",async()=>{

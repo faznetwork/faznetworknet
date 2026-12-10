@@ -21,7 +21,7 @@ function validityMs(value){const m=String(value||"").trim().match(/^(\d+(?:\.\d+
 function voucherValidUntil(createdAt,validity){const ms=validityMs(validity);return ms?new Date(new Date(createdAt).getTime()+ms):null;}
 function hotspotExpiryComment(validity){const ms=validityMs(validity);if(!ms)return "";return "Exp: "+new Date(Date.now()+ms+6*60*60*1000).toISOString().slice(0,10);}
 async function page(req,res){res.render("hotspot",{title:"Hotspot Vouchers",page:"hotspot"});}
-async function readProfileMetadata(){const r=await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1");try{const v=JSON.parse(r.rows[0]?.value||"{}");return v&&typeof v==="object"&&!Array.isArray(v)?v:{};}catch(_){return {};}}
+async function readProfileMetadata(){const tid=require("../services/tenantContext").getCurrentTenantId();const raw=tid>1?await require("../services/appSettings").getSetting("hotspot_profile_metadata",tid):(await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1")).rows?.[0]?.value;try{const v=JSON.parse(raw||"{}");return v&&typeof v==="object"&&!Array.isArray(v)?v:{};}catch(_){return {};}}
 async function ensureCalendarProfile(profile, routerProfile, profileValidity) {
   const existing = String(routerProfile?.raw?.["on-login"] || "");
   if (existing.includes("FAZ|EXP=PENDING|PROF=")) return { updated: false };
@@ -44,7 +44,7 @@ async function ensureCalendarProfile(profile, routerProfile, profileValidity) {
   });
   return { updated: true, result };
 }
-async function writeProfileMetadata(v){await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES('hotspot_profile_metadata',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[JSON.stringify(v)]);}
+async function writeProfileMetadata(v){const tid=require("../services/tenantContext").getCurrentTenantId();if(tid>1){await require("../services/appSettings").upsertSetting("hotspot_profile_metadata",JSON.stringify(v),tid);}else{await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES('hotspot_profile_metadata',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[JSON.stringify(v)]);}}
 // Panel is the master for POP packages: after a profile change, sync every
 // POP's package rows from core metadata. Best-effort — the router profile
 // and metadata are already saved, so a POP sync failure is reported as a

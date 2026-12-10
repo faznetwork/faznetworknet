@@ -14,12 +14,12 @@ function validateUrl(value){
   if(!["http:","https:"].includes(parsed.protocol))throw new Error("Webhook URL must use HTTP or HTTPS.");
   return parsed.toString().replace(/\/$/,"");
 }
-async function readSettings(){const result=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_url','personal_payment_webhook_secret','personal_payment_webhook_enabled')");const map=Object.fromEntries((result.rows||[]).map(row=>[row.key,row.value]));return {webhookUrl:String(map.personal_payment_webhook_url||""),webhookEnabled:parseBool(map.personal_payment_webhook_enabled),secretConfigured:Boolean(String(map.personal_payment_webhook_secret||""))};}
+async function readSettings(){const map=await getSettingsMap(["personal_payment_webhook_url","personal_payment_webhook_secret","personal_payment_webhook_enabled"]);return {webhookUrl:String(map.personal_payment_webhook_url||""),webhookEnabled:parseBool(map.personal_payment_webhook_enabled),secretConfigured:Boolean(String(map.personal_payment_webhook_secret||""))};}
 async function hotspotWebhookSettings(req,res){try{return res.json({success:true,settings:await readSettings()});}catch(error){return errorResponse(res,error,503);}}
 async function hotspotProfiles(req,res){try{
  const [profilesResult,metadataResult]=await Promise.all([
   require("../services/mikrotikService").getHotspotProfiles(),
-  db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1")
+  require("../services/appSettings").getSetting("hotspot_profile_metadata").then(v=>({rows:v!=null?[{value:v}]:[]}))
  ]);
  let metadata={};try{metadata=JSON.parse(metadataResult.rows[0]?.value||"{}");}catch(_){}
  if(!metadata||typeof metadata!=="object"||Array.isArray(metadata))metadata={};
@@ -30,7 +30,7 @@ async function hotspotProfiles(req,res){try{
  });
  return res.set("Cache-Control","no-store").json({success:true,profiles});
  }catch(error){return errorResponse(res,error,503);}}
-async function readHotspotProfileSettings(){const result=await db.query("SELECT key,value FROM app_settings WHERE key IN ('hotspot_price_profile_map','hotspot_default_profile')");const values=Object.fromEntries((result.rows||[]).map(row=>[row.key,row.value]));let mapping={};try{mapping=JSON.parse(values.hotspot_price_profile_map||"{}");}catch(_){}if(!mapping||typeof mapping!=="object"||Array.isArray(mapping))mapping={};return {mapping,defaultProfile:String(values.hotspot_default_profile||"")};}
+async function readHotspotProfileSettings(){const values=await getSettingsMap(["hotspot_price_profile_map","hotspot_default_profile"]);let mapping={};try{mapping=JSON.parse(values.hotspot_price_profile_map||"{}");}catch(_){}if(!mapping||typeof mapping!=="object"||Array.isArray(mapping))mapping={};return {mapping,defaultProfile:String(values.hotspot_default_profile||"")};}
 async function getHotspotProfileSettings(req,res){try{return res.json({success:true,settings:await readHotspotProfileSettings()});}catch(error){return errorResponse(res,error,503);}}
 
 async function saveHotspotEngine(req,res){
@@ -48,22 +48,22 @@ async function saveHotspotEngine(req,res){
  }catch(error){return errorResponse(res,error,502);}
 }
 
-async function saveHotspotProfileSettings(req,res){try{const body=req.body||{},mapping=body.mapping&&typeof body.mapping==="object"&&!Array.isArray(body.mapping)?body.mapping:{},defaultProfile=String(body.defaultProfile||"").trim();const normalized={};for(const [rawAmount,rawProfile] of Object.entries(mapping)){const amount=Number(rawAmount),profile=String(rawProfile||"").trim();if(!profile)continue;if(!Number.isFinite(amount)||amount<0||amount>1000000)throw new Error("Each mapping must use a valid payment amount.");normalized[amount.toFixed(2)]=profile;}const profiles=await require("../services/mikrotikService").getHotspotProfiles(),available=new Set(profiles.map(p=>String(p.name||"").toLowerCase()));for(const profile of [...Object.values(normalized),...(defaultProfile?[defaultProfile]:[])])if(!available.has(profile.toLowerCase()))throw new Error("Hotspot profile is not available on MikroTik: "+profile);await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES('hotspot_price_profile_map',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[JSON.stringify(normalized)]);await db.query("INSERT INTO app_settings(key,value,updated_at) VALUES('hotspot_default_profile',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[defaultProfile]);return res.json({success:true,message:"Hotspot package/profile settings saved successfully.",settings:{mapping:normalized,defaultProfile}});}catch(error){return errorResponse(res,error,400);}}
+async function saveHotspotProfileSettings(req,res){try{const body=req.body||{},mapping=body.mapping&&typeof body.mapping==="object"&&!Array.isArray(body.mapping)?body.mapping:{},defaultProfile=String(body.defaultProfile||"").trim();const normalized={};for(const [rawAmount,rawProfile] of Object.entries(mapping)){const amount=Number(rawAmount),profile=String(rawProfile||"").trim();if(!profile)continue;if(!Number.isFinite(amount)||amount<0||amount>1000000)throw new Error("Each mapping must use a valid payment amount.");normalized[amount.toFixed(2)]=profile;}const profiles=await require("../services/mikrotikService").getHotspotProfiles(),available=new Set(profiles.map(p=>String(p.name||"").toLowerCase()));for(const profile of [...Object.values(normalized),...(defaultProfile?[defaultProfile]:[])])if(!available.has(profile.toLowerCase()))throw new Error("Hotspot profile is not available on MikroTik: "+profile);await upsertSetting("hotspot_price_profile_map",JSON.stringify(normalized));await upsertSetting("hotspot_default_profile",defaultProfile);return res.json({success:true,message:"Hotspot package/profile settings saved successfully.",settings:{mapping:normalized,defaultProfile}});}catch(error){return errorResponse(res,error,400);}}
 async function saveHotspotWebhookSettings(req,res){
  try{
   const body=req.body||{},webhookUrl=validateUrl(body.webhookUrl),webhookEnabled=parseBool(body.webhookEnabled),newSecret=String(body.webhookSecret||"").trim();
   if(webhookEnabled&&!webhookUrl)throw new Error("Webhook URL is required when automation is enabled.");
+  const appSettingsSvc=require("../services/appSettings");
+  const tid=tenantContext.getTenantId();
   const saved=await db.withTransaction(async tx=>{
-   const current=await tx.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",["personal_payment_webhook_secret"]);
-   const currentSecret=String(current.rows[0]?.value||"");
+   const currentSecret=String((await appSettingsSvc.getSetting("personal_payment_webhook_secret",tid,tx))||"");
    if(webhookEnabled&&!newSecret&&!currentSecret)throw new Error("Webhook Secret Key / Token is required when automation is enabled.");
    const emailService=require("../services/emailService");
    const secret=newSecret?emailService.encryptEmailSecret(newSecret):currentSecret;
    for(const [key,value] of [["personal_payment_webhook_url",webhookUrl],["personal_payment_webhook_enabled",webhookEnabled?"true":"false"],["personal_payment_webhook_secret",secret]]){
-    await tx.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,value]);
+    await appSettingsSvc.upsertSetting(key,value,tid,tx);
    }
-   const result=await tx.query("SELECT key,value FROM app_settings WHERE key = ANY($1::varchar[])",[["personal_payment_webhook_url","personal_payment_webhook_enabled","personal_payment_webhook_secret"]]);
-   return Object.fromEntries((result.rows||[]).map(row=>[row.key,row.value]));
+   return await appSettingsSvc.getSettingsMap(["personal_payment_webhook_url","personal_payment_webhook_enabled","personal_payment_webhook_secret"],tid,tx);
   });
   const settings={webhookUrl:String(saved.personal_payment_webhook_url||""),webhookEnabled:parseBool(saved.personal_payment_webhook_enabled),secretConfigured:Boolean(String(saved.personal_payment_webhook_secret||""))};
   return res.set("Cache-Control","no-store").json({success:true,message:"Payment webhook settings saved to PostgreSQL.",data:settings,settings});
@@ -184,9 +184,11 @@ async function saveGeneralSettings(req,res){
  try{
   const body=req.body||{},mfs=body.mfs&&typeof body.mfs==="object"?body.mfs:body,normalized={};
   for(const [name] of Object.entries(MFS_KEYS)){const value=String(mfs[name]??"").trim();if(value&&!/^[+()\d\s-]{8,24}$/.test(value))throw new Error("Enter a valid "+name+" Send Money number.");normalized[name]=value;}
+  const appSettingsSvc=require("../services/appSettings");
+  const tid=tenantContext.getTenantId();
   await db.withTransaction(async tx=>{
    for(const [name,key] of Object.entries(MFS_KEYS)){
-    await tx.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,normalized[name]]);
+    await appSettingsSvc.upsertSetting(key,normalized[name],tid,tx);
    }
   });
   try{require("../services/appSettings").invalidate();}catch(_){}
@@ -263,7 +265,7 @@ function sanitizeSettingsOutput(map){
  out.smtp_password_configured=Boolean(map.smtp_password);
  out.resend_api_key_configured=Boolean(map.resend_api_key);
  out.resend_api_key_masked=map.resend_api_key?emailService.maskEmailSecret(map.resend_api_key):null;
- out.resend_env_configured=Boolean(String(process.env.RESEND_API_KEY||"").trim());
+ out.resend_env_configured=tenantContext.isRootTenant()?Boolean(String(process.env.RESEND_API_KEY||"").trim()):false;
  return out;
 }
 async function getAllSettings(req,res){
@@ -287,9 +289,10 @@ async function updateSettings(req,res){
    if(rule.encrypt&&value)value=emailService.encryptEmailSecret(value);
    if(value===""&&BRAND_IMAGE_SLOTS[key]){
     const slot=BRAND_IMAGE_SLOTS[key];
-    const stored=await db.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key]);
-    const asset=await db.query("SELECT 1 FROM brand_assets WHERE slot=$1 LIMIT 1",[slot]);
-    if(asset.rows&&asset.rows.length&&brandMedia.isBrandMediaUrl(String(stored.rows[0]?.value||""))){guardedKept.push(key);continue;}
+    const tid=tenantContext.getTenantId();
+    const storedVal=tid>1?await appSettingsService.getSetting(key,tid):(await db.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key])).rows?.[0]?.value;
+    const asset=tid>1?await db.query("SELECT 1 FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1",[tid,slot]):await db.query("SELECT 1 FROM brand_assets WHERE slot=$1 LIMIT 1",[slot]);
+    if(asset.rows&&asset.rows.length&&brandMedia.isBrandMediaUrl(String(storedVal||""))){guardedKept.push(key);continue;}
    }
    updates.push([key,value]);
   }

@@ -70,6 +70,12 @@ function resolveResendApiKey(settings = {}) {
     const decrypted = decryptEmailSecret(dbStored);
     if (decrypted) return { apiKey: decrypted, source: "db" };
   }
+  const tenantContext = require("./tenantContext");
+  const store = tenantContext.getTenantStore();
+  const allowEnvFallback = tenantContext.isRootTenant() || Boolean(store?.unscoped);
+  if (!allowEnvFallback) {
+    return { apiKey: "", source: "none" };
+  }
   const envKey = String(process.env.RESEND_API_KEY || "").trim();
   if (envKey) return { apiKey: envKey, source: "env" };
   return { apiKey: "", source: "none" };

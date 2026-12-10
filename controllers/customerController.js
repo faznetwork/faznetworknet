@@ -740,7 +740,7 @@ async function syncPanelCustomersToMikroTik(req,res){
     const successfulResults=syncResults.filter(item=>["updated","created"].includes(item.status));
     const sourceByUsername=new Map(customers.map(customer=>[customer.username.toLowerCase(),customer]));
     const databaseFailures=[];
-    const routerId=String(process.env.ROUTER_HOST||"");
+    const routerId=require("../services/tenantContext").isRootTenant()?String(process.env.ROUTER_HOST||""):"";
     for(const item of successfulResults){
       const customer=sourceByUsername.get(String(item.username||"").toLowerCase());
       if(!customer)continue;

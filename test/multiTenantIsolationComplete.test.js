@@ -245,3 +245,67 @@ test("5. Authenticated tenant_admin (tenant_id=2) passes full RBAC + loadTenantS
   assert.equal(saasRes.passed, false);
   assert.equal(saasRes.statusCode, 403);
 });
+
+test("6. P0/P1 Total Isolation: tenant_id=2 gets zero Root env/WhatsApp/SMS/Brand/Webhook leaks", async () => {
+  const emailService = require("../services/emailService");
+  const whatsappService = require("../services/whatsappService");
+  const brandMedia = require("../controllers/brandMediaController");
+  const db = require("../db");
+
+  // 1. Resend env fallback is blocked for tenant_id=2 even if RESEND_API_KEY is set
+  const prevResend = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = "re_root_secret_should_never_leak";
+  try {
+    const t2Key = tenantContext.run(2, () => emailService.resolveResendApiKey({}));
+    assert.equal(t2Key.apiKey, "");
+    assert.equal(t2Key.source, "none");
+    const t1Key = tenantContext.run(1, () => emailService.resolveResendApiKey({}));
+    assert.equal(t1Key.source, "env");
+  } finally {
+    if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResend;
+  }
+
+  // 2. Global Baileys WhatsApp socket is completely isolated from tenant_id=2
+  const waStatus = await tenantContext.run(2, () => whatsappService.getStatusSnapshot());
+  assert.equal(waStatus.connected, false);
+  assert.equal(waStatus.isLinked, false);
+  assert.equal(waStatus.qrDataUrl, null);
+  assert.equal(waStatus.account, null);
+  assert.equal(waStatus.isolated, true);
+  const waSend = await tenantContext.run(2, () => whatsappService.sendMessage({ to: "01700000000", message: "test" }));
+  assert.equal(waSend.skipped, true);
+  assert.equal(waSend.isolated, true);
+
+  // 3. All 26+ newly scoped tables + app_settings redirect are isolated in tenantSqlScope
+  const newlyScopedTables = [
+    "sms_delivery_logs", "sms_notification_log", "email_outbox", "notification_templates",
+    "broadcast_logs", "broadcast_recipients", "brand_assets", "admin_audit_logs",
+    "automation_call_requests", "customer_usage_daily", "network_observations",
+    "reseller_billing_accounts", "reseller_ledger_entries", "pppoe_live_sessions"
+  ];
+  for (const tbl of newlyScopedTables) {
+    assert.ok(TENANT_SCOPED_TABLES.has(tbl), `${tbl} must be in TENANT_SCOPED_TABLES`);
+    const q = scopeSqlForTenant(`SELECT * FROM ${tbl} LIMIT 10`, 2);
+    assert.match(q, new RegExp(`FROM \\(SELECT \\* FROM ${tbl} WHERE tenant_id = 2\\)`));
+  }
+  const appSettingsRead = scopeSqlForTenant("SELECT key, value FROM app_settings WHERE key = 'sms_api_key'", 2);
+  assert.match(appSettingsRead, /FROM \(SELECT key, value, updated_at FROM tenant_settings WHERE tenant_id = 2\) AS app_settings/);
+
+  // 4. Writing brand_assets as tenant_id=2 writes with tenant_id=2 and ON CONFLICT (tenant_id, slot)
+  const originalQuery = db.query;
+  const captured = [];
+  db.query = async (sql, params) => {
+    captured.push({ sql, params });
+    return { rows: [] };
+  };
+  try {
+    await tenantContext.run(2, () => brandMedia.saveBrandAsset("logo", "image/png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
+    assert.equal(captured.length, 1);
+    assert.match(captured[0].sql, /ON CONFLICT \(tenant_id, slot\)/);
+    assert.equal(captured[0].params[0], 2);
+    assert.equal(captured[0].params[1], "logo");
+  } finally {
+    db.query = originalQuery;
+  }
+});

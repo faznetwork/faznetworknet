@@ -621,7 +621,30 @@ function resolveBrowserTuple(baileys) {
   return ["Ubuntu", "Chrome", "1.0.0"];
 }
 
+function isIsolatedTenantContext() {
+  const tenantContext = require("./tenantContext");
+  const store = tenantContext.getTenantStore();
+  return !store?.unscoped && tenantContext.getCurrentTenantId() > 1;
+}
+
+function isolatedWhatsAppSnapshot() {
+  return {
+    status: "disconnected",
+    connected: false,
+    isLinked: false,
+    authConfigured: false,
+    qrDataUrl: null,
+    qrText: null,
+    account: null,
+    isolated: true,
+    lastError: "WhatsApp session is isolated per workspace. Connect a dedicated WhatsApp gateway for this tenant."
+  };
+}
+
 async function connect(options = {}) {
+  if (isIsolatedTenantContext()) {
+    return isolatedWhatsAppSnapshot();
+  }
   if (connection === "connected" && socket) return getStatus();
   if (connectPromise) return connectPromise;
   reconnectAllowed = true;
@@ -897,6 +920,9 @@ function getStatus() {
 }
 
 async function getStatusSnapshot() {
+  if (isIsolatedTenantContext()) {
+    return isolatedWhatsAppSnapshot();
+  }
   // Always refresh account details from PostgreSQL instead of depending on a
   // prior Connect response held in this process's memory.
   try {
@@ -912,6 +938,9 @@ function normalizeWhatsAppJid(value) {
 }
 
 async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false } = {}) {
+  if (isIsolatedTenantContext()) {
+    return { success: false, skipped: true, isolated: true, reason: "Tenant WhatsApp session is not configured." };
+  }
   const history = require("./messageHistoryService");
   let result = null, failure = null;
   const body = String(message || "").slice(0, 4000);
@@ -943,6 +972,9 @@ async function clearStoredAuth(database = db) {
 }
 
 async function unlink(options = {}) {
+  if (isIsolatedTenantContext()) {
+    return isolatedWhatsAppSnapshot();
+  }
   const database = options.database || db;
   reconnectAllowed = false;
   if (handshakeGraceTimer) {

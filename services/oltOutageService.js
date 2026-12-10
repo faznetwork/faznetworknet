@@ -136,10 +136,11 @@ async function dispatchOutageNotification(payload, settings, deps = {}) {
     ? configuredPhones
     : parseList(settings.whatsapp_number || settings.support_phone || "");
 
+  const tenantContext = require("./tenantContext");
   const configuredEmails = parseList(settings.olt_outage_alert_emails);
   const emails = configuredEmails.length
     ? configuredEmails
-    : parseList(process.env.ADMIN_ALERT_EMAIL || settings.email_from_address || "");
+    : parseList((tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "") || settings.email_from_address || "");
 
   const { subject, text, html } = buildAlertMessages({
     ...payload,

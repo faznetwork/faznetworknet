@@ -887,29 +887,70 @@ async function syncMultiTenantSchema() {
       await db.query("UPDATE admin_users SET role = 'tenant_admin', updated_at = NOW() WHERE tenant_id > 1 AND LOWER(role) IN ('super_admin','superadmin')");
     }
 
-    // Ensure secondary operational tables also carry tenant_id for strict multi-tenant isolation
+    // Ensure ALL secondary operational tables carry tenant_id for strict multi-tenant isolation
     const secondaryTenantTables = [
       "admin_invitations",
-      "expenses",
-      "expense_categories",
-      "hotspot_vouchers",
-      "hotspot_voucher_sales_archive",
-      "hotspot_packages",
-      "hotspot_users",
-      "ip_pools",
-      "hr_employees",
-      "hr_departments",
+      "admin_audit_logs",
       "audit_logs",
-      "notification_history",
-      "inventory_movements",
-      "customer_wallet_transactions",
+      "automation_call_requests",
+      "brand_assets",
+      "broadcast_logs",
+      "broadcast_recipients",
+      "customer_deletion_tombstones",
+      "customer_identity_media",
       "customer_referrals",
-      "package_change_requests",
+      "customer_usage_counters",
+      "customer_usage_daily",
+      "customer_verifications",
+      "customer_wallet_transactions",
+      "email_outbox",
+      "expense_categories",
+      "expenses",
+      "faz_customer_router_backup",
+      "faz_pppoe_profile_router_backup",
+      "faz_router_reconcile_backup",
+      "hotspot_claim_otps",
+      "hotspot_packages",
+      "hotspot_renewal_operations",
+      "hotspot_usage_counters",
+      "hotspot_usage_daily",
+      "hotspot_users",
+      "hotspot_voucher_payments",
+      "hotspot_voucher_sales_archive",
+      "hotspot_vouchers",
+      "hr_departments",
+      "hr_employees",
+      "inventory_movements",
+      "ip_pools",
+      "mac_reset_requests",
       "mfs_sms_inbox",
-      "webhook_settings",
+      "network_discovery_runs",
+      "network_discovery_sources",
+      "network_observations",
+      "network_topology_links",
+      "notification_history",
+      "notification_templates",
       "olt_onu_inventory",
       "olt_outage_events",
-      "router_config_backups"
+      "package_change_requests",
+      "payment_reconciliation_audit",
+      "payment_webhook_quarantine",
+      "pop_hotspot_bindings",
+      "pop_hotspot_packages",
+      "pppoe_live_sessions",
+      "pppoe_profiles",
+      "pppoe_users",
+      "public_payment_sessions",
+      "reseller_billing_accounts",
+      "reseller_ledger_entries",
+      "reseller_settlements",
+      "reseller_voucher_batches",
+      "reseller_voucher_issuance_items",
+      "router_config_backups",
+      "sms_delivery_logs",
+      "sms_notification_log",
+      "wallet_topup_requests",
+      "webhook_settings"
     ];
     for (const tbl of secondaryTenantTables) {
       const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${tbl}`]);
@@ -918,6 +959,59 @@ async function syncMultiTenantSchema() {
         await db.query(`CREATE INDEX IF NOT EXISTS idx_${tbl}_tenant_id ON ${tbl} (tenant_id)`);
         result.altered.push(tbl);
       }
+    }
+
+    // Refactor single-row tables (webhook_settings, hotspot_portal_settings) and brand_assets to per-tenant keys
+    const wsProbe = await db.query("SELECT to_regclass('public.webhook_settings') AS t");
+    if (wsProbe.rows[0]?.t) {
+      await db.query(`
+        DO $$ DECLARE c_name TEXT;
+        BEGIN
+          FOR c_name IN
+            SELECT conname FROM pg_constraint
+             WHERE conrelid = 'webhook_settings'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%id = 1%'
+          LOOP
+            EXECUTE format('ALTER TABLE webhook_settings DROP CONSTRAINT IF EXISTS %I', c_name);
+          END LOOP;
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'webhook_settings'::regclass AND conname = 'uq_webhook_settings_tenant_id') THEN
+            ALTER TABLE webhook_settings ADD CONSTRAINT uq_webhook_settings_tenant_id UNIQUE (tenant_id);
+          END IF;
+        END $$;
+      `);
+    }
+
+    const hpsProbe = await db.query("SELECT to_regclass('public.hotspot_portal_settings') AS t");
+    if (hpsProbe.rows[0]?.t) {
+      await db.query(`
+        DO $$ DECLARE c_name TEXT;
+        BEGIN
+          FOR c_name IN
+            SELECT conname FROM pg_constraint
+             WHERE conrelid = 'hotspot_portal_settings'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%id = 1%'
+          LOOP
+            EXECUTE format('ALTER TABLE hotspot_portal_settings DROP CONSTRAINT IF EXISTS %I', c_name);
+          END LOOP;
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'hotspot_portal_settings'::regclass AND conname = 'uq_hotspot_portal_settings_tenant_id') THEN
+            ALTER TABLE hotspot_portal_settings ADD CONSTRAINT uq_hotspot_portal_settings_tenant_id UNIQUE (tenant_id);
+          END IF;
+        END $$;
+      `);
+    }
+
+    const baProbe = await db.query("SELECT to_regclass('public.brand_assets') AS t");
+    if (baProbe.rows[0]?.t) {
+      await db.query(`
+        DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+        BEGIN
+          SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+            FROM pg_constraint
+           WHERE conrelid = 'brand_assets'::regclass AND contype = 'p' LIMIT 1;
+          IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+            EXECUTE format('ALTER TABLE brand_assets DROP CONSTRAINT %I', pk_name);
+            ALTER TABLE brand_assets ADD PRIMARY KEY (tenant_id, slot);
+          END IF;
+        END $$;
+      `);
     }
 
     return result;

@@ -9,7 +9,7 @@ async function recordMessage({ channel, to, message, event = "manual", status, e
     const body = String(message || "").slice(0, 4000);
     if (!recipient || !body || !["sent", "failed", "skipped"].includes(status)) return;
     const phone = normalizedChannel === "email" ? "" : recipient.slice(0, 40);
-    await db.getPool().query(
+    await db.query(
       `INSERT INTO sms_delivery_logs
        (recipient_phone, recipient_address, channel, message, event_key, status, gateway_mode, http_method, http_status, error, provider_message_id, user_type, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())`,

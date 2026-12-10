@@ -90,7 +90,7 @@ async function syncFromRouter(options = {}) {
   const secrets = onlyUsername
     ? fetchedSecrets.filter(user => String(user.name || "").trim().toLowerCase() === onlyUsername)
     : fetchedSecrets;
-  const routerId = String(process.env.ROUTER_HOST || "");
+  const routerId = require("../services/tenantContext").isRootTenant() ? String(process.env.ROUTER_HOST || "") : "";
   const summary = {
     profiles: 0, users: 0, importedCustomers: 0, existingCustomers: 0,
     skippedDeleted: [], failedUsers: [], failedCustomerImports: []
@@ -266,9 +266,7 @@ async function ingestLiveSessions(req, res) {
       });
     }
 
-    const client = await db.getPool().connect();
-    try {
-      await client.query("BEGIN");
+    const runSyncTx = async (client) => {
       // Replace the complete snapshot atomically so disconnected users do not remain online.
       await client.query("DELETE FROM pppoe_live_sessions");
       for (const session of sessions) {
@@ -292,12 +290,22 @@ async function ingestLiveSessions(req, res) {
           [session.username]
         );
       }
-      await client.query("COMMIT");
-    } catch (error) {
-      try { await client.query("ROLLBACK"); } catch (_) {}
-      throw error;
-    } finally {
-      client.release();
+    };
+    const tenantContext = require("../services/tenantContext");
+    if (tenantContext.getTenantStore()) {
+      await db.withTransaction(runSyncTx);
+    } else {
+      const client = await db.getPool().connect();
+      try {
+        await client.query("BEGIN");
+        await runSyncTx(client);
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch (_) {}
+        throw error;
+      } finally {
+        client.release();
+      }
     }
     return res.status(200).json({
       success: true, code: 200, received: body.sessions.length, stored: sessions.length,

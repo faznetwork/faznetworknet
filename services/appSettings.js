@@ -94,10 +94,15 @@ async function load(force=false,explicitTenantId=null){
    const result=await queryWithTimeout(db.query("SELECT key,value FROM tenant_settings WHERE tenant_id=$1",[tenantId]),1200);
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
    const ctx=tenantContext.getTenantContext();
-   if(!map.company_name&&ctx?.tenant?.name)map.company_name=String(ctx.tenant.name);
-   if(!map.support_phone)map.support_phone="";
-   if(!map.whatsapp_number)map.whatsapp_number="";
-   if(!map.office_address)map.office_address="";
+   if(!map.company_name)map.company_name=ctx?.tenant?.name?String(ctx.tenant.name):"ISP Workspace";
+   if(!Object.prototype.hasOwnProperty.call(map,"support_phone"))map.support_phone="";
+   if(!Object.prototype.hasOwnProperty.call(map,"whatsapp_number"))map.whatsapp_number="";
+   if(!Object.prototype.hasOwnProperty.call(map,"office_address"))map.office_address="";
+   if(!Object.prototype.hasOwnProperty.call(map,"support_hours"))map.support_hours="";
+   if(!Object.prototype.hasOwnProperty.call(map,"notification_channel_sms_enabled"))map.notification_channel_sms_enabled="false";
+   if(!Object.prototype.hasOwnProperty.call(map,"notification_channel_whatsapp_enabled"))map.notification_channel_whatsapp_enabled="false";
+   try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE tenant_id=$1 LIMIT 1",[tenantId]),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
+   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE tenant_id=$1 AND slot='logo' LIMIT 1",[tenantId]),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   }else{
    const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
@@ -119,5 +124,34 @@ async function getBrandSettings(){const s=await load();return {
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
 };}
+async function getSetting(key,explicitTenantId=null,client=null){
+ const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const q=client||db;
+ if(tenantId>1){
+  const r=await q.query("SELECT value FROM tenant_settings WHERE tenant_id=$1 AND key=$2 LIMIT 1",[tenantId,key]);
+  return r.rows?.[0]?.value??null;
+ }
+ const r=await q.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key]);
+ return r.rows?.[0]?.value??null;
+}
+async function getSettingsMap(keys,explicitTenantId=null,client=null){
+ const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const q=client||db;
+ const list=Array.isArray(keys)?keys:[keys];
+ const r=tenantId>1
+  ? await q.query("SELECT key,value FROM tenant_settings WHERE tenant_id=$1 AND key=ANY($2::varchar[])",[tenantId,list])
+  : await q.query("SELECT key,value FROM app_settings WHERE key=ANY($1::varchar[])",[list]);
+ return Object.fromEntries((r.rows||[]).map(row=>[row.key,row.value]));
+}
+async function upsertSetting(key,value,explicitTenantId=null,client=null){
+ const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const q=client||db;
+ if(tenantId>1){
+  await q.query("INSERT INTO tenant_settings(tenant_id,key,value,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(tenant_id,key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[tenantId,key,String(value??"")]);
+ }else{
+  await q.query("INSERT INTO app_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[key,String(value??"")]);
+ }
+ invalidate(tenantId);
+}
 async function getAllSettings(){return load();}
-module.exports={DEFAULTS,load,getBrandSettings,getAllSettings,invalidate,bool};
+module.exports={DEFAULTS,load,getBrandSettings,getAllSettings,getSetting,getSettingsMap,upsertSetting,invalidate,bool};

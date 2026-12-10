@@ -21,8 +21,11 @@ function safeEqualHex(left, right) {
 }
 
 async function sendSecurityNotification(user, action, req) {
-  const recipient = String(process.env.ADMIN_ALERT_EMAIL || 'faznetwork.com@gmail.com').trim();
-  if (!recipient) throw new Error('ADMIN_ALERT_EMAIL must be configured for security alerts.');
+  const tenantContext = require('../services/tenantContext');
+  const recipient = tenantContext.isRootTenant()
+    ? String(process.env.ADMIN_ALERT_EMAIL || 'faznetwork.com@gmail.com').trim()
+    : String(user?.email || '').trim();
+  if (!recipient) return { skipped: true };
   const occurredAt = new Date();
   const timestamp = occurredAt.toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short' });
   const username = String(user.username || user.name || 'unknown').slice(0, 100);
