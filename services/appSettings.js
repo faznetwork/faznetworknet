@@ -32,7 +32,19 @@ const DEFAULTS={
  router_health_cooldown_minutes:"30",
  referral_enabled:"true",
  referral_bonus_amount:"200",
- referral_min_first_payment:"0"
+ referral_min_first_payment:"0",
+ pgw_enabled:"false",
+ pgw_active_provider:"none",
+ pgw_sandbox_mode:"true",
+ pgw_allow_personal_mfs_fallback:"true",
+ pgw_bkash_app_key:"",
+ pgw_bkash_app_secret:"",
+ pgw_bkash_username:"",
+ pgw_bkash_password:"",
+ pgw_sslcommerz_store_id:"",
+ pgw_sslcommerz_store_passwd:"",
+ pgw_aamarpay_store_id:"",
+ pgw_aamarpay_signature_key:""
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}

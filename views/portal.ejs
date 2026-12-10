@@ -226,17 +226,26 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 </div>
 <div class="paysec" id="portal-mfs">
 <h3>পেমেন্ট</h3>
+<div id="portal-pgw-box" class="hidden" style="margin:0 0 14px;padding:14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff">
+<div style="font-size:12px;font-weight:800;color:#1d4ed8;margin-bottom:4px">তাৎক্ষণিক অনলাইন পেমেন্ট (Official Gateway)</div>
+<p style="margin:0 0 10px;font-size:12px;color:#334155;line-height:1.5">প্যাকেজ বেছে নিয়ে নিচের ফোন নম্বর ও নাম লিখে সরাসরি অনলাইনে পেমেন্ট করুন — কোনো TrxID কপি করতে হবে না।</p>
+<button type="button" id="portal-pgw-pay-btn" class="cta" style="margin-top:0">অনলাইনে পেমেন্ট করুন</button>
+</div>
 <div class="payrow" id="pay-row"><p style="text-align:center;font-size:13px;color:#64748b;width:100%">পেমেন্ট নম্বর লোড হচ্ছে…</p></div>
 <form id="verify-form" novalidate>
 <div class="paypanel" id="payPanel">
+<div id="portal-manual-mfs-head">
 <div class="mname"><span class="mfs-mark" id="payLogoMark"><img id="payLogoImg" class="mfs-official-logo" src="/assets/images/bkash-logo.png" alt="bKash" onerror="hideMfsMark(this)"></span><i id="payDot" style="display:none;background:#e2136e"></i><span id="payName">bKash</span> — <span id="payMethod">Send Money</span></div>
 <div class="num"><span id="payNum"><%= supportPhone %></span> <button type="button" class="copybtn" id="pay-copy">Copy</button></div>
+</div>
 <label for="amount">পাঠাতে হবে</label>
 <input id="amount" readonly placeholder="আগে একটি প্যাকেজ বেছে নিন">
+<div id="portal-manual-trx-wrap">
 <label for="trx">Payment TrxID *</label><input id="trx" type="text" required autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D">
+</div>
 <label for="phone">ফোন নম্বর *</label><input id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678">
 <label for="customer-name">আপনার নাম *</label><input id="customer-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম">
-<button class="cta" type="submit">Verify Payment</button>
+<button class="cta" id="portal-manual-verify-btn" type="submit">Verify Payment</button>
 </div>
 </form>
 <div id="receipt-card" class="hidden" aria-live="polite"><h2>পেমেন্ট রসিদ</h2><div class="receipt-row"><span>প্যাকেজ</span><strong id="receipt-package">—</strong></div><div class="receipt-row"><span>পরিমাণ</span><strong id="receipt-amount">—</strong></div><div class="receipt-row"><span>TrxID</span><strong id="receipt-trxid">—</strong></div><p id="receipt-status" class="receipt-status"></p></div>
@@ -688,6 +697,63 @@ $("qr-scan-button").addEventListener("click",function(){openQrScanner();});
 $("qr-close-button").addEventListener("click",function(){stopQrScanner();});
 $("qr-photo-button").addEventListener("click",function(){triggerNativeCameraCapture();});
 $("qr-file-input").addEventListener("change",function(e){if(e.target.files&&e.target.files[0])handleQrImageFile(e.target.files[0]);e.target.value="";});
+var portalPgwConfig={pgw_enabled:false,pgw_active_provider:"none",pgw_provider_label:"",pgw_allow_personal_mfs_fallback:true};
+function applyPortalPgwConfig(cfg){
+  portalPgwConfig=cfg||portalPgwConfig;
+  var box=$("portal-pgw-box"),btn=$("portal-pgw-pay-btn"),payRow=$("pay-row"),mfsHead=$("portal-manual-mfs-head"),trxWrap=$("portal-manual-trx-wrap"),verifyBtn=$("portal-manual-verify-btn");
+  if(box)box.classList.toggle("hidden",!portalPgwConfig.pgw_enabled);
+  if(btn&&portalPgwConfig.pgw_provider_label)btn.textContent="অনলাইনে পেমেন্ট করুন · "+portalPgwConfig.pgw_provider_label;
+  var showManual=!portalPgwConfig.pgw_enabled||portalPgwConfig.pgw_allow_personal_mfs_fallback;
+  if(payRow)payRow.classList.toggle("hidden",!showManual);
+  if(mfsHead)mfsHead.classList.toggle("hidden",!showManual);
+  if(trxWrap)trxWrap.classList.toggle("hidden",!showManual);
+  if(verifyBtn)verifyBtn.classList.toggle("hidden",!showManual);
+}
+$("portal-pgw-pay-btn").addEventListener("click",async function(){
+  var phone=normalizePhoneInput($("phone").value),customerName=$("customer-name").value.trim(),deviceMacNow=normalizePortalMac(deviceMac||$("portal-router-mac").value);
+  if(!selected||!selectedProfile){showResult("err","আগে একটি প্যাকেজ নির্বাচন করুন।");return;}
+  if(!phone||!/^01[0-9]{9}$/.test(phone)){showResult("err","সঠিক ১১ ডিজিটের বাংলাদেশি মোবাইল নম্বর দিন।");$("phone").focus();return;}
+  if(!customerName){showResult("err","আপনার নাম দিন।");$("customer-name").focus();return;}
+  $("phone").value=phone;
+  var btn=$("portal-pgw-pay-btn");
+  setBusy(btn,true,"গেটওয়েতে সংযোগ হচ্ছে…");
+  try{
+    var r=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({purpose:"hotspot_voucher",package_id:selectedProfile,mac:deviceMacNow,phone:phone,customer_name:customerName})});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok||!d.success||!d.checkout_url)throw new Error(d.message||"অনলাইন পেমেন্ট শুরু করা যায়নি।");
+    window.location.href=d.checkout_url;
+  }catch(err){
+    setBusy(btn,false);
+    showResult("err",err.message||"অনলাইন পেমেন্ট শুরু করা যায়নি।");
+  }
+});
+async function checkPortalPgwReturn(){
+  var params=new URLSearchParams(window.location.search);
+  var st=params.get("pgw_status"),tranId=params.get("tran_id"),voucherParam=params.get("voucher");
+  if(!st)return;
+  if(st==="completed"){
+    var sess=null;
+    if(tranId){
+      try{
+        var sr=await fetch("/api/pgw/session/"+encodeURIComponent(tranId),{headers:{Accept:"application/json"},cache:"no-store"});
+        var sd=await sr.json().catch(function(){return {};});
+        if(sr.ok&&sd&&sd.session)sess=sd.session;
+      }catch(e){}
+    }
+    var loginUser=(sess&&(sess.mac_address||sess.voucher_code))||voucherParam||deviceMac;
+    showReceipt((sess&&sess.package_id)||"Hotspot Package",sess?sess.amount:0,(sess&&sess.gateway_trx_id)||tranId||"—","অনলাইন পেমেন্ট সফল হয়েছে"+(loginUser&&!deviceMac?" · ভাউচার PIN: "+loginUser:" · ইন্টারনেট চালু হচ্ছে…"));
+    showResult("ok","অনলাইন পেমেন্ট সফল হয়েছে!"+(loginUser&&!deviceMac?" আপনার ভাউচার PIN: "+loginUser:" ইন্টারনেট চালু হচ্ছে…"));
+    if(loginUser&&portalLoginUrl()){
+      setTimeout(function(){postMikrotikLogin(loginUser);},600);
+    }
+  }else if(st==="cancelled"){
+    showResult("warn","অনলাইন পেমেন্ট বাতিল করা হয়েছে।");
+  }else{
+    showResult("err","অনলাইন পেমেন্ট সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
+  }
+}
 resolveDeviceMac();
+fetch("/api/pgw/public-config",{headers:{Accept:"application/json"},cache:"no-store"}).then(function(r){return r.json();}).then(function(cfg){if(cfg&&cfg.success)applyPortalPgwConfig(cfg);}).catch(function(){});
+checkPortalPgwReturn();
 fetch("/api/public/portal-config",{headers:{Accept:"application/json"},cache:"no-store"}).then(async function(response){var config=await response.json();if(!response.ok||!config.success)throw new Error(config.error||"Portal configuration unavailable");renderPortalConfig(config);}).catch(function(error){$("portal-packages").innerHTML='<p style="border-radius:12px;background:#fef2f2;padding:12px;text-align:center;font-size:13px;color:#b91c1c">'+escHtml(error.message||"Hotspot packages could not be loaded.")+'</p>';$("pay-row").innerHTML='<p style="text-align:center;font-size:13px;color:#64748b;width:100%">Payment settings unavailable.</p>';}).finally(function(){runDeviceLookup();});
 </script></body></html>

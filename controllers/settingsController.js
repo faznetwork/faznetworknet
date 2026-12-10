@@ -208,7 +208,11 @@ const SETTINGS_RULES={
  sms_template_expiry_warning:{max:1200},sms_template_payment_receipt:{max:1200},sms_template_line_block:{max:1200},sms_template_welcome:{max:1200},
  olt_outage_alert_enabled:{bool:true},olt_outage_min_offline_count:{numberMin:2,numberMax:500},olt_outage_cooldown_minutes:{numberMin:1,numberMax:1440},olt_outage_alert_phones:{max:500},olt_outage_alert_emails:{max:500},
  router_health_alert_enabled:{bool:true},router_cpu_threshold_pct:{numberMin:50,numberMax:100},router_ram_threshold_pct:{numberMin:50,numberMax:100},router_wan_threshold_pct:{numberMin:50,numberMax:100},router_health_cooldown_minutes:{numberMin:1,numberMax:1440},
- referral_enabled:{bool:true},referral_bonus_amount:{numberMin:200,numberMax:50000},referral_min_first_payment:{numberMin:0,numberMax:100000}
+ referral_enabled:{bool:true},referral_bonus_amount:{numberMin:200,numberMax:50000},referral_min_first_payment:{numberMin:0,numberMax:100000},
+ pgw_enabled:{bool:true},pgw_active_provider:{oneOf:["none","bkash_tokenized","sslcommerz","aamarpay"]},pgw_sandbox_mode:{bool:true},pgw_allow_personal_mfs_fallback:{bool:true},
+ pgw_bkash_app_key:{secret:true,encrypt:true,max:300},pgw_bkash_app_secret:{secret:true,encrypt:true,max:300},pgw_bkash_username:{max:160},pgw_bkash_password:{secret:true,encrypt:true,max:300},
+ pgw_sslcommerz_store_id:{max:160},pgw_sslcommerz_store_passwd:{secret:true,encrypt:true,max:300},
+ pgw_aamarpay_store_id:{max:160},pgw_aamarpay_signature_key:{secret:true,encrypt:true,max:300}
 };
 for(const type of ["hotspot","pppoe"])for(const event of ["payment","recharge","renewal","welcome","expiry_warning","expired"])for(const channel of ["sms","whatsapp","email"])SETTINGS_RULES["notification_rule_"+type+"_"+event+"_"+channel+"_enabled"]={bool:true};
 function validateSettingValue(key,value,rule){
@@ -228,7 +232,12 @@ function validateSettingValue(key,value,rule){
 function sanitizeSettingsOutput(map){
  const emailService=require("../services/emailService");
  const out={...map};
- for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password"])delete out[key];
+ const PGW_SECRET_KEYS=["pgw_bkash_app_key","pgw_bkash_app_secret","pgw_bkash_password","pgw_sslcommerz_store_passwd","pgw_aamarpay_signature_key"];
+ for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password",...PGW_SECRET_KEYS])delete out[key];
+ for(const key of PGW_SECRET_KEYS){
+  out[key+"_configured"]=Boolean(map[key]);
+  out[key+"_masked"]=map[key]?emailService.maskEmailSecret(map[key]):null;
+ }
  out.personal_payment_webhook_secret_configured=Boolean(map.personal_payment_webhook_secret);
  out.personal_payment_webhook_secret_masked=map.personal_payment_webhook_secret?emailService.maskEmailSecret(map.personal_payment_webhook_secret):null;
  out.email_apps_script_token_configured=Boolean(map.email_apps_script_token);
@@ -342,4 +351,4 @@ async function testWhatsApp(req,res){
 async function whatsappConnect(req,res){try{return res.set("Cache-Control","no-store").json({success:true,status:await require("../services/whatsappService").connect({freshQr:true})});}catch(error){return errorResponse(res,error,502);}}
 async function whatsappUnlink(req,res){try{return res.set("Cache-Control","no-store").json({success:true,status:await require("../services/whatsappService").unlink()});}catch(error){return errorResponse(res,error,502);}}
 
-module.exports={testNotification,testWhatsApp,testEmail,whatsappStatus,whatsappQr,whatsappConnect,whatsappUnlink,hotspotWebhookSettings,saveHotspotWebhookSettings,website:hotspotWebhookSettings,saveWebsite:saveHotspotWebhookSettings,hotspotProfiles,getHotspotProfileSettings,saveHotspotProfileSettings,saveHotspotEngine,generalSettings,saveGeneralSettings,testMikrotik,saveMikrotik,syncMikrotik,saveMfsAccounts,getAllSettings,updateSettings,publicSettings};
+module.exports={testNotification,testWhatsApp,testEmail,whatsappStatus,whatsappQr,whatsappConnect,whatsappUnlink,hotspotWebhookSettings,saveHotspotWebhookSettings,website:hotspotWebhookSettings,saveWebsite:saveHotspotWebhookSettings,hotspotProfiles,getHotspotProfileSettings,saveHotspotProfileSettings,saveHotspotEngine,generalSettings,saveGeneralSettings,testMikrotik,saveMikrotik,syncMikrotik,saveMfsAccounts,getAllSettings,updateSettings,publicSettings,sanitizeSettingsOutput};

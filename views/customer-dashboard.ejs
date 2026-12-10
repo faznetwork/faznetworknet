@@ -56,6 +56,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   <button id="pwaIosHintClose" type="button" class="rounded-lg px-2 py-1 text-blue-700 hover:bg-blue-100" aria-label="Dismiss">✕</button>
  </div>
  <div class="mb-6 flex flex-col justify-between gap-3 sm:mb-8 sm:flex-row sm:items-end"><div><p class="text-[11px] font-extrabold uppercase tracking-[.24em] text-blue-700">Your private dashboard</p><h1 class="mt-2 text-3xl font-extrabold tracking-[-.045em] text-slate-900 sm:text-[2.55rem]">Your Internet Account<span class="text-blue-600">.</span></h1><p class="mt-2 max-w-xl text-sm leading-6 text-slate-500 sm:text-[15px]">Everything about your connection, usage and billing — in one place.</p></div><div class="flex items-center gap-2 text-xs font-semibold text-slate-400"><svg class="h-4 w-4 text-blue-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Private &amp; secure account access</div></div>
+ <div id="pgwReturnBanner" role="status" class="hidden mb-4 rounded-2xl border p-4 text-sm font-semibold"></div>
  <div id="loading" class="glass rounded-3xl p-8 sm:p-12"><div class="mx-auto flex max-w-sm flex-col items-center text-center"><span class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><span class="spinner" style="border-color:#bfdbfe;border-top-color:#2563eb;width:25px;height:25px"></span></span><p class="font-bold text-slate-800">Preparing your dashboard</p><p class="mt-1 text-sm text-slate-500">Securely retrieving your subscriber details…</p></div></div>
  <div id="errorBox" role="alert" class="hidden rounded-2xl border border-rose-200 bg-rose-50 p-5 font-semibold text-rose-700"></div>
 <script>
@@ -118,6 +119,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
 (()=>{
  const $=id=>document.getElementById(id);
  let selfCareCustomer=null;
+ let selfCarePgwConfig={pgw_enabled:false,pgw_active_provider:"none",pgw_provider_label:"",pgw_allow_personal_mfs_fallback:true};
  let selfCareTickets=[];
  let selfCarePayments=[];
  let selfCareWalletHistory=[];
@@ -138,6 +140,11 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   const items=methods.filter(function(m){return String(a[m[0]]||"").trim();});
   if(!items.length)return '<p class="mt-3 text-xs text-slate-500">Please contact FAZ NETWORK support for current payment account details.</p>';
   return items.map(function(m){const key=m[0],label=m[1],src=m[2];return '<button type="button" id="walletTopup'+(key==="bkash"?"BkashBtn":"NagadBtn")+'" data-method="'+key+'" class="topup-method-card"><span class="topup-method-logo"><img src="'+src+'" alt="'+label+' logo"></span></button>';}).join("");
+ };
+ const walletTopupPgwHtml=()=>{
+  if(!selfCarePgwConfig||!selfCarePgwConfig.pgw_enabled)return "";
+  const lbl=esc(selfCarePgwConfig.pgw_provider_label||"Online Gateway");
+  return '<button type="button" id="walletTopupPgwBtn" class="pay-cta inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50"><span>Pay Online Instantly · '+lbl+'</span></button>';
  };
  const date=v=>v?FazDate.formatDate(v):"—";
  const bytes=v=>{const n=Math.max(0,Number(v)||0);if(n<1024)return n+" B";const units=["KB","MB","GB","TB"];let x=n/1024,i=-1;do{x/=i<0?1:1024;i++;}while(x>=1024&&i<3);return x.toFixed(2)+" "+units[i];};
@@ -236,6 +243,11 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   $("errorBox").classList.add("hidden");
   $("dashboard").classList.add("hidden");
   try{
+   try{
+    const pgwRes=await fetch("/api/pgw/public-config",{headers:{Accept:"application/json"},cache:"no-store"});
+    const pgwJson=await pgwRes.json().catch(()=>({}));
+    if(pgwRes.ok&&pgwJson&&pgwJson.success)selfCarePgwConfig=pgwJson;
+   }catch(_){}
    const r=await fetch("/api/customer/profile",{headers:{Accept:"application/json"},credentials:"same-origin",signal:controller.signal});
    let d={};try{d=await r.json();}catch(_){throw new Error("The server returned an invalid response. Please retry.");}
    if(r.status===401){location.href="/?customerLogin=1";return;}
@@ -291,7 +303,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
      html+='<section class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700">Wallet</p><h3 class="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900">Wallet Balance</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("wallet")+'</span></div><p class="mt-4 text-sm font-semibold text-rose-600">'+esc(walletError||"Wallet is temporarily unavailable.")+'</p><p class="mt-1 text-xs text-slate-500">Your wallet balance and history could not be loaded. The rest of your dashboard is unaffected.</p></section>';
     }else{
      html+='<section class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700">Wallet</p><h3 class="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900">Wallet Balance</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("wallet")+'</span></div><div class="mt-5 flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-semibold text-slate-500">Available balance</p><p class="mt-1.5 text-3xl font-extrabold tracking-tight text-slate-900">'+money(walletBalance)+'</p></div><div>'+pill(walletPlanPrice>0?(walletPlanName?walletPlanName+" · ":"")+"Plan fee "+money(walletPlanPrice)+(walletCanRenew?" · Renewal covered":" · Renewal not covered"):"Plan fee not set",walletPlanPrice>0?(walletCanRenew?"good":"warn"):"warn")+'</div></div>'
-     +'<div class="mt-5 space-y-3"><p class="text-xs font-extrabold text-slate-700">Top up your wallet</p><p class="text-xs leading-5 text-slate-500">Enter the amount, then choose bKash or Nagad to pay securely.</p><input id="walletTopupAmount" type="number" min="100" step="0.01" required autocomplete="off" class="field w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm font-semibold text-slate-800 placeholder:font-medium placeholder:text-slate-400" placeholder="Amount (min ৳100)"><label class="flex items-start gap-2 text-xs leading-5 text-slate-600"><input id="walletTopupTerms" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"><span>I agree to the <a href="/terms" target="_blank" rel="noopener" class="font-extrabold text-blue-700 underline">Terms &amp; Conditions</a></span></label><p id="walletTopupTermsPrompt" role="status" class="text-xs font-semibold text-slate-500">Please accept the Terms &amp; Conditions to continue.</p><div id="walletTopupMethods" class="grid grid-cols-2 gap-2">'+walletTopupMethodsHtml(c)+'</div></div>'
+     +'<div class="mt-5 space-y-3"><p class="text-xs font-extrabold text-slate-700">Top up your wallet</p><p class="text-xs leading-5 text-slate-500">Enter the amount, then choose bKash or Nagad to pay securely.</p><input id="walletTopupAmount" type="number" min="100" step="0.01" required autocomplete="off" class="field w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm font-semibold text-slate-800 placeholder:font-medium placeholder:text-slate-400" placeholder="Amount (min ৳100)"><label class="flex items-start gap-2 text-xs leading-5 text-slate-600"><input id="walletTopupTerms" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"><span>I agree to the <a href="/terms" target="_blank" rel="noopener" class="font-extrabold text-blue-700 underline">Terms &amp; Conditions</a></span></label><p id="walletTopupTermsPrompt" role="status" class="text-xs font-semibold text-slate-500">Please accept the Terms &amp; Conditions to continue.</p>'+walletTopupPgwHtml()+'<div id="walletTopupMethods" class="'+((selfCarePgwConfig&&selfCarePgwConfig.pgw_enabled&&!selfCarePgwConfig.pgw_allow_personal_mfs_fallback)?"hidden ":"")+'grid grid-cols-2 gap-2">'+walletTopupMethodsHtml(c)+'</div></div>'
      +'<div class="mt-5 border-t border-slate-100 pt-5"><p class="text-xs font-extrabold text-slate-700">Renew from wallet</p><p class="mt-1 text-xs leading-5 text-slate-500">Pay your '+(walletPlanName?esc(walletPlanName)+" ":"")+'plan fee of '+money(walletPlanPrice)+' from your wallet balance.</p>'+(walletPlanPrice>0&&!walletCanRenew?'<p class="mt-2 text-xs font-bold text-amber-700">Top up '+money(walletShortfall)+' more to renew</p>':'')+'<button id="walletRenewBtn" type="button" data-plan-price="'+walletPlanPrice+'" '+(walletCanRenew?"":"disabled")+' class="pay-cta mt-3 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50">'+icon("refresh","h-4 w-4")+'<span>Renew Plan with Wallet</span></button><div id="walletRenewResult" role="status" class="mt-3 hidden rounded-xl p-4 text-sm font-semibold"></div></div>'
      +'<div class="mt-5 border-t border-slate-100 pt-5"><p class="text-xs font-extrabold text-slate-700">Auto-renew from wallet</p><p class="mt-1 text-xs leading-5 text-slate-500">When your plan expires, we will renew it from your wallet balance if it covers the plan fee.</p><label class="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-3"><span class="text-xs font-extrabold text-slate-700">Auto-renew from wallet</span><input id="walletAutoRenewToggle" type="checkbox" '+(walletAutoRenew?'checked':'')+' class="h-5 w-5 shrink-0 accent-blue-600"></label><p id="walletAutoRenewStatus" role="status" class="mt-2 text-xs font-semibold text-slate-500"></p></div></section>';
     }
@@ -319,6 +331,23 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
    $("renewForm")?.addEventListener("submit",async e=>{e.preventDefault();await submitPayment("/api/customer/renew",{trxId:$("renewTrx").value.trim()},"renewResult","renewBtn","Verify & Renew Line")});
    $("walletTopupBkashBtn")?.addEventListener("click",function(){openTopupModal("bkash");});
    $("walletTopupNagadBtn")?.addEventListener("click",function(){openTopupModal("nagad");});
+   $("walletTopupPgwBtn")?.addEventListener("click",async function(){
+    const terms=$("walletTopupTerms");if(terms&&!terms.checked){syncTopupTerms();return;}
+    const amtInput=$("walletTopupAmount"),promptEl=$("walletTopupTermsPrompt");
+    const amt=Number(amtInput?amtInput.value:0);
+    if(!(amt>=100)){if(promptEl){promptEl.classList.remove("hidden");promptEl.textContent="Minimum wallet top-up is ৳100.";}if(amtInput)amtInput.focus();return;}
+    const btn=$("walletTopupPgwBtn"),oldHtml=btn.innerHTML;
+    btn.disabled=true;btn.innerHTML='<span class="spinner" aria-hidden="true"></span><span>Redirecting to Gateway…</span>';
+    try{
+     const resp=await fetch("/api/pgw/initiate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({purpose:"wallet_topup",amount:amt})});
+     const data=await resp.json().catch(()=>({}));
+     if(!resp.ok||!data.success||!data.checkout_url)throw new Error(data.message||"Unable to start online top-up.");
+     window.location.href=data.checkout_url;
+    }catch(err){
+     btn.disabled=false;btn.innerHTML=oldHtml;
+     if(promptEl){promptEl.classList.remove("hidden");promptEl.textContent=err.message||"Online top-up could not be started.";}
+    }
+   });
    syncTopupTerms();
    $("walletTopupTerms")?.addEventListener("change",syncTopupTerms);
    $("walletRenewBtn")?.addEventListener("click",async()=>{const btn=$("walletRenewBtn");if(!btn||btn.disabled)return;const price=Number(btn.dataset.planPrice||0);if(!window.confirm("Renew your plan for "+money(price)+" from your wallet?"))return;const key=(typeof crypto!=="undefined"&&crypto.randomUUID)?crypto.randomUUID():"wallet-renew-"+Date.now()+"-"+Math.random().toString(36).slice(2);const box=$("walletRenewResult");box.className="mt-3 rounded-xl bg-slate-100 p-4 text-sm font-semibold";box.textContent="Renewing from wallet…";btn.disabled=true;let renewed=false;try{const r=await fetch("/api/customer/wallet/renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","Idempotency-Key":key},credentials:"same-origin",body:JSON.stringify({idempotencyKey:key})});let d={};try{d=await r.json();}catch(_){throw new Error("The server returned an invalid response. Please retry.");}if(!r.ok||!d.success)throw new Error(d.message||"Wallet renewal failed.");box.className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-800";box.textContent="Plan renewed to "+(d.newExpiration?date(d.newExpiration):"your new expiry date")+". New wallet balance: "+money(d.balance)+".";renewed=true;setTimeout(load,1000);}catch(err){box.className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700";box.textContent=err.message||"Wallet renewal failed.";}finally{if(!renewed)btn.disabled=false;}});
@@ -415,7 +444,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
  const TOPUP_METHODS={bkash:{name:"bKash",color:"#E2136E",logo:"/img/mfs/bkash-logo.png"},nagad:{name:"Nagad",color:"#F6921E",logo:"/img/mfs/nagad-logo.png"}};
  function topupShowStep(n){[1,2,3].forEach(function(i){const p=$("walletTopupStep"+i+"Panel");if(p)p.classList.toggle("hidden",i!==n);const s=$("walletTopupStep"+i);if(s)s.className="topup-step"+(i===n?" topup-step-active":i<n?" topup-step-done":"");});}
  function topupReset(){topupState.method=null;topupState.channel="send_money";topupState.verificationToken=null;if(topupState.otpTimer){clearTimeout(topupState.otpTimer);topupState.otpTimer=null;}if(topupState.resendTimer){clearInterval(topupState.resendTimer);topupState.resendTimer=null;}const amt=$("walletTopupModalAmount");if(amt)amt.value="";const otp=$("walletTopupOtpCode");if(otp)otp.value="";const trx=$("walletTopupTrx");if(trx)trx.value="";const res=$("walletTopupResult");if(res){res.className="mt-3 hidden rounded-xl p-4 text-sm font-semibold";res.textContent="";}const st=$("walletTopupOtpStatus");if(st)st.textContent="Code expires in 10 minutes.";const rb=$("walletTopupOtpResendBtn");if(rb){rb.disabled=false;rb.textContent="Resend OTP";}topupShowStep(1);}
- function syncTopupTerms(){const terms=$("walletTopupTerms");const accepted=terms?terms.checked:false;["walletTopupBkashBtn","walletTopupNagadBtn"].forEach(function(id){const btn=$(id);if(btn)btn.disabled=!accepted;});const prompt=$("walletTopupTermsPrompt");if(prompt)prompt.classList.toggle("hidden",accepted);}
+ function syncTopupTerms(){const terms=$("walletTopupTerms");const accepted=terms?terms.checked:false;["walletTopupBkashBtn","walletTopupNagadBtn","walletTopupPgwBtn"].forEach(function(id){const btn=$(id);if(btn)btn.disabled=!accepted;});const prompt=$("walletTopupTermsPrompt");if(prompt)prompt.classList.toggle("hidden",accepted);}
  function openTopupModal(method){const meta=TOPUP_METHODS[method];if(!meta)return;const terms=$("walletTopupTerms");if(terms&&!terms.checked){syncTopupTerms();return;}const num=selfCareCustomer&&selfCareCustomer.paymentAccounts?String(selfCareCustomer.paymentAccounts[method]||"").trim():"";if(!num)return;topupReset();topupState.method=method;const header=$("walletTopupMethodHeader");if(header)header.style.background=meta.color;const logo=$("walletTopupMethodLogo");if(logo){logo.src=meta.logo;logo.alt=meta.name;}const wa=selfCareCustomer?(selfCareCustomer.whatsappPhone||selfCareCustomer.phone||""):"";const waEl=$("walletTopupWhatsapp");if(waEl)waEl.value=wa;const srcAmt=$("walletTopupAmount");const amt=$("walletTopupModalAmount");if(amt&&srcAmt&&srcAmt.value)amt.value=srcAmt.value;const label=$("walletTopupAmountLabel");if(label)label.textContent=money(Number(amt&&amt.value?amt.value:0));const modal=$("walletTopupModal");if(modal){modal.classList.remove("hidden");modal.classList.add("flex");}document.body.style.overflow="hidden";topupShowStep(1);}
  function closeTopupModal(){const modal=$("walletTopupModal");if(modal){modal.classList.add("hidden");modal.classList.remove("flex");}document.body.style.overflow="";topupReset();}
  function topupStartResendCooldown(seconds){const btn=$("walletTopupOtpResendBtn");if(!btn)return;let left=Math.max(0,Math.round(seconds||60));btn.disabled=true;if(topupState.resendTimer)clearInterval(topupState.resendTimer);const tick=function(){if(left<=0){btn.disabled=false;btn.textContent="Resend OTP";if(topupState.resendTimer){clearInterval(topupState.resendTimer);topupState.resendTimer=null;}return;}btn.textContent="Resend OTP in "+left+"s";left--;};tick();topupState.resendTimer=setInterval(tick,1000);}
@@ -442,6 +471,34 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
  }
  $("logoutBtn").addEventListener("click",async()=>{await fetch("/api/customer/logout",{method:"POST"}).catch(()=>{});location.href="/";});
  if($("year"))$("year").textContent=new Date().getFullYear();load();
+ (async function checkSelfCarePgwReturn(){
+  const params=new URLSearchParams(window.location.search);
+  const st=params.get("pgw_status"),tranId=params.get("tran_id");
+  const banner=$("pgwReturnBanner");
+  if(!st||!banner)return;
+  try{window.history.replaceState({},document.title,window.location.pathname);}catch(_){}
+  if(st==="completed"){
+   let detailText="Your online payment has been verified and credited automatically.";
+   if(tranId){
+    try{
+     const sr=await fetch("/api/pgw/session/"+encodeURIComponent(tranId),{headers:{Accept:"application/json"},cache:"no-store"});
+     const sd=await sr.json().catch(()=>({}));
+     if(sr.ok&&sd&&sd.session){
+      const sess=sd.session;
+      detailText=(sess.purpose==="wallet_topup"?"Wallet top-up":"Bill payment")+" of "+money(sess.amount)+" completed"+(sess.gateway_trx_id?" (Gateway TrxID: "+sess.gateway_trx_id+")":"")+".";
+     }
+    }catch(_){}
+   }
+   banner.className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-800";
+   banner.textContent=detailText;
+  }else if(st==="cancelled"){
+   banner.className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-800";
+   banner.textContent="Online payment was cancelled. No charge was made.";
+  }else{
+   banner.className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700";
+   banner.textContent="Online payment could not be completed. Please try again.";
+  }
+ })();
 
  // Refer & Earn card loader (appended cleanly inside #dashboard once customer profile loads)
  async function loadReferralCard(){

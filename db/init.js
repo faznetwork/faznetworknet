@@ -639,6 +639,46 @@ async function syncReferralSchema() {
   }
 }
 
+async function syncPgwSchema() {
+  const result = { created: [], skipped: false, error: null };
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS pgw_checkout_sessions (
+        id BIGSERIAL PRIMARY KEY,
+        tran_id VARCHAR(100) NOT NULL UNIQUE,
+        provider VARCHAR(32) NOT NULL CHECK (provider IN ('bkash_tokenized', 'sslcommerz', 'aamarpay')),
+        purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('bill_payment', 'wallet_topup', 'hotspot_voucher')),
+        customer_id BIGINT,
+        package_id VARCHAR(120),
+        mac_address VARCHAR(80),
+        amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+        currency VARCHAR(10) NOT NULL DEFAULT 'BDT',
+        status VARCHAR(20) NOT NULL DEFAULT 'initiated' CHECK (status IN ('initiated', 'pending', 'completed', 'failed', 'cancelled')),
+        gateway_payment_id VARCHAR(160),
+        gateway_trx_id VARCHAR(160),
+        gateway_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        credited_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_status_created ON pgw_checkout_sessions (status, created_at DESC)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_customer ON pgw_checkout_sessions (customer_id) WHERE customer_id IS NOT NULL");
+    result.created.push("pgw_checkout_sessions");
+
+    const txProbe = await db.query("SELECT to_regclass('public.transactions') AS t");
+    if (txProbe.rows[0]?.t) {
+      try {
+        await db.query("ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_channel_check");
+        await db.query("ALTER TABLE transactions ADD CONSTRAINT transactions_channel_check CHECK(channel IN ('bkash','nagad','rocket','upay','cash','sslcommerz','aamarpay'))");
+      } catch (_) {}
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -662,10 +702,11 @@ async function initializeDatabase() {
   await syncRouterBackupAndHandoverTables();
   await syncInventoryAndDispatchSchema();
   await syncReferralSchema();
+  await syncPgwSchema();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

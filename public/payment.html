@@ -31,10 +31,17 @@
     <section class="bill-card" id="bill-card" aria-live="polite">
       <div class="bill-head"><div><strong id="bill-name">Subscriber</strong><small id="bill-username"></small></div><div class="bill-amount" id="bill-amount">0</div></div>
       <div class="bill-meta"><span class="pill" id="bill-plan">Plan</span><span class="pill" id="bill-expiry">Expiry</span><span class="pill" id="bill-status">Status</span></div>
-      <p class="hint">Pay the exact bill amount using an available MFS provider. <strong>Enter your Username / Customer ID as the Reference during Send Money — this is MANDATORY for auto-renewal.</strong> Payments without a Reference cannot be matched automatically — contact support with your TrxID so it can be verified. Your renewal will be processed after the server verifies the transaction ID.</p>
-      <h3 style="font-size:13px;margin:18px 0 0">Select Payment Method</h3>
-      <div id="pppoe-mfs" class="mfs-grid" aria-label="Choose mobile financial service provider"></div>
-      <button class="btn btn-primary btn-block" id="pppoe-pay" type="button" disabled style="margin-top:14px">Continue to Payment</button>
+      <div id="pgw-online-box" style="display:none;margin-top:16px;padding:14px;border:1px solid #bfdbfe;border-radius:12px;background:#eff6ff">
+        <div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1d4ed8">Instant Online Checkout</div>
+        <p class="hint" style="margin:5px 0 12px;color:#334155">Pay securely online with instant automatic renewal — no manual TrxID entry required.</p>
+        <button class="btn btn-primary btn-block" id="pgw-pay-btn" type="button">Pay Online Instantly</button>
+      </div>
+      <div id="personal-mfs-section">
+        <p class="hint">Pay the exact bill amount using an available MFS provider. <strong>Enter your Username / Customer ID as the Reference during Send Money — this is MANDATORY for auto-renewal.</strong> Payments without a Reference cannot be matched automatically — contact support with your TrxID so it can be verified. Your renewal will be processed after the server verifies the transaction ID.</p>
+        <h3 style="font-size:13px;margin:18px 0 0">Select Payment Method</h3>
+        <div id="pppoe-mfs" class="mfs-grid" aria-label="Choose mobile financial service provider"></div>
+        <button class="btn btn-primary btn-block" id="pppoe-pay" type="button" disabled style="margin-top:14px">Continue to Payment</button>
+      </div>
     </section>
   </div></div>
   <p class="footer">🔒 Payments are verified securely on the server. Each transaction ID can only be used once.<br>Need help? Contact <a id="whatsapp-support-link" href="https://wa.me/8801339932887" rel="noopener noreferrer" target="_blank">WhatsApp Support</a> · FAZ NETWORK</p>
@@ -65,7 +72,7 @@ const PROVIDERS=[
 {id:"rocket",name:"Rocket",color:"#832b73",logo:'<img src="/assets/images/rocket-logo.png" alt="Rocket" class="mfs-official-logo">'},
 {id:"upay",name:"Upay",color:"#0054a6",logo:'<img src="/assets/images/upay-logo.png" alt="Upay" class="mfs-official-logo">'}
 ];
-let config={mfs:[],accounts:{},verificationMethod:"transactionId"},selectedProvider="",subscriber=null,paymentSessionId="",expiresAt=0,timerHandle=null,busy=false;
+let config={mfs:[],accounts:{},verificationMethod:"transactionId",pgw:{pgw_enabled:false,pgw_active_provider:"none",pgw_provider_label:"",pgw_allow_personal_mfs_fallback:true}},selectedProvider="",subscriber=null,paymentSessionId="",expiresAt=0,timerHandle=null,busy=false;
 function showStatus(message,type="info"){const box=$("status");box.textContent=message;box.className="status visible "+type;box.scrollIntoView({behavior:"smooth",block:"nearest"});}
 function clearStatus(){const box=$("status");box.textContent="";box.className="status";}
 function money(n){return ""+Number(n||0).toLocaleString("en-BD",{maximumFractionDigits:2});}
@@ -83,14 +90,66 @@ function stopTimer(){if(timerHandle)clearInterval(timerHandle);timerHandle=null;
 function applyVerificationMethod(method){config.verificationMethod=method==="senderPhoneNumber"?"senderPhoneNumber":"transactionId";const phoneMode=config.verificationMethod==="senderPhoneNumber";$("trx-field").hidden=phoneMode;$("sender-phone-field").hidden=!phoneMode;$("trx-id").required=!phoneMode;$("sender-phone").required=phoneMode;$("verify-payment").textContent=phoneMode?"Find Payment & Renew":"Verify TrxID & Renew";$("modal-hint").textContent=phoneMode?"Enter the phone number you sent the money from. We will match the incoming SMS by provider and exact amount.":"Enter the TrxID from the payment confirmation SMS.";}
 async function openPayment(){const account=config.accounts?.[selectedProvider];if(!subscriber||!selectedProvider||!account){showStatus("Check your bill and select an available payment method first.","error");return;}const payButton=$("pppoe-pay");payButton.disabled=true;payButton.textContent="Starting Payment Session…";try{const session=await api("/api/public/payment/session",{method:"POST",body:JSON.stringify({username:subscriber.username,provider:selectedProvider})});paymentSessionId=session.paymentSessionId;if(!paymentSessionId)throw new Error("A secure payment session could not be created.");if(session.provider&&session.provider!==selectedProvider)throw new Error("The server returned a different payment provider. Please select your provider again.");const provider=PROVIDERS.find(p=>p.id===selectedProvider);const modal=$("payment-modal");modal.querySelector(".modal").dataset.provider=provider.id;$("modal-provider-logo").innerHTML=provider.logo;$("modal-provider-logo").setAttribute("aria-label",provider.name+" brand logo");$("modal-title").textContent=provider.name+" Payment";$("modal-subtitle").textContent="Secure broadband bill payment";$("modal-amount").textContent="৳"+money(session.amount??subscriber.amount);$("receiving-number").textContent=session.receivingNumber||account;const phoneMode=(session.verificationMethod||config.verificationMethod)==="senderPhoneNumber";applyVerificationMethod(phoneMode?"senderPhoneNumber":"transactionId");$("modal-hint").textContent="Enter your Username / Customer ID as the Reference when you Send Money — mandatory for auto-renewal. "+(phoneMode?"Enter the phone number you sent the money from. We will match the incoming SMS by provider and exact amount.":"Enter the TrxID from the payment confirmation SMS.");$("payment-instructions").textContent="How to Send Money\n1. Open "+provider.name+" and choose Send Money.\n2. Send exactly ৳"+money(session.amount??subscriber.amount)+" to the receiving number below.\n3. Your Reference: "+(session.reference||subscriber.username)+" — enter exactly this as the Reference when you Send Money. This is MANDATORY for auto-renewal; without it your payment cannot be matched automatically — contact support with your TrxID so it can be verified.\n4. Keep the payment confirmation SMS. "+(phoneMode?"Enter the phone number you sent the money from; the server will match the incoming SMS by provider and exact amount.":"Enter the TrxID shown in the confirmation SMS.")+"\nPayments are verified against incoming SMS records before your broadband account is renewed. Use Send Money, not Cash Out."; $("trx-id").value="";$("sender-phone").value="";$("verify-payment").disabled=false;modal.classList.add("open");startTimer();setTimeout(()=>$(phoneMode?"sender-phone":"trx-id").focus({preventScroll:true}),100);}catch(error){showStatus(error.message||"Unable to start a payment session.","error");}finally{payButton.disabled=!subscriber||!selectedProvider;payButton.textContent="Continue to Payment";}}
 function closeModal(){if(busy)return;$("payment-modal").classList.remove("open");stopTimer();paymentSessionId="";}
-async function loadConfig(){try{const portal=await api("/api/public/payment/settings");config.mfs=Array.isArray(portal.mfs)?portal.mfs:[];config.accounts=portal.accounts||{};config.verificationMethod=portal.verificationMethod==="senderPhoneNumber"?"senderPhoneNumber":"transactionId";renderProviders();}catch(error){renderProviders();showStatus(error.message,"error");}}
+async function loadConfig(){
+ try{
+  const [portal,pgwCfg]=await Promise.all([
+   api("/api/public/payment/settings"),
+   api("/api/pgw/public-config").catch(()=>({pgw_enabled:false,pgw_allow_personal_mfs_fallback:true}))
+  ]);
+  config.mfs=Array.isArray(portal.mfs)?portal.mfs:[];
+  config.accounts=portal.accounts||{};
+  config.verificationMethod=portal.verificationMethod==="senderPhoneNumber"?"senderPhoneNumber":"transactionId";
+  config.pgw=pgwCfg||config.pgw;
+  const pgwBox=$("pgw-online-box"),mfsSec=$("personal-mfs-section"),pgwBtn=$("pgw-pay-btn");
+  if(pgwBox)pgwBox.style.display=config.pgw.pgw_enabled?"block":"none";
+  if(pgwBtn&&config.pgw.pgw_provider_label)pgwBtn.textContent="Pay Online Instantly · "+config.pgw.pgw_provider_label;
+  if(mfsSec)mfsSec.style.display=(!config.pgw.pgw_enabled||config.pgw.pgw_allow_personal_mfs_fallback)?"block":"none";
+  renderProviders();
+ }catch(error){renderProviders();showStatus(error.message,"error");}
+}
+async function startPgwBillCheckout(){
+ if(!subscriber||!subscriber.username){showStatus("Check your bill first.","error");return;}
+ const btn=$("pgw-pay-btn"),oldText=btn.textContent;
+ btn.disabled=true;btn.innerHTML='<span class="loading"></span> Redirecting to Gateway…';
+ try{
+  const res=await api("/api/pgw/initiate",{method:"POST",body:JSON.stringify({purpose:"bill_payment",username:subscriber.username,origin:"payment"})});
+  if(!res.checkout_url)throw new Error("Payment gateway did not return a checkout link.");
+  window.location.href=res.checkout_url;
+ }catch(error){
+  btn.disabled=false;btn.textContent=oldText;
+  showStatus(error.message||"Unable to start online payment.","error");
+ }
+}
+async function checkPgwReturnBanner(){
+ const params=new URLSearchParams(window.location.search);
+ const st=params.get("pgw_status"),tranId=params.get("tran_id");
+ if(!st)return;
+ try{
+  const cleanUrl=window.location.pathname;
+  window.history.replaceState({},document.title,cleanUrl);
+ }catch(_){}
+ if(st==="completed"&&tranId){
+  try{
+   const s=await api("/api/pgw/session/"+encodeURIComponent(tranId));
+   const sess=s.session||{};
+   showStatus("Online payment completed! Amount: ৳"+money(sess.amount)+(sess.gateway_trx_id?" · Gateway TrxID: "+sess.gateway_trx_id:"")+" · Your broadband account has been renewed.","success");
+   return;
+  }catch(_){}
+  showStatus("Online payment verified and completed! Your broadband account has been renewed.","success");
+ }else if(st==="cancelled"){
+  showStatus("Online payment was cancelled. No charge was made.","info");
+ }else{
+  showStatus("Online payment could not be completed. Please try again or use another payment method.","error");
+ }
+}
 $("subscriber-form").addEventListener("submit",async e=>{e.preventDefault();clearStatus();const btn=$("check-bill");btn.disabled=true;btn.innerHTML='<span class="loading"></span> Checking Bill…';$("bill-card").classList.remove("visible");subscriber=null;$("pppoe-pay").disabled=true;try{const data=await api("/api/public/payment/check-bill",{method:"POST",body:JSON.stringify({subscriberId:$("subscriber-id").value.trim()})});subscriber=data.subscriber;if(!subscriber||!subscriber.username)throw new Error("Subscriber information could not be loaded. Please check your username or ID.");$("bill-name").textContent=subscriber.name||subscriber.username;$("bill-username").textContent=subscriber.username;$("bill-amount").textContent=money(subscriber.amount);$("bill-plan").textContent="Plan: "+(subscriber.package||"—");$("bill-expiry").textContent="Expiry: "+(subscriber.expiryDate||"Not available");$("bill-status").textContent="Status: "+(subscriber.status||"Unknown");$("bill-card").classList.add("visible");$("pppoe-pay").disabled=!selectedProvider;showStatus("Subscriber found. Review the bill amount and select a payment method.","success");}catch(error){showStatus(error.message,"error");}finally{btn.disabled=false;btn.textContent="Check Bill";}});
 $("pppoe-pay").addEventListener("click",openPayment);
+$("pgw-pay-btn")?.addEventListener("click",startPgwBillCheckout);
 $("close-modal").addEventListener("click",closeModal);$("payment-modal").addEventListener("click",e=>{if(e.target===$("payment-modal"))closeModal();});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("payment-modal").classList.contains("open"))closeModal();});
 $("copy-number").addEventListener("click",async()=>{const number=$("receiving-number").textContent;try{await navigator.clipboard.writeText(number);$("copy-number").textContent="Copied ✓";}catch(_){const range=document.createRange();range.selectNodeContents($("receiving-number"));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);$("copy-number").textContent="Number selected";}setTimeout(()=>$("copy-number").textContent="Copy Number",1800);});
 $("payment-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;if(Date.now()>=expiresAt){showStatus("The payment session has expired. Start a new payment session.","error");return;}const phoneMode=config.verificationMethod==="senderPhoneNumber";const payload={paymentSessionId};if(phoneMode){payload.senderPhoneNumber=$("sender-phone").value.trim();if(!payload.senderPhoneNumber){$("sender-phone").focus();return;}}else{payload.transactionId=$("trx-id").value.trim().toUpperCase();if(!payload.transactionId){$("trx-id").focus();return;}}const btn=$("verify-payment");busy=true;btn.disabled=true;btn.innerHTML='<span class="loading"></span> Matching Payment…';try{const data=await api("/api/public/payment/confirm",{method:"POST",body:JSON.stringify(payload)});$("payment-modal").classList.remove("open");stopTimer();$("bill-expiry").textContent="Expiry: "+(data.expiration||"Renewed");$("bill-status").textContent="Status: Active";showStatus(data.message||"Payment verified and renewal completed.","success");}catch(error){showStatus(error.message||"Payment verification failed. Please check your payment details and try again.","error");}finally{busy=false;btn.disabled=Date.now()>=expiresAt;btn.textContent=phoneMode?"Find Payment & Renew":"Verify TrxID & Renew";}});
 async function loadSupportLink(){try{const s=await api("/api/settings/public");const st=(s&&s.settings)||{};let wa=String(st.whatsapp_number||"").replace(/\D/g,"");if(wa.indexOf("0")===0)wa="880"+wa.slice(1);if(!wa){let ph=String(st.support_phone||"").replace(/\D/g,"");if(ph.indexOf("0")===0)wa="880"+ph.slice(1);else wa=ph;}if(wa){const a=$("whatsapp-support-link");if(a)a.href="https://wa.me/"+wa;}}catch(_){}}
-loadConfig();loadSupportLink();
+loadConfig();loadSupportLink();checkPgwReturnBanner();
 })();
 </script>
 </body>

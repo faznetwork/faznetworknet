@@ -283,7 +283,7 @@ async function dynamicWebhook(req,res,next){
 async function list(req,res){
  try{
   const gateway=String(req.query.gateway||req.query.channel||"all").trim().toLowerCase();
-  const allowedGateways=["all","bkash","nagad","rocket","upay"];
+  const allowedGateways=["all","bkash","nagad","rocket","upay","sslcommerz","aamarpay"];
   if(!allowedGateways.includes(gateway))return res.status(400).json({success:false,error:"Invalid payment gateway filter."});
   const serviceType=String(req.query.service_type||"all").trim().toLowerCase();
   if(!["all","pppoe","hotspot"].includes(serviceType))return res.status(400).json({success:false,error:"Invalid payment service_type filter."});
@@ -298,7 +298,7 @@ async function list(req,res){
   // is the read-path guard, so a stale row can never surface in
   // /admin/payments/all even if the CHECK has not applied yet.
   conditions.push("t.status IN ('processed','PAID','processing')");
-  if(["bkash","nagad","rocket","upay"].includes(gateway)){filterParams.push(gateway);conditions.push("t.channel=$"+filterParams.length);}
+  if(["bkash","nagad","rocket","upay","sslcommerz","aamarpay"].includes(gateway)){filterParams.push(gateway);conditions.push("t.channel=$"+filterParams.length);}
   // The hotspot_vouchers EXISTS below must only run when the transaction
   // actually names a user/MAC: without the non-empty guard, a NULL
   // matched_username on an unmatched row COALESCEs to '' on both sides and

@@ -517,7 +517,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS last_disconnect_reason VARCHAR(25
 ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_status_check;
 ALTER TABLE customers ADD CONSTRAINT customers_status_check CHECK(status IN ('active','inactive','left','expired','suspended'));
 ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_channel_check;
-ALTER TABLE transactions ADD CONSTRAINT transactions_channel_check CHECK(channel IN ('bkash','nagad','rocket','upay','cash'));
+ALTER TABLE transactions ADD CONSTRAINT transactions_channel_check CHECK(channel IN ('bkash','nagad','rocket','upay','cash','sslcommerz','aamarpay'));
 ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_status_check;
 -- Hotspot verification claims a transaction before calling RouterOS; keep this state durable on ambiguous failures.
 ALTER TABLE transactions ADD CONSTRAINT transactions_status_check CHECK(status IN ('processed','PAID','processing'));
@@ -642,6 +642,27 @@ CREATE TABLE IF NOT EXISTS customer_referrals (
   CHECK (referrer_customer_id <> referred_customer_id)
 );
 CREATE INDEX IF NOT EXISTS idx_customer_referrals_referrer ON customer_referrals (referrer_customer_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pgw_checkout_sessions (
+  id BIGSERIAL PRIMARY KEY,
+  tran_id VARCHAR(100) NOT NULL UNIQUE,
+  provider VARCHAR(32) NOT NULL CHECK (provider IN ('bkash_tokenized', 'sslcommerz', 'aamarpay')),
+  purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('bill_payment', 'wallet_topup', 'hotspot_voucher')),
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  package_id VARCHAR(120),
+  mac_address VARCHAR(80),
+  amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+  currency VARCHAR(10) NOT NULL DEFAULT 'BDT',
+  status VARCHAR(20) NOT NULL DEFAULT 'initiated' CHECK (status IN ('initiated', 'pending', 'completed', 'failed', 'cancelled')),
+  gateway_payment_id VARCHAR(160),
+  gateway_trx_id VARCHAR(160),
+  gateway_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  credited_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_status_created ON pgw_checkout_sessions (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_customer ON pgw_checkout_sessions (customer_id) WHERE customer_id IS NOT NULL;
 
 
 -- Enterprise customer 360 audit trail.
