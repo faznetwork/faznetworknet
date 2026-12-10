@@ -258,8 +258,8 @@ test("customer-facing jargon is gone from index, portal, payment and dashboard",
   assert.ok(index.includes("where your device is registered."));
   assert.ok(dashboard.includes("Home Fiber subscriber"));
   assert.ok(dashboard.includes("renew your broadband line"));
-  assert.ok(dashboard.includes('href="/payment">Pay Bill'));
-  assert.ok(dashboard.includes('href="/payment">Pay Bill →</a>'));
+  assert.ok(dashboard.includes('href="/payment" data-key="pay_bill">Pay Bill</a>'), "footer Pay Bill link is tagged for translation");
+  assert.ok(dashboard.includes('href="/payment"><span data-key="pay_bill">Pay Bill</span> →</a>'), "hero Pay Bill link keeps its arrow and is tagged for translation");
 });
 
 test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device warning", () => {
@@ -281,8 +281,8 @@ test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device
 
 test("payment page uses broadband wording and loads WhatsApp from public settings", () => {
   const payment = read("public/payment.html");
-  assert.ok(payment.includes("<h2>Broadband Bill Payment</h2>"));
-  assert.ok(payment.includes("<label for=\"subscriber-id\">Subscriber Username / ID</label>"));
+  assert.ok(payment.includes('<h2 data-key="broadband_bill_payment">Broadband Bill Payment</h2>'), "broadband heading is tagged for translation");
+  assert.ok(payment.includes('<label for="subscriber-id" data-key="subscriber_username_id">Subscriber Username / ID</label>'), "subscriber label is tagged for translation");
   assert.ok(payment.includes('id="whatsapp-support-link"'));
   assert.ok(payment.includes('/api/settings/public'), "WhatsApp link must be set from /api/settings/public");
   assert.ok(payment.includes("loadSupportLink"));

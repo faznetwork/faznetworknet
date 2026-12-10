@@ -14,7 +14,7 @@ test("public homepage links to the unified online payment portal", () => {
   assert.match(server, /app\.get\("\/payment",\(req,res\)=>res\.sendFile\(path\.join\(__dirname,"public","payment\.html"\)\)\)/);
 });
 
-test("payment portal is English-only and dedicated to broadband bill payment with a five-minute payment session", () => {
+test("payment portal defaults to English broadband bill payment with a বাংলা toggle and a five-minute payment session", () => {
   const page = read("public/payment.html");
   assert.match(page, /<html lang="en">/);
   assert.match(page, /<title>Online Payment/);
@@ -33,7 +33,11 @@ test("payment portal is English-only and dedicated to broadband bill payment wit
   assert.match(page, /\/api\/public\/payment\/session/);
   assert.match(page, /\/api\/public\/payment\/confirm/);
   assert.doesNotMatch(page, /hotspot|hotspot-mac|hotspot-phone|hotspot-packages|\/api\/verify-trx|submitMikrotik/i);
-  assert.doesNotMatch(page, /[\u0980-\u09F2\u09F4-\u09FF]/, "all visible copy and markup must use English");
+  assert.ok(page.includes('<script src="/js/i18n.js"></script>'), "payment page loads the centralized i18n helper");
+  assert.ok(page.includes('id="langSelect"'), "payment page offers a language toggle");
+  assert.ok(page.includes('<option value="bn">বাংলা</option>'), "toggle offers বাংলা (Phase 4A)");
+  // Default copy stays English; the only Bengali text in the static page is the toggle option.
+  assert.doesNotMatch(page.replace('<option value="bn">বাংলা</option>', ""), /[\u0980-\u09F2\u09F4-\u09FF]/, "default payment copy is English apart from the বাংলা toggle option");
 });
 
 test("public broadband renewal validates bill, MFS channel and unused transaction before guarded renewal", () => {

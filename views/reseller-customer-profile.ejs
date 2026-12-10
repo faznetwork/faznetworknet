@@ -36,6 +36,7 @@
     .badge.badge-verified{display:inline-flex;align-items:center;gap:3px;background:#2563eb;color:#fff;font-weight:700;font-size:11px}
     .badge.badge-verified .bi{color:#fff}
   </style>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
   <header class="topbar"><div class="container-fluid px-3 px-lg-4 d-flex justify-content-between align-items-center gap-3 flex-wrap">
@@ -43,9 +44,10 @@
       <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'"><% } %>
       <div><div class="small fw-semibold" style="color:#1d4ed8"><%= brandName %></div><div class="fs-5 profile-brand-title">Reseller Customer Profile</div></div>
     </div>
-    <div class="d-flex gap-2 flex-wrap">
-      <a href="/reseller/customers" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people me-1"></i>Subscribers</a>
-      <a href="/reseller/dashboard" class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-left me-1"></i>Back to dashboard</a>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+      <select id="langSelect" class="form-select form-select-sm" style="width:auto" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
+      <a href="/reseller/customers" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people me-1"></i><span data-key="all_subscribers">Subscribers</span></a>
+      <a href="/reseller/dashboard" class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-left me-1"></i><span data-key="back_to_dashboard">Back to dashboard</span></a>
     </div>
   </div></header>
   <main class="page-wrap">
@@ -58,7 +60,7 @@
     </section>
 
     <section class="panel mb-4">
-      <div class="mb-3"><h2 class="section-title">Customer information</h2><div class="section-subtitle">Account and service details scoped to your assigned POP</div></div>
+      <div class="mb-3"><h2 class="section-title" data-key="customer_information">Customer information</h2><div class="section-subtitle">Account and service details scoped to your assigned POP</div></div>
       <div class="row g-3" id="customerDetails">
         <div class="col-12 text-secondary small">Loading customer information…</div>
       </div>
@@ -66,8 +68,8 @@
 
     <section class="panel mb-4">
       <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
-        <div><h2 class="section-title">PPPoE Credentials</h2><div class="section-subtitle">Account login details · manage password for your assigned POP subscriber</div></div>
-        <button id="toggleCustomerPasswordEdit" class="btn btn-sm btn-fzn" type="button" aria-expanded="false" aria-controls="customerPasswordEditWrap"><i class="bi bi-key me-1"></i>Change Password</button>
+        <div><h2 class="section-title" data-key="pppoe_credentials">PPPoE Credentials</h2><div class="section-subtitle">Account login details · manage password for your assigned POP subscriber</div></div>
+        <button id="toggleCustomerPasswordEdit" class="btn btn-sm btn-fzn" type="button" aria-expanded="false" aria-controls="customerPasswordEditWrap"><i class="bi bi-key me-1"></i data-key="change_customer_password">Change Password</button>
       </div>
       <div class="row g-3">
         <div class="col-12 col-md-6"><div class="info-cell"><div class="label">PPPoE username</div><div class="value" id="pppoeCredentialUsername">—</div></div></div>
@@ -98,12 +100,12 @@
     </section>
 
     <section class="panel mb-4">
-      <div class="mb-3"><h2 class="section-title">Assigned network</h2><div class="section-subtitle">POP and service assignment details</div></div>
+      <div class="mb-3"><h2 class="section-title" data-key="assigned_network">Assigned network</h2><div class="section-subtitle">POP and service assignment details</div></div>
       <div class="row g-3" id="networkDetails"><div class="col-12 text-secondary small">Loading network details…</div></div>
     </section>
 
     <section class="panel">
-      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3"><div><h2 class="section-title">Payment history</h2><div class="section-subtitle">Transactions matched to this customer's exact PPPoE username</div></div><span class="badge badge-muted" id="paymentCount">Loading</span></div>
+      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3"><div><h2 class="section-title" data-key="payment_history">Payment history</h2><div class="section-subtitle">Transactions matched to this customer's exact PPPoE username</div></div><span class="badge badge-muted" id="paymentCount">Loading</span></div>
       <div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Date</th><th>Transaction ID</th><th>Channel</th><th>Amount</th><th>Status</th></tr></thead><tbody id="paymentRows"><tr><td colspan="5" class="text-center text-secondary py-4">Loading payment history…</td></tr></tbody></table></div>
     </section>
     <footer class="text-center small text-secondary mt-4">© <%= new Date().getFullYear() %> <%= brandName %> · Reseller Workspace</footer>

@@ -4,16 +4,17 @@
     <div class="reseller-topbar-heading"><div class="reseller-topbar-eyebrow"><%= brandName %></div><h1 class="reseller-page-title"><%= title %></h1></div>
   </div>
   <div class="d-flex align-items-center gap-2 gap-sm-3 reseller-topbar-actions">
+    <select id="langSelect" class="form-select form-select-sm" style="width:auto" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
     <span class="reseller-user-chip"><i class="bi bi-person-circle"></i><span><%= safeResellerName %></span></span>
     <% if (typeof billingAccount !== 'undefined' && billingAccount) { %>
-      <% if (billingAccount.billing_mode === 'prepaid') { %><span class="badge rounded-pill badge-soft border">Wallet: ৳<%= Number(billingAccount.wallet_balance).toFixed(2) %></span>
-      <% } else if (billingAccount.billing_mode === 'postpaid') { %><span class="badge rounded-pill badge-soft border">Available Credit: ৳<%= Number(billingAccount.availableCredit).toFixed(2) %> | Due: ৳<%= Number(billingAccount.receivable_balance).toFixed(2) %></span><% } %>
+      <% if (billingAccount.billing_mode === 'prepaid') { %><span class="badge rounded-pill badge-soft border"><span data-key="wallet">Wallet</span>: ৳<%= Number(billingAccount.wallet_balance).toFixed(2) %></span>
+      <% } else if (billingAccount.billing_mode === 'postpaid') { %><span class="badge rounded-pill badge-soft border"><span data-key="available_credit">Available Credit</span>: ৳<%= Number(billingAccount.availableCredit).toFixed(2) %> | <span data-key="due">Due</span>: ৳<%= Number(billingAccount.receivable_balance).toFixed(2) %></span><% } %>
     <% } %>
-    <% if (typeof billingAccountUnavailable !== 'undefined' && billingAccountUnavailable) { %><span class="badge text-bg-warning">Balance temporarily unavailable</span><% } %>
+    <% if (typeof billingAccountUnavailable !== 'undefined' && billingAccountUnavailable) { %><span class="badge text-bg-warning" data-key="balance_unavailable">Balance temporarily unavailable</span><% } %>
     <button id="openResellerPasswordModalBtn" class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#resellerChangePasswordModal" aria-label="Change account password">
-      <i class="bi bi-shield-lock me-1"></i><span class="d-none d-md-inline">Password</span>
+      <i class="bi bi-shield-lock me-1"></i><span class="d-none d-md-inline" data-key="change_password">Password</span>
     </button>
-    <button id="logoutButton" class="btn btn-sm btn-outline-primary" type="button"><i class="bi bi-box-arrow-right me-1"></i><span class="d-none d-sm-inline">Sign out</span></button>
+    <button id="logoutButton" class="btn btn-sm btn-outline-primary" type="button"><i class="bi bi-box-arrow-right me-1"></i><span class="d-none d-sm-inline" data-key="sign_out">Sign out</span></button>
   </div>
 </header>
 <div class="modal fade" id="resellerChangePasswordModal" tabindex="-1" aria-labelledby="resellerChangePasswordTitle" aria-hidden="true">
@@ -21,30 +22,30 @@
     <div class="modal-content border-0 shadow">
       <div class="modal-header border-bottom">
         <div>
-          <h5 class="modal-title fw-semibold" id="resellerChangePasswordTitle"><i class="bi bi-shield-lock text-primary me-2"></i>Change Reseller Password</h5>
-          <div class="small text-secondary">Update your own reseller workspace sign-in password</div>
+          <h5 class="modal-title fw-semibold" id="resellerChangePasswordTitle"><i class="bi bi-shield-lock text-primary me-2"></i data-key="change_reseller_password">Change Reseller Password</h5>
+          <div class="small text-secondary" data-key="update_signin_password">Update your own reseller workspace sign-in password</div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form id="resellerChangePasswordForm" novalidate autocomplete="off">
         <div class="modal-body">
           <div class="mb-3">
-            <label class="form-label" for="resellerCurrentPassword">Current password</label>
+            <label class="form-label" for="resellerCurrentPassword" data-key="current_password">Current password</label>
             <input id="resellerCurrentPassword" name="current_password" type="password" class="form-control" autocomplete="current-password" required>
           </div>
           <div class="mb-3">
-            <label class="form-label" for="resellerNewPassword">New password (min 8 characters)</label>
+            <label class="form-label" for="resellerNewPassword" data-key="new_password">New password (min 8 characters)</label>
             <input id="resellerNewPassword" name="new_password" type="password" class="form-control" minlength="8" maxlength="128" autocomplete="new-password" required>
           </div>
           <div class="mb-2">
-            <label class="form-label" for="resellerConfirmPassword">Confirm new password</label>
+            <label class="form-label" for="resellerConfirmPassword" data-key="confirm_new_password">Confirm new password</label>
             <input id="resellerConfirmPassword" name="confirm_password" type="password" class="form-control" minlength="8" maxlength="128" autocomplete="new-password" required>
           </div>
           <div id="resellerPasswordFeedback" class="small mt-2 d-none" role="status" aria-live="polite"></div>
         </div>
         <div class="modal-footer border-top">
-          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" id="resellerPasswordSubmitBtn" class="btn btn-fzn">Update Password</button>
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal" data-key="cancel">Cancel</button>
+          <button type="submit" id="resellerPasswordSubmitBtn" class="btn btn-fzn" data-key="update_password">Update Password</button>
         </div>
       </form>
     </div>

@@ -254,7 +254,7 @@ test("customer 360 page has the receipt modal with every required field and the 
     html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh | Support: 09:00 AM – 06:00 PM"),
     "360 receipt footer has the exact office address and support hours"
   );
-  assert.match(html, /id="receiptPrintBtn"[^>]*>Print \/ Save PDF</, "360 Print / Save PDF button exists");
+  assert.match(html, /id="receiptPrintBtn"[^>]*>(?:<span[^>]*>)?Print \/ Save PDF</, "360 Print / Save PDF button exists (label wrapped in a data-key span for translation)");
 });
 
 test("customer 360 receipt buttons sit on the wallet ledger rows and the payment compact rows", () => {

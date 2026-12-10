@@ -13,6 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="/css/hotspot-server-profiles.css?v=1">
+    <script src="/js/i18n.js"></script>
     <style>
         :root {
             --primary-color: #0a3d2e;
@@ -2035,7 +2036,7 @@
                 <a href="/admin/dashboard" class="active" data-view-target="view-main-dashboard"><i class="bi bi-speedometer2"></i> <span data-key="dashboard">Dashboard</span></a>
             </li>
             <li class="menu-item">
-                <a href="/admin/connection-requests" data-view-target="view-connection-requests"><i class="bi bi-person-plus"></i> <span>Connection Requests</span></a>
+                <a href="/admin/connection-requests" data-view-target="view-connection-requests"><i class="bi bi-person-plus"></i> <span data-key="connection_requests">Connection Requests</span></a>
             </li>
 
             <li class="menu-item">
@@ -2063,12 +2064,12 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span>Collection Report</span></a></li>
-                    <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span>Due Summary</span></a></li>
-                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span>Hotspot Revenue</span></a></li>
-                    <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span>Expense Sheet</span></a></li>
-                    <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span>IPDR &amp; BTRC Reports</span></a></li>
-                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span>Staff Cash Handover</span></a></li>
+                    <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
+                    <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
+                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
+                    <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span data-key="expense_sheet">Expense Sheet</span></a></li>
+                    <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span data-key="ipdr_btrc_reports">IPDR &amp; BTRC Reports</span></a></li>
+                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
                 </ul>
             </li>
 
@@ -2079,8 +2080,8 @@
                 </button>
                 <ul class="submenu">
                     <li><a href="/admin/payments/all"><i class="bi bi-list-ul me-2"></i><span data-key="all_payments">All Payments</span></a></li>
-                    <li><a href="/admin/payments/pppoe"><i class="bi bi-person-check me-2"></i><span>PPPoE Payments</span></a></li>
-                    <li><a href="/admin/payments/hotspot"><i class="bi bi-wifi me-2"></i><span>Hotspot Payments</span></a></li>
+                    <li><a href="/admin/payments/pppoe"><i class="bi bi-person-check me-2"></i><span data-key="pppoe_payments">PPPoE Payments</span></a></li>
+                    <li><a href="/admin/payments/hotspot"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_payments">Hotspot Payments</span></a></li>
                     <li><a href="/admin/payments/bkash"><span data-key="bkash_payments">bKash Payments</span></a></li>
                     <li><a href="/admin/payments/nagad"><span data-key="nagad_payments">Nagad Payments</span></a></li>
                     <li><a href="/admin/payments/rocket"><span data-key="rocket_payments">Rocket Payments</span></a></li>
@@ -2089,12 +2090,12 @@
 
                         <li class="menu-item api-webhooks-menu">
                 <button class="dropdown-toggle" type="button" aria-expanded="false" aria-controls="api-webhooks-submenu" onclick="toggleSubmenu(event, this); return false;">
-                    <i class="bi bi-braces-asterisk"></i> <span>API &amp; Webhooks</span>
+                    <i class="bi bi-braces-asterisk"></i> <span data-key="api_webhooks">API &amp; Webhooks</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul id="api-webhooks-submenu" class="submenu" aria-label="API and webhook settings">
-                    <li><a href="/admin/settings/payment-webhooks" data-settings-nav="payments"><i class="bi bi-wallet2 me-2"></i><span>Payment Webhooks</span></a></li>
-                    <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span>Webhooks &amp; API</span></a></li>
+                    <li><a href="/admin/settings/payment-webhooks" data-settings-nav="payments"><i class="bi bi-wallet2 me-2"></i><span data-key="payment_webhooks">Payment Webhooks</span></a></li>
+                    <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
                 </ul>
             </li>
 
@@ -2109,35 +2110,35 @@
                     <li><a href="/admin/hotspot/users/all"><span data-key="hotspot_all_users">All Users</span></a></li>
                     <li><a href="/admin/hotspot/users/active"><span data-key="hotspot_active_users">Active Users</span></a></li>
                     <li><a href="/admin/hotspot/profiles"><span data-key="hotspot_profile">Profile</span></a></li>
-                    <li><a href="/admin/hotspot/server-profiles"><span>Server Profile</span></a></li>
+                    <li><a href="/admin/hotspot/server-profiles"><span data-key="server_profile">Server Profile</span></a></li>
                     <li><a href="/admin/hotspot/vouchers/generate"><span data-key="gen_print_vouchers">Generate &amp; Print Vouchers</span></a></li>
-                    <li><a href="/admin/hotspot/vouchers/manage"><span>Voucher &amp; Recharge Ledger</span></a></li>
-                    <li><a href="/admin/hotspot/vouchers/cleanup"><span>Expired &amp; Cleanup</span></a></li>
-                    <li><a href="/admin/hotspot/sales"><span>Voucher Sales History</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/manage"><span data-key="voucher_recharge_ledger">Voucher &amp; Recharge Ledger</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/cleanup"><span data-key="expired_cleanup">Expired &amp; Cleanup</span></a></li>
+                    <li><a href="/admin/hotspot/sales"><span data-key="voucher_sales_history">Voucher Sales History</span></a></li>
                 </ul>
             </li>
 
             <li class="menu-item" data-rbac-roles="super_admin">
-                <a href="/admin/audit-logs"><i class="bi bi-journal-text"></i><span>Audit Logs</span></a>
+                <a href="/admin/audit-logs"><i class="bi bi-journal-text"></i><span data-key="audit_logs">Audit Logs</span></a>
             </li>
             <% if (isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %>
             <li class="menu-item" data-rbac-roles="super_admin">
-                <a href="/admin/live-logs"><i class="bi bi-terminal"></i><span>Live Server Console</span></a>
+                <a href="/admin/live-logs"><i class="bi bi-terminal"></i><span data-key="live_server_console">Live Server Console</span></a>
             </li>
             <% } %>
 
             <li class="menu-item general-settings-menu">
                 <button class="dropdown-toggle general-settings-toggle" type="button" aria-expanded="false" aria-controls="general-settings-submenu" onclick="toggleSubmenu(event, this); return false;">
-                    <i class="bi bi-sliders2-vertical"></i><span>General Settings</span>
+                    <i class="bi bi-sliders2-vertical"></i><span data-key="general_settings">General Settings</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul id="general-settings-submenu" class="submenu general-settings-submenu" aria-label="General Settings sections">
-                    <li><a href="/admin/settings/brand-identity" data-settings-nav="brand"><i class="bi bi-palette me-2"></i><span>Brand &amp; Identity</span></a></li>
-                    <li><a href="/admin/settings/billing-expiry" data-settings-nav="billing"><i class="bi bi-calendar2-check me-2"></i><span>Billing &amp; Expiry</span></a></li>
+                    <li><a href="/admin/settings/brand-identity" data-settings-nav="brand"><i class="bi bi-palette me-2"></i><span data-key="brand_identity">Brand &amp; Identity</span></a></li>
+                    <li><a href="/admin/settings/billing-expiry" data-settings-nav="billing"><i class="bi bi-calendar2-check me-2"></i><span data-key="billing_expiry">Billing &amp; Expiry</span></a></li>
                     
-                    <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span>SMS &amp; Alerts</span></a></li>
-                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span>Hotspot &amp; Captive Portal</span></a></li>
-                    <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span>Automation Call</span></a></li>
+                    <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span data-key="sms_alerts">SMS &amp; Alerts</span></a></li>
+                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Hotspot &amp; Captive Portal</span></a></li>
+                    <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
                     
                 </ul>
             </li>
@@ -2151,8 +2152,8 @@
                     <li><a href="/admin/packages"><span data-key="plan_packages">Plan & Packages</span></a></li>
                     <li><a href="/admin/network/ip-pools"><span data-key="ip_pools">IP Pools</span></a></li>
                     <li><a href="/admin/network/olt"><i class="bi bi-diagram-3 me-2"></i><span data-key="olt_management">OLT Management</span></a></li>
-                    <li><a href="/admin/network/olt/onts"><i class="bi bi-hdd-stack me-2"></i><span>ONT Information</span></a></li>
-                    <li><a href="/admin/network/olt/topology"><i class="bi bi-bezier2 me-2"></i><span>Fiber Topology</span></a></li>
+                    <li><a href="/admin/network/olt/onts"><i class="bi bi-hdd-stack me-2"></i><span data-key="ont_information">ONT Information</span></a></li>
+                    <li><a href="/admin/network/olt/topology"><i class="bi bi-bezier2 me-2"></i><span data-key="fiber_topology">Fiber Topology</span></a></li>
                     <li>
                         <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                             <i class="bi bi-activity"></i> <span data-key="monitor">Monitor</span>
@@ -2164,7 +2165,7 @@
                         </ul>
                     </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
-                    <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span>Stock Inventory</span></a></li>
+                    <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
                 </ul>
             </li>
 
@@ -2249,12 +2250,12 @@
 
             <li class="menu-item" data-rbac-roles="super_admin,admin">
                 <button class="dropdown-toggle" type="button" onclick="toggleSubmenu(event, this)" aria-expanded="false">
-                    <i class="bi bi-diagram-3"></i> <span>Reseller &amp; POP Management</span>
+                    <i class="bi bi-diagram-3"></i> <span data-key="reseller_pop_management">Reseller &amp; POP Management</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span>POP Management</span></a></li>
-                    <li><a href="/admin/resellers/accounts"><i class="bi bi-people me-2"></i><span>Reseller Accounts &amp; Access</span></a></li>
+                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span data-key="pop_management">POP Management</span></a></li>
+                    <li><a href="/admin/resellers/accounts"><i class="bi bi-people me-2"></i><span data-key="reseller_accounts_access">Reseller Accounts &amp; Access</span></a></li>
                 </ul>
             </li>
         </ul>
@@ -2267,7 +2268,7 @@
             </div>
             <form method="POST" action="/logout" class="m-0" onsubmit="return confirm('Are you sure you want to sign out?');">
                         <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap" aria-label="Sign out of admin panel">
-                            <i class="bi bi-box-arrow-right me-1"></i><span>Sign Out</span>
+                            <i class="bi bi-box-arrow-right me-1"></i><span data-key="sign_out">Sign Out</span>
                         </button>
                     </form>
         </div>
@@ -2304,10 +2305,10 @@
         <!-- Static Hotspot sync toolbar: CSS reveals it only while All Hotspot Users is active. -->
         <div id="hotspotStaticSyncToolbar" class="d-none align-items-center justify-content-end flex-wrap gap-2 mb-3" role="group" aria-label="Hotspot synchronization actions">
             <button type="button" class="btn btn-outline-info btn-sm fw-bold d-inline-flex align-items-center gap-1" id="btnImportFromMikrotik">
-                <span>📥 Import from MikroTik</span>
+                <span data-key="import_from_mikrotik">📥 Import from MikroTik</span>
             </button>
             <button type="button" class="btn btn-outline-success btn-sm fw-bold d-inline-flex align-items-center gap-1" id="btnPushToMikrotik">
-                <span>📤 Push to MikroTik</span>
+                <span data-key="push_to_mikrotik">📤 Push to MikroTik</span>
             </button>
         </div>
 
@@ -4920,46 +4921,11 @@ window.editHotspotUser=function(username,event){
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script>
-        const translations = {
-            'en': {
-                'brand':'FAZ NETWORK','dashboard':'Dashboard','customer':'Customer','all_customer':'All Customer','add_customer':'Add Customer',
-                'online_customer':'Online Customer','offline_customer':'Offline Customer','active_customer':'Active Customer',
-                'expire_customer':'Expire Customer','expire_today_yesterday':'Expire Today & Yesterday','expire_7_days':'Expire in 7 Days','new_customer':'New Customer','due_collection':'Due Collection',
-                'report':'Report','monthly_collection_due':'Monthly Collection & Due','monthly_sales':'Monthly Sales','invoice_report':'Invoice Report',
-                'payments':'Payments','all_payments':'All Payments','bkash_payments':'bKash Payments','nagad_payments':'Nagad Payments','rocket_payments':'Rocket Payments',
-                'hotspot':'Hotspot','hotspot_dashboard':'Dashboard','hotspot_all_users':'All Users','hotspot_active_users':'Active Users','hotspot_profile':'Profile','gen_print_vouchers':'Generate & Print Vouchers','add_hotspot_user':'Add Hotspot User','create_single_hotspot_customer':'Create Single Hotspot Customer / Voucher','select_profile_plan':'Select Profile / Plan','hotspot_server':'Hotspot Server','customer_mobile':'Customer Mobile / Phone','time_limit':'Time Limit','data_limit':'Data Limit','package_price':'Package Price (৳ BDT)','customer_note':'Customer Note / Comment','clear_form':'Clear Form','save_enable_mikrotik':'Save & Enable in MikroTik','hotspot_sales_today':"Today's Hotspot Sales",'active_bandwidth_usage':'Total Active Bandwidth Usage','add_single_user':'Add Single User','batch_generator':'Batch Generator','live_connected_clients':'Real-Time Connected Clients','hotspot_bandwidth_profiles':'MikroTik Hotspot Bandwidth Profiles','create_new_profile':'Create New Profile','session_timeout':'Session Timeout','actions':'Actions',
-                'core_system':'Core System','pppoe':'PPPoE','devices':'MikroTik Devices','plan_packages':'Plan & Packages','ip_pools':'IP Pools','olt_management':'OLT Management','monitor':'Monitor','usage':'Usage','online':'Online','network_diagram':'Network Diagram',
-                'general_setting':'General Setting','website_setting':'Hotspot Webhook','sms_setting':'SMS Setting','backup_restore':'Backup & Restore',
-                'vpn_server':'VPN Server','vpn':'VPN','vpn_port_forwarding':'VPN Port Forwarding',
-                'account_support':'Account & Support','account_dashboard':'Dashboard','manage':'Manage','support':'Support','support_tickets':'Support Tickets','software_support_tickets':'Software Support Tickets','website_support_tickets':'Website Support Tickets',
-                'expenses':'Expenses','add_expenses':'Add Expenses','all_expenses':'All Expenses','expenses_report':'Expenses Report',
-                'human_resource':'Human Resource','department':'Department','all_employees':'All Employees','added_employees':'Added Employees',
-                'live_tracking':'Live Tracking','google_map':'Google Maps','user_reseller':'User & Reseller','sub_staff':'Sub-Staff',
-                'hotspot_dashboard_title':'Hotspot Dashboard','total_hotspot_accounts':'Total Hotspot Accounts','currently_online_clients':'Currently Online Clients','total_vouchers_generated':'Total Vouchers Generated','hotspot_revenue':'Hotspot Revenue','live_hotspot_overview':'Live Hotspot Overview','hotspot_accounts':'Hotspot Accounts','search_hotspot':'Search username, profile, IP or MAC...','hotspot_user_profiles':'Hotspot User Profiles','rate_limit':'Rate Limit','shared_users':'Shared Users','idle_timeout':'Idle Timeout','keepalive':'Keepalive','hotspot_address':'Hotspot Address','dns_name':'DNS Name','html_directory':'HTML Directory','login_by':'Login By','radius':'RADIUS','yes':'Yes','no':'No','quantity':'Quantity','user_prefix':'User Prefix','character_length':'Character Length','profile':'Profile','price':'Price','validity':'Validity','generate_batch_vouchers':'Generate Batch Vouchers','print_voucher_cards':'Print Voucher Cards','printable_voucher_cards':'Printable Voucher Cards','username_label':'Username','password_pin':'Password / PIN','package_speed':'Package Speed / Profile','instructions':'<span data-key="instructions">Connect to Wi-Fi → Open Portal → Enter PIN</span>','remove_user_confirm':'Remove Hotspot user','generate_first':'Generate a voucher batch first.','generating':'Generating...','loading_profiles':'Loading profiles...','no_profiles':'No MikroTik profiles found','no_hotspot_users':'No Hotspot users found.','bytes_in_out':'Bytes In/Out', 'customer_management':'Customer Management','add_new_customer':'Add New Customer','label_fullname':'Full Name *','label_phone':'Phone Number *','label_username':'Username *','label_password':'Password *','label_package':'Package Selection *','label_billing_duration':'Billing Duration *','opt_1_month':'1 Month (30 Days)','btn_reset':'Reset','btn_save_customer':'Save Customer',
-                'ph_fullname':'e.g. John Doe','ph_phone':'e.g. 01700000000','ph_username':'pppoe_user','ph_password':'••••••••',
-                'customer_table':'Customer Records','search_customers':'Search customers...','full_name_phone':'Full Name / Phone','username':'Username','package_profile':'Package / Profile','ip_caller_id':'IP / Caller-ID','status_badge':'Status','expiry_date':'Expiry Date','actions':'Actions','online_status':'Online','offline_status':'Offline','expired_status':'Expired','kick':'Kick','enable':'Enable','disable':'Disable','view':'View','no_customers':'No customers found for this filter.','loading_customers':'Loading customers...','router_live':'Live MikroTik','uptime':'Uptime','view_customer':'Customer Details',
-                'payment_ledger':'Financial Payment Ledger','search_payments':'Search TrxID, phone or username...','total_received':'Total Received Amount','total_transactions':'Total Transactions','trx_txnid':'TrxID / TxnID','gateway':'Gateway','amount':'Amount (৳)','sender_phone':'Sender Phone','matched_customer':'Matched Customer / Username','customer_type':'Customer Type','type_pppoe':'PPPoE','type_hotspot':'Hotspot','type_unassigned':'Unassigned','type_unknown':'Unknown','date_time':'Date & Time','manual_match':'Manual Match','processed':'Processed','duplicate':'Duplicate','no_payments':'No transactions found for this filter.','previous':'Previous','next':'Next','page':'Page','of':'of','enter_username':'Enter PPPoE username','match_payment':'Match Payment','cancel':'Cancel','matching':'Matching...','match_success':'Payment matched and customer renewed for 30 days.'
-            },
-            'bn': {
-                'brand':'FAZ NETWORK','dashboard':'ড্যাশবোর্ড','customer':'কাস্টমার','all_customer':'অল কাস্টমার','add_customer':'অ্যাড কাস্টমার',
-                'online_customer':'অনলাইন কাস্টমার','offline_customer':'অফলাইন কাস্টমার','active_customer':'অ্যাক্টিভ কাস্টমার',
-                'expire_customer':'এক্সপায়ার কাস্টমার','expire_today_yesterday':'আজ ও গতকাল এক্সপায়ার','expire_7_days':'৭ দিনে এক্সপায়ার','new_customer':'নতুন কাস্টমার','due_collection':'বকেয়া কালেকশন',
-                'report':'রিপোর্ট','monthly_collection_due':'মাসিক কালেকশন ও বকেয়া','monthly_sales':'মাসিক বিক্রয়','invoice_report':'ইনভয়েস রিপোর্ট',
-                'payments':'পেমেন্টস','all_payments':'অল পেমেন্টস','bkash_payments':'বিকাশ পেমেন্টস','nagad_payments':'নগদ পেমেন্টস','rocket_payments':'রকেট পেমেন্টস',
-                'hotspot':'হটস্পট','hotspot_dashboard':'ড্যাশবোর্ড','hotspot_all_users':'অল ইউজার','hotspot_active_users':'অ্যাক্টিভ ইউজার','hotspot_profile':'প্রোফাইল','gen_print_vouchers':'ভাউচার তৈরি ও প্রিন্ট','add_hotspot_user':'হটস্পট ইউজার যুক্ত করুন','create_single_hotspot_customer':'একক হটস্পট কাস্টমার / ভাউচার তৈরি করুন','select_profile_plan':'প্রোফাইল / প্ল্যান নির্বাচন করুন','hotspot_server':'হটস্পট সার্ভার','customer_mobile':'কাস্টমার মোবাইল / ফোন','time_limit':'টাইম লিমিট','data_limit':'ডাটা লিমিট','package_price':'প্যাকেজ মূল্য (৳ BDT)','customer_note':'কাস্টমার নোট / মন্তব্য','clear_form':'ফর্ম পরিষ্কার করুন','save_enable_mikrotik':'MikroTik-এ সেভ ও এনাবল','hotspot_sales_today':'আজকের হটস্পট বিক্রয়','active_bandwidth_usage':'মোট অ্যাক্টিভ ব্যান্ডউইথ ব্যবহার','add_single_user':'একক ইউজার যুক্ত করুন','batch_generator':'ব্যাচ জেনারেটর','live_connected_clients':'রিয়েল-টাইম কানেক্টেড ক্লায়েন্ট',
-                'core_system':'কোর সিস্টেম','pppoe':'PPPoE','devices':'MikroTik ডিভাইস','plan_packages':'প্ল্যান ও প্যাকেজ','ip_pools':'IP পুলস','olt_management':'OLT ম্যানেজমেন্ট','monitor':'মনিটর','usage':'ইউসেজ','online':'অনলাইন','network_diagram':'নেটওয়ার্ক ডায়াগ্রাম',
-                'general_setting':'জেনারেল সেটিং','website_setting':'ওয়েবসাইট সেটিং','sms_setting':'SMS সেটিং','backup_restore':'ব্যাকআপ ও রিস্টোর',
-                'vpn_server':'VPN সার্ভার','vpn':'VPN','vpn_port_forwarding':'VPN পোর্ট ফরওয়ার্ডিং',
-                'account_support':'অ্যাকাউন্ট ও সাপোর্ট','account_dashboard':'ড্যাশবোর্ড','manage':'ম্যানেজ','support':'সাপোর্ট','support_tickets':'সাপোর্ট টিকেট','software_support_tickets':'সফটওয়্যার সাপোর্ট টিকেট','website_support_tickets':'ওয়েবসাইট সাপোর্ট টিকেট',
-                'expenses':'খরচ','add_expenses':'খরচ যোগ করুন','all_expenses':'সব খরচ','expenses_report':'খরচের রিপোর্ট',
-                'human_resource':'হিউম্যান রিসোর্স','department':'ডিপার্টমেন্ট','all_employees':'সব কর্মচারী','added_employees':'যুক্ত কর্মচারী',
-                'live_tracking':'লাইভ ট্র্যাকিং','google_map':'গুগল ম্যাপস','user_reseller':'ইউজার ও রিসেলার','sub_staff':'সাব-স্টাফ',
-                'hotspot_dashboard_title':'হটস্পট ড্যাশবোর্ড','total_hotspot_accounts':'মোট হটস্পট অ্যাকাউন্ট','currently_online_clients':'বর্তমানে অনলাইন ক্লায়েন্ট','total_vouchers_generated':'মোট তৈরি ভাউচার','hotspot_revenue':'হটস্পট আয়','live_hotspot_overview':'লাইভ হটস্পট ওভারভিউ','hotspot_accounts':'হটস্পট অ্যাকাউন্ট','search_hotspot':'ইউজারনেম, প্রোফাইল, IP বা MAC খুঁজুন...','hotspot_user_profiles':'হটস্পট ইউজার প্রোফাইল','rate_limit':'রেট লিমিট','shared_users':'শেয়ার্ড ইউজার','idle_timeout':'আইডল টাইমআউট','keepalive':'কিপঅ্যালাইভ','hotspot_address':'হটস্পট অ্যাড্রেস','dns_name':'DNS নাম','html_directory':'HTML ডিরেক্টরি','login_by':'লগইন পদ্ধতি','radius':'RADIUS','yes':'হ্যাঁ','no':'না','quantity':'পরিমাণ','user_prefix':'ইউজার প্রিফিক্স','character_length':'ক্যারেক্টার দৈর্ঘ্য','profile':'প্রোফাইল','price':'মূল্য','validity':'মেয়াদ','generate_batch_vouchers':'ব্যাচ ভাউচার তৈরি করুন','print_voucher_cards':'ভাউচার কার্ড প্রিন্ট','printable_voucher_cards':'প্রিন্টযোগ্য ভাউচার কার্ড','username_label':'ইউজারনেম','password_pin':'পাসওয়ার্ড / PIN','package_speed':'প্যাকেজ স্পিড / প্রোফাইল','instructions':'Wi-Fi-তে কানেক্ট করুন → পোর্টাল খুলুন → PIN দিন','remove_user_confirm':'হটস্পট ইউজারটি মুছে ফেলবেন?','generate_first':'আগে একটি ভাউচার ব্যাচ তৈরি করুন।','generating':'তৈরি হচ্ছে...','loading_profiles':'প্রোফাইল লোড হচ্ছে...','no_profiles':'কোনো MikroTik প্রোফাইল পাওয়া যায়নি','no_hotspot_users':'কোনো হটস্পট ইউজার পাওয়া যায়নি।','bytes_in_out':'বাইট ইন/আউট', 'customer_management':'কাস্টমার ম্যানেজমেন্ট','add_new_customer':'নতুন কাস্টমার যুক্ত করুন','label_fullname':'পূর্ণ নাম *','label_phone':'ফোন নম্বর *','label_username':'ইউজারনেম *','label_password':'পাসওয়ার্ড *','label_package':'প্যাকেজ নির্বাচন *','label_billing_duration':'বিলিং মেয়াদ *','opt_1_month':'১ মাস (৩০ দিন)','btn_reset':'রিসেট','btn_save_customer':'সংরক্ষণ করুন',
-                'ph_fullname':'যেমন: জন ডো','ph_phone':'যেমন: ০১৭০০০০০০০০','ph_username':'pppoe_user','ph_password':'••••••••',
-                'customer_table':'কাস্টমার রেকর্ড','search_customers':'কাস্টমার খুঁজুন...','full_name_phone':'পূর্ণ নাম / ফোন','username':'ইউজারনেম','package_profile':'প্যাকেজ / প্রোফাইল','ip_caller_id':'IP / Caller-ID','status_badge':'স্ট্যাটাস','expiry_date':'মেয়াদ শেষ','actions':'অ্যাকশন','online_status':'অনলাইন','offline_status':'অফলাইন','expired_status':'এক্সপায়ার','kick':'কিক','enable':'চালু','disable':'বন্ধ','view':'দেখুন','no_customers':'এই ফিল্টারে কোনো কাস্টমার পাওয়া যায়নি।','loading_customers':'কাস্টমার লোড হচ্ছে...','router_live':'লাইভ MikroTik','uptime':'আপটাইম','view_customer':'কাস্টমার তথ্য',
-                'payment_ledger':'ফাইন্যান্সিয়াল পেমেন্ট লেজার','search_payments':'TrxID, ফোন বা ইউজারনেম খুঁজুন...','total_received':'মোট প্রাপ্ত অর্থ','total_transactions':'মোট লেনদেন','trx_txnid':'TrxID / TxnID','gateway':'গেটওয়ে','amount':'পরিমাণ (৳)','sender_phone':'প্রেরকের ফোন','matched_customer':'ম্যাচড কাস্টমার / ইউজারনেম','customer_type':'কাস্টমারের ধরন','type_pppoe':'PPPoE','type_hotspot':'হটস্পট','type_unassigned':'নির্ধারিত নয়','type_unknown':'অজানা','date_time':'তারিখ ও সময়','manual_match':'ম্যানুয়াল ম্যাচ','processed':'প্রসেসড','duplicate':'ডুপ্লিকেট','no_payments':'এই ফিল্টারে কোনো লেনদেন পাওয়া যায়নি।','previous':'আগের','next':'পরের','page':'পৃষ্ঠা','of':'এর','enter_username':'PPPoE ইউজারনেম লিখুন','match_payment':'পেমেন্ট ম্যাচ করুন','cancel':'বাতিল','matching':'ম্যাচ করা হচ্ছে...','match_success':'পেমেন্ট ম্যাচ হয়েছে এবং কাস্টমার ৩০ দিনের জন্য রিনিউ হয়েছে।'
-            }
-        };
+        // Phase 4A: dictionaries now live in /locales/en.json and /locales/bn.json,
+        // loaded by /js/i18n.js. `translations` is the same object the helper
+        // populates, so every existing translations[lang][key] reader keeps working.
+        const translations = (window.FazI18n && window.FazI18n.dictionaries) || { en: {}, bn: {} };
+
 
         function emergencyUiUnfreeze() {
             document.querySelectorAll('.modal-backdrop, .offcanvas-backdrop').forEach(function(el) { el.remove(); });
@@ -5278,7 +5244,7 @@ window.editHotspotUser=function(username,event){
                         '<td><code class="d-inline-block px-2 py-1 rounded bg-light text-dark">' + esc(router.host) + ':' + esc(router.api_port) + '</code><div class="small text-muted mt-1">' + esc(router.api_type || 'native_api') + '</div></td>' +
                         '<td>' + stateBadge + '</td>' +
                         '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span></td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i>Discovery</button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>Backups</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
+                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>Backups</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>Test</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>Edit</button>' + deleteAction + '</div></td>' +
                         '</tr>';
                 }).join('');
 
@@ -9325,32 +9291,29 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             }
         };
 
+        // Phase 4A: delegates to the centralized /js/i18n.js engine (FazI18n), which
+        // persists `faz_lang`, syncs <html lang> and the language control, and applies
+        // [data-key] / [data-placeholder-key] translations (including dynamic content).
         function updateLanguage(lang) {
-            document.documentElement.lang = lang;
-            document.querySelectorAll('[data-key]').forEach(el => {
-                const key = el.getAttribute('data-key');
-                if (translations[lang] && translations[lang][key]) el.innerText = translations[lang][key];
-            });
-            document.querySelectorAll('[data-placeholder-key]').forEach(el => {
-                const key = el.getAttribute('data-placeholder-key');
-                if (translations[lang] && translations[lang][key]) el.placeholder = translations[lang][key];
-            });
-            if (currentCustomerTitleKey && translations[lang]?.[currentCustomerTitleKey]) {
-                setPageTitleSafe(translations[lang][currentCustomerTitleKey]);
+            if (window.FazI18n) window.FazI18n.setLang(lang);
+            var t = window.FazI18n ? window.FazI18n.t : function (key) { return translations[lang]?.[key] || translations.en[key] || key; };
+            if (currentCustomerTitleKey) {
+                var customerTitle = t(currentCustomerTitleKey);
+                if (customerTitle && customerTitle !== currentCustomerTitleKey) setPageTitleSafe(customerTitle);
             }
-            if (currentPaymentTitleKey && translations[lang]?.[currentPaymentTitleKey]) {
-                setPageTitleSafe(translations[lang][currentPaymentTitleKey]);
+            if (currentPaymentTitleKey) {
+                var paymentTitle = t(currentPaymentTitleKey);
+                if (paymentTitle && paymentTitle !== currentPaymentTitleKey) setPageTitleSafe(paymentTitle);
             }
             if (document.getElementById('paymentSearch')) {
-                document.getElementById('paymentSearch').placeholder = translations[lang]?.search_payments || '';
+                document.getElementById('paymentSearch').placeholder = t('search_payments') === 'search_payments' ? '' : t('search_payments');
             }
-            localStorage.setItem('faz_preferred_lang', lang);
         }
 
         refreshAdminDbHealth();
 
         const langSelect = document.getElementById('langSelect');
-        const savedLang = localStorage.getItem('faz_preferred_lang') || 'en';
+        const savedLang = (window.FazI18n ? window.FazI18n.getLang() : (localStorage.getItem('faz_lang') || localStorage.getItem('faz_preferred_lang') || 'en'));
         langSelect.value = savedLang;
         langSelect.addEventListener('change', function() { updateLanguage(this.value); });
         updateLanguage(savedLang);

@@ -16,17 +16,18 @@
 /* MFS brand marks use the logo artwork only; keep provider selection and modal logos unboxed. */
 .mfs-mark,.mfs-mark .mfs-official-logo,.modal-provider-logo,.modal-provider-logo .mfs-official-logo{background:transparent!important;border:none!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
 </style>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/" aria-label="FAZ NETWORK home"><span class="brand-mark">⌁</span><span class="brand-name">FAZ <span>NETWORK</span></span></a><a class="back-link" href="/">← Home</a></header>
+<header class="topbar"><a class="brand" href="/" aria-label="FAZ NETWORK home"><span class="brand-mark">⌁</span><span class="brand-name">FAZ <span>NETWORK</span></span></a><select id="langSelect" style="font-size:12px;border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:#fff;color:#334155" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><a class="back-link" href="/">← <span data-key="home">Home</span></a></header>
 <main class="shell">
-  <div class="intro"><span class="eyebrow"><span class="dot"></span> SECURE ONLINE PAYMENT</span><h1>Online Payment</h1><p>Check your broadband bill and pay securely with bKash, Nagad, Rocket, or Upay.</p></div>
+  <div class="intro"><span class="eyebrow"><span class="dot"></span> <span data-key="secure_online_payment">SECURE ONLINE PAYMENT</span></span><h1 data-key="online_payment">Online Payment</h1><p>Check your broadband bill and pay securely with bKash, Nagad, Rocket, or Upay.</p></div>
   <div class="glow-wrap"><div class="portal">
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <div class="section-title"><span class="section-icon" aria-hidden="true">◉</span><div><h2>Broadband Bill Payment</h2><p>Enter your subscriber username or ID to check your current bill and renew your broadband connection.</p></div></div>
+    <div class="section-title"><span class="section-icon" aria-hidden="true">◉</span><div><h2 data-key="broadband_bill_payment">Broadband Bill Payment</h2><p>Enter your subscriber username or ID to check your current bill and renew your broadband connection.</p></div></div>
     <form id="subscriber-form">
-      <div class="field"><label for="subscriber-id">Subscriber Username / ID</label><input id="subscriber-id" name="identifier" placeholder="Enter your subscriber username or ID" autocomplete="username" maxlength="120" required></div>
-      <button class="btn btn-primary btn-block" id="check-bill" type="submit">Check Bill</button>
+      <div class="field"><label for="subscriber-id" data-key="subscriber_username_id">Subscriber Username / ID</label><input id="subscriber-id" name="identifier" placeholder="Enter your subscriber username or ID" data-placeholder-key="enter_subscriber_id" autocomplete="username" maxlength="120" required></div>
+      <button class="btn btn-primary btn-block" id="check-bill" type="submit" data-key="check_bill">Check Bill</button>
     </form>
     <section class="bill-card" id="bill-card" aria-live="polite">
       <div class="bill-head"><div><strong id="bill-name">Subscriber</strong><small id="bill-username"></small></div><div class="bill-amount" id="bill-amount">0</div></div>
@@ -34,30 +35,30 @@
       <div id="pgw-online-box" style="display:none;margin-top:16px;padding:14px;border:1px solid #bfdbfe;border-radius:12px;background:#eff6ff">
         <div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1d4ed8">Instant Online Checkout</div>
         <p class="hint" style="margin:5px 0 12px;color:#334155">Pay securely online with instant automatic renewal — no manual TrxID entry required.</p>
-        <button class="btn btn-primary btn-block" id="pgw-pay-btn" type="button">Pay Online Instantly</button>
+        <button class="btn btn-primary btn-block" id="pgw-pay-btn" type="button" data-key="pay_online_instantly">Pay Online Instantly</button>
       </div>
       <div id="personal-mfs-section">
         <p class="hint">Pay the exact bill amount using an available MFS provider. <strong>Enter your Username / Customer ID as the Reference during Send Money — this is MANDATORY for auto-renewal.</strong> Payments without a Reference cannot be matched automatically — contact support with your TrxID so it can be verified. Your renewal will be processed after the server verifies the transaction ID.</p>
-        <h3 style="font-size:13px;margin:18px 0 0">Select Payment Method</h3>
+        <h3 style="font-size:13px;margin:18px 0 0" data-key="select_payment_method">Select Payment Method</h3>
         <div id="pppoe-mfs" class="mfs-grid" aria-label="Choose mobile financial service provider"></div>
-        <button class="btn btn-primary btn-block" id="pppoe-pay" type="button" disabled style="margin-top:14px">Continue to Payment</button>
+        <button class="btn btn-primary btn-block" id="pppoe-pay" type="button" disabled style="margin-top:14px" data-key="continue_to_payment">Continue to Payment</button>
       </div>
     </section>
   </div></div>
-  <p class="footer">🔒 Payments are verified securely on the server. Each transaction ID can only be used once.<br>Need help? Contact <a id="whatsapp-support-link" href="https://wa.me/8801339932887" rel="noopener noreferrer" target="_blank">WhatsApp Support</a> · FAZ NETWORK</p>
+  <p class="footer">🔒 Payments are verified securely on the server. Each transaction ID can only be used once.<br><span data-key="need_help">Need help?</span> Contact <a id="whatsapp-support-link" href="https://wa.me/8801339932887" rel="noopener noreferrer" target="_blank" data-key="whatsapp_support">WhatsApp Support</a> · FAZ NETWORK</p>
 </main>
 <div class="modal-backdrop" id="payment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="modal">
-    <div class="modal-head"><div class="modal-brand-row"><span class="modal-provider-logo" id="modal-provider-logo" aria-label="Selected payment provider logo"></span><div><h2 id="modal-title">Complete Payment</h2><p id="modal-subtitle">Send the exact bill amount to the receiving number.</p></div></div><button type="button" class="close" id="close-modal" aria-label="Close payment dialog">×</button></div>
-    <div class="payment-amount"><span>EXACT BILL AMOUNT</span><strong id="modal-amount">৳0</strong></div>
-    <div class="receive"><div class="receive-label">OFFICIAL RECEIVING NUMBER</div><div class="receive-number"><strong id="receiving-number">—</strong><button class="btn" id="copy-number" type="button">Copy Number</button></div></div>
+    <div class="modal-head"><div class="modal-brand-row"><span class="modal-provider-logo" id="modal-provider-logo" aria-label="Selected payment provider logo"></span><div><h2 id="modal-title" data-key="complete_payment">Complete Payment</h2><p id="modal-subtitle">Send the exact bill amount to the receiving number.</p></div></div><button type="button" class="close" id="close-modal" aria-label="Close payment dialog">×</button></div>
+    <div class="payment-amount"><span data-key="exact_bill_amount">EXACT BILL AMOUNT</span><strong id="modal-amount">৳0</strong></div>
+    <div class="receive"><div class="receive-label" data-key="official_receiving_number">OFFICIAL RECEIVING NUMBER</div><div class="receive-number"><strong id="receiving-number">—</strong><button class="btn" id="copy-number" type="button" data-key="copy_number">Copy Number</button></div></div>
     <div class="instructions" id="payment-instructions">Payment Instructions\n1. Open your selected MFS app and choose Send Money.\n2. Send the exact bill amount to the receiving number above.\n3. Enter your Username / Customer ID as the Reference — mandatory for auto-renewal.
 4. Copy the TrxID from the payment confirmation and submit it below.\nThe server verifies the transaction before renewing your account. Do not use Cash Out unless the administrator confirms this is an agent number.</div>
-    <div class="timer-row"><div><div class="timer-caption">Payment session expires in</div><div class="timer" id="timer">05:00</div></div><div class="timer-caption">Complete within 5 minutes</div></div><div class="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
+    <div class="timer-row"><div><div class="timer-caption" data-key="payment_session_expires">Payment session expires in</div><div class="timer" id="timer">05:00</div></div><div class="timer-caption" data-key="complete_within_5_minutes">Complete within 5 minutes</div></div><div class="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
     <form id="payment-form">
-      <div class="field" id="trx-field"><label for="trx-id">Payment Transaction ID (TrxID)</label><input id="trx-id" name="transactionId" autocomplete="off" autocapitalize="characters" maxlength="80" placeholder="Enter TrxID from your payment SMS"></div>
-      <div class="field" id="sender-phone-field" hidden><label for="sender-phone">Sender Phone Number</label><input id="sender-phone" name="senderPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></div>
-      <button class="btn btn-primary btn-block" id="verify-payment" type="submit">Verify Payment & Renew</button>
+      <div class="field" id="trx-field"><label for="trx-id" data-key="payment_transaction_id">Payment Transaction ID (TrxID)</label><input id="trx-id" name="transactionId" autocomplete="off" autocapitalize="characters" maxlength="80" placeholder="Enter TrxID from your payment SMS" data-placeholder-key="enter_trxid"></div>
+      <div class="field" id="sender-phone-field" hidden><label for="sender-phone" data-key="sender_phone_number">Sender Phone Number</label><input id="sender-phone" name="senderPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></div>
+      <button class="btn btn-primary btn-block" id="verify-payment" type="submit" data-key="verify_payment_renew">Verify Payment & Renew</button>
     </form>
     <p class="hint" id="modal-hint">Confirm the receiving number and bill amount before sending money.</p>
   </div>

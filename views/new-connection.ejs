@@ -62,6 +62,7 @@ footer .border-t{border-color:#1e293b!important}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 footer .text-slate-300{color:#cbd5e1!important}
 </style>
+<script src="/js/i18n.js"></script>
 </head>
 <body class="text-slate-900">
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -69,15 +70,16 @@ footer .text-slate-300{color:#cbd5e1!important}
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
     <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
-      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>">Packages</a>
+      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>" data-key="packages">Packages</a>
       <a href="/coverage" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/coverage') ? ' nav-active' : '' %>">Coverage</a>
       <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
-      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>">Support</a>
+      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>" data-key="support">Support</a>
       <a href="/self-care" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/self-care') ? ' nav-active' : '' %>">Self-Care</a>
       <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
-      <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
+      <select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment"><span data-key="online_payment">Online Payment</span> ↗</a>
       <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a>
     </div>
   </div>
@@ -105,25 +107,25 @@ footer .text-slate-300{color:#cbd5e1!important}
     <form id="newConnectionForm" novalidate>
       <div class="grid gap-5 sm:grid-cols-2">
         <div>
-          <label class="form-label" for="reqName">Name</label>
+          <label class="form-label" for="reqName" data-key="full_name">Name</label>
           <input id="reqName" name="name" class="form-input" type="text" maxlength="150" autocomplete="name" placeholder="Your full name" required>
         </div>
         <div>
-          <label class="form-label" for="reqPhone">Phone Number</label>
+          <label class="form-label" for="reqPhone" data-key="phone_number">Phone Number</label>
           <input id="reqPhone" name="phone" class="form-input" type="tel" maxlength="20" autocomplete="tel" placeholder="01712345678" required>
         </div>
       </div>
       <div class="mt-5">
-        <label class="form-label" for="reqAddress">Address</label>
+        <label class="form-label" for="reqAddress" data-key="address">Address</label>
         <textarea id="reqAddress" name="address" class="form-input" rows="2" maxlength="1000" autocomplete="street-address" placeholder="House, road, area — full address where the connection is needed" required></textarea>
       </div>
       <div class="mt-5 grid gap-5 sm:grid-cols-2">
         <div>
-          <label class="form-label" for="reqArea">Area / Zone</label>
+          <label class="form-label" for="reqArea" data-key="area_zone">Area / Zone</label>
           <input id="reqArea" name="area" class="form-input" type="text" maxlength="150" placeholder="Your area or zone" value="<%= esc(selectedAreaValue) %>" required>
         </div>
         <div>
-          <label class="form-label" for="reqPackage">Package</label>
+          <label class="form-label" for="reqPackage" data-key="package">Package</label>
           <select id="reqPackage" name="package" class="form-input" required>
             <option value="">Choose a package</option>
             <% safePackages.forEach(pkg=>{ const name=String(pkg.plan_name||pkg.profile_name||"Home").trim(); const speed=String(pkg.rate_limit||"").trim(); const price=Number(pkg.price); const duration=Math.max(1,Number(pkg.duration_months||1)); %>
@@ -133,11 +135,11 @@ footer .text-slate-300{color:#cbd5e1!important}
         </div>
       </div>
       <div class="mt-5">
-        <label class="form-label" for="reqReferralCode">Referral Code <span class="font-normal text-slate-400">(Optional — earn your referrer a wallet bonus)</span></label>
+        <label class="form-label" for="reqReferralCode"><span data-key="referral_code">Referral Code</span> <span class="font-normal text-slate-400" data-key="optional_earn_referrer">(Optional — earn your referrer a wallet bonus)</span></label>
         <input id="reqReferralCode" name="referral_code" class="form-input" type="text" maxlength="32" placeholder="e.g. FAZ7K9M2" autocomplete="off">
       </div>
       <div id="requestFormError" class="mt-5 hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800" role="alert"></div>
-      <button type="submit" class="cta-primary mt-6" id="requestSubmitBtn">Submit Request <span>↗</span></button>
+      <button type="submit" class="cta-primary mt-6" id="requestSubmitBtn"><span data-key="submit_request">Submit Request</span> <span>↗</span></button>
       <p class="mt-4 text-center text-xs leading-5 text-slate-500">By submitting, you agree to be contacted on the phone number above about this connection request. Helpline: <a class="font-bold text-slate-600" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a></p>
     </form>
   </div>

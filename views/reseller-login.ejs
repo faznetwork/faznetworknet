@@ -21,19 +21,21 @@
     button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;color:#334155;font-size:13px}.message.error{background:#fff1f2;border-color:#fecdd3;color:#9f1239}.brand-logo-img{width:130px;height:100px;object-fit:contain;margin-bottom:12px}.brand-has-logo .brand-name-text{display:none}
     .eyebrow{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eff6ff;border:1px solid #dbeafe;color:#1d4ed8;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:12px}
   </style>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
   <main class="brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
-    <div><span class="eyebrow">Reseller &amp; POP Workspace</span></div>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:14px"><select id="langSelect" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;font-size:13px;color:#0f172a" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></div>>
+    <div><span class="eyebrow" data-key="reseller_workspace">Reseller &amp; POP Workspace</span></div>
     <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %>
     <h1 class="brand-name-text"><%= brandName %></h1>
-    <p>Sign in to manage your assigned POPs, subscribers, and vouchers.</p>
+    <p data-key="reseller_signin_intro">Sign in to manage your assigned POPs, subscribers, and vouchers.</p>
     <form id="loginForm">
-      <label for="email">Email or legacy username</label>
+      <label for="email" data-key="email_or_legacy_username">Email or legacy username</label>
       <input id="email" name="email" type="text" autocomplete="username" placeholder="reseller@example.com" required>
-      <label for="password">Password</label>
+      <label for="password" data-key="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
-      <button id="submitButton" type="submit">Sign in</button>
+      <button id="submitButton" type="submit" data-key="sign_in">Sign in</button>
     </form>
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
   </main>

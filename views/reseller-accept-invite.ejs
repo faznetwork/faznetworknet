@@ -23,9 +23,11 @@
     .email{font-weight:700;color:#0f172a;overflow-wrap:anywhere}
     .brand-logo{max-width:130px;max-height:80px;object-fit:contain;margin-bottom:12px}
   </style>
+<script src="/js/i18n.js"></script>
 </head>
 <body>
   <main>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:14px"><select id="langSelect" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:inherit;font-size:13px;color:#0f172a" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select></div>
     <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="<%= brandName %>" class="brand-logo" onerror="this.style.display='none'"><% } %>
     <h1><%= brandName %></h1>
     <p>Complete your reseller account setup.</p>
@@ -35,12 +37,12 @@
       <p>Invitation for <span class="email"><%= email %></span></p>
       <form id="acceptForm">
         <input type="hidden" name="token" value="<%= token %>">
-        <label for="password">Create password</label>
+        <label for="password" data-key="create_password">Create password</label>
         <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-        <label for="confirm_password">Confirm password</label>
+        <label for="confirm_password" data-key="confirm_new_password">Confirm password</label>
         <input id="confirm_password" name="confirm_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
         <p style="font-size:12px;margin-top:8px">Password must be 12–128 characters and include uppercase, lowercase, number, and symbol.</p>
-        <button id="submitButton" type="submit">Activate reseller account</button>
+        <button id="submitButton" type="submit" data-key="activate_reseller_account">Activate reseller account</button>
       </form>
       <div id="message" class="message" role="status" aria-live="polite" hidden></div>
     <% } %>

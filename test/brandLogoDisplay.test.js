@@ -31,6 +31,7 @@ const login = fs.readFileSync(path.join(__dirname, "..", "views", "login.ejs"), 
 const resellerLogin = fs.readFileSync(path.join(__dirname, "..", "views", "reseller-login.ejs"), "utf8");
 const reports = fs.readFileSync(path.join(__dirname, "..", "views", "reports.ejs"), "utf8");
 const index = fs.readFileSync(path.join(__dirname, "..", "views", "index.ejs"), "utf8");
+const i18nHelper = fs.readFileSync(path.join(__dirname, "..", "public", "js", "i18n.js"), "utf8");
 
 const ONERROR = `onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"`;
 function count(haystack, needle) { return haystack.split(needle).length - 1; }
@@ -54,7 +55,8 @@ test("sidebar header is tall enough for the 100px logo", () => {
 test("sidebar logo survives updateLanguage: the brand lockup has no data-key", () => {
   assert.equal(count(admin, 'data-key="brand"'), 0, "no data-key=\"brand\" anywhere in admin.ejs, so updateLanguage can never select the brand lockup");
   assert.ok(admin.includes('<span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brandSettings && brandSettings.logo_url) { %> brand-has-logo<% } %>">'), "sidebar lockup has no data-key attribute");
-  assert.ok(admin.includes("document.querySelectorAll('[data-key]')"), "updateLanguage still only rewrites [data-key] elements");
+  assert.ok(admin.includes("window.FazI18n.setLang"), "admin updateLanguage delegates to the centralized FazI18n engine");
+  assert.ok(i18nHelper.includes('document.querySelectorAll("[data-key], [data-placeholder-key], [data-i18n-title]")'), "centralized engine only rewrites [data-key] elements, never the brand lockup");
   assert.doesNotMatch(admin, /<span[^>]*data-key="brand"[^>]*>\s*<% if \(brandSettings && brandSettings\.logo_url\)/, "no data-key on any element wrapping a logo img");
   assert.equal(count(login, 'data-key="brand"'), 0, "login brand lockup has no data-key either");
   assert.equal(count(reports, 'data-key="brand"'), 0, "reports brand lockup has no data-key either");
