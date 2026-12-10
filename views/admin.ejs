@@ -12327,6 +12327,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'account-manage') return { view: 'account-manage' };
                 if (route.view === 'vpn') return { view: 'vpn' };
                 if (route.view === 'vpn-port-forwarding') return { view: 'vpn-port-forwarding' };
+                if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
                 if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps'].indexOf(route.view) !== -1) {
                     return { view: route.view };
                 }

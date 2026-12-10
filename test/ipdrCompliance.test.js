@@ -189,3 +189,14 @@ test("cleanupExpiredIpdrLogs deletes closed rows older than retentionDays", asyn
   assert.match(calls[0].sql, /status = 'closed'/);
   assert.equal(calls[0].params[0], 180);
 });
+
+test("views/admin.ejs registers /admin/reports/ipdr across cleanRoute, routeFromPath, routeUrl, and dispatchRoute", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const adminSrc = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  assert.match(adminSrc, /if\s*\(\s*route\.view\s*===\s*'ipdr-reports'\s*\)\s*return\s*\{\s*view:\s*'ipdr-reports'\s*\}/);
+  assert.match(adminSrc, /'\/admin\/reports\/ipdr':\s*\{\s*view:\s*'ipdr-reports'\s*\}/);
+  assert.match(adminSrc, /if\s*\(\s*normalized\.view\s*===\s*'ipdr-reports'\s*\)\s*return\s*'\/admin\/reports\/ipdr'/);
+  assert.match(adminSrc, /case\s*'ipdr-reports':\s*return\s*callIfAvailable\('loadIpdrReportsModule'\)/);
+  assert.match(adminSrc, /window\.loadIpdrReportsModule\s*=/);
+});
