@@ -38,6 +38,7 @@ router.post("/active/disconnect",userController.blockRouterMutation);
 router.get("/vouchers/batches",controller.voucherBatches);
 router.get("/vouchers/batches/:batchId",controller.voucherBatch);
 router.post("/vouchers/generate",controller.generate);
+router.post("/vouchers/bulk-delete",userController.bulkDelete);
 router.post("/users/kick",userController.blockRouterMutation);
 router.post("/generate",controller.generate);
 router.post("/users/remove",userController.archiveFromBody);
