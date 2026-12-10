@@ -1,5 +1,6 @@
 const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
+const ipdrService=require("../services/ipdrService");
 
 let running=false;
 function dhakaDate(){
@@ -27,10 +28,20 @@ async function collectCustomerUsage(){
     }catch(lockError){console.warn("[USAGE RECORD] Advisory lock unavailable ("+lockError.message+"); sampling without it.");}
     const customers=await db.query("SELECT id,username FROM customers WHERE COALESCE(username,'')<> '' AND LOWER(COALESCE(status,'')) NOT IN ('left') ORDER BY id");
     const date=dhakaDate();
+    const ipdrSnapshot=[];
     for(const customer of customers.rows){
       try{
         const live=await mikrotikService.getPppoeLiveTraffic(customer.username);
         if(!live.online)continue;
+        ipdrSnapshot.push({
+          username:customer.username,
+          customerId:customer.id,
+          framedIp:live.ip||null,
+          callingStationId:live.mac||null,
+          routerSessionId:live.sessionId||null,
+          rxBytes:live.downloadBytes??live.bytesOut??0,
+          txBytes:live.uploadBytes??live.bytesIn??0
+        });
         // Interface row not found: byte counters are unknown (null), never
         // 0. Skipping keeps the previous baseline intact so the next good
         // sample diffs against it. Storing 0 would make the next sample
@@ -61,6 +72,13 @@ async function collectCustomerUsage(){
         }
         sampled++;
       }catch(error){failed++;console.warn("[USAGE RECORD] Failed for "+customer.username+": "+error.message);}
+    }
+    if(customers.rows.length){
+      try{
+        await ipdrService.syncSessionSnapshot({serviceType:"pppoe",sessions:ipdrSnapshot});
+      }catch(ipdrErr){
+        console.warn("[IPDR PPPoE] Session snapshot sync failed (non-blocking):",ipdrErr.message);
+      }
     }
     if(sampled||failed)console.log("[USAGE RECORD] Sampled="+sampled+" failed="+failed+" skippedNoInterface="+skippedNoInterface+" date="+date);
     return {sampled,failed,skippedNoInterface};

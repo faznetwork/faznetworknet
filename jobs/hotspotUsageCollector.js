@@ -4,6 +4,7 @@ const db = require('../db');
 const mikrotikService = require('../services/mikrotikService');
 const { recordHotspotSample } = require('../services/hotspotUsageService');
 const { dhakaToday } = require('../services/customerUsageService');
+const ipdrService = require('../services/ipdrService');
 
 const HOTSPOT_USAGE_LOCK_KEY = 20261209;
 let running = false;
@@ -93,6 +94,24 @@ async function collectHotspotUsage() {
       } catch (err) {
         failed++;
         console.warn('[HOTSPOT USAGE] Sample failed for ' + voucher.username + ': ' + err.message);
+      }
+    }
+
+    if (Array.isArray(activeSessions)) {
+      try {
+        const hotspotIpdr = activeSessions
+          .filter((s) => s && (s.username || s.macAddress))
+          .map((s) => ({
+            username: s.username || s.macAddress,
+            framedIp: s.address || s.ip || null,
+            callingStationId: s.macAddress || null,
+            routerSessionId: s.id || s.sessionId || null,
+            rxBytes: s.bytesOut ?? 0,
+            txBytes: s.bytesIn ?? 0
+          }));
+        await ipdrService.syncSessionSnapshot({ serviceType: 'hotspot', sessions: hotspotIpdr });
+      } catch (ipdrErr) {
+        console.warn('[IPDR Hotspot] Session snapshot sync failed (non-blocking):', ipdrErr.message);
       }
     }
 

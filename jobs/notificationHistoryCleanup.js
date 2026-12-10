@@ -22,7 +22,13 @@ async function runNotificationHistoryCleanup(){
  try{
   const historyDeleted=await deleteInBatches("sms_delivery_logs");
   const terminalEmailJobsDeleted=await deleteInBatches("email_outbox");
-  const summary={retentionDays:RETENTION_DAYS,historyDeleted,terminalEmailJobsDeleted,pendingAndProcessingEmailJobsPreserved:true};
+  let ipdrCleanup={retentionDays:180,deleted:0};
+  try{
+   ipdrCleanup=await require("../services/ipdrService").cleanupExpiredIpdrLogs();
+  }catch(ipdrErr){
+   console.warn("[IPDR RETENTION] Cleanup skipped:",String(ipdrErr&&ipdrErr.message||ipdrErr));
+  }
+  const summary={retentionDays:RETENTION_DAYS,historyDeleted,terminalEmailJobsDeleted,ipdrDeleted:ipdrCleanup.deleted,ipdrRetentionDays:ipdrCleanup.retentionDays,pendingAndProcessingEmailJobsPreserved:true};
   console.info("[NOTIFICATION RETENTION] Cleanup completed.",JSON.stringify(summary));
   return summary;
  }catch(error){console.error("[NOTIFICATION RETENTION] Cleanup failed:",String(error&&error.message||error));throw error;}

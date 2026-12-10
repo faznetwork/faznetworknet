@@ -2067,6 +2067,7 @@
                     <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span>Due Summary</span></a></li>
                     <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span>Hotspot Revenue</span></a></li>
                     <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span>Expense Sheet</span></a></li>
+                    <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span>IPDR &amp; BTRC Reports</span></a></li>
                 </ul>
             </li>
 
@@ -7911,6 +7912,191 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         };
 
 
+        window.loadIpdrReportsModule = async function loadIpdrReportsModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('IPDR & BTRC Reports');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            const fmtBytes = (b) => {
+                const n = Number(b || 0);
+                if (n >= 1024 ** 4) return (n / (1024 ** 4)).toFixed(2) + ' TB';
+                if (n >= 1024 ** 3) return (n / (1024 ** 3)).toFixed(2) + ' GB';
+                if (n >= 1024 ** 2) return (n / (1024 ** 2)).toFixed(1) + ' MB';
+                if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+                return n + ' B';
+            };
+            const fmtTime = (v) => v ? new Date(v).toLocaleString() : '—';
+            let currentTab = 'ipdr';
+            let currentPage = 1;
+
+            dynamic.innerHTML = `<section class="admin-view p-3" id="ipdrReportsView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold">REGULATORY &amp; COMPLIANCE</div>
+                  <h3 class="mb-1">IPDR Session Logs &amp; BTRC Reports</h3>
+                  <div class="text-muted small">Historical PPPoE &amp; Hotspot IP/MAC session archive and dynamic BTRC subscriber compliance breakdown.</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrPrintBtn"><i class="bi bi-printer me-1"></i>Print Report</button>
+                </div>
+              </div>
+              <ul class="nav nav-tabs mb-3" role="tablist">
+                <li class="nav-item"><button type="button" class="nav-link active" data-ipdr-tab="ipdr"><i class="bi bi-search me-1"></i>IPDR Lookup &amp; Export</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-ipdr-tab="btrc"><i class="bi bi-file-earmark-spreadsheet me-1"></i>BTRC Subscriber Summary</button></li>
+              </ul>
+
+              <div id="ipdrTabPanel">
+                <div class="card border-0 shadow-sm mb-3"><div class="card-body">
+                  <form id="ipdrFilterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterIp">Framed IP</label><input id="ipdrFilterIp" class="form-control form-control-sm" placeholder="e.g. 103.x.x.x"></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterMac">MAC Address</label><input id="ipdrFilterMac" class="form-control form-control-sm" placeholder="AA:BB:CC:..."></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterUser">Username</label><input id="ipdrFilterUser" class="form-control form-control-sm" placeholder="PPPoE / Hotspot ID"></div>
+                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterService">Service</label><select id="ipdrFilterService" class="form-select form-select-sm"><option value="all">All</option><option value="pppoe">PPPoE</option><option value="hotspot">Hotspot</option></select></div>
+                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterStatus">Status</label><select id="ipdrFilterStatus" class="form-select form-select-sm"><option value="all">All</option><option value="active">Active</option><option value="closed">Closed</option></select></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterFrom">From</label><input id="ipdrFilterFrom" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterTo">To</label><input id="ipdrFilterTo" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-12 d-flex flex-wrap gap-2 justify-content-between align-items-center mt-2">
+                      <div class="small text-muted" id="ipdrMetaSummary">Loading IPDR records…</div>
+                      <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-search me-1"></i>Search</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrResetBtn">Reset</button>
+                        <a href="/api/reports/ipdr/export" class="btn btn-outline-primary btn-sm" id="ipdrExportBtn"><i class="bi bi-download me-1"></i>Export IPDR CSV</a>
+                      </div>
+                    </div>
+                  </form>
+                </div></div>
+                <div class="card border-0 shadow-sm"><div class="table-responsive">
+                  <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th>Service</th><th>Username / Customer</th><th>Framed IP</th><th>MAC (Calling Station)</th><th>Status</th><th>Started</th><th>Ended / Last Seen</th><th>Data (↓ / ↑)</th></tr></thead>
+                    <tbody id="ipdrRowsBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading IPDR sessions…</td></tr></tbody>
+                  </table>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                  <span class="small text-muted" id="ipdrPageInfo">—</span>
+                  <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary" id="ipdrPrevBtn" disabled>Previous</button>
+                    <button type="button" class="btn btn-outline-secondary" id="ipdrNextBtn" disabled>Next</button>
+                  </div>
+                </div></div>
+              </div>
+
+              <div id="btrcTabPanel" style="display:none">
+                <div class="card border-0 shadow-sm mb-3"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <div>
+                    <div class="fw-bold" id="btrcOrgTitle">BTRC Subscriber Compliance Summary</div>
+                    <div class="small text-muted" id="btrcOrgSub">Loading dynamic ISP &amp; license metadata…</div>
+                  </div>
+                  <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-success btn-sm" id="btrcRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                    <a href="/api/reports/btrc-summary/export" class="btn btn-primary btn-sm"><i class="bi bi-download me-1"></i>Export BTRC CSV</a>
+                  </div>
+                </div></div>
+                <div class="row g-3 mb-3" id="btrcServiceCards"></div>
+                <div class="row g-3">
+                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div></div></div>
+                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div></div></div>
+                </div>
+              </div>
+            </section>`;
+
+            const buildIpdrQuery = () => {
+                const p = new URLSearchParams();
+                const map = {
+                    ip: document.getElementById('ipdrFilterIp')?.value.trim(),
+                    mac: document.getElementById('ipdrFilterMac')?.value.trim(),
+                    username: document.getElementById('ipdrFilterUser')?.value.trim(),
+                    serviceType: document.getElementById('ipdrFilterService')?.value,
+                    status: document.getElementById('ipdrFilterStatus')?.value,
+                    from: document.getElementById('ipdrFilterFrom')?.value,
+                    to: document.getElementById('ipdrFilterTo')?.value
+                };
+                for (const [k, v] of Object.entries(map)) if (v && v !== 'all') p.set(k, v);
+                return p;
+            };
+
+            const loadIpdr = async (page = 1) => {
+                currentPage = page;
+                const params = buildIpdrQuery();
+                const expBtn = document.getElementById('ipdrExportBtn');
+                if (expBtn) expBtn.href = '/api/reports/ipdr/export' + (params.toString() ? '?' + params.toString() : '');
+                params.set('page', String(page));
+                params.set('limit', '50');
+                const body = document.getElementById('ipdrRowsBody');
+                try {
+                    const res = await jsonFetch('/api/reports/ipdr?' + params.toString());
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load IPDR logs');
+                    const rows = Array.isArray(res.rows) ? res.rows : [];
+                    const pg = res.pagination || { page: 1, total: 0, totalPages: 1 };
+                    const metaEl = document.getElementById('ipdrMetaSummary');
+                    if (metaEl) metaEl.textContent = `${pg.total} session record(s) · ISP: ${res.meta?.companyName || 'FAZ NETWORK'}${res.meta?.btrcLicense ? ' · BTRC License: ' + res.meta.btrcLicense : ''}`;
+                    const infoEl = document.getElementById('ipdrPageInfo');
+                    if (infoEl) infoEl.textContent = `Page ${pg.page} of ${pg.totalPages} (${pg.total} total)`;
+                    document.getElementById('ipdrPrevBtn').disabled = pg.page <= 1;
+                    document.getElementById('ipdrNextBtn').disabled = pg.page >= pg.totalPages;
+                    if (!rows.length) {
+                        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No IPDR session logs match these filters yet.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = rows.map(r => `<tr>
+                      <td><span class="badge ${r.service_type === 'pppoe' ? 'text-bg-primary' : 'text-bg-info'}">${esc(String(r.service_type || '').toUpperCase())}</span></td>
+                      <td><div class="fw-semibold">${esc(r.username)}</div><div class="small text-muted">${esc(r.customer_name && r.customer_name !== r.username ? r.customer_name : (r.package_name || ''))}</div></td>
+                      <td><code>${esc(r.framed_ip || '—')}</code></td>
+                      <td><code class="small">${esc(r.calling_station_id || '—')}</code></td>
+                      <td><span class="badge ${r.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}">${esc(r.status)}</span></td>
+                      <td class="small">${esc(fmtTime(r.started_at))}</td>
+                      <td class="small">${esc(fmtTime(r.ended_at || r.last_seen_at))}</td>
+                      <td class="small">↓ ${esc(fmtBytes(r.rx_bytes))} · ↑ ${esc(fmtBytes(r.tx_bytes))}</td>
+                    </tr>`).join('');
+                } catch (err) {
+                    if (body) body.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3">${esc(err.message || 'Failed to load IPDR logs')}</td></tr>`;
+                }
+            };
+
+            const loadBtrc = async () => {
+                try {
+                    const res = await jsonFetch('/api/reports/btrc-summary');
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load BTRC summary');
+                    const m = res.meta || {};
+                    const s = res.summary || {};
+                    document.getElementById('btrcOrgTitle').textContent = `${m.companyName || 'FAZ NETWORK'} — BTRC Compliance Summary`;
+                    document.getElementById('btrcOrgSub').textContent = `License: ${m.btrcLicense || 'Not set in Brand Identity'} · IPDR Archived Sessions: ${s.ipdrStats?.total_sessions || 0} (${s.ipdrStats?.active_sessions || 0} active)`;
+                    document.getElementById('btrcServiceCards').innerHTML = (s.byService || []).map(row => `<div class="col-md-6"><div class="card border-0 shadow-sm"><div class="card-body d-flex justify-content-between align-items-center"><div><div class="small text-muted fw-semibold">${esc(row.service_type)} SUBSCRIBERS</div><div class="fs-3 fw-bold">${esc(row.total)}</div><div class="small"><span class="text-success fw-semibold">${esc(row.active)} Active</span> · <span class="text-danger">${esc(row.expired)} Expired</span></div></div><i class="bi ${row.service_type === 'PPPoE' ? 'bi-ethernet' : 'bi-wifi'} fs-1 text-success opacity-50"></i></div></div></div>`).join('');
+                    const pkgBody = document.getElementById('btrcPackageBody');
+                    pkgBody.innerHTML = (s.byPackage || []).length
+                        ? s.byPackage.map(p => `<tr><td class="fw-semibold">${esc(p.package_name)}</td><td class="small text-muted">${esc(p.rate_limit || '—')}</td><td class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td class="text-end fw-semibold">${esc(p.total)}</td><td class="text-end text-success">${esc(p.active)}</td><td class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
+                        : '<tr><td colspan="6" class="text-center text-muted py-3">No subscriber package data.</td></tr>';
+                    const areaBody = document.getElementById('btrcAreaBody');
+                    areaBody.innerHTML = (s.byArea || []).length
+                        ? s.byArea.map(a => `<tr><td class="fw-semibold">${esc(a.area_zone)}</td><td class="text-end fw-semibold">${esc(a.total)}</td><td class="text-end text-success">${esc(a.active)}</td><td class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
+                        : '<tr><td colspan="4" class="text-center text-muted py-3">No area data.</td></tr>';
+                } catch (err) {
+                    document.getElementById('btrcOrgSub').textContent = err.message || 'Failed to load BTRC summary';
+                }
+            };
+
+            dynamic.querySelectorAll('[data-ipdr-tab]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentTab = btn.dataset.ipdrTab;
+                    dynamic.querySelectorAll('[data-ipdr-tab]').forEach(b => b.classList.toggle('active', b === btn));
+                    document.getElementById('ipdrTabPanel').style.display = currentTab === 'ipdr' ? '' : 'none';
+                    document.getElementById('btrcTabPanel').style.display = currentTab === 'btrc' ? '' : 'none';
+                    if (currentTab === 'btrc') void loadBtrc();
+                });
+            });
+            document.getElementById('ipdrFilterForm')?.addEventListener('submit', (e) => { e.preventDefault(); void loadIpdr(1); });
+            document.getElementById('ipdrResetBtn')?.addEventListener('click', () => { document.getElementById('ipdrFilterForm')?.reset(); void loadIpdr(1); });
+            document.getElementById('ipdrPrevBtn')?.addEventListener('click', () => { if (currentPage > 1) void loadIpdr(currentPage - 1); });
+            document.getElementById('ipdrNextBtn')?.addEventListener('click', () => void loadIpdr(currentPage + 1));
+            document.getElementById('btrcRefreshBtn')?.addEventListener('click', () => void loadBtrc());
+            document.getElementById('ipdrPrintBtn')?.addEventListener('click', () => window.print());
+
+            await loadIpdr(1);
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
         window.loadVpnModule = async function() {
             const dynamic = document.getElementById('dynamicPageContent');
             if (!dynamic) return false;
@@ -12217,7 +12403,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/hr/employees/added': { view: 'hr', section: 'added' },
                     '/admin/resellers/sub-staff': { view: 'sub-staff' },
                     '/admin/network/pop-management': { view: 'pop-management' },
-                    '/admin/resellers/accounts': { view: 'reseller-accounts' }
+                    '/admin/resellers/accounts': { view: 'reseller-accounts' },
+                    '/admin/reports/ipdr': { view: 'ipdr-reports' }
                 };
                 return Object.prototype.hasOwnProperty.call(routes, path) ? cleanRoute(routes[path]) : null;
             }
@@ -12310,6 +12497,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'account-manage') return '/admin/account/manage';
                 if (normalized.view === 'vpn') return '/admin/vpn';
                 if (normalized.view === 'vpn-port-forwarding') return '/admin/vpn/port-forwarding';
+                if (normalized.view === 'ipdr-reports') return '/admin/reports/ipdr';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
                     const modulePaths = {
                         'usage': '/admin/monitor/usage',
@@ -12400,6 +12588,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'connection-requests': return callIfAvailable('loadConnectionRequests');
                     case 'hr': return callIfAvailable('loadHRModule', [r.section]);
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
+                    case 'ipdr-reports': return callIfAvailable('loadIpdrReportsModule');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
                     case 'settings':
                         if (typeof window.switchView !== 'function' || typeof window.showGeneralSettingsSection !== 'function') return false;

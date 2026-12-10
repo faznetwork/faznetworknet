@@ -70,4 +70,124 @@ async function updateExpense(req,res){try{
  if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});res.json({success:true,expense:r.rows[0]});
  }catch(e){console.error("[Reports:updateExpense]",e);res.status(500).json({success:false,message:"Unable to update expense."})}}
 async function deleteExpense(req,res){try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const r=await db.query("DELETE FROM expenses WHERE id=$1 RETURNING id",[id]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});res.json({success:true,id})}catch(e){console.error("[Reports:deleteExpense]",e);res.status(500).json({success:false,message:"Unable to delete expense."})}}
-module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense};
+
+async function ipdr(req,res){
+ try{
+  const ipdrService=require("../services/ipdrService");
+  const appSettings=require("../services/appSettings");
+  const [result,brand]=await Promise.all([
+   ipdrService.searchIpdrLogs(req.query||{},{maxLimit:500}),
+   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+  ]);
+  return res.json({
+   success:true,
+   meta:{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""},
+   ...result
+  });
+ }catch(e){console.error("[Reports:ipdr]",e);return res.status(500).json({success:false,message:"Unable to load IPDR session logs."});}
+}
+
+async function ipdrExport(req,res){
+ try{
+  const ipdrService=require("../services/ipdrService");
+  const appSettings=require("../services/appSettings");
+  const [result,brand]=await Promise.all([
+   ipdrService.searchIpdrLogs({...req.query,page:1,limit:20000},{maxLimit:20000}),
+   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+  ]);
+  const csv=ipdrService.buildIpdrCsv(result.rows,{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""});
+  const stamp=new Date().toISOString().slice(0,10);
+  res.setHeader("Content-Type","text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition",`attachment; filename="ipdr-logs-${stamp}.csv"`);
+  return res.send(csv);
+ }catch(e){console.error("[Reports:ipdrExport]",e);return res.status(500).json({success:false,message:"Unable to export IPDR CSV."});}
+}
+
+async function computeBtrcSummary(){
+ const [pppoeTotals,hotspotTotals,byPackageRes,byAreaRes,ipdrCounts]=await Promise.all([
+  db.query(`
+   SELECT 'PPPoE' AS service_type,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,''))='active' AND (expiration_date IS NULL OR expiration_date >= CURRENT_DATE))::int AS active,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','suspended') OR expiration_date < CURRENT_DATE)::int AS expired,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('inactive','left'))::int AS other
+     FROM customers
+  `),
+  db.query(`
+   SELECT 'Hotspot' AS service_type,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('active','used','online'))::int AS active,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','disabled','suspended'))::int AS expired,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) NOT IN ('active','used','online','expired','disabled','suspended'))::int AS other
+     FROM hotspot_vouchers
+    WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')
+  `),
+  db.query(`
+   SELECT COALESCE(NULLIF(TRIM(c.package_name),''), NULLIF(TRIM(c.profile),''), 'Unassigned') AS package_name,
+          MAX(p.rate_limit) AS rate_limit,
+          MAX(p.price)::numeric(12,2) AS price,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(c.status,''))='active' AND (c.expiration_date IS NULL OR c.expiration_date >= CURRENT_DATE))::int AS active,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(c.status,'')) IN ('expired','suspended') OR c.expiration_date < CURRENT_DATE)::int AS expired
+     FROM customers c
+     LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.profile)
+    WHERE LOWER(COALESCE(c.status,'')) NOT IN ('left')
+    GROUP BY 1
+    ORDER BY total DESC, package_name ASC
+  `),
+  db.query(`
+   SELECT COALESCE(NULLIF(TRIM(area_zone),''), 'Unspecified Area') AS area_zone,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,''))='active' AND (expiration_date IS NULL OR expiration_date >= CURRENT_DATE))::int AS active,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','suspended') OR expiration_date < CURRENT_DATE)::int AS expired
+     FROM customers
+    WHERE LOWER(COALESCE(status,'')) NOT IN ('left')
+    GROUP BY 1
+    ORDER BY total DESC, area_zone ASC
+  `),
+  db.query(`
+   SELECT COUNT(*)::int AS total_sessions,
+          COUNT(*) FILTER (WHERE status='active')::int AS active_sessions
+     FROM ipdr_session_logs
+  `).catch(()=>({rows:[{total_sessions:0,active_sessions:0}]}))
+ ]);
+ return {
+  byService:[...(pppoeTotals.rows||[]),...(hotspotTotals.rows||[])],
+  byPackage:byPackageRes.rows||[],
+  byArea:byAreaRes.rows||[],
+  ipdrStats:ipdrCounts.rows?.[0]||{total_sessions:0,active_sessions:0}
+ };
+}
+
+async function btrcSummary(req,res){
+ try{
+  const appSettings=require("../services/appSettings");
+  const [summary,brand]=await Promise.all([
+   computeBtrcSummary(),
+   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:"",office_address:""}))
+  ]);
+  return res.json({
+   success:true,
+   meta:{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||"",officeAddress:brand.office_address||"",generatedAt:new Date().toISOString()},
+   summary
+  });
+ }catch(e){console.error("[Reports:btrcSummary]",e);return res.status(500).json({success:false,message:"Unable to load BTRC compliance summary."});}
+}
+
+async function btrcSummaryExport(req,res){
+ try{
+  const ipdrService=require("../services/ipdrService");
+  const appSettings=require("../services/appSettings");
+  const [summary,brand]=await Promise.all([
+   computeBtrcSummary(),
+   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+  ]);
+  const csv=ipdrService.buildBtrcSummaryCsv(summary,{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""});
+  const stamp=new Date().toISOString().slice(0,10);
+  res.setHeader("Content-Type","text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition",`attachment; filename="btrc-summary-${stamp}.csv"`);
+  return res.send(csv);
+ }catch(e){console.error("[Reports:btrcSummaryExport]",e);return res.status(500).json({success:false,message:"Unable to export BTRC summary CSV."});}
+}
+
+module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport};

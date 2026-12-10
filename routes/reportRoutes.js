@@ -1,11 +1,22 @@
 const express=require("express");
 const router=express.Router();
 const reports=require("../controllers/reportController");
-router.get("/collection",reports.collection);
-router.get("/due",reports.due);
-router.get("/hotspot-revenue",reports.hotspot);
-router.get("/expenses",reports.expenses);
-router.post("/expenses",reports.addExpense);
-router.put("/expenses/:id",reports.updateExpense);
-router.delete("/expenses/:id",reports.deleteExpense);
+const {requireRole}=require("../middleware/rbac");
+
+const adminOnly=requireRole(["super_admin","admin"]);
+const staffReadable=requireRole(["super_admin","admin","staff"]);
+
+router.get("/collection",adminOnly,reports.collection);
+router.get("/due",adminOnly,reports.due);
+router.get("/hotspot-revenue",adminOnly,reports.hotspot);
+router.get("/expenses",adminOnly,reports.expenses);
+router.post("/expenses",adminOnly,reports.addExpense);
+router.put("/expenses/:id",adminOnly,reports.updateExpense);
+router.delete("/expenses/:id",adminOnly,reports.deleteExpense);
+
+router.get("/ipdr",staffReadable,reports.ipdr);
+router.get("/ipdr/export",staffReadable,reports.ipdrExport);
+router.get("/btrc-summary",staffReadable,reports.btrcSummary);
+router.get("/btrc-summary/export",staffReadable,reports.btrcSummaryExport);
+
 module.exports=router;

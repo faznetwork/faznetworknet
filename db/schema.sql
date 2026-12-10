@@ -534,6 +534,31 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_expires_at ON rate_limits(expires_at);
 
+CREATE TABLE IF NOT EXISTS ipdr_session_logs (
+  id BIGSERIAL PRIMARY KEY,
+  service_type VARCHAR(20) NOT NULL CHECK (service_type IN ('pppoe', 'hotspot')),
+  username VARCHAR(120) NOT NULL,
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  router_device_id BIGINT REFERENCES router_devices(id) ON DELETE SET NULL,
+  nas_ip VARCHAR(64),
+  framed_ip VARCHAR(64),
+  calling_station_id VARCHAR(64),
+  router_session_id VARCHAR(100),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ended_at TIMESTAMPTZ,
+  status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+  rx_bytes BIGINT NOT NULL DEFAULT 0 CHECK (rx_bytes >= 0),
+  tx_bytes BIGINT NOT NULL DEFAULT 0 CHECK (tx_bytes >= 0),
+  total_bytes BIGINT NOT NULL DEFAULT 0 CHECK (total_bytes >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ipdr_username_started ON ipdr_session_logs (LOWER(username), started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ipdr_framed_ip_started ON ipdr_session_logs (framed_ip, started_at DESC) WHERE framed_ip IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ipdr_calling_station_started ON ipdr_session_logs (calling_station_id, started_at DESC) WHERE calling_station_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ipdr_status_last_seen ON ipdr_session_logs (status, last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ipdr_started_at ON ipdr_session_logs (started_at DESC);
+
 
 -- Enterprise customer 360 audit trail.
 CREATE TABLE IF NOT EXISTS audit_logs (

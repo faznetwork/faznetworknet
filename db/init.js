@@ -453,6 +453,42 @@ async function syncOltOutageTable() {
   }
 }
 
+async function syncIpdrTable() {
+  const result = { created: false, skipped: false, error: null };
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS ipdr_session_logs (
+        id BIGSERIAL PRIMARY KEY,
+        service_type VARCHAR(20) NOT NULL CHECK (service_type IN ('pppoe', 'hotspot')),
+        username VARCHAR(120) NOT NULL,
+        customer_id BIGINT,
+        router_device_id BIGINT,
+        nas_ip VARCHAR(64),
+        framed_ip VARCHAR(64),
+        calling_station_id VARCHAR(64),
+        router_session_id VARCHAR(100),
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ended_at TIMESTAMPTZ,
+        status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+        rx_bytes BIGINT NOT NULL DEFAULT 0 CHECK (rx_bytes >= 0),
+        tx_bytes BIGINT NOT NULL DEFAULT 0 CHECK (tx_bytes >= 0),
+        total_bytes BIGINT NOT NULL DEFAULT 0 CHECK (total_bytes >= 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipdr_username_started ON ipdr_session_logs (LOWER(username), started_at DESC)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipdr_framed_ip_started ON ipdr_session_logs (framed_ip, started_at DESC) WHERE framed_ip IS NOT NULL");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipdr_calling_station_started ON ipdr_session_logs (calling_station_id, started_at DESC) WHERE calling_station_id IS NOT NULL");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipdr_status_last_seen ON ipdr_session_logs (status, last_seen_at DESC)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipdr_started_at ON ipdr_session_logs (started_at DESC)");
+    result.created = true;
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -472,10 +508,11 @@ async function initializeDatabase() {
   await syncHotspotUsageTables();
   await syncVpnChrTables();
   await syncOltOutageTable();
+  await syncIpdrTable();
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

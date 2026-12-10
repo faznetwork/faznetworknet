@@ -22,7 +22,8 @@ const DEFAULTS={
  olt_outage_min_offline_count:"3",
  olt_outage_cooldown_minutes:"30",
  olt_outage_alert_phones:"",
- olt_outage_alert_emails:""
+ olt_outage_alert_emails:"",
+ ipdr_retention_days:"180"
 };
 let cached=null,expiresAt=0,refreshPromise=null;
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}
