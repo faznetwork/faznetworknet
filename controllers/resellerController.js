@@ -31,6 +31,7 @@ async function list(req,res){
     FROM resellers r
     LEFT JOIN pops p ON p.reseller_id=r.id
     LEFT JOIN customers c ON c.pop_id=p.id
+    WHERE r.deleted_at IS NULL
     GROUP BY r.id
     ORDER BY r.name ASC,r.id ASC`
   );
@@ -47,7 +48,7 @@ async function update(req,res){
  if(d.phone!==undefined&&(!d.phone||d.phone.length>40))return res.status(400).json({success:false,message:'Phone is required and limited to 40 characters.'});
  try{
   const cols={name:'name',username:'username',phone:'phone'},values=keys.map(k=>d[k]),sets=keys.map((k,i)=>cols[k]+'=$'+(i+1));values.push(id);
-  const r=await db.query('UPDATE resellers SET '+sets.join(',')+',updated_at=NOW() WHERE id=$'+values.length+' RETURNING id,name,username,phone,status,updated_at',values);
+  const r=await db.query('UPDATE resellers SET '+sets.join(',')+',updated_at=NOW() WHERE id=$'+values.length+' AND deleted_at IS NULL RETURNING id,name,username,phone,status,updated_at',values);
   if(!r.rows.length)return res.status(404).json({success:false,message:'Reseller not found.'});
   return res.json({success:true,reseller:r.rows[0]});
  }catch(e){if(e.code==='23505')return res.status(409).json({success:false,message:'This reseller username is already in use.'});return fail(res,e,'Update');}
@@ -58,11 +59,11 @@ async function updateStatus(req,res){
  if(!['active','inactive'].includes(status))return res.status(400).json({success:false,message:'Status must be active or inactive.'});
  try{
   const r=await db.query(
-   "UPDATE resellers SET status=$1,updated_at=NOW() WHERE id=$2 AND ($1 <> 'active' OR password_hash IS NOT NULL) RETURNING id,name,status",
+   "UPDATE resellers SET status=$1,updated_at=NOW() WHERE id=$2 AND deleted_at IS NULL AND ($1 <> 'active' OR password_hash IS NOT NULL) RETURNING id,name,status",
    [status,id]
   );
   if(!r.rows.length){
-   const existing=await db.query('SELECT id,password_hash FROM resellers WHERE id=$1 LIMIT 1',[id]);
+   const existing=await db.query('SELECT id,password_hash FROM resellers WHERE id=$1 AND deleted_at IS NULL LIMIT 1',[id]);
    if(!existing.rows.length)return res.status(404).json({success:false,message:'Reseller not found.'});
    if(status==='active'&&!existing.rows[0].password_hash)return res.status(409).json({success:false,message:'This reseller must accept the email invitation and set a password before activation.'});
    return res.status(404).json({success:false,message:'Reseller not found or status was not changed.'});
@@ -80,7 +81,7 @@ async function adminResetPassword(req,res){
  const mode=String(req.body?.mode||(req.body?.password?'direct':'email')).trim().toLowerCase();
  const newPassword=String(req.body?.password||'');
  try{
-  const found=await db.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 LIMIT 1',[id]);
+  const found=await db.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND deleted_at IS NULL LIMIT 1',[id]);
   const reseller=found.rows?.[0];
   if(!reseller)return res.status(404).json({success:false,message:'Reseller not found.'});
 
@@ -89,7 +90,7 @@ async function adminResetPassword(req,res){
     return res.status(400).json({success:false,message:'Password must be between 8 and 128 characters.'});
    }
    const hash=await bcrypt.hash(newPassword,12);
-   await db.query('UPDATE resellers SET password_hash=$1,updated_at=NOW() WHERE id=$2',[hash,id]);
+   await db.query('UPDATE resellers SET password_hash=$1,updated_at=NOW() WHERE id=$2 AND deleted_at IS NULL',[hash,id]);
    try{
     await db.query('INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',[
      null,String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100),'RESELLER_PASSWORD_RESET_DIRECT',JSON.stringify({resellerId:id,resellerName:reseller.name,mode:'direct'}),String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null
@@ -138,7 +139,7 @@ async function deleteReseller(req,res){
    };
 
    // Tenant-scoped lock: a reseller from another tenant is invisible here.
-   const found=await client.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE',[id,tenantId]);
+   const found=await client.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE',[id,tenantId]);
    const reseller=found.rows?.[0];
    if(!reseller)return null;
 
@@ -161,8 +162,17 @@ async function deleteReseller(req,res){
     // billing accounts) and strip operational access instead.
     await client.query('DELETE FROM reseller_password_resets WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]).catch(()=>{});
     await endSessions();
-    // Cancel any pending invite and deactivate so the reseller cannot sign in again.
-    await client.query("UPDATE resellers SET status='inactive',invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[id,tenantId]);
+    // Soft-delete: deleted_at hides the reseller from the directory, dropdowns
+    // and login at once. status stays 'inactive' (the CHECK constraint only
+    // allows 'active'/'inactive'). The username/email are released to a
+    // tombstone so the same identity can be re-invited later.
+    await client.query(
+     "UPDATE resellers SET status='inactive',deleted_at=NOW(),invite_token_hash=NULL,invite_expires_at=NULL," +
+     "username=CASE WHEN username IS NULL THEN NULL ELSE '__deleted_'||id||'_'||to_char(NOW(),'YYYYMMDDHH24MISS') END," +
+     "email=CASE WHEN email IS NULL THEN NULL ELSE '__deleted_'||id||'_'||to_char(NOW(),'YYYYMMDDHH24MISS')||'@deleted.invalid' END," +
+     "updated_at=NOW() WHERE id=$1 AND tenant_id=$2",
+     [id,tenantId]
+    );
     await writeAudit({resellerId:id,name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId,financialHistoryPreserved:true,reason:'append-only reseller ledger'});
     return {reseller,unassignedPops:unassigned.rows.length,preserved:true};
    }

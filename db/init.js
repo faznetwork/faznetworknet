@@ -1197,6 +1197,28 @@ async function syncPopPppoeServerColumns() {
   return result;
 }
 
+async function syncResellerDeletedAtColumn() {
+  const result = { skipped: false, added: [], alreadyPresent: [], error: null };
+  try {
+    const probe = await db.query("SELECT to_regclass('public.resellers') AS resellers_table");
+    if (!probe.rows[0] || !probe.rows[0].resellers_table) {
+      console.log("[Database] Reseller deleted_at column sync skipped: resellers table does not exist yet.");
+      return { ...result, skipped: true };
+    }
+    // ADD COLUMN IF NOT EXISTS is idempotent: safe to run on every boot.
+    // deleteReseller soft-deletes here (deleted_at=NOW()) so a reseller with
+    // append-only ledger history disappears from the directory, dropdowns
+    // and login while its financial rows stay intact.
+    await db.query('ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ');
+    result.added.push('deleted_at');
+    await db.query('CREATE INDEX IF NOT EXISTS idx_resellers_deleted_at ON public.resellers (deleted_at)');
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] Reseller deleted_at column sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1213,6 +1235,7 @@ async function initializeDatabase() {
   // back (which is what left `protocol` missing on live after PR #313).
   await syncOltDeviceColumns();
   await syncPopPppoeServerColumns();
+  await syncResellerDeletedAtColumn();
   await syncOltInventoryColumns();
   await syncHotspotUsageTables();
   await syncVpnChrTables();
@@ -1230,4 +1253,4 @@ async function initializeDatabase() {
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

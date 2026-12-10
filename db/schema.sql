@@ -1631,6 +1631,7 @@ DO $$ BEGIN
 END $$;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE resellers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE resellers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE pops ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
@@ -1647,6 +1648,7 @@ CREATE INDEX IF NOT EXISTS idx_router_devices_tenant_id ON router_devices (tenan
 CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_id ON network_devices (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_tenant_id ON transactions (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_resellers_tenant_id ON resellers (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_resellers_deleted_at ON resellers (deleted_at);
 CREATE INDEX IF NOT EXISTS idx_pops_tenant_id ON pops (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_connection_requests_tenant_id ON connection_requests (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_support_tickets_tenant_id ON support_tickets (tenant_id);

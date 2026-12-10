@@ -115,7 +115,7 @@ test('resend endpoint queues exactly one invitation after the cooldown expires',
 
 test('resend cooldown is checked under the reseller row lock before outbox enqueue', () => {
   const controller = read('controllers/resellerAuthController.js');
-  const select = controller.indexOf('FROM resellers WHERE id=$1 FOR UPDATE');
+  const select = controller.indexOf('FROM resellers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE');
   const cooldown = controller.indexOf("INTERVAL '60 seconds'");
   const queue = controller.indexOf('await invitationService.queueInvitation({ reseller: updated.rows[0]');
   assert.ok(select >= 0, 'resend must lock the reseller row');

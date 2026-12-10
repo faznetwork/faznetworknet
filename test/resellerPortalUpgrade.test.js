@@ -506,7 +506,7 @@ test('admin-initiated reseller password reset and safe reseller deletion unassig
   t.mock.method(db, 'withTransaction', async fn => fn({
     async query(sql, params = []) {
       txOps.push({ sql, params });
-      if (sql.includes('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE')) {
+      if (sql.includes('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE')) {
         return { rows: [{ id: 14, name: 'North Partner', email: 'north@isp.com', username: 'north_reseller', status: 'active' }] };
       }
       if (sql.includes('FROM reseller_ledger_entries WHERE tenant_id=$2')) {
@@ -673,7 +673,7 @@ function fakeDeleteClient(t, { reseller, ledgerCount, unassignedPopIds }) {
     query: async (sql, params = []) => {
       const text = String(sql);
       calls.push({ sql: text, params });
-      if (text.includes('FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE')) {
+      if (text.includes('FROM resellers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE')) {
         return { rows: [reseller], rowCount: 1 };
       }
       if (text.includes('UPDATE pops SET reseller_id=NULL')) {
@@ -735,9 +735,15 @@ test('deleteReseller safely removes a reseller with linked POP/billing/settlemen
   for (const table of ['reseller_ledger_entries', 'reseller_settlements', 'reseller_voucher_batches', 'reseller_billing_accounts', 'reseller_voucher_issuance_items']) {
     assert.ok(!sqls.some(s => s.includes('DELETE FROM ' + table)), 'must not DELETE from ' + table);
   }
-  // The reseller row itself is preserved (deactivated, invite cancelled) — never hard-deleted.
+  // The reseller row itself is preserved (soft-deleted, invite cancelled) — never hard-deleted.
   assert.ok(!sqls.some(s => s.startsWith('DELETE FROM resellers')), 'must not hard-delete a reseller with ledger history');
-  assert.ok(sqls.some(s => s.includes("UPDATE resellers SET status='inactive'") && s.includes('invite_token_hash=NULL') && s.includes('invite_expires_at=NULL')));
+  const softDelete = sqls.find(s => s.includes('UPDATE resellers SET') && s.includes('deleted_at=NOW()'));
+  assert.ok(softDelete, 'soft-delete must stamp deleted_at=NOW() so the reseller disappears from the directory');
+  assert.ok(softDelete.includes("status='inactive'"), 'soft-deleted reseller stays inactive (CHECK only allows active/inactive)');
+  assert.ok(softDelete.includes('invite_token_hash=NULL') && softDelete.includes('invite_expires_at=NULL'), 'pending invite must be cancelled');
+  // The username/email are released to a tombstone so the same identity can be re-invited.
+  assert.ok(softDelete.includes("'__deleted_'||id||'_'||to_char(NOW(),'YYYYMMDDHH24MISS')"), 'username must be released to a __deleted_ tombstone');
+  assert.ok(softDelete.includes("'@deleted.invalid'"), 'email must be released to a __deleted_ tombstone');
   // POPs still unassigned and preserved, sessions ended, audit written.
   assert.ok(sqls.some(s => s.includes('UPDATE pops SET reseller_id=NULL')));
   assert.ok(sqls.some(s => s.includes('DELETE FROM session')));
@@ -755,4 +761,70 @@ test('toggleRecord wraps the status PATCH in try/catch and shows API errors inst
   // The callers must await it so the section click handler's own try/catch also sees failures.
   assert.ok(adminJs.includes("return await toggleRecord('pop'"), 'toggle-pop caller must await toggleRecord');
   assert.ok(adminJs.includes("return await toggleRecord('reseller'"), 'toggle-reseller caller must await toggleRecord');
+});
+
+
+// ---------------------------------------------------------------------------
+// Soft-delete visibility — deleted reseller must disappear (2026-12-11)
+// DELETE showed a green toast but Ab Kader #3 stayed in GET /api/resellers
+// because the soft-delete only set status='inactive' with no deleted_at
+// marker and no list filter. Now deleteReseller stamps deleted_at=NOW()
+// and every live reseller lookup filters it out.
+// ---------------------------------------------------------------------------
+
+test('GET /api/resellers never returns a soft-deleted reseller', async t => {
+  const captured = [];
+  t.mock.method(db, 'query', async (sql) => {
+    captured.push(String(sql));
+    return { rows: [
+      { id: 5, name: 'Live Partner', email: 'live@example.com', username: 'live', phone: '01700000000', status: 'active', created_at: '2026-01-01', updated_at: '2026-01-01', pop_count: 1, customer_count: 2, assigned_pops: [], invite_status: 'active' }
+    ] };
+  });
+  const res = responseRecorder();
+  await resellerController.list({}, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.resellers.length, 1);
+  assert.equal(res.payload.resellers[0].id, 5);
+  // The filter lives in the SQL itself, so PostgreSQL never returns a deleted row.
+  assert.ok(captured.some(sql => sql.includes('FROM resellers r') && sql.includes('WHERE r.deleted_at IS NULL')), 'list must filter deleted_at IS NULL');
+});
+
+test('POP assign dropdowns never offer a soft-deleted reseller', async t => {
+  const popController = require('../controllers/popController');
+  const captured = [];
+  t.mock.method(db, 'query', async (sql) => {
+    captured.push(String(sql));
+    return { rows: [] };
+  });
+  const res = responseRecorder();
+  await popController.options({ auth: { role: 'admin' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.ok(captured.some(sql => sql.includes('INNER JOIN public.resellers r') && sql.includes('r.deleted_at IS NULL')), 'POP options must exclude deleted resellers');
+  // Assigning a POP to a deleted reseller is refused at the owner check too.
+  const popSrc = readFile('controllers/popController.js');
+  assert.ok(popSrc.includes("WHERE id=$1 AND deleted_at IS NULL AND status='active'"), 'validateResellerOwner must filter deleted_at');
+});
+
+test('a soft-deleted reseller cannot log in, and its released email can be re-invited', async t => {
+  const resellerAuthController = require('../controllers/resellerAuthController');
+  // Login: the released email no longer matches any live reseller, and the
+  // lookup itself filters deleted_at IS NULL.
+  const captured = [];
+  t.mock.method(db, 'query', async (sql) => {
+    captured.push(String(sql));
+    return { rows: [] };
+  });
+  const res = responseRecorder();
+  await resellerAuthController.login({ body: { email: 'abdulkaderjilani021@gmail.com', password: 'anything' }, tenantId: 1 }, res);
+  assert.equal(res.statusCode, 401);
+  assert.ok(captured.some(sql => sql.includes('FROM resellers') && sql.includes('deleted_at IS NULL')), 'login lookup must filter deleted_at IS NULL');
+  // Re-invitation: the invite paths refuse a deleted reseller, while the
+  // soft-delete tombstone frees the original email for a fresh reseller.
+  const authSrc = readFile('controllers/resellerAuthController.js');
+  assert.ok(authSrc.includes('FROM resellers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE'), 'resendInvite must refuse a deleted reseller');
+  assert.ok(authSrc.includes("WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\\'inactive\\'"), 'acceptInvite must refuse a deleted reseller');
+  const controllerSrc = readFile('controllers/resellerController.js');
+  assert.ok(controllerSrc.includes("'@deleted.invalid'"), 'soft-delete must tombstone the email so it can be re-invited');
 });

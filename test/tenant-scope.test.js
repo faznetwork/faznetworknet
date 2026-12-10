@@ -67,5 +67,5 @@ test('reseller role requires a verified server-side session ID and active databa
  const rbac=fs.readFileSync(path.join(root,'middleware/rbac.js'),'utf8');
  assert.match(rbac,/req\.session\?\.isReseller\s*===\s*true/);
  assert.match(rbac,/req\.session\?\.resellerId\s*\?\?\s*req\.session\?\.reseller_id/);
- assert.match(rbac,/SELECT id,status FROM resellers WHERE id=\$1 LIMIT 1/);
+ assert.match(rbac,/SELECT id,status FROM resellers WHERE id=\$1 AND deleted_at IS NULL LIMIT 1/);
 });

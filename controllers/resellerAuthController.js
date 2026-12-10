@@ -112,7 +112,7 @@ async function resendInvite(req, res) {
     const outcome = await db.withTransaction(async client => {
       const found = await client.query(`SELECT id,name,email,phone,status,invited_at,
         GREATEST(0, CEIL(EXTRACT(EPOCH FROM (invited_at + INTERVAL '60 seconds' - NOW()))))::int AS cooldown_remaining
-        FROM resellers WHERE id=$1 FOR UPDATE`, [id]);
+        FROM resellers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, [id]);
       const reseller = found.rows[0];
       if (!reseller) return { kind: 'missing' };
       if (reseller.status !== 'inactive' || !reseller.email) return { kind: 'not_pending' };
@@ -120,7 +120,7 @@ async function resendInvite(req, res) {
         return { kind: 'cooldown', retryAfter: Number(reseller.cooldown_remaining) };
       }
       const updated = await client.query(
-        'UPDATE resellers SET invite_token_hash=$1,invite_expires_at=$2,invited_at=NOW(),updated_at=NOW() WHERE id=$3 AND status=\'inactive\' RETURNING id,name,email,phone,status',
+        'UPDATE resellers SET invite_token_hash=$1,invite_expires_at=$2,invited_at=NOW(),updated_at=NOW() WHERE id=$3 AND deleted_at IS NULL AND status=\'inactive\' RETURNING id,name,email,phone,status',
         [hash, expiresAt, id]
       );
       await invitationService.queueInvitation({ reseller: updated.rows[0], token, client, expiresAt });
@@ -144,7 +144,7 @@ async function cancelInvite(req, res) {
   if (!id) return res.status(400).json({ success: false, message: 'Invalid reseller ID.' });
   try {
     const result = await db.query(
-      'UPDATE resellers SET invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND status=\'inactive\' AND invite_token_hash IS NOT NULL RETURNING id',
+      'UPDATE resellers SET invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL AND status=\'inactive\' AND invite_token_hash IS NOT NULL RETURNING id',
       [id]
     );
     if (!result.rows.length) return res.status(404).json({ success: false, message: 'Pending reseller invitation not found.' });
@@ -162,7 +162,7 @@ async function showAcceptInvite(req, res) {
   }
   try {
     const result = await db.query(
-      'SELECT email,invite_expires_at FROM resellers WHERE invite_token_hash=$1 AND status=\'inactive\' LIMIT 1',
+      'SELECT email,invite_expires_at FROM resellers WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\'inactive\' LIMIT 1',
       [tokenHash(token)]
     );
     const invite = result.rows[0];
@@ -188,14 +188,14 @@ async function acceptInvite(req, res) {
   try {
     const outcome = await db.withTransaction(async client => {
       const found = await client.query(
-        'SELECT id,email,invite_expires_at FROM resellers WHERE invite_token_hash=$1 AND status=\'inactive\' FOR UPDATE',
+        'SELECT id,email,invite_expires_at FROM resellers WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\'inactive\' FOR UPDATE',
         [tokenHash(token)]
       );
       const reseller = found.rows[0];
       if (!reseller || !reseller.invite_expires_at || new Date(reseller.invite_expires_at).getTime() <= Date.now()) return null;
       const passwordHash = await bcrypt.hash(password, 12);
       const activated = await client.query(
-        'UPDATE resellers SET password_hash=$1,status=\'active\',activated_at=NOW(),invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$2 AND status=\'inactive\' RETURNING id,name,email',
+        'UPDATE resellers SET password_hash=$1,status=\'active\',activated_at=NOW(),invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$2 AND deleted_at IS NULL AND status=\'inactive\' RETURNING id,name,email',
         [passwordHash, reseller.id]
       );
       return activated.rows[0] || null;
@@ -217,20 +217,20 @@ async function login(req, res) {
     // when no reseller email matches, avoiding ambiguous cross-namespace matches.
     const byEmail = activeTenantId > 1
       ? await db.query(
-          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 LIMIT 1',
+          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
           [identifier, activeTenantId]
         )
       : await db.query(
-          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(email)=lower($1) LIMIT 1',
+          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(email)=lower($1) AND deleted_at IS NULL LIMIT 1',
           [identifier]
         );
     const result = byEmail.rows[0] ? byEmail : (activeTenantId > 1
       ? await db.query(
-          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 LIMIT 1',
+          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
           [identifier, activeTenantId]
         )
       : await db.query(
-          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(username)=lower($1) LIMIT 1',
+          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(username)=lower($1) AND deleted_at IS NULL LIMIT 1',
           [identifier]
         ));
     const reseller = result.rows[0];
@@ -316,7 +316,7 @@ async function changePassword(req, res) {
 
   try {
     const found = await db.query(
-      'SELECT id, name, email, password_hash, status FROM resellers WHERE id = $1 LIMIT 1',
+      'SELECT id, name, email, password_hash, status FROM resellers WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
       [resellerId]
     );
     const reseller = found.rows[0];
@@ -335,7 +335,7 @@ async function changePassword(req, res) {
 
     const nextHash = await bcrypt.hash(newPassword, 12);
     await db.query(
-      'UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND status = \'active\'',
+      'UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL AND status = \'active\'',
       [nextHash, reseller.id]
     );
 
@@ -457,7 +457,7 @@ async function forgotPassword(req, res) {
   }
   try {
     const found = await db.query(
-      "SELECT id, name, email, username, status FROM resellers WHERE LOWER(email) = LOWER($1) AND status = 'active' LIMIT 1",
+      "SELECT id, name, email, username, status FROM resellers WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL AND status = 'active' LIMIT 1",
       [email]
     );
     const reseller = found.rows?.[0];
@@ -543,7 +543,7 @@ async function resetPassword(req, res) {
         return { ok: false };
       }
       const upd = await client.query(
-        "UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND status = 'active' RETURNING id, name, username, email",
+        "UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL AND status = 'active' RETURNING id, name, username, email",
         [passwordHash, row.reseller_id]
       );
       if (!upd.rows?.length) return { ok: false };

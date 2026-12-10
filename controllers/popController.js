@@ -116,8 +116,8 @@ async function options(req, res) {
            to_jsonb(p)->>'pppoe_server' AS pppoe_server,
            to_jsonb(p)->>'pppoe_interface' AS pppoe_interface
          FROM public.pops p
-         INNER JOIN public.resellers r ON r.id=p.reseller_id
-         WHERE p.reseller_id IS NOT NULL AND p.status='active' AND p.pppoe_enabled=TRUE
+         INNER JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
+         WHERE p.reseller_id IS NOT NULL AND r.deleted_at IS NULL AND p.status='active' AND p.pppoe_enabled=TRUE
          ORDER BY p.name ASC,p.id ASC`
       );
     }
@@ -215,7 +215,7 @@ async function list(req, res) {
 
 async function validateResellerOwner(resellerId) {
   if (resellerId == null) return;
-  const owner = await db.query("SELECT id FROM public.resellers WHERE id=$1 AND status='active' LIMIT 1", [resellerId]);
+  const owner = await db.query("SELECT id FROM public.resellers WHERE id=$1 AND deleted_at IS NULL AND status='active' LIMIT 1", [resellerId]);
   if (!owner.rows.length) throw serviceError('Selected reseller does not exist or is inactive.');
 }
 

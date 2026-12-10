@@ -151,7 +151,7 @@ function requireRole(allowedRoles) {
         return rejectResellerSession(req, res, 'invalid_reseller_identity');
       }
       try {
-        const verified = await db.query('SELECT id,status FROM resellers WHERE id=$1 LIMIT 1', [resellerId]);
+        const verified = await db.query('SELECT id,status FROM resellers WHERE id=$1 AND deleted_at IS NULL LIMIT 1', [resellerId]);
         const reseller = verified.rows?.[0];
         if (!reseller || String(reseller.status).toLowerCase() !== 'active') {
           return rejectResellerSession(req, res, reseller ? 'inactive_reseller' : 'missing_reseller');

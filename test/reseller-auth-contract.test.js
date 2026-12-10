@@ -42,7 +42,7 @@ test('reseller session identity is verified against an active database record', 
   const rbac = read('middleware/rbac.js');
   assert.match(authController, /req\.session\.auth\s*=\s*\{\s*role:\s*'reseller',\s*resellerId:\s*reseller\.id,\s*isReseller:\s*true,\s*name:\s*reseller\.name\s*\}/);
   assert.match(rbac, /req\.session\?\.auth\?\.isReseller\s*===\s*true/);
-  assert.match(rbac, /SELECT id,status FROM resellers WHERE id=\$1 LIMIT 1/);
+  assert.match(rbac, /SELECT id,status FROM resellers WHERE id=\$1 AND deleted_at IS NULL LIMIT 1/);
 });
 
 test('reseller API mount precedes the dynamic payment webhook catch-all', () => {
