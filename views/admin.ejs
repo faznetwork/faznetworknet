@@ -2546,17 +2546,36 @@
 
         <section data-notify-panel="email" style="display:none">
           <div class="form-check form-switch mb-3"><input class="form-check-input" id="notifyEmailEnabled" type="checkbox"><label class="form-check-label fw-semibold" for="notifyEmailEnabled">Enable Email Notifications</label></div>
-          <div class="mb-3"><h6 class="fw-bold mb-1">Native SMTP Email Engine</h6><p class="small text-muted mb-0">Email delivery runs through the FAZ NETWORK Node.js service and durable PostgreSQL outbox. SMTP credentials remain server-side in Notification Hub settings.</p></div>
-          <div id="emailSmtpFields" class="row g-3 mt-1">
+          <div class="mb-3"><h6 class="fw-bold mb-1">Email Delivery Engine</h6><p class="small text-muted mb-0">Uses Resend HTTP API by default for fast, reliable delivery of OTPs, staff/reseller invitations, and billing alerts. Custom SMTP is optional.</p></div>
+          <div class="row g-3 mt-1">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="emailProviderMode">Email Provider</label>
+              <select id="emailProviderMode" class="form-select">
+                <option value="resend" selected>Resend (Recommended)</option>
+                <option value="smtp">Custom SMTP (Optional)</option>
+              </select>
+            </div>
+            <div class="col-md-6" id="emailResendFields">
+              <label class="form-label fw-semibold" for="resendApiKey">Resend API Key</label>
+              <div class="input-group">
+                <input id="resendApiKey" type="password" class="form-control" autocomplete="new-password" maxlength="300" placeholder="re_•••••••• (leave blank to keep saved key)">
+                <button type="button" class="btn btn-outline-secondary" id="resendApiKeyToggle" aria-label="Show Resend API key"><i class="bi bi-eye"></i></button>
+              </div>
+              <div id="resendApiKeyHint" class="form-text"></div>
+            </div>
+            <div class="col-md-4"><label class="form-label" for="emailFromName">From Name</label><input id="emailFromName" class="form-control" maxlength="160" value="FAZ NETWORK" placeholder="FAZ NETWORK"></div>
+            <div class="col-md-4"><label class="form-label" for="emailFromAddress">From Email <span class="text-muted small">(verified domain)</span></label><input id="emailFromAddress" type="email" class="form-control" maxlength="254" placeholder="billing@faznetwork.com"></div>
+            <div class="col-md-4"><label class="form-label" for="emailReplyTo">Reply-To Email <span class="text-muted small">(optional)</span></label><input id="emailReplyTo" type="email" class="form-control" maxlength="254" placeholder="support@faznetwork.com"></div>
+          </div>
+          <div id="emailSmtpFields" class="row g-3 mt-2 pt-2 border-top" style="display:none">
+            <div class="col-12"><div class="small fw-semibold text-secondary">Custom SMTP Server Settings</div></div>
             <div class="col-md-8"><label class="form-label" for="smtpHost">SMTP Host</label><input id="smtpHost" class="form-control" maxlength="253" placeholder="smtp.gmail.com"></div>
-            <div class="col-md-4"><label class="form-label" for="smtpPort">SMTP Port</label><input id="smtpPort" type="number" class="form-control" min="1" max="65535" value="587" required></div>
+            <div class="col-md-4"><label class="form-label" for="smtpPort">SMTP Port</label><input id="smtpPort" type="number" class="form-control" min="1" max="65535" value="587"></div>
             <div class="col-md-4"><div class="form-check form-switch mt-md-4 pt-md-2"><input class="form-check-input" id="smtpSecure" type="checkbox"><label class="form-check-label" for="smtpSecure">Secure SSL/TLS (typically port 465)</label></div></div>
             <div class="col-md-8"><label class="form-label" for="smtpUsername">Username / Email Address</label><input id="smtpUsername" type="email" class="form-control" autocomplete="username" maxlength="254" placeholder="billing@example.com"></div>
             <div class="col-md-6"><label class="form-label" for="smtpPassword">SMTP Password / App Password</label><div class="input-group"><input id="smtpPassword" type="password" class="form-control" autocomplete="new-password" placeholder="Leave blank to keep saved password"><button type="button" class="btn btn-outline-secondary" id="smtpPasswordToggle" aria-label="Show SMTP password"><i class="bi bi-eye"></i></button></div><div id="smtpPasswordHint" class="form-text"></div></div>
-            <div class="col-md-6"><label class="form-label" for="emailFromName">From Name</label><input id="emailFromName" class="form-control" maxlength="160" value="FAZ NETWORK Billing"></div>
-            <div class="col-md-6"><label class="form-label" for="emailFromAddress">From Email</label><input id="emailFromAddress" type="email" class="form-control" maxlength="254" placeholder="billing@example.com"></div>
-            <div class="col-12"><div class="alert alert-light border small mb-0"><i class="bi bi-shield-lock me-1 text-success"></i>SMTP credentials are stored server-side and never returned to the browser. OTP and invitation payloads are encrypted while queued.</div></div>
           </div>
+          <div class="alert alert-light border small mt-3 mb-0"><i class="bi bi-shield-lock me-1 text-success"></i>API keys and SMTP passwords are encrypted at rest (AES-256-GCM) in PostgreSQL and never returned to the browser.</div>
           <hr class="my-4">
           <div class="row g-3">
             <div class="col-md-5"><label class="form-label" for="emailTestRecipient">Recipient Email</label><input id="emailTestRecipient" type="email" class="form-control" maxlength="254" placeholder="you@example.com" required></div>
@@ -6468,14 +6487,20 @@ async function deletePlan(id,name){
           try{
             const d=await jsonFetch('/api/settings/all'),s=d.settings||{};systemSettingsCache=s;
             const mode=['bulk_sms'].includes(s.sms_provider_mode||s.sms_gateway_mode)?'custom_http':(s.sms_provider_mode||s.sms_gateway_mode||'disabled');
-            const values={setCompanyName:s.company_name||'FAZ NETWORK',setPublicBaseUrl:s.public_base_url,setLogoUrl:s.logo_url,setFaviconUrl:s.favicon_url,setAvatarUrl:s.admin_avatar_url,setSupportPhone:s.support_phone,setWhatsapp:s.whatsapp_number,setOfficeAddress:s.office_address,setSupportHours:s.support_hours,setBtrcLicense:s.btrc_license_number,setCopyright:s.footer_copyright,setGraceDays:s.grace_period_days||'0',setSmsMode:mode,smsProviderPreset:s.sms_provider_preset||'greenweb',setSmsSender:s.sms_sender_id,setSmsApiUrl:s.sms_api_url,setSmsApiMethod:['POST','POST_JSON','POST_FORM','GET'].includes(s.sms_api_method)?(s.sms_api_method==='POST'?'POST_JSON':s.sms_api_method):'POST_JSON',setSmsDeviceUrl:s.sms_device_webhook_url||s.sms_device_url,smsDeviceMethod:s.sms_device_http_method||'POST_JSON',emailProviderMode:'smtp',smtpHost:s.smtp_host,smtpPort:s.smtp_port||"587",smtpUsername:s.smtp_username,emailFromName:s.email_from_name||"FAZ NETWORK Billing",emailFromAddress:s.email_from_address};
+            const emailMode=(s.email_provider_mode==='smtp'&&!s.resend_api_key_configured&&!s.resend_env_configured)?'smtp':(s.email_provider_mode==='smtp'?'smtp':'resend');
+            const values={setCompanyName:s.company_name||'FAZ NETWORK',setPublicBaseUrl:s.public_base_url,setLogoUrl:s.logo_url,setFaviconUrl:s.favicon_url,setAvatarUrl:s.admin_avatar_url,setSupportPhone:s.support_phone,setWhatsapp:s.whatsapp_number,setOfficeAddress:s.office_address,setSupportHours:s.support_hours,setBtrcLicense:s.btrc_license_number,setCopyright:s.footer_copyright,setGraceDays:s.grace_period_days||'0',setSmsMode:mode,smsProviderPreset:s.sms_provider_preset||'greenweb',setSmsSender:s.sms_sender_id,setSmsApiUrl:s.sms_api_url,setSmsApiMethod:['POST','POST_JSON','POST_FORM','GET'].includes(s.sms_api_method)?(s.sms_api_method==='POST'?'POST_JSON':s.sms_api_method):'POST_JSON',setSmsDeviceUrl:s.sms_device_webhook_url||s.sms_device_url,smsDeviceMethod:s.sms_device_http_method||'POST_JSON',emailProviderMode:emailMode,smtpHost:s.smtp_host,smtpPort:s.smtp_port||"587",smtpUsername:s.smtp_username,emailFromName:s.email_from_name||"FAZ NETWORK",emailFromAddress:s.email_from_address,emailReplyTo:s.email_reply_to};
             for(const [id,value] of Object.entries(values)){const el=document.getElementById(id);if(el)el.value=value||'';}
             const checkValues={notifySmsEnabled:s.notification_channel_sms_enabled??'true',notifyWhatsappEnabled:s.notification_channel_whatsapp_enabled??'false',notifyEmailEnabled:s.notification_channel_email_enabled??'false',smtpSecure:s.smtp_secure??'false'};
             for(const [id,value] of Object.entries(checkValues)){const el=document.getElementById(id);if(el)el.checked=String(value)==='true';}
-            for(const [id,key] of [['setSmsApiKey','sms_api_key'],['setSmsDeviceToken','sms_device_token'],['smtpPassword','smtp_password']]){const el=document.getElementById(id);if(el)el.value='';}
+            for(const [id] of [['setSmsApiKey'],['setSmsDeviceToken'],['smtpPassword'],['resendApiKey']]){const el=document.getElementById(id);if(el)el.value='';}
             document.getElementById('setSmsApiKeyHint').textContent=s.sms_api_key_configured?'API key saved. Leave blank to retain it.':'No API key configured.';
             document.getElementById('setSmsDeviceTokenHint').textContent=s.sms_device_token_configured?'Gateway token saved. Leave blank to retain it.':'No gateway token configured.';
-
+            const resendHint=document.getElementById('resendApiKeyHint');
+            if(resendHint){
+              if(s.resend_api_key_configured){resendHint.className='form-text text-success fw-semibold';resendHint.textContent='Configured ('+(s.resend_api_key_masked||'encrypted')+') — leave blank to keep saved key.';}
+              else if(s.resend_env_configured){resendHint.className='form-text text-success fw-semibold';resendHint.textContent='Using server env fallback (RESEND_API_KEY). Enter a key above to override per-panel.';}
+              else{resendHint.className='form-text text-warning';resendHint.textContent='Not configured yet. Paste your Resend API key (re_...) above and save.';}
+            }
             document.getElementById('smtpPasswordHint').textContent=s.smtp_password_configured?'SMTP password saved. Leave blank to retain it.':'No SMTP password configured.';
             renderNotificationMapping('smsMappingRows',parseNotificationMapping(s.sms_http_param_mapping,{to:'{to}',message:'{message}',token:'{token}',sender_id:'{sender_id}'}));
             renderNotificationMapping('smsDeviceMappingRows',parseNotificationMapping(s.sms_device_param_mapping,{to:'{to}',message:'{message}',token:'{token}'}));
@@ -6485,7 +6510,14 @@ async function deletePlan(id,name){
         }
         async function saveSystemSettings(payload,buttonId,resultId){const d=await generalSettingsPost('/api/settings/update',payload,buttonId,resultId,'Saving settings…');systemSettingsLoaded=false;generalSettingsLoaded=false;await loadSystemSettings(true);return d;}
         document.getElementById('setSmsMode')?.addEventListener('change',()=>{toggleSmsProviderFields();if(document.getElementById('setSmsMode').value==='provider_preset')document.getElementById('smsProviderPreset')?.dispatchEvent(new Event('change'));});
-        function toggleEmailProviderFields(){const smtp=document.getElementById('emailSmtpFields');if(smtp)smtp.style.display='';}
+        function toggleEmailProviderFields(){
+          const mode=document.getElementById('emailProviderMode')?.value||'resend';
+          const resendEl=document.getElementById('emailResendFields');
+          const smtpEl=document.getElementById('emailSmtpFields');
+          if(resendEl)resendEl.style.display=mode==='resend'?'':'none';
+          if(smtpEl)smtpEl.style.display=mode==='smtp'?'':'none';
+        }
+        document.getElementById('emailProviderMode')?.addEventListener('change',toggleEmailProviderFields);
         async function uploadBrandImage(kind,inputId,previewId){const file=document.getElementById(inputId)?.files?.[0];if(!file)return generalSettingsResult('systemBrandResult','Choose an image first.',false);const fd=new FormData();fd.append('image',file);try{const response=await fetch('/api/settings/brand-assets/'+kind,{method:'POST',body:fd,credentials:'same-origin'});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||'Upload failed.');const field=document.getElementById(kind==='logo'?'setLogoUrl':kind==='favicon'?'setFaviconUrl':kind==='avatar'?'setAvatarUrl':null);if(field)field.value=data.url;const preview=document.getElementById(previewId);if(preview){preview.src=data.url+'?v='+Date.now();preview.style.display='';}if(kind==='logo'){const brandSpan=document.querySelector('.sidebar-header .brand-lockup');if(brandSpan){brandSpan.classList.add('brand-has-logo');let img=brandSpan.querySelector('img');if(!img){img=document.createElement('img');img.alt='';brandSpan.prepend(img);}img.className='brand-logo-img';img.style.cssText='';img.onerror=function(){this.style.display='none';brandSpan.classList.remove('brand-has-logo');};img.src=data.url;const tn=[...brandSpan.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(tn){const s=document.createElement('span');s.className='brand-name-text';s.textContent=tn.textContent;tn.replaceWith(s);}}}if(kind==='avatar'){const user=document.querySelector('.admin-topbar-user');if(user){const old=user.querySelector('img');if(old)old.src=data.url;else{const img=document.createElement('img');img.src=data.url;img.alt='Admin profile';img.className='rounded-circle';img.style.cssText='width:30px;height:30px;object-fit:cover';user.querySelector('.small')?.prepend(img);}}}generalSettingsResult('systemBrandResult','Image uploaded. Save brand settings to apply it throughout the website.',true);}catch(error){generalSettingsResult('systemBrandResult',error.message||'Image upload failed.',false);}}
 document.getElementById('setLogoUpload')?.addEventListener('click',()=>uploadBrandImage('logo','setLogoFile','setLogoPreview'));document.getElementById('setAvatarUpload')?.addEventListener('click',()=>uploadBrandImage('avatar','setAvatarFile','setAvatarPreview'));
 document.getElementById('setFaviconUpload')?.addEventListener('click',()=>uploadBrandImage('favicon','setFaviconFile','setFaviconPreview'));
@@ -6505,13 +6537,16 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
 
 
             notification_channel_email_enabled:document.getElementById('notifyEmailEnabled').checked,
-            email_provider_mode:'smtp',
-            smtp_host:document.getElementById('smtpHost').value,smtp_port:document.getElementById('smtpPort').value,smtp_secure:document.getElementById('smtpSecure').checked,smtp_username:document.getElementById('smtpUsername').value,email_from_name:document.getElementById('emailFromName').value,email_from_address:document.getElementById('emailFromAddress').value,
+            email_provider_mode:document.getElementById('emailProviderMode')?.value||'resend',
+            email_from_name:document.getElementById('emailFromName').value,
+            email_from_address:document.getElementById('emailFromAddress').value,
+            email_reply_to:document.getElementById('emailReplyTo')?.value||'',
+            smtp_host:document.getElementById('smtpHost').value,smtp_port:document.getElementById('smtpPort').value,smtp_secure:document.getElementById('smtpSecure').checked,smtp_username:document.getElementById('smtpUsername').value,
 
           };
           document.querySelectorAll('.notify-rule').forEach(el=>{payload['notification_rule_'+el.dataset.type+'_'+el.dataset.event+'_'+el.dataset.channel+'_enabled']=el.checked;});
-          const apiKey=document.getElementById('setSmsApiKey').value,deviceToken=document.getElementById('setSmsDeviceToken').value,smtpPassword=document.getElementById('smtpPassword').value;
-          if(apiKey)payload.sms_api_key=apiKey;if(deviceToken)payload.sms_device_token=deviceToken;if(smtpPassword)payload.smtp_password=smtpPassword;
+          const apiKey=document.getElementById('setSmsApiKey').value,deviceToken=document.getElementById('setSmsDeviceToken').value,smtpPassword=document.getElementById('smtpPassword').value,resendApiKey=document.getElementById('resendApiKey')?.value||'';
+          if(apiKey)payload.sms_api_key=apiKey;if(deviceToken)payload.sms_device_token=deviceToken;if(smtpPassword)payload.smtp_password=smtpPassword;if(resendApiKey)payload.resend_api_key=resendApiKey;
           return payload;
         }
         async function saveNotificationHub(){
@@ -6523,7 +6558,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
           const to=document.getElementById("emailTestRecipient").value.trim(),subject=document.getElementById("emailTestSubject").value.trim();
           if(!to||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)){result.className="alert alert-warning py-2 small mb-0";result.textContent="Enter a valid recipient email address.";return;}
           if(!subject){result.className="alert alert-warning py-2 small mb-0";result.textContent="Enter a test email subject.";return;}
-          if(button)button.disabled=true;result.className="alert alert-info py-2 small mb-0";result.textContent="Checking saved SMTP settings and sending test email…";
+          if(button)button.disabled=true;result.className="alert alert-info py-2 small mb-0";result.textContent="Sending test email via active provider…";
           try{
             const response=await fetch("/api/settings/notifications/email/test",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({to,subject}),cache:"no-store"});
             const data=await response.json().catch(()=>({message:"Invalid server response"}));
@@ -6532,6 +6567,10 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
           }catch(error){result.className="alert alert-danger py-2 small mb-0";result.textContent=error.message||"Email provider test failed.";}
           finally{if(button)button.disabled=false;}
         }
+        document.getElementById("resendApiKeyToggle")?.addEventListener("click",()=>{
+          const input=document.getElementById("resendApiKey"),button=document.getElementById("resendApiKeyToggle"),show=input.type==="password";
+          input.type=show?"text":"password";button.innerHTML=show?'<i class="bi bi-eye-slash"></i>':'<i class="bi bi-eye"></i>';button.setAttribute("aria-label",show?"Hide Resend API key":"Show Resend API key");
+        });
         document.getElementById("smtpPasswordToggle")?.addEventListener("click",()=>{
           const input=document.getElementById("smtpPassword"),button=document.getElementById("smtpPasswordToggle"),show=input.type==="password";
           input.type=show?"text":"password";button.innerHTML=show?'<i class="bi bi-eye-slash"></i>':'<i class="bi bi-eye"></i>';button.setAttribute("aria-label",show?"Hide SMTP password":"Show SMTP password");

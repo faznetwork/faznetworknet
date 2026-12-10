@@ -202,7 +202,7 @@ const SETTINGS_RULES={
  sms_provider_preset:{oneOf:["greenweb","alpha_sms","elitbuzz","custom"]},sms_api_url:{url:true,max:1000},sms_api_key:{secret:true,max:1000},sms_sender_id:{max:80},sms_api_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},
  sms_http_param_mapping:{json:true,max:4000},sms_device_url:{url:true,max:1000},sms_device_webhook_url:{url:true,max:1000},sms_device_token:{secret:true,max:500},sms_device_http_method:{oneOf:["GET","POST","POST_JSON","POST_FORM"]},sms_device_param_mapping:{json:true,max:4000},
  notification_channel_sms_enabled:{bool:true},notification_channel_whatsapp_enabled:{bool:true},notification_channel_email_enabled:{bool:true},whatsapp_enabled:{bool:true},
- email_provider_mode:{oneOf:["apps_script","smtp"]},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
+ email_provider_mode:{oneOf:["resend","smtp","apps_script"]},resend_api_key:{secret:true,encrypt:true,max:300},email_reply_to:{email:true,max:254},email_apps_script_url:{appsScriptUrl:true,max:1000},email_apps_script_token:{secret:true,max:1000},smtp_host:{max:253},smtp_port:{numberMin:1,numberMax:65535},smtp_secure:{bool:true},smtp_username:{max:254},smtp_password:{secret:true,encrypt:true,max:1000},email_from_name:{max:160},email_from_address:{email:true,max:254},
  sms_event_expiry_warning:{bool:true},sms_event_payment_receipt:{bool:true},sms_event_line_expiry:{bool:true},sms_event_welcome:{bool:true},
  sms_template_expiry_warning:{max:1200},sms_template_payment_receipt:{max:1200},sms_template_line_block:{max:1200},sms_template_welcome:{max:1200}
 };
@@ -221,20 +221,30 @@ function validateSettingValue(key,value,rule){
  if(rule.email&&out&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out))throw new Error(key+" must be a valid email address.");
  return out;
 }
+function sanitizeSettingsOutput(map){
+ const emailService=require("../services/emailService");
+ const out={...map};
+ for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","resend_api_key","email_apps_script_token","mikrotik_password"])delete out[key];
+ out.personal_payment_webhook_secret_configured=Boolean(map.personal_payment_webhook_secret);
+ out.email_apps_script_token_configured=Boolean(map.email_apps_script_token);
+ out.sms_api_key_configured=Boolean(map.sms_api_key);
+ out.sms_device_token_configured=Boolean(map.sms_device_token);
+ out.smtp_password_configured=Boolean(map.smtp_password);
+ out.resend_api_key_configured=Boolean(map.resend_api_key);
+ out.resend_api_key_masked=map.resend_api_key?emailService.maskEmailSecret(map.resend_api_key):null;
+ out.resend_env_configured=Boolean(String(process.env.RESEND_API_KEY||"").trim());
+ return out;
+}
 async function getAllSettings(req,res){
  try{
   const map=await appSettingsService.getAllSettings();
-  const out={...map};
-  for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","email_apps_script_token","mikrotik_password"])delete out[key];
-  out.personal_payment_webhook_secret_configured=Boolean(map.personal_payment_webhook_secret);out.email_apps_script_token_configured=Boolean(map.email_apps_script_token);
-  out.sms_api_key_configured=Boolean(map.sms_api_key);
-  out.sms_device_token_configured=Boolean(map.sms_device_token);out.smtp_password_configured=Boolean(map.smtp_password);
-  return res.set("Cache-Control","no-store").json({success:true,settings:out});
+  return res.set("Cache-Control","no-store").json({success:true,settings:sanitizeSettingsOutput(map)});
  }catch(error){return errorResponse(res,error,503);}
 }
 async function updateSettings(req,res){
  try{
   const input=req.body?.settings&&typeof req.body.settings==="object"?req.body.settings:(req.body||{});
+  const emailService=require("../services/emailService");
   const updates=[];
   const BRAND_IMAGE_SLOTS={logo_url:"logo",favicon_url:"favicon",admin_avatar_url:"admin_avatar"};
   const guardedKept=[];
@@ -242,7 +252,8 @@ async function updateSettings(req,res){
    if(!Object.prototype.hasOwnProperty.call(input,key))continue;
    const raw=input[key];
    if(rule.secret&&String(raw??"").trim()==="")continue;
-   const value=validateSettingValue(key,raw,rule);
+   let value=validateSettingValue(key,raw,rule);
+   if(rule.encrypt&&value)value=emailService.encryptEmailSecret(value);
    if(value===""&&BRAND_IMAGE_SLOTS[key]){
     const slot=BRAND_IMAGE_SLOTS[key];
     const stored=await db.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key]);
@@ -255,11 +266,7 @@ async function updateSettings(req,res){
   for(const [key,value] of updates)await upsertSetting(key,value);
   appSettingsService.invalidate();
   const all=await appSettingsService.getAllSettings();
-  const safe={...all};
-  for(const key of ["personal_payment_webhook_secret","sms_api_key","sms_device_token","smtp_password","email_apps_script_token","mikrotik_password"])delete safe[key];
-  safe.personal_payment_webhook_secret_configured=Boolean(all.personal_payment_webhook_secret);safe.email_apps_script_token_configured=Boolean(all.email_apps_script_token);
-  safe.sms_api_key_configured=Boolean(all.sms_api_key);
-  safe.sms_device_token_configured=Boolean(all.sms_device_token);safe.smtp_password_configured=Boolean(all.smtp_password);
+  const safe=sanitizeSettingsOutput(all);
   const message=guardedKept.length?("System settings saved. Kept the saved brand image ("+guardedKept.join(", ")+") — upload a new image to replace it."):("System settings saved. Cached branding/settings refreshed.");
    return res.set("Cache-Control","no-store").json({success:true,message,settings:safe,updatedKeys:updates.map(([key])=>key)});
  }catch(error){return errorResponse(res,error,400);}
