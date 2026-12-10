@@ -260,4 +260,101 @@ function logout(req, res) {
   });
 }
 
-module.exports = { invite, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout };
+async function changePassword(req, res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const resellerId = validId(req.auth?.resellerId ?? req.session?.auth?.resellerId);
+  if (req.auth?.role !== 'reseller' || !resellerId) {
+    return res.status(403).json({ success: false, message: 'Authenticated reseller access is required.' });
+  }
+
+  const currentPassword = String(req.body?.current_password ?? req.body?.currentPassword ?? '');
+  const newPassword = String(req.body?.new_password ?? req.body?.newPassword ?? '');
+  const hasConfirm = Object.prototype.hasOwnProperty.call(req.body || {}, 'confirm_password') ||
+    Object.prototype.hasOwnProperty.call(req.body || {}, 'confirmPassword');
+  const confirmPassword = String(req.body?.confirm_password ?? req.body?.confirmPassword ?? '');
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({
+      success: false,
+      code: 'PASSWORD_FIELDS_REQUIRED',
+      message: 'Current password and new password are required.'
+    });
+  }
+  if (newPassword.length < 8 || newPassword.length > PASSWORD_MAX) {
+    return res.status(400).json({
+      success: false,
+      code: 'WEAK_PASSWORD',
+      message: 'New password must be between 8 and 128 characters.'
+    });
+  }
+  if (hasConfirm && newPassword !== confirmPassword) {
+    return res.status(400).json({
+      success: false,
+      code: 'PASSWORD_MISMATCH',
+      message: 'New password and confirmation do not match.'
+    });
+  }
+  if (newPassword === currentPassword) {
+    return res.status(400).json({
+      success: false,
+      code: 'PASSWORD_UNCHANGED',
+      message: 'New password must be different from your current password.'
+    });
+  }
+
+  try {
+    const found = await db.query(
+      'SELECT id, name, email, password_hash, status FROM resellers WHERE id = $1 LIMIT 1',
+      [resellerId]
+    );
+    const reseller = found.rows[0];
+    if (!reseller || String(reseller.status || '').toLowerCase() !== 'active' || !reseller.password_hash) {
+      return res.status(401).json({ success: false, message: 'Reseller account is inactive or unavailable.' });
+    }
+
+    const matches = await bcrypt.compare(currentPassword, reseller.password_hash);
+    if (!matches) {
+      return res.status(401).json({
+        success: false,
+        code: 'INVALID_CURRENT_PASSWORD',
+        message: 'Current password is incorrect.'
+      });
+    }
+
+    const nextHash = await bcrypt.hash(newPassword, 12);
+    await db.query(
+      'UPDATE resellers SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND status = \'active\'',
+      [nextHash, reseller.id]
+    );
+
+    const authPayload = {
+      role: 'reseller',
+      resellerId: Number(reseller.id),
+      isReseller: true,
+      name: reseller.name
+    };
+
+    if (req.session && typeof req.session.regenerate === 'function') {
+      return req.session.regenerate(regenErr => {
+        if (regenErr) {
+          req.session.auth = authPayload;
+          return res.json({ success: true, message: 'Password updated successfully.' });
+        }
+        req.session.auth = authPayload;
+        if (typeof req.session.save === 'function') {
+          return req.session.save(() => res.json({ success: true, message: 'Password updated successfully.' }));
+        }
+        return res.json({ success: true, message: 'Password updated successfully.' });
+      });
+    }
+
+    if (req.session) {
+      req.session.auth = authPayload;
+    }
+    return res.json({ success: true, message: 'Password updated successfully.' });
+  } catch (error) {
+    return sendFailure(res, error, 'Change password');
+  }
+}
+
+module.exports = { invite, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword };

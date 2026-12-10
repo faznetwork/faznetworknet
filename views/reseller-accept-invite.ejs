@@ -1,27 +1,33 @@
 <!doctype html>
+<% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || 'FAZ NETWORK'); %>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>Accept Reseller Invitation | FAZ NETWORK</title>
+  <title>Accept Reseller Invitation | <%= brandName %></title>
+  <% if (brand.favicon_url) { %><link rel="icon" href="<%= brand.favicon_url %>"><% } %>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root{color-scheme:light;--green:#0a3d2e;--accent:#10b981;--muted:#64748b}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f1f5f9;font-family:Inter,Arial,sans-serif;color:#0f172a}
-    main{width:min(100%,460px);padding:32px;background:#fff;border:1px solid #e2e8f0;border-radius:18px;box-shadow:0 18px 50px #0f172a12}
-    h1{margin:0 0 8px;color:var(--green);font-family:Outfit,Inter,sans-serif;font-weight:700;font-size:25px}p{color:var(--muted);line-height:1.6}
-    label{display:block;margin:18px 0 7px;font-weight:600;font-size:14px}input{width:100%;padding:12px 14px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
-    button,.link{display:block;width:100%;margin-top:22px;padding:13px;border:0;border-radius:9px;background:var(--green);color:#fff;text-align:center;font-weight:700;text-decoration:none;cursor:pointer}
-    button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#f1f5f9;color:#334155}.message.error{background:#fff1f2;color:#9f1239}
-    .email{font-weight:700;color:#334155;overflow-wrap:anywhere}
+    :root{color-scheme:light;--primary:#1d4ed8;--primary-hover:#1e40af;--muted:#475569}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f8fafc;font-family:Inter,Arial,sans-serif;color:#0f172a}
+    main{width:min(100%,460px);padding:32px;background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;box-shadow:0 16px 44px rgba(15,23,42,.06)}
+    h1{margin:0 0 8px;color:#0f172a;font-family:Outfit,Inter,sans-serif;font-weight:700;font-size:25px}p{color:var(--muted);line-height:1.6;font-size:14px}
+    label{display:block;margin:18px 0 7px;font-weight:600;font-size:13px;color:#334155}input{width:100%;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;color:#0f172a;background:#ffffff}
+    input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(29,78,216,.14)}
+    button,.link{display:block;width:100%;margin-top:22px;padding:13px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:#ffffff;text-align:center;font-weight:700;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
+    button:hover:not(:disabled),.link:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+    button:disabled{opacity:.6;cursor:wait}.message{margin-top:16px;padding:12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px}.message.error{background:#fff1f2;border-color:#fecdd3;color:#9f1239}
+    .email{font-weight:700;color:#0f172a;overflow-wrap:anywhere}
+    .brand-logo{max-width:130px;max-height:80px;object-fit:contain;margin-bottom:12px}
   </style>
 </head>
 <body>
   <main>
-    <h1>FAZ NETWORK</h1>
+    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="<%= brandName %>" class="brand-logo" onerror="this.style.display='none'"><% } %>
+    <h1><%= brandName %></h1>
     <p>Complete your reseller account setup.</p>
     <% if (error) { %>
       <div class="message error" role="alert"><%= error %></div>
@@ -33,7 +39,7 @@
         <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
         <label for="confirm_password">Confirm password</label>
         <input id="confirm_password" name="confirm_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-        <p>Password must be 12–128 characters and include uppercase, lowercase, number, and symbol.</p>
+        <p style="font-size:12px;margin-top:8px">Password must be 12–128 characters and include uppercase, lowercase, number, and symbol.</p>
         <button id="submitButton" type="submit">Activate reseller account</button>
       </form>
       <div id="message" class="message" role="status" aria-live="polite" hidden></div>

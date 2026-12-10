@@ -41,7 +41,7 @@ test("menu links use dark slate text with light hover and emerald active pill", 
 
 test("reseller and legacy layout sidebars also use light surfaces", () => {
   assert.match(resellerCss, /\.reseller-sidebar\{[^}]*background:#ffffff;color:#334155;border-right:1px solid #e2e8f0/, "reseller sidebar is light white");
-  assert.match(resellerCss, /\.reseller-nav-link\.active\{background:#dcfce7;color:#15803d/, "reseller active nav uses emerald pill");
+  assert.match(resellerCss, /\.reseller-nav-link\.active\{background:#(?:dcfce7|eff6ff);color:#(?:15803d|1d4ed8)/, "reseller active nav uses light brand pill");
   assert.match(layout, /<aside class="w-72 bg-white text-slate-700 border-r border-slate-200/, "legacy layout sidebar is light white");
   assert.doesNotMatch(layout, /bg-slate-950/);
 });

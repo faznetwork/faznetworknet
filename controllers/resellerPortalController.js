@@ -368,4 +368,103 @@ async function paymentHistory(req, res) {
   }
 }
 
-module.exports = { overview, renderDashboard, listCustomers, packages, createCustomer, getCustomer, renewCustomer, liveSession, paymentHistory };
+async function updateCustomerPassword(req, res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const key = customerKey(req.params.id);
+  const resellerId = Number(req.auth?.resellerId);
+  if (!key) {
+    return res.status(400).json({ success: false, message: 'Customer identifier is required.' });
+  }
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) {
+    return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  }
+
+  const rawPassword = String(req.body?.new_password ?? req.body?.newPassword ?? req.body?.password ?? '').trim();
+  if (!rawPassword || rawPassword.length < 6 || rawPassword.length > 128 || /[\u0000-\u001f\u007f]/.test(rawPassword)) {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_CUSTOMER_PASSWORD',
+      message: 'Customer password must be 6–128 printable characters.'
+    });
+  }
+
+  try {
+    const popIds = resellerPopIds(req);
+    const scoped = await db.query(
+      `SELECT c.id, c.username, c.full_name, c.phone, c.profile, c.status,
+              c.expiration_date, c.router_id, c.pop_id
+         FROM customers c
+         INNER JOIN pops p ON p.id = c.pop_id
+        WHERE (c.id::text = $1 OR LOWER(c.username) = LOWER($1))
+          AND c.pop_id = ANY($2::bigint[])
+          AND p.reseller_id = $3
+        LIMIT 1`,
+      [key, popIds, resellerId]
+    );
+    const customer = scoped.rows[0];
+    if (!customer) {
+      const exists = await db.query(
+        'SELECT 1 FROM customers WHERE id::text = $1 OR LOWER(username) = LOWER($1) LIMIT 1',
+        [key]
+      );
+      if (exists.rows.length) {
+        return res.status(403).json({ success: false, message: 'Customer belongs to another reseller or POP.' });
+      }
+      return res.status(404).json({ success: false, message: 'Customer not found.' });
+    }
+
+    await db.withTransaction(async client => {
+      await client.query(
+        'UPDATE customers SET password = $1, updated_at = NOW() WHERE id = $2 AND pop_id = ANY($3::bigint[])',
+        [rawPassword, customer.id, popIds]
+      );
+      await client.query(
+        'UPDATE pppoe_users SET password = $1, updated_at = NOW() WHERE LOWER(username) = LOWER($2)',
+        [rawPassword, customer.username]
+      );
+    });
+
+    let routerSynced = false;
+    try {
+      const router = await customerController.getCustomerRouterService(customer);
+      await router.updateSecret(customer.username, { password: rawPassword });
+      await router.kickActiveUser(customer.username).catch(() => null);
+      routerSynced = true;
+    } catch (routerError) {
+      console.warn('[Reseller Portal] Customer password saved in DB; MikroTik sync deferred:', routerError.message);
+    }
+
+    return res.json({
+      success: true,
+      routerSynced,
+      syncStatus: routerSynced ? 'synced' : 'pending_router_sync',
+      message: routerSynced
+        ? 'Customer password updated and synced to MikroTik.'
+        : 'Customer password updated in database. Router sync will apply when MikroTik is reachable.'
+    });
+  } catch (error) {
+    return handleError(res, error, 'Customer password update');
+  }
+}
+
+function forbidCustomerDelete(_req, res) {
+  return res.status(403).json({
+    success: false,
+    code: 'RESELLER_DELETE_FORBIDDEN',
+    message: 'Resellers are not permitted to delete subscriber accounts.'
+  });
+}
+
+module.exports = {
+  overview,
+  renderDashboard,
+  listCustomers,
+  packages,
+  createCustomer,
+  getCustomer,
+  renewCustomer,
+  liveSession,
+  paymentHistory,
+  updateCustomerPassword,
+  forbidCustomerDelete
+};
