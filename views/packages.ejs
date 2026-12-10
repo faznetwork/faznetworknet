@@ -63,6 +63,8 @@ footer h3 span,footer .text-xl span{color:#38bdf8!important}
 footer p{color:#cbd5e1!important}
 footer a{color:#cbd5e1!important}
 footer a:hover{color:#ffffff!important}
+footer #supportBtnFooter{color:#38bdf8!important;text-decoration:underline;text-underline-offset:3px}
+footer #supportBtnFooter:hover{color:#ffffff!important}
 footer .border-t{border-color:#1e293b!important}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 footer .text-slate-300{color:#cbd5e1!important}
@@ -160,13 +162,14 @@ footer .text-slate-300{color:#cbd5e1!important}
 #packages .package-card,#packages .package-card-featured{background:#ffffff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;box-shadow:0 2px 10px rgba(15,23,42,.04)!important}
 #packages .package-card:before,#packages .package-card:after{content:none!important;display:none!important;opacity:0!important;background:none!important}
 #packages .package-card:hover{transform:translateY(-2px);border-color:#93c5fd!important;box-shadow:0 8px 22px rgba(15,23,42,.08)!important}
-#packages .price-value{color:#0f172a!important}
+#packages .price-value{display:inline-block;color:#0f172a!important;font-family:"Plus Jakarta Sans","Noto Sans Bengali","Segoe UI",Inter,sans-serif;letter-spacing:0!important;font-variant-numeric:tabular-nums}
+#packages .price-value::first-letter{font-family:"Noto Sans Bengali","Segoe UI",system-ui,sans-serif;font-weight:700;margin-right:3px}
 #packages .price-period,#packages .plan-index{color:#475569!important}
 #packages .plan-chip,#packages .price-badge,#packages .hotspot-chip,#packages .hotspot-price-badge{background:#eff6ff!important;border:1px solid #bfdbfe!important;color:#1d4ed8!important}
 #packages .feature-list{color:#475569!important}
 #packages .feature-list li span{color:#1d4ed8!important}
-#packages .cta-primary{background:#1d4ed8!important;border:1px solid #1d4ed8!important;color:#fff!important}
-#packages .cta-primary:hover{background:#1e40af!important;border-color:#1e40af!important;filter:none}
+#packages .cta-primary,a.cta-primary,a.cta-primary:link,a.cta-primary:visited,a.cta-primary:hover,a.cta-primary:focus{background:#1d4ed8!important;border:1px solid #1d4ed8!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#packages .cta-primary:hover,a.cta-primary:hover{background:#1e40af!important;border-color:#1e40af!important;color:#fff!important;-webkit-text-fill-color:#fff!important;filter:none}
 #packages .cta-secondary{background:#ffffff!important;border:1px solid #cbd5e1!important;color:#0f172a!important}
 #packages .cta-secondary:hover{background:#f8fafc!important;border-color:#94a3b8!important;color:#0f172a!important;filter:none}
 #packages .package-empty{background:#fff!important;border-color:#cbd5e1!important}
@@ -252,6 +255,8 @@ footer .text-slate-300{color:#cbd5e1!important}
 @media(prefers-reduced-motion:reduce){#hotspotPurchaseModal *{transition:none!important}}
 footer a{color:#cbd5e1!important}
 footer a:hover{color:#ffffff!important}
+footer #supportBtnFooter{color:#38bdf8!important;text-decoration:underline;text-underline-offset:3px}
+footer #supportBtnFooter:hover{color:#ffffff!important}
 footer .text-slate-300{color:#cbd5e1!important}
 @media(max-width:640px){.package-card{min-height:0;padding:21px}.package-tab{padding:12px}.price-value{font-size:32px}}
 @media(max-width:767px){.package-card{min-height:0}}
