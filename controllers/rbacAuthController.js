@@ -388,7 +388,8 @@ async function setFirstPassword(req, res) {
 async function listUsers(req, res) {
   try {
     const role = req.auth?.role;
-    const result = role === 'super_admin'
+    const isWorkspaceOwner = role === 'super_admin' || role === 'tenant_admin';
+    const result = isWorkspaceOwner
       ? await db.query('SELECT id, username, email, role, is_first_login, status, last_login_at, created_at FROM admin_users ORDER BY created_at ASC, id ASC')
       : await db.query("SELECT id, username, email, role, is_first_login, status, last_login_at, created_at FROM admin_users WHERE role='staff' ORDER BY created_at ASC, id ASC");
     return res.json({ success: true, users: result.rows });
@@ -416,6 +417,7 @@ function resolveInviteBaseUrl(req = null) {
 
 function roleSummaryFor(role) {
   if (role === 'super_admin') return { label: 'Super Admin', permissions: 'Full system administration, routers, OLTs, billing, and staff management' };
+  if (role === 'tenant_admin') return { label: 'ISP Admin', permissions: 'Full workspace administration, routers, OLTs, billing, settings, and staff management' };
   if (role === 'admin') return { label: 'Admin', permissions: 'Customer management, billing, reports, payments, and staff invitations' };
   return { label: 'Staff', permissions: 'Customer directory viewing, live status checks, and support ticket handling' };
 }
@@ -608,7 +610,7 @@ async function resendInvitation(req,res) {
     if(!user)return res.status(404).json({success:false,message:'Account not found.'});
     if(user.is_first_login!==true)return res.status(409).json({success:false,message:'This account has already completed verification.'});
     if(req.auth?.role==='admin'&&user.role!=='staff')return res.status(403).json({success:false,message:'Admins may invite Staff accounts only.'});
-    if(req.auth?.role!=='admin'&&req.auth?.role!=='super_admin')return res.status(403).json({success:false,message:'Not authorized.'});
+    if(req.auth?.role!=='admin'&&req.auth?.role!=='super_admin'&&req.auth?.role!=='tenant_admin')return res.status(403).json({success:false,message:'Not authorized.'});
     const rawToken=crypto.randomBytes(32).toString('base64url');
     const tokenHash=crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt=new Date(Date.now()+24*60*60*1000);
@@ -643,7 +645,7 @@ async function resendPendingInvitation(req, res) {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const updated = req.auth?.role === 'super_admin'
+    const updated = (req.auth?.role === 'super_admin' || req.auth?.role === 'tenant_admin')
       ? await db.query(
           "UPDATE admin_invitations SET token_hash=$1, status='pending', expires_at=$2, updated_at=NOW() WHERE id=$3 AND status IN ('pending','failed') RETURNING id,email,role,status,created_by,created_at,expires_at",
           [tokenHash, expiresAt, id]
@@ -688,7 +690,7 @@ async function resendPendingInvitation(req, res) {
 
 async function listInvitations(req, res) {
   try {
-    const result = req.auth?.role === 'super_admin'
+    const result = (req.auth?.role === 'super_admin' || req.auth?.role === 'tenant_admin')
       ? await db.query("SELECT id,email,role,status,created_by,created_at,expires_at FROM admin_invitations WHERE status IN ('pending','failed') ORDER BY created_at DESC")
       : await db.query("SELECT id,email,role,status,created_by,created_at,expires_at FROM admin_invitations WHERE status IN ('pending','failed') AND role='staff' AND lower(created_by)=lower($1) ORDER BY created_at DESC", [String(req.session.adminUser || '')]);
     return res.json({ success: true, invitations: result.rows });
@@ -702,7 +704,7 @@ async function cancelInvitation(req, res) {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ success: false, message: 'Invalid invitation ID.' });
   try {
-    const result = req.auth?.role === 'super_admin'
+    const result = (req.auth?.role === 'super_admin' || req.auth?.role === 'tenant_admin')
       ? await db.query("UPDATE admin_invitations SET status='cancelled',token_hash=NULL,otp_code_hash=NULL,otp_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING id,username,email,role", [id])
       : await db.query("UPDATE admin_invitations SET status='cancelled',token_hash=NULL,otp_code_hash=NULL,otp_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND status='pending' AND role='staff' AND lower(created_by)=lower($2) RETURNING id,username,email,role", [id,String(req.session.adminUser || '')]);
     if (!result.rows.length) return res.status(404).json({ success: false, message: 'Pending invitation not found; it may already be accepted or cancelled.' });
@@ -777,7 +779,7 @@ async function updateUserStatus(req, res) {
   try {
     const target = await db.query('SELECT id, role FROM admin_users WHERE id=$1 LIMIT 1', [id]);
     if (!target.rows.length) return res.status(404).json({ success: false, message: 'User not found.' });
-    if (req.auth?.role !== 'super_admin' && req.auth?.role !== 'admin') {
+    if (req.auth?.role !== 'super_admin' && req.auth?.role !== 'tenant_admin' && req.auth?.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'You do not have permission to change account status.' });
     }
     if (req.auth?.role === 'admin' && target.rows[0].role !== 'staff') {
@@ -813,10 +815,10 @@ async function deleteUser(req, res) {
     if (req.auth?.role === 'admin' && target.role !== 'staff') {
       return res.status(403).json({ success: false, message: 'Admins may delete staff accounts only.' });
     }
-    if (req.auth?.role !== 'super_admin' && req.auth?.role !== 'admin') {
+    if (req.auth?.role !== 'super_admin' && req.auth?.role !== 'tenant_admin' && req.auth?.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'You do not have permission to delete accounts.' });
     }
-    const result = req.auth?.role === 'super_admin'
+    const result = (req.auth?.role === 'super_admin' || req.auth?.role === 'tenant_admin')
       ? await db.query('DELETE FROM admin_users WHERE id=$1 RETURNING id, username, role', [id])
       : await db.query("DELETE FROM admin_users WHERE id=$1 AND role='staff' RETURNING id, username, role", [id]);
     if (!result.rows.length) return res.status(404).json({ success: false, message: 'User was not found or has already been deleted.' });

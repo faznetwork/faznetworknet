@@ -172,9 +172,76 @@ test("3. Under tenantContext.run(2), routerStatusProber never leaks Tenant 1 RB4
   assert.equal(snap.data, null);
 });
 
-test("4. Admin UI renders 'ISP Admin' badge for tenant_admin and gates root-only menus", () => {
+test("4. Admin UI renders 'ISP Admin' badge for tenant_admin, shows all ISP sidebar menus, and hides root-only menus", () => {
   const html = fs.readFileSync(path.join(__dirname, "../views/admin.ejs"), "utf8");
+  const rbacSidebarJs = fs.readFileSync(path.join(__dirname, "../public/js/rbac-sidebar.js"), "utf8");
   assert.ok(html.includes("currentRole === 'tenant_admin') ? 'ISP Admin'"), "Admin UI must show ISP Admin for tenant_admin");
   assert.match(html, /isRootTenant.*isSuperAdmin.*\/admin\/saas\/tenants/s, "SaaS Tenants menu must be gated to root super_admin");
   assert.match(html, /isRootTenant.*isSuperAdmin[\s\S]{0,650}\/admin\/vpn/, "VPN Server menu must be gated to root super_admin");
+  assert.match(rbacSidebarJs, /allowedTopMenus=\(role==='super_admin'\|\|role==='tenant_admin'\)\?null/, "rbac-sidebar.js must not hide top ISP menus for tenant_admin");
+  assert.ok(html.includes('data-rbac-roles="super_admin,tenant_admin"'), "Audit Logs must be visible to tenant_admin");
+  assert.ok(html.includes('data-rbac-roles="super_admin,tenant_admin,admin"'), "User & Reseller / POP menus must be visible to tenant_admin");
+  // Verify core ISP sidebar sections exist in views/admin.ejs
+  for (const label of ["Report", "Payments", "General Settings", "Core System", "Hotspot", "Customer"]) {
+    assert.ok(html.includes(label), `Admin sidebar must contain ${label}`);
+  }
+});
+
+test("5. Authenticated tenant_admin (tenant_id=2) passes full RBAC + loadTenantScope chain on all ISP endpoints and is blocked on /api/saas/tenants", async () => {
+  const { loadTenantScope, requireAdminOnly } = require("../middleware/tenantScope");
+  const saasTenantController = require("../controllers/saasTenantController");
+
+  const runChain = async (middlewares, originalUrl) => {
+    const req = {
+      method: "GET",
+      originalUrl,
+      path: originalUrl,
+      tenantId: 2,
+      isRootTenant: false,
+      session: { isAdmin: true, role: "tenant_admin", tenantId: 2, adminUser: "rabbi1" }
+    };
+    let statusCode = 200;
+    let body = null;
+    let passed = false;
+    const res = {
+      status(c) { statusCode = c; return this; },
+      json(b) { body = b; return this; }
+    };
+    let idx = 0;
+    const next = async () => {
+      if (idx >= middlewares.length) {
+        passed = true;
+        return;
+      }
+      const mw = middlewares[idx++];
+      await mw(req, res, next);
+    };
+    await next();
+    return { passed, statusCode, body, tenantScope: req.tenantScope };
+  };
+
+  const ispEndpoints = [
+    { url: "/api/customers", chain: [requireRole(["super_admin", "admin", "staff"]), loadTenantScope] },
+    { url: "/api/dashboard/stats", chain: [requireRole(["super_admin", "admin", "staff"])] },
+    { url: "/api/packages", chain: [requireRole(["super_admin", "admin"]), loadTenantScope] },
+    { url: "/api/pops", chain: [requireRole(["super_admin", "admin", "reseller"]), loadTenantScope, requireAdminOnly] },
+    { url: "/api/mikrotik/devices", chain: [requireRole(["super_admin", "admin"])] },
+    { url: "/api/payments/transactions", chain: [requireRole(["super_admin", "admin"])] },
+    { url: "/api/settings/general", chain: [requireRole(["super_admin", "tenant_admin"])] },
+    { url: "/api/settings/brand-assets", chain: [requireRole(["super_admin"])] },
+    { url: "/api/inventory", chain: [requireRole(["super_admin", "admin", "staff"])] },
+    { url: "/api/resellers", chain: [requireRole(["super_admin", "admin"]), loadTenantScope] }
+  ];
+
+  for (const ep of ispEndpoints) {
+    const result = await runChain(ep.chain, ep.url);
+    assert.equal(result.passed, true, `tenant_admin should be authorized on ${ep.url} (got ${result.statusCode}: ${JSON.stringify(result.body)})`);
+    assert.notEqual(result.statusCode, 403, `${ep.url} must not return 403`);
+    assert.notEqual(result.body?.message, "Tenant access is not authorized.");
+  }
+
+  // Root-only SaaS endpoint MUST be blocked with 403
+  const saasRes = await runChain([requireRole(["super_admin"]), saasTenantController.requireRootTenant], "/api/saas/tenants");
+  assert.equal(saasRes.passed, false);
+  assert.equal(saasRes.statusCode, 403);
 });

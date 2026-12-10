@@ -3,7 +3,7 @@
   const body=document.body;
   const role=String(body.dataset.userRole||'super_admin');
   const currentUserId=Number(body.dataset.adminId||0);
-  const allowedTopMenus=role==='super_admin'?null:role==='admin'
+  const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
     ?new Set(['Dashboard','Customer','Report','Payments','Account & Support','Staff Management'])
     :new Set(['Dashboard','Customer','Account & Support']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -73,7 +73,7 @@
     }catch(error){tbody.innerHTML='<tr><td colspan="5" class="text-danger text-center py-4">'+esc(error.message)+'</td></tr>';}
   };
   window.loadStaffManagement=async function(){
-    if(!['super_admin','admin'].includes(role)){window.alert('You do not have permission to view staff management.');return;}
+    if(!['super_admin','tenant_admin','admin'].includes(role)){window.alert('You do not have permission to view staff management.');return;}
     if(typeof window.switchView==='function') window.switchView('staff-management');
     const tbody=document.getElementById('rbacUsersBody');
     if(!tbody)return;
@@ -89,7 +89,7 @@
         const isSelf=currentUserId>0&&userId===currentUserId;
         // The owner's separate legacy login is not stored in admin_users.
         // Only that owner session may manage DB-backed Super Admin rows.
-        const canManage=!isSelf&&(role==='super_admin'||(role==='admin'&&user.role==='staff'));
+        const canManage=!isSelf&&(role==='super_admin'||role==='tenant_admin'||(role==='admin'&&user.role==='staff'));
         const canDelete=canManage;
         const canResend=canManage&&user.is_first_login===true;
         const actionLabel=isSelf?'<span class="badge text-bg-light border">Current account</span>':!canManage?'—':'';

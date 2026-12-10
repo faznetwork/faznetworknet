@@ -431,7 +431,7 @@ async function createCustomer(req, res) {
     const packageDefinition = await resolvePackageDefinition(customer.profile, customer.packageName);
     const role = req.auth?.role;
     const isReseller = role === 'reseller';
-    if (!['super_admin', 'admin', 'reseller'].includes(role)) return res.status(403).json({ success: false, message: 'You are not authorized to create customers.' });
+    if (!['super_admin', 'tenant_admin', 'admin', 'reseller'].includes(role)) return res.status(403).json({ success: false, message: 'You are not authorized to create customers.' });
     const requestedPopId = parseRequestedPopId(body.pop_id);
     if (requestedPopId?.invalid) return res.status(400).json({ success: false, message: 'A valid positive integer POP ID is required.' });
     if (isReseller && requestedPopId === null) return res.status(400).json({ success: false, message: 'Select an assigned POP before creating the customer.' });
@@ -1505,7 +1505,7 @@ async function updateCustomer(req,res){
   const isReseller=role==='reseller';
   const hasPopAssignment=Object.prototype.hasOwnProperty.call(body,'pop_id');
   if(isReseller&&hasPopAssignment)return res.status(403).json({success:false,message:'Resellers cannot change a customer POP assignment.'});
-  if(hasPopAssignment&&!['super_admin','admin'].includes(role))return res.status(403).json({success:false,message:'Only administrators can change customer POP assignments.'});
+  if(hasPopAssignment&&!['super_admin','tenant_admin','admin'].includes(role))return res.status(403).json({success:false,message:'Only administrators can change customer POP assignments.'});
   const requestedPopId=hasPopAssignment?parseRequestedPopId(body.pop_id):null;
   if(requestedPopId?.invalid||(hasPopAssignment&&requestedPopId===null))return res.status(400).json({success:false,message:'A valid positive integer POP ID is required.'});
   if(!id)return res.status(400).json({success:false,message:"Customer ID or username is required."});

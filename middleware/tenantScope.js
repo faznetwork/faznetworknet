@@ -4,7 +4,7 @@ const db=require('../db');
 
 function buildTenantScope(role,resellerId,popIds=[]){
  const r=String(role||'').toLowerCase();
- if(['super_admin','admin','staff'].includes(r))return Object.freeze({role:r,global:true,resellerId:null,popIds:null});
+ if(['super_admin','tenant_admin','admin','staff'].includes(r))return Object.freeze({role:r,global:true,resellerId:null,popIds:null});
  if(r!=='reseller')throw Object.assign(new Error('Forbidden: unsupported tenant role.'),{statusCode:403});
  const id=Number(resellerId);
  if(!Number.isSafeInteger(id)||id<1)throw Object.assign(new Error('Forbidden: verified reseller identity is required.'),{statusCode:403});
@@ -26,7 +26,7 @@ async function loadTenantScope(req,res,next){
    req.tenantScope=buildTenantScope('reseller',id,result.rows.map(row=>row.id));
    return next();
   }
-  if(['super_admin','admin','staff'].includes(req.auth?.role)){req.tenantScope=buildTenantScope(req.auth.role,null);return next();}
+  if(['super_admin','tenant_admin','admin','staff'].includes(req.auth?.role)){req.tenantScope=buildTenantScope(req.auth.role,null);return next();}
   return res.status(403).json({success:false,message:'Tenant access is not authorized.'});
  }catch(error){
   console.error('[TENANT SCOPE] Context resolution failed:',error.message);
@@ -73,7 +73,7 @@ function requireCustomerOwnership(reqOrOptions,res,next){
 }
 
 function requireAdminOnly(req,res,next){
- if(!['super_admin','admin'].includes(req.auth?.role))return res.status(403).json({success:false,message:'Administrator access is required.'});
+ if(!['super_admin','tenant_admin','admin'].includes(req.auth?.role))return res.status(403).json({success:false,message:'Administrator access is required.'});
  return next();
 }
 

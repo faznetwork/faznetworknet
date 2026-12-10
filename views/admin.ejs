@@ -8060,7 +8060,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         };
 
 
-        const currentAdminCanInvitePrivileged = <%- JSON.stringify(isSuperAdmin(typeof currentRole !== 'undefined' ? currentRole : '')) %>;
+        const currentAdminCanInvitePrivileged = <%- JSON.stringify(isSuperAdmin(typeof currentRole !== 'undefined' ? currentRole : '') || String(typeof currentRole !== 'undefined' ? currentRole : '') === 'tenant_admin') %>;
         let currentStaffMode = 'all';
         window.loadStaffInvitations = async function(mode = currentStaffMode) {
             const body = document.getElementById('rbacInvitationsBody');
@@ -14155,7 +14155,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             safeInitializeAdminRuntime();
         }
     </script>
-    <script src="/js/rbac-sidebar.js?v=staff-actions-20261010" defer></script>
+    <script src="/js/rbac-sidebar.js?v=tenant-admin-20261210" defer></script>
     <script>
     // Independent recovery script: this must remain a separate script block so a
     // runtime exception in the large admin bundle cannot prevent overlay cleanup.

@@ -86,7 +86,7 @@ function fail(res, error, operation) {
 async function options(req, res) {
   try {
     const role = req.auth?.role;
-    if (!['super_admin', 'admin', 'reseller'].includes(role)) {
+    if (!['super_admin', 'tenant_admin', 'admin', 'reseller'].includes(role)) {
       return res.status(403).json({ success: false, message: 'You are not authorized to view POP options.' });
     }
     let result;
