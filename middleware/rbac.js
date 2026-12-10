@@ -1,12 +1,13 @@
 'use strict';
 
-const ROLES = Object.freeze(['super_admin', 'admin', 'staff', 'reseller']);
+const ROLES = Object.freeze(['super_admin', 'tenant_admin', 'admin', 'staff', 'reseller']);
 const db = require('../db');
 const { getAdminCredentials } = require('./adminAuth');
 
 function normalizeRole(role) {
   const value = String(role || '').toLowerCase().replace(/[\s_-]/g, '');
   if (value === 'superadmin') return 'super_admin';
+  if (value === 'tenantadmin' || value === 'ispadmin') return 'tenant_admin';
   if (value === 'admin') return 'admin';
   if (value === 'staff') return 'staff';
   if (value === 'reseller') return 'reseller';
@@ -61,9 +62,20 @@ function rejectResellerSession(req, res, reason) {
   });
 }
 
+const ROOT_PLATFORM_ONLY_RE = /^\/(?:api\/saas\/(?:tenants|plans|signup-requests)|admin\/saas\/tenants|api\/vpn|admin\/vpn|api\/router\/(?:vpn|port-forwarding)|admin\/live-logs|api\/admin\/live-logs)(?:\/|\?|$)/i;
+
 function requireRole(allowedRoles) {
-  const allowed = (Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles]).map(normalizeRole).filter(Boolean);
+  const baseAllowed = (Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles]).map(normalizeRole).filter(Boolean);
+  if (baseAllowed.includes('admin') && !baseAllowed.includes('tenant_admin')) {
+    baseAllowed.push('tenant_admin');
+  }
   return async function roleGuard(req, res, next) {
+    const allowed = baseAllowed.slice();
+    const reqPath = String(req.originalUrl || req.path || '');
+    if (allowed.includes('super_admin') && !allowed.includes('tenant_admin') &&
+        Number(req.tenantId || 1) > 1 && !ROOT_PLATFORM_ONLY_RE.test(reqPath)) {
+      allowed.push('tenant_admin');
+    }
     const roleFromSession = currentRole(req);
     const resellerSession = isResellerSession(req);
     if (!req.session?.isAdmin && !resellerSession) {

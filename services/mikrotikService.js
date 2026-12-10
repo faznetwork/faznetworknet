@@ -68,14 +68,18 @@ class MikroTikService {
     this._operationQueue = Promise.resolve();
     this._configCache = null;
     this._configCacheUntil = 0;
+    this._configCacheByTenant = new Map();
     this._ipPoolCache = null;
 
   }
 
   async _getConfig(override) {
+    const tenantContext = require('./tenantContext');
+    const tenantId = tenantContext.getCurrentTenantId();
     const supplied = override && typeof override === 'object' ? override : {};
     const hasOverride = Object.keys(supplied).length > 0;
-    if (!hasOverride && this._configCache && Date.now() < this._configCacheUntil) return { ...this._configCache };
+    const tenantCached = !hasOverride ? this._configCacheByTenant.get(tenantId) : null;
+    if (!hasOverride && tenantCached && Date.now() < tenantCached.until) return { ...tenantCached.config };
     if (hasOverride) {
       const host = String(supplied.host ?? '').trim();
       const port = Number(supplied.port);
@@ -112,14 +116,18 @@ class MikroTikService {
     if (!user) throw new Error('router_devices API username is not configured.');
     if (!password) throw new Error('router_devices API password is not configured.');
     const config = { host, port, user, password, use_ssl: Boolean(router.use_ssl) || port === 8729 };
-    this._configCache = config;
-    this._configCacheUntil = Date.now() + 5000;
+    this._configCacheByTenant.set(tenantId, { config, until: Date.now() + 5000 });
+    if (tenantId === 1) {
+      this._configCache = config;
+      this._configCacheUntil = Date.now() + 5000;
+    }
     return { ...config };
   }
 
   invalidateConfigCache() {
     this._configCache = null;
     this._configCacheUntil = 0;
+    this._configCacheByTenant.clear();
   }
   _createConnection(config) {
     const connection = new RouterOSAPI({

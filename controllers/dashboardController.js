@@ -1,4 +1,4 @@
-const db=require("../db"),mikrotik=require("../services/mikrotikService"),prober=require("../services/routerStatusProber");let cache=null,cacheAt=0,composing=null;const safe=(f,d)=>Promise.resolve().then(f).catch(e=>{console.warn("[Dashboard Stats]",e.message||e);return d;}),n=v=>Number.isFinite(Number(v))?Number(v):0;
+const db=require("../db"),mikrotik=require("../services/mikrotikService"),prober=require("../services/routerStatusProber"),tenantContext=require("../services/tenantContext");const statsCache=new Map(),statsComposing=new Map();const safe=(f,d)=>Promise.resolve().then(f).catch(e=>{console.warn("[Dashboard Stats]",e.message||e);return d;}),n=v=>Number.isFinite(Number(v))?Number(v):0;
 async function collectDbPart(){
   const querySafe=(label,sql,params,fallback)=>safe(async()=>{
     try{return await db.query(sql,params);}
@@ -62,7 +62,7 @@ function buildStatsPayload(snapshot,dbPart,iface){
       available:subscribersAvailable
     },
     traffic:{interface:iface,rxMbps:Number((rx/1e6).toFixed(3)),txMbps:Number((tx/1e6).toFixed(3)),available,transferredTodayLabel:"Router byte counters unavailable"},
-    router:{online:snapshot?snapshot.online:null,model:res?.boardName||res?.platform||identity?.model||"RouterOS device",uptime:res?.uptime||"unavailable",cpuLoad:res?n(res.cpuLoad):null,memoryUsagePercent:res?n(res.memoryUsagePercent):null},
+    router:{online:snapshot?snapshot.online:null,model:snapshot&&snapshot.state==="unconfigured"?"No router configured":(res?.boardName||res?.platform||identity?.model||"RouterOS device"),uptime:snapshot&&snapshot.state==="unconfigured"?"Not configured":(res?.uptime||"unavailable"),cpuLoad:res?n(res.cpuLoad):null,memoryUsagePercent:res?n(res.memoryUsagePercent):null},
     billing:{todayAmount:n(todayResult?.rows?.[0]?.amount),todayTransactions:n(todayResult?.rows?.[0]?.count),mtdAmount:n(mtdResult?.rows?.[0]?.amount)},
     // OLT/ONU telemetry was retired; preserve the response shape for existing UI consumers.
     fiber:{total:0,online:0,warnings:0,lowSignalCount:0,activePonPorts:0,totalPonPorts:4,oltOnline:false,lastSeen:null,oltId:null,oltName:"V-SOL V1600D4",oltAddress:null,urgent:[]},
@@ -93,22 +93,27 @@ function fallbackPayload(snapshot,iface){
 exports.stats=async(req,res)=>{
   res.set("Cache-Control","private, max-age=2, stale-while-revalidate=5");
   const iface=String(req.query.interface||"aggregate").trim().slice(0,100)||"aggregate";
-  if(cache&&Date.now()-cacheAt<5000&&cache.iface===iface)return res.json(cache.payload);
-  if(!composing){
-    composing=(async()=>{
+  const tenantId=tenantContext.getCurrentTenantId();
+  const cacheKey=`${tenantId}:${iface}`;
+  const cached=statsCache.get(cacheKey);
+  if(cached&&Date.now()-cached.at<5000)return res.json(cached.payload);
+  let inflight=statsComposing.get(cacheKey);
+  if(!inflight){
+    inflight=(async()=>{
       try{
         const snapshot=prober.getRouterStatusSnapshot();
         const dbPart=await collectDbPart();
         const payload=buildStatsPayload(snapshot,dbPart,iface);
-        cache={iface,payload};cacheAt=Date.now();
+        statsCache.set(cacheKey,{payload,at:Date.now()});
         return payload;
       }catch(error){
         console.error("[Dashboard Stats]",error.message||error);
         return fallbackPayload(prober.getRouterStatusSnapshot(),iface);
-      }finally{composing=null;}
+      }finally{statsComposing.delete(cacheKey);}
     })();
+    statsComposing.set(cacheKey,inflight);
   }
-  return res.json(await composing);
+  return res.json(await inflight);
 };
 
 exports.businessOverview=async(_req,res)=>{

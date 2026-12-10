@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const db = require("../db");
 const emailService = require("./emailService");
+const tenantContext = require("./tenantContext");
 const { resolveBaseDomain, invalidateTenantCache } = require("../middleware/tenantResolver");
 
 const RESERVED_SLUGS = new Set([
@@ -404,7 +405,7 @@ async function acceptTenantInvite({ token, username, password }, deps = {}) {
 
     const userRes = await client.query(
       `INSERT INTO admin_users (username, email, password_hash, role, status, is_first_login, tenant_id, created_at, updated_at)
-       VALUES ($1, $2, $3, 'super_admin', 'active', FALSE, $4, NOW(), NOW())
+       VALUES ($1, $2, $3, 'tenant_admin', 'active', FALSE, $4, NOW(), NOW())
        RETURNING id, username, email, role, tenant_id`,
       [cleanUsername, inv.email, passwordHash, inv.tenant_id]
     );
@@ -570,7 +571,7 @@ async function updateTenant(tenantId, input = {}, deps = {}) {
 
 async function listTenants(deps = {}) {
   const dbModule = deps.db || db;
-  const res = await dbModule.query(`
+  const res = await tenantContext.runUnscoped(() => dbModule.query(`
     SELECT t.*,
            COALESCE(c.cnt, 0)::int AS customer_count,
            COALESCE(r.cnt, 0)::int AS router_count,
@@ -579,7 +580,7 @@ async function listTenants(deps = {}) {
       LEFT JOIN (SELECT tenant_id, COUNT(*) AS cnt FROM customers GROUP BY tenant_id) c ON c.tenant_id = t.id
       LEFT JOIN (SELECT tenant_id, COUNT(*) AS cnt FROM router_devices GROUP BY tenant_id) r ON r.tenant_id = t.id
      ORDER BY t.is_root DESC, t.created_at DESC, t.id DESC
-  `);
+  `));
   return res.rows || [];
 }
 

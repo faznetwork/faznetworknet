@@ -1,4 +1,18 @@
 const { Pool } = require("pg");
+const tenantContext = require("./services/tenantContext");
+const { scopeSqlForTenant } = require("./services/tenantSqlScope");
+
+function applyTenantScope(text) {
+  const store = tenantContext.getTenantStore();
+  if (!store || store.unscoped === true) return text;
+  if (typeof text === "string") {
+    return scopeSqlForTenant(text, store.tenantId);
+  }
+  if (text && typeof text === "object" && typeof text.text === "string") {
+    return { ...text, text: scopeSqlForTenant(text.text, store.tenantId) };
+  }
+  return text;
+}
 
 let pool;
 let dbConnected = false;
@@ -77,7 +91,8 @@ function getStatus() {
 
 async function query(text, params = []) {
   try {
-    const result = await getPool().query(text, params);
+    const scopedText = applyTenantScope(text);
+    const result = await getPool().query(scopedText, params);
     dbConnected = true;
     return result;
   } catch (error) {
@@ -88,14 +103,17 @@ async function query(text, params = []) {
 
 async function withTransaction(callback) {
   const client = await getPool().connect();
+  const rawQuery = client.query.bind(client);
+  const scopedClient = Object.create(client);
+  scopedClient.query = (text, params) => rawQuery(applyTenantScope(text), params);
   try {
-    await client.query("BEGIN");
-    const result = await callback(client);
-    await client.query("COMMIT");
+    await rawQuery("BEGIN");
+    const result = await callback(scopedClient);
+    await rawQuery("COMMIT");
     dbConnected = true;
     return result;
   } catch (error) {
-    try { await client.query("ROLLBACK"); } catch (rollbackError) { console.error("[Database] Transaction rollback failed:", rollbackError.message); }
+    try { await rawQuery("ROLLBACK"); } catch (rollbackError) { console.error("[Database] Transaction rollback failed:", rollbackError.message); }
     dbConnected = false;
     throw error;
   } finally { client.release(); }

@@ -860,6 +860,66 @@ async function syncMultiTenantSchema() {
     await db.query("CREATE INDEX IF NOT EXISTS idx_saas_signup_requests_status_created ON saas_signup_requests (status, created_at DESC)");
     result.created.push("saas_signup_requests");
 
+    // Allow tenant_admin role in admin_users and admin_invitations CHECK constraints,
+    // and migrate any existing non-root tenant super_admin rows to tenant_admin.
+    for (const roleTable of ["admin_users", "admin_invitations"]) {
+      const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${roleTable}`]);
+      if (probe.rows[0]?.t) {
+        await db.query(`
+          DO $$ DECLARE c_name TEXT;
+          BEGIN
+            FOR c_name IN
+              SELECT conname FROM pg_constraint
+               WHERE conrelid = '${roleTable}'::regclass
+                 AND contype = 'c'
+                 AND pg_get_constraintdef(oid) ILIKE '%role%'
+            LOOP
+              EXECUTE format('ALTER TABLE ${roleTable} DROP CONSTRAINT IF EXISTS %I', c_name);
+            END LOOP;
+            ALTER TABLE ${roleTable} ADD CONSTRAINT ${roleTable}_role_check
+              CHECK (role IN ('super_admin','tenant_admin','admin','staff'));
+          END $$;
+        `);
+      }
+    }
+    const adminUsersProbe = await db.query("SELECT to_regclass('public.admin_users') AS t");
+    if (adminUsersProbe.rows[0]?.t) {
+      await db.query("UPDATE admin_users SET role = 'tenant_admin', updated_at = NOW() WHERE tenant_id > 1 AND LOWER(role) IN ('super_admin','superadmin')");
+    }
+
+    // Ensure secondary operational tables also carry tenant_id for strict multi-tenant isolation
+    const secondaryTenantTables = [
+      "admin_invitations",
+      "expenses",
+      "expense_categories",
+      "hotspot_vouchers",
+      "hotspot_voucher_sales_archive",
+      "hotspot_packages",
+      "hotspot_users",
+      "ip_pools",
+      "hr_employees",
+      "hr_departments",
+      "audit_logs",
+      "notification_history",
+      "inventory_movements",
+      "customer_wallet_transactions",
+      "customer_referrals",
+      "package_change_requests",
+      "mfs_sms_inbox",
+      "webhook_settings",
+      "olt_onu_inventory",
+      "olt_outage_events",
+      "router_config_backups"
+    ];
+    for (const tbl of secondaryTenantTables) {
+      const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${tbl}`]);
+      if (probe.rows[0]?.t) {
+        await db.query(`ALTER TABLE ${tbl} ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1`);
+        await db.query(`CREATE INDEX IF NOT EXISTS idx_${tbl}_tenant_id ON ${tbl} (tenant_id)`);
+        result.altered.push(tbl);
+      }
+    }
+
     return result;
   } catch (error) {
     return { ...result, skipped: true, error: error.message };

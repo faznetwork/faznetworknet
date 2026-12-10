@@ -1,0 +1,180 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const tenantContext = require("../services/tenantContext");
+const { scopeSqlForTenant, TENANT_SCOPED_TABLES } = require("../services/tenantSqlScope");
+const { requireRole, normalizeRole } = require("../middleware/rbac");
+const saasTenantService = require("../services/saasTenantService");
+const routerStatusProber = require("../services/routerStatusProber");
+
+test("1. Tenant owner activates as tenant_admin (ISP Admin), never super_admin, and RBAC blocks root-only routes", async () => {
+  assert.equal(normalizeRole("tenant_admin"), "tenant_admin");
+  assert.equal(normalizeRole("isp_admin"), "tenant_admin");
+
+  let insertedSql = "";
+  const fakeDb = {
+    async withTransaction(fn) {
+      return fn({
+        async query(sql, params = []) {
+          if (sql.includes("FROM tenant_invitations ti")) {
+            return {
+              rows: [{
+                id: 1,
+                tenant_id: 2,
+                email: "owner@ridingisp.com",
+                expires_at: new Date(Date.now() + 3600_000).toISOString(),
+                accepted_at: null,
+                slug: "ridingisp",
+                name: "Riding ISP",
+                tenant_status: "pending_invite"
+              }]
+            };
+          }
+          if (sql.includes("SELECT id FROM admin_users")) return { rows: [] };
+          if (sql.includes("INSERT INTO admin_users")) {
+            insertedSql = sql;
+            return { rows: [{ id: 55, username: params[0], email: params[1], role: "tenant_admin", tenant_id: params[3] }] };
+          }
+          if (sql.includes("UPDATE tenant_invitations")) return { rows: [] };
+          if (sql.includes("UPDATE tenants SET status = 'active'")) {
+            return { rows: [{ id: 2, slug: "ridingisp", name: "Riding ISP", status: "active" }] };
+          }
+          throw new Error("Unexpected SQL: " + sql);
+        }
+      });
+    }
+  };
+
+  const accepted = await saasTenantService.acceptTenantInvite(
+    { token: "valid-token-1234567890", username: "riding_owner", password: "StrongPassword#2026" },
+    { db: fakeDb }
+  );
+  assert.match(insertedSql, /'tenant_admin'/);
+  assert.ok(!insertedSql.includes("'super_admin'"), "Tenant owner must NEVER be created as super_admin");
+  assert.equal(accepted.adminUser.role, "tenant_admin");
+
+  // RBAC: tenant_admin IS allowed on workspace admin routes (['super_admin', 'admin'])
+  // and workspace owner routes (['super_admin', 'tenant_admin'])
+  const makeReq = (role, tenantId = 2, originalUrl = "/api/customers") => ({
+    originalUrl,
+    tenantId,
+    session: { isAdmin: true, role, tenantId, adminUser: "riding_owner" }
+  });
+  const runGuard = (guard, req) => new Promise((resolve) => {
+    let statusCode = 200;
+    let body = null;
+    const res = {
+      status(c) { statusCode = c; return this; },
+      json(b) { body = b; resolve({ allowed: false, statusCode, body }); return this; }
+    };
+    guard(req, res, () => resolve({ allowed: true, statusCode: 200, body: null }));
+  });
+
+  const adminGuard = requireRole(["super_admin", "admin"]);
+  const settingsGuard = requireRole(["super_admin", "tenant_admin"]);
+  const rootPlatformGuard = requireRole(["super_admin"]);
+
+  assert.equal((await runGuard(adminGuard, makeReq("tenant_admin", 2, "/api/customers"))).allowed, true);
+  assert.equal((await runGuard(settingsGuard, makeReq("tenant_admin", 2, "/api/settings/general"))).allowed, true);
+  assert.equal((await runGuard(rootPlatformGuard, makeReq("tenant_admin", 2, "/api/settings/brand-assets"))).allowed, true);
+
+  const rootSaasCheck = await runGuard(rootPlatformGuard, makeReq("tenant_admin", 2, "/api/saas/tenants"));
+  assert.equal(rootSaasCheck.allowed, false);
+  assert.equal(rootSaasCheck.statusCode, 403);
+
+  const rootVpnCheck = await runGuard(rootPlatformGuard, makeReq("tenant_admin", 2, "/api/vpn/clients"));
+  assert.equal(rootVpnCheck.allowed, false);
+  assert.equal(rootVpnCheck.statusCode, 403);
+
+  // Cross-tenant session mismatch is blocked with 403 TENANT_SESSION_MISMATCH
+  const crossTenantReq = {
+    originalUrl: "/api/customers",
+    tenantId: 1,
+    session: { isAdmin: true, role: "tenant_admin", tenantId: 2, adminUser: "riding_owner" }
+  };
+  const crossCheck = await runGuard(adminGuard, crossTenantReq);
+  assert.equal(crossCheck.allowed, false);
+  assert.equal(crossCheck.statusCode, 403);
+  assert.equal(crossCheck.body.code, "TENANT_SESSION_MISMATCH");
+});
+
+test("2. scopeSqlForTenant strictly isolates SELECT, JOIN, CTE, FOR UPDATE, INSERT, UPDATE, and DELETE across all core tables", () => {
+  const coreTables = [
+    "customers", "router_devices", "packages", "pops", "resellers",
+    "network_devices", "olt_onu_inventory", "transactions", "pgw_checkout_sessions",
+    "staff_cash_handovers", "ipdr_session_logs", "connection_requests",
+    "support_tickets", "inventory_items", "inventory_movements", "admin_users",
+    "hotspot_portal_settings", "hotspot_vouchers", "expenses"
+  ];
+  for (const tbl of coreTables) {
+    assert.ok(TENANT_SCOPED_TABLES.has(tbl), `${tbl} must be in TENANT_SCOPED_TABLES`);
+  }
+
+  // SELECT with alias + JOIN
+  const q1 = scopeSqlForTenant(
+    "SELECT c.id, p.name FROM customers c LEFT JOIN pops p ON p.id = c.pop_id WHERE c.status = 'active'",
+    2
+  );
+  assert.match(q1, /FROM \(SELECT \* FROM customers WHERE tenant_id = 2\) c/);
+  assert.match(q1, /LEFT JOIN \(SELECT \* FROM pops WHERE tenant_id = 2\) p/);
+
+  // SELECT without alias
+  const q2 = scopeSqlForTenant("SELECT COUNT(*) FROM transactions WHERE LOWER(status) = 'paid'", 2);
+  assert.match(q2, /FROM \(SELECT \* FROM transactions WHERE tenant_id = 2\) AS transactions WHERE/);
+
+  // CTE (dashboard businessOverview style)
+  const q3 = scopeSqlForTenant(
+    "WITH paid AS (SELECT SUM(t.amount) FROM transactions t WHERE t.status = 'paid') SELECT * FROM paid",
+    2
+  );
+  assert.match(q3, /FROM \(SELECT \* FROM transactions WHERE tenant_id = 2\) t/);
+
+  // SELECT ... FOR UPDATE (must NOT wrap table in subquery, must inject WHERE tenant_id = 2)
+  const q4 = scopeSqlForTenant("SELECT * FROM inventory_items WHERE id=$1 FOR UPDATE", 2);
+  assert.ok(!q4.includes("(SELECT * FROM inventory_items"), "FOR UPDATE must not use subquery");
+  assert.match(q4, /WHERE tenant_id = 2 AND \(id=\$1\) FOR UPDATE/);
+
+  // INSERT without tenant_id -> auto-injects tenant_id = 2
+  const q5 = scopeSqlForTenant("INSERT INTO packages (plan_name, price) VALUES ($1, $2) RETURNING *", 2);
+  assert.equal(q5, "INSERT INTO packages (tenant_id, plan_name, price) VALUES (2, $1, $2) RETURNING *");
+
+  // INSERT with explicit tenant_id -> left untouched
+  const q6 = scopeSqlForTenant("INSERT INTO admin_users (username, tenant_id) VALUES ($1, $2)", 2);
+  assert.equal(q6, "INSERT INTO admin_users (username, tenant_id) VALUES ($1, $2)");
+
+  // UPDATE -> injects tenant_id = 2 into WHERE
+  const q7 = scopeSqlForTenant("UPDATE customers SET status = $2 WHERE id = $1 RETURNING *", 2);
+  assert.equal(q7, "UPDATE customers SET status = $2 WHERE tenant_id = 2 AND (id = $1) RETURNING *");
+
+  // DELETE -> injects tenant_id = 2 into WHERE
+  const q8 = scopeSqlForTenant("DELETE FROM router_devices WHERE id = $1", 2);
+  assert.equal(q8, "DELETE FROM router_devices WHERE tenant_id = 2 AND (id = $1)");
+
+  // String literals containing table names are never mangled
+  const q9 = scopeSqlForTenant("SELECT 'FROM customers' AS label FROM packages WHERE name = 'customers'", 2);
+  assert.ok(q9.includes("'FROM customers'"));
+  assert.ok(q9.includes("'customers'"));
+  assert.match(q9, /FROM \(SELECT \* FROM packages WHERE tenant_id = 2\) AS packages/);
+
+  // DDL / system catalog queries are never modified
+  const ddl = "ALTER TABLE customers ADD COLUMN IF NOT EXISTS foo TEXT";
+  assert.equal(scopeSqlForTenant(ddl, 2), ddl);
+});
+
+test("3. Under tenantContext.run(2), routerStatusProber never leaks Tenant 1 RB4011 live status", () => {
+  const snap = tenantContext.run(2, () => routerStatusProber.getRouterStatusSnapshot());
+  assert.equal(snap.state, "unconfigured");
+  assert.equal(snap.online, false);
+  assert.equal(snap.data, null);
+});
+
+test("4. Admin UI renders 'ISP Admin' badge for tenant_admin and gates root-only menus", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../views/admin.ejs"), "utf8");
+  assert.ok(html.includes("currentRole === 'tenant_admin') ? 'ISP Admin'"), "Admin UI must show ISP Admin for tenant_admin");
+  assert.match(html, /isRootTenant.*isSuperAdmin.*\/admin\/saas\/tenants/s, "SaaS Tenants menu must be gated to root super_admin");
+  assert.match(html, /isRootTenant.*isSuperAdmin[\s\S]{0,650}\/admin\/vpn/, "VPN Server menu must be gated to root super_admin");
+});

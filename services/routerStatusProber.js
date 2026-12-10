@@ -80,6 +80,19 @@ function deriveState(nowMs) {
 }
 
 function getRouterStatusSnapshot(nowMs) {
+  const tenantContext = require('./tenantContext');
+  if (tenantContext.getCurrentTenantId() > 1) {
+    return {
+      state: 'unconfigured',
+      online: false,
+      lastSeenAt: null,
+      lastAttemptAt: null,
+      lastError: 'No router configured for this workspace.',
+      ageMs: null,
+      consecutiveFailures: 0,
+      data: null
+    };
+  }
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const status = deriveState(now);
   return {

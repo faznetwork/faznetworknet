@@ -2118,7 +2118,7 @@
                 </ul>
             </li>
 
-            <li class="menu-item" data-rbac-roles="super_admin">
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin">
                 <a href="/admin/audit-logs"><i class="bi bi-journal-text"></i><span data-key="audit_logs">Audit Logs</span></a>
             </li>
             <% if (isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %>
@@ -2166,11 +2166,12 @@
                     </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
                     <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
-                    <% if (typeof isRootTenant === 'undefined' || isRootTenant) { %><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
+                    <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
                 </ul>
             </li>
 
-            <li class="menu-item">
+            <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %>
+            <li class="menu-item" data-rbac-roles="super_admin">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                     <i class="bi bi-shield-lock"></i> <span data-key="vpn_server">VPN Server</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
@@ -2180,6 +2181,7 @@
                     <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
                 </ul>
             </li>
+            <% } %>
 
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
@@ -2239,7 +2241,7 @@
                 </ul>
             </li>
 
-            <li class="menu-item" data-rbac-roles="super_admin,admin">
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                     <i class="bi bi-person-vcard"></i> <span data-key="user_reseller">User & Reseller</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
@@ -2249,7 +2251,7 @@
                 </ul>
             </li>
 
-            <li class="menu-item" data-rbac-roles="super_admin,admin">
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
                 <button class="dropdown-toggle" type="button" onclick="toggleSubmenu(event, this)" aria-expanded="false">
                     <i class="bi bi-diagram-3"></i> <span data-key="reseller_pop_management">Reseller &amp; POP Management</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
@@ -2265,7 +2267,7 @@
             <div class="drawer-account-user d-md-none">
                 <i class="bi bi-person-circle"></i>
                 <span><%= typeof currentAdminUser !== 'undefined' ? currentAdminUser : 'admin' %></span>
-                <small><%= String(typeof currentRole !== 'undefined' ? currentRole : 'super_admin').replace('_', ' ') %></small>
+                <small><%= (typeof currentRole !== 'undefined' && currentRole === 'tenant_admin') ? 'ISP Admin' : String(typeof currentRole !== 'undefined' ? currentRole : 'super_admin').replace('_', ' ') %></small>
             </div>
             <form method="POST" action="/logout" class="m-0" onsubmit="return confirm('Are you sure you want to sign out?');">
                         <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap" aria-label="Sign out of admin panel">
@@ -2294,7 +2296,7 @@
                     <span id="mobileHeaderStatus" class="mobile-header-status d-md-none" aria-live="polite"><span class="mobile-header-status-dot"></span><span id="mobileHeaderStatusText">READY</span></span>
                     <div class="admin-topbar-user text-end d-none d-sm-block">
                         <div class="small fw-semibold text-dark d-flex align-items-center justify-content-end gap-2"><% if (brandSettings && brandSettings.admin_avatar_url) { %><img src="<%= brandSettings.admin_avatar_url %>" alt="Admin profile" class="rounded-circle" style="width:30px;height:30px;object-fit:cover"><% } else { %><i class="bi bi-person-circle"></i><% } %><%= typeof currentAdminUser !== 'undefined' ? currentAdminUser : 'admin' %></div>
-                        <div class="small text-muted"><%= String(typeof currentRole !== 'undefined' ? currentRole : 'super_admin').replace('_', ' ') %></div>
+                        <div class="small text-muted"><%= (typeof currentRole !== 'undefined' && currentRole === 'tenant_admin') ? 'ISP Admin' : String(typeof currentRole !== 'undefined' ? currentRole : 'super_admin').replace('_', ' ') %></div>
                     </div>
                     <form method="POST" action="/logout" class="topbar-mobile-logout d-md-none" onsubmit="return confirm('Are you sure you want to sign out?');">
                         <button type="submit" class="btn btn-outline-secondary" aria-label="Sign out" title="Sign out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
@@ -7395,7 +7397,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             setPageTitleSafe(titles[currentSupportCategory] || titles.all);
             const filterSelect = document.getElementById('supportTicketCategoryFilter');
             if (filterSelect) filterSelect.value = currentSupportCategory;
-            const canManageTickets = <%- JSON.stringify(['super_admin','admin'].includes(typeof currentRole !== 'undefined' ? currentRole : 'super_admin')) %>;
+            const canManageTickets = <%- JSON.stringify(['super_admin','tenant_admin','admin'].includes(typeof currentRole !== 'undefined' ? currentRole : 'super_admin')) %>;
             if (createCard) createCard.classList.toggle('d-none', !canManageTickets);
             const categorySelect = document.getElementById('ticketCategory');
             if (categorySelect) {
@@ -8528,7 +8530,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             dynamic.style.display = 'block';
             const esc = escapeHtml;
             const role = String(document.body?.dataset?.userRole || '').toLowerCase();
-            const canVerify = role === 'super_admin' || role === 'admin';
+            const canVerify = role === 'super_admin' || role === 'tenant_admin' || role === 'admin';
             const fmtTk = (v) => '৳' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const fmtDate = (v) => v ? String(v).slice(0, 10) : '—';
 
@@ -9254,7 +9256,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             dynamic.style.display = 'block';
             const esc = escapeHtml;
             const role = String(document.body?.dataset?.userRole || '').toLowerCase();
-            const canEdit = role === 'super_admin' || role === 'admin';
+            const canEdit = role === 'super_admin' || role === 'tenant_admin' || role === 'admin';
             const fmtTk = (v) => '৳' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
             dynamic.innerHTML = `<section class="admin-view p-3" id="stockInventoryView">
@@ -11771,7 +11773,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
         });
 
         const customerActorRole = String(document.body?.dataset?.userRole || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-        const isCustomerAdmin = ['super_admin', 'admin'].includes(customerActorRole);
+        const isCustomerAdmin = ['super_admin', 'admin'].includes(customerActorRole) || customerActorRole === 'tenant_admin';
         let customerPopOptions = [];
         let customerPopOptionsLoaded = false;
         let customerPopOptionsPromise = null;
