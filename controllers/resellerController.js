@@ -125,37 +125,73 @@ async function deleteReseller(req,res){
  const tenantId=tenantContext.getCurrentTenantId();
  try{
   const deleted=await db.withTransaction(async client=>{
-   const found=await client.query('SELECT id,name,email,username FROM resellers WHERE id=$1 FOR UPDATE',[id]);
+   const adminId=String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100);
+   const ip=String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null;
+   const writeAudit=async details=>{
+    await client.query(
+     'INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',
+     [null,adminId,'DELETE_RESELLER',JSON.stringify(details),ip]
+    ).catch(()=>{});
+   };
+   const endSessions=async ()=>{
+    await client.query("DELETE FROM session WHERE (sess->'auth'->>'resellerId')=$1 OR (sess->>'resellerId')=$1",[String(id)]).catch(()=>{});
+   };
+
+   // Tenant-scoped lock: a reseller from another tenant is invisible here.
+   const found=await client.query('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE',[id,tenantId]);
    const reseller=found.rows?.[0];
    if(!reseller)return null;
 
-   // 1. Preserve all POPs & customers by unassigning the reseller
-   const unassigned=await client.query('UPDATE pops SET reseller_id=NULL,updated_at=NOW() WHERE reseller_id=$1 RETURNING id',[id]);
+   // 1. Preserve all POPs & customers by unassigning the reseller (tenant-scoped).
+   const unassigned=await client.query('UPDATE pops SET reseller_id=NULL,updated_at=NOW() WHERE reseller_id=$1 AND tenant_id=$2 RETURNING id',[id,tenantId]);
 
-   // 2. Clean up dependent reseller records in strict FK order
-   await client.query('DELETE FROM reseller_voucher_issuance_items WHERE batch_id IN (SELECT id FROM reseller_voucher_batches WHERE reseller_id=$1)',[id]);
-   await client.query('DELETE FROM reseller_ledger_entries WHERE reseller_id=$1',[id]);
-   await client.query('DELETE FROM reseller_settlements WHERE reseller_id=$1',[id]);
-   await client.query('DELETE FROM reseller_voucher_batches WHERE reseller_id=$1',[id]);
-   await client.query('DELETE FROM reseller_billing_accounts WHERE reseller_id=$1',[id]);
-   await client.query('DELETE FROM reseller_password_resets WHERE reseller_id=$1',[id]).catch(()=>{});
+   // 2. The financial ledger is append-only: trigger trg_reseller_ledger_no_update
+   //    rejects every UPDATE/DELETE on reseller_ledger_entries, and its
+   //    reseller_id is NOT NULL, so a reseller WITH ledger rows can never be
+   //    hard-deleted. Detect any ledger row touching this reseller, its billing
+   //    accounts, or its voucher batches before deleting anything.
+   const ledger=await client.query(
+    'SELECT COUNT(*)::int AS n FROM reseller_ledger_entries WHERE tenant_id=$2 AND (reseller_id=$1 OR account_id IN (SELECT id FROM reseller_billing_accounts WHERE reseller_id=$1 AND tenant_id=$2) OR batch_id IN (SELECT id FROM reseller_voucher_batches WHERE reseller_id=$1 AND tenant_id=$2))',
+    [id,tenantId]
+   );
+   const hasLedger=ledger.rows[0].n>0;
 
-   // 3. Delete the reseller account itself
-   await client.query('DELETE FROM resellers WHERE id=$1',[id]);
+   if(hasLedger){
+    // Safe removal: keep every financial row (ledger, settlements, batches,
+    // billing accounts) and strip operational access instead.
+    await client.query('DELETE FROM reseller_password_resets WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]).catch(()=>{});
+    await endSessions();
+    // Cancel any pending invite and deactivate so the reseller cannot sign in again.
+    await client.query("UPDATE resellers SET status='inactive',invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[id,tenantId]);
+    await writeAudit({resellerId:id,name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId,financialHistoryPreserved:true,reason:'append-only reseller ledger'});
+    return {reseller,unassignedPops:unassigned.rows.length,preserved:true};
+   }
 
-   // 4. Invalidate any active sessions for this reseller
-   await client.query("DELETE FROM session WHERE (sess->'auth'->>'resellerId')=$1 OR (sess->>'resellerId')=$1",[String(id)]).catch(()=>{});
-
-   // 5. Write audit log
-   await client.query(
-    'INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',
-    [null,String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100),'DELETE_RESELLER',JSON.stringify({resellerId:id,name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId}),String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null]
-   ).catch(()=>{});
-
-   return {reseller,unassignedPops:unassigned.rows.length};
+   // 3. No ledger rows: hard delete in strict FK order.
+   //    issuance items (→ batches) → settlements (→ reseller, account) →
+   //    voucher batches (→ reseller) → billing accounts (→ reseller) →
+   //    password resets (→ reseller, CASCADE) → reseller.
+   await client.query('DELETE FROM reseller_voucher_issuance_items WHERE tenant_id=$2 AND batch_id IN (SELECT id FROM reseller_voucher_batches WHERE reseller_id=$1 AND tenant_id=$2)',[id,tenantId]);
+   await client.query('DELETE FROM reseller_settlements WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]);
+   await client.query('DELETE FROM reseller_voucher_batches WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]);
+   await client.query('DELETE FROM reseller_billing_accounts WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]);
+   await client.query('DELETE FROM reseller_password_resets WHERE reseller_id=$1 AND tenant_id=$2',[id,tenantId]).catch(()=>{});
+   await client.query('DELETE FROM resellers WHERE id=$1 AND tenant_id=$2',[id,tenantId]);
+   await endSessions();
+   await writeAudit({resellerId:id,name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId});
+   return {reseller,unassignedPops:unassigned.rows.length,preserved:false};
   });
 
   if(!deleted)return res.status(404).json({success:false,message:'Reseller not found.'});
+  if(deleted.preserved){
+   return res.json({
+    success:true,
+    deleted:deleted.reseller,
+    unassignedPops:deleted.unassignedPops,
+    preservedFinancialHistory:true,
+    message:`Reseller "${deleted.reseller.name}" was removed and deactivated. ${deleted.unassignedPops} POP(s) were unassigned and preserved. Its financial history (ledger, settlements, billing) was kept because the reseller ledger is append-only.`
+   });
+  }
   return res.json({
    success:true,
    deleted:deleted.reseller,

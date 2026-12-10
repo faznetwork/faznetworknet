@@ -439,8 +439,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
         if (action === 'wallet-topup') return await openWalletTopupModal(id);
         if (action === 'refresh-pops') return window.loadPopManagement();
         if (action === 'refresh-resellers') return window.loadResellerAccess();
-        if (action === 'toggle-pop') return toggleRecord('pop', id, button.dataset.status);
-        if (action === 'toggle-reseller') return toggleRecord('reseller', id, button.dataset.status);
+        if (action === 'toggle-pop') return await toggleRecord('pop', id, button.dataset.status);
+        if (action === 'toggle-reseller') return await toggleRecord('reseller', id, button.dataset.status);
         if (action === 'resend-invite') {
           if (!window.confirm('Send a replacement invitation? The previous invitation link will be invalidated.')) return;
           button.disabled = true;
@@ -904,11 +904,16 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
   async function toggleRecord(kind, id, nextStatus) {
     const label = kind === 'pop' ? 'POP' : 'reseller account';
     if (!window.confirm('Set this ' + label + ' to ' + nextStatus + '? Existing customer, POP and transaction records will be preserved.')) return;
-    await apiRequest('/' + (kind === 'pop' ? 'pops' : 'resellers') + '/' + encodeURIComponent(id) + '/status', {
-      method: 'PATCH', body: { status: nextStatus }
-    });
-    if (kind === 'pop') await window.loadPopManagement();
-    else await window.loadResellerAccess();
+    try {
+      await apiRequest('/' + (kind === 'pop' ? 'pops' : 'resellers') + '/' + encodeURIComponent(id) + '/status', {
+        method: 'PATCH', body: { status: nextStatus }
+      });
+      if (kind === 'pop') await window.loadPopManagement();
+      else await window.loadResellerAccess();
+    } catch (error) {
+      showToast(error.message || 'Unable to update status. Please try again.', 'danger');
+      console.error('[POP/Reseller Admin UI] Status toggle failed:', error);
+    }
   }
 
   async function loadPopManagement() {

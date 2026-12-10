@@ -506,8 +506,11 @@ test('admin-initiated reseller password reset and safe reseller deletion unassig
   t.mock.method(db, 'withTransaction', async fn => fn({
     async query(sql, params = []) {
       txOps.push({ sql, params });
-      if (sql.includes('SELECT id,name,email,username FROM resellers WHERE id=$1 FOR UPDATE')) {
-        return { rows: [{ id: 14, name: 'North Partner', email: 'north@isp.com', username: 'north_reseller' }] };
+      if (sql.includes('SELECT id,name,email,username,status FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE')) {
+        return { rows: [{ id: 14, name: 'North Partner', email: 'north@isp.com', username: 'north_reseller', status: 'active' }] };
+      }
+      if (sql.includes('FROM reseller_ledger_entries WHERE tenant_id=$2')) {
+        return { rows: [{ n: 0 }] };
       }
       if (sql.includes('UPDATE pops SET reseller_id=NULL')) {
         return { rows: [{ id: 101 }, { id: 102 }] };
@@ -648,4 +651,108 @@ test('reseller downloadInvoicePdf and downloadReceiptPdf delegate to the custome
   const res2 = responseRecorder();
   await resellerPortalController.downloadReceiptPdf({ params: { id: '42', txId: 'TRX123' } }, res2);
   assert.deepEqual(receiptCall, { id: '42', txId: 'TRX123' });
+});
+
+
+// ---------------------------------------------------------------------------
+// Reseller safe delete — live 503 regression (2026-12-11)
+// DELETE /api/resellers/:id returned 503 because deleteReseller issued
+// DELETE FROM reseller_ledger_entries, and the append-only trigger
+// trg_reseller_ledger_no_update rejects every UPDATE/DELETE on that table.
+// Verified live: reseller_invitations does not exist (the invite lives on the
+// resellers row as invite_token_hash / invite_expires_at) and
+// hotspot_vouchers / transactions have no reseller_id column.
+// ---------------------------------------------------------------------------
+
+const resellerController = require('../controllers/resellerController');
+
+function fakeDeleteClient(t, { reseller, ledgerCount, unassignedPopIds }) {
+  const calls = [];
+  const client = {
+    calls,
+    query: async (sql, params = []) => {
+      const text = String(sql);
+      calls.push({ sql: text, params });
+      if (text.includes('FROM resellers WHERE id=$1 AND tenant_id=$2 FOR UPDATE')) {
+        return { rows: [reseller], rowCount: 1 };
+      }
+      if (text.includes('UPDATE pops SET reseller_id=NULL')) {
+        return { rows: unassignedPopIds.map(id => ({ id })), rowCount: unassignedPopIds.length };
+      }
+      if (text.includes('FROM reseller_ledger_entries WHERE tenant_id=$2')) {
+        return { rows: [{ n: ledgerCount }], rowCount: 1 };
+      }
+      if (text.startsWith('DELETE FROM') || text.startsWith('UPDATE resellers SET') || text.startsWith('INSERT INTO audit_logs')) {
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    }
+  };
+  t.mock.method(db, 'withTransaction', async (fn) => fn(client));
+  return client;
+}
+
+function deleteReq(id) {
+  return { params: { id: String(id) }, session: { adminUser: 'admin' }, headers: {}, ip: '127.0.0.1' };
+}
+
+test('deleteReseller hard-deletes a pending-invite (Inactive) reseller with no ledger rows and never touches the append-only ledger', async t => {
+  const reseller = { id: 7, name: 'Pending Partner', email: 'pending@example.com', username: null, status: 'inactive' };
+  const client = fakeDeleteClient(t, { reseller, ledgerCount: 0, unassignedPopIds: [11] });
+  const res = responseRecorder();
+  await resellerController.deleteReseller(deleteReq(7), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.preservedFinancialHistory, undefined);
+  const sqls = client.calls.map(c => c.sql);
+  // POPs preserved by unassigning, reseller row deleted.
+  assert.ok(sqls.some(s => s.includes('UPDATE pops SET reseller_id=NULL') && s.includes('tenant_id=$2')));
+  assert.ok(sqls.some(s => s.startsWith('DELETE FROM resellers WHERE id=$1 AND tenant_id=$2')));
+  // The append-only ledger must never be DELETE'd (that is the live 503).
+  assert.ok(!sqls.some(s => s.includes('DELETE FROM reseller_ledger_entries')), 'must not DELETE from the append-only ledger');
+  // Every reseller-table statement is tenant-scoped.
+  for (const call of client.calls) {
+    if (/FROM resellers|FROM reseller_|UPDATE pops|DELETE FROM reseller_|UPDATE resellers/.test(call.sql)) {
+      assert.ok(call.sql.includes('tenant_id'), 'tenant scope missing in: ' + call.sql);
+      assert.ok(call.params.includes(1), 'tenant param must be 1 in: ' + call.sql);
+    }
+  }
+  // Audit log written.
+  assert.ok(client.calls.some(c => c.sql.includes('INSERT INTO audit_logs') && c.params.includes('DELETE_RESELLER')));
+});
+
+test('deleteReseller safely removes a reseller with linked POP/billing/settlement rows by preserving the append-only ledger instead of failing', async t => {
+  const reseller = { id: 3, name: 'Ab Kader', email: 'abdulkaderjilani021@gmail.com', username: null, status: 'inactive' };
+  const client = fakeDeleteClient(t, { reseller, ledgerCount: 1, unassignedPopIds: [11, 12] });
+  const res = responseRecorder();
+  await resellerController.deleteReseller(deleteReq(3), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.preservedFinancialHistory, true);
+  assert.equal(res.payload.unassignedPops, 2);
+  const sqls = client.calls.map(c => c.sql);
+  // No financial row is ever deleted.
+  for (const table of ['reseller_ledger_entries', 'reseller_settlements', 'reseller_voucher_batches', 'reseller_billing_accounts', 'reseller_voucher_issuance_items']) {
+    assert.ok(!sqls.some(s => s.includes('DELETE FROM ' + table)), 'must not DELETE from ' + table);
+  }
+  // The reseller row itself is preserved (deactivated, invite cancelled) — never hard-deleted.
+  assert.ok(!sqls.some(s => s.startsWith('DELETE FROM resellers')), 'must not hard-delete a reseller with ledger history');
+  assert.ok(sqls.some(s => s.includes("UPDATE resellers SET status='inactive'") && s.includes('invite_token_hash=NULL') && s.includes('invite_expires_at=NULL')));
+  // POPs still unassigned and preserved, sessions ended, audit written.
+  assert.ok(sqls.some(s => s.includes('UPDATE pops SET reseller_id=NULL')));
+  assert.ok(sqls.some(s => s.includes('DELETE FROM session')));
+  assert.ok(client.calls.some(c => c.sql.includes('INSERT INTO audit_logs') && c.params.includes('DELETE_RESELLER')));
+});
+
+test('toggleRecord wraps the status PATCH in try/catch and shows API errors instead of an uncaught promise rejection', () => {
+  const adminJs = readFile('public/js/pop-reseller-admin.js');
+  const start = adminJs.indexOf('async function toggleRecord');
+  assert.ok(start >= 0, 'toggleRecord must exist');
+  const window = adminJs.slice(start, start + 1200);
+  assert.ok(window.includes('try {'), 'toggleRecord must wrap the API call in try/catch');
+  assert.ok(window.includes('} catch (error)'), 'toggleRecord must catch API errors');
+  assert.ok(window.includes('showToast(error.message'), 'toggleRecord must display the API error');
+  // The callers must await it so the section click handler's own try/catch also sees failures.
+  assert.ok(adminJs.includes("return await toggleRecord('pop'"), 'toggle-pop caller must await toggleRecord');
+  assert.ok(adminJs.includes("return await toggleRecord('reseller'"), 'toggle-reseller caller must await toggleRecord');
 });
