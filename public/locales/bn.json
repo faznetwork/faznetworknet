@@ -407,5 +407,19 @@
   "delete_reseller": "রিসেলার মুছুন",
   "yes": "হ্যাঁ",
   "your_internet_account": "আপনার ইন্টারনেট অ্যাকাউন্ট",
-  "your_private_dashboard": "আপনার নিজের ড্যাশবোর্ড"
+  "your_private_dashboard": "আপনার নিজের ড্যাশবোর্ড",
+  "delete_pop": "POP মুছুন",
+  "filter": "ফিল্টার",
+  "paid": "পরিশোধিত",
+  "unpaid": "অপরিশোধিত",
+  "due_soon": "শীঘ্রই মেয়াদ শেষ",
+  "vlan": "VLAN",
+  "otp": "OTP",
+  "inherit_package_profile": "প্যাকেজ প্রোফাইল থেকে নিন",
+  "pppoe_server": "PPPoE সার্ভার",
+  "pppoe_interface": "PPPoE ইন্টারফেস",
+  "olt_device": "OLT ডিভাইস",
+  "quick_duration": "দ্রুত মেয়াদ",
+  "hotspot_vouchers": "হটস্পট / ভাউচার",
+  "offline": "অফলাইন"
 }

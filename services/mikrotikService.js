@@ -617,6 +617,21 @@ class MikroTikService {
       }).filter((item) => item.name && !this._isSystemProfileName(item.name));
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
+  // Live PPPoE servers for the POP editor dropdown. Read-only; the caller
+  // treats any failure as "router data unavailable" and leaves the fields
+  // free-text/nullable so a shared server still works.
+  async getPppoeServers(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("PPPoE server list", async (connection) => {
+      const rows = await connection.write("/interface/pppoe-server/server/print");
+      return (Array.isArray(rows) ? rows : []).map((item) => ({
+        serviceName: this._str(item["service-name"] || item.name),
+        interface: this._str(item.interface),
+        defaultProfile: this._str(item["default-profile"]),
+        disabled: this._bool(item.disabled)
+      })).filter((item) => item.serviceName);
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
   async getPppoeSecret(username, options) {
     const timeouts=resolveProbeTimeouts(options);
     const name=this._str(username).trim();

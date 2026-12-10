@@ -26,7 +26,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-dual-pool-v12"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-dual-pool-v13"></script>'));
 });
 
 test('POP UI uses stable POP totals, direct POP protection and soft status toggles only', () => {
@@ -39,7 +39,9 @@ test('POP UI uses stable POP totals, direct POP protection and soft status toggl
   assert.ok(ui.includes("method: 'PATCH', body: { status: nextStatus }"));
   assert.ok(ui.includes("if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || ''))"));
   assert.ok(ui.includes("option.textContent = (currentOwner ? currentOwner.name : (pop.reseller_name || 'Current reseller')) + ' — current owner';"));
-  assert.ok(!/api\/pops\/[^'"]+['"]\s*,\s*\{\s*method\s*:\s*['"]DELETE/i.test(ui));
+  assert.ok(ui.includes("data-action=\"delete-pop\""));
+  assert.ok(ui.includes("apiRequest('/pops/' + encodeURIComponent(id), { method: 'DELETE' })"));
+  assert.ok(ui.includes("will be unassigned (NOT deleted)"));
   assert.ok(ui.includes("'/resellers/' + encodeURIComponent(id), { method: 'DELETE' }"));
 });
 
@@ -163,8 +165,8 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the direct-save cache version and announces the loaded build', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-dual-pool-v12"></script>'));
-  assert.ok(ui.startsWith("console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');"));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-dual-pool-v13"></script>'));
+  assert.ok(ui.startsWith("console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');"));
 });
 
 test('POP click handler reads controls directly and dispatches create or update without page reload', () => {
@@ -214,14 +216,14 @@ test('POP IP Pool editor loads configured MikroTik pools dynamically and preserv
   assert.ok(ui.includes('pop.pppoe_ip_pool'));
   assert.ok(ui.includes('pop.hotspot_enabled'));
   assert.ok(ui.includes('pop.pppoe_enabled'));
-  assert.ok(admin.includes('pop-dual-pool-v12'));
+  assert.ok(admin.includes('pop-dual-pool-v13'));
 });
 
 
 test('POP service pools remain segregated and legacy pool is not rendered as a shared assignment', () => {
   assert.ok(ui.includes('PPPoE IP Pool'));
   assert.ok(ui.includes('Hotspot IP Pool'));
-  assert.ok(ui.includes('Used only for PPPoE subscriber address assignment.'));
+  assert.ok(ui.includes('Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile'));
   assert.ok(ui.includes('is never reused for PPPoE.'));
   assert.ok(!ui.includes('pop.mikrotik_ip_pool'));
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
@@ -320,7 +322,7 @@ test('POP and reseller typography uses the approved semantic weight hierarchy', 
   assert.ok(profile.includes('font-size:14px;font-weight:400;line-height:1.55'));
   assert.ok(profile.includes('.label{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:500'));
   assert.ok(profile.includes('.value{font-weight:400'));
-  assert.ok(profile.includes('font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif'));
+  assert.ok(profile.includes('font-family:"Inter","Noto Sans Bengali","Hind Siliguri",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif'));
   assert.ok(!profile.includes("Plus Jakarta Sans"));
 });
 
@@ -388,4 +390,135 @@ test('Reseller workspace uses one shared panel gutter and consolidated Inter typ
   assert.ok(workspaceCss.includes('--reseller-panel-gutter:12px'));
   assert.ok(!workspaceCss.includes('/* Shared reseller page grid and typography roles. */'));
   assert.ok(workspaceCss.includes('font-family:var(--reseller-font);font-size:var(--reseller-body-size)'));
+});
+
+test('PPPoE IP Pool is optional: PPPoE can be enabled with None / Unassigned and inherits from the package profile', () => {
+  const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
+  assert.ok(!controller.includes('Select a PPPoE IP Pool or disable the PPPoE service for this POP.'));
+  assert.ok(controller.includes('PPPoE IP Pool is optional'));
+  assert.ok(ui.includes('Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile'));
+  assert.ok(ui.includes("pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null"));
+  const customerController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'customerController.js'), 'utf8');
+  assert.ok(customerController.includes("if (isReseller && selectedPop.pppoe_enabled !== true) return { kind: \"pppoe_not_configured\" };"));
+  assert.ok(!customerController.includes("The selected POP does not have an active PPPoE service and PPPoE IP Pool."));
+});
+
+test('POP editor exposes optional PPPoE Server / Interface populated from the active MikroTik router', () => {
+  assert.ok(ui.includes('name="pppoe_server" id="fprPppoeServer"'));
+  assert.ok(ui.includes('name="pppoe_interface" id="fprPppoeInterface"'));
+  assert.ok(ui.includes('Shared server (none)'));
+  assert.ok(ui.includes('async function loadPppoeServers(form, pop)'));
+  assert.ok(ui.includes("apiRequest('/pops/pppoe-servers')"));
+  assert.ok(ui.includes("event: 'pop_pppoe_server_lookup_failed'"));
+  assert.ok(ui.includes('PPPoE VLAN ID'));
+  const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
+  assert.ok(controller.includes('pppoe_server'));
+  assert.ok(controller.includes('pppoe_interface'));
+  assert.ok(controller.includes('async function pppoeServers'));
+  assert.ok(controller.includes('available: false'));
+  const mikrotik = fs.readFileSync(path.join(__dirname, '..', 'services', 'mikrotikService.js'), 'utf8');
+  assert.ok(mikrotik.includes('async getPppoeServers'));
+  assert.ok(mikrotik.includes('/interface/pppoe-server/server/print'));
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '20261210_pop_pppoe_server.sql'), 'utf8');
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS pppoe_server/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS pppoe_interface/);
+});
+
+test('Safe Delete POP unassigns customers, cleans bindings, writes an audit entry, and blocks protected POPs', () => {
+  const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
+  assert.ok(controller.includes('async function remove(req, res)'));
+  assert.ok(controller.includes('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id'));
+  assert.ok(controller.includes("'POP_DELETED'"));
+  assert.ok(controller.includes('POP_DELETE_PROTECTED'));
+  assert.ok(controller.includes('POP_DELETE_BLOCKED_BATCHES'));
+  assert.ok(controller.includes('FAZ Main (Direct)'));
+  assert.ok(controller.includes('reseller_voucher_batches'));
+  assert.ok(controller.includes('pop_hotspot_bindings'));
+  assert.ok(controller.includes('pop_hotspot_packages'));
+  assert.ok(controller.includes('FOR UPDATE'));
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'routes', 'popRoutes.js'), 'utf8');
+  assert.ok(routes.includes("router.delete('/:id'"));
+  assert.ok(routes.includes('controller.remove'));
+  assert.ok(routes.includes("router.get('/pppoe-servers'"));
+  assert.ok(routes.includes('tenant_admin'));
+  assert.ok(ui.includes('data-action="delete-pop"'));
+  assert.ok(ui.includes("action === 'delete-pop'"));
+  assert.ok(ui.includes('will be unassigned (NOT deleted)'));
+});
+
+test('Reseller workspace typography loads Bengali fonts and uses JetBrains Mono for voucher codes', () => {
+  const workspaceCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'reseller-workspace.css'), 'utf8');
+  assert.ok(workspaceCss.includes('Noto+Sans+Bengali'));
+  assert.ok(workspaceCss.includes('Hind+Siliguri'));
+  assert.ok(workspaceCss.includes('JetBrains+Mono'));
+  assert.ok(workspaceCss.includes("'Noto Sans Bengali','Hind Siliguri'"));
+  assert.ok(workspaceCss.includes('--reseller-mono'));
+  const vouchers = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-vouchers.ejs'), 'utf8');
+  assert.ok(vouchers.includes("font-family:'JetBrains Mono',ui-monospace"));
+  assert.ok(vouchers.includes("font:600 .82rem 'JetBrains Mono'"));
+  assert.ok(vouchers.includes('favicon_url'));
+  const login = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-login.ejs'), 'utf8');
+  assert.ok(login.includes('Noto+Sans+Bengali'));
+  assert.ok(login.includes('font-family:"Inter","Noto Sans Bengali","Hind Siliguri"'));
+  const reset = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-reset-password.ejs'), 'utf8');
+  assert.ok(reset.includes('brand-logo-img'));
+  assert.ok(reset.includes('brand.logo_url'));
+  assert.ok(reset.includes('font-size:25px'));
+  const invite = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-accept-invite.ejs'), 'utf8');
+  assert.ok(invite.includes('brand-has-logo'));
+  assert.ok(invite.includes('brand-name-text'));
+});
+
+test('Reseller Add Customer form matches admin parity: auto-serial, email, OLT, quick duration, live columns', () => {
+  const view = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-customers.ejs'), 'utf8');
+  assert.ok(view.includes('id="newCustomerEmail"'));
+  assert.ok(view.includes('id="resellerEmailVerifyBtn"'));
+  assert.ok(view.includes('id="resellerEmailVerifyBox"'));
+  assert.ok(view.includes('id="newCustomerOltDevice"'));
+  assert.ok(view.includes('id="resellerQuickDuration"'));
+  assert.ok(view.includes('data-months="1"'));
+  assert.ok(view.includes('data-months="12"'));
+  assert.ok(view.includes('data-preset="expired"'));
+  assert.ok(view.includes('Auto-filled next serial (editable)'));
+  assert.ok(view.includes('id="toggleResellerCustomerPassword"'));
+  assert.ok(view.includes('id="generateResellerCustomerPassword"'));
+  assert.ok(view.includes('id="customerFilterPills"'));
+  assert.ok(view.includes('<th>IP</th><th>MAC</th><th>Uptime</th>'));
+  assert.ok(view.includes('colspan="10"'));
+  assert.ok(view.includes('id="newCustomerHotspot"'));
+  assert.ok(view.includes('id="newCustomerPppoeServer"'));
+  assert.ok(!view.includes('name="routerId"'));
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'reseller-customers.js'), 'utf8');
+  assert.ok(js.includes("api+'/next-username'"));
+  assert.ok(js.includes("api+'/olt-devices'"));
+  assert.ok(js.includes('resellerEmailVerification'));
+  assert.ok(js.includes('emailVerificationToken'));
+  assert.ok(js.includes('renderFilterPills'));
+  assert.ok(js.includes('matchesActiveFilter'));
+  assert.ok(js.includes('validityPill'));
+  assert.ok(js.includes('liveCache'));
+  assert.ok(js.includes("invoice/pdf"));
+  assert.ok(js.includes('Inherit from Package Profile'));
+  assert.ok(!js.includes("String(pop.pppoe_ip_pool||'').trim())"));
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'routes', 'resellerPortalRoutes.js'), 'utf8');
+  assert.ok(routes.includes("router.get('/next-username'"));
+  assert.ok(routes.includes("router.get('/olt-devices'"));
+  assert.ok(routes.includes("router.get('/customers/:id/invoice/pdf'"));
+  assert.ok(routes.includes("router.get('/customers/:id/payments/:txId/receipt/pdf'"));
+  const profile = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-customer-profile.ejs'), 'utf8');
+  assert.ok(profile.includes('id="liveDetails"'));
+  assert.ok(profile.includes('id="renewProfileCustomer"'));
+  assert.ok(profile.includes('id="profileInvoicePdf"'));
+  assert.ok(profile.includes('<th>Receipt</th>'));
+  assert.ok(profile.includes('receipt/pdf'));
+});
+
+test('POP PPPoE server columns are created on boot so the editor never fails on an unmigrated database', () => {
+  const init = fs.readFileSync(path.join(__dirname, '..', 'db', 'init.js'), 'utf8');
+  assert.ok(init.includes('async function syncPopPppoeServerColumns'));
+  assert.ok(init.includes("ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS ${column} VARCHAR(100)"));
+  assert.ok(init.includes('pppoe_server'));
+  assert.ok(init.includes('pppoe_interface'));
+  assert.ok(init.includes('await syncPopPppoeServerColumns();'));
+  assert.ok(init.includes('syncPopPppoeServerColumns,'));
 });

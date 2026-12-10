@@ -1172,6 +1172,31 @@ async function syncMultiTenantUniqueConstraints() {
   }
 }
 
+async function syncPopPppoeServerColumns() {
+  const result = { skipped: false, added: [], alreadyPresent: [], error: null };
+  try {
+    // to_regclass returns NULL instead of erroring when a table does not
+    // exist yet, so a fresh database (schema not applied) is a clean skip.
+    const probe = await db.query("SELECT to_regclass('public.pops') AS pops_table");
+    if (!probe.rows[0] || !probe.rows[0].pops_table) {
+      console.log("[Database] POP PPPoE server column sync skipped: pops table does not exist yet.");
+      return { ...result, skipped: true };
+    }
+    // ADD COLUMN IF NOT EXISTS is idempotent: safe to run on every boot.
+    // The POP editor stores the optional PPPoE Server / Interface here;
+    // without these columns POP create/update would fail on a database
+    // where db/migrations/20261210_pop_pppoe_server.sql was never applied.
+    for (const column of ['pppoe_server', 'pppoe_interface']) {
+      await db.query(`ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS ${column} VARCHAR(100)`);
+      result.added.push(column);
+    }
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] POP PPPoE server column sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1187,6 +1212,7 @@ async function initializeDatabase() {
   // even if the single all-or-nothing schema query later fails and rolls
   // back (which is what left `protocol` missing on live after PR #313).
   await syncOltDeviceColumns();
+  await syncPopPppoeServerColumns();
   await syncOltInventoryColumns();
   await syncHotspotUsageTables();
   await syncVpnChrTables();
@@ -1204,4 +1230,4 @@ async function initializeDatabase() {
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

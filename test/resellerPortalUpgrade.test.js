@@ -330,9 +330,11 @@ test('reseller portal exposes no global settings, router, OLT or PGW mutation ro
   const portalRoutes = readFile('routes/resellerPortalRoutes.js');
   assert.doesNotMatch(portalRoutes, /\/settings/i);
   assert.doesNotMatch(portalRoutes, /\/router/i);
-  assert.doesNotMatch(portalRoutes, /\/olt/i);
   assert.doesNotMatch(portalRoutes, /\/pgw/i);
   assert.doesNotMatch(portalRoutes, /\/admin/i);
+  // Only a read-only OLT device list is exposed; no OLT mutation route may exist.
+  assert.doesNotMatch(portalRoutes, /router\.(post|put|patch|delete)\([^)]*\/olt/i);
+  assert.ok(portalRoutes.includes("router.get('/olt-devices'"), 'read-only OLT device list is exposed');
 });
 
 // ---------------------------------------------------------------------------
@@ -529,4 +531,121 @@ test('admin-initiated reseller password reset and safe reseller deletion unassig
   assert.ok(txOps.some(op => op.sql.includes('DELETE FROM resellers WHERE id=$1')), 'Reseller row deleted');
   assert.ok(txOps.some(op => op.sql.includes('DELETE FROM session')), 'Reseller sessions invalidated');
   assert.ok(txOps.some(op => op.sql.includes('INSERT INTO audit_logs')), 'Audit log written');
+});
+
+// ---------------------------------------------------------------------------
+// 6. Reseller Add Customer parity + live status + PDF (POP overhaul)
+// ---------------------------------------------------------------------------
+
+test('reseller listCustomers returns billing_status and is scoped to the reseller POPs and tenant', async t => {
+  const tenantContext = require('../services/tenantContext');
+  const captured = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    captured.push({ sql: String(sql), params });
+    return { rows: [{ id: 42, full_name: 'Test Customer', username: 'cust123', phone: '01700000000', status: 'active', billing_status: 'paid', expiration_date: '2027-01-01', monthly_bill: 500, pop_id: 11, pop_name: 'North POP' }] };
+  });
+  const res = responseRecorder();
+  await tenantContext.run(2, () => resellerPortalController.listCustomers(
+    { auth: { resellerId: 7 }, tenantScope: { popIds: [11] } },
+    res
+  ));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.equal(res.payload.customers.length, 1);
+  assert.equal(res.payload.customers[0].billing_status, 'paid');
+  assert.equal(captured.length, 1);
+  assert.ok(captured[0].sql.includes('c.billing_status'), 'billing_status is selected for filter pills');
+  assert.ok(captured[0].sql.includes('p.tenant_id = $3'), 'list is tenant-scoped');
+  assert.deepEqual(captured[0].params[0], [11]);
+  assert.equal(captured[0].params[1], 7);
+  assert.equal(captured[0].params[2], 2);
+});
+
+test('reseller oltDevices returns only id and name for the tenant OLT devices', async t => {
+  const tenantContext = require('../services/tenantContext');
+  const captured = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    captured.push({ sql: String(sql), params });
+    return { rows: [{ id: 11, name: 'VSOL OLT 1' }, { id: 12, name: 'VSOL OLT 2' }] };
+  });
+  const res = responseRecorder();
+  await tenantContext.run(2, () => resellerPortalController.oltDevices({}, res));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.success, true);
+  assert.deepEqual(res.payload.devices, [{ id: 11, name: 'VSOL OLT 1' }, { id: 12, name: 'VSOL OLT 2' }]);
+  assert.equal(captured.length, 1);
+  assert.ok(captured[0].sql.includes("device_type = 'olt'"), 'only OLT devices');
+  assert.ok(captured[0].sql.includes('tenant_id = $1'), 'tenant-scoped');
+  assert.deepEqual(captured[0].params, [2]);
+});
+
+test('reseller overview returns PPPoE server, interface and hotspot state for reseller POPs', () => {
+  const controller = readFile('controllers/resellerPortalController.js');
+  assert.ok(controller.includes("to_jsonb(p)->>'pppoe_server' AS pppoe_server"));
+  assert.ok(controller.includes("to_jsonb(p)->>'pppoe_interface' AS pppoe_interface"));
+  assert.ok(controller.includes('hotspot_enabled'));
+  assert.ok(controller.includes('pop_hotspot_bindings'));
+});
+
+test('reseller createCustomer strips browser-supplied network fields before delegating', async t => {
+  let capturedBody = null;
+  t.mock.method(customerController, 'createCustomer', async (req, res) => {
+    capturedBody = req.body;
+    return res.status(201).json({ success: true, message: 'Customer created.' });
+  });
+  const res = responseRecorder();
+  await resellerPortalController.createCustomer({
+    auth: { resellerId: 7 },
+    tenantScope: { resellerId: 7, popIds: [11] },
+    body: {
+      pop_id: 11, fullName: 'Test Customer', phone: '01700000000', username: 'cust123',
+      password: 'Secret123', package: '10Mbps', activationDate: '2026-12-10',
+      expirationDate: '2027-01-10', email: 'cust@example.com', oltDeviceId: 11,
+      pppoe_server: 'pppoe-main', pppoe_interface: 'ether1', routerId: 3,
+      vlan_id: 100, mikrotik_ip_pool: 'pool-a', pppoe_ip_pool: 'pool-a', pppoe_enabled: true
+    }
+  }, res);
+  assert.equal(res.statusCode, 201);
+  assert.ok(capturedBody, 'delegated to customer creation');
+  assert.equal(capturedBody.pop_id, 11);
+  assert.equal(capturedBody.email, 'cust@example.com');
+  assert.equal(capturedBody.oltDeviceId, 11);
+  for (const field of ['reseller_id', 'vlan_id', 'mikrotik_ip_pool', 'pppoe_ip_pool', 'pppoe_enabled', 'pppoe_server', 'pppoe_interface', 'routerId']) {
+    assert.ok(!(field in capturedBody), 'browser-supplied ' + field + ' must be stripped');
+  }
+});
+
+test('reseller portal exposes reseller-scoped next-username, OLT devices and PDF invoice/receipt routes', () => {
+  const portalRoutes = readFile('routes/resellerPortalRoutes.js');
+  assert.ok(portalRoutes.includes("router.get('/next-username'"));
+  assert.ok(portalRoutes.includes('customerController.getNextUsername'));
+  assert.ok(portalRoutes.includes("router.get('/olt-devices'"));
+  assert.ok(portalRoutes.includes("router.get('/customers/:id/invoice/pdf'"));
+  assert.ok(portalRoutes.includes("router.get('/customers/:id/payments/:txId/receipt/pdf'"));
+  assert.ok(portalRoutes.includes("requireCustomerOwnership, controller.downloadInvoicePdf"));
+  assert.ok(portalRoutes.includes("requireCustomerOwnership, controller.downloadReceiptPdf"));
+  const controller = readFile('controllers/resellerPortalController.js');
+  assert.ok(controller.includes('async function downloadInvoicePdf'));
+  assert.ok(controller.includes('async function downloadReceiptPdf'));
+  assert.ok(controller.includes('customerController.downloadInvoicePdf'));
+  assert.ok(controller.includes('customerController.downloadTransactionReceiptPdf'));
+});
+
+test('reseller downloadInvoicePdf and downloadReceiptPdf delegate to the customer PDF handlers', async t => {
+  let invoiceCall = null;
+  let receiptCall = null;
+  t.mock.method(customerController, 'downloadInvoicePdf', async (req, res) => {
+    invoiceCall = req.params;
+    return res.status(200).json({ success: true });
+  });
+  t.mock.method(customerController, 'downloadTransactionReceiptPdf', async (req, res) => {
+    receiptCall = req.params;
+    return res.status(200).json({ success: true });
+  });
+  const res1 = responseRecorder();
+  await resellerPortalController.downloadInvoicePdf({ params: { id: '42' } }, res1);
+  assert.deepEqual(invoiceCall, { id: '42' });
+  const res2 = responseRecorder();
+  await resellerPortalController.downloadReceiptPdf({ params: { id: '42', txId: 'TRX123' } }, res2);
+  assert.deepEqual(receiptCall, { id: '42', txId: 'TRX123' });
 });

@@ -452,7 +452,10 @@ async function createCustomer(req, res) {
       const selectedPop = selectedPopResult.rows[0];
       if (String(selectedPop.status).toLowerCase() !== 'active') return { kind: "inactive_pop" };
       if (isReseller && Number(selectedPop.reseller_id) !== Number(req.auth.resellerId)) return { kind: "forbidden_pop" };
-      if (isReseller && (selectedPop.pppoe_enabled !== true || !String(selectedPop.pppoe_ip_pool || '').trim())) return { kind: "pppoe_not_configured" };
+      // PPPoE IP Pool is optional: a pool-less POP inherits the IP pool from the
+      // Package's own MikroTik Profile (the RouterOS secret only carries the
+      // profile; the profile remote-address is the pool). Only PPPoE enablement gates.
+      if (isReseller && selectedPop.pppoe_enabled !== true) return { kind: "pppoe_not_configured" };
       customer.popId = selectedPopResult.rows[0].id;
       const existing = await client.query(
         `SELECT id, username, phone, full_name FROM customers
@@ -531,7 +534,7 @@ async function createCustomer(req, res) {
       });
     }
     if (creation.kind === "forbidden_pop") return res.status(403).json({ success: false, message: "The selected POP is not assigned to your reseller account." });
-    if (creation.kind === "pppoe_not_configured") return res.status(409).json({ success: false, code: 'PPPOE_SERVICE_NOT_CONFIGURED', message: "The selected POP does not have an active PPPoE service and PPPoE IP Pool. Contact your administrator before creating this subscriber." });
+    if (creation.kind === "pppoe_not_configured") return res.status(409).json({ success: false, code: 'PPPOE_SERVICE_NOT_CONFIGURED', message: "The selected POP does not have PPPoE Broadband enabled. Contact your administrator before creating this subscriber." });
     if (creation.kind === "duplicate_phone") {
       const match = creation.match;
       return res.status(409).json({

@@ -2,10 +2,12 @@
 const express=require('express'),router=express.Router();
 const controller=require('../controllers/popController');
 const {requireRole}=require('../middleware/rbac');
-router.use(requireRole(['super_admin','admin','reseller']));
-router.get('/options',requireRole(['super_admin','admin','reseller']),controller.options);
+router.use(requireRole(['super_admin','tenant_admin','admin','reseller']));
+router.get('/options',requireRole(['super_admin','tenant_admin','admin','reseller']),controller.options);
+router.get('/pppoe-servers',requireRole(['super_admin','tenant_admin','admin']),controller.pppoeServers);
 router.get('/',controller.list);
-router.post('/',requireRole(['super_admin','admin']),controller.create);
-router.put('/:id',requireRole(['super_admin','admin']),controller.update);
-router.patch('/:id/status',requireRole(['super_admin','admin']),controller.updateStatus);
+router.post('/',requireRole(['super_admin','tenant_admin','admin']),controller.create);
+router.put('/:id',requireRole(['super_admin','tenant_admin','admin']),controller.update);
+router.patch('/:id/status',requireRole(['super_admin','tenant_admin','admin']),controller.updateStatus);
+router.delete('/:id',requireRole(['super_admin','tenant_admin','admin']),controller.remove);
 module.exports=router;

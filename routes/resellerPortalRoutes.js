@@ -20,6 +20,8 @@ router.post('/change-password', resellerAuthController.changePassword);
 router.get('/overview', controller.overview);
 router.get('/customers', controller.listCustomers);
 router.get('/packages', controller.packages);
+router.get('/next-username', customerController.getNextUsername);
+router.get('/olt-devices', controller.oltDevices);
 router.post('/customers', controller.createCustomer);
 router.post('/customers/verify/send', customerController.sendVerificationCode);
 router.post('/customers/verify/check', customerController.checkVerificationCode);
@@ -29,6 +31,8 @@ router.patch('/customers/:id/password', requireCustomerOwnership, controller.upd
 router.delete('/customers/:id', controller.forbidCustomerDelete);
 router.get('/customers/:id/live-session', controller.liveSession);
 router.get('/customers/:id/payments', controller.paymentHistory);
+router.get('/customers/:id/invoice/pdf', requireCustomerOwnership, controller.downloadInvoicePdf);
+router.get('/customers/:id/payments/:txId/receipt/pdf', requireCustomerOwnership, controller.downloadReceiptPdf);
 router.get('/customers/:id', controller.getCustomer);
 
 router.get('/hotspot/catalog', hotspotController.catalog);

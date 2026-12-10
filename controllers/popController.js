@@ -1,6 +1,7 @@
 'use strict';
 
 const db = require('../db');
+const tenantContext = require('../services/tenantContext');
 const hotspotPackageSync = require('../services/resellerHotspotPackageSyncService');
 
 function validId(value) {
@@ -22,7 +23,7 @@ function parse(body = {}, partial = false) {
   const data = {};
   const fields = [
     'name', 'area_zone', 'reseller_id', 'vlan_id', 'pppoe_enabled',
-    'pppoe_ip_pool', 'hotspot_enabled', 'hotspot_server',
+    'pppoe_ip_pool', 'pppoe_server', 'pppoe_interface', 'hotspot_enabled', 'hotspot_server',
     'hotspot_interface', 'hotspot_vlan_id', 'hotspot_ip_pool',
     'commission_type', 'commission_rate'
   ];
@@ -34,7 +35,7 @@ function parse(body = {}, partial = false) {
       continue;
     }
     const value = body[field];
-    if (field === 'name' || field === 'area_zone' || field === 'hotspot_server' || field === 'hotspot_interface') {
+    if (field === 'name' || field === 'area_zone' || field === 'pppoe_server' || field === 'pppoe_interface' || field === 'hotspot_server' || field === 'hotspot_interface') {
       data[field] = String(value || '').trim();
     } else if (field === 'reseller_id') {
       data[field] = value == null || value === '' ? null : validId(value);
@@ -46,6 +47,8 @@ function parse(body = {}, partial = false) {
       }
     } else if (field === 'pppoe_enabled' || field === 'hotspot_enabled') {
       data[field] = parseBoolean(value, field);
+    } else if (field === 'pppoe_server' || field === 'pppoe_interface') {
+      data[field] = String(value || '').trim() || null;
     } else if (field === 'pppoe_ip_pool') {
       const supplied = Object.prototype.hasOwnProperty.call(body, 'pppoe_ip_pool')
         ? body.pppoe_ip_pool
@@ -64,6 +67,8 @@ function parse(body = {}, partial = false) {
 
   if (data.name !== undefined && (!data.name || data.name.length > 100)) throw serviceError('POP name is required and limited to 100 characters.');
   if (data.area_zone !== undefined && data.area_zone.length > 150) throw serviceError('Area/zone is limited to 150 characters.');
+  if (data.pppoe_server !== undefined && data.pppoe_server && data.pppoe_server.length > 100) throw serviceError('PPPoE Server is limited to 100 characters.');
+  if (data.pppoe_interface !== undefined && data.pppoe_interface && data.pppoe_interface.length > 100) throw serviceError('PPPoE Interface is limited to 100 characters.');
   if (data.hotspot_server !== undefined && data.hotspot_server.length > 100) throw serviceError('Hotspot Server is limited to 100 characters.');
   if (data.hotspot_interface !== undefined && data.hotspot_interface.length > 100) throw serviceError('Hotspot Interface is limited to 100 characters.');
   if (data.commission_type !== undefined && !['percentage', 'fixed'].includes(data.commission_type)) throw serviceError('Invalid commission_type.');
@@ -96,20 +101,23 @@ async function options(req, res) {
         return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
       }
       result = await db.query(
-        `SELECT id,name,area_zone,vlan_id,pppoe_enabled,pppoe_ip_pool
+        `SELECT id,name,area_zone,vlan_id,pppoe_enabled,pppoe_ip_pool,
+           to_jsonb(pops)->>'pppoe_server' AS pppoe_server,
+           to_jsonb(pops)->>'pppoe_interface' AS pppoe_interface
          FROM public.pops
          WHERE reseller_id=$1 AND status='active'
-           AND pppoe_enabled=TRUE AND NULLIF(BTRIM(pppoe_ip_pool),'') IS NOT NULL
+           AND pppoe_enabled=TRUE
          ORDER BY name ASC,id ASC`,
         [resellerId]
       );
     } else {
       result = await db.query(
-        `SELECT p.id,p.name,p.area_zone,p.vlan_id,p.pppoe_enabled,p.pppoe_ip_pool
+        `SELECT p.id,p.name,p.area_zone,p.vlan_id,p.pppoe_enabled,p.pppoe_ip_pool,
+           to_jsonb(p)->>'pppoe_server' AS pppoe_server,
+           to_jsonb(p)->>'pppoe_interface' AS pppoe_interface
          FROM public.pops p
          INNER JOIN public.resellers r ON r.id=p.reseller_id
          WHERE p.reseller_id IS NOT NULL AND p.status='active' AND p.pppoe_enabled=TRUE
-           AND NULLIF(BTRIM(p.pppoe_ip_pool),'') IS NOT NULL
          ORDER BY p.name ASC,p.id ASC`
       );
     }
@@ -151,6 +159,8 @@ async function list(req, res) {
          to_jsonb(p)->>'mikrotik_ip_pool' AS mikrotik_ip_pool,
          COALESCE((to_jsonb(p)->>'pppoe_enabled')::boolean,TRUE) AS pppoe_enabled,
          COALESCE(to_jsonb(p)->>'pppoe_ip_pool',to_jsonb(p)->>'mikrotik_ip_pool') AS pppoe_ip_pool,
+         to_jsonb(p)->>'pppoe_server' AS pppoe_server,
+         to_jsonb(p)->>'pppoe_interface' AS pppoe_interface,
          p.created_at,
          p.updated_at,
          r.name AS reseller_name,
@@ -251,6 +261,8 @@ async function readPop(client, id) {
     (to_jsonb(p)->>'vlan_id')::integer AS vlan_id,
     COALESCE((to_jsonb(p)->>'pppoe_enabled')::boolean,TRUE) AS pppoe_enabled,
     COALESCE(to_jsonb(p)->>'pppoe_ip_pool',to_jsonb(p)->>'mikrotik_ip_pool') AS pppoe_ip_pool,
+    to_jsonb(p)->>'pppoe_server' AS pppoe_server,
+    to_jsonb(p)->>'pppoe_interface' AS pppoe_interface,
     to_jsonb(p)->>'mikrotik_ip_pool' AS mikrotik_ip_pool,
     COALESCE(to_jsonb(p)->>'commission_type','percentage') AS commission_type,
     COALESCE((to_jsonb(p)->>'commission_rate')::numeric,0) AS commission_rate,
@@ -267,19 +279,18 @@ async function create(req, res) {
   try {
     const data = parse(req.body);
     await validateResellerOwner(data.reseller_id);
-    const pppoeEnabled = data.pppoe_enabled !== false;
-    if (pppoeEnabled && !data.pppoe_ip_pool) {
-      throw serviceError('Select a PPPoE IP Pool or disable the PPPoE service for this POP.');
-    }
+    // PPPoE IP Pool is optional: when it is None / Unassigned the POP inherits
+    // the IP pool from each Package's own MikroTik Profile, so package upgrades
+    // and Expired profiles keep working without a POP-level pool.
     const hotspotEnabled = data.hotspot_enabled === true;
     const pop = await db.withTransaction(async client => {
       const inserted = await client.query(
         `INSERT INTO public.pops
-           (name,area_zone,reseller_id,vlan_id,pppoe_enabled,pppoe_ip_pool,commission_type,commission_rate)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           (name,area_zone,reseller_id,vlan_id,pppoe_enabled,pppoe_ip_pool,pppoe_server,pppoe_interface,commission_type,commission_rate)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          RETURNING id`,
         [data.name,data.area_zone,data.reseller_id,data.vlan_id,data.pppoe_enabled ?? true,
-          data.pppoe_ip_pool,data.commission_type ?? 'percentage',data.commission_rate ?? 0]
+          data.pppoe_ip_pool,data.pppoe_server ?? null,data.pppoe_interface ?? null,data.commission_type ?? 'percentage',data.commission_rate ?? 0]
       );
       const id = inserted.rows[0]?.id;
       if (!id) throw new Error('POP insert did not return its new identity.');
@@ -309,18 +320,10 @@ async function update(req, res) {
       const current = currentResult.rows[0];
       if (!current) return null;
 
-      const effectivePppoePool = data.pppoe_ip_pool !== undefined
-        ? data.pppoe_ip_pool
-        : (current.pppoe_ip_pool || current.mikrotik_ip_pool || null);
-      if (data.pppoe_enabled === true && !effectivePppoePool) {
-        throw serviceError('Select a PPPoE IP Pool before enabling PPPoE for this POP.');
-      }
-      if (data.pppoe_ip_pool !== undefined &&
-          (data.pppoe_enabled ?? current.pppoe_enabled ?? true) && !effectivePppoePool) {
-        throw serviceError('A PPPoE IP Pool is required while the PPPoE service is enabled.');
-      }
+      // PPPoE IP Pool is optional: a pool-less POP inherits the IP pool from each
+      // Package's own MikroTik Profile. Enabling PPPoE never requires a pool.
 
-      const fields = ['name','area_zone','reseller_id','vlan_id','pppoe_enabled','pppoe_ip_pool','commission_type','commission_rate'];
+      const fields = ['name','area_zone','reseller_id','vlan_id','pppoe_enabled','pppoe_ip_pool','pppoe_server','pppoe_interface','commission_type','commission_rate'];
       const requestedUpdates = fields.filter(field => Object.prototype.hasOwnProperty.call(data, field));
       const updateColumns = [];
       const values = [];
@@ -422,4 +425,71 @@ async function updateStatus(req, res) {
   }
 }
 
-module.exports = { options, list, create, update, updateStatus };
+// Live PPPoE servers for the POP editor dropdown. Read-only and best-effort:
+// a slow or offline router returns an empty list with available:false so the
+// form stays usable (server/interface are nullable for a shared server).
+async function pppoeServers(req, res) {
+  try {
+    const mikrotikService = require('../services/mikrotikService');
+    const servers = await mikrotikService.getPppoeServers({ operationTimeoutMs: 8000, handshakeTimeoutMs: 8000 });
+    const list = (Array.isArray(servers) ? servers : []).filter(s => s && s.serviceName && !s.disabled);
+    return res.json({ success: true, available: true, servers: list });
+  } catch (error) {
+    console.warn('[POP API] PPPoE server lookup unavailable:', error.message);
+    return res.json({ success: true, available: false, servers: [], message: 'MikroTik PPPoE server list is unavailable; enter the server manually or leave it empty for the shared server.' });
+  }
+}
+
+// Safe Delete POP: unassign customers (never delete them), clean POP bindings
+// and packages, refuse when immutable voucher batches reference the POP, then
+// delete the POP and write an audit_logs entry - all inside one transaction.
+async function remove(req, res) {
+  const id = validId(req.params.id);
+  if (!id) return res.status(400).json({ success: false, message: 'Invalid POP ID.' });
+  const tenantId = tenantContext.getCurrentTenantId();
+  const adminId = String(req.session?.adminUser || req.auth?.username || 'admin').slice(0, 100);
+  const ipAddress = String((req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '').slice(0, 50) || null;
+  try {
+    const deleted = await db.withTransaction(async client => {
+      const found = await client.query('SELECT id,name,reseller_id,tenant_id FROM public.pops WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [id, tenantId]);
+      const pop = found.rows?.[0];
+      if (!pop) return null;
+      // The canonical direct POP is the fallback for owner-created customers;
+      // it is deactivated, never deleted.
+      if (pop.reseller_id == null && String(pop.name) === 'FAZ Main (Direct)') {
+        throw serviceError('The direct POP "FAZ Main (Direct)" cannot be deleted. Deactivate it instead.', 409, 'POP_DELETE_PROTECTED');
+      }
+      // Immutable voucher batches are financial history: they must never be
+      // orphaned or deleted, so a POP with issued batches cannot be deleted.
+      const batches = await client.query('SELECT COUNT(*)::int AS n FROM public.reseller_voucher_batches WHERE pop_id=$1', [id]);
+      if (Number(batches.rows?.[0]?.n || 0) > 0) {
+        throw serviceError('This POP has issued voucher batches and cannot be deleted. Deactivate it instead to preserve voucher history.', 409, 'POP_DELETE_BLOCKED_BATCHES');
+      }
+      // 1. Preserve every customer by unassigning them from the POP.
+      const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id', [id, tenantId]);
+      // 2. Clean POP bindings/packages (config only, safe to remove).
+      const bindingsAvailable = await client.query("SELECT to_regclass('public.pop_hotspot_bindings') IS NOT NULL AS available");
+      if (bindingsAvailable.rows?.[0]?.available === true) {
+        await client.query('DELETE FROM public.pop_hotspot_bindings WHERE pop_id=$1', [id]);
+      }
+      const packagesAvailable = await client.query("SELECT to_regclass('public.pop_hotspot_packages') IS NOT NULL AS available");
+      if (packagesAvailable.rows?.[0]?.available === true) {
+        await client.query('DELETE FROM public.pop_hotspot_packages WHERE pop_id=$1', [id]);
+      }
+      // 3. Delete the POP itself.
+      await client.query('DELETE FROM public.pops WHERE id=$1 AND tenant_id=$2', [id, tenantId]);
+      // 4. Audit log (schema-valid audit_logs columns only).
+      await client.query(
+        'INSERT INTO audit_logs (customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5)',
+        [null, adminId, 'POP_DELETED', JSON.stringify({ popId: id, name: pop.name, resellerId: pop.reseller_id, unassignedCustomers: unassigned.rows.length, tenantId }), ipAddress]
+      );
+      return { pop, unassignedCustomers: unassigned.rows.length };
+    });
+    if (!deleted) return res.status(404).json({ success: false, message: 'POP not found.' });
+    return res.json({ success: true, deleted: { id: deleted.pop.id, name: deleted.pop.name }, unassignedCustomers: deleted.unassignedCustomers, message: 'POP "' + deleted.pop.name + '" deleted. ' + deleted.unassignedCustomers + ' customer(s) were unassigned and preserved.' });
+  } catch (error) {
+    return fail(res, error, 'Delete');
+  }
+}
+
+module.exports = { options, list, create, update, updateStatus, remove, pppoeServers };

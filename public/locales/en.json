@@ -407,5 +407,19 @@
   "delete_reseller": "Delete Reseller",
   "yes": "Yes",
   "your_internet_account": "Your Internet Account",
-  "your_private_dashboard": "Your private dashboard"
+  "your_private_dashboard": "Your private dashboard",
+  "delete_pop": "Delete POP",
+  "filter": "Filter",
+  "paid": "Paid",
+  "unpaid": "Unpaid",
+  "due_soon": "Due Soon",
+  "vlan": "VLAN",
+  "otp": "OTP",
+  "inherit_package_profile": "Inherit from Package Profile",
+  "pppoe_server": "PPPoE Server",
+  "pppoe_interface": "PPPoE Interface",
+  "olt_device": "OLT Device",
+  "quick_duration": "Quick Duration",
+  "hotspot_vouchers": "Hotspot / Vouchers",
+  "offline": "Offline"
 }

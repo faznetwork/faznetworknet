@@ -15,11 +15,11 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root{--green:#1d4ed8;--hover:#1e40af;--accent:#1d4ed8;--ink:#0f172a;--muted:#475569;--bg:#f8fafc}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;font-weight:400;line-height:1.55}
-    h1,h2,h3,.profile-brand-title{font-family:Outfit,Inter,sans-serif}.topbar{background:#ffffff;color:#0f172a;border-bottom:1px solid #e2e8f0;box-shadow:0 2px 10px rgba(15,23,42,.035);padding:16px 0}.profile-brand-title{font-weight:600;color:#0f172a}.hero h1{font-weight:700;line-height:1.25}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Inter","Noto Sans Bengali","Hind Siliguri",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;font-weight:400;line-height:1.55}
+    h1,h2,h3,.profile-brand-title{font-family:"Outfit","Inter","Noto Sans Bengali","Hind Siliguri",sans-serif}.topbar{background:#ffffff;color:#0f172a;border-bottom:1px solid #e2e8f0;box-shadow:0 2px 10px rgba(15,23,42,.035);padding:16px 0}.profile-brand-title{font-weight:600;color:#0f172a}.hero h1{font-weight:700;line-height:1.25}
     .page-wrap{max-width:1240px;margin:0 auto;padding:25px 20px 48px}
     .panel{background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;box-shadow:0 4px 16px rgba(15,23,42,.035)}
     .section-title{font-size:1.125rem;line-height:1.35;font-weight:600;letter-spacing:-.02em;margin:0}.section-subtitle{font-size:.82rem;line-height:1.5;color:#64748b;font-weight:400;margin-top:4px}.muted,.small{font-weight:400}.label{font-weight:500}.badge{font-size:11px;font-weight:500;line-height:1.35}.table tbody td{font-weight:400}
@@ -55,7 +55,7 @@
     <section class="hero mb-4">
       <div class="d-flex justify-content-between gap-3 profile-heading">
         <div class="d-flex align-items-center gap-3 min-w-0"><div style="display:grid;place-items:center;width:56px;height:56px;flex:0 0 56px;border-radius:16px;background:#eff6ff;border:1px solid #bfdbfe;font-weight:800;font-size:16px;color:#1d4ed8;overflow:hidden"><img id="resellerCustomerPhoto" alt="" style="width:100%;height:100%;object-fit:cover;display:none" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display=''"><span id="resellerCustomerInitials">?</span></div><div class="min-w-0"><div class="small muted fw-semibold mb-1">CUSTOMER 360 · SCOPED TO YOUR POP</div><h1 id="customerName" class="h3 mb-1 text-dark">Loading customer…</h1><div id="customerIdentity" class="muted small">Retrieving assigned customer profile</div><div id="resellerCustomerBadge" class="mt-1"></div></div></div>
-        <div class="text-md-end"><span id="accountStatus" class="badge bg-light text-dark border">Loading</span><div id="liveStatus" class="small muted mt-2">Live status checking…</div></div>
+        <div class="text-md-end"><span id="accountStatus" class="badge bg-light text-dark border">Loading</span><div id="liveStatus" class="small muted mt-2">Live status checking…</div><div id="liveDetails" class="small muted mt-1"></div><div class="d-flex gap-2 mt-3 justify-content-md-end flex-wrap"><button id="renewProfileCustomer" class="btn btn-sm btn-fzn" type="button">Renew</button><a id="profileInvoicePdf" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">PDF Invoice</a></div></div>
       </div>
     </section>
 
@@ -106,7 +106,7 @@
 
     <section class="panel">
       <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3"><div><h2 class="section-title" data-key="payment_history">Payment history</h2><div class="section-subtitle">Transactions matched to this customer's exact PPPoE username</div></div><span class="badge badge-muted" id="paymentCount">Loading</span></div>
-      <div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Date</th><th>Transaction ID</th><th>Channel</th><th>Amount</th><th>Status</th></tr></thead><tbody id="paymentRows"><tr><td colspan="5" class="text-center text-secondary py-4">Loading payment history…</td></tr></tbody></table></div>
+      <div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Date</th><th>Transaction ID</th><th>Channel</th><th>Amount</th><th>Status</th><th>Receipt</th></tr></thead><tbody id="paymentRows"><tr><td colspan="6" class="text-center text-secondary py-4">Loading payment history…</td></tr></tbody></table></div>
     </section>
     <footer class="text-center small text-secondary mt-4">© <%= new Date().getFullYear() %> <%= brandName %> · Reseller Workspace</footer>
   </main>
@@ -146,14 +146,20 @@
           info('Assigned POP',c.pop_name)+info('POP area / zone',c.pop_area_zone)+info('POP ID',c.pop_id)+info('Username',c.username);
         const liveLabel=!live.liveStatusAvailable?'Status Unavailable':(live.live?.online?'Online':'Offline');
         document.getElementById('liveStatus').textContent='● '+liveLabel;
+        const liveDetails=document.getElementById('liveDetails');
+        if(liveDetails){const lv=live.live||{};liveDetails.textContent=live.liveStatusAvailable&&lv.online?('IP '+(lv.ip||'—')+' · MAC '+(lv.mac||'—')+' · Uptime '+(lv.uptime||'—')):'';}
+        const renewBtn=document.getElementById('renewProfileCustomer');
+        if(renewBtn){renewBtn.textContent='Renew · '+money(c.monthly_bill);renewBtn.onclick=async()=>{if(!window.confirm('Renew '+(c.username||'Customer')+' for '+money(c.monthly_bill)+'? The amount will be deducted from your reseller wallet.'))return;const keyName='reseller-customer-renewal:'+c.id;let key=sessionStorage.getItem(keyName);if(!key){key='reseller-renewal:'+((crypto.randomUUID&&crypto.randomUUID())||Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem(keyName,key);}renewBtn.disabled=true;try{const resp=await fetch(api+'/customers/'+encodeURIComponent(c.id)+'/renew',{method:'POST',headers:{Accept:'application/json','Idempotency-Key':key}});const data=await resp.json().catch(()=>({}));if(!resp.ok||!data.success)throw new Error(data.message||'Renewal failed.');sessionStorage.removeItem(keyName);window.alert('Renewal successful. New expiration: '+date(data.expirationDate));await loadProfile();}catch(err){showError(err.message||'Renewal failed.');}finally{renewBtn.disabled=false;}};}
+        const invoiceLink=document.getElementById('profileInvoicePdf');
+        if(invoiceLink)invoiceLink.href=api+'/customers/'+encodeURIComponent(c.id)+'/invoice/pdf';
         renderPayments(payments.payments||[]);
-      }catch(error){showError(error.message);document.getElementById('customerName').textContent='Customer profile unavailable';document.getElementById('customerDetails').innerHTML='<div class="col-12 text-danger small">The requested customer profile could not be loaded.</div>';document.getElementById('paymentRows').innerHTML='<tr><td colspan="5" class="text-center text-danger py-4">Payment history unavailable.</td></tr>'}
+      }catch(error){showError(error.message);document.getElementById('customerName').textContent='Customer profile unavailable';document.getElementById('customerDetails').innerHTML='<div class="col-12 text-danger small">The requested customer profile could not be loaded.</div>';document.getElementById('paymentRows').innerHTML='<tr><td colspan="6" class="text-center text-danger py-4">Payment history unavailable.</td></tr>'}
     }
     function renderPayments(rows){
       document.getElementById('paymentCount').textContent=rows.length+' records';
       const body=document.getElementById('paymentRows');
-      if(!rows.length){body.innerHTML='<tr><td colspan="5"><div class="empty-state">No username-matched payment records were found.</div></td></tr>';return}
-      body.innerHTML=rows.map(row=>'<tr><td>'+date(row.created_at)+'</td><td class="font-monospace">'+escapeHtml(row.trx_id||'—')+'</td><td>'+escapeHtml(row.channel||'—')+'</td><td>'+money(row.amount)+'</td><td><span class="badge '+(String(row.status).toUpperCase()==='PAID'?'badge-soft':'badge-muted')+'">'+escapeHtml(row.status||'Unknown')+'</span></td></tr>').join('');
+      if(!rows.length){body.innerHTML='<tr><td colspan="6"><div class="empty-state">No username-matched payment records were found.</div></td></tr>';return}
+      body.innerHTML=rows.map(row=>'<tr><td>'+date(row.created_at)+'</td><td class="font-monospace">'+escapeHtml(row.trx_id||'—')+'</td><td>'+escapeHtml(row.channel||'—')+'</td><td>'+money(row.amount)+'</td><td><span class="badge '+(String(row.status).toUpperCase()==='PAID'?'badge-soft':'badge-muted')+'">'+escapeHtml(row.status||'Unknown')+'</span></td><td>'+(row.trx_id&&['PAID','PROCESSED'].includes(String(row.status).toUpperCase())?'<a class="btn btn-sm btn-outline-secondary" href="'+api+'/customers/'+encodeURIComponent(customerKey)+'/payments/'+encodeURIComponent(row.trx_id)+'/receipt/pdf" target="_blank" rel="noopener">PDF</a>':'—')+'</td></tr>').join('');
     }
     document.getElementById('togglePppoePassword').addEventListener('click',function(){
       const input=document.getElementById('pppoePasswordValue');

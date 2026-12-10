@@ -91,8 +91,8 @@ async function adminResetPassword(req,res){
    const hash=await bcrypt.hash(newPassword,12);
    await db.query('UPDATE resellers SET password_hash=$1,updated_at=NOW() WHERE id=$2',[hash,id]);
    try{
-    await db.query('INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',[
-     req.session?.userId||null,'RESELLER_PASSWORD_RESET_DIRECT',String(id),JSON.stringify({resellerName:reseller.name,mode:'direct'})
+    await db.query('INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',[
+     null,String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100),'RESELLER_PASSWORD_RESET_DIRECT',JSON.stringify({resellerId:id,resellerName:reseller.name,mode:'direct'}),String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null
     ]);
    }catch(_){}
    return res.json({success:true,mode:'direct',message:'Reseller password updated successfully.'});
@@ -103,8 +103,8 @@ async function adminResetPassword(req,res){
   }
   const delivery=await resellerAuthController.issueResellerResetToken({reseller,req});
   try{
-   await db.query('INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',[
-    req.session?.userId||null,'RESELLER_PASSWORD_RESET_EMAIL',String(id),JSON.stringify({resellerName:reseller.name,email:reseller.email,emailSent:delivery.emailSent})
+   await db.query('INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',[
+    null,String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100),'RESELLER_PASSWORD_RESET_EMAIL',JSON.stringify({resellerId:id,resellerName:reseller.name,email:reseller.email,emailSent:delivery.emailSent}),String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null
    ]);
   }catch(_){}
   return res.json({
@@ -148,8 +148,8 @@ async function deleteReseller(req,res){
 
    // 5. Write audit log
    await client.query(
-    'INSERT INTO audit_logs(admin_id,action,target_id,details,created_at) VALUES($1,$2,$3,$4::jsonb,NOW())',
-    [req.session?.userId||null,'DELETE_RESELLER',String(id),JSON.stringify({name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId})]
+    'INSERT INTO audit_logs(customer_id,admin_id,action,details,ip_address) VALUES($1,$2,$3,$4,$5)',
+    [null,String(req.session?.adminUser||req.session?.userId||'admin').slice(0,100),'DELETE_RESELLER',JSON.stringify({resellerId:id,name:reseller.name,email:reseller.email,username:reseller.username,unassignedPops:unassigned.rows.length,tenantId}),String((req.headers?.['x-forwarded-for']||'').split(',')[0].trim()||req.ip||'').slice(0,50)||null]
    ).catch(()=>{});
 
    return {reseller,unassignedPops:unassigned.rows.length};

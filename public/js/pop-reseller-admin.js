@@ -1,4 +1,4 @@
-console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
+console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
 (function () {
   'use strict';
 
@@ -147,6 +147,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
         ['reseller_id', /reseller/i],
         ['vlan_id', /vlan/i],
         ['pppoe_ip_pool', /pppoe.*pool|ip pool/i],
+        ['pppoe_server', /pppoe server/i],
+        ['pppoe_interface', /pppoe interface/i],
         ['hotspot_ip_pool', /hotspot.*pool/i],
         ['hotspot_server', /hotspot server/i],
         ['commission_type', /commission_type|commission type/i],
@@ -222,7 +224,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
         '<td><strong>' + escapeHtml(pop.name) + '</strong></td>' +
         '<td>' + escapeHtml(pop.area_zone || '—') + '</td>' +
         '<td>' + escapeHtml(owner) + '</td>' +
-        '<td>' + escapeHtml(pop.pppoe_ip_pool || '—') + '</td>' +
+        '<td>' + escapeHtml(pop.pppoe_ip_pool || '—') + (pop.pppoe_server ? '<div class="small fpr-muted">' + escapeHtml(pop.pppoe_server) + '</div>' : '') + '</td>' +
         '<td>' + escapeHtml(pop.hotspot_ip_pool || '—') + '</td>' +
         '<td><div class="fpr-badges">' + (pop.pppoe_enabled ? '<span class="fpr-badge">PPPoE</span>' : '') + (pop.hotspot_enabled ? '<span class="fpr-badge">Hotspot</span>' : '') + ((!pop.pppoe_enabled && !pop.hotspot_enabled) ? '<span class="small fpr-muted">No service enabled</span>' : '') + '</div></td>' +
         '<td>' + escapeHtml(commission) + '</td>' +
@@ -234,6 +236,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
         '<td>' + formatMoney(pop.voucher_owner_income, 'fixed') + '</td>' +
         '<td>' + statusPill(pop.status) + '</td>' +
         '<td><div class="fpr-actions"><button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-pop" data-id="' + escapeHtml(pop.id) + '"><i class="bi bi-pencil me-1"></i>Edit</button>' +
+        '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-pop" data-id="' + escapeHtml(pop.id) + '" data-name="' + escapeHtml(pop.name) + '"><i class="bi bi-trash3 me-1"></i>Delete</button>' +
         statusButton(pop.status, pop.id, 'pop') + '</div></td></tr>';
     }).join('');
     section.innerHTML = sharedStyles() +
@@ -269,7 +272,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
       '<div class="col-12 col-md-6"><label class="form-label">Assign Reseller</label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">FAZ Direct / Unassigned</option>' +
       state.resellers.filter(function (r) { return r.status === 'active'; }).map(function (r) { return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + ' — ' + escapeHtml(r.email || r.username || '') + '</option>'; }).join('') +
       '</select><div class="form-text" id="fprPopOwnerHelp">Only reseller-owned POPs are managed in this workspace.</div></div>' +
-      '<div class="col-12"><div class="border rounded-3 p-3"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label" for="fprPppoeEnabled">Enable PPPoE Broadband</label></div><label class="form-label" for="fprPppoeIpPool">PPPoE IP Pool</label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Unassigned</option></select><div class="form-text">Used only for PPPoE subscriber address assignment. Existing legacy POP pool values are migrated into this field.</div><label class="form-label mt-3" for="fprPopVlan">Legacy / PPPoE VLAN ID</label><input class="form-control" type="number" name="vlan_id" id="fprPopVlan" min="1" max="4094"></div></div>' +
+      '<div class="col-12"><div class="border rounded-3 p-3"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label" for="fprPppoeEnabled">Enable PPPoE Broadband</label></div><label class="form-label" for="fprPppoeIpPool">PPPoE IP Pool</label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Unassigned</option></select><div class="form-text">Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile, so package upgrades and Expired profiles keep working.</div><div class="row g-3 mt-1"><div class="col-12 col-md-6"><label class="form-label" for="fprPppoeServer">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text">Optional. Populated from the active MikroTik router when available; leave empty to share the ISP Owner main PPPoE server.</div></div><div class="col-12 col-md-6"><label class="form-label" for="fprPppoeInterface">PPPoE Interface</label><input class="form-control" name="pppoe_interface" id="fprPppoeInterface" maxlength="100" placeholder="e.g. ether1"></div></div><label class="form-label mt-3" for="fprPopVlan">PPPoE VLAN ID</label><input class="form-control" type="number" name="vlan_id" id="fprPopVlan" min="1" max="4094"></div></div>' +
       '<div class="col-12"><div class="border rounded-3 p-3"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="hotspot_enabled" id="fprHotspotEnabled"><label class="form-check-label" for="fprHotspotEnabled">Enable Hotspot Wireless / Vouchers</label></div><div class="row g-3"><div class="col-12 col-md-6"><label class="form-label" for="fprHotspotServer">Hotspot Server *</label><input class="form-control" name="hotspot_server" id="fprHotspotServer" maxlength="100" placeholder="hotspot1"></div><div class="col-12 col-md-6"><label class="form-label" for="fprHotspotInterface">Hotspot Interface</label><input class="form-control" name="hotspot_interface" id="fprHotspotInterface" maxlength="100" placeholder="bridge-hotspot"></div><div class="col-12 col-md-6"><label class="form-label" for="fprHotspotIpPool">Hotspot IP Pool *</label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Unassigned</option></select></div><div class="col-12 col-md-6"><label class="form-label" for="fprHotspotVlan">Hotspot VLAN ID</label><input class="form-control" type="number" name="hotspot_vlan_id" id="fprHotspotVlan" min="1" max="4094"></div></div><div class="form-text mt-2">Hotspot pool is stored on the existing POP Hotspot binding and is never reused for PPPoE.</div></div></div>' +
       '<div class="col-6 col-md-3"><label class="form-label">Commission Type</label><select class="form-select" name="commission_type"><option value="percentage">Percentage</option><option value="fixed">Fixed (৳)</option></select></div>' +
       '<div class="col-6 col-md-3"><label class="form-label">Commission Rate</label><input class="form-control" type="number" name="commission_rate" min="0" step="0.01" value="0" required></div>' +
@@ -421,6 +424,17 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
       try {
         if (action === 'new-pop') return await openPopModal(null);
         if (action === 'edit-pop') return await openPopModal(state.pops.find(function (item) { return String(item.id) === String(id); }));
+        if (action === 'delete-pop') {
+          const pop = state.pops.find(function (item) { return String(item.id) === String(id); });
+          const pName = button.dataset.name || (pop && pop.name) || ('POP #' + id);
+          const count = pop ? Number(pop.customer_count || 0) : 0;
+          if (!window.confirm('Permanently delete POP "' + pName + '"?\n\n' + count + ' customer(s) will be unassigned (NOT deleted) and preserved. Hotspot bindings and packages for this POP will be removed. This cannot be undone.')) return;
+          button.disabled = true;
+          const resp = await apiRequest('/pops/' + encodeURIComponent(id), { method: 'DELETE' });
+          showToast(resp.message || 'POP deleted.', 'success');
+          await window.loadPopManagement();
+          return;
+        }
         if (action === 'new-reseller') return openResellerModal();
         if (action === 'wallet-topup') return await openWalletTopupModal(id);
         if (action === 'refresh-pops') return window.loadPopManagement();
@@ -512,6 +526,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
     const vlanInput = container.querySelector('[name="vlan_id"]');
     const pppoeEnabledInput = container.querySelector('[name="pppoe_enabled"]');
     const pppoePoolInput = container.querySelector('[name="pppoe_ip_pool"]');
+    const pppoeServerInput = container.querySelector('[name="pppoe_server"]');
+    const pppoeInterfaceInput = container.querySelector('[name="pppoe_interface"]');
     const hotspotEnabledInput = container.querySelector('[name="hotspot_enabled"]');
     const hotspotServerInput = container.querySelector('[name="hotspot_server"]');
     const hotspotInterfaceInput = container.querySelector('[name="hotspot_interface"]');
@@ -542,6 +558,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
       vlan_id: vlanInput && vlanInput.value ? Number(vlanInput.value) : null,
       pppoe_enabled: Boolean(pppoeEnabledInput && pppoeEnabledInput.checked),
       pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null,
+      pppoe_server: pppoeServerInput && pppoeServerInput.value ? pppoeServerInput.value : null,
+      pppoe_interface: pppoeInterfaceInput && pppoeInterfaceInput.value ? pppoeInterfaceInput.value.trim() : null,
       commission_type: commTypeSelect ? commTypeSelect.value : 'percentage',
       commission_rate: commRateInput ? Number(commRateInput.value || 0) : 0
     };
@@ -740,6 +758,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
     form.elements.vlan_id.value = pop && pop.vlan_id ? pop.vlan_id : '';
     form.elements.pppoe_enabled.checked = pop ? pop.pppoe_enabled !== false : true;
     form.elements.pppoe_ip_pool.value = pop ? pop.pppoe_ip_pool || '' : '';
+    form.elements.pppoe_server.value = pop ? pop.pppoe_server || '' : '';
+    form.elements.pppoe_interface.value = pop ? pop.pppoe_interface || '' : '';
     form.elements.hotspot_enabled.checked = Boolean(pop && pop.hotspot_enabled);
     form.elements.hotspot_server.value = pop ? pop.hotspot_server || '' : '';
     form.elements.hotspot_interface.value = pop ? pop.hotspot_interface || '' : '';
@@ -753,6 +773,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
       : 'Only reseller-owned POPs appear in this workspace. Unassigned and core POPs are managed separately.';
     form.querySelector('#fprPopFormError').innerHTML = '';
     await loadPopIpPools(form, pop);
+    await loadPppoeServers(form, pop);
     form.dataset.hotspotInitial = JSON.stringify({
       enabled: Boolean(pop && pop.hotspot_enabled),
       server: pop ? pop.hotspot_server || '' : '',
@@ -762,6 +783,8 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
     });
     const syncServiceFields = function () {
       form.elements.pppoe_ip_pool.disabled = !form.elements.pppoe_enabled.checked;
+      form.elements.pppoe_server.disabled = !form.elements.pppoe_enabled.checked;
+      form.elements.pppoe_interface.disabled = !form.elements.pppoe_enabled.checked;
       ['hotspot_server','hotspot_interface','hotspot_vlan_id','hotspot_ip_pool'].forEach(function (name) { form.elements[name].disabled = !form.elements.hotspot_enabled.checked; });
     };
     form.elements.pppoe_enabled.onchange = syncServiceFields;
@@ -769,6 +792,47 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V10 <<<');
     syncServiceFields();
     section.querySelector('#fprPopModalTitle').textContent = pop ? 'Edit POP' : 'Create POP';
     modalInstance('fprPopModal').show();
+  }
+
+  async function loadPppoeServers(form, pop) {
+    const select = form && form.querySelector('#fprPppoeServer');
+    const iface = form && form.querySelector('#fprPppoeInterface');
+    if (!select) return;
+    const currentServer = String(pop && pop.pppoe_server || '').trim();
+    select.disabled = true;
+    select.innerHTML = '<option value="">Shared server (none)</option>';
+    try {
+      const result = await apiRequest('/pops/pppoe-servers').catch(function (error) {
+        console.warn('[POP Admin UI] Optional PPPoE server lookup failed.', {
+          event: 'pop_pppoe_server_lookup_failed',
+          endpoint: '/api/pops/pppoe-servers',
+          message: error && error.message ? error.message : String(error)
+        });
+        return null;
+      });
+      const servers = result && Array.isArray(result.servers) ? result.servers : [];
+      servers.forEach(function (server) {
+        const option = document.createElement('option');
+        option.value = String(server.serviceName);
+        option.textContent = String(server.serviceName) + (server.interface ? ' - ' + String(server.interface) : '');
+        option.dataset.interface = String(server.interface || '');
+        select.appendChild(option);
+      });
+      if (currentServer && !servers.some(function (s) { return String(s.serviceName).toLowerCase() === currentServer.toLowerCase(); })) {
+        const existing = document.createElement('option');
+        existing.value = currentServer;
+        existing.textContent = currentServer + ' - current assignment (not in active server list)';
+        select.appendChild(existing);
+      }
+      select.value = currentServer;
+    } finally {
+      select.disabled = false;
+    }
+    // Auto-fill the interface from the chosen server, but keep it editable.
+    select.onchange = function () {
+      const chosen = select.options[select.selectedIndex];
+      if (chosen && chosen.dataset && chosen.dataset.interface && iface && !iface.value) iface.value = chosen.dataset.interface;
+    };
   }
 
   async function loadPopIpPools(form, pop) {

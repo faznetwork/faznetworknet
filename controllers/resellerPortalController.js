@@ -2,6 +2,7 @@
 
 const db = require('../db');
 const customerController = require('./customerController');
+const tenantContext = require('../services/tenantContext');
 const { ensureBillingAccount } = require('../services/resellerBillingAccountService');
 const resellerFinanceService = require('../services/resellerFinanceService');
 
@@ -32,7 +33,13 @@ async function overview(req, res) {
     if (!Number.isSafeInteger(resellerId) || resellerId < 1) throw Object.assign(new Error('Verified reseller identity is required.'), { statusCode: 403 });
     const billingAccount = await ensureBillingAccount(resellerId);
     const popResult = await db.query(
-      'SELECT id, name, area_zone, status, vlan_id, pppoe_enabled, pppoe_ip_pool FROM pops WHERE reseller_id=$1 ORDER BY name ASC, id ASC',
+      `SELECT p.id, p.name, p.area_zone, p.status, p.vlan_id, p.pppoe_enabled, p.pppoe_ip_pool,
+              to_jsonb(p)->>'pppoe_server' AS pppoe_server,
+              to_jsonb(p)->>'pppoe_interface' AS pppoe_interface,
+              COALESCE(NULLIF(hb.data->>'status','')='active',(hb.data->>'is_active')::boolean,FALSE) AS hotspot_enabled
+       FROM pops p
+       LEFT JOIN LATERAL (SELECT to_jsonb(hb) AS data FROM public.pop_hotspot_bindings hb WHERE hb.pop_id = p.id LIMIT 1) hb ON true
+       WHERE p.reseller_id=$1 ORDER BY p.name ASC, p.id ASC`,
       [resellerId]
     );
 
@@ -117,13 +124,14 @@ async function listCustomers(req, res) {
       `SELECT c.id, c.full_name, c.username, c.phone, c.photo_url,
               c.phone_verified_at, c.package_name,
               c.status, c.expiration_date, c.monthly_bill, c.pop_id,
-              p.name AS pop_name
+              c.billing_status, p.name AS pop_name
        FROM customers c
        INNER JOIN pops p ON p.id = c.pop_id
        WHERE c.pop_id = ANY($1::bigint[])
          AND p.reseller_id = $2
+         AND p.tenant_id = $3
        ORDER BY c.full_name ASC, c.id ASC`,
-      [popIds, Number(req.auth.resellerId)]
+      [popIds, Number(req.auth.resellerId), tenantContext.getCurrentTenantId()]
     );
     return res.json({ success: true, customers: result.rows });
   } catch (error) {
@@ -174,6 +182,9 @@ async function createCustomer(req, res) {
   delete body.mikrotik_ip_pool;
   delete body.pppoe_ip_pool;
   delete body.pppoe_enabled;
+  delete body.pppoe_server;
+  delete body.pppoe_interface;
+  delete body.routerId;
   req.body = body;
   return customerController.createCustomer(req, res);
 }
@@ -455,6 +466,27 @@ function forbidCustomerDelete(_req, res) {
   });
 }
 
+async function oltDevices(req, res) {
+  try {
+    const tenantId = tenantContext.getCurrentTenantId();
+    const result = await db.query(
+      `SELECT id, name FROM network_devices WHERE device_type = 'olt' AND tenant_id = $1 ORDER BY name ASC, id ASC`,
+      [tenantId]
+    );
+    return res.json({ success: true, devices: result.rows });
+  } catch (error) {
+    return handleError(res, error, 'load reseller OLT devices');
+  }
+}
+
+async function downloadInvoicePdf(req, res) {
+  return customerController.downloadInvoicePdf(req, res);
+}
+
+async function downloadReceiptPdf(req, res) {
+  return customerController.downloadTransactionReceiptPdf(req, res);
+}
+
 module.exports = {
   overview,
   renderDashboard,
@@ -466,5 +498,8 @@ module.exports = {
   liveSession,
   paymentHistory,
   updateCustomerPassword,
-  forbidCustomerDelete
+  forbidCustomerDelete,
+  oltDevices,
+  downloadInvoicePdf,
+  downloadReceiptPdf
 };
