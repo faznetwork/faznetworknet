@@ -29,10 +29,10 @@ test("Quick-View popup is found for the assertions below", () => {
   assert.ok(quickView.length > 1000, "Quick-View slice must contain the popup code");
 });
 
-test("Quick-View header is Matte Charcoal, not the old dark green", () => {
+test("Quick-View header uses the unified light theme, not dark charcoal or dark green", () => {
   assert.ok(
-    adminEjs.includes(".customer-quick-modal .modal-header{padding:20px 22px;background:linear-gradient(120deg,#18181b,#27272a);color:#fff;border:0}"),
-    "Quick-View header must use the Matte Charcoal gradient"
+    adminEjs.includes(".customer-quick-modal .modal-header{padding:20px 22px;background:#ffffff;color:#0f172a;border-bottom:1px solid #e5e7eb}"),
+    "Quick-View header must use the crisp white light theme"
   );
   assert.ok(
     !adminEjs.includes(".customer-quick-modal .modal-header{padding:20px 22px;background:linear-gradient(120deg,#0a3d2e,#116149);color:#fff;border:0}"),
@@ -94,10 +94,9 @@ test("360 modal has an editable Area/Zone field", () => {
   assert.ok(adminEjs.includes("areaZone:m.querySelector('#cpAreaZone').value.trim()"), "360 modal save must send Area/Zone");
 });
 
-test("Self-Care and reseller profile heroes are Matte Charcoal", () => {
-  assert.ok(customerDashboardEjs.includes("linear-gradient(118deg,#18181b"), "Self-Care hero must use Matte Charcoal");
-  assert.ok(resellerProfileEjs.includes("--green:#18181b"), "reseller profile theme must use Matte Charcoal");
-  assert.ok(resellerProfileEjs.includes("linear-gradient(120deg,#18181b,#27272a)"), "reseller profile hero must use Matte Charcoal");
+test("Self-Care and reseller profile heroes use the unified light theme", () => {
+  assert.ok(customerDashboardEjs.includes(".hero{position:relative;overflow:hidden;background:#ffffff;border:1px solid #e2e8f0;color:#0f172a"), "Self-Care hero must use unified light theme");
+  assert.ok(resellerProfileEjs.includes(".hero{background:#ffffff;color:#0f172a;border:1px solid #e2e8f0"), "reseller profile hero must use unified light theme");
 });
 
 test("Add/Edit form shows Unverified badges for phone and email", () => {

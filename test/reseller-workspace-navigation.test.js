@@ -145,7 +145,7 @@ test('reseller typography enforces the semantic weight hierarchy', () => {
   assert.ok(voucher.includes('.pos-chip{border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:8px 13px;font-weight:500}'));
   assert.ok(voucher.includes('.pos-issue{width:100%;padding:14px;border:0;border-radius:11px;background:#16a34a;color:#fff;font-weight:600}'));
   assert.ok(voucher.includes('.reseller-content .form-label.fw-semibold{font-weight:500}'));
-  assert.ok(voucher.includes('.pos-line .muted{font-weight:400;color:#cbd5e1}'));
+  assert.ok(voucher.includes('.pos-line .muted{font-weight:400;color:#64748b}'));
 
   const profile = read('views/reseller-customer-profile.ejs');
   assert.ok(profile.includes('.section-subtitle{font-size:.82rem;line-height:1.5;color:#64748b;font-weight:400'));

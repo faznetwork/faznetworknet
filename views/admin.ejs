@@ -131,7 +131,7 @@
             width: var(--sidebar-width);
             background-color: #ffffff;
             color: #334155;
-            border-right: 1px solid #e2e8f0;
+            border-right: 1px solid #e5e7eb;
             box-shadow: 4px 0 20px rgba(15, 23, 42, 0.04);
             position: fixed;
             top: 0;
@@ -141,11 +141,11 @@
             z-index: 1000;
             overflow-y: auto;
             scrollbar-width: thin;
-            scrollbar-color: #cbd5e1 transparent;
+            scrollbar-color: #d1d5db transparent;
         }
         .sidebar::-webkit-scrollbar { width: 6px; }
-        .sidebar::-webkit-scrollbar-track { background: #f8fafc; }
-        .sidebar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+        .sidebar::-webkit-scrollbar-track { background: #f5f5f4; }
+        .sidebar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 999px; }
         .sidebar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
         .sidebar-header {
             padding: 16px 20px;
@@ -153,7 +153,7 @@
             font-weight: 700;
             color: #0f172a;
             background-color: #ffffff;
-            border-bottom: 1px solid #e2e8f0;
+            border-bottom: 1px solid #e5e7eb;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -174,8 +174,8 @@
             padding: 10px 20px;
             font-size: 13px;
             color: #475569;
-            background-color: #f8fafc;
-            border-bottom: 1px solid #e2e8f0;
+            background-color: #f5f5f4;
+            border-bottom: 1px solid #e5e7eb;
             display: flex;
             gap: 10px;
             align-items: center;
@@ -183,7 +183,7 @@
         .lang-switcher select {
             background: #ffffff;
             color: #0f172a;
-            border: 1px solid #cbd5e1;
+            border: 1px solid #d1d5db;
             padding: 4px 8px;
             border-radius: 6px;
             font-size: 13px;
@@ -221,7 +221,7 @@
         }
         .menu-item a:hover,
         .menu-item .dropdown-toggle:hover {
-            background-color: #f1f5f9;
+            background-color: #f5f5f4;
             color: #0f172a;
         }
         .menu-item a:hover i,
@@ -229,7 +229,7 @@
             color: #0f172a;
         }
         .menu-item .dropdown-toggle[aria-expanded="true"] {
-            background-color: #f8fafc;
+            background-color: #f5f5f4;
             color: #0f172a;
             font-weight: 600;
         }
@@ -249,7 +249,7 @@
         }
 
         .submenu {
-            background-color: #f8fafc;
+            background-color: #f5f5f4;
             list-style: none;
             padding: 0;
             display: block;
@@ -278,12 +278,12 @@
         .submenu .submenu a {
             padding-left: 65px;
             font-size: 13px;
-            background-color: #f1f5f9;
+            background-color: #eceeed;
         }
         .drawer-account {
             padding: 12px 16px;
-            border-top: 1px solid #e2e8f0;
-            background: #f8fafc;
+            border-top: 1px solid #e5e7eb;
+            background: #f5f5f4;
         }
 
         .dashboard-view.hidden { display: none !important; }
@@ -436,9 +436,9 @@
         .customer-enterprise-header .form-control,.customer-enterprise-header .input-group-text{min-height:38px}
         .customer-action-group .btn{width:34px;min-width:34px;height:34px;padding:0!important}
         .customer-quick-modal .modal-content{border:0;border-radius:20px;overflow:hidden;box-shadow:0 24px 70px rgba(15,23,42,.24)}
-        .customer-quick-modal .modal-header{padding:20px 22px;background:linear-gradient(120deg,#18181b,#27272a);color:#fff;border:0}
-        .customer-quick-modal .btn-close{filter:brightness(0) invert(1);opacity:.85}
-        .customer-quick-modal .quick-avatar{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:15px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);font-weight:800;font-size:15px;overflow:hidden} 
+        .customer-quick-modal .modal-header{padding:20px 22px;background:#ffffff;color:#0f172a;border-bottom:1px solid #e5e7eb}
+        .customer-quick-modal .btn-close{opacity:.75}
+        .customer-quick-modal .quick-avatar{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;border-radius:15px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-weight:800;font-size:15px;overflow:hidden} 
         .customer-quick-modal .quick-avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
         .customer-quick-modal .quick-field{min-width:0;padding:13px;border:1px solid #e5e7eb;border-radius:12px;background:#fff}
         .customer-quick-modal .quick-label{display:block;margin-bottom:6px;color:#64748b;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
@@ -978,7 +978,7 @@
                 flex: 0 0 auto;
                 padding: 8px 14px;
                 gap: 8px;
-                border-bottom: 1px solid #e2e8f0;
+                border-bottom: 1px solid #e5e7eb;
             }
 
             .lang-switcher select {
@@ -1013,8 +1013,8 @@
             .drawer-account {
                 flex: 0 0 auto;
                 padding: 8px 12px 4px;
-                border-top: 1px solid #e2e8f0;
-                background: #f8fafc;
+                border-top: 1px solid #e5e7eb;
+                background: #f5f5f4;
             }
 
             .drawer-account-user {
@@ -9521,8 +9521,8 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                     <div class="d-flex align-items-center gap-3 min-w-0">
                       <div class="quick-avatar">${quickAvatarImg}<span${quickPhotoUrl ? ' style="display:none"' : ''}>${escapeHtml(initials)}</span></div>
                       <div class="min-w-0">
-                        <h5 class="modal-title fw-bold mb-1" id="customerQuickViewTitle">${escapeHtml(meta.displayName || username)}</h5>
-                        <div class="small text-white-50">${escapeHtml(meta.displayPhone || user.phone || 'No phone number')} · ${escapeHtml(username)}</div>
+                        <h5 class="modal-title fw-bold mb-1 text-dark" id="customerQuickViewTitle">${escapeHtml(meta.displayName || username)}</h5>
+                        <div class="small text-secondary">${escapeHtml(meta.displayPhone || user.phone || 'No phone number')} · ${escapeHtml(username)}</div>
                         <div class="mt-1" id="quickViewBadge">${quickBadge}</div>
                       </div>
                     </div>
@@ -12428,9 +12428,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
     <div class="modal fade" id="mikrotikAddRouterModal" tabindex="-1" aria-labelledby="mikrotikAddRouterTitle" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content border-0 shadow">
-          <div class="modal-header text-white" style="background:#0a3d2e">
-            <div><div class="small text-white-50">CORE NETWORK INFRASTRUCTURE</div><h5 class="modal-title" id="mikrotikAddRouterTitle"><i class="bi bi-router me-2"></i>Add MikroTik Router</h5></div>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <div class="modal-header bg-white border-bottom">
+            <div><div class="small fw-semibold text-success">CORE NETWORK INFRASTRUCTURE</div><h5 class="modal-title text-dark" id="mikrotikAddRouterTitle"><i class="bi bi-router text-success me-2"></i>Add MikroTik Router</h5></div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <form id="mikrotikAddRouterForm" novalidate>
             <div class="modal-body p-3 p-md-4">

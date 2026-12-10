@@ -17,11 +17,11 @@ const layout = fs.readFileSync(path.join(__dirname, "..", "views", "layout.ejs")
 
 test("admin sidebar shell uses unified crisp light theme", () => {
   assert.match(admin, /\.sidebar \{\r?\n\s*width: var\(--sidebar-width\);\r?\n\s*background-color: #ffffff;/, "sidebar background is #ffffff");
-  assert.match(admin, /\.sidebar \{[^}]*border-right: 1px solid #e2e8f0;/, "sidebar has subtle #e2e8f0 right border");
-  assert.match(admin, /\.sidebar-header \{[^}]*border-bottom: 1px solid #e2e8f0;/, "sidebar header divider is #e2e8f0");
+  assert.match(admin, /\.sidebar \{[^}]*border-right: 1px solid #e5e7eb;/, "sidebar has subtle #e5e7eb right border");
+  assert.match(admin, /\.sidebar-header \{[^}]*border-bottom: 1px solid #e5e7eb;/, "sidebar header divider is #e5e7eb");
   assert.match(admin, /\.lang-switcher select option \{[^}]*background-color: #ffffff;/, "language option background is #ffffff");
-  assert.match(admin, /\.drawer-account \{[^}]*border-top: 1px solid #e2e8f0;/, "drawer account divider is #e2e8f0");
-  assert.match(admin, /\.drawer-account \{[^}]*background: #f8fafc;/, "drawer account background is #f8fafc");
+  assert.match(admin, /\.drawer-account \{[^}]*border-top: 1px solid #e5e7eb;/, "drawer account divider is #e5e7eb");
+  assert.match(admin, /\.drawer-account \{[^}]*background: #f5f5f4;/, "drawer account background is #f5f5f4");
   // No dark charcoal or dark emerald background remains on the sidebar shell rules.
   const sidebarRule = admin.slice(admin.indexOf(".sidebar {"), admin.indexOf(".sidebar-header {"));
   assert.doesNotMatch(sidebarRule, /#18181b/);
@@ -31,9 +31,9 @@ test("admin sidebar shell uses unified crisp light theme", () => {
 
 test("menu links use dark slate text with light hover and emerald active pill", () => {
   assert.match(admin, /\.menu-item a, \.menu-item \.dropdown-toggle \{\r?\n\s*color: #334155;/, "menu link text is #334155");
-  assert.match(admin, /\.menu-item a:hover,\r?\n\s*\.menu-item \.dropdown-toggle:hover \{\r?\n\s*background-color: #f1f5f9;\r?\n\s*color: #0f172a;/, "hover is #f1f5f9 with #0f172a text");
+  assert.match(admin, /\.menu-item a:hover,\r?\n\s*\.menu-item \.dropdown-toggle:hover \{\r?\n\s*background-color: #f5f5f4;\r?\n\s*color: #0f172a;/, "hover is #f5f5f4 with #0f172a text");
   assert.match(admin, /\.menu-item a\.active \{\r?\n\s*background-color: #dcfce7;\r?\n\s*color: #15803d;\r?\n\s*font-weight: 600;\r?\n\s*box-shadow: inset 3px 0 0 #15803d;/, "active is emerald #dcfce7 / #15803d with 3px accent bar");
-  assert.match(admin, /\.submenu \{\r?\n\s*background-color: #f8fafc;/, "submenu uses #f8fafc light surface");
+  assert.match(admin, /\.submenu \{\r?\n\s*background-color: #f5f5f4;/, "submenu uses #f5f5f4 light surface");
   assert.match(admin, /\.general-settings-submenu a\.active \{ color: #15803d; background: #dcfce7; box-shadow: inset 3px 0 #15803d; font-weight: 600; \}/, "settings submenu active matches light emerald");
   assert.doesNotMatch(admin, /background-color: #18181b;/);
   assert.doesNotMatch(admin, /background-color: #27272a;/);
@@ -58,8 +58,9 @@ test("green feature accents are preserved with light-theme contrast: traffic lin
   assert.match(admin, /#ecfdf5/, "emerald tints stay in the admin panel");
 });
 
-test("360 hero is matte charcoal with white text kept", () => {
-  assert.match(profile, /\.hero\{background:linear-gradient\(135deg,#18181b,#1c1917\);color:#fff\}/);
+test("360 hero uses unified crisp light card with dark slate text", () => {
+  assert.match(profile, /\.hero\{background:#ffffff;color:#0f172a;border:1px solid #e5e7eb/);
+  assert.doesNotMatch(profile, /linear-gradient\(135deg,#18181b,#1c1917\)/);
   assert.doesNotMatch(profile, /linear-gradient\(135deg,#0a3d2e,#0d4d3a\)/);
 });
 

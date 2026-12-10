@@ -73,9 +73,9 @@ test("warm stone palette: page #ebeeea, white cards, #e5e7eb borders", () => {
   assert.match(admin, /#e5e7eb/, "admin borders are warm gray");
   assert.match(admin, /#f5f5f4/, "admin secondary surfaces are warm stone");
   assert.match(profile, /\.customer-info-panel\{[^}]*background:#fff/, "billing panel is a crisp white card");
-  // 360 hero is Matte Charcoal now (sidebar + hero palette change); emerald
-  // tints elsewhere are untouched.
-  assert.match(profile, /linear-gradient\(135deg,#18181b,#1c1917\)/, "360 hero is matte charcoal");
+  // 360 hero uses the unified light theme card (#ffffff / #0f172a / #e2e8f0);
+  // emerald tints elsewhere are untouched.
+  assert.match(profile, /\.hero\{background:#ffffff;color:#0f172a;border:1px solid #e5e7eb/, "360 hero is a crisp light card");
   assert.match(admin, /#ecfdf5/, "emerald tints stay in the admin panel");
 });
 
