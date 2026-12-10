@@ -4,6 +4,7 @@ const outbox = require("./emailOutboxService");
 const crypto = require("./emailPayloadCrypto");
 const emailService = require("./emailService");
 const emailNotificationState = require("./emailNotificationState");
+const tenantContext = require("./tenantContext");
 
 const POLL_INTERVAL_MS = Math.max(1000, Math.min(30000, Number(process.env.EMAIL_WORKER_POLL_MS) || 5000));
 const LEASE_SECONDS = Math.max(30, Math.min(600, Number(process.env.EMAIL_WORKER_LEASE_SECONDS) || 90));
@@ -55,14 +56,15 @@ async function processJob(job) {
   }
 
   try {
-    const result = await emailService.sendEmail({
+    const jobTenantId = Number(job.tenant_id || 1);
+    const result = await tenantContext.run(jobTenantId, () => emailService.sendEmail({
       to: payload.to,
       subject: payload.subject,
       html: payload.html,
       text: payload.text,
       event: payload.event || job.event_key,
       sensitive: payload.sensitive === true
-    });
+    }));
     if (!result || result.success !== true) {
       const failure = classifyFailure(result);
       const attempts = failure.permanent ? MAX_ATTEMPTS : Number(job.attempts || 1);

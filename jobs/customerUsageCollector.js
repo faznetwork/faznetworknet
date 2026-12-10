@@ -90,7 +90,9 @@ async function collectCustomerUsage(){
 }
 
 function startUsageCollector(){
-  collectCustomerUsage().catch(e=>console.error("[USAGE RECORD] Initial sample failed:",e.message));
-  return setInterval(()=>collectCustomerUsage().catch(e=>console.error("[USAGE RECORD] Scheduled sample failed:",e.message)),5*60*1000);
+  const tenantContext=require("../services/tenantContext");
+  const runAll=()=>tenantContext.forEachActiveTenant(()=>collectCustomerUsage());
+  runAll().catch(e=>console.error("[USAGE RECORD] Initial sample failed:",e.message));
+  return setInterval(()=>runAll().catch(e=>console.error("[USAGE RECORD] Scheduled sample failed:",e.message)),5*60*1000);
 }
 module.exports={collectCustomerUsage,startUsageCollector};

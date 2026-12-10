@@ -136,14 +136,16 @@ function createHotspotAutoHeal(deps = {}) {
   }
 
   function startHotspotAutoHeal() {
+    const tenantContext = require("../services/tenantContext");
+    const runAll = () => tenantContext.forEachActiveTenant(() => runHotspotAutoHeal());
     // First run shortly after start (non-blocking); then every 15 minutes.
     // Overlapping runs are guarded by the `running` flag.
     firstTimer = setTimeout(() => {
-      runHotspotAutoHeal().catch((error) => logger.error("[HOTSPOT AUTO-HEAL] Startup run failed:", error.message));
+      runAll().catch((error) => logger.error("[HOTSPOT AUTO-HEAL] Startup run failed:", error.message));
     }, 30000);
     if (typeof firstTimer.unref === "function") firstTimer.unref();
     timer = setInterval(() => {
-      runHotspotAutoHeal().catch((error) => logger.error("[HOTSPOT AUTO-HEAL] Scheduled run failed:", error.message));
+      runAll().catch((error) => logger.error("[HOTSPOT AUTO-HEAL] Scheduled run failed:", error.message));
     }, AUTO_HEAL_INTERVAL_MS);
     if (typeof timer.unref === "function") timer.unref();
     return stopHotspotAutoHeal;

@@ -141,11 +141,13 @@ async function runNetworkDiscovery() {
 }
 
 function startNetworkDiscovery() {
+  const tenantContext = require("../services/tenantContext");
+  const runAll = () => tenantContext.forEachActiveTenant(() => runNetworkDiscovery());
   // First run occurs after schema initialization. A failed router connection is
   // recorded/logged and does not prevent the web process from starting.
-  runNetworkDiscovery().catch((error) => console.warn("[NETWORK DISCOVERY] Initial run failed:", error.message));
+  runAll().catch((error) => console.warn("[NETWORK DISCOVERY] Initial run failed:", error.message));
   return setInterval(() => {
-    runNetworkDiscovery().catch((error) => console.warn("[NETWORK DISCOVERY] Scheduled run failed:", error.message));
+    runAll().catch((error) => console.warn("[NETWORK DISCOVERY] Scheduled run failed:", error.message));
   }, 10 * 60 * 1000);
 }
 

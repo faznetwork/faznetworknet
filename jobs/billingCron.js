@@ -258,9 +258,12 @@ async function runBillingExpiration(){
 }
 
 function startBillingCron(){
-  runBillingExpiration().catch(error=>console.error("[BILLING EXPIRATION] Initial run failed:",error.message));
+  const tenantContext=require("../services/tenantContext");
+  const runAllBilling=()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration());
+  const runAllWarnings=()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings());
+  runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Initial run failed:",error.message));
   if(expiryWarningInterval)clearInterval(expiryWarningInterval);
-  expiryWarningInterval=setInterval(()=>runExpiryWarnings().catch(error=>console.error("[Notification Hub] Expiry warning retry scan failed:",error.message)),15*60*1000);
+  expiryWarningInterval=setInterval(()=>runAllWarnings().catch(error=>console.error("[Notification Hub] Expiry warning retry scan failed:",error.message)),15*60*1000);
   expiryWarningInterval.unref?.();
   // Align the hourly expiry run to the top of the clock hour. Asia/Dhaka is a
   // whole-hour offset from UTC, so a run at the top of the hour also lands at
@@ -269,9 +272,9 @@ function startBillingCron(){
   const msPerHour=60*60*1000;
   const delayMs=msPerHour-(Date.now()%msPerHour);
   const timer=setTimeout(()=>{
-    runBillingExpiration().catch(error=>console.error("[BILLING EXPIRATION] Scheduled run failed:",error.message));
+    runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Scheduled run failed:",error.message));
     const interval=setInterval(
-      ()=>runBillingExpiration().catch(error=>console.error("[BILLING EXPIRATION] Scheduled run failed:",error.message)),
+      ()=>runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Scheduled run failed:",error.message)),
       msPerHour
     );
     interval.unref?.();

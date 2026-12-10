@@ -334,3 +334,62 @@ test("7. GROUP BY primary-key functional dependency, webhook_settings parameter 
   const whSrc = fs.readFileSync(path.join(__dirname, "../services/webhookSettingsService.js"), "utf8");
   assert.match(whSrc, /VALUES\(\$1::smallint,\s*\$1::integer,/);
 });
+
+test("8. hrController ORDER BY fix, forEachActiveTenant isolation, emailWorker tenant switch, and per-tenant UNIQUE migration", async () => {
+  // 1. hrController.js has valid template interpolation (no escaped \${order})
+  const hrSrc = fs.readFileSync(path.join(__dirname, "../controllers/hrController.js"), "utf8");
+  assert.ok(!hrSrc.includes("\\${order}"), "hrController.js must not have escaped \\${order}");
+  assert.ok(hrSrc.includes("ORDER BY ${order} LIMIT 2000"));
+
+  // 2. forEachActiveTenant isolates errors per tenant and switches tenantContext.getCurrentTenantId()
+  const seen = [];
+  const res = await tenantContext.forEachActiveTenant(
+    async (tid) => {
+      seen.push(tenantContext.getCurrentTenantId());
+      if (tid === 2) throw new Error("Tenant 2 has no router");
+      return `ok-${tid}`;
+    },
+    {
+      db: {
+        async query() {
+          return {
+            rows: [
+              { id: 1, slug: "default", name: "Root", is_root: true },
+              { id: 2, slug: "ridingisp", name: "Riding ISP", is_root: false },
+              { id: 3, slug: "fastnet", name: "FastNet", is_root: false }
+            ]
+          };
+        }
+      }
+    }
+  );
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(res[0].ok, true);
+  assert.equal(res[1].ok, false);
+  assert.equal(res[2].ok, true);
+
+  // 3. emailWorker.js switches tenantContext per job.tenant_id
+  const workerSrc = fs.readFileSync(path.join(__dirname, "../services/emailWorker.js"), "utf8");
+  assert.match(workerSrc, /tenantContext\.run\(jobTenantId/);
+
+  // 4. db/init.js exports syncMultiTenantUniqueConstraints covering all 14 tenant tables
+  const initMod = require("../db/init");
+  assert.equal(typeof initMod.syncMultiTenantUniqueConstraints, "function");
+  const initSrc = fs.readFileSync(path.join(__dirname, "../db/init.js"), "utf8");
+  for (const idx of [
+    "brand_assets_slot_key",
+    "uq_customers_tenant_username",
+    "uq_packages_tenant_plan_name",
+    "uq_router_devices_tenant_name",
+    "uq_resellers_tenant_username",
+    "uq_admin_users_tenant_username_ci",
+    "uq_hotspot_vouchers_tenant_live_username_ci",
+    "uq_pppoe_users_tenant_username",
+    "uq_ip_pools_tenant_device_name",
+    "uq_notification_templates_tenant_event_channel",
+    "uq_hr_departments_tenant_name_ci",
+    "uq_hr_employees_tenant_code"
+  ]) {
+    assert.ok(initSrc.includes(idx), `db/init.js must include ${idx}`);
+  }
+});

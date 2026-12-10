@@ -132,8 +132,10 @@ async function collectHotspotUsage() {
 }
 
 function startHotspotUsageCollector() {
-  collectHotspotUsage().catch((e) => console.error('[HOTSPOT USAGE] Initial sample failed:', e.message));
-  return setInterval(() => collectHotspotUsage().catch((e) => console.error('[HOTSPOT USAGE] Scheduled sample failed:', e.message)), 5 * 60 * 1000);
+  const tenantContext = require('../services/tenantContext');
+  const runAll = () => tenantContext.forEachActiveTenant(() => collectHotspotUsage());
+  runAll().catch((e) => console.error('[HOTSPOT USAGE] Initial sample failed:', e.message));
+  return setInterval(() => runAll().catch((e) => console.error('[HOTSPOT USAGE] Scheduled sample failed:', e.message)), 5 * 60 * 1000);
 }
 
 module.exports = { collectHotspotUsage, startHotspotUsageCollector };

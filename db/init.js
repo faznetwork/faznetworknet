@@ -1020,6 +1020,141 @@ async function syncMultiTenantSchema() {
   }
 }
 
+async function syncMultiTenantUniqueConstraints() {
+  const result = { updated: [], skipped: false, error: null };
+  try {
+    const ops = [
+      { tbl: "brand_assets", sql: "ALTER TABLE brand_assets DROP CONSTRAINT IF EXISTS brand_assets_slot_key; DROP INDEX IF EXISTS brand_assets_slot_key;" },
+      {
+        tbl: "customers",
+        sql: `ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_username_key;
+              DROP INDEX IF EXISTS customers_username_key;
+              ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_phone_key;
+              DROP INDEX IF EXISTS customers_phone_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_customers_tenant_username ON customers (tenant_id, username);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_customers_tenant_phone ON customers (tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';`
+      },
+      {
+        tbl: "packages",
+        sql: `ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_plan_name_key;
+              DROP INDEX IF EXISTS packages_plan_name_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_packages_tenant_plan_name ON packages (tenant_id, plan_name);`
+      },
+      {
+        tbl: "router_devices",
+        sql: `DROP INDEX IF EXISTS uq_router_devices_name;
+              DROP INDEX IF EXISTS uq_router_devices_host_api;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_tenant_name ON router_devices (tenant_id, LOWER(router_name));
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_tenant_host_api ON router_devices (tenant_id, LOWER(host), api_type);`
+      },
+      {
+        tbl: "resellers",
+        sql: `ALTER TABLE resellers DROP CONSTRAINT IF EXISTS resellers_username_key;
+              DROP INDEX IF EXISTS resellers_username_key;
+              DROP INDEX IF EXISTS uq_resellers_email_ci;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_resellers_tenant_username ON resellers (tenant_id, username);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_resellers_tenant_email_ci ON resellers (tenant_id, LOWER(email)) WHERE email IS NOT NULL;`
+      },
+      {
+        tbl: "admin_users",
+        sql: `DROP INDEX IF EXISTS uq_admin_users_username_ci;
+              DROP INDEX IF EXISTS uq_admin_users_email_ci;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_users_tenant_username_ci ON admin_users (tenant_id, LOWER(username));
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_users_tenant_email_ci ON admin_users (tenant_id, LOWER(email));`
+      },
+      {
+        tbl: "admin_invitations",
+        sql: `DROP INDEX IF EXISTS uq_admin_invitations_pending_email_ci;
+              DROP INDEX IF EXISTS uq_admin_invitations_pending_username_ci;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_invitations_tenant_pending_email_ci ON admin_invitations (tenant_id, LOWER(email)) WHERE status = 'pending';
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_invitations_tenant_pending_username_ci ON admin_invitations (tenant_id, LOWER(username)) WHERE status = 'pending';`
+      },
+      {
+        tbl: "hotspot_vouchers",
+        sql: `DROP INDEX IF EXISTS uq_hotspot_vouchers_live_username_ci;
+              DROP INDEX IF EXISTS uq_hotspot_vouchers_active_mac_ci;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_vouchers_tenant_live_username_ci ON hotspot_vouchers (tenant_id, LOWER(username)) WHERE status IN ('pending_claim', 'unused', 'active');
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_vouchers_tenant_active_mac_ci ON hotspot_vouchers (tenant_id, LOWER(mac_address)) WHERE status = 'active' AND mac_address IS NOT NULL;`
+      },
+      {
+        tbl: "pppoe_users",
+        sql: `ALTER TABLE pppoe_users DROP CONSTRAINT IF EXISTS pppoe_users_username_key;
+              DROP INDEX IF EXISTS pppoe_users_username_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pppoe_users_tenant_username ON pppoe_users (tenant_id, username);`
+      },
+      {
+        tbl: "pppoe_live_sessions",
+        sql: `DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+              BEGIN
+                SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+                  FROM pg_constraint WHERE conrelid = 'pppoe_live_sessions'::regclass AND contype = 'p' LIMIT 1;
+                IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+                  EXECUTE format('ALTER TABLE pppoe_live_sessions DROP CONSTRAINT %I', pk_name);
+                  ALTER TABLE pppoe_live_sessions ADD PRIMARY KEY (tenant_id, username);
+                END IF;
+              END $$;`
+      },
+      {
+        tbl: "ip_pools",
+        sql: `ALTER TABLE ip_pools DROP CONSTRAINT IF EXISTS ip_pools_device_name_name_key;
+              DROP INDEX IF EXISTS ip_pools_device_name_name_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_ip_pools_tenant_device_name ON ip_pools (tenant_id, device_name, name);`
+      },
+      {
+        tbl: "notification_templates",
+        sql: `ALTER TABLE notification_templates DROP CONSTRAINT IF EXISTS notification_templates_event_key_channel_key;
+              DROP INDEX IF EXISTS notification_templates_event_key_channel_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_templates_tenant_event_channel ON notification_templates (tenant_id, event_key, channel);`
+      },
+      {
+        tbl: "hr_departments",
+        sql: `DROP INDEX IF EXISTS uq_hr_departments_name_ci;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_hr_departments_tenant_name_ci ON hr_departments (tenant_id, LOWER(name));`
+      },
+      {
+        tbl: "hr_employees",
+        sql: `DROP INDEX IF EXISTS uq_hr_employees_code;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_hr_employees_tenant_code ON hr_employees (tenant_id, LOWER(employee_code)) WHERE employee_code IS NOT NULL AND employee_code <> '';`
+      },
+      {
+        tbl: "sms_notification_log",
+        sql: `DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+              BEGIN
+                SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+                  FROM pg_constraint WHERE conrelid = 'sms_notification_log'::regclass AND contype = 'p' LIMIT 1;
+                IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+                  EXECUTE format('ALTER TABLE sms_notification_log DROP CONSTRAINT %I', pk_name);
+                  ALTER TABLE sms_notification_log ADD PRIMARY KEY (tenant_id, event_key);
+                END IF;
+              END $$;`
+      },
+      {
+        tbl: "customer_deletion_tombstones",
+        sql: `DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+              BEGIN
+                SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+                  FROM pg_constraint WHERE conrelid = 'customer_deletion_tombstones'::regclass AND contype = 'p' LIMIT 1;
+                IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+                  EXECUTE format('ALTER TABLE customer_deletion_tombstones DROP CONSTRAINT %I', pk_name);
+                  ALTER TABLE customer_deletion_tombstones ADD PRIMARY KEY (tenant_id, username);
+                END IF;
+              END $$;`
+      }
+    ];
+
+    for (const op of ops) {
+      const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${op.tbl}`]);
+      if (probe.rows[0]?.t) {
+        await db.query(op.sql);
+        result.updated.push(op.tbl);
+      }
+    }
+    return result;
+  } catch (error) {
+    return { ...result, skipped: true, error: error.message };
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1048,7 +1183,8 @@ async function initializeDatabase() {
   await syncRateLimitsAndIndexes();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
+  await syncMultiTenantUniqueConstraints();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };

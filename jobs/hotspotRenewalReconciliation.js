@@ -41,8 +41,10 @@ function createHotspotRenewalReconciliation(deps={}){
   }finally{running=false;}
  }
  function start(intervalMs=30000){
-  runOnce().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Initial scan failed:",error.message));
-  return setInterval(()=>runOnce().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Scheduled scan failed:",error.message)),intervalMs);
+  const tenantContext=require("../services/tenantContext");
+  const runAll=()=>tenantContext.forEachActiveTenant(()=>runOnce());
+  runAll().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Initial scan failed:",error.message));
+  return setInterval(()=>runAll().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Scheduled scan failed:",error.message)),intervalMs);
  }
  return {runOnce,start};
 }
