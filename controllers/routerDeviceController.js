@@ -605,15 +605,15 @@ exports.discoverSavedDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const result = await db.query(
-      `SELECT id, router_name, host, api_port, username, use_ssl, api_type, is_active, status, identity, board_model
-       FROM mikrotik_routers WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model
+       FROM router_devices WHERE id = $1 LIMIT 1`,
       [id]
     );
     const router = result.rows[0];
     if (!router) {
       return res.status(404).json({ success: false, message: 'Saved MikroTik router not found.' });
     }
-    const runtime = await mikrotikService.getMikroTikService(id);
+    const runtime = await mikrotikService.runtimePool.getRuntime(router);
     const discoveryService = require('../services/mikrotikDiscoveryService');
     const discovery = await discoveryService.collectRouterDiscovery(runtime, router);
     return res.set('Cache-Control', 'no-store').json({

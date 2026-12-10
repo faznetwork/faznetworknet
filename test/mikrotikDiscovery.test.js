@@ -117,13 +117,15 @@ test('collectRouterDiscovery degrades gracefully when optional RouterOS commands
   assert.ok(discovery.warnings.some(w => w.includes('wireguard')));
 });
 
-test('discoverSavedDevice returns 200 readOnly discovery for saved router and 404 for missing ID', async (t) => {
-  t.mock.method(db, 'query', async (_sql, params) => {
+test('discoverSavedDevice queries router_devices (not mikrotik_routers), returns 200 readOnly discovery and 404 for missing ID', async (t) => {
+  const seenSql = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    seenSql.push(String(sql));
     if (params[0] === '999') return { rows: [] };
     return {
       rows: [{
-        id: 1, router_name: 'Main Gateway', host: '103.54.37.182', api_port: 1039,
-        username: 'api', use_ssl: false, api_type: 'native_api', is_active: true, status: 'online'
+        id: 3, router_name: 'Main Gateway', host: '103.54.37.182', api_port: 1039,
+        username: 'api', password_encrypted: 'enc', use_ssl: false, api_type: 'native_api', is_active: true, status: 'online'
       }]
     };
   });
@@ -149,9 +151,11 @@ test('discoverSavedDevice returns 200 readOnly discovery for saved router and 40
   assert.equal(res404.statusCode, 404);
 
   const res200 = mockRes();
-  await routerDeviceController.discoverSavedDevice({ params: { id: '1' } }, res200);
+  await routerDeviceController.discoverSavedDevice({ params: { id: '3' } }, res200);
   assert.equal(res200.statusCode, 200);
   assert.equal(res200.body.success, true);
   assert.equal(res200.body.readOnly, true);
   assert.equal(res200.body.discovery.system.identity, 'FAZ-MAIN');
+  assert.ok(seenSql.every(sql => sql.includes('FROM router_devices')), 'must query real router_devices table');
+  assert.ok(seenSql.every(sql => !sql.includes('mikrotik_routers')), 'must never query non-existent mikrotik_routers table');
 });
