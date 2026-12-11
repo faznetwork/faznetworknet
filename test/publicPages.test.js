@@ -198,14 +198,21 @@ test("routes are wired: public pages, /self-care redirect, /login.html redirect 
   assert.ok(server.includes('require("./controllers/publicPagesController")'));
 });
 
-test("homepage footer has the links column, BTRC licence and Self-Care link", () => {
+test("homepage header drops the redundant Self-Care link; footer keeps it", () => {
   const index = read("views/index.ejs");
   for (const link of FOOTER_LINKS) {
     assert.ok(index.includes('href="' + link + '"'), "homepage footer is missing " + link);
   }
   assert.ok(index.includes("BTRC Licence:"));
   assert.ok(index.includes("<% if(safeBtrc){ %>"), "BTRC line must be conditional on safeBtrc");
-  assert.ok(index.includes('<a href="/self-care"'), "homepage header must link Self-Care");
+  // The header nav used to carry both a "Self-Care" link and the "Customer
+  // Login" button; both lead to the same dashboard, so the nav link is gone.
+  const navStart = index.indexOf('id="landingNav"');
+  const navEnd = index.indexOf("</nav>", navStart);
+  assert.ok(navStart !== -1 && navEnd !== -1, "homepage must have the landingNav block");
+  const nav = index.slice(navStart, navEnd);
+  assert.ok(!nav.includes('href="/self-care"'), "homepage header nav must not repeat the redundant Self-Care link (Customer Login covers it)");
+  assert.ok(index.includes('<a class="hover:text-white" href="/self-care">Self-Care</a>'), "homepage footer Quick Links must still link Self-Care");
   assert.ok(!index.includes('<h3 class="font-black">Terms</h3><p class="mt-3 text-sm text-slate-500">Service terms, fair-use policies'),
     "plain-text Terms column must be replaced by links");
 });
@@ -539,9 +546,13 @@ test("public nav links to a dedicated page for every menu item", () => {
     const navEnd = src.indexOf("</nav>", navStart);
     assert.ok(navStart !== -1 && navEnd !== -1, view + " must have the landingNav block");
     const nav = src.slice(navStart, navEnd);
-    for (const link of ["/packages", "/coverage", "/network", "/support", "/self-care", "/compliance"]) {
+    for (const link of ["/packages", "/coverage", "/network", "/support", "/compliance"]) {
       assert.ok(nav.includes('href="' + link + '"'), view + " nav must link " + link);
     }
+    // The old nav also linked /self-care next to the Customer Login button;
+    // both lead to the same dashboard, so the redundant nav link is gone.
+    assert.ok(!nav.includes('href="/self-care"'), view + " nav must not repeat the redundant Self-Care link (Customer Login covers it)");
+    assert.ok(src.includes('id="customerLoginBtn"'), view + " must keep the Customer Login button accessible");
     for (const anchor of ['href="/#packages"', 'href="/#coverage"', 'href="/#support"', 'href="#packages"', 'href="#coverage"', 'href="#support"']) {
       assert.ok(!nav.includes(anchor), view + " nav must not use the anchor " + anchor);
     }
