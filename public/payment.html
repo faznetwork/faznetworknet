@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f4f6f9">
-<meta name="description" content="FAZ NETWORK broadband bill payment and renewal portal.">
-<title>Online Payment · FAZ NETWORK</title>
+<meta name="description" content="Broadband bill payment and renewal portal.">
+<title>Online Payment</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -19,7 +19,7 @@
 <script src="/js/i18n.js"></script>
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/" aria-label="FAZ NETWORK home"><span class="brand-mark">⌁</span><span class="brand-name">FAZ <span>NETWORK</span></span></a><select id="langSelect" style="font-size:12px;border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:#fff;color:#334155" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><a class="back-link" href="/">← <span data-key="home">Home</span></a></header>
+<header class="topbar"><a class="brand" href="/" aria-label="Home"><span class="brand-mark">⌁</span><span class="brand-name" id="brand-name"></span></a><select id="langSelect" style="font-size:12px;border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:#fff;color:#334155" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><a class="back-link" href="/">← <span data-key="home">Home</span></a></header>
 <main class="shell">
   <div class="intro"><span class="eyebrow"><span class="dot"></span> <span data-key="secure_online_payment">SECURE ONLINE PAYMENT</span></span><h1 data-key="online_payment">Online Payment</h1><p>Check your broadband bill and pay securely with bKash, Nagad, Rocket, or Upay.</p></div>
   <div class="glow-wrap"><div class="portal">
@@ -45,7 +45,7 @@
       </div>
     </section>
   </div></div>
-  <p class="footer">🔒 Payments are verified securely on the server. Each transaction ID can only be used once.<br><span data-key="need_help">Need help?</span> Contact <a id="whatsapp-support-link" href="https://wa.me/8801339932887" rel="noopener noreferrer" target="_blank" data-key="whatsapp_support">WhatsApp Support</a> · FAZ NETWORK</p>
+  <p class="footer">🔒 Payments are verified securely on the server. Each transaction ID can only be used once.<br><span data-key="need_help">Need help?</span> Contact <a id="whatsapp-support-link" rel="noopener noreferrer" target="_blank" data-key="whatsapp_support">WhatsApp Support</a><span id="footer-brand"></span></p>
 </main>
 <div class="modal-backdrop" id="payment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="modal">
@@ -149,7 +149,7 @@ $("pgw-pay-btn")?.addEventListener("click",startPgwBillCheckout);
 $("close-modal").addEventListener("click",closeModal);$("payment-modal").addEventListener("click",e=>{if(e.target===$("payment-modal"))closeModal();});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("payment-modal").classList.contains("open"))closeModal();});
 $("copy-number").addEventListener("click",async()=>{const number=$("receiving-number").textContent;try{await navigator.clipboard.writeText(number);$("copy-number").textContent="Copied ✓";}catch(_){const range=document.createRange();range.selectNodeContents($("receiving-number"));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);$("copy-number").textContent="Number selected";}setTimeout(()=>$("copy-number").textContent="Copy Number",1800);});
 $("payment-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;if(Date.now()>=expiresAt){showStatus("The payment session has expired. Start a new payment session.","error");return;}const phoneMode=config.verificationMethod==="senderPhoneNumber";const payload={paymentSessionId};if(phoneMode){payload.senderPhoneNumber=$("sender-phone").value.trim();if(!payload.senderPhoneNumber){$("sender-phone").focus();return;}}else{payload.transactionId=$("trx-id").value.trim().toUpperCase();if(!payload.transactionId){$("trx-id").focus();return;}}const btn=$("verify-payment");busy=true;btn.disabled=true;btn.innerHTML='<span class="loading"></span> Matching Payment…';try{const data=await api("/api/public/payment/confirm",{method:"POST",body:JSON.stringify(payload)});$("payment-modal").classList.remove("open");stopTimer();$("bill-expiry").textContent="Expiry: "+(data.expiration||"Renewed");$("bill-status").textContent="Status: Active";showStatus(data.message||"Payment verified and renewal completed.","success");}catch(error){showStatus(error.message||"Payment verification failed. Please check your payment details and try again.","error");}finally{busy=false;btn.disabled=Date.now()>=expiresAt;btn.textContent=phoneMode?"Find Payment & Renew":"Verify TrxID & Renew";}});
-async function loadSupportLink(){try{const s=await api("/api/settings/public");const st=(s&&s.settings)||{};let wa=String(st.whatsapp_number||"").replace(/\D/g,"");if(wa.indexOf("0")===0)wa="880"+wa.slice(1);if(!wa){let ph=String(st.support_phone||"").replace(/\D/g,"");if(ph.indexOf("0")===0)wa="880"+ph.slice(1);else wa=ph;}if(wa){const a=$("whatsapp-support-link");if(a)a.href="https://wa.me/"+wa;}}catch(_){}}
+async function loadSupportLink(){try{const s=await api("/api/settings/public");const st=(s&&s.settings)||{};const brandEl=$("brand-name");if(brandEl&&st.company_name)brandEl.textContent=st.company_name;const fb=$("footer-brand");if(fb)fb.textContent=st.company_name?(" · "+st.company_name):"";let wa=String(st.whatsapp_number||"").replace(/\D/g,"");if(wa.indexOf("0")===0)wa="880"+wa.slice(1);if(!wa){let ph=String(st.support_phone||"").replace(/\D/g,"");if(ph.indexOf("0")===0)wa="880"+ph.slice(1);else wa=ph;}const a=$("whatsapp-support-link");if(a){if(wa)a.href="https://wa.me/"+wa;else a.style.display="none";}}catch(_){}}
 loadConfig();loadSupportLink();checkPgwReturnBanner();
 })();
 </script>

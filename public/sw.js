@@ -1,8 +1,7 @@
 "use strict";
 
-const CACHE_NAME = "faz-selfcare-shell-v1";
+const CACHE_NAME = "faz-selfcare-shell-v2";
 const STATIC_ASSETS = [
-  "/manifest.json",
   "/js/date-format.js",
   "/icons/icon-192.png",
   "/icons/icon-512.png"
@@ -50,8 +49,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network-first for /manifest.json: it is generated per tenant from the
+  // saved Brand Identity, so a cache-first copy would freeze a rebrand on
+  // installed PWAs. The cache is only an offline fallback.
+  if (url.pathname === "/manifest.json") {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(req))
+    );
+    return;
+  }
+
   // Cache-first for static assets (icons, CSS, JS, images)
-  if (/^\/(icons|css|js|img|assets)\//.test(url.pathname) || url.pathname === "/manifest.json") {
+  if (/^\/(icons|css|js|img|assets)\//.test(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
