@@ -402,7 +402,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
   if(opts.popId){params.push(opts.popId);where.push("hb.pop_id=$"+params.length);}
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(v.username ILIKE $"+params.length+" OR COALESCE(v.customer_name,'') ILIKE $"+params.length+" OR COALESCE(v.phone,'') ILIKE $"+params.length+")");}
-  sql=`SELECT v.id AS voucher_id, v.username, v.customer_name, v.phone, v.profile, v.server,
+  sql=`SELECT v.id AS voucher_id, v.username, v.customer_name, v.phone, v.profile, v.server, v.mac_address,
         v.status AS account_status, v.expires_at, hb.pop_id, p.name AS pop_name,
         CASE WHEN COALESCE(v.data_limit,'') ~ '^[0-9]+$' THEN v.data_limit::bigint ELSE 0 END AS quota_bytes,
         COALESCE(SUM(u.download_bytes),0)::bigint AS download_bytes,
@@ -451,7 +451,7 @@ function shapeUsageRow(row,type){
  const num=v=>Number(v||0);
  return {
   ...(type==="hotspot"
-   ? {voucher_id:num(row.voucher_id),customer_name:row.customer_name||"",server:row.server||"",quota_bytes:num(row.quota_bytes),expires_at:row.expires_at||null}
+   ? {voucher_id:num(row.voucher_id),customer_name:row.customer_name||"",server:row.server||"",mac_address:row.mac_address||"",quota_bytes:num(row.quota_bytes),expires_at:row.expires_at||null}
    : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",package_rate_limit:row.package_rate_limit||null}),
   username:row.username||"",
   ...(type==="hotspot"?{phone:row.phone||"",profile:row.profile||""}:{}),
@@ -496,18 +496,91 @@ function buildUsageCsv(rows,type){
  }
  return lines.join("\r\n")+"\r\n";
 }
+// POP filter options: Safe Delete POP hard-deletes the row (popController.remove),
+// so a deleted POP can never reappear; deactivated POPs (status='inactive', e.g.
+// the protected direct POP or batch-blocked POPs) must also stay out of the
+// filter, exactly like GET /api/pops/options which requires status='active'.
+// The direct POP stays eligible while active because customers are assigned to it.
+const USAGE_POPS_SQL="SELECT id,name FROM pops WHERE tenant_id=$1 AND status='active' ORDER BY name ASC,id ASC";
+async function fetchUsagePops(queryFn,tenantId){
+ const result=await queryFn(USAGE_POPS_SQL,[tenantId]);
+ return (result.rows||[]).map(p=>({id:Number(p.id),name:p.name}));
+}
+function normalizeUsageMac(value){
+ const hex=String(value||"").replace(/[^0-9a-f]/gi,"").toUpperCase();
+ return hex.length===12?hex:"";
+}
+// Live Online resolution mirrors Customer List (PPPoE: mikrotikService
+// .getAllActiveSessionsWithStatus, trusted only when liveSync==='ok') and
+// Hotspot Voucher Records (getActiveHotspotSessions, matched by username or
+// MAC, session must carry an address, expired vouchers never Online).
+// When the router is unreachable the DB fallback already on each row
+// (pppoe_live_sessions / hotspot_usage_counters, ≤3 minutes) is kept.
+function applyLiveOnlineStatus(rowArrays,sessions,type,{liveOk=false,now=Date.now()}={}){
+ if(!liveOk)return "fallback";
+ const {createActiveSessionMap,normalizeUsername}=require("../utils/activeSessionMatching");
+ const byUsername=createActiveSessionMap(sessions);
+ const byMac=new Map();
+ for(const session of Array.isArray(sessions)?sessions:[]){
+  const mac=normalizeUsageMac(session?.macAddress||session?.mac_address||session?.["mac-address"]||session?.callerId||session?.caller_id);
+  if(mac&&!byMac.has(mac))byMac.set(mac,session);
+ }
+ for(const rows of rowArrays){
+  for(const row of rows){
+   let session=byUsername.get(normalizeUsername(row.username))||null;
+   if(!session&&type==="hotspot"){
+    const mac=normalizeUsageMac(row.mac_address)||normalizeUsageMac(row.username);
+    if(mac)session=byMac.get(mac)||null;
+   }
+   let online=Boolean(session);
+   if(online&&type==="hotspot"){
+    const expiry=row.expires_at?new Date(row.expires_at).getTime():NaN;
+    const expired=String(row.account_status||"").toLowerCase()==="expired"||(Number.isFinite(expiry)&&expiry<=now);
+    online=Boolean(String(session.address||session.ip||"").trim())&&!expired;
+   }
+   row.is_online=online;
+  }
+ }
+ return "mikrotik-live";
+}
+async function enrichUsageOnline(rowArrays,type,deps={}){
+ const mikrotikService=deps.mikrotikService||require("../services/mikrotikService");
+ const timeoutMs=deps.timeoutMs||8000;
+ const withTimeout=promise=>Promise.race([
+  promise,
+  new Promise((_,reject)=>{const t=setTimeout(()=>reject(new Error("Live session lookup timed out")),timeoutMs);if(t.unref)t.unref();})
+ ]);
+ try{
+  if(type==="hotspot"){
+   const sessions=await withTimeout(mikrotikService.getActiveHotspotSessions());
+   if(!Array.isArray(sessions))throw new Error("Invalid hotspot live-session result");
+   return applyLiveOnlineStatus(rowArrays,sessions,type,{liveOk:true});
+  }
+  const report=await withTimeout(mikrotikService.getAllActiveSessionsWithStatus());
+  if(!report||!Array.isArray(report.sessions))throw new Error("Invalid PPPoE live-session result");
+  // Same rule as the Customer List: a partial/unreachable gateway must not
+  // claim anyone Online from a stale partial list; keep the DB fallback.
+  if(report.liveSync!=="ok")return "fallback";
+  return applyLiveOnlineStatus(rowArrays,report.sessions,type,{liveOk:true});
+ }catch(error){
+  console.warn("[Reports:usageAnalytics] Live MikroTik sessions unavailable, using stored session fallback:",error.message);
+  return "fallback";
+ }
+}
 async function usageAnalytics(req,res){
  try{
   const opts=normalizeUsageQuery(req.query||{},getCurrentTenantId());
   if(opts.error)return res.status(400).json({success:false,message:opts.error});
   const pageQuery=buildUsageAnalyticsQuery(opts,{order:opts.sort,limit:opts.limit,offset:(opts.page-1)*opts.limit});
   const allQuery=buildUsageAnalyticsQuery(opts,{order:"desc"});
-  const [pageRes,allRes,popsRes]=await Promise.all([
+  const [pageRes,allRes,pops]=await Promise.all([
    db.query(pageQuery.sql,pageQuery.params),
    db.query(allQuery.sql,allQuery.params),
-   db.query("SELECT id,name FROM pops WHERE tenant_id=$1 ORDER BY name ASC,id ASC",[opts.tenantId]).catch(()=>({rows:[]}))
+   fetchUsagePops((sql,params)=>db.query(sql,params),opts.tenantId).catch(()=>[])
   ]);
   const allRows=(allRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
+  const rows=(pageRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
+  const liveStatusSource=await enrichUsageOnline([allRows,rows],opts.type);
   const summary=summarizeUsageRows(allRows);
   if(opts.format==="csv"){
    const stamp=opts.startDate===opts.endDate?opts.startDate:opts.startDate+"_to_"+opts.endDate;
@@ -515,16 +588,15 @@ async function usageAnalytics(req,res){
    res.setHeader("Content-Disposition",`attachment; filename="usage-analytics-${opts.type}-${stamp}.csv"`);
    return res.send(buildUsageCsv(allRows,opts.type));
   }
-  const rows=(pageRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
   return res.json({
-   success:true,type:opts.type,period:opts.period,
+   success:true,type:opts.type,period:opts.period,live_status_source:liveStatusSource,
    range:{startDate:opts.startDate,endDate:opts.endDate},
    filters:{popId:opts.popId,search:opts.search,sort:opts.sort},
    summary,rows,
    pagination:{page:opts.page,limit:opts.limit,total_rows:allRows.length,total_pages:Math.max(1,Math.ceil(allRows.length/opts.limit))},
-   pops:(popsRes.rows||[]).map(p=>({id:Number(p.id),name:p.name}))
+   pops
   });
  }catch(e){console.error("[Reports:usageAnalytics]",e);return res.status(500).json({success:false,message:"Unable to load usage analytics."});}
 }
 
-module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv};
+module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline};

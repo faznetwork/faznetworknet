@@ -204,3 +204,92 @@ test("usage analytics i18n keys exist in English and বাংলা with parity
     assert.notEqual(en[key], bn[key], key + " must be translated");
   }
 });
+
+const {
+  USAGE_POPS_SQL,
+  fetchUsagePops,
+  applyLiveOnlineStatus,
+  enrichUsageOnline
+} = require("../controllers/reportController");
+
+test("deleted/inactive POPs never appear in Usage Analytics POP options", async () => {
+  // Safe Delete POP hard-deletes the row; deactivated POPs keep status='inactive'.
+  // The filter query must therefore require status='active' for this tenant,
+  // matching GET /api/pops/options.
+  assert.match(USAGE_POPS_SQL, /FROM pops WHERE tenant_id=\$1 AND status='active'/);
+  let seenSql = null;
+  let seenParams = null;
+  const pops = await fetchUsagePops(async (sql, params) => {
+    seenSql = sql;
+    seenParams = params;
+    // What PostgreSQL returns once status='active' is enforced: the deleted
+    // POP is gone entirely and the inactive one is filtered out.
+    return { rows: [{ id: 1, name: "FAZ Main (Direct)" }, { id: 4, name: "Bazar POP" }] };
+  }, 9);
+  assert.equal(seenSql, USAGE_POPS_SQL);
+  assert.deepEqual(seenParams, [9]);
+  assert.deepEqual(pops, [{ id: 1, name: "FAZ Main (Direct)" }, { id: 4, name: "Bazar POP" }]);
+});
+
+test("live MikroTik PPPoE sessions mark matching users Online", async () => {
+  const rows = [
+    { username: "rahim1", is_online: false },
+    { username: "karim2", is_online: true }
+  ];
+  const source = await enrichUsageOnline([rows], "pppoe", {
+    mikrotikService: {
+      getAllActiveSessionsWithStatus: async () => ({
+        liveSync: "ok",
+        sessions: [{ username: "Rahim1", address: "10.10.0.5" }]
+      })
+    }
+  });
+  assert.equal(source, "mikrotik-live");
+  assert.equal(rows[0].is_online, true, "connected PPPoE user must show Online");
+  assert.equal(rows[1].is_online, false, "user absent from live sessions must show Offline");
+});
+
+test("live MikroTik Hotspot sessions mark matching vouchers Online by username and MAC", async () => {
+  const rows = [
+    { username: "AB12CD", mac_address: "", account_status: "active", expires_at: null, is_online: false },
+    { username: "EF34GH", mac_address: "AA:BB:CC:DD:EE:FF", account_status: "active", expires_at: null, is_online: false },
+    { username: "OLD99", mac_address: "", account_status: "expired", expires_at: "2020-01-01T00:00:00Z", is_online: false },
+    { username: "OFFLINE1", mac_address: "", account_status: "active", expires_at: null, is_online: false }
+  ];
+  const source = await enrichUsageOnline([rows], "hotspot", {
+    mikrotikService: {
+      getActiveHotspotSessions: async () => [
+        { user: "ab12cd", address: "10.20.0.7" },
+        { user: "someone-else", address: "10.20.0.8", macAddress: "AA-BB-CC-DD-EE-FF" },
+        { user: "OLD99", address: "10.20.0.9" }
+      ]
+    }
+  });
+  assert.equal(source, "mikrotik-live");
+  assert.equal(rows[0].is_online, true);
+  assert.equal(rows[1].is_online, true, "MAC match must mark the voucher Online");
+  assert.equal(rows[2].is_online, false, "expired voucher never shows Online");
+  assert.equal(rows[3].is_online, false);
+});
+
+test("unreachable router keeps the stored-session fallback instead of forcing Offline", async () => {
+  const pppoeRows = [{ username: "rahim1", is_online: true }];
+  const partial = await enrichUsageOnline([pppoeRows], "pppoe", {
+    mikrotikService: {
+      getAllActiveSessionsWithStatus: async () => ({ liveSync: "unavailable", sessions: [] })
+    }
+  });
+  assert.equal(partial, "fallback");
+  assert.equal(pppoeRows[0].is_online, true, "pppoe_live_sessions fallback must be preserved");
+
+  const hotspotRows = [{ username: "AB12CD", is_online: true }];
+  const failed = await enrichUsageOnline([hotspotRows], "hotspot", {
+    mikrotikService: {
+      getActiveHotspotSessions: async () => { throw new Error("router unreachable"); }
+    }
+  });
+  assert.equal(failed, "fallback");
+  assert.equal(hotspotRows[0].is_online, true, "hotspot_usage_counters fallback must be preserved");
+
+  assert.equal(applyLiveOnlineStatus([[{ username: "x", is_online: true }]], [], "pppoe", { liveOk: false }), "fallback");
+});
