@@ -524,13 +524,14 @@ async function downloadInvoicePdf(req,res){
  const resolved=await resolveWalletCustomer(req,res);
  if(!resolved)return;
  try{
-  const {loadCustomerForInvoice}=require("./customerController");
+  const {loadCustomerForInvoice,loadLatestQualifyingPayment}=require("./customerController");
   const customer=await loadCustomerForInvoice(resolved.customer.username);
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const appSettings=require("../services/appSettings");
   const invoicePdfService=require("../services/invoicePdfService");
   const [brand,settings]=await Promise.all([appSettings.getBrandSettings().catch(()=>({})),appSettings.getAllSettings().catch(()=>({}))]);
-  const pdfBuffer=await invoicePdfService.generateInvoicePdfBuffer({customer,brand,settings});
+  const payment=await loadLatestQualifyingPayment(customer.username);
+  const pdfBuffer=await invoicePdfService.generateInvoicePdfBuffer({customer,payment,brand,settings});
   const safeUser=String(customer.username||customer.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
   const stamp=new Date().toISOString().slice(0,7);
   res.setHeader("Content-Type","application/pdf");

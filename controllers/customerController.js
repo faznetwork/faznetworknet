@@ -2775,6 +2775,31 @@ async function loadTransactionReceipt(customerUsername, trxId, tenantId) {
   return res.rows?.[0] || null;
 }
 
+
+// Latest qualifying payment transaction for a customer (invoice PAID truth:
+// status paid/processed/completed/success). Tenant filter mirrors
+// loadTransactionReceipt: explicit when given (signed public token), ALS
+// scoping otherwise. Never throws into the PDF path: no payment row simply
+// means the invoice falls back to the customer-record evaluation.
+async function loadLatestQualifyingPayment(customerUsername, tenantId) {
+  const username = String(customerUsername || "").trim();
+  if (!username) return null;
+  const tid = Number(tenantId);
+  const tenantFilter = Number.isSafeInteger(tid) && tid >= 1 ? " AND tenant_id = $2" : "";
+  const params = Number.isSafeInteger(tid) && tid >= 1 ? [username, tid] : [username];
+  try {
+    const res = await db.query(
+      `SELECT * FROM transactions
+        WHERE LOWER(TRIM(COALESCE(matched_username, ''))) = LOWER($1)
+          AND LOWER(TRIM(status)) IN ('paid', 'processed', 'completed', 'success')${tenantFilter}
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      params
+    );
+    return res.rows?.[0] || null;
+  } catch (_) { return null; }
+}
+
 async function downloadInvoicePdf(req, res) {
   try {
     const customer = await loadCustomerForInvoice(req.params.id);
@@ -2787,7 +2812,8 @@ async function downloadInvoicePdf(req, res) {
     ]);
     const vatPercent = Number(req.query?.vat || 0);
     const cycleLabel = String(req.query?.cycle || '').trim().slice(0, 60);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings, vatPercent, cycleLabel });
+    const payment = await loadLatestQualifyingPayment(customer.username);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, vatPercent, cycleLabel });
     const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     const stamp = new Date().toISOString().slice(0, 7);
     res.setHeader('Content-Type', 'application/pdf');
@@ -2817,7 +2843,8 @@ async function emailInvoicePdf(req, res) {
     ]);
     const vatPercent = Number(req.body?.vat || 0);
     const cycleLabel = String(req.body?.cycle || '').trim().slice(0, 60);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings, vatPercent, cycleLabel });
+    const payment = await loadLatestQualifyingPayment(customer.username);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, vatPercent, cycleLabel });
     const company = String(brand.company_name || "").trim();
     const stamp = new Date().toISOString().slice(0, 7);
     const filename = `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
@@ -2865,4 +2892,4 @@ async function downloadTransactionReceiptPdf(req, res) {
   }
 }
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
