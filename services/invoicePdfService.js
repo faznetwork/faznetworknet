@@ -4,6 +4,7 @@ const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
 const tenantContext = require("./tenantContext");
+const { evaluateCustomerBillingStatus, parseDateOnlyInDhaka } = require("../utils/billingStatus");
 
 const LOGO_FETCH_TIMEOUT_MS = 3000;
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
@@ -192,7 +193,7 @@ function renderBillTo(doc, customer, startY) {
   return billY;
 }
 
-function renderItemsTable(doc, { items, cycleHeader, subtotal, vatPct, vatAmount, grandTotal, totalLabel }, startY) {
+function renderItemsTable(doc, { items, cycleHeader, subtotal, vatPct, vatAmount, grandTotal, totalLabel, balanceDue }, startY) {
   let tableY = Math.max(startY + 18, 275);
   doc.rect(48, tableY, 499, 24).fill("#f1f5f9");
   doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(10)
@@ -224,6 +225,12 @@ function renderItemsTable(doc, { items, cycleHeader, subtotal, vatPct, vatAmount
   doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(11)
     .text(totalLabel, 340, tableY + 3, { width: 100 })
     .text(fmtMoney(grandTotal), 445, tableY + 3, { align: "right", width: 94 });
+  if (balanceDue != null) {
+    tableY += 26;
+    doc.fillColor("#15803d").font("Helvetica-Bold").fontSize(11)
+      .text("Balance Due", 340, tableY + 3, { width: 100 })
+      .text(fmtMoney(balanceDue), 445, tableY + 3, { align: "right", width: 94 });
+  }
   return tableY;
 }
 
@@ -269,7 +276,7 @@ async function buildDocument({ brand = {}, settings = {}, customer, doc }) {
       const tableY = renderItemsTable(pdf, {
         items: doc.items, cycleHeader: doc.cycleHeader,
         subtotal: doc.subtotal, vatPct: doc.vatPct, vatAmount: doc.vatAmount,
-        grandTotal: doc.grandTotal, totalLabel: doc.totalLabel
+        grandTotal: doc.grandTotal, totalLabel: doc.totalLabel, balanceDue: doc.balanceDue
       }, billY);
       renderPaymentBlock(pdf, { heading: doc.paymentHeading, lines: doc.paymentLines }, tableY);
       renderFooter(pdf, companyName, doc.docWord);
@@ -280,16 +287,72 @@ async function buildDocument({ brand = {}, settings = {}, customer, doc }) {
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// Invoice PAID / UNPAID — the SAME billing truth as Customer 360.
+// Customer 360 (utils/billingStatus.evaluateCustomerBillingStatus) is purely
+// expiry-date based: a future expiration_date is "Paid / Active" (1-3 days
+// left is "Expiring Soon", still paid for the current cycle). The stored
+// billing_status column is NOT the 360 truth: renewals that extend the
+// expiry (admin renew, wallet renew, migration edit) may leave it at the
+// default "unpaid", which is exactly how a Paid / Active customer used to
+// get an UNPAID invoice. So the invoice is PAID when EITHER:
+//   - a qualifying payment transaction covers the current cycle
+//     (status paid/processed/completed/success), OR
+//   - the customer record is active/paid per Customer 360 (future expiry,
+//     not suspended/inactive/expired/disabled).
+// Genuinely expired/unpaid customers stay UNPAID.
+// ---------------------------------------------------------------------------
+const QUALIFYING_PAYMENT_STATUSES = new Set(["paid", "processed", "completed", "success"]);
+const BLOCKED_CUSTOMER_STATUSES = new Set(["suspended", "inactive", "expired", "disabled"]);
+
+function resolveInvoicePaymentStatus(customer, payment, now = new Date()) {
+  const expiryRaw = customer?.expiration_date || customer?.expiry_date || customer?.paid_until || null;
+  const expiry = expiryRaw ? parseDateOnlyInDhaka(expiryRaw) : null;
+
+  // Qualifying payment for the current cycle.
+  if (payment && QUALIFYING_PAYMENT_STATUSES.has(String(payment.status || "").trim().toLowerCase())) {
+    const paidAt = payment.created_at ? new Date(payment.created_at) : null;
+    if (paidAt && !Number.isNaN(paidAt.getTime())) {
+      const cycleDays = Math.max(1, Number(customer?.billing_duration_days || 0) || 31);
+      // Current cycle starts one cycle before the expiry date; with no
+      // expiry on record, a payment inside the last cycle window counts.
+      const cycleStart = expiry
+        ? new Date(expiry.getTime() - cycleDays * 86400000)
+        : new Date(now.getTime() - 35 * 86400000);
+      if (paidAt >= cycleStart && paidAt.getTime() <= now.getTime() + 86400000) {
+        return { isPaid: true, reason: "payment" };
+      }
+    } else {
+      // No usable payment date: a qualifying status alone still counts.
+      return { isPaid: true, reason: "payment" };
+    }
+  }
+
+  // Customer record active/paid — the exact Customer 360 evaluation.
+  const recordStatus = String(customer?.status || "").trim().toLowerCase();
+  if (!BLOCKED_CUSTOMER_STATUSES.has(recordStatus)) {
+    const billing = evaluateCustomerBillingStatus({ expiration_date: expiryRaw });
+    if (billing.status === "paid" || billing.status === "due") {
+      return { isPaid: true, reason: "active" };
+    }
+  }
+  return { isPaid: false, reason: "unpaid" };
+}
+
 /**
  * Generates a branded FAZ NETWORK monthly PDF invoice Buffer using pdfkit.
+ * `payment` is the latest qualifying payment transaction for the customer
+ * (optional): when present and current-cycle, the invoice is PAID and shows
+ * the payment method / TrxID / paid date.
  */
-function generateInvoicePdfBuffer({ customer, brand = {}, settings = {}, vatPercent = 0, cycleLabel = "", invoiceNumber = "" } = {}) {
+function generateInvoicePdfBuffer({ customer, payment = null, brand = {}, settings = {}, vatPercent = 0, cycleLabel = "", invoiceNumber = "" } = {}) {
   const now = new Date();
   const invNo = invoiceNumber || `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${String(customer?.id || "0").padStart(5, "0")}`;
   const issueDate = fmtDate(now);
-  const dueDate = customer?.expiration_date ? fmtDate(customer.expiration_date) : issueDate;
-  const isPaid = String(customer?.billing_status || "").toLowerCase() === "paid" &&
-    (!customer?.expiration_date || new Date(customer.expiration_date) >= new Date(new Date().toISOString().slice(0, 10)));
+  const expiryRaw = customer?.expiration_date || customer?.expiry_date || customer?.paid_until || null;
+  const dueDate = expiryRaw ? fmtDate(expiryRaw) : issueDate;
+  const { isPaid } = resolveInvoicePaymentStatus(customer, payment, now);
 
   const baseAmount = Math.max(0, Number(customer?.monthly_bill || customer?.package_price || 0));
   const vatPct = Math.min(50, Math.max(0, Number(vatPercent || 0)));
@@ -305,9 +368,18 @@ function generateInvoicePdfBuffer({ customer, brand = {}, settings = {}, vatPerc
   if (settings.mfs_rocket_number) payLines.push(`Rocket: ${settings.mfs_rocket_number}`);
   if (settings.mfs_upay_number) payLines.push(`Upay: ${settings.mfs_upay_number}`);
   const refHint = `Reference: ${customer?.username || "Your Account ID"}`;
-  const paymentLines = payLines.length
+  let paymentHeading = "Payment Instructions";
+  let paymentLines = payLines.length
     ? `${payLines.join("  |  ")}\n${refHint}`
     : `Please pay via office cash desk or online self-care portal.\n${refHint}`;
+  if (isPaid) {
+    paymentHeading = "Payment Details";
+    if (payment && (payment.trx_id || payment.channel)) {
+      paymentLines = `Paid via ${channelName(payment.channel)} — TrxID: ${payment.trx_id || "—"}\nPaid Date: ${fmtDate(payment.created_at)}\n${refHint}`;
+    } else {
+      paymentLines = `Payment received for the current billing cycle.${expiryRaw ? ` Valid until ${fmtDate(expiryRaw)}.` : ""}\n${refHint}`;
+    }
+  }
 
   return buildDocument({
     brand, settings, customer,
@@ -326,7 +398,8 @@ function generateInvoicePdfBuffer({ customer, brand = {}, settings = {}, vatPerc
       vatAmount,
       grandTotal,
       totalLabel: isPaid ? "Total Paid" : "Total Due",
-      paymentHeading: "Payment Instructions",
+      balanceDue: isPaid ? 0 : null,
+      paymentHeading,
       paymentLines,
       docWord: "invoice"
     }
@@ -371,4 +444,4 @@ function buildTransactionReceiptPdf({ customer, transaction, brand = {}, setting
   });
 }
 
-module.exports = { generateInvoicePdfBuffer, buildTransactionReceiptPdf, resolveBrandLogoBuffer };
+module.exports = { generateInvoicePdfBuffer, buildTransactionReceiptPdf, resolveBrandLogoBuffer, resolveInvoicePaymentStatus };
