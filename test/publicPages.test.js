@@ -752,3 +752,20 @@ test("SaaS Pricing navbar/footer links are root-only on public subpages", () => 
     assert.ok(!tenantHtml.includes("/saas-pricing"), view + " tenant render must hide /saas-pricing");
   }
 });
+
+test("GET /saas-pricing renders the shared public navbar and footer, never Admin Login", () => {
+  const html = render("saas-pricing", { plans: [], baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, currentPath: "/saas-pricing" });
+  // Shared public navbar (same as index/packages): links + CTAs + mobile toggle.
+  assert.ok(html.includes('id="landingNav"'), "shared navbar must render");
+  for (const label of ["Packages", "Coverage", "Network", "Support", "Compliance", "SaaS Pricing", "Online Payment", "Customer Login"]) {
+    assert.ok(html.includes(label), "navbar must include " + label);
+  }
+  assert.ok(html.includes('href="/saas-pricing" class="hover:text-blue-700 nav-active"'), "SaaS Pricing must be highlighted active on /saas-pricing");
+  assert.ok(html.includes('id="mobileNavToggle"'), "mobile hamburger must render");
+  assert.ok(html.includes('id="saasLangSelect"'), "English/বাংলা toggle stays integrated in the header");
+  // Shared public footer with Quick Links.
+  assert.ok(html.includes("Quick Links"), "shared footer must render");
+  assert.ok(html.includes("SaaS Plans &amp; Free Trial"), "footer Quick Links must include SaaS plans on root");
+  // The public Admin Login button is gone.
+  assert.ok(!html.includes("Admin Login"), "/saas-pricing must not render Admin Login");
+});

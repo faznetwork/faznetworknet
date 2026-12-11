@@ -5,6 +5,8 @@ const safeOfficeAddress = String(brand.office_address || "");
 const safeSupportHours = String(brand.support_hours || "");
 const safeWhatsapp = String(brand.whatsapp_number || "").replace(/\D/g, "");
 const safeHelpline = String(brand.support_phone || "");
+const brandTagline = String(brand.company_tagline || "").trim();
+const safeBtrc = String(brand.btrc_license_number || "");
 const copyrightText = String(brand.footer_copyright || "© {year} {company_name}. All Rights Reserved.")
   .replace(/\{year\}/g, String(new Date().getFullYear()))
   .replace(/\{company_name\}/g, brandName);
@@ -39,6 +41,13 @@ h1,h2,h3,.brand-word{font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .cta-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1px solid #cbd5e1;border-radius:12px;padding:12px 16px;background:#ffffff;color:#0f172a!important;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .cta-secondary:hover{background:#f1f5f9;border-color:#94a3b8}
 .taka{letter-spacing:normal;font-family:Inter,system-ui,sans-serif;margin-right:2px}
+.nav-active{color:#1d4ed8!important;font-weight:800}
+.online-payment-cta{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:12px;padding:9px 13px;background:#ffffff;color:#0f172a!important;font-size:12px;font-weight:700;white-space:nowrap}
+.online-payment-cta:hover{background:#f8fafc;border-color:#94a3b8}
+#customerLoginBtn{background:#1d4ed8!important;color:#ffffff!important;box-shadow:none}
+#customerLoginBtn:hover{background:#1e40af!important}
+header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:flex-start;gap:0;padding:8px 16px 14px;background:#ffffff;border-bottom:1px solid #e2e8f0}
+header.mobile-nav-open #landingNav a{padding:10px 4px;width:100%}
 footer{background:#0b1120;color:#cbd5e1}
 footer a{color:#cbd5e1}
 footer a:hover{color:#ffffff}
@@ -46,30 +55,31 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
 </style>
 </head>
 <body class="min-h-screen flex flex-col">
-<header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
-    <a href="/" class="flex items-center gap-3">
-      <% if (brand.logo_url) { %>
-        <img src="<%= esc(brand.logo_url) %>" alt="<%= esc(brandName) %>" class="brand-logo-img">
-      <% } else { %>
-        <span class="brand-word text-xl font-extrabold text-slate-900"><%= esc(brandName) %></span>
-      <% } %>
-    </a>
-    <nav class="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
-      <a href="/" class="hover:text-blue-700">Home</a>
-      <a href="/packages" class="hover:text-blue-700">Internet Packages</a>
-      <a href="/saas-pricing" class="text-blue-700 font-bold" data-i18n="saas_pricing_title">ISP SaaS Pricing</a>
-      <a href="/contact" class="hover:text-blue-700">Contact</a>
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
+    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
+      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>">Packages</a>
+      <a href="/coverage" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/coverage') ? ' nav-active' : '' %>">Coverage</a>
+      <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
+      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>">Support</a>
+      <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
+      <% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><a href="/saas-pricing" class="hover:text-blue-700 nav-active" data-i18n="saas_pricing_nav">SaaS Pricing</a><% } %>
     </nav>
-    <div class="flex items-center gap-2">
+    <div id="landingCtas" class="flex items-center gap-2">
       <select id="saasLangSelect" aria-label="Language" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold bg-white text-slate-800">
         <option value="en">English</option>
         <option value="bn">বাংলা</option>
       </select>
-      <a href="/login" class="inline-flex items-center px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold">Admin Login</a>
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment">Online Payment ↗</a>
+      <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a>
     </div>
   </div>
 </header>
+<script>
+(function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
+</script>
 
 <main class="flex-1">
   <section class="bg-white border-b border-slate-200 py-14 sm:py-16">
@@ -192,17 +202,14 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
   </div>
 </div>
 
-<footer class="py-10 border-t border-slate-800 mt-auto">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-    <div>
-      <div class="text-white font-extrabold text-sm mb-1"><%= esc(brandName) %></div>
-      <% if(safeOfficeAddress||safeSupportHours){ %><div><%= esc(safeOfficeAddress) %><% if(safeOfficeAddress&&safeSupportHours){ %> · <% } %><%= esc(safeSupportHours) %></div><% } %>
-    </div>
-    <div class="flex items-center gap-4">
-      <a id="supportBtnFooter" href="<%= esc(waLink) %>" target="_blank" rel="noopener">WhatsApp Support</a>
-      <span><%= esc(copyrightText) %></span>
-    </div>
+<footer id="support" class="border-t border-slate-800 bg-[#0b1120]">
+  <div class="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:px-8">
+    <div><div class="text-xl font-black text-white"><%- esc(brandName) %></div><% if(brandTagline){ %><p class="mt-3 text-sm text-slate-300"><%- esc(brandTagline) %></p><% } %></div>
+    <div><h3 class="font-black text-white">Support</h3><p class="mt-3 text-sm text-slate-300">Helpline: <%= esc(safeHelpline) %><% if(safeSupportHours){ %><br>Support hours: <%= esc(safeSupportHours) %><% } %></p><% if(safeWhatsapp){ %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-slate-300 hover:text-white" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">WhatsApp Support</a><% } else { %><a id="supportBtnFooter" class="mt-3 inline-block text-sm font-bold text-slate-300 hover:text-white" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>">Call <%= esc(safeHelpline) %></a><% } %></div>
+    <div><h3 class="font-black text-white">Office</h3><p class="mt-3 text-sm text-slate-300"><%= esc(safeOfficeAddress) %></p></div>
+    <div><h3 class="font-black text-white">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-300"><li><a class="hover:text-white" href="/about">About Us</a></li><li><a class="hover:text-white" href="/coverage">Coverage Area</a></li><li><a class="hover:text-white" href="/network">Network</a></li><li><a class="hover:text-white" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-white" href="/self-care">Self-Care</a></li><li><a class="hover:text-white" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-white" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-white" href="/compliance">Compliance</a></li><li><a class="hover:text-white" href="/refund">Refund Policy</a></li><% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><li><a class="hover:text-white" href="/saas-pricing" data-i18n="saas_plans_footer">SaaS Plans &amp; Free Trial</a></li><% } %></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-300">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
   </div>
+  <div class="border-t border-slate-800 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
 </footer>
 
 <script src="/js/i18n.js"></script>
