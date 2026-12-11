@@ -128,7 +128,7 @@ test("dashboard receipt modal renders with every required field and the exact fo
   assert.match(html, /id="receiptPrintBtn"[^>]*>Print \/ Save PDF</, "Print / Save PDF button exists");
 });
 
-test("dashboard receipt footer falls back to the exact strings without brandSettings values", async () => {
+test("dashboard receipt footer shows the tenant address/hours when set and no root strings when unset", async () => {
   const html = await ejs.renderFile(dashboardPath, {
     brandSettings: {
       company_name: "FAZ NETWORK",
@@ -137,14 +137,30 @@ test("dashboard receipt footer falls back to the exact strings without brandSett
       favicon_url: "",
       support_phone: "01339932887",
       whatsapp_number: "",
+      office_address: "Custom Office, Test Town",
+      support_hours: "08:00 AM – 10:00 PM (Daily)",
     },
   });
   assert.ok(
-    html.includes("Maligaon, Sarkar Para, Atwari, Panchagarh | Support: 09:00 AM – 06:00 PM"),
-    "fallback footer uses the exact strings"
+    html.includes("Custom Office, Test Town | Support: 08:00 AM – 10:00 PM (Daily)"),
+    "receipt footer uses the tenant office address and support hours"
   );
-  assert.doesNotMatch(html, /id="receiptBrandLogo"/, "no logo img when brand.logo_url is empty");
-  assert.match(html, />FAZ NETWORK</, "brand name text is shown instead of the logo");
+  const blank = await ejs.renderFile(dashboardPath, {
+    brandSettings: {
+      company_name: "Riding ISP",
+      footer_copyright: "© {year} {company_name}. All Rights Reserved.",
+      logo_url: "",
+      favicon_url: "",
+      support_phone: "",
+      whatsapp_number: "",
+      office_address: "",
+      support_hours: "",
+    },
+  });
+  assert.ok(!blank.includes("Maligaon"), "an unset office address must not fall back to the root address");
+  assert.ok(!blank.includes("09:00 AM"), "unset support hours must not fall back to the root schedule");
+  assert.doesNotMatch(blank, /id="receiptBrandLogo"/, "no logo img when brand.logo_url is empty");
+  assert.match(blank, />Riding ISP</, "brand name text is shown instead of the logo");
 });
 
 test("dashboard print button calls window.print() and the print stylesheet shows only the receipt", () => {

@@ -25,15 +25,18 @@ function connectionFingerprint(input) {
   return crypto.createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
 
-function issueConnectionVerification(input, handshake) {
+function issueConnectionVerification(input, handshake, tenantId) {
   const now = Date.now();
   for (const [token, item] of connectionVerifications) {
     if (item.expiresAt <= now) connectionVerifications.delete(token);
   }
   const token = crypto.randomBytes(32).toString('base64url');
+  // P2-24: bind the token to the issuing tenant. A token issued in one
+  // workspace must never authorize a device save in another.
   connectionVerifications.set(token, {
     fingerprint: connectionFingerprint(input),
     handshake,
+    tenantId: Number(tenantId) || 1,
     expiresAt: now + CONNECTION_VERIFICATION_TTL_MS
   });
   while (connectionVerifications.size > 256) {
@@ -42,13 +45,14 @@ function issueConnectionVerification(input, handshake) {
   return token;
 }
 
-function consumeConnectionVerification(input, tokenValue) {
+function consumeConnectionVerification(input, tokenValue, tenantId) {
   const token = String(tokenValue || '').trim();
   if (!token) return null;
   const verification = connectionVerifications.get(token);
   connectionVerifications.delete(token);
   if (!verification || verification.expiresAt <= Date.now() ||
-      verification.fingerprint !== connectionFingerprint(input)) {
+      verification.fingerprint !== connectionFingerprint(input) ||
+      Number(verification.tenantId || 1) !== (Number(tenantId) || 1)) {
     throw Object.assign(
       new Error('The successful connection test expired or the router settings changed. Test the current settings again before saving.'),
       { statusCode: 409, errorCode: 'CONNECTION_TEST_REQUIRED' }
@@ -176,7 +180,7 @@ exports.testConnection = async (req, res) => {
     const input = inputFrom(req.body || {});
     assertValidInput(input);
     const result = await routerDeviceService.testConnection(input);
-    const verificationToken = issueConnectionVerification(input, result);
+    const verificationToken = issueConnectionVerification(input, result, req.tenantId);
     return res.set('Cache-Control', 'no-store').json({ success: true, status: 'online', ...result, verification_token: verificationToken, message: 'RouterOS handshake successful.' });
   } catch (error) {
     return connectionTestError(res, error);
@@ -244,7 +248,7 @@ exports.addDevice = async (req, res) => {
     }
     const input = inputFrom(req.body || {});
     assertValidInput(input);
-    const handshake = consumeConnectionVerification(input, req.body?.verification_token) || await routerDeviceService.testConnection(input);
+    const handshake = consumeConnectionVerification(input, req.body?.verification_token, req.tenantId) || await routerDeviceService.testConnection(input);
     const encryptedPassword = credentials.encrypt(input.password);
     const apiType = handshake.api_type;
     const ssl = Boolean(handshake.use_ssl);
@@ -345,7 +349,7 @@ exports.activateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const activated = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, 1)");
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
       const target = await client.query(
         "SELECT id,api_type FROM router_devices WHERE id=$1 FOR UPDATE",
         [id]
@@ -402,7 +406,7 @@ exports.deactivateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const result = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, 1)");
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
       const updated = await client.query(
         "UPDATE router_devices SET is_active=FALSE,updated_at=NOW() " +
         "WHERE id=$1 AND api_type='native_api' RETURNING id,is_active",
@@ -441,7 +445,7 @@ exports.deleteDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const deleted = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, 1)");
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
       const target = await client.query(
         "SELECT id,is_active FROM router_devices WHERE id=$1 FOR UPDATE",
         [id]
@@ -519,7 +523,7 @@ exports.updateDevice = async (req, res) => {
       api_type: clean(body.api_type || existing.api_type, 20)
     };
     assertValidInput(input);
-    const handshake = consumeConnectionVerification(input, body.verification_token) || await routerDeviceService.testConnection(input);
+    const handshake = consumeConnectionVerification(input, body.verification_token, req.tenantId) || await routerDeviceService.testConnection(input);
     if (handshake.api_type !== 'native_api') {
       throw Object.assign(new Error('The selected endpoint did not negotiate a native RouterOS API connection.'), {
         statusCode: 409, errorCode: 'UNSUPPORTED_ROUTER_API_TYPE'
@@ -657,11 +661,14 @@ exports.backupSavedDevice = async (req, res) => {
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
     const backupService = require('../services/routerBackupService');
     const actor = req.session?.adminUser || req.session?.username || 'super_admin';
+    const brand = await require('../services/appSettings').getBrandSettings().catch(() => ({}));
     const out = await backupService.createRouterBackup({
       router,
       runtime,
       backupType: 'manual',
-      createdBy: actor
+      createdBy: actor,
+      tenantId: Number(req.tenantId) || 1,
+      companyName: String(brand.company_name || '').trim()
     });
     return res.status(201).set('Cache-Control', 'no-store').json({
       success: true,
@@ -680,7 +687,7 @@ exports.listSavedDeviceBackups = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const backupService = require('../services/routerBackupService');
-    const backups = await backupService.listBackupsForRouter(id, { limit: 30 });
+    const backups = await backupService.listBackupsForRouter(id, { limit: 30, tenantId: Number(req.tenantId) || 1 });
     return res.set('Cache-Control', 'no-store').json({ success: true, backups });
   } catch (error) {
     return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
@@ -694,7 +701,7 @@ exports.downloadDeviceBackup = async (req, res) => {
   try {
     const backupId = positiveId(req.params.backupId);
     const backupService = require('../services/routerBackupService');
-    const file = await backupService.getDecryptedBackup(backupId);
+    const file = await backupService.getDecryptedBackup(backupId, { tenantId: Number(req.tenantId) || 1 });
     if (!file) return res.status(404).json({ success: false, message: 'Backup record not found.' });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');

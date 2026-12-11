@@ -200,6 +200,8 @@ async function issueBatch(input) {
   const quantity = validateQuantity(input.quantity);
   const idempotencyKey = validateIdempotencyKey(input.idempotencyKey);
   const actorUserId = actorUserKey(input.actorUserId, resellerId);
+  const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
+  const companyName = String(brand.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
 
   return db.withTransaction(async client => {
     const findExisting = async () => client.query(
@@ -253,7 +255,7 @@ async function issueBatch(input) {
     const eligible = eligibleResult.rows?.[0];
     if (!eligible) throw serviceError('The selected POP or package is inactive or is not assigned to your reseller account.', 403, 'POP_PACKAGE_NOT_ELIGIBLE');
     if (!String(eligible.ip_pool || '').trim()) throw serviceError('The selected POP does not have a configured Hotspot IP Pool. Configure the Hotspot binding before issuing vouchers.', 409, 'HOTSPOT_IP_POOL_NOT_CONFIGURED');
-    if (eligible.account_status !== 'active') throw serviceError('Your reseller billing account is not active. Contact FAZ NETWORK support.', 409, 'BILLING_ACCOUNT_INACTIVE');
+    if (eligible.account_status !== 'active') throw serviceError('Your reseller billing account is not active. Contact support.', 409, 'BILLING_ACCOUNT_INACTIVE');
     if (!['prepaid', 'postpaid'].includes(eligible.billing_mode)) throw serviceError('The reseller billing mode is not configured correctly.', 409, 'INVALID_BILLING_MODE');
 
     // Recheck after taking the billing-account row lock. This serializes same-reseller
@@ -352,7 +354,7 @@ async function issueBatch(input) {
       batchId: batchKey,
       transactionId: null,
       subscriberType: 'reseller_voucher',
-      comment: 'FAZ NETWORK reseller voucher batch ' + batchKey + '; POP ' + eligible.pop_name + '.'
+      comment: companyName + ' reseller voucher batch ' + batchKey + '; POP ' + eligible.pop_name + '.'
     });
     const vouchers = generated.vouchers || [];
     if (vouchers.length !== quantity || vouchers.some(voucher => !voucher.id || !voucher.username || !voucher.password)) {
@@ -511,7 +513,7 @@ async function getBatch(resellerIdValue, batchKeyValue) {
   const batchKey = validateBatchKey(batchKeyValue);
   const result = await db.withTransaction(async client => loadBatchDetail(client, resellerId, batchKey));
   if (result && result.vouchers.length !== result.batch.quantity) {
-    throw serviceError('This voucher batch is incomplete and cannot be reprinted. Contact FAZ NETWORK support.', 503, 'BATCH_ITEM_COUNT_MISMATCH');
+    throw serviceError('This voucher batch is incomplete and cannot be reprinted. Contact support.', 503, 'BATCH_ITEM_COUNT_MISMATCH');
   }
   return result;
 }

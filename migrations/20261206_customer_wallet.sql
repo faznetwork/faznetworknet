@@ -7,6 +7,7 @@
 
 CREATE TABLE IF NOT EXISTS customer_wallet_transactions (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   type VARCHAR(20) NOT NULL CHECK (type IN ('topup', 'renewal_debit', 'admin_credit', 'admin_debit', 'refund')),
   amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
@@ -27,6 +28,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_tx_ref
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_tx_idem
   ON customer_wallet_transactions (customer_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_customer_wallet_tx_tenant_id
+  ON customer_wallet_transactions (tenant_id);
 
 CREATE INDEX IF NOT EXISTS idx_customer_wallet_tx_customer_created
   ON customer_wallet_transactions (customer_id, created_at DESC);

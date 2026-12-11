@@ -91,7 +91,10 @@ function createHotspotExpirationCleanup(deps = {}) {
   const notificationDispatcher = deps.notificationDispatcher || require("../services/notificationDispatcher");
   const now = deps.now || (() => new Date());
   let running = false;
-  let scanCursor = 0;
+  const tenantContext = require("../services/tenantContext");
+  const scanCursorsByTenant = new Map();
+  const currentScanCursor = () => scanCursorsByTenant.get(tenantContext.getCurrentTenantId()) || 0;
+  const setScanCursor = (value) => { scanCursorsByTenant.set(tenantContext.getCurrentTenantId(), value); };
   let batchContinuation = false;
   let batchContinuationUrgent = false;
   const MAX_EXPIRY_BATCH_SIZE = 5;
@@ -110,11 +113,14 @@ function createHotspotExpirationCleanup(deps = {}) {
           "WITH due AS (SELECT id FROM hotspot_vouchers WHERE status='active' AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '5 minutes' AND pre_expiry_notified IS NOT TRUE ORDER BY expires_at ASC, id ASC LIMIT $1 FOR UPDATE SKIP LOCKED) UPDATE hotspot_vouchers AS v SET pre_expiry_notified=TRUE, updated_at=NOW() FROM due WHERE v.id=due.id RETURNING v.id,v.username,v.phone,v.customer_name,v.profile,v.price,v.expires_at",
           [MAX_EXPIRY_BATCH_SIZE]
         );
+        const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
+        const companyName = String(brand.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
+        const supportPhone = String(brand.support_phone || "").trim();
         await Promise.all((dueAlerts.rows||[]).map(async voucher=>{
           const phone=String(voucher.phone||'').trim();
           if(!phone||phone.toLowerCase()==='unlinked'){ logger.warn('[HOTSPOT PRE-EXPIRY] Skipped voucher '+voucher.id+': no linked customer phone.'); return; }
           const customerName=String(voucher.customer_name||'গ্রাহক').trim()||'গ্রাহক';
-          const notification=notificationDispatcher.dispatchNotification({userType:'hotspot',event:'hotspot_expiring_soon',to:phone,recipient:phone,phone,username:voucher.username,customerName,customer:{username:voucher.username,name:customerName,phone,profile:voucher.profile},message:`আসসালামু আলাইকুম ${customerName}, আপনার FAZ NETWORK হটস্পট প্যাকেজের মেয়াদ আগামী ৫ মিনিটের মধ্যে শেষ হতে যাচ্ছে। নিরবচ্ছিন্ন ইন্টারনেট সংযোগ বজায় রাখতে এখনই রিচার্জ করুন। হেল্পলাইন: 01339932887`,useMessageDirectly:true,channels:['sms','whatsapp'],variables:{name:customerName,username:voucher.username,package:voucher.profile||'হটস্পট প্যাকেজ',profile:voucher.profile||'',amount:voucher.price,expiry_date:voucher.expires_at?new Date(voucher.expires_at).toISOString():''}});
+          const notification=notificationDispatcher.dispatchNotification({userType:'hotspot',event:'hotspot_expiring_soon',to:phone,recipient:phone,phone,username:voucher.username,customerName,customer:{username:voucher.username,name:customerName,phone,profile:voucher.profile},message:`আসসালামু আলাইকুম ${customerName}, আপনার ${companyName} হটস্পট প্যাকেজের মেয়াদ আগামী ৫ মিনিটের মধ্যে শেষ হতে যাচ্ছে। নিরবচ্ছিন্ন ইন্টারনেট সংযোগ বজায় রাখতে এখনই রিচার্জ করুন।${supportPhone?` হেল্পলাইন: ${supportPhone}`:""}`,useMessageDirectly:true,channels:['sms','whatsapp'],variables:{name:customerName,username:voucher.username,package:voucher.profile||'হটস্পট প্যাকেজ',profile:voucher.profile||'',amount:voucher.price,expiry_date:voucher.expires_at?new Date(voucher.expires_at).toISOString():''}});
           if(notification?.task){ const delivery=await notification.task; if(!delivery?.success)logger.warn('[HOTSPOT PRE-EXPIRY] One or more notification channels failed for voucher '+voucher.id+'. The alert claim is retained to avoid duplicate SMS retries.'); }
           preExpiryNotified++;
         }));
@@ -124,7 +130,7 @@ function createHotspotExpirationCleanup(deps = {}) {
         "FROM hotspot_vouchers WHERE (status IN ('unused','active') OR (status='pending_claim' AND expires_at IS NOT NULL) OR (status='expired' AND cleanup_status IN ('pending','not_required','failed'))) " +
         "AND (id > $1 OR status='expired' OR expires_at <= NOW()) " +
         "ORDER BY CASE WHEN status IN ('active','unused','pending_claim') AND expires_at <= NOW() THEN 0 WHEN status='expired' THEN 1 ELSE 2 END, expires_at ASC NULLS LAST, id ASC LIMIT $2",
-        [scanCursor, MAX_EXPIRY_BATCH_SIZE]
+        [currentScanCursor(), MAX_EXPIRY_BATCH_SIZE]
       );
 
       // Database expiry must continue even during a temporary RouterOS outage.
@@ -148,11 +154,11 @@ function createHotspotExpirationCleanup(deps = {}) {
         voucher.expires_at && new Date(voucher.expires_at).getTime() <= now().getTime());
       const rotatingRows = batchRows.filter(voucher => voucher.status !== "expired" &&
         !(voucher.expires_at && new Date(voucher.expires_at).getTime() <= now().getTime()));
-      if (rotatingRows.length) scanCursor = Math.max(scanCursor, ...rotatingRows.map(voucher => Number(voucher.id) || 0));
-      if (batchRows.length < MAX_EXPIRY_BATCH_SIZE && scanCursor > 0) {
-        scanCursor = 0;
+      if (rotatingRows.length) setScanCursor(Math.max(currentScanCursor(), ...rotatingRows.map(voucher => Number(voucher.id) || 0)));
+      if (batchRows.length < MAX_EXPIRY_BATCH_SIZE && currentScanCursor() > 0) {
+        setScanCursor(0);
         batchContinuation = true;
-      } else if (batchRows.length === 0 && scanCursor === 0) batchContinuation = false;
+      } else if (batchRows.length === 0 && currentScanCursor() === 0) batchContinuation = false;
 
       for (const voucher of batchRows) {
         checked++;
@@ -353,9 +359,10 @@ const runHotspotExpirationCleanup = createHotspotExpirationCleanup();
 function startHotspotExpirationCleanup(deps = {}) {
   const database = deps.db || db;
   const logger = deps.logger || console;
-  const runCleanup = createHotspotExpirationCleanup(deps);
+  const runCleanup = createHotspotExpirationCleanup({...deps, allowConcurrent: true});
   let timer = null;
   let stopped = false;
+  let inFlight = false;
   const scheduleNext = async () => {
     if (stopped) return;
     if (timer) clearTimeout(timer);
@@ -368,8 +375,12 @@ function startHotspotExpirationCleanup(deps = {}) {
         ? (continuation.urgent ? 1000 : 30000)
         : row.retry_due ? 30000 : Math.max(1000, Math.min(2147483647, Number.isFinite(nextAt) ? nextAt - Date.now() : 2147483647));
       timer = setTimeout(async () => {
-        try { await runCleanup(); }
-        catch (error) { logger.error("[HOTSPOT EXPIRY] Scheduled run failed:", error.message); }
+        if (!inFlight) {
+          inFlight = true;
+          try { await require("../services/tenantContext").forEachActiveTenant(async () => { await runCleanup(); }); }
+          catch (error) { logger.error("[HOTSPOT EXPIRY] Scheduled run failed:", error.message); }
+          finally { inFlight = false; }
+        }
         await scheduleNext();
       }, delay);
       if (typeof timer.unref === "function") timer.unref();

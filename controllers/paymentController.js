@@ -13,6 +13,7 @@ const rawSms=require("../services/rawSmsInbox");
 const SLOW_ROUTER_TIMEOUTS=Object.freeze({operationTimeoutMs:30000,handshakeTimeoutMs:30000});
 
 function errorResponse(res,error,code=400){console.error("[Payment API]",error);const message=error?.message||"Payment operation failed.";return res.status(code).json({success:false,users:[],profiles:[],transactions:[],message,error:message});}
+async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:String(brand.company_name||"FAZ NETWORK").trim()||"FAZ NETWORK",supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:"FAZ NETWORK",supportPhone:""};}}
 
 async function flagStalePaymentClaims(){
  const stale=await db.query("UPDATE transactions SET needs_reconciliation=true WHERE status='processing' AND used=true AND claimed_at < NOW() - INTERVAL '5 minutes' AND needs_reconciliation=false RETURNING id,claim_flow,claimed_by");
@@ -141,6 +142,7 @@ async function quarantineWebhookResponse(req,res,reason) {
  }
 }
 async function webhook(req,res){
+ const {companyName}=await loadTenantBrand();
  let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled','personal_payment_webhook_secret','mfs_bkash_number','mfs_nagad_number','mfs_rocket_number','mfs_upay_number')");
@@ -231,7 +233,7 @@ async function webhook(req,res){
     claimedTransactionId=claim.rows[0].id;
     const renewal=await renewCustomer(customer,{persist:false,onRouterMutation:()=>{routerSucceeded=true;}});
     const notificationDispatcher=require("../services/notificationDispatcher");
-    const notificationPayload={userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your FAZ NETWORK service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
+    const notificationPayload={userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your "+companyName+" service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
     await db.withTransaction(async client=>{
      await persistCustomerRenewal(client.query.bind(client),customer,renewal);
      const finalized=await client.query("UPDATE transactions SET status='PAID',used=true,matched_username=$1,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.username,claimedTransactionId]);
@@ -319,6 +321,7 @@ async function list(req,res){
  }catch(e){return errorResponse(res,e,503);}
 }
 async function manualMatchHotspot(req,res,tx,trxId){
+ const {companyName}=await loadTenantBrand();
  let claimedTransactionId=null,claimedSmsId=null;
  try{
   const phone=normalizePhone(req.body.phone||req.body.customer_phone||tx.sender_phone||"");
@@ -381,19 +384,19 @@ async function manualMatchHotspot(req,res,tx,trxId){
    if(!finalized.rows?.length)throw new Error("Voucher was staged but the claimed transaction could not be finalized.");
    const notificationDispatcher=require("../services/notificationDispatcher");
    const event=wasRecharge?"recharge":"payment";
-   const notificationPayload={userType:"hotspot",event,customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Your FAZ NETWORK Hotspot payment has been manually assigned. Package: "+profile.name+". Amount: Tk "+amount+".",variables:{name:phone,username:phone,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id,email_idempotency_key:"hotspot-payment:"+String(claimedTransactionId)+":"+event}};
+   const notificationPayload={userType:"hotspot",event,customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Your "+companyName+" Hotspot payment has been manually assigned. Package: "+profile.name+". Amount: Tk "+amount+".",variables:{name:phone,username:phone,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id,email_idempotency_key:"hotspot-payment:"+String(claimedTransactionId)+":"+event}};
    const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
    if(!emailResult.success)throw new Error("Hotspot payment was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
    if(!wasRecharge){
-    const welcomePayload={userType:"hotspot",event:"welcome",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Welcome to FAZ NETWORK. Your Hotspot package "+profile.name+" is ready to activate on first Wi-Fi login.",variables:{name:phone,username:phone,amount,profile:profile.name,expiry_date:"",email_idempotency_key:"hotspot-welcome:"+String(claimedTransactionId)}};
+    const welcomePayload={userType:"hotspot",event:"welcome",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Welcome to "+companyName+". Your Hotspot package "+profile.name+" is ready to activate on first Wi-Fi login.",variables:{name:phone,username:phone,amount,profile:profile.name,expiry_date:"",email_idempotency_key:"hotspot-welcome:"+String(claimedTransactionId)}};
     const welcomeEmailResult=await notificationDispatcher.dispatchNow({...welcomePayload,channels:["email"],emailClient:client});
     if(!welcomeEmailResult.success)throw new Error("Hotspot welcome email enqueue failed: "+JSON.stringify(welcomeEmailResult.results||[]));
    }
   });
   claimedTransactionId=null;claimedSmsId=null;
   const notificationDispatcher=require("../services/notificationDispatcher");
-  notificationDispatcher.dispatchNotification({userType:"hotspot",event:wasRecharge?"recharge":"payment",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Your FAZ NETWORK Hotspot payment has been manually assigned. Package: "+profile.name+". Amount: Tk "+amount+".",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id,email_idempotency_key:"hotspot-payment:"+String(tx.id)+":"+(wasRecharge?"recharge":"payment")}});
-  if(!wasRecharge)notificationDispatcher.dispatchNotification({userType:"hotspot",event:"welcome",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Welcome to FAZ NETWORK. Your Hotspot package "+profile.name+" is ready to activate on first Wi-Fi login.",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,expiry_date:"",email_idempotency_key:"hotspot-welcome:"+String(tx.id)}});
+  notificationDispatcher.dispatchNotification({userType:"hotspot",event:wasRecharge?"recharge":"payment",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Your "+companyName+" Hotspot payment has been manually assigned. Package: "+profile.name+". Amount: Tk "+amount+".",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id,email_idempotency_key:"hotspot-payment:"+String(tx.id)+":"+(wasRecharge?"recharge":"payment")}});
+  if(!wasRecharge)notificationDispatcher.dispatchNotification({userType:"hotspot",event:"welcome",customer:{username:phone,name:phone,phone,profile:profile.name},to:phone,username:phone,message:"Welcome to "+companyName+". Your Hotspot package "+profile.name+" is ready to activate on first Wi-Fi login.",excludeChannels:["email"],variables:{name:phone,username:phone,amount,profile:profile.name,expiry_date:"",email_idempotency_key:"hotspot-welcome:"+String(tx.id)}});
   return res.json({success:true,service_type:"hotspot",trxId:tx.trx_id,phone,package:profile.name,voucher,pending_activation:true,message:"Transaction assigned. Hotspot package is staged in PostgreSQL and will activate on the customer's first Wi-Fi login."});
  }catch(e){
   // The transaction rolled back any intermediate verified row; release the
@@ -405,6 +408,7 @@ async function manualMatchHotspot(req,res,tx,trxId){
 }
 
 async function manualMatch(req,res){
+ const {companyName}=await loadTenantBrand();
  let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const trxId=String(req.body.trxId||req.body.trxid||req.body.txnId||"").trim().toUpperCase();
@@ -446,7 +450,7 @@ async function manualMatch(req,res){
   claimedTransactionId=verifiedTx.id;
   const renewal=await renewCustomer(customer,{persist:false,onRouterMutation:()=>{routerSucceeded=true;}});
   const notificationDispatcher=require("../services/notificationDispatcher");
-  const notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your FAZ NETWORK service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
+  const notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your "+companyName+" service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
   await db.withTransaction(async client=>{
    await persistCustomerRenewal(client.query.bind(client),customer,renewal);
    const finalized=await client.query("UPDATE transactions SET status='PAID',matched_username=$1,used=true,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.rows[0].username,claimedTransactionId]);
@@ -482,6 +486,7 @@ async function manualMatch(req,res){
 }
 
 async function issueHotspotVoucherForPayment(req,res,body){
+ const {companyName}=await loadTenantBrand();
  let claimedSmsId=null;
  try{
   const trxId=String(body.trxId||body.trx_id||"").trim().toUpperCase();
@@ -532,7 +537,7 @@ async function issueHotspotVoucherForPayment(req,res,body){
    const verified=await rawSms.createVerifiedTransaction(client.query,{sms:current,matchedUsername:null,claimedBy:"force_hotspot",claimFlow:"force_hotspot",serviceType:"hotspot",saleType:"online_mfs"});
    if(!verified)throw new Error("The verified payment row could not be created.");
    await rawSms.linkSmsToTransaction(client.query,{id:current.id,transactionId:verified.id});
-   const generated=await hotspotVoucherGenerator.generateVoucherBatch({client,profileName:String(profile.name),validity,price:amount,server:"all",quantity:1,charLength:8,passwordEqualsUsername:true,transactionId:verified.id,comment:"FAZ NETWORK online payment voucher; profile validity applies on first successful login."});
+   const generated=await hotspotVoucherGenerator.generateVoucherBatch({client,profileName:String(profile.name),validity,price:amount,server:"all",quantity:1,charLength:8,passwordEqualsUsername:true,transactionId:verified.id,comment:companyName+" online payment voucher; profile validity applies on first successful login."});
    const voucher=generated.vouchers[0];
    if(!voucher?.username)throw new Error("Branded voucher generator did not return a Voucher PIN.");
    await client.query("INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type) VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,'online_mfs')",[verified.id,voucher.id,normalizePhone(current.sender_phone)||"",amount,String(profile.name)]);
@@ -553,6 +558,7 @@ async function forceProvisionHotspot(req,res){
  const requestBody=req.body&&typeof req.body==="object"?req.body:{};
  if(String(requestBody.mode||"").trim().toLowerCase()==="issue_voucher")return issueHotspotVoucherForPayment(req,res,requestBody);
  let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false,originalStatus=null,stagedVoucherId=null,transactionId=null;
+ const {companyName,supportPhone}=await loadTenantBrand();
  try{
   const body=req.body&&typeof req.body==="object"?req.body:{};
   const trxId=String(body.trxId||body.trx_id||"").trim().toUpperCase();
@@ -724,6 +730,7 @@ async function verifyTrx(req,res){
   const hasHotspotContext=["package_id","packageId","mac","mac_address","macAddress"].some(key=>String(body[key]||"").trim()!=="");
   const serviceType=explicitServiceType||(hasHotspotContext?"hotspot":"");
   if(serviceType!=="hotspot")return fail(400,"SERVICE_TYPE_REQUIRED","Hotspot checkout must send service_type='hotspot' or a Hotspot package_id/MAC.");
+  const {companyName,supportPhone}=await loadTenantBrand();
   // The phone is optional for captive-portal MFS verification. Older portal builds
   // may send the device MAC in "username"; never treat it as a customer phone.
   const submittedMac=macFromBody(body);
@@ -829,7 +836,7 @@ async function verifyTrx(req,res){
    const finalized=await client.query("UPDATE transactions SET status='processed',used=true,matched_username=$1,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[username,claimedTransactionId]);
    if(!finalized.rows?.length)throw new Error("The package was staged but the payment transaction could not be finalized.");
    const notificationDispatcher=require("../services/notificationDispatcher");
-   const emailPayload={userType:"hotspot",event:"hotspot_payment_received",to:phone,recipient:phone,phone,username,customer:{username,name:customerName,phone,profile:profile.name},customerName,message:"FAZ NETWORK payment received for Tk "+amount+". TrxID "+(tx.trx_id||cleanTrx)+".",variables:{name:customerName,username,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id||cleanTrx,email_idempotency_key:"hotspot-payment:"+String(claimedTransactionId)+":paid"}};
+   const emailPayload={userType:"hotspot",event:"hotspot_payment_received",to:phone,recipient:phone,phone,username,customer:{username,name:customerName,phone,profile:profile.name},customerName,message:""+companyName+" payment received for Tk "+amount+". TrxID "+(tx.trx_id||cleanTrx)+".",variables:{name:customerName,username,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id||cleanTrx,email_idempotency_key:"hotspot-payment:"+String(claimedTransactionId)+":paid"}};
    const emailResult=await notificationDispatcher.dispatchNow({...emailPayload,channels:["email"],emailClient:client});
    if(!emailResult.success)throw new Error("Hotspot payment was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
    provisioningVoucher={...row,username,phone,mac_address:boundMac||null,expires_at:nextExpiry,first_login_at:firstLoginAt,comment:stagedComment,profile:profile.name,server:row.server||"all",id:row.id};
@@ -851,7 +858,7 @@ async function verifyTrx(req,res){
    }
   }else activationPending=true;
   if(phone){
-   const paymentMessage=`আসসালামু আলাইকুম ${customerName}, FAZ NETWORK-এ আপনার ৳${amount} টাকা পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে (TrxID: ${tx.trx_id||cleanTrx})। ওয়াইফাই চালু করে ইন্টারনেট উপভোগ করুন। হেল্পলাইন: 01339932887`;
+   const paymentMessage=`আসসালামু আলাইকুম ${customerName}, ${companyName}-এ আপনার ৳${amount} টাকা পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে (TrxID: ${tx.trx_id||cleanTrx})। ওয়াইফাই চালু করে ইন্টারনেট উপভোগ করুন।${supportPhone?` হেল্পলাইন: ${supportPhone}`:""}`;
    require("../services/notificationDispatcher").dispatchNotification({userType:"hotspot",event:"hotspot_payment_received",to:phone,recipient:phone,phone,username:accountUsername,customer:{username:accountUsername,name:customerName,phone,profile:profile.name},customerName,message:paymentMessage,useMessageDirectly:true,excludeChannels:["email"],variables:{name:customerName,username:accountUsername,amount,profile:profile.name,gateway:tx.channel,trx_id:tx.trx_id||cleanTrx,email_idempotency_key:"hotspot-payment:"+String(verifiedTransactionId||tx.id)+":paid"}});
   }
   if(routerActivationFailed)return res.status(200).json({success:false,activation_pending:true,claim_trx_id:tx.trx_id||cleanTrx,message:"পেমেন্ট সফলভাবে গৃহীত হয়েছে, কিন্তু রাউটারে সংযোগ দিতে বিলম্ব হচ্ছে। কিছুক্ষণ অপেক্ষা করুন।"});

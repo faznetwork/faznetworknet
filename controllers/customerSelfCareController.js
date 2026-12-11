@@ -1,5 +1,6 @@
 const crypto=require("crypto");
 const db=require("../db");
+const {brandFilePrefix}=require("../services/tenantBrand");
 const rawSms=require("../services/rawSmsInbox");
 const mikrotikService=require("../services/mikrotikService");
 const renewalService=require("../services/renewalService");
@@ -19,7 +20,7 @@ function withTimeout(promise,label,ms=7000){
 function allowLogin(ip){const now=Date.now(),key=String(ip||"unknown"),b=loginAttempts.get(key)||{start:now,count:0};if(now-b.start>60000){b.start=now;b.count=0;}b.count++;loginAttempts.set(key,b);return b.count<=8;}
 function sign(v){return crypto.createHmac("sha256",secret()).update(v).digest("base64url");}
 function issueToken(p){if(!secret())throw new Error("Customer session signing secret is not configured.");const h=Buffer.from(JSON.stringify({alg:"HS256",typ:"JWT"})).toString("base64url"),b=Buffer.from(JSON.stringify({...p,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+SESSION_SECONDS})).toString("base64url"),u=h+"."+b;return u+"."+sign(u);}
-function readToken(req){const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="))?.slice(COOKIE.length+1);if(!raw||!secret())return null;try{const t=decodeURIComponent(raw),p=t.split("."),expected=sign(p[0]+"."+p[1]);if(p.length!==3||p[2].length!==expected.length||!crypto.timingSafeEqual(Buffer.from(p[2]),Buffer.from(expected)))return null;const d=JSON.parse(Buffer.from(p[1],"base64url").toString("utf8"));return d.sub&&["pppoe","hotspot"].includes(d.type)&&Number(d.exp)>Math.floor(Date.now()/1000)?d:null;}catch(_){return null;}}
+function readToken(req){const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="))?.slice(COOKIE.length+1);if(!raw||!secret())return null;try{const t=decodeURIComponent(raw),p=t.split("."),expected=sign(p[0]+"."+p[1]);if(p.length!==3||p[2].length!==expected.length||!crypto.timingSafeEqual(Buffer.from(p[2]),Buffer.from(expected)))return null;const d=JSON.parse(Buffer.from(p[1],"base64url").toString("utf8"));if(!d.sub||!["pppoe","hotspot"].includes(d.type)||Number(d.exp)<=Math.floor(Date.now()/1000))return null;const requestTenantId=Number(req.tenantId||req.tenant?.id||1);const tokenTenantId=d.tenantId==null?1:Number(d.tenantId);if(tokenTenantId!==requestTenantId)return null;return d;}catch(_){return null;}}
 function setCookie(res,t){res.setHeader("Set-Cookie",COOKIE+"="+encodeURIComponent(t)+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+SESSION_SECONDS+(process.env.NODE_ENV==="production"?"; Secure":""));}
 function clearCookie(res){res.setHeader("Set-Cookie",COOKIE+"=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"+(process.env.NODE_ENV==="production"?"; Secure":""));}
 function clean(v,n=120){return String(v??"").trim().slice(0,n);}
@@ -46,21 +47,23 @@ async function resolveWalletCustomer(req,res){
 }
 async function login(req,res){
  if(!allowLogin(req.ip))return res.status(429).json({success:false,message:"Too many login attempts. Wait one minute and try again."});
- if(!rootSecret)return res.status(503).json({success:false,message:"Customer login is not configured yet. Please contact FAZ NETWORK support."});
+ if(!rootSecret)return res.status(503).json({success:false,message:"Customer login is not configured yet. Please contact support."});
  try{
   const type=clean(req.body?.type||req.body?.accountType,20).toLowerCase(),identifier=clean(req.body?.identifier||req.body?.username||req.body?.phone,120),password=String(req.body?.password??"");
   if(!["pppoe","hotspot"].includes(type))return res.status(400).json({success:false,message:"Choose PPPoE or Hotspot subscriber login."});
   if(!identifier||!password)return res.status(400).json({success:false,message:"Login details are required."});
   let subject="",name="",mobile="";
+  const activeTenantId=Number(req.tenantId||1);
   if(type==="hotspot"){
    const p=phone(identifier);if(!validPhone(p)||password!==p)return res.status(401).json({success:false,message:"Enter the registered 11-digit mobile number as the Hotspot self-care password."});
-   const q=await db.query("SELECT * FROM hotspot_vouchers WHERE REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p]);
+   // Explicit tenant filter + post-check, mirroring the PPPoE branch below:
+   // the voucher lookup must never rely solely on ALS rewriting.
+   const q=await db.query("SELECT * FROM hotspot_vouchers WHERE tenant_id=$2 AND REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p,activeTenantId]);
    const now=Date.now(),account=(q.rows||[]).find(row=>["pending_claim","active","unused"].includes(String(row.status||"").toLowerCase())&&!(row.expires_at&&new Date(row.expires_at).getTime()<=now));
-   if(!account||!(await passwordMatches(p,account.password)))return res.status(401).json({success:false,message:"No pending or active Hotspot account matches this phone number."});
+   if(!account||Number(account.tenant_id)!==activeTenantId||!(await passwordMatches(p,account.password)))return res.status(401).json({success:false,message:"No pending or active Hotspot account matches this phone number."});
    // Use phone as the stable self-care subject because RouterOS username becomes the MAC on first login.
    subject=p;name=p;mobile=p;
   }else{
-   const activeTenantId=Number(req.tenantId||1);
    const p=phone(identifier),q=activeTenantId>1
     ? await db.query("SELECT * FROM customers WHERE tenant_id=$3 AND (LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) LIMIT 1",[identifier,p,activeTenantId])
     : await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2)) LIMIT 1",[identifier,p]);
@@ -72,7 +75,7 @@ async function login(req,res){
    if(!ok)return res.status(401).json({success:false,message:"Invalid PPPoE username/phone or password."});
    subject=clean(c?.username||u?.username||username,100);name=clean(c?.full_name||subject,200);mobile=clean(c?.phone||u?.phone,40);
   }
-  setCookie(res,issueToken({sub:subject,type,name,phone:mobile}));return res.json({success:true,type,redirect:"/customer/dashboard"});
+  setCookie(res,issueToken({sub:subject,type,name,phone:mobile,tenantId:Number(req.tenantId||1)}));return res.json({success:true,type,redirect:"/customer/dashboard"});
  }catch(e){console.error("[Customer self-care login]",e);return res.status(503).json({success:false,message:"Customer login is temporarily unavailable."});}
 }
 function logout(req,res){clearCookie(res);return res.json({success:true});}
@@ -83,9 +86,10 @@ async function profile(req,res){
  try{
   if(s.type==="hotspot"){
    const p=phone(s.phone||s.sub);
-   const records=await db.query("SELECT * FROM hotspot_vouchers WHERE REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p]);
+   const activeTenantId=Number(req.tenantId||req.tenant?.id||1);
+   const records=await db.query("SELECT * FROM hotspot_vouchers WHERE tenant_id=$2 AND REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p,activeTenantId]);
    const v=(records.rows||[]).find(row=>["pending_claim","active","unused"].includes(String(row.status||"").toLowerCase())&&!(row.expires_at&&new Date(row.expires_at).getTime()<=Date.now()))||null;
-   if(!v)return res.status(404).json({success:false,message:"Hotspot account could not be found."});
+   if(!v||Number(v.tenant_id)!==activeTenantId)return res.status(404).json({success:false,message:"Hotspot account could not be found."});
    const routerUsername=normalizeMac(v.mac_address)||normalizeMac(v.username);
    const results=await Promise.allSettled([
      routerUsername?withTimeout(mikrotikService.getHotspotUser(routerUsername),"Hotspot user lookup"):Promise.resolve(null),
@@ -353,6 +357,7 @@ async function sendCustomerOtp(req,res,channel){
   const code=String(crypto.randomInt(100000,1000000));
   const codeHash=hashVerificationCode(channel,target,code);
   const expiresAt=new Date(Date.now()+VERIFICATION_CODE_TTL_MS);
+  const companyName=await require("../services/tenantBrand").getTenantCompanyName();
   await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE channel=$1 AND target=$2 AND consumed_at IS NULL",[channel,target]);
   const inserted=await db.query("INSERT INTO customer_verifications (channel, target, customer_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id",[channel,target,customer.id,codeHash,expiresAt]);
   const rowId=inserted.rows[0]?.id;
@@ -360,7 +365,7 @@ async function sendCustomerOtp(req,res,channel){
    // sendMessage returns {skipped:true} (not a throw) when this tenant has
    // not linked WhatsApp — treat it exactly like a failed send so the code
    // is consumed and the caller is told it was not sent.
-   const sent=await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
+   const sent=await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code,companyName),event:"customer_verification",sensitive:true});
    if(!sent||sent.success===false)throw new Error((sent&&sent.reason)||"WhatsApp is not linked. Connect WhatsApp first.");
   }catch(sendError){
    if(rowId)await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[rowId]);
@@ -529,7 +534,7 @@ async function downloadInvoicePdf(req,res){
   const safeUser=String(customer.username||customer.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
   const stamp=new Date().toISOString().slice(0,7);
   res.setHeader("Content-Type","application/pdf");
-  res.setHeader("Content-Disposition",`attachment; filename="FAZ-Invoice-${safeUser}-${stamp}.pdf"`);
+  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf"`);
   res.setHeader("Cache-Control","no-store");
   return res.send(pdfBuffer);
  }catch(e){console.error("[Customer self-care invoice PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF invoice."});}
@@ -552,7 +557,7 @@ async function downloadReceiptPdf(req,res){
   const pdfBuffer=await invoicePdfService.buildTransactionReceiptPdf({customer,transaction:tx,brand,settings});
   const safeTx=String(tx.trx_id||tx.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
   res.setHeader("Content-Type","application/pdf");
-  res.setHeader("Content-Disposition",`attachment; filename="FAZ-Receipt-${safeTx}.pdf"`);
+  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf"`);
   res.setHeader("Cache-Control","no-store");
   return res.send(pdfBuffer);
  }catch(e){console.error("[Customer self-care receipt PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF receipt."});}

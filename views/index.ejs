@@ -1,11 +1,12 @@
 <%
 const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
 const brandName=String(brand.company_name||"FAZ NETWORK");
-const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:"Maligaon, Sarkar Para, Atwari, Panchagarh"));
-const safeSupportHours=String(brand.support_hours||"09:00 AM – 06:00 PM (7 Days a Week / Daily)");
+const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:""));
+const safeSupportHours=String(brand.support_hours||"");
 const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,"");
 const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
-const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?helpline:"01339932887"));
+const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?helpline:""));
+const safeCanonicalUrl=String(typeof canonicalUrl!=="undefined"?canonicalUrl:"").replace(/\/+$/,"");
 const safeBtrc=String(brand.btrc_license_number||"");
 const isExcludedPublicPlan=value=>/(expired|ex-|disabled|block|default|vpn)/i.test(String(value??""));
 const safePackages=(Array.isArray(typeof packages!=="undefined"?packages:[]) ? packages : []).filter(pkg=>{const name=String(pkg.plan_name||pkg.profile_name||"").trim();return name&&!isExcludedPublicPlan(name)&&Number(pkg.price)>0;});
@@ -22,11 +23,11 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
 <meta property="og:title" content="<%= brandName %> | Fiber Internet & Smart Hotspot">
 <meta property="og:description" content="<%= brandName %> — fast fiber internet and smart hotspot services for home and business.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://faznetwork.com/">
+<meta property="og:url" content="<%= safeCanonicalUrl %>/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="<%= brandName %> | Fiber Internet & Smart Hotspot">
 <meta name="twitter:description" content="<%= brandName %> — fast fiber internet and smart hotspot services for home and business.">
-<link rel="canonical" href="https://faznetwork.com/">
+<link rel="canonical" href="<%= safeCanonicalUrl %>/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -379,7 +380,7 @@ footer .text-slate-300{color:#cbd5e1!important}
         <a href="/new-connection" class="rounded-xl bg-blue-700 px-6 py-3 font-black text-white hover:bg-blue-800">Get Connected</a>
         <a href="#packages" class="rounded-xl border border-slate-300 bg-white px-6 py-3 font-black text-blue-700 hover:border-blue-700">View Packages</a>
       </div>
-      <div class="mt-8 flex flex-wrap gap-6 text-sm text-slate-600"><span>✓ Fiber connectivity</span><span>✓ Support: <%= esc(safeSupportHours) %></span><span>✓ Home &amp; business plans</span></div>
+      <div class="mt-8 flex flex-wrap gap-6 text-sm text-slate-600"><span>✓ Fiber connectivity</span><% if(safeSupportHours){ %><span>✓ Support: <%= esc(safeSupportHours) %></span><% } %><span>✓ Home &amp; business plans</span></div>
     </div>
         <div>
       <img src="/img/hero-fiber-lifestyle.jpg" alt="Happy couple using a laptop and smartphone in a bright living room" width="1200" height="800" class="h-auto w-full rounded-3xl border border-slate-200 object-cover shadow-2xl">
@@ -458,8 +459,8 @@ footer .text-slate-300{color:#cbd5e1!important}
 <footer id="support" class="border-t border-slate-800 bg-[#0b1120]">
   <div class="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:px-8">
     <div><div class="text-xl font-black text-white">FAZ <span class="text-sky-400">NETWORK</span></div><p class="mt-3 text-sm text-slate-300">Fiber Internet &amp; Smart Hotspot services.</p></div>
-    <div><h3 class="font-black text-white">Support</h3><p class="mt-3 text-sm text-slate-300">Helpline: <%= esc(safeHelpline) %><br>Support hours: <%= esc(safeSupportHours) %></p><button id="supportBtnFooter" class="mt-3 text-sm font-bold text-slate-300 hover:text-white">WhatsApp Support</button></div>
-    <div><h3 class="font-black text-white">Office</h3><p class="mt-3 text-sm text-slate-300"><%= esc(safeOfficeAddress) %></p></div>
+    <div><h3 class="font-black text-white">Support</h3><p class="mt-3 text-sm text-slate-300"><% if(safeHelpline){ %>Helpline: <%= esc(safeHelpline) %><br><% } %><% if(safeSupportHours){ %>Support hours: <%= esc(safeSupportHours) %><% } %></p><button id="supportBtnFooter" class="mt-3 text-sm font-bold text-slate-300 hover:text-white">WhatsApp Support</button></div>
+    <% if(safeOfficeAddress){ %><div><h3 class="font-black text-white">Office</h3><p class="mt-3 text-sm text-slate-300"><%= esc(safeOfficeAddress) %></p></div><% } %>
     <div><h3 class="font-black text-white">Quick Links</h3><ul class="mt-3 space-y-2 text-sm text-slate-300"><li><a class="hover:text-white" href="/about">About Us</a></li><li><a class="hover:text-white" href="/coverage">Coverage Area</a></li><li><a class="hover:text-white" href="/network">Network</a></li><li><a class="hover:text-white" href="/contact">Contact &amp; Support</a></li><li><a class="hover:text-white" href="/self-care">Self-Care</a></li><li><a class="hover:text-white" href="/privacy">Privacy Policy</a></li><li><a class="hover:text-white" href="/terms">Terms &amp; Conditions</a></li><li><a class="hover:text-white" href="/compliance">Compliance</a></li><li><a class="hover:text-white" href="/refund">Refund Policy</a></li></ul><% if(safeBtrc){ %><p class="mt-3 text-sm text-slate-300">BTRC Licence: <%= esc(safeBtrc) %></p><% } %></div>
   </div>
   <div class="border-t border-slate-800 py-5 text-center text-xs text-slate-400"><%= esc(copyrightText) %></div>
@@ -509,7 +510,7 @@ footer .text-slate-300{color:#cbd5e1!important}
 </div>
 
 <div id="supportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-4">
-  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black"><%= brandName %> Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><div class="mt-5 space-y-3"><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% if (safeWhatsapp) { %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
+  <div class="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl"><div class="flex justify-between"><h2 class="text-2xl font-black"><%= brandName %> Support</h2><button id="closeSupport" class="text-2xl text-slate-400">×</button></div><% if(safeSupportHours){ %><p class="mt-4 text-slate-500">Support hours: <%= esc(safeSupportHours) %></p><% } %><div class="mt-5 space-y-3"><% if(safeHelpline){ %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="tel:<%= esc(safeHelpline) %>">☎ Call <%= esc(safeHelpline) %></a><% } %><% if (safeWhatsapp) { %><a class="block rounded-xl bg-blue-50 p-4 font-bold text-blue-700" href="https://wa.me/<%= esc(safeWhatsapp) %>" target="_blank" rel="noopener">💬 WhatsApp Support</a><% } %><% if(safeOfficeAddress){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">⌂ <%= esc(safeOfficeAddress) %></div><% } %><% if(safeBtrc){ %><div class="rounded-xl bg-slate-50 p-4 text-sm font-semibold text-slate-700">BTRC License: <%= esc(safeBtrc) %></div><% } %></div></div>
 </div>
 
 <script>

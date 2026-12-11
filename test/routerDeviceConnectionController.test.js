@@ -26,6 +26,7 @@ mockModule('../services/mikrotikService', {
   runtimePool: { invalidate: async () => ({ invalidated: false }), replace: async () => ({}) },
   invalidateConfigCache: () => {}
 });
+mockModule('../services/tenantQuotaService', { checkTenantQuota: async () => ({ allowed: true }) });
 
 const controller = require('../controllers/routerDeviceController');
 const validInput = { router_name: 'edge-router', host: '192.0.2.10', api_port: 8728, username: 'api', password: 'secret', timeout: 5000 };
@@ -175,4 +176,57 @@ test('a changed setting cannot consume a connection test result for the old sett
   }, saveRes);
   assert.equal(saveRes.statusCode, 409);
   assert.equal(saveRes.body.code, 'CONNECTION_TEST_REQUIRED');
+});
+
+// P2-24: a connection-verification token is bound to the issuing tenant.
+// A token issued on tenant 2 must not authorize a device save on tenant 1.
+test('a connection test token issued on one tenant cannot save a device on another tenant', async () => {
+  // Reset the strict per-test mocks an earlier test installed.
+  mockDb.query = async () => ({ rows: [], rowCount: 0 });
+  mockDb.withTransaction = async fn => fn({ query: async () => ({ rows: [], rowCount: 0 }) });
+  routerService.testConnection = async () => ({
+    status: 'online', identity: 'edge-router', api_type: 'native_api',
+    host: '192.0.2.10', api_port: 8728, use_ssl: false
+  });
+  const testRes = response();
+  await controller.testConnection({ body: validInput, tenantId: 2 }, testRes);
+  assert.ok(testRes.body.verification_token, 'test must issue a token');
+
+  const crossRes = response();
+  await controller.addDevice({
+    body: { ...validInput, verification_token: testRes.body.verification_token },
+    tenantId: 1
+  }, crossRes);
+  assert.equal(crossRes.statusCode, 409);
+  assert.equal(crossRes.body.code, 'CONNECTION_TEST_REQUIRED');
+
+  // Same tenant consumes fine.
+  const testRes2 = response();
+  await controller.testConnection({ body: validInput, tenantId: 2 }, testRes2);
+  const sameRes = response();
+  await controller.addDevice({
+    body: { ...validInput, verification_token: testRes2.body.verification_token },
+    tenantId: 2
+  }, sameRes);
+  assert.equal(sameRes.statusCode, 201);
+  assert.equal(sameRes.body.success, true);
+});
+
+// P2-25: the router activation advisory lock is keyed by tenant, so a
+// tenant-2 activation never serializes against a tenant-1 activation.
+test('router activation advisory lock carries the tenant id as second key', async () => {
+  const seen = [];
+  mockDb.withTransaction = async fn => fn({
+    query: async (sql, params = []) => {
+      seen.push({ sql, params });
+      return { rows: [], rowCount: 0 };
+    }
+  });
+  const res = response();
+  await controller.activateDevice({ params: { id: '7' }, tenantId: 2 }, res);
+  const lock = seen.find((c) => c.sql.includes('pg_advisory_xact_lock'));
+  assert.ok(lock, 'advisory lock must be taken');
+  assert.match(lock.sql, /pg_advisory_xact_lock\(71420531, \$1\)/);
+  assert.deepEqual(lock.params, [2]);
+  assert.equal(res.statusCode, 404, 'no router row in the mock, so activation 404s after locking');
 });

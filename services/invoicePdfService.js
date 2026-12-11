@@ -3,6 +3,7 @@
 const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
+const tenantContext = require("./tenantContext");
 
 const LOGO_FETCH_TIMEOUT_MS = 3000;
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
@@ -52,11 +53,14 @@ async function resolveBrandLogoBuffer(logoUrl) {
     }
 
     // 2. Brand-media URL - bytes live in PostgreSQL (brand_assets, bytea).
+    // P2-21: bind the read to the current tenant explicitly instead of
+    // relying on ALS rewriting alone.
     const mediaMatch = raw.match(/^\/api\/brand-media\/([a-z0-9_]+)$/i);
     if (mediaMatch) {
       try {
         const db = require("../db");
-        const result = await db.query("SELECT mime, data FROM brand_assets WHERE slot=$1 LIMIT 1", [mediaMatch[1]]);
+        const tenantId = tenantContext.getCurrentTenantId();
+        const result = await db.query("SELECT mime, data FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1", [tenantId, mediaMatch[1]]);
         const row = (result.rows || [])[0];
         if (!row || !row.data) return null;
         const mime = String(row.mime || "").toLowerCase();
@@ -250,7 +254,7 @@ async function buildDocument({ brand = {}, settings = {}, customer, doc }) {
       pdf.on("end", () => resolve(Buffer.concat(chunks)));
       pdf.on("error", reject);
 
-      const companyName = String(brand.company_name || settings.company_name || "FAZ NETWORK").trim();
+      const companyName = String(brand.company_name || settings.company_name || "").trim();
       const officeAddress = String(brand.office_address || settings.office_address || "").trim();
       const supportPhone = String(brand.support_phone || settings.support_phone || "").trim();
       const btrcLicense = String(brand.btrc_license_number || settings.btrc_license_number || "").trim();

@@ -6,7 +6,10 @@ const crypto = require("crypto");
 // Signed public PDF links (no login required).
 //
 // Token format: <base64url(payload)>.<base64url(hmac-sha256(payload))>
-// payload = JSON { c: customerId (internal id), t: trxId or "", exp: unix seconds }
+// payload = JSON { c: customerId (internal id), t: trxId or "", tenant: tenantId, exp: unix seconds }
+// The tenant is bound into the token: a link minted for tenant 2 is only
+// valid on tenant 2's host. verifyInvoicePdfToken returns it so the
+// download handler can reject a token presented on the wrong tenant.
 // The HMAC key is domain-separated from the customer session secret so a
 // session token can never be replayed as an invoice link (and vice versa).
 // No secret configured -> links cannot be created or verified (fail closed).
@@ -30,14 +33,16 @@ function invoiceLinkSecret() {
   return crypto.createHmac("sha256", root).update("faznetwork:invoice-pdf-v1").digest("hex");
 }
 
-function createInvoicePdfToken({ customerId, txId = "", ttlSeconds = TOKEN_TTL_SECONDS } = {}) {
+function createInvoicePdfToken({ customerId, txId = "", tenantId = null, ttlSeconds = TOKEN_TTL_SECONDS } = {}) {
   const secret = invoiceLinkSecret();
   if (!secret) return "";
   const id = String(customerId || "").trim();
   if (!id) return "";
+  const tid = Number(tenantId);
   const payload = Buffer.from(JSON.stringify({
     c: id,
     t: String(txId || "").trim(),
+    tenant: Number.isSafeInteger(tid) && tid >= 1 ? tid : null,
     exp: Math.floor(Date.now() / 1000) + Math.max(60, Number(ttlSeconds) || TOKEN_TTL_SECONDS)
   })).toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
@@ -63,14 +68,27 @@ function verifyInvoicePdfToken(token) {
   }
   if (!data || typeof data !== "object") return null;
   if (!data.c || !Number.isFinite(Number(data.exp)) || Number(data.exp) <= Math.floor(Date.now() / 1000)) return null;
-  return { customerId: String(data.c), txId: String(data.t || "") };
+  const tenantId = Number(data.tenant);
+  return {
+    customerId: String(data.c),
+    txId: String(data.t || ""),
+    tenantId: Number.isSafeInteger(tenantId) && tenantId >= 1 ? tenantId : null
+  };
 }
 
 // Dynamic base URL — same precedence as the PGW resolver
 // (services/pgw/index.js resolveBaseUrl): configured public_base_url first,
-// then PUBLIC_BASE_URL / APP_BASE_URL / BASE_URL / APP_URL, then the request
-// origin. Never a hardcoded domain.
+// then the request origin. For a tenant (tenant_id > 1) a global env var
+// must NEVER win: PUBLIC_BASE_URL=https://faznetwork.com would point every
+// tenant-2 link at the root host, where the scoped lookup 404s. With no
+// request (cron / background) a tenant falls back to its canonical
+// subdomain https://<slug>.<baseDomain>. Root keeps the old precedence
+// (configured, env, request origin).
 async function resolvePublicBaseUrl(req) {
+  const tenantContext = require("./tenantContext");
+  const requestTenantId = Number(
+    req?.tenantId || req?.tenant?.id || tenantContext.getTenantId() || 1
+  );
   let configured = "";
   try {
     const appSettings = require("./appSettings");
@@ -79,17 +97,38 @@ async function resolvePublicBaseUrl(req) {
   } catch (_) {
     configured = "";
   }
-  if (!configured) {
-    configured = String(
-      process.env.PUBLIC_BASE_URL ||
-      process.env.APP_BASE_URL ||
-      process.env.BASE_URL ||
-      process.env.APP_URL ||
-      ""
-    ).trim();
-  }
   configured = configured.replace(/\/+$/, "");
   if (configured && /^https?:\/\//i.test(configured)) return configured;
+  if (requestTenantId > 1) {
+    if (req) {
+      const proto = String(req.headers?.["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+      const host = String(req.headers?.["x-forwarded-host"] || (typeof req.get === "function" ? req.get("host") : req.headers?.host) || "").split(",")[0].trim();
+      if (host) return `${proto}://${host}`;
+    }
+    try {
+      const db = require("../db");
+      const row = await db.query("SELECT slug FROM tenants WHERE id=$1 LIMIT 1", [requestTenantId]);
+      const slug = String(row.rows?.[0]?.slug || "").trim();
+      if (slug) {
+        const { resolveBaseDomain } = require("../middleware/tenantResolver");
+        const baseDomain = resolveBaseDomain(req);
+        if (baseDomain && baseDomain !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(baseDomain)) {
+          return `https://${slug}.${baseDomain}`;
+        }
+      }
+    } catch (_) {
+      // No slug/base domain resolvable: no link rather than a wrong-host one.
+    }
+    return "";
+  }
+  const envConfigured = String(
+    process.env.PUBLIC_BASE_URL ||
+    process.env.APP_BASE_URL ||
+    process.env.BASE_URL ||
+    process.env.APP_URL ||
+    ""
+  ).trim().replace(/\/+$/, "");
+  if (envConfigured && /^https?:\/\//i.test(envConfigured)) return envConfigured;
   if (req) {
     const proto = String(req.headers?.["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
     const host = String(req.headers?.["x-forwarded-host"] || (typeof req.get === "function" ? req.get("host") : req.headers?.host) || "").split(",")[0].trim();
@@ -117,8 +156,8 @@ function resolvePublicBaseUrlSync(req) {
   return "";
 }
 
-function buildInvoicePdfLinkSync({ req, customerId, txId = "", ttlSeconds } = {}) {
-  const token = createInvoicePdfToken({ customerId, txId, ttlSeconds });
+function buildInvoicePdfLinkSync({ req, customerId, txId = "", tenantId = null, ttlSeconds } = {}) {
+  const token = createInvoicePdfToken({ customerId, txId, tenantId, ttlSeconds });
   if (!token) return "";
   const base = resolvePublicBaseUrlSync(req);
   if (!base) return "";
@@ -131,8 +170,8 @@ function buildSelfCareLinkSync({ req } = {}) {
   return `${base}/customer/dashboard`;
 }
 
-async function buildInvoicePdfLink({ req, customerId, txId = "", ttlSeconds } = {}) {
-  const token = createInvoicePdfToken({ customerId, txId, ttlSeconds });
+async function buildInvoicePdfLink({ req, customerId, txId = "", tenantId = null, ttlSeconds } = {}) {
+  const token = createInvoicePdfToken({ customerId, txId, tenantId, ttlSeconds });
   if (!token) return "";
   const base = await resolvePublicBaseUrl(req);
   if (!base) return "";

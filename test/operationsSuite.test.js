@@ -32,6 +32,8 @@ test("1. Stock Inventory: atomic movement prevents negative stock and fires low-
   };
 
   // Issue 4 -> stock becomes 2 (<= threshold 3) -> triggers low stock alert
+
+  // Issue 4 -> stock becomes 2 (<= threshold 3) -> triggers low stock alert
   const res = await inventoryService.recordMovement(
     { itemId: 1, movementType: "assign_customer", quantity: 4, serialOrMac: "AA:BB:CC:11:22:33", ownershipType: "company_asset" },
     { withTransaction, notify: async (item) => { lowAlerts.push(item); } }
@@ -179,4 +181,56 @@ test("4. Branded PDF Invoice Generator produces a valid PDF buffer", async () =>
   assert.ok(Buffer.isBuffer(buf));
   assert.ok(buf.length > 1000, "PDF buffer should contain full rendered invoice content");
   assert.equal(buf.subarray(0, 5).toString("ascii"), "%PDF-");
+});
+
+test("P2-28: stock movement refuses a customer or technician that does not exist in this tenant", async () => {
+  let stock = 10;
+  const withTransaction = async (fn) => {
+    const tx = {
+      query: async (sql, params = []) => {
+        const s = String(sql);
+        if (s.includes("SELECT * FROM inventory_items WHERE id=$1 FOR UPDATE")) {
+          return { rows: [{ id: 1, name: "EPON ONU", category: "onu", unit: "pcs", quantity_in_stock: stock, low_stock_threshold: 3 }] };
+        }
+        if (s.includes("UPDATE inventory_items SET quantity_in_stock")) {
+          stock = params[1];
+          return { rows: [{ id: 1, name: "EPON ONU", quantity_in_stock: stock, low_stock_threshold: 3 }] };
+        }
+        // Tenant-scoped lookups: only customer 5 and technician 7 exist here.
+        if (s.includes("FROM customers WHERE id=$1")) {
+          return { rows: params[0] === 5 ? [{ id: 5 }] : [], rowCount: params[0] === 5 ? 1 : 0 };
+        }
+        if (s.includes("FROM admin_users WHERE id=$1")) {
+          return { rows: params[0] === 7 ? [{ id: 7 }] : [], rowCount: params[0] === 7 ? 1 : 0 };
+        }
+        if (s.includes("INSERT INTO inventory_movements")) {
+          return { rows: [{ id: 100, item_id: params[0] }] };
+        }
+        return { rows: [] };
+      }
+    };
+    // Real transactions roll back the stock update on validation failure.
+    const snapshot = stock;
+    try {
+      return await fn(tx);
+    } catch (err) {
+      stock = snapshot;
+      throw err;
+    }
+  };
+
+  await assert.rejects(
+    inventoryService.recordMovement({ itemId: 1, movementType: "assign_customer", quantity: 1, customerId: 999 }, { withTransaction }),
+    (err) => err.statusCode === 400 && /customer/i.test(err.message)
+  );
+  await assert.rejects(
+    inventoryService.recordMovement({ itemId: 1, movementType: "issue_tech", quantity: 1, technicianId: 888 }, { withTransaction }),
+    (err) => err.statusCode === 400 && /staff/i.test(err.message)
+  );
+  const ok = await inventoryService.recordMovement(
+    { itemId: 1, movementType: "assign_customer", quantity: 1, customerId: 5, technicianId: 7 },
+    { withTransaction, notify: async () => {} }
+  );
+  assert.equal(ok.movement.id, 100);
+  assert.equal(stock, 9);
 });

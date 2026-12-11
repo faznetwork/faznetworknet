@@ -346,7 +346,7 @@ body{background:#ebeeea;font-family:Segoe UI,Arial,sans-serif;color:#0f172a}.her
    <div class="d-flex justify-content-between gap-3 py-1"><dt class="text-muted fw-semibold small">Date</dt><dd id="receiptDate" class="mb-0 text-end fw-bold">—</dd></div>
    <div id="receiptBalanceRow" class="d-none"><div class="d-flex justify-content-between gap-3 py-1"><dt class="text-muted fw-semibold small">Balance After</dt><dd id="receiptBalance" class="mb-0 text-end fw-bold">—</dd></div></div>
   </dl>
-  <p id="receiptFooter" class="mt-4 pt-3 border-top text-center text-muted small mb-0">Maligaon, Sarkar Para, Atwari, Panchagarh | Support: 09:00 AM – 06:00 PM</p>
+  <p id="receiptFooter" class="mt-4 pt-3 border-top text-center text-muted small mb-0"><% if(brand.office_address){ %><%= brand.office_address %><% if(brand.support_hours){ %> | Support: <%= brand.support_hours %><% } %><% } else if(brand.support_hours){ %>Support: <%= brand.support_hours %><% } %></p>
   <button id="receiptPrintBtn" type="button" class="btn btn-primary w-100 mt-3"><span data-key="print_save_pdf">Print / Save PDF</span></button>
  </div>
 </div>

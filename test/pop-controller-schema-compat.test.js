@@ -329,3 +329,17 @@ test('startup schema bootstrap accepts reseller_voucher subscriber type', () => 
   const schema = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
   assert.match(schema, /hotspot_vouchers_subscriber_type_check[\s\S]*?reseller_voucher/);
 });
+
+test('P2-29: POP directory never lists POPs of a soft-deleted reseller', async t => {
+  const calls = [];
+  t.mock.method(db, 'query', async (sql, values) => {
+    calls.push({ sql, values });
+    if (sql.includes('to_regclass')) return { rows: [{ available: false }] };
+    return { rows: [] };
+  });
+  const res = responseRecorder();
+  await controller.list({ auth: { role: 'super_admin' } }, res);
+  assert.equal(res.statusCode, 200);
+  const directorySql = calls[1].sql;
+  assert.match(directorySql, /INNER JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
+});

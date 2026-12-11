@@ -183,7 +183,8 @@ function loadPppoeController(recorded) {
   };
   const db = {
     getPool() { return { async connect() { return client; } }; },
-    async query() { return { rows: [] }; }
+    async query() { return { rows: [] }; },
+    async withTransaction(fn) { return fn(client); }
   };
   const file = path.resolve(__dirname, "../controllers/pppoeController.js");
   return loadModule(file, {
@@ -206,10 +207,11 @@ test("ingest stamps last_seen_at for every observed session and nobody else", as
   const ingest = controller.syncSessions[1];
   assert.equal(typeof ingest, "function");
   const res = recorder();
-  await ingest(ingestReq([
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.runWithTenant(1, () => ingest(ingestReq([
     { username: "10015", address: "10.20.0.238", uptime: "2h40m", service: "pppoe", bytesIn: 100, bytesOut: 200, callerId: "BC:E0:01:AF:F7:C7" },
     { username: "10016", address: "10.20.0.239", uptime: "1h", service: "pppoe", bytesIn: 0, bytesOut: 0, callerId: null }
-  ]), res);
+  ]), res));
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
   const stamps = recorded.filter((q) => q.sql.includes("SET last_seen_at=NOW()"));
@@ -225,10 +227,26 @@ test("ingest with an empty snapshot stamps nobody", async () => {
   const recorded = [];
   const controller = loadPppoeController(recorded);
   const res = recorder();
-  await controller.syncSessions[1](ingestReq([]), res);
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.runWithTenant(1, () => controller.syncSessions[1](ingestReq([]), res));
   assert.equal(res.statusCode, 200);
   const stamps = recorded.filter((q) => q.sql.includes("SET last_seen_at=NOW()"));
   assert.equal(stamps.length, 0);
+});
+
+test("ingest fails closed with 503 and writes nothing when no tenant is resolved", async () => {
+  const recorded = [];
+  const controller = loadPppoeController(recorded);
+  const res = recorder();
+  // No runWithTenant here: the push arrived on a host the resolver did not
+  // attribute to any tenant. The old raw-pool fallback would have wiped
+  // every tenant's live sessions and stored the snapshot as tenant 1.
+  await controller.syncSessions[1](ingestReq([
+    { username: "10015", address: "10.20.0.238", uptime: "2h40m", service: "pppoe", bytesIn: 100, bytesOut: 200, callerId: null }
+  ]), res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.success, false);
+  assert.equal(recorded.length, 0, "no DELETE/INSERT may run without a tenant");
 });
 
 // ---------------- full 360 page (views/customer-profile.ejs) ----------------

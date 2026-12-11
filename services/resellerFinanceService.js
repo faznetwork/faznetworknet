@@ -85,7 +85,11 @@ async function post(input, mode) {
   const reference = normalizeOptional(input.externalReference, 'external reference', 120);
   const notes = normalizeOptional(input.notes, 'notes', 2000);
   return db.withTransaction(async client => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+    // P2-25: namespace the lock by tenant. The replay lookup is ALS-scoped,
+    // but the bare idempotency key would serialize a tenant-2 posting
+    // against an unrelated tenant-1 posting with the same key.
+    const tenantId = require('./tenantContext').getCurrentTenantId();
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId + ':' + key]);
     const prior = await client.query(
       'SELECT id,COALESCE(account_id,billing_account_id) AS account_id,reseller_id,account_type,entry_type,amount,settlement_id,idempotency_key ' +
       'FROM public.reseller_ledger_entries WHERE idempotency_key=$1 LIMIT 1',

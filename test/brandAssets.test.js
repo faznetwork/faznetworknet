@@ -45,15 +45,16 @@ function installBrandMock() {
   const answer = async (sql, params = []) => {
     seen.push({ sql, params });
     if (sql.startsWith("INSERT INTO brand_assets")) {
-      brand.set(params[0], { mime: params[1], data: params[2], size_bytes: params[3] });
+      // P2-21: brand writes always bind tenant_id explicitly (params[0]).
+      brand.set(params[0] + ":" + params[1], { mime: params[2], data: params[3], size_bytes: params[4] });
       return { rows: [] };
     }
     if (sql.startsWith("DELETE FROM brand_assets")) {
-      brand.delete(params[0]);
+      brand.delete(params[0] + ":" + params[1]);
       return { rows: [] };
     }
     if (sql.startsWith("SELECT mime, data, size_bytes FROM brand_assets")) {
-      const stored = brand.get(params[0]);
+      const stored = brand.get(params[0] + ":" + params[1]);
       return { rows: stored ? [{ mime: stored.mime, data: stored.data, size_bytes: stored.size_bytes }] : [] };
     }
     if (sql.startsWith("SELECT value FROM app_settings")) {
@@ -79,7 +80,7 @@ test("brand upload stores bytes in PostgreSQL and sets the settings key to the s
     assert.equal(res.payload.url, "/api/brand-media/logo");
     assert.equal(res.payload.key, "logo_url");
     assert.equal(installed.settings.get("logo_url"), "/api/brand-media/logo");
-    const stored = installed.brand.get("logo");
+    const stored = installed.brand.get("1:logo");
     assert.ok(stored, "bytes must be stored in brand_assets");
     assert.ok(stored.data.equals(tinyPng), "stored bytes must equal the uploaded bytes");
     assert.equal(stored.mime, "image/png");
@@ -96,7 +97,7 @@ test("brand upload maps avatar and favicon to their slots and keys", async () =>
     assert.equal(avatarRes.statusCode, 201);
     assert.equal(avatarRes.payload.url, "/api/brand-media/admin_avatar");
     assert.equal(avatarRes.payload.key, "admin_avatar_url");
-    assert.equal(installed.brand.get("admin_avatar").mime, "image/jpeg");
+    assert.equal(installed.brand.get("1:admin_avatar").mime, "image/jpeg");
     const faviconRes = mockRes();
     await brandAssetController.save({ params: { asset: "favicon" }, file: pngFile() }, faviconRes);
     assert.equal(faviconRes.statusCode, 201);
@@ -239,7 +240,7 @@ test("portal logo upload stores bytes in PG and sets the column to the /api URL"
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.portal_logo_url, "/api/brand-media/portal_logo");
     assert.equal(installed.state.row.portal_logo_url, "/api/brand-media/portal_logo");
-    assert.ok(installed.brand.get("portal_logo").data.equals(tinyPng));
+    assert.ok(installed.brand.get("1:portal_logo").data.equals(tinyPng));
   } finally { installed.restore(); }
 });
 
@@ -270,7 +271,7 @@ test("portal deletes clear the column AND the brand_assets row", async () => {
     await portalController.deleteLogo({}, logoRes);
     assert.equal(logoRes.payload.portal_logo_url, null);
     assert.equal(installed.state.row.portal_logo_url, null);
-    assert.ok(!installed.brand.has("portal_logo"), "portal_logo bytes must be deleted");
+    assert.ok(!installed.brand.has("1:portal_logo"), "portal_logo bytes must be deleted");
     const bannerRes = mockRes();
     await portalController.deleteBanner({}, bannerRes);
     assert.equal(bannerRes.payload.banner_url, null);

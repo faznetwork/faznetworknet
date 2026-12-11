@@ -1,4 +1,5 @@
 const db = require("../db");
+const {brandFilePrefix}=require("../services/tenantBrand");
 const { normalizeUsername, createActiveSessionMap, findActiveSession } = require("../utils/activeSessionMatching");
 const mikrotikService = require("../services/mikrotikService");
 const routerStatusProber = require("../services/routerStatusProber");
@@ -643,7 +644,8 @@ async function createCustomer(req, res) {
         const durationLabel = formatDurationLabel(customer.activationDate, customer.expirationDate, req.body?.durationLabel || req.body?.duration_label);
         const pkgLabel = customer.packageName || customer.profile || customer.effectiveProfile;
         const notifyTarget = customer.whatsappPhone || customer.phone;
-        const msg = "Welcome to FAZ NETWORK, " + (customer.fullName || customer.username) +
+        const companyName = await require("../services/tenantBrand").getTenantCompanyName();
+        const msg = "Welcome to " + companyName + ", " + (customer.fullName || customer.username) +
           ". Your PPPoE package (" + pkgLabel + (durationLabel ? " — " + durationLabel : "") +
           ") is active. Username: " + customer.username + ". Expiry: " + customer.expirationDate + ".";
         const dispatch = require("../services/notificationDispatcher").dispatchNotification({
@@ -1187,9 +1189,10 @@ async function publicCustomerLogin(req,res){
 
     const profile=clean(mtSecret?.profile||dbUser?.profile||dbUser?.linked_profile_name||dbUser?.package_name||"-",100);
     const packageName=clean(dbUser?.linked_plan_name||dbUser?.package_name||profile,100);
-    const supportPhone=clean(process.env.SUPPORT_PHONE||process.env.CONTACT_PHONE||"01339932887",40);
-    const officeAddress=clean(process.env.OFFICE_ADDRESS||"FAZ NETWORK Office — Please contact support for the current office address.",300);
-    const whatsappNumber=clean(process.env.SUPPORT_WHATSAPP||supportPhone,40).replace(/\D/g,"");
+    const portalBrand=await require("../services/appSettings").getBrandSettings().catch(()=>({}));
+    const supportPhone=clean(portalBrand.support_phone||process.env.SUPPORT_PHONE||process.env.CONTACT_PHONE||"",40);
+    const officeAddress=clean(portalBrand.office_address||process.env.OFFICE_ADDRESS||"",300);
+    const whatsappNumber=clean(portalBrand.whatsapp_number||process.env.SUPPORT_WHATSAPP||supportPhone,40).replace(/\D/g,"");
     const rechargeUrl=String(process.env.RECHARGE_URL||"").trim();
 
     req.session.customerUser={
@@ -1331,9 +1334,10 @@ async function markPaid(req,res){
     await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[paidTrxId,paidAmount,username,paidPhone]);
     const paidCustomer=customer||{id:null,package_name:routerUser?.profile||activeProfile};
     if(paidCustomer.id)await logAuditAction({customerId:paidCustomer.id,adminId:getAdminId(req),action:"RENEW",details:{message:"Bill marked as paid; restored package profile and reset active session",paidUntil,package:paidCustomer.package_name,profile:activeProfile,amount:paidAmount,method:"cash",trxId:paidTrxId},ipAddress:getIpAddress(req)});
-    const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:customer||null,transaction:{trx_id:paidTrxId,channel:"cash",amount:paidAmount,status:"PAID",created_at:new Date()},event:"payment",req});
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
+    const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:customer||null,transaction:{trx_id:paidTrxId,channel:"cash",amount:paidAmount,status:"PAID",created_at:new Date()},event:"payment",req});
     const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-    require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"payment",customer:customer||routerUser,to:paidCustomer.phone||routerUser?.phone||paidCustomer.mobile||paidCustomer.account_phone||paidCustomer.mobile_number||paidCustomer.contact_no,username,message:"Your FAZ NETWORK bill is marked paid. Service active until "+paidUntil+"."+pdfSuffix,variables:{name:paidCustomer.full_name||paidCustomer.fullName||username,username,amount:paidCustomer.monthly_bill,gateway:"manual collection",new_expiry_date:paidUntil}});
+    require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"payment",customer:customer||routerUser,to:paidCustomer.phone||routerUser?.phone||paidCustomer.mobile||paidCustomer.account_phone||paidCustomer.mobile_number||paidCustomer.contact_no,username,message:"Your "+companyName+" bill is marked paid. Service active until "+paidUntil+"."+pdfSuffix,variables:{name:paidCustomer.full_name||paidCustomer.fullName||username,username,amount:paidCustomer.monthly_bill,gateway:"manual collection",new_expiry_date:paidUntil}});
     return res.json({success:true,username,paidUntil,profile:activeProfile,message:`Bill marked as paid. Package profile restored until ${paidUntil}; active session reset.`});
   }catch(error){return errorResponse(res,error);}
 }
@@ -1362,9 +1366,10 @@ async function renew(req,res){
     const trxId="CASH-"+Date.now()+"-"+(customer?.id||username);
     await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[trxId,paidAmount,username,phone]);
     await logAuditAction({customerId:customer?.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${paidAmount.toFixed(2)} via cash (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount:paidAmount,method:"cash",trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
-    const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:customer||null,transaction:{trx_id:trxId,channel:"cash",amount:paidAmount,status:"PAID",created_at:new Date()},event:"renewal",req});
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
+    const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:customer||null,transaction:{trx_id:trxId,channel:"cash",amount:paidAmount,status:"PAID",created_at:new Date()},event:"renewal",req});
     const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-    const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"renewal",customer:customer||routerUser,to:customer?.whatsapp_phone||customer?.whatsapp||customer?.phone||customer?.mobile||customer?.account_phone||customer?.mobile_number||customer?.contact_no||routerUser?.whatsapp_phone||routerUser?.whatsapp||routerUser?.phone||routerUser?.mobile||routerUser?.account_phone||routerUser?.mobile_number||routerUser?.contact_no||phone,username,message:"Your FAZ NETWORK service renewal is complete. New expiry: "+newExpDate+"."+pdfSuffix,variables:{name:fullName||username,username,amount:paidAmount,gateway:"cash",trx_id:trxId,new_expiry_date:newExpDate}});notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] All Customer notification delivery failed:",JSON.stringify({username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] All Customer notification result:",JSON.stringify({username,results:result?.results||[]}));});
+    const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"renewal",customer:customer||routerUser,to:customer?.whatsapp_phone||customer?.whatsapp||customer?.phone||customer?.mobile||customer?.account_phone||customer?.mobile_number||customer?.contact_no||routerUser?.whatsapp_phone||routerUser?.whatsapp||routerUser?.phone||routerUser?.mobile||routerUser?.account_phone||routerUser?.mobile_number||routerUser?.contact_no||phone,username,message:"Your "+companyName+" service renewal is complete. New expiry: "+newExpDate+"."+pdfSuffix,variables:{name:fullName||username,username,amount:paidAmount,gateway:"cash",trx_id:trxId,new_expiry_date:newExpDate}});notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] All Customer notification delivery failed:",JSON.stringify({username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] All Customer notification result:",JSON.stringify({username,results:result?.results||[]}));});
     return res.json({success:true,username,newExpDate,message:`User ${username} renewed until ${newExpDate}`});
   }catch(error){return errorResponse(res,error);}
 }
@@ -1457,7 +1462,18 @@ async function removeCustomer(req,res){
           "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='invoices' AND column_name='customer_id' LIMIT 1"
         );
         if(invoiceCustomerColumn.rows.length){
-          await client.query("DELETE FROM invoices WHERE customer_id=$1",[customerId]);
+          // P2-20: invoices is not in TENANT_SCOPED_TABLES, so the rewriter
+          // never scopes this delete. Bind it to the current tenant
+          // explicitly when the column exists; customerId is globally
+          // unique, so the unfiltered form stays as the legacy fallback.
+          const invoiceTenantColumn=await client.query(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='invoices' AND column_name='tenant_id' LIMIT 1"
+          );
+          if(invoiceTenantColumn.rows.length){
+            await client.query("DELETE FROM invoices WHERE customer_id=$1 AND tenant_id=$2",[customerId,Number(req.tenantId||req.tenant?.id||1)]);
+          }else{
+            await client.query("DELETE FROM invoices WHERE customer_id=$1",[customerId]);
+          }
         }
       }
 
@@ -1513,6 +1529,7 @@ async function updateCustomer(req,res){
   if(requestedPopId?.invalid||(hasPopAssignment&&requestedPopId===null))return res.status(400).json({success:false,message:'A valid positive integer POP ID is required.'});
   if(!id)return res.status(400).json({success:false,message:"Customer ID or username is required."});
   try{
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const selectedUsername=clean(body.username,100);
     let current;
     if(selectedUsername && selectedUsername.toLowerCase()===id.toLowerCase()){
@@ -1700,8 +1717,8 @@ async function updateCustomer(req,res){
     await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"UPDATE_INFO",details:{message:"Updated customer profile details",previous:{name:row.full_name,phone:row.phone,username:row.username,package:row.package_name,profile:row.profile,area:row.area_zone,expirationDate:row.expiration_date,billingCycle:row.billing_cycle,billingDurationDays:row.billing_duration_days,billingExpiryOverride:row.billing_expiry_override},next:{name:fullName,phone,username,package:packageDefinition.name,profile:profileName,area:areaZone,expirationDate,billingCycle,billingDurationDays,billingExpiryOverride,billingStatus:nextBillingStatus}},ipAddress:getIpAddress(req)});
     if(packageChanged) await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"CHANGE_PACKAGE",details:{message:`Package changed from ${row.package_name||row.profile} to ${packageDefinition.name}`,previousPackage:row.package_name,previousProfile:row.profile,newPackage:packageDefinition.name,newProfile:profileName},ipAddress:getIpAddress(req)});
     const previousStatus=String(row.status||"").toLowerCase();
-    if(requestedAccountStatus==="expired"&&previousStatus!=="expired")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"expired",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার FAZ NETWORK ইন্টারনেট সংযোগের মেয়াদ শেষ হয়েছে। পুনরায় চালু করতে রিনিউ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,new_expiry_date:expirationDate,package:packageDefinition.name}});
-    if(requestedAccountStatus==="suspended"&&previousStatus!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার FAZ NETWORK ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,package:packageDefinition.name}});
+    if(requestedAccountStatus==="expired"&&previousStatus!=="expired")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"expired",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগের মেয়াদ শেষ হয়েছে। পুনরায় চালু করতে রিনিউ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,new_expiry_date:expirationDate,package:packageDefinition.name}});
+    if(requestedAccountStatus==="suspended"&&previousStatus!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,package:packageDefinition.name}});
     return res.json({success:true,message:"Customer profile saved and synchronized with MikroTik.",customer:result.rows[0],kicked:packageChanged});
   }catch(error){return errorResponse(res,error);}
 }
@@ -2002,7 +2019,7 @@ async function unlockCustomerMac(req,res){
     return res.json({success:true,locked:false,lockedMac:"",previousMac:result.previousMac||null,message:"MAC lock removed. The customer can now connect from a new router — lock it again once the new router is online."});
   }catch(error){return errorResponse(res,error);}
 }
-async function toggleCustomerStatus(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id]);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার FAZ NETWORK ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
+async function toggleCustomerStatus(req,res){try{const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id]);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
 async function renewCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays);
     // Always restore the configured package profile, never EXPIRED.
     const activeProfile=clean(payload.package?.profileName||payload.customer.profile,100);
@@ -2013,15 +2030,16 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const notificationName=payload.customer.name||payload.customer.fullName||payload.customer.username;
     const packageName=payload.package?.name||payload.package?.planName||payload.customer.packageName||payload.customer.profile||"";
-    const pdfNotify=require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:payload.customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
+    const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:payload.customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
     const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({
       userType:"pppoe",
       event:"renewal",
       customer:payload.customer,
       to:payload.customer.whatsapp_phone||payload.customer.whatsapp||payload.customer.phone||payload.customer.mobile||payload.customer.account_phone||payload.customer.mobile_number||payload.customer.contact_no,
             username:payload.customer.username,
-      message:"আপনার FAZ NETWORK সংযোগ নবায়ন সম্পন্ন হয়েছে। নতুন মেয়াদ: "+newExpDate+"। ধন্যবাদ।"+pdfSuffix,
+      message:"আপনার "+companyName+" সংযোগ নবায়ন সম্পন্ন হয়েছে। নতুন মেয়াদ: "+newExpDate+"। ধন্যবাদ।"+pdfSuffix,
       variables:{name:notificationName,username:payload.customer.username,package:packageName,package_name:packageName,amount,gateway:method,trx_id:trxId,new_expiry_date:newExpDate,expiry_date:newExpDate}
     });
     notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] Customer 360 notification delivery failed:",JSON.stringify({username:payload.customer.username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] Customer 360 notification result:",JSON.stringify({username:payload.customer.username,results:result?.results||[]}));});
@@ -2115,6 +2133,7 @@ async function listPackageChangeRequests(req, res) {
 
 async function approvePackageChangeRequest(req, res) {
   try {
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const requestId = Number(String(req.params.id || "").trim());
     if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid package change request id is required." });
     const found = await db.query("SELECT * FROM package_change_requests WHERE id=$1 LIMIT 1", [requestId]);
@@ -2162,7 +2181,7 @@ async function approvePackageChangeRequest(req, res) {
     });
     await notifyRequestDecision(
       payload.customer,
-      "FAZ NETWORK: Your package change request was approved. Your plan is now " + plan.plan_name + " (৳" + Number(plan.price || 0).toFixed(2) + "/mo). Thank you!",
+      (companyName?companyName+": ":"")+"Your package change request was approved. Your plan is now " + plan.plan_name + " (৳" + Number(plan.price || 0).toFixed(2) + "/mo). Thank you!",
       "package_change_request"
     );
     return res.json({
@@ -2177,6 +2196,7 @@ async function approvePackageChangeRequest(req, res) {
 
 async function rejectPackageChangeRequest(req, res) {
   try {
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const requestId = Number(String(req.params.id || "").trim());
     if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid package change request id is required." });
     const reason = String(req.body?.reason || req.body?.admin_note || "").trim();
@@ -2202,7 +2222,7 @@ async function rejectPackageChangeRequest(req, res) {
       if (customer) {
         await notifyRequestDecision(
           { username: customer.username, whatsapp_phone: customer.whatsapp_phone, rawPhone: customer.phone },
-          "FAZ NETWORK: Your package change request was not approved. Reason: " + reason + ". Contact support if you have questions.",
+          (companyName?companyName+": ":"")+"Your package change request was not approved. Reason: " + reason + ". Contact support if you have questions.",
           "package_change_request"
         );
       }
@@ -2233,6 +2253,7 @@ async function listMacResetRequests(req, res) {
 
 async function approveMacResetRequest(req, res) {
   try {
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const requestId = Number(String(req.params.id || "").trim());
     if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid MAC reset request id is required." });
     const found = await db.query("SELECT * FROM mac_reset_requests WHERE id=$1 LIMIT 1", [requestId]);
@@ -2269,7 +2290,7 @@ async function approveMacResetRequest(req, res) {
     });
     await notifyRequestDecision(
       payload.customer,
-      "FAZ NETWORK: Your MAC reset request was approved. Your router MAC lock has been removed — your new router can now connect. Thank you!",
+      (companyName?companyName+": ":"")+"Your MAC reset request was approved. Your router MAC lock has been removed — your new router can now connect. Thank you!",
       "mac_reset_request"
     );
     return res.json({
@@ -2284,6 +2305,7 @@ async function approveMacResetRequest(req, res) {
 
 async function rejectMacResetRequest(req, res) {
   try {
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const requestId = Number(String(req.params.id || "").trim());
     if (!Number.isFinite(requestId) || requestId <= 0) return res.status(400).json({ success: false, message: "A valid MAC reset request id is required." });
     const reason = String(req.body?.reason || req.body?.admin_note || "").trim();
@@ -2309,7 +2331,7 @@ async function rejectMacResetRequest(req, res) {
       if (customer) {
         await notifyRequestDecision(
           { username: customer.username, whatsapp_phone: customer.whatsapp_phone, rawPhone: customer.phone },
-          "FAZ NETWORK: Your MAC reset request was not approved. Reason: " + reason + ". Contact support if you have questions.",
+          (companyName?companyName+": ":"")+"Your MAC reset request was not approved. Reason: " + reason + ". Contact support if you have questions.",
           "mac_reset_request"
         );
       }
@@ -2464,12 +2486,16 @@ function normalizeVerificationEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
 }
 
-function verificationCodeMessage(code) {
-  return "FAZ NETWORK verification code: " + code + ". It expires in 10 minutes.";
+function verificationCodeMessage(code, companyName) {
+  // companyName defaults to the root brand for direct callers (tests, legacy
+  // paths); tenant callers pass their own brand explicitly.
+  const brand = String(companyName || "FAZ NETWORK").trim();
+  return brand + " verification code: " + code + ". It expires in 10 minutes.";
 }
 
 async function sendVerificationCode(req, res) {
   try {
+    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
     const channel = String(req.body?.channel || "").trim().toLowerCase();
     if (channel !== "whatsapp" && channel !== "email") {
       return res.status(400).json({ success: false, message: "Choose WhatsApp or email verification." });
@@ -2509,10 +2535,10 @@ async function sendVerificationCode(req, res) {
         // sendMessage returns {skipped:true} (not a throw) when this tenant
         // has not linked WhatsApp — treat it exactly like a failed send so
         // the code is consumed and the caller is told it was not sent.
-        const sent = await require("../services/whatsappService").sendMessage({ to: target, message: verificationCodeMessage(code), event: "customer_verification", sensitive: true });
+        const sent = await require("../services/whatsappService").sendMessage({ to: target, message: verificationCodeMessage(code, companyName), event: "customer_verification", sensitive: true });
         if (!sent || sent.success === false) throw new Error((sent && sent.reason) || "WhatsApp is not linked. Connect WhatsApp first.");
       } else {
-        const sent = await require("../services/emailService").sendEmail({ to: target, subject: "FAZ NETWORK verification code", text: verificationCodeMessage(code), html: "<p>" + verificationCodeMessage(code) + "</p>", event: "customer_verification", sensitive: true });
+        const sent = await require("../services/emailService").sendEmail({ to: target, subject: (companyName?companyName+" ":"")+"verification code", text: verificationCodeMessage(code, companyName), html: "<p>" + verificationCodeMessage(code, companyName) + "</p>", event: "customer_verification", sensitive: true });
         if (!sent || sent.success === false) throw new Error((sent && sent.error) || "Email could not be sent. Check the email settings and try again.");
       }
     } catch (sendError) {
@@ -2699,7 +2725,7 @@ async function getCustomerMedia(req, res) {
 }
 
 
-async function loadCustomerForInvoice(idOrUsername) {
+async function loadCustomerForInvoice(idOrUsername, tenantId) {
   const raw = String(idOrUsername || '').trim();
   if (!raw) return null;
   // Canonical id-or-username lookup (same as getCustomer / resolveCustomer360).
@@ -2708,6 +2734,12 @@ async function loadCustomerForInvoice(idOrUsername) {
   // "Customer not found" for almost every customer. LEFT JOINs only: a
   // customer without a matching package row or router must still resolve
   // and generate a PDF.
+  // tenantId (when given, e.g. from a signed public-invoice token) is an
+  // explicit filter on top of ALS scoping: a token for another tenant can
+  // never load this tenant's customer.
+  const tid = Number(tenantId);
+  const tenantFilter = Number.isSafeInteger(tid) && tid >= 1 ? ' AND c.tenant_id = $2' : '';
+  const params = Number.isSafeInteger(tid) && tid >= 1 ? [raw, tid] : [raw];
   const res = await db.query(
     `SELECT c.*,
             p.price AS package_price,
@@ -2716,26 +2748,29 @@ async function loadCustomerForInvoice(idOrUsername) {
        FROM customers c
        LEFT JOIN packages p ON LOWER(p.plan_name) = LOWER(c.package_name)
        LEFT JOIN router_devices r ON r.id::text = c.router_id
-      WHERE (c.id::text = $1 OR LOWER(c.username) = LOWER($1))
+      WHERE (c.id::text = $1 OR LOWER(c.username) = LOWER($1))${tenantFilter}
       LIMIT 1`,
-    [raw]
+    params
   );
   const row = res.rows?.[0] || null;
   if (row && !row.address && row.installation_address) row.address = row.installation_address;
   return row;
 }
 
-async function loadTransactionReceipt(customerUsername, trxId) {
+async function loadTransactionReceipt(customerUsername, trxId, tenantId) {
   const tx = String(trxId || '').trim();
   const username = String(customerUsername || '').trim();
   if (!tx || !username) return null;
+  const tid = Number(tenantId);
+  const tenantFilter = Number.isSafeInteger(tid) && tid >= 1 ? ' AND tenant_id = $3' : '';
+  const params = Number.isSafeInteger(tid) && tid >= 1 ? [tx, username, tid] : [tx, username];
   const res = await db.query(
     `SELECT * FROM transactions
       WHERE trx_id = $1
         AND LOWER(TRIM(COALESCE(matched_username, ''))) = LOWER($2)
-        AND LOWER(TRIM(status)) IN ('paid', 'processed')
+        AND LOWER(TRIM(status)) IN ('paid', 'processed')${tenantFilter}
       LIMIT 1`,
-    [tx, username]
+    params
   );
   return res.rows?.[0] || null;
 }
@@ -2756,7 +2791,7 @@ async function downloadInvoicePdf(req, res) {
     const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     const stamp = new Date().toISOString().slice(0, 7);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="FAZ-Invoice-${safeUser}-${stamp}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     return res.send(pdfBuffer);
   } catch (err) {
@@ -2783,12 +2818,12 @@ async function emailInvoicePdf(req, res) {
     const vatPercent = Number(req.body?.vat || 0);
     const cycleLabel = String(req.body?.cycle || '').trim().slice(0, 60);
     const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings, vatPercent, cycleLabel });
-    const company = brand.company_name || 'FAZ NETWORK';
+    const company = String(brand.company_name || "").trim();
     const stamp = new Date().toISOString().slice(0, 7);
-    const filename = `FAZ-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
+    const filename = `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
     const sendRes = await emailService.sendEmail({
       to: recipient,
-      subject: `${company} Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`,
+      subject: `${company ? company + " " : ""}Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`,
       text: `Dear ${customer.full_name || customer.username},\n\nPlease find attached your monthly broadband invoice from ${company}.\nAccount: ${customer.username}\nPackage: ${customer.package_name || customer.profile || 'Broadband'}\nAmount: BDT ${Number(customer.monthly_bill || 0).toFixed(2)}\n\nThank you,\n${company}`,
       html: `<p>Dear ${String(customer.full_name || customer.username).replace(/</g, '&lt;')},</p><p>Please find attached your monthly broadband invoice from <strong>${String(company).replace(/</g, '&lt;')}</strong>.</p><p><strong>Account:</strong> ${String(customer.username || '').replace(/</g, '&lt;')}<br><strong>Amount:</strong> BDT ${Number(customer.monthly_bill || 0).toFixed(2)}</p><p>Thank you,<br>${String(company).replace(/</g, '&lt;')}</p>`,
       event: 'monthly_invoice_pdf',
@@ -2821,7 +2856,7 @@ async function downloadTransactionReceiptPdf(req, res) {
     const pdfBuffer = await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction: tx, brand, settings });
     const safeTx = String(tx.trx_id || tx.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="FAZ-Receipt-${safeTx}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     return res.send(pdfBuffer);
   } catch (err) {

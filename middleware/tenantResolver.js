@@ -154,7 +154,17 @@ function createTenantResolver(options = {}) {
       tenant = await lookupTenantByClassification(classification, dbModule);
     } catch (error) {
       console.error("[TenantResolver] Lookup failed:", error?.message || error);
-      return next();
+      // Fail CLOSED, never open: without a resolved tenant there is no ALS
+      // store, so every tenant-scoped query would run unscoped against all
+      // tenants with root defaults. Static/health paths carry no tenant
+      // data and may still pass through.
+      if (isStaticOrHealthPath(req.path)) return next();
+      return renderStatusResponse(req, res, 503, {
+        code: "TENANT_LOOKUP_FAILED",
+        title: "Workspace Unavailable",
+        heading: "Workspace Temporarily Unavailable",
+        message: "The ISP workspace for this address could not be verified. Please try again in a moment."
+      });
     }
 
     if (!tenant) {

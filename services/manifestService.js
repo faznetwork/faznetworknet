@@ -19,6 +19,11 @@ function buildManifest(brand) {
   const b = brand || {};
   const brandName = String(b.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
   const shortName = brandName.length > 14 ? brandName.slice(0, 14) : brandName;
+  // P2-31: optional per-tenant theme colour (Brand Identity). Strict hex
+  // only; anything unset or invalid falls back to white.
+  const themeColor = /^#[0-9a-fA-F]{6}$/.test(String(b.theme_color || "").trim())
+    ? String(b.theme_color).trim()
+    : "#ffffff";
   const icons = STATIC_ICONS.map((icon) => ({ ...icon }));
   // When a custom PNG logo is uploaded, the installed app carries the saved
   // brand instead of the stock icon. Only PNG works as a PWA icon.
@@ -33,8 +38,8 @@ function buildManifest(brand) {
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
-    theme_color: "#ffffff",
-    background_color: "#ffffff",
+    theme_color: themeColor,
+    background_color: themeColor,
     icons
   };
 }

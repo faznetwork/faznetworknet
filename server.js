@@ -114,7 +114,23 @@ app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({t
 app.use(express.static(path.join(__dirname,"public")));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.
-app.use(async(req,res,next)=>{try{res.locals.brandSettings=await appSettingsService.getBrandSettings();}catch(_){res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",logo_url:"",favicon_url:"",support_phone:"01339932887",whatsapp_number:"",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",footer_copyright:"© {year} FAZ NETWORK. All Rights Reserved."}));}next();});
+app.use(async(req,res,next)=>{
+  try{res.locals.brandSettings=await appSettingsService.getBrandSettings();}
+  catch(_){
+    // Failure fallback uses the requesting tenant's own name, never the root
+    // brand, so a tenant never sees "FAZ NETWORK" when settings fail to load.
+    const fallbackName=String((req.tenant&&req.tenant.name)||"FAZ NETWORK");
+    res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:fallbackName,logo_url:"",favicon_url:"",support_phone:"",whatsapp_number:"",office_address:"",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",footer_copyright:"© {year} "+fallbackName+". All Rights Reserved."}));
+  }
+  // Canonical public origin for this tenant: the tenant's configured base
+  // URL when set, else the request host (trust proxy is on, so protocol is
+  // correct behind Render). Used by the admin hotspot snippet and SEO links.
+  try{
+    const b=res.locals.brandSettings||{};
+    res.locals.portalBaseUrl=String(b.public_base_url||"").trim().replace(/\/+$/,"")||((req.protocol||"https")+"://"+(req.get?req.get("host"):"")).replace(/\/+$/,"");
+  }catch(_){res.locals.portalBaseUrl="";}
+  next();
+});
 // PWA manifest. Placed AFTER the brandSettings middleware on purpose: the
 // name and icons come from the saved Brand Identity (services/manifestService),
 // and the manifest is served no-store so a brand save shows up immediately
@@ -143,7 +159,7 @@ app.get("/accept-tenant-invite",saasTenantController.renderAcceptInvitePage);
 app.get("/saas-pricing",saasTenantController.renderSaasPricingPage);
 app.get("/reseller/accept-invite",resellerAuthController.showAcceptInvite);
 app.get("/reseller/reset-password",resellerAuthController.showResetPassword);
-app.get("/reseller/login",(req,res)=>res.set("Cache-Control","no-store").render("reseller-login",{title:"FAZ NETWORK Reseller Sign In",error:null}));
+app.get("/reseller/login",(req,res)=>res.set("Cache-Control","no-store").render("reseller-login",{title:(String((res.locals.brandSettings&&res.locals.brandSettings.company_name)||"").trim()+" Reseller Sign In").trim(),error:null}));
 app.get("/reseller/dashboard",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,resellerPortalController.renderDashboard);
 app.get("/reseller/vouchers/generate",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-vouchers",{title:"Generate Vouchers · Reseller Workspace",pageMode:"generate",resellerName:req.session.auth?.name||req.session.resellerName||"Reseller",activePath:req.path,currentPath:req.path}));
 app.get("/reseller/vouchers/history",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-vouchers",{title:"Voucher History · Reseller Workspace",pageMode:"history",resellerName:req.session.auth?.name||req.session.resellerName||"Reseller",activePath:req.path,currentPath:req.path}));
@@ -213,8 +229,10 @@ app.get("/hotspot/webhook",requireRole(["super_admin","admin"]),(req,res)=>res.r
 
 app.get("/",async (req,res)=>{
   try{
-    const officeAddress=String(process.env.OFFICE_ADDRESS||"Maligaon, Sarkar Para, Atwari, Panchagarh");
-    const helpline=String(process.env.HELPLINE_PHONE||"01339932887");
+    const brand = res.locals.brandSettings || {};
+    const officeAddress = String(brand.office_address || "");
+    const helpline = String(brand.support_phone || "");
+    const canonicalUrl = String(res.locals.portalBaseUrl || "").replace(/\/+$/, "");
     const isExcludedPublicPlan=value=>/(expired|ex-|disabled|block|default|vpn)/i.test(String(value??""));
     let packages=[];
     try{
@@ -227,7 +245,7 @@ app.get("/",async (req,res)=>{
     }catch(dbErr){
       console.warn("[Home Route] DB package query warning:",dbErr.message);
     }
-    return res.render("index",{title:res.locals.brandSettings?.company_name||"FAZ NETWORK",officeAddress,helpline,packages,error:null,success:null,currentPath:req.path});
+    return res.render("index",{title:res.locals.brandSettings?.company_name||"FAZ NETWORK",officeAddress,helpline,canonicalUrl,packages,error:null,success:null,currentPath:req.path});
   }catch(err){
     console.error("[CRITICAL] Error rendering public homepage:",err);
     return res.status(500).send("Service is initializing. Please refresh in a moment.");

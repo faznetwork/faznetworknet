@@ -138,3 +138,20 @@ test('inspect reads settlement history using the deployed reseller settlement co
   assert.doesNotMatch(settlementQuery.sql, /s?\.billing_account_id|s?\.payment_method|s?\.idempotency_key|s?\.status/);
   assert.deepEqual(settlementQuery.values, ['801']);
 });
+
+test('P2-25: finance advisory lock is namespaced by tenant so identical keys in two tenants do not serialize', async t => {
+  const tenantContext = require('../services/tenantContext');
+  const calls = mockTransaction(t, sql => {
+    if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+    if (sql.includes('WHERE idempotency_key')) return { rows: [] };
+    if (sql.includes('FOR UPDATE')) return { rows: [{ id: '801', reseller_id: 41, billing_mode: 'prepaid', wallet_balance: '10.00', receivable_balance: '0.00', credit_limit: '0.00', currency: 'BDT', account_status: 'active' }] };
+    if (sql.includes('INSERT INTO public.reseller_settlements')) return { rows: [{ id: '1001' }] };
+    if (sql.includes('UPDATE public.reseller_billing_accounts')) return { rowCount: 1, rows: [{ id: '801', wallet_balance: '35.50' }] };
+    if (sql.includes('INSERT INTO public.reseller_ledger_entries')) return { rowCount: 1, rows: [{ id: '2001' }] };
+    throw new Error('Unexpected SQL: ' + sql);
+  });
+  await tenantContext.runWithTenant(2, () => finance.walletTopup(input));
+  const lock = calls.find(c => c.sql.includes('pg_advisory_xact_lock'));
+  assert.ok(lock, 'advisory lock must be taken');
+  assert.equal(lock.values[0], '2:finance-test-0001', 'lock key must carry the tenant id');
+});

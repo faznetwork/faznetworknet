@@ -126,3 +126,48 @@ test("migration converges both usage FKs to CASCADE and is idempotent", () => {
   assert.match(sql, /NOT LIKE '%ON DELETE CASCADE%'/);
   assert.match(sql, /DO \$\$/);
 });
+
+// P2-20: the invoices delete must bind to the current tenant explicitly
+// when the invoices table has a tenant_id column (invoices is not in
+// TENANT_SCOPED_TABLES, so the rewriter never scopes it).
+test("removeCustomer deletes invoices scoped to the current tenant when the column exists", async () => {
+  const txCalls = [];
+  let txRan = false;
+  const fakeMikrotik = {
+    removeCustomer: async () => ({ username: "user1", removed: true, alreadyAbsent: false, verifiedAbsent: true, terminatedSessions: 0 })
+  };
+  const controller = loadModule("controllers/customerController.js", {
+    "../services/mikrotikService": fakeMikrotik
+  });
+  const originalQuery = db.query;
+  const originalWithTransaction = db.withTransaction;
+  try {
+    db.query = async (sql) => {
+      if (sql.includes("FROM customers WHERE LOWER(username)")) return { rows: [{ id: 7, username: "user1" }] };
+      return { rows: [] };
+    };
+    db.withTransaction = async (callback) => {
+      txRan = true;
+      await callback({
+        query: async (sql, params = []) => {
+          txCalls.push({ sql, params });
+          if (sql.includes("information_schema") && sql.includes("table_name='invoices'")) return { rows: [{ 1: 1 }] };
+          return { rows: [] };
+        }
+      });
+      return null;
+    };
+    const req = { body: { username: "user1" }, params: {}, tenantId: 2, tenantScope: { global: true } };
+    const res = responseRecorder();
+    await controller.removeCustomer(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(txRan, true);
+    const invoices = txCalls.find((c) => c.sql.includes("DELETE FROM invoices"));
+    assert.ok(invoices, "invoices delete must run when the table exists");
+    assert.match(invoices.sql, /AND tenant_id=\$2/, "invoices delete must carry an explicit tenant filter");
+    assert.deepEqual(invoices.params, [7, 2]);
+  } finally {
+    db.query = originalQuery;
+    db.withTransaction = originalWithTransaction;
+  }
+});

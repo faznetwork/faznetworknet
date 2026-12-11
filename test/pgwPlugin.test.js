@@ -79,6 +79,77 @@ test("PGW registry resolves dynamic base URLs, encrypts/decrypts secrets, and ma
   assert.equal(urls.ipn, "https://pay.isp-example.net/api/pgw/callback/sslcommerz/ipn?tran_id=PGW-101");
 });
 
+test("PGW resolveBaseUrl prefers the requesting tenant host over the global root PUBLIC_BASE_URL", () => {
+  const prev = process.env.PUBLIC_BASE_URL;
+  process.env.PUBLIC_BASE_URL = "https://faznetwork.com";
+  try {
+    const tenantReq = {
+      protocol: "https",
+      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "ridingisp.faznetwork.com" },
+      tenantId: 2
+    };
+    assert.equal(pgw.resolveBaseUrl(tenantReq, {}), "https://ridingisp.faznetwork.com");
+    const urls = pgw.buildCallbackUrls(pgw.resolveBaseUrl(tenantReq, {}), "bkash_tokenized", "PGW-T2-9");
+    assert.equal(urls.success, "https://ridingisp.faznetwork.com/api/pgw/callback/bkash_tokenized/success?tran_id=PGW-T2-9");
+    const rootReq = {
+      protocol: "https",
+      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "faznetwork.com" },
+      tenantId: 1
+    };
+    assert.equal(pgw.resolveBaseUrl(rootReq, {}), "https://faznetwork.com");
+  } finally {
+    if (prev === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = prev;
+  }
+});
+
+test("PGW callback resolves the session tenant, not the callback Host", async (t) => {
+  const tenantContext = require("../services/tenantContext");
+  const db = require("../db");
+  const { handleCallback } = require("../controllers/pgwController");
+  const seen = [];
+  t.mock.method(db, "query", async (text) => {
+    const store = tenantContext.getTenantStore();
+    seen.push({
+      sql: String(text).slice(0, 70),
+      tenantId: tenantContext.getCurrentTenantId(),
+      unscoped: store?.unscoped === true
+    });
+    if (String(text).includes("FROM pgw_checkout_sessions WHERE tran_id")) {
+      return { rows: [{ id: 55, tran_id: "PGW-T2-1", provider: "bkash_tokenized", tenant_id: 2, purpose: "bill_payment", status: "initiated", credited_at: null, gateway_payload: {} }] };
+    }
+    if (String(text).includes("UPDATE pgw_checkout_sessions")) return { rows: [], rowCount: 1 };
+    if (String(text).includes("SELECT status, credited_at FROM pgw_checkout_sessions")) return { rows: [{ status: "failed", credited_at: null }] };
+    throw new Error("Unexpected PGW callback SQL: " + text);
+  });
+  const req = {
+    params: { provider: "bkash_tokenized", outcome: "fail" },
+    query: { tran_id: "PGW-T2-1" },
+    body: {},
+    headers: { host: "faznetwork.com" }
+  };
+  let redirected = null;
+  const res = {
+    set() { return this; },
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.payload = payload; return this; },
+    redirect(code, url) { redirected = { code, url }; return this; }
+  };
+  // The gateway called back on the ROOT host even though the checkout
+  // belongs to tenant 2: the session must still be found and the fail
+  // update must run inside tenant 2, never tenant 1.
+  await tenantContext.run(1, () => handleCallback(req, res));
+  assert.ok(redirected, "fail outcome must redirect");
+  assert.match(redirected.url, /pgw_status=failed/);
+  const lookup = seen.find((s) => s.sql.includes("FROM pgw_checkout_sessions WHERE tran_id"));
+  assert.ok(lookup, "session lookup must run");
+  assert.equal(lookup.unscoped, true, "session lookup must be unscoped so a wrong-host callback still finds it");
+  const update = seen.find((s) => s.sql.includes("UPDATE pgw_checkout_sessions"));
+  assert.ok(update, "fail update must run");
+  assert.equal(update.tenantId, 2, "session update must run inside the session tenant (2), not the callback host tenant (1)");
+  assert.equal(update.unscoped, false);
+});
+
 test("bKash Tokenized provider initiates checkout and enforces server-to-server execute + exact amount check", async () => {
   const calls = [];
   const fetchMock = async (url, opts) => {

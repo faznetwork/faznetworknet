@@ -45,7 +45,10 @@ const DEFAULTS={
  pgw_sslcommerz_store_id:"",
  pgw_sslcommerz_store_passwd:"",
  pgw_aamarpay_store_id:"",
- pgw_aamarpay_signature_key:""
+ pgw_aamarpay_signature_key:"",
+ olt_collector_token:"",
+ olt_webui_url:"",
+ theme_color:"",
 };
 const tenantCaches=new Map();
 function getCacheEntry(tenantId){
@@ -107,10 +110,10 @@ async function load(force=false,explicitTenantId=null){
    const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
    try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
-   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE slot='logo' LIMIT 1"),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
+   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE tenant_id=$1 AND slot='logo' LIMIT 1",[tenantId]),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   }
   entry.cached=normalize(map);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;
- }catch(error){if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}entry.cached=normalize({});entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}finally{entry.refreshPromise=null;}})();
+ }catch(error){if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}let seed={};if(tenantId>1){const ctxName=tenantContext.getTenantContext()?.tenant?.name;if(ctxName)seed={company_name:String(ctxName)};}entry.cached=normalize(seed);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}finally{entry.refreshPromise=null;}})();
  return entry.refreshPromise;
 }
 function invalidate(explicitTenantId=null){

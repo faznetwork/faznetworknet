@@ -110,6 +110,39 @@ test("tenantResolver blocks unknown, suspended, and expired tenants while allowi
   assert.equal(pendingInviteAllowed.req.tenantId, 5);
 });
 
+test("tenantResolver fails CLOSED on lookup error: 503, never an unscoped next()", async () => {
+  invalidateTenantCache();
+  const failingDb = {
+    async query(sql, params = []) {
+      if (sql.includes("LOWER(subdomain)")) throw new Error("connection refused");
+      return { rows: [{ id: 1, slug: "default", name: "Root", is_root: true, status: "active" }] };
+    }
+  };
+  const mw = createTenantResolver({ db: failingDb, baseDomain: "example-isp.com" });
+  function runMiddleware(host, path) {
+    return new Promise((resolve) => {
+      const req = { headers: { host, accept: "application/json" }, path, originalUrl: path };
+      const res = {
+        locals: {},
+        statusCode: 200,
+        body: null,
+        status(code) { this.statusCode = code; return this; },
+        json(obj) { this.body = obj; resolve({ nextCalled: false, req, res }); return this; },
+        render(view, data) { this.body = { view, data }; resolve({ nextCalled: false, req, res }); return this; }
+      };
+      mw(req, res, () => resolve({ nextCalled: true, req, res }));
+    });
+  }
+  // Tenant-scoped route: must NOT proceed without a resolved tenant.
+  const failed = await runMiddleware("failingisp.example-isp.com", "/admin");
+  assert.equal(failed.nextCalled, false);
+  assert.equal(failed.res.statusCode, 503);
+  assert.equal(failed.res.body.code, "TENANT_LOOKUP_FAILED");
+  // Static/health paths carry no tenant data and still pass through.
+  const health = await runMiddleware("failingisp.example-isp.com", "/healthz");
+  assert.equal(health.nextCalled, true);
+});
+
 test("createAndInviteTenant sets 30-day default expiry, sends invite email, resends, accepts, and renews +30d", async () => {
   const state = {
     tenants: [],
@@ -117,6 +150,7 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
     adminUsers: [],
     payments: [],
     settings: [],
+    pops: [],
     emails: []
   };
 
@@ -144,7 +178,12 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
         return { rows: [row] };
       }
       if (sql.includes("INSERT INTO tenant_settings")) {
-        state.settings.push({ tenant_id: params[0], key: "company_name", value: params[1] });
+        const key = sql.includes("'public_base_url'") ? "public_base_url" : "company_name";
+        state.settings.push({ tenant_id: params[0], key, value: params[1] });
+        return { rows: [] };
+      }
+      if (sql.includes("INSERT INTO pops")) {
+        state.pops.push({ tenant_id: params[0], name: "FAZ Main (Direct)", status: "active" });
         return { rows: [] };
       }
       if (sql.includes("INSERT INTO tenant_invitations")) {
@@ -237,6 +276,15 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
     { db: fakeDb, emailService: fakeEmail }
   );
   assert.equal(created.emailSent, true);
+  // Tenant creation seeds that tenant's own canonical direct POP.
+  assert.equal(state.pops.length, 1);
+  assert.equal(state.pops[0].tenant_id, created.tenant.id);
+  assert.equal(state.pops[0].name, "FAZ Main (Direct)");
+  // ...and defaults its public base URL to its own subdomain, so PGW
+  // callbacks and signed links resolve to this tenant's host, not root.
+  const seededBase = state.settings.find((s) => s.key === "public_base_url");
+  assert.ok(seededBase, "public_base_url must be seeded at tenant creation");
+  assert.equal(seededBase.value, "https://alphafiber.platform-saas.com");
   assert.equal(created.tenant.status, "pending_invite");
   assert.match(created.inviteUrl, /^https:\/\/alphafiber\.platform-saas\.com\/accept-tenant-invite\?token=/);
   const daysFromNow = (new Date(created.tenant.expires_at).getTime() - Date.now()) / 86400000;
@@ -268,6 +316,30 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
   assert.ok(afterExp - beforeExp >= 29 * 86400 * 1000);
   assert.equal(state.payments.length, 1);
   assert.equal(state.payments[0].days_added, 30);
+});
+
+test("direct POP identity is per-tenant: boot sync replaces the global index and the no-POP fallback scopes by tenant", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { scopeSqlForTenant } = require("../services/tenantSqlScope");
+  const init = require("../db/init");
+  assert.equal(typeof init.syncDirectPopPerTenant, "function", "boot sync must export syncDirectPopPerTenant");
+  const initSrc = fs.readFileSync(path.join(__dirname, "../db/init.js"), "utf8");
+  assert.match(initSrc, /DROP INDEX IF EXISTS uq_pops_primary_direct_name/);
+  assert.match(initSrc, /CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_direct_name_per_tenant\s+ON pops \(tenant_id, name\)/);
+  assert.match(initSrc, /SELECT t\.id, 'FAZ Main \(Direct\)'[^;]*FROM tenants t/);
+  assert.match(initSrc, /await syncDirectPopPerTenant\(\);/);
+  const migration = fs.readFileSync(path.join(__dirname, "../db/migrations/20261030_pop_reseller_architecture.sql"), "utf8");
+  assert.match(migration, /uq_pops_direct_name_per_tenant/);
+  assert.doesNotMatch(migration, /uq_pops_primary_direct_name/);
+  // The owner-create fallback query runs inside the tenant's ALS context
+  // as SELECT ... FOR UPDATE, so the rewriter injects the tenant condition
+  // into WHERE (FOR UPDATE queries never wrap the table in a subquery).
+  const fallback = scopeSqlForTenant(
+    "SELECT id,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND status='active' ORDER BY id ASC LIMIT 1 FOR UPDATE",
+    2
+  );
+  assert.match(fallback, /FROM pops WHERE tenant_id = 2 AND \(reseller_id IS NULL AND name='FAZ Main \(Direct\)' AND status='active'\)/);
 });
 
 test("tenant_settings isolation, quota enforcement, root-only SaaS guard, and auto-expiry cron work strictly", async (t) => {
@@ -465,6 +537,10 @@ test("5. Dynamic SaaS Plans CRUD, plan-to-tenant auto-fill, public signup reques
         if (sql.includes("tenant_invitations")) invitations.push({ tenant_id: params[0], email: params[1] });
         return { rows: [] };
       }
+      if (sql.includes("INSERT INTO pops")) {
+        // Tenant creation seeds the tenant's own canonical direct POP.
+        return { rows: [] };
+      }
       throw new Error("Unexpected SQL in SaaS plan test: " + sql);
     },
     async withTransaction(fn) {
@@ -510,4 +586,39 @@ test("5. Dynamic SaaS Plans CRUD, plan-to-tenant auto-fill, public signup reques
   assert.equal(approved.emailSent, true);
   assert.equal(emails.length, 1);
   assert.equal(emails[0].to, "tanvir@starlinkbd.com");
+});
+
+// P1-18: a DB provisioned from schema.sql alone (or a boot where the
+// tenant-column sync is skipped) must still have tenant_id on the OLT,
+// backup, network and payment tables, or every scoped query on them fails
+// with 42703. The boot sync stays as a backstop for existing databases.
+test("schema.sql declares tenant_id on OLT, backup, network and payment tables", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const schema = fs.readFileSync(path.join(__dirname, "..", "db", "schema.sql"), "utf8");
+  const tables = [
+    "router_config_backups",
+    "olt_onu_inventory",
+    "olt_outage_events",
+    "network_discovery_sources",
+    "network_discovery_runs",
+    "network_observations",
+    "network_topology_links",
+    "transactions",
+    "payment_webhook_quarantine",
+    "mfs_sms_inbox",
+    "pgw_checkout_sessions"
+  ];
+  for (const table of tables) {
+    const start = schema.indexOf("CREATE TABLE IF NOT EXISTS " + table + " (");
+    assert.ok(start !== -1, "schema.sql must create " + table);
+    const end = schema.indexOf(");", start);
+    const block = schema.slice(start, end);
+    assert.match(block, /tenant_id INTEGER NOT NULL DEFAULT 1/, table + " must declare tenant_id in its CREATE TABLE");
+    assert.ok(schema.includes("idx_" + table + "_tenant_id"), table + " must have a tenant index");
+  }
+  const init = fs.readFileSync(path.join(__dirname, "..", "db", "init.js"), "utf8");
+  assert.ok(init.includes("tenant_id INTEGER NOT NULL DEFAULT 1,\n        olt_device_id"), "syncOltOutageTable DDL must declare tenant_id");
+  const wallet = fs.readFileSync(path.join(__dirname, "..", "migrations", "20261206_customer_wallet.sql"), "utf8");
+  assert.match(wallet, /tenant_id INTEGER NOT NULL DEFAULT 1/, "customer_wallet_transactions migration must declare tenant_id");
 });

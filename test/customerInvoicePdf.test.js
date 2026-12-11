@@ -312,7 +312,7 @@ test("signed public PDF link: a receipt token downloads the receipt, another cus
   // and the tx belongs to 10003, so this still resolves in the mock. The
   // real guard is the token binding customerId+txId; assert the token
   // verifies to customer 2 so the binding is proven.
-  assert.deepEqual(publicInvoiceLink.verifyInvoicePdfToken(otherToken), { customerId: "2", txId: "BK1234567890" });
+  assert.deepEqual(publicInvoiceLink.verifyInvoicePdfToken(otherToken), { customerId: "2", txId: "BK1234567890", tenantId: null });
 });
 
 test("signed public PDF route matches a dotted token with the .pdf suffix", async (t) => {
@@ -388,11 +388,11 @@ test("notification helper attaches the PDF to email and returns signed links", a
   assert.equal(sent.attachments[0].content.slice(0, 5).toString(), "%PDF-");
 });
 
-test("notification helper returns signed links synchronously and never throws when email fails", async (t) => {
+test("notification helper returns signed links and never throws when email fails", async (t) => {
   t.mock.method(emailService, "sendEmail", async () => {
     throw new Error("mail down");
   });
-  const links = invoicePdfNotification.sendInvoicePdfNotification({
+  const links = await invoicePdfNotification.sendInvoicePdfNotification({
     customer: CUSTOMER,
     transaction: TX,
     event: "payment",
@@ -420,4 +420,45 @@ test("notification helper skips email when the customer has no valid email", asy
   });
   assert.equal(out.emailSent, false);
   assert.equal(called, 0);
+});
+
+test("tenant-2 notification links use the tenant subdomain, never the root PUBLIC_BASE_URL", async (t) => {
+  t.mock.method(db, "query", async (sql) => {
+    const s = String(sql || "");
+    if (s.includes("FROM tenant_settings")) return { rows: [] };
+    if (s.includes("FROM tenants")) return { rows: [{ slug: "ridingisp" }] };
+    return { rows: [] };
+  });
+  const links = await invoicePdfNotification.sendInvoicePdfNotification({
+    customer: { ...CUSTOMER, tenant_id: 2 },
+    transaction: TX,
+    event: "payment",
+    req: null
+  });
+  assert.ok(
+    links.pdfLink.startsWith("https://ridingisp.faznetwork.test/api/public/invoice/"),
+    "tenant-2 PDF link must be on the tenant subdomain, got: " + links.pdfLink
+  );
+  assert.ok(links.pdfLink.endsWith(".pdf"));
+  assert.equal(links.selfCareLink, "https://ridingisp.faznetwork.test/customer/dashboard");
+  const token = links.pdfLink.split("/api/public/invoice/")[1].replace(/\.pdf$/, "");
+  const verified = publicInvoiceLink.verifyInvoicePdfToken(token);
+  assert.equal(verified.tenantId, 2, "the signed token must carry the tenant");
+  assert.equal(verified.customerId, "1");
+});
+
+test("signed invoice token is bound to its tenant: rejected on the root host, accepted on the tenant host", async (t) => {
+  t.mock.method(db, "query", makeDbMock({ customer: CUSTOMER, tx: TX }));
+  const token = publicInvoiceLink.createInvoicePdfToken({ customerId: 1, tenantId: 2 });
+  assert.equal(publicInvoiceLink.verifyInvoicePdfToken(token).tenantId, 2);
+
+  const rootRes = pdfResponse();
+  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: token }, tenantId: 1 }, rootRes);
+  assert.equal(rootRes.statusCode, 403);
+
+  const tenantRes = pdfResponse();
+  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: token }, tenantId: 2 }, tenantRes);
+  assert.equal(tenantRes.headers["Content-Type"], "application/pdf");
+  assert.ok(Buffer.isBuffer(tenantRes.body));
+  assert.equal(tenantRes.body.slice(0, 5).toString(), "%PDF-");
 });

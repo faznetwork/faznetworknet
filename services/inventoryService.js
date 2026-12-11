@@ -174,6 +174,18 @@ async function recordMovement(input, { withTransaction = db.withTransaction.bind
       "UPDATE inventory_items SET quantity_in_stock=$2, updated_at=NOW() WHERE id=$1 RETURNING *",
       [itemId, nextQty]
     );
+    // P2-28: validate the referenced customer / technician belongs to this
+    // tenant. The tx client is ALS-scoped, so a cross-tenant id simply
+    // misses and the movement is refused instead of persisting a dangling
+    // cross-tenant reference.
+    if (customerId) {
+      const found = await tx.query("SELECT id FROM customers WHERE id=$1 LIMIT 1", [customerId]);
+      if (!found.rowCount) throw Object.assign(new Error("Select an existing customer."), { statusCode: 400 });
+    }
+    if (technicianId) {
+      const found = await tx.query("SELECT id FROM admin_users WHERE id=$1 LIMIT 1", [technicianId]);
+      if (!found.rowCount) throw Object.assign(new Error("Select an existing staff member."), { statusCode: 400 });
+    }
     const mov = await tx.query(
       `INSERT INTO inventory_movements
          (item_id, movement_type, quantity, serial_or_mac, customer_id, technician_id, ownership_type, note, created_by, created_at)

@@ -56,6 +56,17 @@ function buildProviderConfig(providerId, settings = {}) {
 }
 
 function resolveBaseUrl(req, settings = {}) {
+  // The request host is authoritative for a tenant request: the checkout
+  // was created on that tenant's own subdomain, and the gateway callback
+  // must return to the same host — otherwise the resolver classifies the
+  // callback as tenant 1 and the session lookup cannot see it. A global
+  // PUBLIC_BASE_URL (the root host) must never override a tenant's host.
+  const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https").split(",")[0].trim();
+  const host = String(req?.headers?.["x-forwarded-host"] || (typeof req?.get === "function" ? req.get("host") : req?.headers?.host) || "localhost").split(",")[0].trim();
+  const reqTenantId = Number(req?.tenantId ?? req?.tenant?.id ?? 0);
+  if (Number.isSafeInteger(reqTenantId) && reqTenantId > 1 && host && host !== "localhost") {
+    return `${proto}://${host}`;
+  }
   const configured = String(
     settings.public_base_url ||
     process.env.PUBLIC_BASE_URL ||
@@ -67,8 +78,6 @@ function resolveBaseUrl(req, settings = {}) {
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https").split(",")[0].trim();
-  const host = String(req?.headers?.["x-forwarded-host"] || (typeof req?.get === "function" ? req.get("host") : req?.headers?.host) || "localhost").split(",")[0].trim();
   return `${proto}://${host}`;
 }
 

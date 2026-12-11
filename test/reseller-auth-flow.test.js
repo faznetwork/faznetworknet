@@ -51,11 +51,15 @@ test('invite creates an inactive reseller and queues email inside the transactio
     assert.equal(payload.reseller.status, 'inactive');
     assert.ok(payload.token);
     assert.ok(payload.client);
+    // The invite link must be built on the requesting tenant's own host:
+    // a root-host link would resolve to tenant 1 and 410 on accept.
+    assert.equal(payload.baseUrl, 'https://ridingisp.faznetwork.com');
     return { accepted: true };
   });
 
   const res = responseRecorder();
   await controller.invite({
+    headers: { host: 'ridingisp.faznetwork.com', 'x-forwarded-proto': 'https' },
     body: { name: 'North POP Partner', email: 'PARTNER@example.com', phone: '01700000000', assigned_pop_ids: [] }
   }, res);
 
@@ -168,7 +172,7 @@ test('login establishes only the specified reseller session identity', async t =
     assert.equal(values[0], 'login@example.com');
     return { rows: [{
       id: 704, name: 'Login Partner', email: 'login@example.com',
-      username: null, password_hash: passwordHash, status: 'active'
+      username: null, password_hash: passwordHash, status: 'active', tenant_id: 1
     }] };
   });
 
@@ -276,7 +280,7 @@ test('legacy username login is used only when no email address matches', async t
     assert.equal(values[0], 'legacy-partner');
     return { rows: [{
       id: 709, name: 'Legacy Partner', email: null,
-      username: 'legacy-partner', password_hash: passwordHash, status: 'active'
+      username: 'legacy-partner', password_hash: passwordHash, status: 'active', tenant_id: 1
     }] };
   });
   const session = {
@@ -290,6 +294,37 @@ test('legacy username login is used only when no email address matches', async t
   assert.equal(calls, 2);
   assert.equal(res.statusCode, 200);
   assert.equal(session.auth.resellerId, 709);
+});
+
+// P1-16: the root login must filter by tenant_id exactly like the tenant
+// branch does, and a row from another tenant must fail closed even if the
+// password is right (the old `reseller.tenant_id || 1` guard could never fail).
+test('root reseller login always filters by tenant_id and rejects another tenant row', async t => {
+  const password = strongPassword();
+  const passwordHash = await bcrypt.hash(password, 4);
+  const seen = [];
+  t.mock.method(db, 'query', async (sql, values) => {
+    if (sql.includes('INSERT INTO public.reseller_billing_accounts')) return { rows: [] };
+    if (sql.includes('FROM public.reseller_billing_accounts')) return { rows: [{ id: 806, reseller_id: 710, billing_mode: 'prepaid', wallet_balance: '0.00', receivable_balance: '0.00', credit_limit: '0.00', currency: 'BDT', account_status: 'active' }] };
+    seen.push({ sql, values });
+    // Simulate the ALS-absent case: the DB returns a tenant-2 reseller row
+    // for a root-host login attempt.
+    return { rows: [{
+      id: 710, name: 'Other Tenant Partner', email: 'other@example.com',
+      username: null, password_hash: passwordHash, status: 'active', tenant_id: 2
+    }] };
+  });
+  const session = {
+    regenerate(callback) { callback(null); },
+    save(callback) { callback(null); }
+  };
+  const res = responseRecorder();
+  await controller.login({ body: { email: 'other@example.com', password }, tenantId: 1, session }, res);
+
+  assert.equal(res.statusCode, 401, 'a tenant-2 row must not log in on the root host');
+  assert.ok(seen.length >= 1);
+  assert.match(seen[0].sql, /AND tenant_id=\$2/, 'root login must filter by tenant_id');
+  assert.equal(seen[0].values[1], 1);
 });
 
 test('POP assignment locks customer writes and accepts only an empty active unassigned POP', async t => {

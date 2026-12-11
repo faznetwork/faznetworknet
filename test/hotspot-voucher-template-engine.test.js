@@ -11,7 +11,7 @@ test('reseller voucher print view supports readable localized templates and glob
  const view=read('views/reseller-voucher-print.ejs');
  const script=read('public/js/reseller-voucher-print.js');
  ejs.compile(view,{filename:'reseller-voucher-print.ejs'});
- const rendered=ejs.render(view,{title:'Preview',resellerName:'Reseller',brandSettings:{company_name:'FAZ Preview',logo_url:'/uploads/branding/logo.png'},portalBranding:{banner_url:'/uploads/branding/desktop.png',mobile_banner_url:'/uploads/branding/mobile.png'},batch:{batchKey:'batch-1',dnsName:'login.example',createdAt:'2026-01-01',packageName:'Package',quantity:1,validity:'1 day',retailTotal:20},vouchers:[{username:'DEMO123',password:'DEMO123',validity:'1 day',qrDataUrl:'data:image/png;base64,cXRlc3Q='}]});
+ const rendered=ejs.render(view,{title:'Preview',resellerName:'Reseller',brandSettings:{company_name:'FAZ Preview',logo_url:'/uploads/branding/logo.png'},portalBranding:{banner_url:'/uploads/branding/desktop.png',mobile_banner_url:'/uploads/branding/mobile.png'},batch:{batchKey:'batch-1',dnsName:'login.example',createdAt:'2026-01-01',packageName:'Package',quantity:1,validity:'1 day',retailTotal:20},vouchers:[{username:'DEMO123',password:'DEMO123',validity:'1 day',qrDataUrl:'data:image/png;base64,cXRlc3Q='}],voucherSite:'ridingisp.faznetwork.com',supportPhone:'01339-932887'});
  for(const template of ['basic','standard','pro']){
   assert.match(view,new RegExp('<option value="'+template+'">'));
   assert.match(view,new RegExp('voucher-'+template));
@@ -26,9 +26,12 @@ test('reseller voucher print view supports readable localized templates and glob
  assert.match(rendered,/<img src="data:image\/png;base64,cXRlc3Q=" alt="ভাউচার QR কোড">/);
  assert.match(rendered,/৳ 20\.00/);
  assert.match(rendered,/voucher-band/);
- assert.match(rendered,/faznetwork\.com/);
+ assert.match(rendered,/ridingisp\.faznetwork\.com/);
  assert.match(rendered,/CP: 01339-932887/);
+ const renderedBare=ejs.render(view,{title:'Preview',resellerName:'Reseller',brandSettings:{company_name:'FAZ Preview',logo_url:'/uploads/branding/logo.png'},portalBranding:{banner_url:'/uploads/branding/desktop.png',mobile_banner_url:'/uploads/branding/mobile.png'},batch:{batchKey:'batch-1',dnsName:'login.example',createdAt:'2026-01-01',packageName:'Package',quantity:1,validity:'1 day',retailTotal:20},vouchers:[{username:'DEMO123',password:'DEMO123',validity:'1 day',qrDataUrl:'data:image/png;base64,cXRlc3Q='}]});
  assert.match(rendered,/First login/);
+ assert.doesNotMatch(renderedBare,/faznetwork\.com/,"with no voucher site configured the card must not show the root domain");
+ assert.doesNotMatch(renderedBare,/CP: /,"with no support phone configured the card must not show a CP line");
  assert.doesNotMatch(view,/cdnjs\.cloudflare\.com/);
  for(const label of ['ভাউচার পিন','Package','Duration','Validation','Quota','Shared','First login','1 User','FAZ Preview ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।'])assert.match(rendered,new RegExp(label));
  assert.doesNotMatch(rendered,/পাসওয়ার্ড/,"a PIN-only card must not show a password line");
@@ -60,8 +63,12 @@ test('admin voucher generator exposes persistent template selection and logo bra
  assert.match(admin,/#voucherPrintArea \.voucher-card\.template-standard\{background:linear-gradient\(135deg,#0f3d2e,#0a2e22\)!important;color:#fff!important/);
  assert.match(admin,/print-color-adjust:exact/);
  assert.match(admin,/\.voucher-body\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1\.25fr\)/);
- assert.match(admin,/faznetwork\.com/);
- assert.match(admin,/CP: 01339-932887/);
+ assert.match(admin,/data-voucher-site=/);
+ assert.match(admin,/data-voucher-phone=/);
+ assert.match(admin,/currentVoucherBranding\.site\?/);
+ assert.match(admin,/currentVoucherBranding\.phone\?/);
+ assert.doesNotMatch(admin,/faznetwork\.com/,"admin voucher cards must never hardcode the root domain");
+ assert.doesNotMatch(admin,/01339-932887/,"admin voucher cards must never hardcode the root support phone");
  assert.match(admin,/First login/);
  assert.match(admin,/voucher-wifi/);
  assert.match(admin,/\.voucher-card\.template-pro\{[^}]*border:2px solid #c8a969/);

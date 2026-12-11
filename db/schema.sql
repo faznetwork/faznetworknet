@@ -226,6 +226,7 @@ CREATE INDEX IF NOT EXISTS idx_sms_notification_log_retry
 
 CREATE TABLE IF NOT EXISTS transactions (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   channel VARCHAR(20) NOT NULL CHECK (channel IN ('bkash','nagad','rocket','upay')),
   trx_id VARCHAR(100) NOT NULL UNIQUE,
   sender_phone VARCHAR(40),
@@ -241,6 +242,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 -- used by automatic TrxID verification and provisioning.
 CREATE TABLE IF NOT EXISTS payment_webhook_quarantine (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   status VARCHAR(20) NOT NULL DEFAULT 'unmatched' CHECK (status = 'unmatched'),
   rejection_code VARCHAR(80) NOT NULL,
   raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -248,6 +250,8 @@ CREATE TABLE IF NOT EXISTS payment_webhook_quarantine (
 );
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_quarantine_received
   ON payment_webhook_quarantine(received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_quarantine_tenant_id
+  ON payment_webhook_quarantine (tenant_id);
 
 -- Internal raw-SMS inbox: every incoming MFS SMS is recorded here first.
 -- It is the ONLY place an unverified payment lives — a `transactions` row
@@ -260,6 +264,7 @@ CREATE INDEX IF NOT EXISTS idx_payment_webhook_quarantine_received
 -- rows linked to a verified transaction; claimed-but-unlinked rows are kept).
 CREATE TABLE IF NOT EXISTS mfs_sms_inbox (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   trx_id VARCHAR(100) NOT NULL UNIQUE,
   channel VARCHAR(20),
   sender_phone VARCHAR(40),
@@ -275,6 +280,8 @@ CREATE TABLE IF NOT EXISTS mfs_sms_inbox (
 );
 CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_phone_lookup
   ON mfs_sms_inbox(channel, sender_phone, amount, received_at);
+CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_tenant_id
+  ON mfs_sms_inbox (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_claimed
   ON mfs_sms_inbox(claimed_at) WHERE claimed_at IS NULL;
 
@@ -561,6 +568,7 @@ CREATE INDEX IF NOT EXISTS idx_ipdr_started_at ON ipdr_session_logs (started_at 
 
 CREATE TABLE IF NOT EXISTS router_config_backups (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   router_device_id BIGINT NOT NULL REFERENCES router_devices(id) ON DELETE CASCADE,
   router_name VARCHAR(160) NOT NULL,
   backup_type VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (backup_type IN ('scheduled', 'manual')),
@@ -575,6 +583,8 @@ CREATE TABLE IF NOT EXISTS router_config_backups (
 );
 CREATE INDEX IF NOT EXISTS idx_router_config_backups_device_created
   ON router_config_backups (router_device_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_router_config_backups_tenant_id
+  ON router_config_backups (tenant_id);
 
 CREATE TABLE IF NOT EXISTS staff_cash_handovers (
   id BIGSERIAL PRIMARY KEY,
@@ -645,6 +655,7 @@ CREATE INDEX IF NOT EXISTS idx_customer_referrals_referrer ON customer_referrals
 
 CREATE TABLE IF NOT EXISTS pgw_checkout_sessions (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   tran_id VARCHAR(100) NOT NULL UNIQUE,
   provider VARCHAR(32) NOT NULL CHECK (provider IN ('bkash_tokenized', 'sslcommerz', 'aamarpay')),
   purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('bill_payment', 'wallet_topup', 'hotspot_voucher')),
@@ -663,6 +674,8 @@ CREATE TABLE IF NOT EXISTS pgw_checkout_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_status_created ON pgw_checkout_sessions (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_customer ON pgw_checkout_sessions (customer_id) WHERE customer_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_tenant_id
+  ON pgw_checkout_sessions (tenant_id);
 
 
 -- Enterprise customer 360 audit trail.
@@ -1077,6 +1090,7 @@ ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS encrypted_management_passwo
 -- This intentionally does NOT recreate the retired olt_telemetry table.
 CREATE TABLE IF NOT EXISTS olt_onu_inventory (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   olt_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
   onu_id VARCHAR(160) NOT NULL,
   pon_port VARCHAR(100),
@@ -1097,6 +1111,8 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_onu_mac
   ON olt_onu_inventory (onu_mac);
 CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_device_pon
   ON olt_onu_inventory (olt_device_id, pon_port);
+CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_tenant_id
+  ON olt_onu_inventory (tenant_id);
 -- When RX/TX power and the downstream learned MACs were last actually
 -- measured. SNMP pushes that carry no power (V-SOL V1600D4 answers RX for
 -- only a few ONUs) must not wipe a recent Web UI OPM Diag reading.
@@ -1106,6 +1122,7 @@ ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(12
 
 CREATE TABLE IF NOT EXISTS olt_outage_events (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   olt_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
   scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('pon', 'splitter')),
   scope_key VARCHAR(160) NOT NULL,
@@ -1122,6 +1139,8 @@ CREATE INDEX IF NOT EXISTS idx_olt_outage_events_active
   ON olt_outage_events (olt_device_id, scope_type, scope_key) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_olt_outage_events_created
   ON olt_outage_events (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_olt_outage_events_tenant_id
+  ON olt_outage_events (tenant_id);
 
 ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS connection_mode VARCHAR(20) NOT NULL DEFAULT 'direct'
   CHECK (connection_mode IN ('direct', 'via_mikrotik'));
@@ -1144,6 +1163,7 @@ ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_message TEXT;
 -- Additive only: existing customer, billing, and device records are not rewritten.
 CREATE TABLE IF NOT EXISTS network_discovery_sources (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
   source_key VARCHAR(120) NOT NULL,
   protocol VARCHAR(40) NOT NULL,
@@ -1160,9 +1180,12 @@ CREATE TABLE IF NOT EXISTS network_discovery_sources (
 );
 CREATE INDEX IF NOT EXISTS idx_network_discovery_sources_enabled
   ON network_discovery_sources(enabled, protocol);
+CREATE INDEX IF NOT EXISTS idx_network_discovery_sources_tenant_id
+  ON network_discovery_sources (tenant_id);
 
 CREATE TABLE IF NOT EXISTS network_discovery_runs (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   source_id BIGINT REFERENCES network_discovery_sources(id) ON DELETE SET NULL,
   device_id BIGINT REFERENCES network_devices(id) ON DELETE SET NULL,
   run_type VARCHAR(40) NOT NULL DEFAULT 'scheduled',
@@ -1178,10 +1201,13 @@ CREATE TABLE IF NOT EXISTS network_discovery_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_network_discovery_runs_device_started
   ON network_discovery_runs(device_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_network_discovery_runs_tenant_id
+  ON network_discovery_runs (tenant_id);
 
 -- Observations preserve their source and evidence; ambiguous identities remain unmatched.
 CREATE TABLE IF NOT EXISTS network_observations (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   discovery_run_id BIGINT REFERENCES network_discovery_runs(id) ON DELETE SET NULL,
   source_device_id BIGINT REFERENCES network_devices(id) ON DELETE SET NULL,
   customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
@@ -1202,10 +1228,13 @@ CREATE INDEX IF NOT EXISTS idx_network_observations_identity_recent
   ON network_observations(identity_type, lower(identity_value), observed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_network_observations_unmatched_recent
   ON network_observations(match_status, observed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_network_observations_tenant_id
+  ON network_observations (tenant_id);
 
 -- Explicit topology edges allow ONU->PON->OLT and router/session links without conflating MAC types.
 CREATE TABLE IF NOT EXISTS network_topology_links (
   id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
   from_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
   to_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
   relationship VARCHAR(48) NOT NULL,
@@ -1221,6 +1250,8 @@ CREATE TABLE IF NOT EXISTS network_topology_links (
 );
 CREATE INDEX IF NOT EXISTS idx_network_topology_links_from ON network_topology_links(from_device_id);
 CREATE INDEX IF NOT EXISTS idx_network_topology_links_to ON network_topology_links(to_device_id);
+CREATE INDEX IF NOT EXISTS idx_network_topology_links_tenant_id
+  ON network_topology_links (tenant_id);
 
 
 

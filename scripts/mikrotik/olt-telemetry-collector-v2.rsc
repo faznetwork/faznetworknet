@@ -3,7 +3,13 @@
 # Replace __OLT_COLLECTOR_TOKEN__ locally before import. Never commit a real token.
 # The real token lives in the Render env var OLT_COLLECTOR_TOKEN (panel server).
 # Uses only SNMP GETNEXT/GET with the read-only community; no OLT/MikroTik config writes.
-# Posts to https://faznetwork.com/api/olt/sync-telemetry (panel ingest endpoint).
+# Posts to <your workspace host>/api/olt/sync-telemetry (panel ingest
+# endpoint). The panel resolves the tenant from the request host, so
+# apiUrl MUST point at your own workspace host — root:
+# https://faznetwork.com/api/olt/sync-telemetry — tenant:
+# https://<slug>.faznetwork.com/api/olt/sync-telemetry (e.g.
+# https://ridingisp.faznetwork.com/api/olt/sync-telemetry). A tenant
+# collector posting to the root host gets 404 "OLT device not found".
 # oltId below MUST equal the panel OLT device's Name (case-insensitive) or its
 # numeric device id — otherwise the panel answers 404 "OLT device not found".
 # NOTE: the OID table roots below are the values OBSERVED from this OLT; they
@@ -27,7 +33,9 @@
 :local oltAddress "172.21.21.2";
 :local oltPort 161;
 :local community "public";
-:local apiUrl "https://faznetwork.com/api/olt/sync-telemetry";
+# Replace __OLT_TENANT_HOST__ below with your workspace host
+# (faznetwork.com for root, <slug>.faznetwork.com for a tenant) before import.
+:local apiUrl "https://__OLT_TENANT_HOST__/api/olt/sync-telemetry";
 :local token "__OLT_COLLECTOR_TOKEN__";
 # oltId MUST match the panel OLT device Name (case-insensitive) or its numeric id.
 :local oltId "V-SOL-V1601E04-DP";

@@ -121,14 +121,17 @@ BEGIN
 END;
 $faz_pop_preflight$;
 
--- Stable logical identity is (reseller_id IS NULL, name), not a guessed numeric ID.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_primary_direct_name
-  ON pops(name)
+-- Stable logical identity is (tenant_id, name), not a guessed numeric ID:
+-- one canonical direct POP per tenant. A global (name) index would let
+-- only tenant 1 ever have one (see db/init.js syncDirectPopPerTenant,
+-- which replaces this index on already-migrated databases).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_direct_name_per_tenant
+  ON pops(tenant_id, name)
   WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)';
 
 INSERT INTO pops (name, area_zone, commission_type, commission_rate, status)
 VALUES ('FAZ Main (Direct)', 'Central', 'percentage', 0.00, 'active')
-ON CONFLICT (name)
+ON CONFLICT (tenant_id, name)
   WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)'
 DO NOTHING;
 

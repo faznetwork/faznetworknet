@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="only light">
     <meta name="supported-color-schemes" content="light">
-    <title>FAZ NETWORK - Hotspot Portal</title>
+    <title>Hotspot Portal</title>
     <style>
         :root {
             color-scheme: only light;
@@ -629,10 +629,10 @@
         <div class="bismillah">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
 
         <div class="logo-box">
-            <img id="brand-logo" alt="FAZ NETWORK Logo" class="logo-img" hidden>
+            <img id="brand-logo" alt="Hotspot Logo" class="logo-img" hidden>
         </div>
 
-        <div class="brand-title" id="brand-title-text">FAZ NETWORK</div>
+        <div class="brand-title" id="brand-title-text"></div>
         <div class="brand-subtitle" id="brand-subtitle-text">স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</div>
 
         <div id="portal-banner" class="portal-banner" hidden><picture><source id="portal-banner-mobile-source" media="(max-width: 767px)"><img id="portal-banner-image" alt="Hotspot promotional banner"></picture></div>
@@ -695,7 +695,7 @@
         <!-- Bottom Corners: Left = MAC, Right = Helpline -->
         <div class="card-footer">
             <span class="corner-badge-mac" id="device-info-display">MAC: $(mac)</span>
-            <a href="tel:01339932887" class="corner-badge-helpline" id="footer-helpline">হেল্পলাইন: 01339932887</a>
+            <a href="#" class="corner-badge-helpline" id="footer-helpline" hidden></a>
         </div>
     </div>
 </div>
@@ -771,8 +771,16 @@
 <script>
 (function(){
 'use strict';
-const LOCAL_HOST=/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(window.location.hostname);
-const BACKEND_BASE_URL=LOCAL_HOST?window.location.origin:'https://faznetwork.com';
+const BACKEND_BASE_URL=(function(){var host=window.location.hostname||'';if(/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(host))return window.location.origin;if(/\.faznetwork\.com$/i.test(host)||host.toLowerCase()==='faznetwork.com')return window.location.origin;return 'https://__PANEL_HOST__';})();
+// BACKEND_BASE_URL: the panel this page talks to. When the panel serves this
+// page (faznetwork.com or a tenant subdomain, e.g. ridingisp.faznetwork.com)
+// the page origin IS the panel, so API calls stay on this tenant's host.
+// When the ROUTER serves this page, window.location is the router, not the
+// panel — so the panel host must be baked in above before uploading this
+// file to the router: replace __PANEL_HOST__ with your workspace host
+// (faznetwork.com for root, <slug>.faznetwork.com for a tenant). A tenant
+// page left pointing at the root host shows the root tenant's branding,
+// packages and portal config.
 const params=new URLSearchParams(window.location.search);
 const device={mac:normalizeMac(params.get('mac')||document.getElementById('router-mac')?.value||''),ip:params.get('ip')||document.getElementById('router-ip')?.value||'',login:params.get('link-login-only')||'$(link-login-only)',original:params.get('link-orig')||'$(link-orig)',chapId:params.get('chap-id')||'',chapChallenge:params.get('chap-challenge')||''};
 let selectedPackage=null,currentProvider='',paymentAccounts={},countdownTimer=null,paymentSessionExpiresAt=0,verificationMethod='transactionId',scannerStream=null,scannerTimer=null,scannerBusy=false;
@@ -907,10 +915,10 @@ function applyPortalSettings(config,general={}){
  const bannerUrl=absoluteAssetUrl(config.bannerUrl||config.banner_url),mobileBannerUrl=absoluteAssetUrl(config.mobileBannerUrl||config.mobile_banner_url);
  if(mobileSource){if(mobileBannerUrl)mobileSource.srcset=mobileBannerUrl;else mobileSource.removeAttribute('srcset');}
  if(String(config.display_mode||'default')==='banner'&&bannerUrl){bannerImg.src=bannerUrl;banner.hidden=false;bannerImg.onerror=()=>{banner.hidden=true;};}else{bannerImg.removeAttribute('src');banner.hidden=true;}
- const portalTitle=String(config.portalTitle||config.brand_title||'').trim(),globalTitle=String(generalSettings.company_name||'').trim(),title=portalTitle&&portalTitle!=='FAZ NETWORK'?portalTitle:(globalTitle||portalTitle||'FAZ NETWORK');
- byId('brand-title-text').textContent=title;const subtitle=String(config.brand_subtitle||'');byId('brand-subtitle-text').textContent=subtitle;byId('brand-subtitle-text').hidden=!subtitle;
+ const portalTitle=String(config.portalTitle||config.brand_title||'').trim(),globalTitle=String(generalSettings.company_name||'').trim(),title=portalTitle&&portalTitle!=='FAZ NETWORK'?portalTitle:(globalTitle||portalTitle||'');
+ byId('brand-title-text').textContent=title;document.title=title?title+' - Hotspot Portal':'Hotspot Portal';const subtitle=String(config.brand_subtitle||'');byId('brand-subtitle-text').textContent=subtitle;byId('brand-subtitle-text').hidden=!subtitle;
  const notice=String(config.notice_text||'').trim();if(notice)showStatus(notice);else showStatus('');
- const portalHelpline=String(config.helpline_number||config.helpline||'').trim(),globalHelpline=String(generalSettings.support_phone||'').trim(),helpline=portalHelpline&&portalHelpline!=='01339932887'?portalHelpline:(globalHelpline||portalHelpline),link=byId('footer-helpline');if(helpline){link.textContent='হেল্পলাইন: '+helpline;link.href='tel:'+helpline;link.hidden=false;}else{link.hidden=true;}
+ const portalHelpline=String(config.helpline_number||config.helpline||'').trim(),globalHelpline=String(generalSettings.support_phone||'').trim(),helpline=portalHelpline&&portalHelpline!=='01339932887'?portalHelpline:globalHelpline,link=byId('footer-helpline');if(helpline){link.textContent='হেল্পলাইন: '+helpline;link.href='tel:'+helpline;link.hidden=false;}else{link.hidden=true;}
  const online=portalSettingEnabled(features,config,['online_payment','enable_online_purchase','enable_online_payment']);
  const voucher=portalSettingEnabled(features,config,['voucher_pin','enable_voucher_login','enable_voucher_pin']);
  const qr=portalSettingEnabled(features,config,['qr_scan','enable_qr_scanner','enable_qr_scan']);

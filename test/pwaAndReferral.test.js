@@ -29,6 +29,13 @@ test("PWA assets (manifest.json, sw.js, 4 PNG icons) and customer-dashboard wiri
   const sw = fs.readFileSync(path.join(pubDir, "sw.js"), "utf8");
   assert.match(sw, /url\.pathname\.startsWith\("\/api\/"\)/, "Service worker must never cache /api/* responses");
   assert.match(sw, /url\.pathname\.startsWith\("\/payment"\)/, "Service worker must never cache /payment");
+  // P2-22: /manifest.json is per-tenant brand data, so it must be
+  // network-first (never precached, never served cache-first) or a rebrand
+  // never reaches an installed PWA.
+  const precache = sw.slice(sw.indexOf("STATIC_ASSETS"), sw.indexOf("];", sw.indexOf("STATIC_ASSETS")));
+  assert.ok(!precache.includes("manifest.json"), "service worker must not precache the dynamic manifest");
+  assert.match(sw, /url\.pathname === "\/manifest\.json"/, "service worker must handle /manifest.json separately");
+  assert.ok(sw.indexOf('url.pathname === "/manifest.json"') < sw.indexOf("Cache-first for static assets"), "manifest branch must run before the cache-first branch");
 
   const dash = fs.readFileSync(path.join(__dirname, "..", "views", "customer-dashboard.ejs"), "utf8");
   assert.match(dash, /rel="manifest" href="\/manifest\.json"/);
@@ -155,4 +162,17 @@ test("Referral bonus credits referrer wallet atomically once and blocks duplicat
   assert.equal(duplicate.credited, false);
   assert.equal(referrerBalance, 400);
   assert.equal(walletLedger.length, 1);
+});
+
+test("P2-31: manifest theme/background follow the tenant Brand Identity colour, white when unset or invalid", () => {
+  const themed = manifestService.buildManifest({ company_name: "Riding ISP", theme_color: "#1d4ed8" });
+  assert.equal(themed.theme_color, "#1d4ed8");
+  assert.equal(themed.background_color, "#1d4ed8");
+  const unset = manifestService.buildManifest({ company_name: "Riding ISP" });
+  assert.equal(unset.theme_color, "#ffffff");
+  assert.equal(unset.background_color, "#ffffff");
+  const invalid = manifestService.buildManifest({ company_name: "Riding ISP", theme_color: "red" });
+  assert.equal(invalid.theme_color, "#ffffff");
+  const injection = manifestService.buildManifest({ company_name: "Riding ISP", theme_color: "#ffffff; background:url(x)" });
+  assert.equal(injection.theme_color, "#ffffff");
 });

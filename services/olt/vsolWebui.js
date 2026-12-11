@@ -37,8 +37,8 @@ function boundedTimeout(ms) {
   return Math.max(500, Math.min(Number(ms) || 8000, 30000));
 }
 
-/** Resolve {scheme, host, port} from device.oid_overrides.webuiUrl (or OLT_WEBUI_URL), or null. */
-function webuiTarget(device) {
+/** Resolve {scheme, host, port} from device.oid_overrides.webuiUrl (or opts.tenantWebuiUrl), or null. */
+function webuiTarget(device, { tenantWebuiUrl = '' } = {}) {
   const overrides = device?.oid_overrides || device?.oidOverrides || {};
   let raw = '';
   for (const key of ['webuiUrl', 'webUiUrl', 'web_ui_url']) {
@@ -52,8 +52,11 @@ function webuiTarget(device) {
     const port = Number(overrides.webuiPort) || (scheme === 'http' ? 80 : 443);
     raw = scheme + '://' + overrides.webuiHost.trim() + ':' + port;
   }
-  if (!raw && typeof process.env.OLT_WEBUI_URL === 'string' && process.env.OLT_WEBUI_URL.trim()) {
-    raw = process.env.OLT_WEBUI_URL.trim();
+  // Per-tenant fallback: the requesting tenant's own olt_webui_url setting.
+  // There is deliberately NO global OLT_WEBUI_URL env fallback — one global
+  // URL would point every tenant's refresh at the same (root) OLT Web UI.
+  if (!raw && typeof tenantWebuiUrl === 'string' && tenantWebuiUrl.trim()) {
+    raw = tenantWebuiUrl.trim();
   }
   if (!raw) return null;
   let url;
@@ -257,9 +260,9 @@ async function login(target, { username, password, timeoutMs }) {
  * Returns { readings, macRows, ponPages, macPages, notes }.
  * OPM failure throws; the MAC table is enrichment and degrades to a note.
  */
-async function fetchWebuiTelemetry(device, { timeoutMs = 8000 } = {}) {
-  const target = webuiTarget(device);
-  if (!target) throw new Error('OLT has no Web UI URL configured (oid_overrides.webuiUrl).');
+async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = '' } = {}) {
+  const target = webuiTarget(device, { tenantWebuiUrl });
+  if (!target) throw new Error('OLT has no Web UI URL configured (oid_overrides.webuiUrl or the tenant olt_webui_url setting).');
   const username = String(device?.management_username || device?.managementUsername || '');
   const password = String(device?.management_password || device?.managementPassword || '');
   if (!username || !password) throw new Error('OLT has no management username/password for the Web UI.');

@@ -16,6 +16,7 @@ function normalizeProfileIdentifier(value){return String(value??"").normalize("N
 function profileIdentifierMatches(profileName,metadata,requested){if(!requested)return false;const aliases=[profileName,metadata?.id,metadata?.profileId,metadata?.profile_id,metadata?.packageId,metadata?.package_id,metadata?.packageName,metadata?.package_name,metadata?.alias,metadata?.aliases];const target=normalizeProfileIdentifier(requested);return Boolean(target)&&aliases.flatMap(value=>Array.isArray(value)?value:[value]).filter(value=>value!==undefined&&value!==null&&String(value).trim()!=="").some(value=>normalizeProfileIdentifier(value)===target);}
 function hotspotError(code,statusCode,message){const error=new Error(message);error.code=code;error.statusCode=statusCode;return error;}
 function errorResponse(res,e){console.error("[Hotspot API]",e);const message=e?.message||"Hotspot operation failed.";return res.status(e?.statusCode||503).json({success:false,users:[],profiles:[],message,error:message});}
+async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:String(brand.company_name||"FAZ NETWORK").trim()||"FAZ NETWORK",supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:"FAZ NETWORK",supportPhone:""};}}
 function normalizeFilter(value){const filter=String(value||"all").trim().toLowerCase();return ["all","online","active","offline","expired"].includes(filter)?filter:"all";}
 function validityMs(value){const m=String(value||"").trim().match(/^(\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks)$/i);if(!m)return 0;const n=Number(m[1]),u=m[2].toLowerCase();const unit=u.startsWith("s")?1000:u.startsWith("m")?60000:u.startsWith("h")?3600000:u.startsWith("w")?604800000:86400000;return n*unit;}
 function voucherValidUntil(createdAt,validity){const ms=validityMs(validity);return ms?new Date(new Date(createdAt).getTime()+ms):null;}
@@ -673,9 +674,10 @@ async function createUser(req, res) {
       return field("year") + "-" + field("month") + "-" + field("day") + " " +
         field("hour") + ":" + field("minute") + ":" + field("second");
     };
+    const {companyName}=await loadTenantBrand();
     const comment = customExpiry
-      ? "FAZ NETWORK manual voucher; Exp: " + dhakaStamp(customExpiry)
-      : "FAZ NETWORK manual voucher; package validity applies on first successful login.";
+      ? companyName + " manual voucher; Exp: " + dhakaStamp(customExpiry)
+      : companyName + " manual voucher; package validity applies on first successful login.";
 
     const batchId = crypto.randomUUID();
     const stored = await db.withTransaction(async client => {
@@ -801,12 +803,12 @@ async function createUser(req, res) {
           }).format(new Date(stored.expires_at))
         : "";
       const message =
-        "FAZ NETWORK Hotspot Voucher\n" +
+        companyName + " Hotspot Voucher\n" +
         "Package: " + packageName + "\n" +
         "Username/PIN: " + stored.username + "\n" +
         "Password: " + stored.password + "\n" +
         (expiryLabel ? "Expiry: " + expiryLabel : "Validity: " + (stored.validity || "Package data limit")) +
-        "\nCustomer: " + customerLabel + "\nThank you, FAZ NETWORK.";
+        "\nCustomer: " + customerLabel + "\nThank you, " + companyName + ".";
 
       const dispatch = notificationDispatcher.dispatchNotification({
         userType: "hotspot",
@@ -1001,6 +1003,7 @@ async function deleteHotspotUser({ username: usernameValue, database = db, route
 async function remove(req,res){try{const result=await deleteHotspotUser({username:req.body?.username});hotspotListCache.expiresAt=0;return res.json({success:true,...result});}catch(e){return errorResponse(res,e);}}
 
 async function manualRenew(req,res){
+ const {companyName}=await loadTenantBrand();
  const body=req.body&&typeof req.body==="object"?req.body:{},requestedId=clean(body.voucherId??body.voucher_id??body.id??req.params?.id,100),requestedMac=normalizeHotspotMac(body.mac||body.mac_address||""),username=clean(body.username||requestedMac||requestedId,100),requestedProfile=clean(body.profile_id||body.profileId||body.profile||"",100),notify=body.send_notification!==false&&body.notify!==false;
  if(!username||!requestedProfile)return res.status(400).json({success:false,message:"Username and package profile are required."});
  let operationId="";
@@ -1047,7 +1050,7 @@ async function manualRenew(req,res){
   if(notify&&/^01\d{9}$/.test(String(renewed.phone||""))){
    const customerLabel=String(renewed.voucher.customer_name||"গ্রাহক").trim()||"গ্রাহক";
    const newExpiryStr=renewed.expiryLabel||"Data quota";
-   notificationDispatcher.dispatchNotification({userType:"hotspot",event:"hotspot_renewal",to:renewed.phone,recipient:renewed.phone,phone:renewed.phone,username:renewed.voucher.username,customer:{username:renewed.voucher.username,name:customerLabel,phone:renewed.phone,profile:renewed.voucher.profile},customerName:customerLabel,message:`আসসালামু আলাইকুম ${customerLabel}, আপনার হটস্পট প্যাকেজটি সফলভাবে রিনিউ করা হয়েছে।\nপ্যাকেজ: ${renewed.packageName}\nনতুন মেয়াদ: ${newExpiryStr} পর্যন্ত।\nধন্যবাদ, FAZ NETWORK।`,useMessageDirectly:true,variables:{name:customerLabel,username:renewed.voucher.username,package:renewed.packageName,profile:renewed.voucher.profile,expiry_date:newExpiryStr},channels:["sms","whatsapp"]});
+   notificationDispatcher.dispatchNotification({userType:"hotspot",event:"hotspot_renewal",to:renewed.phone,recipient:renewed.phone,phone:renewed.phone,username:renewed.voucher.username,customer:{username:renewed.voucher.username,name:customerLabel,phone:renewed.phone,profile:renewed.voucher.profile},customerName:customerLabel,message:`আসসালামু আলাইকুম ${customerLabel}, আপনার হটস্পট প্যাকেজটি সফলভাবে রিনিউ করা হয়েছে।\nপ্যাকেজ: ${renewed.packageName}\nনতুন মেয়াদ: ${newExpiryStr} পর্যন্ত।\nধন্যবাদ, ${companyName}।`,useMessageDirectly:true,variables:{name:customerLabel,username:renewed.voucher.username,package:renewed.packageName,profile:renewed.voucher.profile,expiry_date:newExpiryStr},channels:["sms","whatsapp"]});
   }
   return res.json({success:true,message:"Hotspot package renewed; RouterOS credentials remain MAC-based.",voucher:renewed.voucher,expiry:renewed.expiryLabel,new_expiry:renewed.expiryLabel});
  }catch(e){if(operationId)await hotspotRenewalOperations.failRenewal(db,operationId,e).catch(()=>{});return errorResponse(res,e);}

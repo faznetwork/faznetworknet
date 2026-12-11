@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const db = require("../db");
 const appSettings = require("./appSettings");
+const tenantContext = require("./tenantContext");
 const { encryptEmailSecret, decryptEmailSecret } = require("./emailService");
 
 const DEFAULT_RETENTION_DAYS = 30;
@@ -26,9 +27,9 @@ function escapeRscValue(value) {
   return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 
-function formatStructuredRsc(router, sections) {
+function formatStructuredRsc(router, sections, companyName) {
   const lines = [
-    `# FAZ NETWORK Automated MikroTik Configuration Snapshot (.rsc)`,
+    `# ${companyName ? companyName + " " : ""}Automated MikroTik Configuration Snapshot (.rsc)`,
     `# Router: ${router.router_name || router.identity || router.host} (${router.host}:${router.api_port})`,
     `# Exported At (UTC): ${new Date().toISOString()}`,
     `# Mode: RouterOS API structured export`,
@@ -63,7 +64,7 @@ async function safeWrite(runtime, cmd, params = []) {
  * First attempts native `/export file=<tmp>` + `/file/print` contents read + cleanup.
  * Falls back to a structured RouterOS API `.rsc` snapshot if `/file/print` returns empty/truncated.
  */
-async function exportRouterConfig(runtime, router) {
+async function exportRouterConfig(runtime, router, companyName) {
   const tmpName = `faz-cfg-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   let rscContent = "";
   let fileId = null;
@@ -103,7 +104,7 @@ async function exportRouterConfig(runtime, router) {
       ["/ip dhcp-server", await safeWrite(runtime, "/ip/dhcp-server/print")],
       ["/ip firewall nat", await safeWrite(runtime, "/ip/firewall/nat/print")]
     ];
-    rscContent = formatStructuredRsc(router, sections);
+    rscContent = formatStructuredRsc(router, sections, companyName);
   }
 
   return rscContent;
@@ -114,12 +115,18 @@ async function createRouterBackup({
   runtime,
   backupType = "manual",
   createdBy = "system",
+  companyName = "",
+  // P2-27: explicit tenant binding. The service no longer relies solely on
+  // ALS rewriting — a future unscoped caller can no longer misattribute an
+  // insert to tenant 1 (the column default) or read another tenant's rows.
+  tenantId = tenantContext.getCurrentTenantId(),
   query = db.query.bind(db),
   exportFn = exportRouterConfig
 } = {}) {
   const type = backupType === "scheduled" ? "scheduled" : "manual";
+  const tid = Number(tenantId) || 1;
   try {
-    const rscText = await exportFn(runtime, router);
+    const rscText = await exportFn(runtime, router, companyName);
     if (!rscText || !String(rscText).trim()) {
       throw new Error("RouterOS returned an empty configuration export.");
     }
@@ -129,9 +136,9 @@ async function createRouterBackup({
     if (type === "scheduled") {
       const latest = await query(
         `SELECT id, sha256_hash FROM router_config_backups
-          WHERE router_device_id = $1 AND status = 'success'
+          WHERE router_device_id = $1 AND tenant_id = $2 AND status = 'success'
           ORDER BY created_at DESC LIMIT 1`,
-        [router.id]
+        [router.id, tid]
       );
       if (latest.rows?.[0]?.sha256_hash === hash) {
         return { skipped: true, reason: "unchanged", sha256Hash: hash, sizeBytes };
@@ -141,10 +148,10 @@ async function createRouterBackup({
     const encrypted = encryptBackupContent(rscText);
     const ins = await query(
       `INSERT INTO router_config_backups
-         (router_device_id, router_name, backup_type, format, size_bytes, sha256_hash, encrypted_content, status, created_by, created_at)
-       VALUES ($1, $2, $3, 'rsc', $4, $5, $6, 'success', $7, NOW())
+         (tenant_id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash, encrypted_content, status, created_by, created_at)
+       VALUES ($1, $2, $3, $4, 'rsc', $5, $6, $7, 'success', $8, NOW())
        RETURNING id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash, status, created_by, created_at`,
-      [router.id, router.router_name || router.host || `Router #${router.id}`, type, sizeBytes, hash, encrypted, String(createdBy || "system").slice(0, 120)]
+      [tid, router.id, router.router_name || router.host || `Router #${router.id}`, type, sizeBytes, hash, encrypted, String(createdBy || "system").slice(0, 120)]
     );
     return { skipped: false, backup: ins.rows[0] };
   } catch (err) {
@@ -152,36 +159,38 @@ async function createRouterBackup({
     try {
       await query(
         `INSERT INTO router_config_backups
-           (router_device_id, router_name, backup_type, format, size_bytes, status, error_message, created_by, created_at)
-         VALUES ($1, $2, $3, 'rsc', 0, 'failed', $4, $5, NOW())`,
-        [router.id, router.router_name || router.host || `Router #${router.id}`, type, message, String(createdBy || "system").slice(0, 120)]
+           (tenant_id, router_device_id, router_name, backup_type, format, size_bytes, status, error_message, created_by, created_at)
+         VALUES ($1, $2, $3, $4, 'rsc', 0, 'failed', $5, $6, NOW())`,
+        [tid, router.id, router.router_name || router.host || `Router #${router.id}`, type, message, String(createdBy || "system").slice(0, 120)]
       );
     } catch (_) {}
     throw err;
   }
 }
 
-async function listBackupsForRouter(routerId, { limit = 30, query = db.query.bind(db) } = {}) {
+async function listBackupsForRouter(routerId, { limit = 30, query = db.query.bind(db), tenantId = tenantContext.getCurrentTenantId() } = {}) {
   const safeLimit = Math.min(100, Math.max(1, Number(limit) || 30));
+  const tid = Number(tenantId) || 1;
   const res = await query(
     `SELECT id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash,
             status, error_message, created_by, created_at
        FROM router_config_backups
-      WHERE router_device_id = $1
+      WHERE router_device_id = $1 AND tenant_id = $2
       ORDER BY created_at DESC, id DESC
-      LIMIT $2`,
-    [routerId, safeLimit]
+      LIMIT $3`,
+    [routerId, tid, safeLimit]
   );
   return res.rows || [];
 }
 
-async function getDecryptedBackup(backupId, { query = db.query.bind(db) } = {}) {
+async function getDecryptedBackup(backupId, { query = db.query.bind(db), tenantId = tenantContext.getCurrentTenantId() } = {}) {
+  const tid = Number(tenantId) || 1;
   const res = await query(
     `SELECT id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash,
             encrypted_content, status, created_at
        FROM router_config_backups
-      WHERE id = $1 LIMIT 1`,
-    [backupId]
+      WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+    [backupId, tid]
   );
   const row = res.rows?.[0];
   if (!row) return null;
@@ -201,7 +210,8 @@ async function getDecryptedBackup(backupId, { query = db.query.bind(db) } = {}) 
   };
 }
 
-async function pruneOldBackups({ retentionDays, query = db.query.bind(db) } = {}) {
+async function pruneOldBackups({ retentionDays, query = db.query.bind(db), tenantId = tenantContext.getCurrentTenantId() } = {}) {
+  const tid = Number(tenantId) || 1;
   let days = Number.parseInt(String(retentionDays || ""), 10);
   if (!Number.isFinite(days) || days < 1) {
     try {
@@ -214,9 +224,9 @@ async function pruneOldBackups({ retentionDays, query = db.query.bind(db) } = {}
   days = Math.min(3650, Math.max(1, Number.isFinite(days) ? days : DEFAULT_RETENTION_DAYS));
   const res = await query(
     `DELETE FROM router_config_backups
-      WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')
+      WHERE tenant_id = $2 AND created_at < NOW() - ($1::int * INTERVAL '1 day')
       RETURNING id`,
-    [days]
+    [days, tid]
   );
   return { retentionDays: days, deleted: Number(res.rowCount || 0) };
 }

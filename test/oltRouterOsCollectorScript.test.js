@@ -17,12 +17,20 @@ const script = fs.readFileSync(
   'utf8'
 );
 
-test('posts to the panel ingest endpoint on faznetwork.com', () => {
+test('posts to the panel ingest endpoint on the workspace host (root or tenant subdomain)', () => {
   assert.ok(
-    script.includes(':local apiUrl "https://faznetwork.com/api/olt/sync-telemetry";'),
-    'apiUrl must be exactly https://faznetwork.com/api/olt/sync-telemetry'
+    script.includes(':local apiUrl "https://__OLT_TENANT_HOST__/api/olt/sync-telemetry";'),
+    'apiUrl must be parameterised as https://__OLT_TENANT_HOST__/api/olt/sync-telemetry so a tenant collector posts to its own subdomain, not the root host'
+  );
+  assert.ok(
+    script.includes('ridingisp.faznetwork.com/api/olt/sync-telemetry'),
+    'the script must show the tenant-subdomain example URL'
   );
   assert.ok(!script.includes('onrender.com'), 'the stale onrender.com URL must be gone');
+  assert.ok(
+    !script.includes(':local apiUrl "https://faznetwork.com/api/olt/sync-telemetry";'),
+    'a hardcoded root apiUrl must not come back: a tenant collector posting to the root host gets 404'
+  );
 });
 
 test('POST carries an Authorization Bearer header built from the token variable', () => {

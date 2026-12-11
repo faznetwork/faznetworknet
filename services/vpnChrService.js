@@ -78,15 +78,15 @@ function escapeRouterOsString(value) {
  * Generate a ready-to-paste RouterOS SSTP client script for a tenant router.
  * Uses `<CHR_PUBLIC_IP>` placeholder until the CHR Public IP is saved.
  */
-function buildSstpClientScript({ publicHost, sstpPort = 443, username, password, label = '' } = {}) {
+function buildSstpClientScript({ publicHost, sstpPort = 443, username, password, label = '', companyName = 'FAZ NETWORK' } = {}) {
   const host = String(publicHost || '').trim() || '<CHR_PUBLIC_IP>';
   const port = Number(sstpPort) || 443;
   const ifaceName = ('sstp-faz-' + String(username || 'client').replace(/[^a-zA-Z0-9_-]/g, '')).slice(0, 48);
   const safeUser = escapeRouterOsString(username);
   const safePass = escapeRouterOsString(password);
-  const safeComment = escapeRouterOsString('FAZ CHR Hub' + (label ? ' - ' + label : ''));
+  const safeComment = escapeRouterOsString(companyName + ' CHR Hub' + (label ? ' - ' + label : ''));
   return [
-    '# FAZ NETWORK — MikroTik SSTP Client Setup (' + (label || username) + ')',
+    '# ' + companyName + ' — MikroTik SSTP Client Setup (' + (label || username) + ')',
     host === '<CHR_PUBLIC_IP>' ? '# NOTE: Replace <CHR_PUBLIC_IP> once the Cloud VPS Public IP is configured in VPN Server.' : '# Hub: ' + host + ':' + port,
     `/interface sstp-client add name="${ifaceName}" connect-to="${host}:${port}" user="${safeUser}" password="${safePass}" authentication=mschap2 verify-server-certificate=no add-default-route=no disabled=no comment="${safeComment}"`
   ].join('\n');

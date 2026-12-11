@@ -1,10 +1,10 @@
 <%
 const brand = typeof brandSettings !== "undefined" && brandSettings ? brandSettings : {};
 const brandName = String(brand.company_name || "FAZ NETWORK");
-const safeOfficeAddress = String(brand.office_address || "Maligaon, Sarkar Para, Atwari, Panchagarh");
-const safeSupportHours = String(brand.support_hours || "09:00 AM – 06:00 PM (7 Days a Week)");
+const safeOfficeAddress = String(brand.office_address || "");
+const safeSupportHours = String(brand.support_hours || "");
 const safeWhatsapp = String(brand.whatsapp_number || "").replace(/\D/g, "");
-const safeHelpline = String(brand.support_phone || "01339932887");
+const safeHelpline = String(brand.support_phone || "");
 const copyrightText = String(brand.footer_copyright || "© {year} {company_name}. All Rights Reserved.")
   .replace(/\{year\}/g, String(new Date().getFullYear()))
   .replace(/\{company_name\}/g, brandName);
@@ -196,7 +196,7 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
     <div>
       <div class="text-white font-extrabold text-sm mb-1"><%= esc(brandName) %></div>
-      <div><%= esc(safeOfficeAddress) %> · <%= esc(safeSupportHours) %></div>
+      <% if(safeOfficeAddress||safeSupportHours){ %><div><%= esc(safeOfficeAddress) %><% if(safeOfficeAddress&&safeSupportHours){ %> · <% } %><%= esc(safeSupportHours) %></div><% } %>
     </div>
     <div class="flex items-center gap-4">
       <a id="supportBtnFooter" href="<%= esc(waLink) %>" target="_blank" rel="noopener">WhatsApp Support</a>

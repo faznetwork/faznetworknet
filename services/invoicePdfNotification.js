@@ -12,24 +12,39 @@
 // Resend path forwards attachments; the dispatcher outbox chain has no
 // attachment support, so this bypasses it).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const {brandFilePrefix}=require("./tenantBrand");
 
 function validEmail(v) {
   return EMAIL_RE.test(String(v || "").trim());
 }
 
-// Build the signed PDF + Self-Care links synchronously. Returns
-// { pdfLink, selfCareLink } (empty strings when no secret / base URL).
-function prepareInvoicePdfLinks({ customer, transaction, req } = {}) {
+// Build the signed PDF + Self-Care links. Async: the base URL comes from
+// the CUSTOMER's tenant (tenant_settings.public_base_url, else the tenant's
+// own subdomain) — never the global env var, and never "" for a tenant just
+// because the caller has no request (billing cron / PGW). Runs inside the
+// customer's tenant context so every settings read is that tenant's.
+async function prepareInvoicePdfLinks({ customer, transaction, req, tenantId } = {}) {
   const out = { pdfLink: "", selfCareLink: "" };
   try {
     if (!customer || !customer.id) return out;
+    const tenantContext = require("./tenantContext");
     const publicInvoiceLink = require("./publicInvoiceLink");
-    out.pdfLink = publicInvoiceLink.buildInvoicePdfLinkSync({
-      req,
-      customerId: customer.id,
-      txId: transaction && transaction.trx_id ? String(transaction.trx_id) : ""
+    const tid = Number(
+      tenantId || customer.tenant_id || req?.tenantId || req?.tenant?.id
+        || tenantContext.getTenantId() || 1
+    );
+    const txId = transaction && transaction.trx_id ? String(transaction.trx_id) : "";
+    const build = async () => ({
+      pdfLink: await publicInvoiceLink.buildInvoicePdfLink({
+        req, customerId: customer.id, txId, tenantId: tid
+      }),
+      selfCareLink: await publicInvoiceLink.buildSelfCareLink({ req })
     });
-    out.selfCareLink = publicInvoiceLink.buildSelfCareLinkSync({ req });
+    const built = Number.isSafeInteger(tid) && tid >= 1
+      ? await tenantContext.runWithTenant(tid, build)
+      : await build();
+    out.pdfLink = built.pdfLink;
+    out.selfCareLink = built.selfCareLink;
   } catch (_) {
     // Links are best-effort; a missing link must not block the payment.
   }
@@ -64,12 +79,12 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
       : await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings });
     const stamp = new Date().toISOString().slice(0, 7);
     const filename = isReceipt
-      ? `FAZ-Receipt-${String(transaction.trx_id).replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
-      : `FAZ-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_")}-${stamp}.pdf`;
-    const company = brand.company_name || "FAZ NETWORK";
+      ? `${brandFilePrefix(brand)}-Receipt-${String(transaction.trx_id).replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
+      : `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_")}-${stamp}.pdf`;
+    const company = String(brand.company_name || "").trim();
     const subject = isReceipt
-      ? `${company} Payment Receipt — ${transaction.trx_id}`
-      : `${company} Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`;
+      ? `${company ? company + " " : ""}Payment Receipt — ${transaction.trx_id}`
+      : `${company ? company + " " : ""}Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`;
     const text = isReceipt
       ? `Dear ${customer.full_name || customer.username},\n\nThank you for your payment of BDT ${Number(transaction.amount || 0).toFixed(2)} via ${transaction.channel || "payment"} (TrxID ${transaction.trx_id}). Your receipt is attached.\n\n${company}`
       : `Dear ${customer.full_name || customer.username},\n\nPlease find attached your monthly broadband invoice from ${company}.\nAccount: ${customer.username}\n\nThank you,\n${company}`;
@@ -88,11 +103,12 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
   return out;
 }
 
-// Full delivery in one call: returns the links synchronously AND fires the
+// Full delivery in one call: returns the links AND fires the
 // PDF email in the background. Callers append pdfLinkSuffix() to their
-// WhatsApp / SMS message text.
-function sendInvoicePdfNotification({ customer, transaction, event, req } = {}) {
-  const links = prepareInvoicePdfLinks({ customer, transaction, req });
+// WhatsApp / SMS message text. Async: the links resolve against the
+// customer's tenant, so callers must await it before composing the message.
+async function sendInvoicePdfNotification({ customer, transaction, event, req, tenantId } = {}) {
+  const links = await prepareInvoicePdfLinks({ customer, transaction, req, tenantId });
   emailInvoicePdf({ customer, transaction, event }).catch(() => {});
   return links;
 }

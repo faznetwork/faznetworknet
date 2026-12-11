@@ -77,11 +77,11 @@ async function ipdr(req,res){
   const appSettings=require("../services/appSettings");
   const [result,brand]=await Promise.all([
    ipdrService.searchIpdrLogs(req.query||{},{maxLimit:500}),
-   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+   appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
   ]);
   return res.json({
    success:true,
-   meta:{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""},
+   meta:{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""},
    ...result
   });
  }catch(e){console.error("[Reports:ipdr]",e);return res.status(500).json({success:false,message:"Unable to load IPDR session logs."});}
@@ -93,9 +93,9 @@ async function ipdrExport(req,res){
   const appSettings=require("../services/appSettings");
   const [result,brand]=await Promise.all([
    ipdrService.searchIpdrLogs({...req.query,page:1,limit:20000},{maxLimit:20000}),
-   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+   appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
   ]);
-  const csv=ipdrService.buildIpdrCsv(result.rows,{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""});
+  const csv=ipdrService.buildIpdrCsv(result.rows,{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""});
   const stamp=new Date().toISOString().slice(0,10);
   res.setHeader("Content-Type","text/csv; charset=utf-8");
   res.setHeader("Content-Disposition",`attachment; filename="ipdr-logs-${stamp}.csv"`);
@@ -164,11 +164,11 @@ async function btrcSummary(req,res){
   const appSettings=require("../services/appSettings");
   const [summary,brand]=await Promise.all([
    computeBtrcSummary(),
-   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:"",office_address:""}))
+   appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:"",office_address:""}))
   ]);
   return res.json({
    success:true,
-   meta:{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||"",officeAddress:brand.office_address||"",generatedAt:new Date().toISOString()},
+   meta:{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||"",officeAddress:brand.office_address||"",generatedAt:new Date().toISOString()},
    summary
   });
  }catch(e){console.error("[Reports:btrcSummary]",e);return res.status(500).json({success:false,message:"Unable to load BTRC compliance summary."});}
@@ -180,9 +180,9 @@ async function btrcSummaryExport(req,res){
   const appSettings=require("../services/appSettings");
   const [summary,brand]=await Promise.all([
    computeBtrcSummary(),
-   appSettings.getBrandSettings().catch(()=>({company_name:"FAZ NETWORK",btrc_license_number:""}))
+   appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
   ]);
-  const csv=ipdrService.buildBtrcSummaryCsv(summary,{companyName:brand.company_name||"FAZ NETWORK",btrcLicense:brand.btrc_license_number||""});
+  const csv=ipdrService.buildBtrcSummaryCsv(summary,{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""});
   const stamp=new Date().toISOString().slice(0,10);
   res.setHeader("Content-Type","text/csv; charset=utf-8");
   res.setHeader("Content-Disposition",`attachment; filename="btrc-summary-${stamp}.csv"`);

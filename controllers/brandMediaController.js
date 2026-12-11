@@ -26,17 +26,12 @@ async function saveBrandAsset(slot, mime, buffer) {
   if (!BRAND_MEDIA_SLOTS.includes(slot)) throw Object.assign(new Error('Unknown brand image slot.'), { status: 400 });
   if (!Buffer.isBuffer(buffer) || !buffer.length) throw Object.assign(new Error('Brand image bytes are required.'), { status: 400 });
   const tenantId = tenantContext.getCurrentTenantId();
-  if (tenantId > 1) {
-    await db.query(
-      'INSERT INTO brand_assets (tenant_id, slot, mime, data, size_bytes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,NOW(),NOW()) ON CONFLICT (tenant_id, slot) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, size_bytes=EXCLUDED.size_bytes, updated_at=NOW()',
-      [tenantId, slot, mime, buffer, buffer.length]
-    );
-  } else {
-    await db.query(
-      'INSERT INTO brand_assets (slot, mime, data, size_bytes, created_at, updated_at) VALUES ($1,$2,$3,$4,NOW(),NOW()) ON CONFLICT (tenant_id, slot) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, size_bytes=EXCLUDED.size_bytes, updated_at=NOW()',
-      [slot, mime, buffer, buffer.length]
-    );
-  }
+  // P2-21: always bind to the tenant explicitly. The old tenant-1 branch
+  // omitted tenant_id and relied on ALS rewriting to inject tenant_id = 1.
+  await db.query(
+    'INSERT INTO brand_assets (tenant_id, slot, mime, data, size_bytes, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,NOW(),NOW()) ON CONFLICT (tenant_id, slot) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, size_bytes=EXCLUDED.size_bytes, updated_at=NOW()',
+    [tenantId, slot, mime, buffer, buffer.length]
+  );
   // A replaced logo can change its mime (e.g. JPEG -> PNG); drop the cached
   // settings so the manifest icon / apple-touch-icon pick it up at once.
   try { appSettings.invalidate(); } catch (_) {}
@@ -44,11 +39,7 @@ async function saveBrandAsset(slot, mime, buffer) {
 
 async function deleteBrandAsset(slot) {
   const tenantId = tenantContext.getCurrentTenantId();
-  if (tenantId > 1) {
-    await db.query('DELETE FROM brand_assets WHERE tenant_id=$1 AND slot=$2', [tenantId, slot]);
-  } else {
-    await db.query('DELETE FROM brand_assets WHERE slot=$1', [slot]);
-  }
+  await db.query('DELETE FROM brand_assets WHERE tenant_id=$1 AND slot=$2', [tenantId, slot]);
   try { appSettings.invalidate(); } catch (_) {}
 }
 
@@ -57,9 +48,7 @@ async function getBrandMedia(req, res) {
   if (!BRAND_MEDIA_SLOTS.includes(slot)) return res.status(404).json({ success: false, error: 'Unknown brand image.' });
   try {
     const tenantId = tenantContext.getCurrentTenantId();
-    const result = tenantId > 1
-      ? await db.query('SELECT mime, data, size_bytes FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1', [tenantId, slot])
-      : await db.query('SELECT mime, data, size_bytes FROM brand_assets WHERE slot=$1 LIMIT 1', [slot]);
+    const result = await db.query('SELECT mime, data, size_bytes FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1', [tenantId, slot]);
     const row = result.rows[0] || null;
     if (!row || !row.data) return res.status(404).json({ success: false, error: 'No image saved for this slot.' });
     const body = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);

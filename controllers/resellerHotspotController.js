@@ -23,7 +23,7 @@ function sendError(res, error, operation, resellerId) {
           ? 'HOTSPOT_CATALOG_QUERY_FAILED'
           : 'RESELLER_HOTSPOT_UNAVAILABLE';
     const message = publicCode === 'HOTSPOT_CATALOG_SCHEMA_MISSING'
-      ? 'Hotspot catalog storage is not initialized. Contact FAZ NETWORK support with code HOTSPOT_CATALOG_SCHEMA_MISSING.'
+      ? 'Hotspot catalog storage is not initialized. Contact support with code HOTSPOT_CATALOG_SCHEMA_MISSING.'
       : publicCode === 'HOTSPOT_CATALOG_SCHEMA_MISMATCH'
         ? 'Hotspot catalog configuration is unavailable. Contact support with code HOTSPOT_CATALOG_SCHEMA_MISMATCH.'
         : publicCode === 'HOTSPOT_CATALOG_QUERY_FAILED'
@@ -132,10 +132,16 @@ async function printBatchPage(req, res) {
       }
     }));
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    // Tenant-aware voucher footer: the ISP's own public host (Brand Identity
+    // public_base_url, else this request's host) and its own support phone.
+    const voucherSite = String(brandSettings.public_base_url || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '') || req.get('host') || '';
+    const supportPhone = String(brandSettings.support_phone || '').trim();
     return res.render('reseller-voucher-print', {
       title: 'FAZ NETWORK Reseller Voucher Batch',
       resellerName: req.session.auth?.name || req.session.resellerName || 'Reseller',
       brandSettings,
+      voucherSite,
+      supportPhone,
       batch: result.batch,
       vouchers
     });

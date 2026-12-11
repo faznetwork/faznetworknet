@@ -23,27 +23,32 @@ test("routerBackupService encrypts .rsc at rest, deduplicates unchanged schedule
       return { rows: last ? [{ id: last.id, sha256_hash: last.sha256_hash }] : [] };
     }
     if (s.includes("INSERT INTO router_config_backups")) {
+      // P2-27: tenant_id is the explicit first column/param.
+      assert.ok(s.includes("tenant_id"), "backup insert must bind the tenant");
       const row = {
         id: ++nextId,
-        router_device_id: params[0],
-        router_name: params[1],
-        backup_type: params[2],
+        tenant_id: params[0],
+        router_device_id: params[1],
+        router_name: params[2],
+        backup_type: params[3],
         format: "rsc",
-        size_bytes: params[3],
-        sha256_hash: params[4],
-        encrypted_content: params[5],
+        size_bytes: params[4],
+        sha256_hash: params[5],
+        encrypted_content: params[6],
         status: "success",
-        created_by: params[6],
+        created_by: params[7],
         created_at: new Date("2026-12-10T08:00:00Z")
       };
       storedRows.push(row);
       return { rows: [row] };
     }
     if (s.includes("SELECT id, router_device_id, router_name") && s.includes("encrypted_content")) {
-      const found = storedRows.find((r) => r.id === params[0]);
+      assert.ok(s.includes("tenant_id = $2"), "backup download must filter by tenant");
+      const found = storedRows.find((r) => r.id === params[0] && r.tenant_id === params[1]);
       return { rows: found ? [found] : [] };
     }
     if (s.includes("DELETE FROM router_config_backups")) {
+      assert.ok(s.includes("tenant_id = $2"), "backup prune must filter by tenant");
       return { rowCount: 2, rows: [{ id: 1 }, { id: 2 }] };
     }
     return { rows: [] };
@@ -85,6 +90,10 @@ test("routerBackupService encrypts .rsc at rest, deduplicates unchanged schedule
   const pruned = await routerBackupService.pruneOldBackups({ retentionDays: 30, query });
   assert.equal(pruned.retentionDays, 30);
   assert.equal(pruned.deleted, 2);
+
+  // P2-27: a tenant-2 download must not see a tenant-1 backup by id.
+  const otherTenant = await routerBackupService.getDecryptedBackup(storedRows[0].id, { query, tenantId: 2 });
+  assert.equal(otherTenant, null);
 });
 
 test("computeCashHandoverSummary accurately calculates Collected - Verified = Net Cash in Hand", () => {

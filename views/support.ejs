@@ -1,10 +1,10 @@
 <%
 const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
 const brandName=String(brand.company_name||"FAZ NETWORK");
-const safeOfficeAddress=String(brand.office_address||"Maligaon, Sarkar Para, Atwari, Panchagarh");
-const safeSupportHours=String(brand.support_hours||"09:00 AM – 06:00 PM (7 Days a Week / Daily)");
+const safeOfficeAddress=String(brand.office_address||"");
+const safeSupportHours=String(brand.support_hours||"");
 const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,"");
-const safeHelpline=String(brand.support_phone||"01339932887");
+const safeHelpline=String(brand.support_phone||"");
 const safeBtrc=String(brand.btrc_license_number||"");
 const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
@@ -99,7 +99,7 @@ footer .text-slate-300{color:#cbd5e1!important}
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Call the helpline</h2>
     <p class="mt-3 text-sm leading-6 text-slate-600">Call <a class="font-bold text-blue-700" href="tel:<%= esc(safeHelpline.replace(/[^0-9+]/g,'')) %>"><%= esc(safeHelpline) %></a> and our team will help you.</p>
-    <p class="mt-2 text-sm text-slate-600">Support hours: <%= esc(safeSupportHours) %></p>
+    <% if(safeSupportHours){ %><p class="mt-2 text-sm text-slate-600">Support hours: <%= esc(safeSupportHours) %></p><% } %>
   </div>
   <div class="form-card mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">WhatsApp</h2>
@@ -109,7 +109,7 @@ footer .text-slate-300{color:#cbd5e1!important}
   <div class="form-card mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Visit our office</h2>
     <p class="mt-3 text-sm leading-6 text-slate-600"><%= esc(safeOfficeAddress) %></p>
-    <p class="mt-2 text-sm text-slate-600">Support hours: <%= esc(safeSupportHours) %></p>
+    <% if(safeSupportHours){ %><p class="mt-2 text-sm text-slate-600">Support hours: <%= esc(safeSupportHours) %></p><% } %>
   </div>
   <div class="form-card mt-6 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Common help</h2>
