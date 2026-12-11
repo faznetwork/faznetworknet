@@ -357,7 +357,11 @@ async function sendCustomerOtp(req,res,channel){
   const inserted=await db.query("INSERT INTO customer_verifications (channel, target, customer_id, code_hash, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id",[channel,target,customer.id,codeHash,expiresAt]);
   const rowId=inserted.rows[0]?.id;
   try{
-   await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
+   // sendMessage returns {skipped:true} (not a throw) when this tenant has
+   // not linked WhatsApp — treat it exactly like a failed send so the code
+   // is consumed and the caller is told it was not sent.
+   const sent=await require("../services/whatsappService").sendMessage({to:target,message:verificationCodeMessage(code),event:"customer_verification",sensitive:true});
+   if(!sent||sent.success===false)throw new Error((sent&&sent.reason)||"WhatsApp is not linked. Connect WhatsApp first.");
   }catch(sendError){
    if(rowId)await db.query("UPDATE customer_verifications SET consumed_at=NOW() WHERE id=$1",[rowId]);
    console.error("[Customer self-care OTP send:"+channel+"]",sendError);

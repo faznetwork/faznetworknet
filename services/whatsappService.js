@@ -2,35 +2,83 @@
 
 const crypto = require("crypto");
 const db = require("../db");
+const tenantContext = require("./tenantContext");
 
-let socket = null;
-let activeCreds = null;
-let qrDataUrl = null;
-let qrText = null;
-let connection = "disconnected";
-let lastError = null;
-let connectPromise = null;
-let reconnectTimer = null;
-let reconnectAttempt = 0;
-let authConfigured = false;
-let reconnectAllowed = true;
-let accountMetadata = null;
-let socketOwner = false;
-let socketOwnerToken = null;
-let socketHeartbeatTimer = null;
-let freshQrResetPending = false;
-let lastGoodWaVersion;
-let consecutive405Closes = 0;
-const FALLBACK_WA_VERSION = [2, 3000, 1056491763];
-const WA_VERSION_LOOKUP_TIMEOUT_MS = 8000;
-const MAX_CONSECUTIVE_405_CLOSES = 3;
-const SOCKET_LEASE_KEY = 20261017;
-const SOCKET_LOCK_STALE_MS = 90_000;
-const SOCKET_HEARTBEAT_MS = 20_000;
-const RESTORE_RETRY_DELAYS = [500, 1500];
-const INITIAL_HANDSHAKE_GRACE_MS = 15000;
-let handshakeGraceTimer = null;
-const tableReadyByDatabase = new WeakMap();
+// Per-tenant WhatsApp (Baileys) sessions.
+//
+// Every tenant (tenant_id >= 1) owns an independent session: its own Baileys
+// socket, QR code, auth credentials, connection state, and socket lease.
+// State lives in `sessions`, a Map keyed by tenantId. Nothing ever falls
+// back to another tenant's socket: a tenant without its own linked device
+// gets a skipped/not-connected result, never a send through tenant 1.
+//
+// Tenant resolution: HTTP handlers resolve the tenant from the request's
+// AsyncLocalStorage context (set by middleware/tenantResolver.js). Baileys
+// callbacks (`creds.update`, `connection.update`, reconnect timers) fire
+// asynchronously OUTSIDE any request, so they must NEVER re-read the
+// context (it would default to tenant 1). Every callback and timer carries
+// the tenantId captured from its own session object, and every SQL statement
+// filters on an explicit tenant_id parameter. The whatsapp_* tables are
+// deliberately NOT in TENANT_SCOPED_TABLES, so db.js never rewrites these
+// queries — explicit tenant_id parameters are the only scoping.
+
+function resolveTenantId(value) {
+  const id = Number(value ?? tenantContext.getCurrentTenantId());
+  return Number.isSafeInteger(id) && id >= 1 ? id : 1;
+}
+
+function createSessionState(tenantId) {
+  return {
+    tenantId,
+    socket: null,
+    activeCreds: null,
+    qrDataUrl: null,
+    qrText: null,
+    connection: "disconnected",
+    lastError: null,
+    connectPromise: null,
+    reconnectTimer: null,
+    reconnectAttempt: 0,
+    authConfigured: false,
+    reconnectAllowed: true,
+    accountMetadata: null,
+    socketOwner: false,
+    socketOwnerToken: null,
+    socketHeartbeatTimer: null,
+    freshQrResetPending: false,
+    consecutive405Closes: 0,
+    handshakeGraceTimer: null
+  };
+}
+
+const sessions = new Map();
+
+function getSession(tenantId) {
+  const id = resolveTenantId(tenantId);
+  let session = sessions.get(id);
+  if (!session) {
+    session = createSessionState(id);
+    sessions.set(id, session);
+  }
+  return session;
+}
+
+function peekSession(tenantId) {
+  return sessions.get(resolveTenantId(tenantId)) || null;
+}
+
+// Drop Map entries that never linked and hold no live work (no socket, no
+// QR, no pending connect/reconnect, not registered). The Map is bounded to
+// one entry per tenant, but a QR attempt that never links must not leave a
+// stale entry behind forever.
+function pruneIdleSessions() {
+  for (const [tenantId, session] of [...sessions.entries()]) {
+    if (session.socket || session.qrDataUrl || session.connectPromise ||
+        session.reconnectTimer || session.handshakeGraceTimer) continue;
+    if (session.connection !== "disconnected" || session.authConfigured) continue;
+    sessions.delete(tenantId);
+  }
+}
 
 function getBaileys() {
   return require("@whiskeysockets/baileys");
@@ -58,6 +106,16 @@ function withWaVersionTimeout(promise, ms, source) {
   });
   return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
 }
+
+let lastGoodWaVersion;
+const FALLBACK_WA_VERSION = [2, 3000, 1056491763];
+const WA_VERSION_LOOKUP_TIMEOUT_MS = 8000;
+const MAX_CONSECUTIVE_405_CLOSES = 3;
+const SOCKET_LEASE_KEY = 20261017;
+const SOCKET_LOCK_STALE_MS = 90_000;
+const SOCKET_HEARTBEAT_MS = 20_000;
+const RESTORE_RETRY_DELAYS = [500, 1500];
+const INITIAL_HANDSHAKE_GRACE_MS = 15000;
 
 async function fetchLiveWaVersion(baileys) {
   const fetchers = [
@@ -97,16 +155,45 @@ function normalizePhone(value) {
   return digits;
 }
 
+// Canonical per-tenant DDL lives in db/schema.sql; these ensures are the
+// defensive path for installs where the schema file has not run yet. Each
+// one is idempotent: CREATE TABLE IF NOT EXISTS with the new shape, ADD
+// COLUMN IF NOT EXISTS for the upgrade, a DO block that migrates the old
+// single-tenant primary key only when it still lacks tenant_id, then the
+// tenant index.
+const tableReadyByDatabase = new WeakMap();
+
 async function ensureSessionTable(database = db) {
   let ready = tableReadyByDatabase.get(database);
   if (!ready) {
-    ready = database.query(
-      `CREATE TABLE IF NOT EXISTS whatsapp_sessions (
-        key VARCHAR(255) PRIMARY KEY,
-        value JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`
-    ).catch(error => {
+    ready = (async () => {
+      await database.query(
+        `CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+          tenant_id INTEGER NOT NULL DEFAULT 1,
+          key VARCHAR(255) NOT NULL,
+          value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (tenant_id, key)
+        )`
+      );
+      await database.query("ALTER TABLE whatsapp_sessions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1");
+      await database.query(
+        `DO $faz_wa_sessions_pk$
+         BEGIN
+           IF EXISTS (
+             SELECT 1 FROM pg_constraint
+             WHERE conrelid = 'whatsapp_sessions'::regclass
+               AND contype = 'p'
+               AND pg_get_constraintdef(oid) NOT LIKE '%tenant_id%'
+           ) THEN
+             ALTER TABLE whatsapp_sessions DROP CONSTRAINT whatsapp_sessions_pkey;
+             ALTER TABLE whatsapp_sessions ADD PRIMARY KEY (tenant_id, key);
+           END IF;
+         END;
+         $faz_wa_sessions_pk$`
+      );
+      await database.query("CREATE INDEX IF NOT EXISTS idx_whatsapp_sessions_tenant ON whatsapp_sessions (tenant_id)");
+    })().catch(error => {
       tableReadyByDatabase.delete(database);
       throw error;
     });
@@ -120,16 +207,21 @@ const connectionEventsReadyByDatabase = new WeakMap();
 async function ensureConnectionEventsTable(database = db) {
   let ready = connectionEventsReadyByDatabase.get(database);
   if (!ready) {
-    ready = database.query(
-      `CREATE TABLE IF NOT EXISTS whatsapp_connection_events (
-        id SERIAL PRIMARY KEY,
-        event TEXT NOT NULL,
-        reason TEXT,
-        status_code INTEGER,
-        detail TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`
-    ).catch(error => {
+    ready = (async () => {
+      await database.query(
+        `CREATE TABLE IF NOT EXISTS whatsapp_connection_events (
+          id SERIAL PRIMARY KEY,
+          tenant_id INTEGER NOT NULL DEFAULT 1,
+          event TEXT NOT NULL,
+          reason TEXT,
+          status_code INTEGER,
+          detail TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`
+      );
+      await database.query("ALTER TABLE whatsapp_connection_events ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1");
+      await database.query("CREATE INDEX IF NOT EXISTS idx_whatsapp_connection_events_tenant ON whatsapp_connection_events (tenant_id, created_at DESC)");
+    })().catch(error => {
       connectionEventsReadyByDatabase.delete(database);
       throw error;
     });
@@ -142,12 +234,12 @@ async function ensureConnectionEventsTable(database = db) {
 // whatsapp_connection_events so "why did it disconnect" is always
 // answerable from the database. Never throws — a logging failure must
 // never break connection handling.
-async function recordConnectionEvent(event, reason, statusCode, detail, database = db) {
+async function recordConnectionEvent(event, reason, statusCode, detail, database = db, tenantId = 1) {
   try {
     await ensureConnectionEventsTable(database);
     await database.query(
-      "INSERT INTO whatsapp_connection_events (event, reason, status_code, detail) VALUES ($1,$2,$3,$4)",
-      [event, reason || null, Number.isInteger(statusCode) ? statusCode : null, detail || null]
+      "INSERT INTO whatsapp_connection_events (tenant_id, event, reason, status_code, detail) VALUES ($1,$2,$3,$4,$5)",
+      [resolveTenantId(tenantId), event, reason || null, Number.isInteger(statusCode) ? statusCode : null, detail || null]
     );
   } catch (_) {}
 }
@@ -156,12 +248,16 @@ async function recordConnectionEvent(event, reason, statusCode, detail, database
 // Writes through the injected database (same pattern as the rest of this
 // service) with the audit_logs columns from utils/auditLogger.js, and
 // never throws — a logging failure must not break the unlink/reset.
-async function logWhatsAppAudit(database, action, details) {
+// Runs inside tenantContext.run(tenantId) so the tenant-scoped audit_logs
+// rewrite attributes the row to the right tenant even when called from a
+// Baileys callback outside any HTTP request.
+async function logWhatsAppAudit(database, action, details, tenantId) {
   try {
-    await database.query(
+    const tid = resolveTenantId(tenantId);
+    await tenantContext.run(tid, () => database.query(
       "INSERT INTO audit_logs (customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5)",
       [null, "system", String(action).slice(0, 50), typeof details === "object" ? JSON.stringify(details) : String(details || ""), null]
-    );
+    ));
   } catch (_) {}
 }
 
@@ -176,12 +272,16 @@ function serialize(value, BufferJSON) {
 }
 
 /**
- * PostgreSQL-backed Baileys AuthenticationState. Credential writes are queued
- * in event order and Signal-key batches commit atomically.
+ * PostgreSQL-backed Baileys AuthenticationState for ONE tenant. Credential
+ * writes are queued in event order and Signal-key batches commit atomically.
+ * Every read/write filters on tenant_id — the auth state of tenant 2 can
+ * never see or overwrite tenant 1's creds or keys.
  */
 async function createDatabaseAuthState(options = {}) {
   const database = options.database || db;
   const baileys = options.baileys || getBaileys();
+  const tenantId = resolveTenantId(options.tenantId);
+  const session = options.session || null;
   const BufferJSON = baileys.BufferJSON;
   if (!BufferJSON || typeof baileys.initAuthCreds !== "function") {
     throw new Error("Baileys auth serialization helpers are unavailable.");
@@ -189,8 +289,8 @@ async function createDatabaseAuthState(options = {}) {
 
   await ensureSessionTable(database);
   const credsResult = await database.query(
-    "SELECT value FROM whatsapp_sessions WHERE key = $1 LIMIT 1",
-    ["creds"]
+    "SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2 LIMIT 1",
+    [tenantId, "creds"]
   );
   const storedCreds = credsResult.rows && credsResult.rows[0] ? credsResult.rows[0].value : null;
   const creds = storedCreds ? deserialize(storedCreds, BufferJSON) : baileys.initAuthCreds();
@@ -201,8 +301,8 @@ async function createDatabaseAuthState(options = {}) {
       if (!Array.isArray(ids) || ids.length === 0) return {};
       const names = ids.map(id => "key:" + type + ":" + id);
       const result = await database.query(
-        "SELECT key, value FROM whatsapp_sessions WHERE key = ANY($1::varchar[])",
-        [names]
+        "SELECT key, value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = ANY($2::varchar[])",
+        [tenantId, names]
       );
       const byName = new Map((result.rows || []).map(row => [row.key, row.value]));
       const output = {};
@@ -229,14 +329,14 @@ async function createDatabaseAuthState(options = {}) {
       }
       const persistBatch = async transaction => {
         for (const key of removals) {
-          await transaction.query("DELETE FROM whatsapp_sessions WHERE key = $1", [key]);
+          await transaction.query("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2", [tenantId, key]);
         }
         for (const entry of entries) {
           await transaction.query(
-            `INSERT INTO whatsapp_sessions(key, value, updated_at)
-             VALUES ($1, $2::jsonb, NOW())
-             ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-            [entry.key, entry.value]
+            `INSERT INTO whatsapp_sessions(tenant_id, key, value, updated_at)
+             VALUES ($1, $2, $3::jsonb, NOW())
+             ON CONFLICT(tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+            [tenantId, entry.key, entry.value]
           );
         }
       };
@@ -261,12 +361,12 @@ async function createDatabaseAuthState(options = {}) {
     const write = credentialWriteQueue.then(async () => {
       const snapshot = serialize(creds, BufferJSON);
       await database.query(
-        `INSERT INTO whatsapp_sessions(key, value, updated_at)
-         VALUES ($1, $2::jsonb, NOW())
-         ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-        ["creds", snapshot]
+        `INSERT INTO whatsapp_sessions(tenant_id, key, value, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT(tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [tenantId, "creds", snapshot]
       );
-      authConfigured = creds.registered === true;
+      if (session) session.authConfigured = creds.registered === true;
     });
     credentialWriteQueue = write.catch(() => {});
     return write;
@@ -287,69 +387,81 @@ function extractConnectedAccount(user, linkedSince = new Date().toISOString()) {
   return { phone, name, linkedSince };
 }
 
-async function loadConnectedAccount() {
-  await ensureSessionTable();
-  const result = await db.query("SELECT value FROM whatsapp_sessions WHERE key = $1 LIMIT 1", ["metadata"]);
+async function readStoredAccount(database, tenantId) {
+  await ensureSessionTable(database);
+  const result = await database.query(
+    "SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2 LIMIT 1",
+    [resolveTenantId(tenantId), "metadata"]
+  );
   const value = result.rows && result.rows[0] ? result.rows[0].value : null;
-  if (value && typeof value === "object" && !Array.isArray(value)) accountMetadata = value;
-  else if (typeof value === "string") {
-    try { accountMetadata = JSON.parse(value); } catch (_) { accountMetadata = null; }
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try { return JSON.parse(value); } catch (_) { return null; }
   }
-  return accountMetadata;
+  return null;
 }
 
-async function persistConnectedAccount(user) {
+async function persistConnectedAccount(user, database, tenantId, session) {
+  const tid = resolveTenantId(tenantId);
   const extracted = extractConnectedAccount(user);
   if (!extracted.phone) {
     console.warn("[WhatsApp] Connected, but the socket did not expose a valid phone JID.");
-    return accountMetadata;
+    return session ? session.accountMetadata : null;
   }
-  let previous = accountMetadata;
+  let previous = session ? session.accountMetadata : null;
   if (!previous) {
-    try { previous = await loadConnectedAccount(); } catch (_) {}
+    try { previous = await readStoredAccount(database, tid); } catch (_) {}
   }
   const linkedSince = previous?.phone === extracted.phone && previous?.linkedSince
     ? previous.linkedSince
     : new Date().toISOString();
-  accountMetadata = { ...extracted, linkedSince };
-  await ensureSessionTable();
-  await db.query(
-    `INSERT INTO whatsapp_sessions(key, value, updated_at)
-     VALUES ($1, $2::jsonb, NOW())
-     ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-    ["metadata", JSON.stringify(accountMetadata)]
+  const accountMetadata = { ...extracted, linkedSince };
+  if (session) session.accountMetadata = accountMetadata;
+  await ensureSessionTable(database);
+  await database.query(
+    `INSERT INTO whatsapp_sessions(tenant_id, key, value, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT(tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [tid, "metadata", JSON.stringify(accountMetadata)]
   );
   return accountMetadata;
 }
 
-async function inspectStoredSession() {
+async function inspectStoredSession(database = db, tenantId = 1) {
+  const tid = resolveTenantId(tenantId);
+  const session = getSession(tid);
   const baileys = getBaileys();
-  await ensureSessionTable();
-  await loadConnectedAccount();
-  const result = await db.query(
-    "SELECT value FROM whatsapp_sessions WHERE key = $1 LIMIT 1",
-    ["creds"]
+  await ensureSessionTable(database);
+  try {
+    const account = await readStoredAccount(database, tid);
+    if (account) session.accountMetadata = account;
+  } catch (_) {}
+  const result = await database.query(
+    "SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2 LIMIT 1",
+    [tid, "creds"]
   );
   const row = result.rows && result.rows[0];
   if (!row) {
-    authConfigured = false;
+    session.authConfigured = false;
     return { registered: false, reason: "missing_creds" };
   }
   const creds = deserialize(row.value, baileys.BufferJSON);
-  authConfigured = Boolean(creds && creds.registered);
-  return authConfigured
+  session.authConfigured = Boolean(creds && creds.registered);
+  return session.authConfigured
     ? { registered: true, reason: "registered" }
     : { registered: false, reason: "unlinked" };
 }
 
 /** Remove only stale auth material after confirming the stored creds are not registered.
  * Linked-account metadata and any registered session are never touched here.
+ * Scoped to one tenant: only that tenant's rows are read or deleted.
  */
-async function resetUnregisteredAuthRows(database = db, baileys = getBaileys()) {
+async function resetUnregisteredAuthRows(database = db, baileys = getBaileys(), tenantId = 1) {
+  const tid = resolveTenantId(tenantId);
   await ensureSessionTable(database);
   const result = await database.query(
-    "SELECT value FROM whatsapp_sessions WHERE key = $1 LIMIT 1",
-    ["creds"]
+    "SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2 LIMIT 1",
+    [tid, "creds"]
   );
   const raw = result.rows?.[0]?.value;
   const stored = raw ? deserialize(raw, baileys.BufferJSON) : null;
@@ -357,7 +469,7 @@ async function resetUnregisteredAuthRows(database = db, baileys = getBaileys()) 
     return { reset: false, reason: "registered" };
   }
   const purge = async tx => {
-    await tx.query("DELETE FROM whatsapp_sessions WHERE key = $1 OR key LIKE $2", ["creds", "key:%"]);
+    await tx.query("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND (key = $2 OR key LIKE $3)", [tid, "creds", "key:%"]);
   };
   if (typeof database.withTransaction === "function") await database.withTransaction(purge);
   else {
@@ -366,9 +478,12 @@ async function resetUnregisteredAuthRows(database = db, baileys = getBaileys()) 
     catch (error) { try { await database.query("ROLLBACK"); } catch (_) {} throw error; }
   }
   const resetReason = raw ? "unregistered" : "missing_creds";
-  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_UNREGISTERED", { message: "Unregistered WhatsApp session cleared for fresh pairing", reason: resetReason });
-  activeCreds = null;
-  authConfigured = false;
+  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_UNREGISTERED", { message: "Unregistered WhatsApp session cleared for fresh pairing", reason: resetReason }, tid);
+  const session = peekSession(tid);
+  if (session) {
+    session.activeCreds = null;
+    session.authConfigured = false;
+  }
   return { reset: true, reason: resetReason };
 }
 
@@ -377,11 +492,13 @@ async function resetUnregisteredAuthRows(database = db, baileys = getBaileys()) 
 // dead rows (creds, Signal keys, and linked-account metadata) so the next
 // pairing starts clean. Only called when WhatsApp itself already reported the
 // session logged out, or the user explicitly unlinks the device.
-async function resetRegisteredAuthRows(database = db) {
+// Scoped to one tenant: only that tenant's rows are deleted.
+async function resetRegisteredAuthRows(database = db, tenantId = 1) {
+  const tid = resolveTenantId(tenantId);
   await ensureSessionTable(database);
   const purge = async tx => {
-    await tx.query("DELETE FROM whatsapp_sessions WHERE key = $1 OR key LIKE $2", ["creds", "key:%"]);
-    await tx.query("DELETE FROM whatsapp_sessions WHERE key = $1", ["metadata"]);
+    await tx.query("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND (key = $2 OR key LIKE $3)", [tid, "creds", "key:%"]);
+    await tx.query("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2", [tid, "metadata"]);
   };
   if (typeof database.withTransaction === "function") await database.withTransaction(purge);
   else {
@@ -389,134 +506,173 @@ async function resetRegisteredAuthRows(database = db) {
     try { await purge(database); await database.query("COMMIT"); }
     catch (error) { try { await database.query("ROLLBACK"); } catch (_) {} throw error; }
   }
-  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_REGISTERED", { message: "Registered WhatsApp session revoked — cleared for fresh pairing", reason: "registered_revoked" });
-  activeCreds = null;
-  authConfigured = false;
-  accountMetadata = null;
+  await logWhatsAppAudit(database, "WHATSAPP_SESSION_RESET_REGISTERED", { message: "Registered WhatsApp session revoked — cleared for fresh pairing", reason: "registered_revoked" }, tid);
+  const session = peekSession(tid);
+  if (session) {
+    session.activeCreds = null;
+    session.authConfigured = false;
+    session.accountMetadata = null;
+  }
   return { reset: true, reason: "registered_revoked" };
 }
 
 async function ensureSocketLeaseTable(database = db) {
   await database.query(`
     CREATE TABLE IF NOT EXISTS whatsapp_socket_lease (
-      lock_key BIGINT PRIMARY KEY,
+      tenant_id INTEGER NOT NULL DEFAULT 1,
+      lock_key BIGINT NOT NULL,
       owner_pid INTEGER NOT NULL,
-      heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      owner_token TEXT,
+      heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (tenant_id, lock_key)
     )
   `);
   // owner_token identifies one acquire. It is the ONLY ownership identity:
   // never use pg_backend_pid() to match a heartbeat or a release, because
   // under Supavisor transaction pooling the backend behind a query can
   // differ per query.
+  await database.query("ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1");
   await database.query("ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS owner_token TEXT");
+  await database.query(
+    `DO $faz_wa_lease_pk$
+     BEGIN
+       IF EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'whatsapp_socket_lease'::regclass
+           AND contype = 'p'
+           AND pg_get_constraintdef(oid) NOT LIKE '%tenant_id%'
+       ) THEN
+         ALTER TABLE whatsapp_socket_lease DROP CONSTRAINT whatsapp_socket_lease_pkey;
+         ALTER TABLE whatsapp_socket_lease ADD PRIMARY KEY (tenant_id, lock_key);
+       END IF;
+     END;
+     $faz_wa_lease_pk$`
+  );
+  await database.query("CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease_tenant ON whatsapp_socket_lease (tenant_id)");
 }
 
 // Heartbeat runs on the ordinary pool: a failed heartbeat (DB blip, DNS
 // outage) only logs a warning and never ends the socket — the socket stays
 // connected to WhatsApp and the lease simply goes stale after 90s, letting
 // the other instance take over cleanly. But a heartbeat that matches zero
-// rows means the lease was taken by another owner: stop this socket instead
-// of connecting again and getting kicked (connectionReplaced) in a loop.
-async function heartbeatSocketLease(database = db) {
+// rows means the lease was taken by another owner: stop this tenant's socket
+// instead of connecting again and getting kicked (connectionReplaced) in a loop.
+async function heartbeatSocketLease(database = db, tenantId) {
+  const tid = resolveTenantId(tenantId);
+  const session = peekSession(tid);
   try {
-    if (!socketOwnerToken) return;
+    if (!session || !session.socketOwnerToken) return;
     const result = await database.query(
-      "UPDATE whatsapp_socket_lease SET heartbeat_at=NOW() WHERE lock_key=$1 AND owner_token=$2",
-      [SOCKET_LEASE_KEY, socketOwnerToken]
+      "UPDATE whatsapp_socket_lease SET heartbeat_at=NOW() WHERE tenant_id=$1 AND lock_key=$2 AND owner_token=$3",
+      [tid, SOCKET_LEASE_KEY, session.socketOwnerToken]
     );
     if (result && result.rowCount === 0) {
       console.warn("[WhatsApp] Socket lease lost to another instance; stopping this socket.");
-      socketOwner = false;
-      socketOwnerToken = null;
-      if (socketHeartbeatTimer) { clearInterval(socketHeartbeatTimer); socketHeartbeatTimer = null; }
-      const activeSocket = socket;
-      socket = null;
+      session.socketOwner = false;
+      session.socketOwnerToken = null;
+      if (session.socketHeartbeatTimer) { clearInterval(session.socketHeartbeatTimer); session.socketHeartbeatTimer = null; }
+      const activeSocket = session.socket;
+      session.socket = null;
       if (activeSocket) { try { activeSocket.end(undefined); } catch (_) {} }
-      connection = "disconnected";
-      lastError = "WhatsApp socket ownership moved to another instance; reconnecting only when the lease is free.";
-      scheduleReconnect();
+      session.connection = "disconnected";
+      session.lastError = "WhatsApp socket ownership moved to another instance; reconnecting only when the lease is free.";
+      scheduleReconnect(session);
     }
   } catch (error) {
     console.warn("[WhatsApp] Ownership heartbeat failed:", error.message);
   }
 }
 
-async function acquireSocketOwnership(databaseOverride) {
-  // Single-owner gate for the WhatsApp socket. The exclusion primitive is ONE
-  // atomic lease-row statement — never a session-level advisory lock, and
-  // never an in-memory flag on its own. Why: this app connects through the
-  // Supabase pooler (Supavisor, transaction mode), where the backend behind
-  // a client can be recycled silently. A session-level advisory lock then
-  // vanishes without any error, while this process still believes it owns
-  // the socket — and the other instance (Render) believes the same. Both
-  // connect with the same PostgreSQL-backed creds, WhatsApp allows only one
-  // live session, so each side is kicked with connectionReplaced (440) and
-  // reconnects ~4 seconds later: thousands of reconnects, panel showing
-  // "unlinked" again and again. The lease row is a plain table row, so it
-  // survives pooling, and the INSERT ... ON CONFLICT ... WHERE stale below
-  // is atomic: exactly one instance can hold a fresh lease at a time.
+async function acquireSocketOwnership(databaseOverride, tenantId) {
+  // Single-owner gate for ONE tenant's WhatsApp socket. The exclusion
+  // primitive is ONE atomic lease-row statement — never a session-level
+  // advisory lock, and never an in-memory flag on its own. Why: this app
+  // connects through the Supabase pooler (Supavisor, transaction mode),
+  // where the backend behind a client can be recycled silently. A
+  // session-level advisory lock then vanishes without any error, while
+  // this process still believes it owns the socket — and the other
+  // instance (Render) believes the same. Both connect with the same
+  // PostgreSQL-backed creds, WhatsApp allows only one live session, so
+  // each side is kicked with connectionReplaced (440) and reconnects ~4
+  // seconds later: thousands of reconnects, panel showing "unlinked" again
+  // and again. The lease row is a plain table row, so it survives pooling,
+  // and the INSERT ... ON CONFLICT ... WHERE stale below is atomic:
+  // exactly one instance can hold a fresh lease at a time — per tenant.
   const database = databaseOverride || db;
+  const tid = resolveTenantId(tenantId);
+  const session = getSession(tid);
   // Re-validate on every call: a fresh lease row carrying our own token is
   // the only proof we still own the socket.
-  if (socketOwner && socketOwnerToken) {
+  if (session.socketOwner && session.socketOwnerToken) {
     const held = await database.query(
-      "SELECT owner_token, (EXTRACT(EPOCH FROM (NOW()-heartbeat_at))*1000)::bigint AS age_ms FROM whatsapp_socket_lease WHERE lock_key=$1",
-      [SOCKET_LEASE_KEY]
+      "SELECT owner_token, (EXTRACT(EPOCH FROM (NOW()-heartbeat_at))*1000)::bigint AS age_ms FROM whatsapp_socket_lease WHERE tenant_id=$1 AND lock_key=$2",
+      [tid, SOCKET_LEASE_KEY]
     );
     const row = held.rows?.[0];
-    if (row && row.owner_token === socketOwnerToken && Number(row.age_ms) <= SOCKET_LOCK_STALE_MS) return;
+    if (row && row.owner_token === session.socketOwnerToken && Number(row.age_ms) <= SOCKET_LOCK_STALE_MS) return;
     // Our lease is gone or stale: fall through and re-acquire cleanly instead
     // of connecting on a stale belief of ownership.
-    socketOwner = false;
-    socketOwnerToken = null;
-    if (socketHeartbeatTimer) { clearInterval(socketHeartbeatTimer); socketHeartbeatTimer = null; }
+    session.socketOwner = false;
+    session.socketOwnerToken = null;
+    if (session.socketHeartbeatTimer) { clearInterval(session.socketHeartbeatTimer); session.socketHeartbeatTimer = null; }
   }
   await ensureSocketLeaseTable(database);
   const token = crypto.randomUUID();
   const claimed = await database.query(
-    `INSERT INTO whatsapp_socket_lease(lock_key, owner_pid, owner_token, heartbeat_at)
-     VALUES ($1, $2, $3, NOW())
-     ON CONFLICT(lock_key) DO UPDATE SET owner_pid=EXCLUDED.owner_pid, owner_token=EXCLUDED.owner_token, heartbeat_at=NOW()
+    `INSERT INTO whatsapp_socket_lease(tenant_id, lock_key, owner_pid, owner_token, heartbeat_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT(tenant_id, lock_key) DO UPDATE SET owner_pid=EXCLUDED.owner_pid, owner_token=EXCLUDED.owner_token, heartbeat_at=NOW()
      WHERE whatsapp_socket_lease.heartbeat_at < NOW() - INTERVAL '90 seconds'
      RETURNING owner_token`,
-    [SOCKET_LEASE_KEY, process.pid, token]
+    [tid, SOCKET_LEASE_KEY, process.pid, token]
   );
   if (claimed.rows?.[0]?.owner_token !== token) {
     const error = new Error("WhatsApp socket is owned by another application instance.");
     error.code = "WHATSAPP_SOCKET_OWNED_ELSEWHERE";
     throw error;
   }
-  socketOwner = true;
-  socketOwnerToken = token;
-  if (socketHeartbeatTimer) clearInterval(socketHeartbeatTimer);
-  socketHeartbeatTimer = setInterval(() => { heartbeatSocketLease(database); }, SOCKET_HEARTBEAT_MS);
-  if (typeof socketHeartbeatTimer.unref === "function") socketHeartbeatTimer.unref();
+  session.socketOwner = true;
+  session.socketOwnerToken = token;
+  if (session.socketHeartbeatTimer) clearInterval(session.socketHeartbeatTimer);
+  session.socketHeartbeatTimer = setInterval(() => { heartbeatSocketLease(database, tid); }, SOCKET_HEARTBEAT_MS);
+  if (typeof session.socketHeartbeatTimer.unref === "function") session.socketHeartbeatTimer.unref();
 }
 
-async function releaseSocketOwnership(database = db) {
-  const token = socketOwnerToken;
-  socketOwner = false;
-  socketOwnerToken = null;
-  if (socketHeartbeatTimer) { clearInterval(socketHeartbeatTimer); socketHeartbeatTimer = null; }
+async function releaseSocketOwnership(database = db, tenantId) {
+  const tid = resolveTenantId(tenantId);
+  const session = peekSession(tid);
+  if (!session) return;
+  const token = session.socketOwnerToken;
+  session.socketOwner = false;
+  session.socketOwnerToken = null;
+  if (session.socketHeartbeatTimer) { clearInterval(session.socketHeartbeatTimer); session.socketHeartbeatTimer = null; }
   if (!token) return;
   try {
-    await database.query("DELETE FROM whatsapp_socket_lease WHERE lock_key=$1 AND owner_token=$2", [SOCKET_LEASE_KEY, token]);
+    await database.query("DELETE FROM whatsapp_socket_lease WHERE tenant_id=$1 AND lock_key=$2 AND owner_token=$3", [tid, SOCKET_LEASE_KEY, token]);
   } catch (_) {}
 }
 
-async function shutdown() {
-  reconnectAllowed = false;
-  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-  if (handshakeGraceTimer) { clearTimeout(handshakeGraceTimer); handshakeGraceTimer = null; }
-  const activeSocket = socket;
-  socket = null;
+async function shutdownSession(session, database = db) {
+  session.reconnectAllowed = false;
+  if (session.reconnectTimer) { clearTimeout(session.reconnectTimer); session.reconnectTimer = null; }
+  if (session.handshakeGraceTimer) { clearTimeout(session.handshakeGraceTimer); session.handshakeGraceTimer = null; }
+  const activeSocket = session.socket;
+  session.socket = null;
   if (activeSocket) { try { activeSocket.end(undefined); } catch (_) {} }
-  connection = "disconnected";
-  await releaseSocketOwnership();
+  session.connection = "disconnected";
+  await releaseSocketOwnership(database, session.tenantId);
 }
 
-async function handleConnectionClose(update, baileys, closedSocket, database = db) {
-  if (socket === closedSocket) socket = null;
+async function shutdown(database = db) {
+  for (const session of [...sessions.values()]) {
+    await shutdownSession(session, database);
+  }
+}
+
+async function handleConnectionClose(update, baileys, closedSocket, database = db, tenantId = 1) {
+  const tid = resolveTenantId(tenantId);
+  const session = getSession(tid);
+  if (session.socket === closedSocket) session.socket = null;
   const code = update?.lastDisconnect?.error?.output?.statusCode;
   // Log EVERY close with its reason. The old code logged nothing for
   // non-loggedOut closes, so a connectionReplaced (440) storm — another
@@ -526,61 +682,64 @@ async function handleConnectionClose(update, baileys, closedSocket, database = d
   const reasonNames = reasonEntries.filter(([, value]) => value === code).map(([name]) => name);
   const reason = reasonNames.length > 0 ? reasonNames.join("/") : `unknown(${code ?? "n/a"})`;
   console.warn(`[WhatsApp] Connection closed: ${reason} (statusCode ${code ?? "n/a"}).`);
-  recordConnectionEvent("disconnected", reason, code, code === 405 ? "WhatsApp rejected the outdated WhatsApp Web version (405)." : null, database);
+  recordConnectionEvent("disconnected", reason, code, code === 405 ? "WhatsApp rejected the outdated WhatsApp Web version (405)." : null, database, tid);
   if (code === 405) {
-    consecutive405Closes += 1;
-    lastError = "WhatsApp rejected the connection (405) — the WhatsApp Web version is outdated. The app will retry with the latest version; if this keeps happening, reconnect from the Notification Hub.";
-    if (consecutive405Closes >= MAX_CONSECUTIVE_405_CLOSES) {
-      connection = "error";
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
+    session.consecutive405Closes += 1;
+    session.lastError = "WhatsApp rejected the connection (405) — the WhatsApp Web version is outdated. The app will retry with the latest version; if this keeps happening, reconnect from the Notification Hub.";
+    if (session.consecutive405Closes >= MAX_CONSECUTIVE_405_CLOSES) {
+      session.connection = "error";
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
       }
       console.warn("[WhatsApp] Stopped auto-reconnecting after " + MAX_CONSECUTIVE_405_CLOSES + " consecutive 405 closes; manual reconnect is required.");
       try { closedSocket?.end?.(undefined); } catch (_) {}
-      return getStatus();
+      return getStatusForTenant(tid);
     }
   } else {
-    consecutive405Closes = 0;
+    session.consecutive405Closes = 0;
   }
-  if (code === baileys.DisconnectReason?.loggedOut && reconnectAllowed) {
-    connection = "reconnect_required";
-    lastError = "WhatsApp session was logged out remotely. PostgreSQL auth rows were preserved; reconnect or explicitly unlink from Notification Hub.";
-    authConfigured = false;
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
+  if (code === baileys.DisconnectReason?.loggedOut && session.reconnectAllowed) {
+    session.connection = "reconnect_required";
+    session.lastError = "WhatsApp session was logged out remotely. PostgreSQL auth rows were preserved; reconnect or explicitly unlink from Notification Hub.";
+    session.authConfigured = false;
+    if (session.reconnectTimer) {
+      clearTimeout(session.reconnectTimer);
+      session.reconnectTimer = null;
     }
     console.warn("[WhatsApp] Session requires re-linking; preserving PostgreSQL auth rows.");
-    if (freshQrResetPending) {
+    if (session.freshQrResetPending) {
       // A fresh-QR request was waiting on exactly this verdict: the stored
       // session is dead, so clear it and pair fresh instead of retrying it.
       // The scheduled reconnect then starts a clean pairing and emits a QR.
-      freshQrResetPending = false;
+      session.freshQrResetPending = false;
       try {
-        await resetRegisteredAuthRows(db);
+        await resetRegisteredAuthRows(database, tid);
         console.log("[WhatsApp] Logged-out session cleared for the pending fresh-QR request; starting a clean pairing.");
       } catch (error) {
         console.warn("[WhatsApp] Could not clear revoked auth rows:", error.message);
       }
-      reconnectAttempt = 0;
-      scheduleReconnect();
+      session.reconnectAttempt = 0;
+      scheduleReconnect(session);
     }
-  } else if (!reconnectAllowed) {
-    connection = "disconnected";
+  } else if (!session.reconnectAllowed) {
+    session.connection = "disconnected";
   } else {
-    connection = "disconnected";
-    if (code !== 405) lastError = "WhatsApp connection closed; reconnecting automatically.";
-    scheduleReconnect();
+    session.connection = "disconnected";
+    if (code !== 405) session.lastError = "WhatsApp connection closed; reconnecting automatically.";
+    scheduleReconnect(session);
   }
   try { closedSocket?.end?.(undefined); } catch (_) {}
-  return getStatus();
+  return getStatusForTenant(tid);
 }
 
 // Baileys can reject an internal passive-IQ promise with a transient 408 timeout
 // after the socket has otherwise connected. On Node versions that treat unhandled
 // rejections as fatal, contain only this known transport timeout and reconnect;
-// unrelated unhandled rejections retain Node's normal fatal behavior.
+// unrelated unhandled rejections retain Node's normal fatal behavior. A 408
+// cannot be attributed to one tenant from the rejection alone, so every
+// currently live session is marked disconnected and rescheduled — each
+// session reconnects with its own tenant-scoped credentials.
 const handledBaileysTimeouts = new WeakSet();
 process.on("unhandledRejection", (reason) => {
   const message = String(reason?.message || reason || "");
@@ -591,24 +750,30 @@ process.on("unhandledRejection", (reason) => {
     && (statusCode === 408 || /statusCode: 408/.test(stack));
   if (!isBaileysTimeout || (reason && typeof reason === "object" && handledBaileysTimeouts.has(reason))) return;
   if (reason && typeof reason === "object") handledBaileysTimeouts.add(reason);
-  lastError = "WhatsApp transport timed out; reconnecting without stopping the API server.";
   console.warn("[WhatsApp] Contained transient Baileys 408 timeout; scheduling reconnect.");
-  if (connection === "connected" || connection === "connecting") connection = "disconnected";
-  scheduleReconnect();
+  for (const session of sessions.values()) {
+    if (session.connection === "connected" || session.connection === "connecting") {
+      session.connection = "disconnected";
+      session.lastError = "WhatsApp transport timed out; reconnecting without stopping the API server.";
+      scheduleReconnect(session);
+    }
+  }
 });
 
-function scheduleReconnect() {
-  if (!reconnectAllowed || reconnectTimer || connection === "connected") return;
-  const delay = Math.min(30000, 1000 * (2 ** Math.min(reconnectAttempt, 5)));
-  reconnectAttempt += 1;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connect().catch(error => {
-      lastError = String(error.message || error);
-      scheduleReconnect();
+function scheduleReconnect(session) {
+  if (!session || !session.reconnectAllowed || session.reconnectTimer || session.connection === "connected") return;
+  const delay = Math.min(30000, 1000 * (2 ** Math.min(session.reconnectAttempt, 5)));
+  session.reconnectAttempt += 1;
+  session.reconnectTimer = setTimeout(() => {
+    session.reconnectTimer = null;
+    // The timer fires outside any HTTP request: pass the tenant explicitly.
+    // Re-reading the context here would silently default to tenant 1.
+    connect({ tenantId: session.tenantId }).catch(error => {
+      session.lastError = String(error.message || error);
+      scheduleReconnect(session);
     });
   }, delay);
-  if (typeof reconnectTimer.unref === "function") reconnectTimer.unref();
+  if (typeof session.reconnectTimer.unref === "function") session.reconnectTimer.unref();
 }
 
 // Browser tuple for the WhatsApp Web handshake. Prefer Baileys' own
@@ -621,39 +786,19 @@ function resolveBrowserTuple(baileys) {
   return ["Ubuntu", "Chrome", "1.0.0"];
 }
 
-function isIsolatedTenantContext() {
-  const tenantContext = require("./tenantContext");
-  const store = tenantContext.getTenantStore();
-  return !store?.unscoped && tenantContext.getCurrentTenantId() > 1;
-}
-
-function isolatedWhatsAppSnapshot() {
-  return {
-    status: "disconnected",
-    connected: false,
-    isLinked: false,
-    authConfigured: false,
-    qrDataUrl: null,
-    qrText: null,
-    account: null,
-    isolated: true,
-    lastError: "WhatsApp session is isolated per workspace. Connect a dedicated WhatsApp gateway for this tenant."
-  };
-}
-
 async function connect(options = {}) {
-  if (isIsolatedTenantContext()) {
-    return isolatedWhatsAppSnapshot();
-  }
-  if (connection === "connected" && socket) return getStatus();
-  if (connectPromise) return connectPromise;
-  reconnectAllowed = true;
-  connectPromise = (async () => {
+  const tenantId = resolveTenantId(options.tenantId);
+  const database = options.database || db;
+  const session = getSession(tenantId);
+  if (session.connection === "connected" && session.socket) return getStatusForTenant(tenantId);
+  if (session.connectPromise) return session.connectPromise;
+  session.reconnectAllowed = true;
+  session.connectPromise = (async () => {
     let baileys;
     let qrcode;
     let pino;
     try {
-      baileys = getBaileys();
+      baileys = options.baileys || getBaileys();
       qrcode = require("qrcode");
       pino = require("pino");
     } catch (_) {
@@ -669,13 +814,13 @@ async function connect(options = {}) {
     // against the same PostgreSQL auth state. Do NOT release the lease here:
     // acquireSocketOwnership re-validates it, and deleting our fresh lease
     // row would hand the socket to the other instance mid-reconnect.
-    if (socket && connection !== "connected") {
-      const staleSocket = socket;
-      socket = null;
+    if (session.socket && session.connection !== "connected") {
+      const staleSocket = session.socket;
+      session.socket = null;
       try { staleSocket.end(undefined); } catch (_) {}
-      qrDataUrl = null;
-      qrText = null;
-      connection = "disconnected";
+      session.qrDataUrl = null;
+      session.qrText = null;
+      session.connection = "disconnected";
     }
 
     if (options.freshQr === true) {
@@ -685,39 +830,39 @@ async function connect(options = {}) {
       // stored creds are dead and can never emit a QR code. Clear them and
       // pair fresh; otherwise arm a reset if this attempt is then reported
       // logged out, so one Connect click still ends with a QR code.
-      const reset = await resetUnregisteredAuthRows(db, baileys);
+      const reset = await resetUnregisteredAuthRows(database, baileys, tenantId);
       if (reset.reason === "registered") {
-        const sessionKnownDead = connection === "reconnect_required" || /logged out/i.test(String(lastError || ""));
+        const sessionKnownDead = session.connection === "reconnect_required" || /logged out/i.test(String(session.lastError || ""));
         if (sessionKnownDead) {
-          await resetRegisteredAuthRows(db);
+          await resetRegisteredAuthRows(database, tenantId);
           console.log("[WhatsApp] Fresh-QR request found a revoked registered session; cleared dead auth rows for a clean pairing.");
-          if (socket) { try { socket.end(undefined); } catch (_) {} socket = null; }
-          activeCreds = null;
-          qrDataUrl = null;
-          qrText = null;
-          connection = "disconnected";
+          if (session.socket) { try { session.socket.end(undefined); } catch (_) {} session.socket = null; }
+          session.activeCreds = null;
+          session.qrDataUrl = null;
+          session.qrText = null;
+          session.connection = "disconnected";
         } else {
-          freshQrResetPending = true;
+          session.freshQrResetPending = true;
           console.log("[WhatsApp] Fresh-QR request found registered credentials; preserving auth and restoring existing session.");
         }
       } else {
-        freshQrResetPending = false;
+        session.freshQrResetPending = false;
         console.log("[WhatsApp] Fresh pairing auth reset:", reset.reason);
-        if (socket) { try { socket.end(undefined); } catch (_) {} socket = null; }
-        activeCreds = null;
-        qrDataUrl = null;
-        qrText = null;
-        connection = "disconnected";
+        if (session.socket) { try { session.socket.end(undefined); } catch (_) {} session.socket = null; }
+        session.activeCreds = null;
+        session.qrDataUrl = null;
+        session.qrText = null;
+        session.connection = "disconnected";
       }
     }
 
-    await acquireSocketOwnership();
-    const { state, saveCreds } = await createDatabaseAuthState({ database: db, baileys });
-    activeCreds = state.creds;
-    authConfigured = state.creds?.registered === true;
+    await acquireSocketOwnership(database, tenantId);
+    const { state, saveCreds } = await createDatabaseAuthState({ database, baileys, tenantId, session });
+    session.activeCreds = state.creds;
+    session.authConfigured = state.creds?.registered === true;
     const waVersion = await fetchLiveWaVersion(baileys);
     const browserTuple = resolveBrowserTuple(baileys);
-    socket = makeWASocket({
+    session.socket = makeWASocket({
       ...(waVersion ? { version: waVersion } : {}),
       auth: state,
       printQRInTerminal: false,
@@ -725,44 +870,47 @@ async function connect(options = {}) {
       logger: pino({ level: "silent" }),
       browser: browserTuple
     });
-    const socketForEvents = socket;
-    connection = "connecting";
-    lastError = null;
-    qrDataUrl = null;
-    qrText = null;
+    const socketForEvents = session.socket;
+    session.connection = "connecting";
+    session.lastError = null;
+    session.qrDataUrl = null;
+    session.qrText = null;
 
     socketForEvents.ev.on("creds.update", () => {
       saveCreds().catch(error => {
-        lastError = "Could not persist WhatsApp credentials to PostgreSQL.";
+        session.lastError = "Could not persist WhatsApp credentials to PostgreSQL.";
         console.error("[WhatsApp] Credential persistence failed:", error.message);
       });
     });
     socketForEvents.ev.on("connection.update", async update => {
       // Ignore delayed events from a socket that has already been replaced.
-      if (socket !== socketForEvents) return;
-      if (update.qr && connection !== "connected") {
-        qrText = update.qr;
+      // The tenant is this session's own tenantId, captured in the closure:
+      // this callback runs outside any HTTP request, so tenantContext would
+      // default to tenant 1 here and must never be consulted.
+      if (session.socket !== socketForEvents) return;
+      if (update.qr && session.connection !== "connected") {
+        session.qrText = update.qr;
         try {
-          qrDataUrl = await qrcode.toDataURL(update.qr, { margin: 2, width: 280 });
+          session.qrDataUrl = await qrcode.toDataURL(update.qr, { margin: 2, width: 280 });
         } catch (error) {
-          lastError = "QR generation failed.";
+          session.lastError = "QR generation failed.";
         }
       }
       if (update.connection === "open") {
-        reconnectAttempt = 0;
-        consecutive405Closes = 0;
-        lastError = null;
+        session.reconnectAttempt = 0;
+        session.consecutive405Closes = 0;
+        session.lastError = null;
         // A successful QR scan can emit creds.update and connection.update in
         // quick succession. Do not assert registration until the initial
         // post-scan credential/key flush has had a 10-second grace window.
-        qrDataUrl = null;
-        qrText = null;
+        session.qrDataUrl = null;
+        session.qrText = null;
         const connectedSocket = socketForEvents;
         console.log("[WhatsApp] Handshake open! Connected as:", connectedSocket.user?.id || "(user not populated yet)");
 
-        if (handshakeGraceTimer) {
-          clearTimeout(handshakeGraceTimer);
-          handshakeGraceTimer = null;
+        if (session.handshakeGraceTimer) {
+          clearTimeout(session.handshakeGraceTimer);
+          session.handshakeGraceTimer = null;
         }
 
         // A populated Baileys user is authoritative evidence that pairing
@@ -772,68 +920,68 @@ async function connect(options = {}) {
           state.creds.registered = true;
           try {
             await saveCreds();
-            authConfigured = true;
-            connection = "connected";
-            lastError = null;
-            recordConnectionEvent("connected", null, null, null);
+            session.authConfigured = true;
+            session.connection = "connected";
+            session.lastError = null;
+            recordConnectionEvent("connected", null, null, null, database, tenantId);
             try {
-              await persistConnectedAccount(connectedSocket.user);
+              await persistConnectedAccount(connectedSocket.user, database, tenantId, session);
             } catch (error) {
               console.warn("[WhatsApp] Could not persist connected account metadata:", error.message);
             }
           } catch (error) {
-            lastError = "WhatsApp opened, but credential persistence to PostgreSQL failed.";
-            connection = "error";
-            authConfigured = false;
+            session.lastError = "WhatsApp opened, but credential persistence to PostgreSQL failed.";
+            session.connection = "error";
+            session.authConfigured = false;
             console.error("[WhatsApp] Final credential persistence failed:", error.message);
           }
         } else {
           // Keep the handshake alive while Baileys finishes populating user and
           // registration fields. The timer performs strict checks only after
           // the initial post-scan grace period; it does not close the socket.
-          connection = "connecting";
-          handshakeGraceTimer = setTimeout(async () => {
-            handshakeGraceTimer = null;
-            if (socket !== connectedSocket || connection === "connected") return;
+          session.connection = "connecting";
+          session.handshakeGraceTimer = setTimeout(async () => {
+            session.handshakeGraceTimer = null;
+            if (session.socket !== connectedSocket || session.connection === "connected") return;
             if (connectedSocket.user) {
               state.creds.registered = true;
               try {
                 await saveCreds();
-                authConfigured = true;
-                connection = "connected";
-                lastError = null;
-                try { await persistConnectedAccount(connectedSocket.user); }
+                session.authConfigured = true;
+                session.connection = "connected";
+                session.lastError = null;
+                try { await persistConnectedAccount(connectedSocket.user, database, tenantId, session); }
                 catch (error) {
                   console.warn("[WhatsApp] Could not persist connected account metadata:", error.message);
                 }
                 return;
               } catch (error) {
-                lastError = "WhatsApp opened, but credential persistence to PostgreSQL failed.";
-                connection = "error";
-                authConfigured = false;
+                session.lastError = "WhatsApp opened, but credential persistence to PostgreSQL failed.";
+                session.connection = "error";
+                session.authConfigured = false;
                 console.error("[WhatsApp] Grace-period credential persistence failed:", error.message);
                 return;
               }
             }
-            connection = "reconnect_required";
-            lastError = "WhatsApp handshake did not expose a registered user within 15 seconds. Re-link this device using the QR code.";
+            session.connection = "reconnect_required";
+            session.lastError = "WhatsApp handshake did not expose a registered user within 15 seconds. Re-link this device using the QR code.";
             console.warn("[WhatsApp] Registration assertion failed after the 15-second initial handshake grace period.");
           }, INITIAL_HANDSHAKE_GRACE_MS);
-          if (typeof handshakeGraceTimer.unref === "function") handshakeGraceTimer.unref();
+          if (typeof session.handshakeGraceTimer.unref === "function") session.handshakeGraceTimer.unref();
         }
       }
-      if (update.connection === "connecting") connection = "connecting";
+      if (update.connection === "connecting") session.connection = "connecting";
       if (update.connection === "close") {
-        const closedSocket = socket;
-        await handleConnectionClose(update, baileys, closedSocket);
+        const closedSocket = session.socket;
+        await handleConnectionClose(update, baileys, closedSocket, database, tenantId);
       }
     });
-    return getStatus();
+    return getStatusForTenant(tenantId);
   })().catch(async error => {
-    lastError = String(error.message || error);
+    session.lastError = String(error.message || error);
     const ownershipConflict = error.code === "WHATSAPP_SOCKET_OWNED_ELSEWHERE";
-    connection = ownershipConflict ? "owned_elsewhere" : "error";
-    if (!socket) await releaseSocketOwnership();
+    session.connection = ownershipConflict ? "owned_elsewhere" : "error";
+    if (!session.socket) await releaseSocketOwnership(database, tenantId);
     // Retry after ANY connect failure, not just an ownership conflict: a
     // transient DB/pooler/version/socket error must keep retrying with
     // backoff instead of leaving the socket down until someone clicks
@@ -842,19 +990,20 @@ async function connect(options = {}) {
     // logged-out session is handled by handleConnectionClose, which sets
     // reconnect_required and does NOT auto-reconnect — this catch never
     // revives a revoked session.
-    scheduleReconnect();
+    scheduleReconnect(session);
     throw error;
   }).finally(() => {
-    connectPromise = null;
+    session.connectPromise = null;
   });
-  return connectPromise;
+  return session.connectPromise;
 }
 
-async function restoreSession() {
+async function restoreOneTenant(tenantId, database, baileys) {
+  const session = getSession(tenantId);
   const ownershipRetryDelays = [1000, 3000, 10000];
   for (let attempt = 0; attempt <= Math.max(RESTORE_RETRY_DELAYS.length, ownershipRetryDelays.length); attempt += 1) {
     try {
-      const stored = await inspectStoredSession();
+      const stored = await inspectStoredSession(database, tenantId);
       if (stored.reason === "missing_creds") {
         console.log("[WhatsApp] PostgreSQL session restore skipped: credentials row is missing.");
         return { restored: false, reason: "missing_creds" };
@@ -864,10 +1013,10 @@ async function restoreSession() {
         return { restored: false, reason: "unlinked" };
       }
       console.log("[WhatsApp] Restoring registered session from PostgreSQL.");
-      const status = await connect();
+      const status = await connect({ tenantId, database, baileys });
       return { restored: true, status };
     } catch (error) {
-      lastError = String(error.message || error);
+      session.lastError = String(error.message || error);
       const ownershipConflict = error.code === "WHATSAPP_SOCKET_OWNED_ELSEWHERE";
       const retryDelays = ownershipConflict ? ownershipRetryDelays : RESTORE_RETRY_DELAYS;
       if (attempt < retryDelays.length) {
@@ -876,32 +1025,60 @@ async function restoreSession() {
           ownershipConflict
             ? "[WhatsApp] Another instance currently owns the socket; retrying ownership acquisition."
             : "[WhatsApp] Session restore attempt failed; retrying after transient startup delay.",
-          { attempt: attempt + 1, nextDelayMs: delay, error: lastError }
+          { attempt: attempt + 1, nextDelayMs: delay, error: session.lastError }
         );
         await new Promise(resolve => setTimeout(resolve, delay));
         continue;
       }
       if (ownershipConflict) {
-        scheduleReconnect();
+        scheduleReconnect(session);
         console.warn("[WhatsApp] Ownership is still held elsewhere; automatic takeover retries remain scheduled.");
         return { restored: false, reason: "owned_elsewhere", retryScheduled: true };
       }
-      console.warn("[WhatsApp] Automatic session restore failed after bounded retries:", lastError);
-      scheduleReconnect();
-      return { restored: false, error: lastError, retryScheduled: true };
+      console.warn("[WhatsApp] Automatic session restore failed after bounded retries:", session.lastError);
+      scheduleReconnect(session);
+      return { restored: false, error: session.lastError, retryScheduled: true };
     }
   }
   return { restored: false, reason: "restore_attempts_exhausted" };
 }
 
-function isSocketReady(sock, creds, state = connection) {
+// Restore every active tenant's linked session at boot. Each tenant is
+// restored independently: a missing/unlinked/failed session for one tenant
+// never blocks or impersonates another. With a single tenant the legacy
+// single-result shape is returned unchanged.
+async function restoreSession(options = {}) {
+  const database = options.database || db;
+  pruneIdleSessions();
+  let tenantIds = [1];
+  try {
+    const listed = await tenantContext.forEachActiveTenant(async (tid) => tid, { db: database });
+    const ids = listed.filter(entry => entry.ok).map(entry => Number(entry.value)).filter(id => Number.isSafeInteger(id) && id >= 1);
+    if (ids.length) tenantIds = [...new Set(ids)];
+  } catch (_) {
+    tenantIds = [1];
+  }
+  const results = [];
+  for (const tenantId of tenantIds) {
+    const result = await restoreOneTenant(tenantId, database, options.baileys);
+    results.push({ tenantId, ...result });
+  }
+  if (results.length === 1) {
+    const only = results[0];
+    const { tenantId: _tenantId, ...legacy } = only;
+    return legacy;
+  }
+  return { restored: results.some(entry => entry.restored), results };
+}
+
+function isSocketReady(sock, creds, state = "connected") {
   return Boolean(state === "connected" && sock && sock.user && creds?.registered === true);
 }
 
-function getStatus() {
-  const live = isSocketReady(socket, activeCreds);
-  const reportedConnection = live ? "connected" : (connection === "connected" ? "reconnect_required" : connection);
-  const user = socket?.user ? { id: socket.user.id || null, name: socket.user.name || null } : null;
+function buildStatus(state, account) {
+  const live = isSocketReady(state.socket, state.activeCreds, state.connection);
+  const reportedConnection = live ? "connected" : (state.connection === "connected" ? "reconnect_required" : state.connection);
+  const user = state.socket?.user ? { id: state.socket.user.id || null, name: state.socket.user.name || null } : null;
   const status = live ? "connected" : (reportedConnection === "connecting" ? "connecting" : "disconnected");
   return {
     connection: reportedConnection,
@@ -909,47 +1086,65 @@ function getStatus() {
     status,
     isLinked: Boolean(live),
     user,
-    hasQr: Boolean(qrDataUrl),
-    qrDataUrl,
-    qrText: Boolean(qrText),
-    lastError,
-    authConfigured,
-    account: accountMetadata ? { ...accountMetadata } : null,
+    hasQr: Boolean(state.qrDataUrl),
+    qrDataUrl: state.qrDataUrl,
+    qrText: Boolean(state.qrText),
+    lastError: state.lastError,
+    authConfigured: state.authConfigured,
+    account: account ? { ...account } : null,
     socketStatus: live ? "Active & Ready" : reportedConnection
   };
 }
 
-async function getStatusSnapshot() {
-  if (isIsolatedTenantContext()) {
-    return isolatedWhatsAppSnapshot();
-  }
+function getStatusForTenant(tenantId) {
+  const tid = resolveTenantId(tenantId);
+  const session = peekSession(tid);
+  return buildStatus(session || createSessionState(tid), session ? session.accountMetadata : null);
+}
+
+function getStatus() {
+  return getStatusForTenant();
+}
+
+async function getStatusSnapshot(tenantId) {
+  const tid = resolveTenantId(tenantId);
+  const session = peekSession(tid);
+  let account = session ? session.accountMetadata : null;
   // Always refresh account details from PostgreSQL instead of depending on a
   // prior Connect response held in this process's memory.
   try {
-    await loadConnectedAccount();
+    const stored = await readStoredAccount(db, tid);
+    if (stored) {
+      account = stored;
+      if (session) session.accountMetadata = stored;
+    }
   } catch (error) {
     console.warn("[WhatsApp] Could not reload linked-account metadata:", error.message);
   }
-  return getStatus();
+  return buildStatus(session || createSessionState(tid), account);
 }
 
 function normalizeWhatsAppJid(value) {
   return normalizePhone(value) + "@s.whatsapp.net";
 }
 
+// Send through THIS tenant's socket only. A tenant that has not linked its
+// own WhatsApp gets a skipped result — never a silent send through tenant
+// 1's socket, and never an exception that would fail the whole notification
+// (the dispatcher maps `skipped` to a skipped channel result). A real
+// delivery failure from the socket still throws, exactly as before.
 async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false } = {}) {
-  if (isIsolatedTenantContext()) {
-    return { success: false, skipped: true, isolated: true, reason: "Tenant WhatsApp session is not configured." };
-  }
+  const tenantId = resolveTenantId();
+  const session = peekSession(tenantId);
   const history = require("./messageHistoryService");
   let result = null, failure = null;
   const body = String(message || "").slice(0, 4000);
   try {
-    if (!socket || connection !== "connected") {
-      throw new Error("WhatsApp is not linked. Open Notification Hub and connect the WhatsApp device first.");
+    if (!session || !isSocketReady(session.socket, session.activeCreds, session.connection)) {
+      return { success: false, skipped: true, reason: "WhatsApp is not linked for this tenant. Open Notification Hub and connect the WhatsApp device first." };
     }
     const jid = normalizeWhatsAppJid(to);
-    result = await socket.sendMessage(jid, { text: body });
+    result = await session.socket.sendMessage(jid, { text: body });
     return { success: true, messageId: result?.key?.id || null };
   } catch (error) {
     failure = error;
@@ -957,55 +1152,58 @@ async function sendMessage({ to, message, event = "manual", userType = null, sen
   } finally {
     await history.recordMessage({
       channel: "whatsapp", to, message: sensitive ? "[sensitive message payload omitted]" : body, event,
-      status: failure ? "failed" : "sent",
-      error: failure ? String(failure.message || failure) : null,
+      status: failure ? "failed" : (result ? "sent" : "skipped"),
+      error: failure ? String(failure.message || failure) : (result ? null : "WhatsApp is not linked for this tenant."),
       gateway: "baileys",
       providerMessageId: result?.key?.id || null, userType
     });
   }
 }
 
-async function clearStoredAuth(database = db) {
+async function clearStoredAuth(database = db, tenantId = 1) {
+  const tid = resolveTenantId(tenantId);
   await ensureSessionTable(database);
-  await database.query("DELETE FROM whatsapp_sessions");
-  accountMetadata = null;
+  await database.query("DELETE FROM whatsapp_sessions WHERE tenant_id = $1", [tid]);
+  const session = peekSession(tid);
+  if (session) session.accountMetadata = null;
 }
 
 async function unlink(options = {}) {
-  if (isIsolatedTenantContext()) {
-    return isolatedWhatsAppSnapshot();
-  }
   const database = options.database || db;
-  reconnectAllowed = false;
-  if (handshakeGraceTimer) {
-    clearTimeout(handshakeGraceTimer);
-    handshakeGraceTimer = null;
+  const tenantId = resolveTenantId(options.tenantId);
+  const session = getSession(tenantId);
+  session.reconnectAllowed = false;
+  if (session.handshakeGraceTimer) {
+    clearTimeout(session.handshakeGraceTimer);
+    session.handshakeGraceTimer = null;
   }
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
+  if (session.reconnectTimer) {
+    clearTimeout(session.reconnectTimer);
+    session.reconnectTimer = null;
   }
   try {
-    if (socket) {
-      const current = socket;
-      socket = null;
+    if (session.socket) {
+      const current = session.socket;
+      session.socket = null;
       current.end(undefined);
     }
   } catch (_) {}
-  connection = "disconnected";
-  qrDataUrl = null;
-  qrText = null;
-  lastError = null;
-  authConfigured = false;
-  reconnectAttempt = 0;
-  await clearStoredAuth(database);
-  await logWhatsAppAudit(database, "WHATSAPP_UNLINK", { message: "WhatsApp device unlinked from Notification Hub", reason: "manual_unlink" });
-  await releaseSocketOwnership();
-  return getStatus();
+  session.connection = "disconnected";
+  session.qrDataUrl = null;
+  session.qrText = null;
+  session.lastError = null;
+  session.authConfigured = false;
+  session.reconnectAttempt = 0;
+  await clearStoredAuth(database, tenantId);
+  await logWhatsAppAudit(database, "WHATSAPP_UNLINK", { message: "WhatsApp device unlinked from Notification Hub", reason: "manual_unlink" }, tenantId);
+  await releaseSocketOwnership(database, tenantId);
+  pruneIdleSessions();
+  return getStatusForTenant(tenantId);
 }
 
-// Render sends SIGTERM during deploys. Close the socket and release the
-// lease row before exiting so the replacement instance can connect promptly.
+// Render sends SIGTERM during deploys. Close every tenant's socket and
+// release every lease row before exiting so the replacement instance can
+// connect promptly.
 let shutdownSignalHandled = false;
 async function handleShutdownSignal(signal) {
   if (shutdownSignalHandled) return;
@@ -1039,12 +1237,20 @@ module.exports = {
   _releaseSocketOwnership: releaseSocketOwnership,
   _heartbeatSocketLease: heartbeatSocketLease,
   _shutdown: shutdown,
-  _isReconnectScheduled: () => Boolean(reconnectTimer),
-  _setReconnectAllowed: value => { reconnectAllowed = Boolean(value); },
+  _getSessionState: peekSession,
+  _resetSessionsForTests: async (database = db) => { await shutdown(database); sessions.clear(); },
+  _isReconnectScheduled: () => {
+    const session = peekSession();
+    return Boolean(session && session.reconnectTimer);
+  },
+  _setReconnectAllowed: value => { getSession().reconnectAllowed = Boolean(value); },
   _fetchLiveWaVersion: fetchLiveWaVersion,
   _resolveBrowserTuple: resolveBrowserTuple,
   _withWaVersionTimeout: withWaVersionTimeout,
-  _getConsecutive405Closes: () => consecutive405Closes,
+  _getConsecutive405Closes: () => {
+    const session = peekSession();
+    return session ? session.consecutive405Closes : 0;
+  },
   _setLastGoodWaVersion: value => { lastGoodWaVersion = Array.isArray(value) ? value : undefined; },
   _FALLBACK_WA_VERSION: FALLBACK_WA_VERSION
 };

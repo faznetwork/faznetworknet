@@ -1266,11 +1266,79 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_host_api ON router_devices(l
 
 
 -- Baileys auth credentials and Signal keys must survive ephemeral Render restarts.
+-- Per-tenant WhatsApp: every tenant owns its own rows. The primary key is
+-- (tenant_id, key) so tenant 2's "creds" never collides with tenant 1's.
 CREATE TABLE IF NOT EXISTS whatsapp_sessions (
-  key VARCHAR(255) PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  key VARCHAR(255) NOT NULL,
   value JSONB NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (tenant_id, key)
 );
+-- Upgrade existing installations that still have the old single-tenant
+-- shape (key VARCHAR PRIMARY KEY, no tenant_id).
+ALTER TABLE whatsapp_sessions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+DO $faz_wa_sessions_pk$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'whatsapp_sessions'::regclass
+      AND contype = 'p'
+      AND pg_get_constraintdef(oid) NOT LIKE '%tenant_id%'
+  ) THEN
+    ALTER TABLE whatsapp_sessions DROP CONSTRAINT whatsapp_sessions_pkey;
+    ALTER TABLE whatsapp_sessions ADD PRIMARY KEY (tenant_id, key);
+  END IF;
+END;
+$faz_wa_sessions_pk$;
+CREATE INDEX IF NOT EXISTS idx_whatsapp_sessions_tenant ON whatsapp_sessions (tenant_id);
+
+-- Per-tenant WhatsApp connection diagnostics: every connect/disconnect lands
+-- here with the tenant it belongs to, so "why did it disconnect" stays
+-- answerable per workspace. (The service also creates this table
+-- defensively; this is the canonical definition.)
+CREATE TABLE IF NOT EXISTS whatsapp_connection_events (
+  id SERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  event TEXT NOT NULL,
+  reason TEXT,
+  status_code INTEGER,
+  detail TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE whatsapp_connection_events ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS idx_whatsapp_connection_events_tenant ON whatsapp_connection_events (tenant_id, created_at DESC);
+
+-- Per-tenant Baileys socket lease: exactly one application instance may hold
+-- a live socket per tenant. The primary key is (tenant_id, lock_key) so
+-- each tenant's lease is independent. (The service also creates this table
+-- defensively; this is the canonical definition.)
+CREATE TABLE IF NOT EXISTS whatsapp_socket_lease (
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  lock_key BIGINT NOT NULL,
+  owner_pid INTEGER NOT NULL,
+  owner_token TEXT,
+  heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (tenant_id, lock_key)
+);
+-- Upgrade existing installations that still have the old single-tenant
+-- shape (lock_key BIGINT PRIMARY KEY, no tenant_id).
+ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS owner_token TEXT;
+DO $faz_wa_lease_pk$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'whatsapp_socket_lease'::regclass
+      AND contype = 'p'
+      AND pg_get_constraintdef(oid) NOT LIKE '%tenant_id%'
+  ) THEN
+    ALTER TABLE whatsapp_socket_lease DROP CONSTRAINT whatsapp_socket_lease_pkey;
+    ALTER TABLE whatsapp_socket_lease ADD PRIMARY KEY (tenant_id, lock_key);
+  END IF;
+END;
+$faz_wa_lease_pk$;
+CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease_tenant ON whatsapp_socket_lease (tenant_id);
 
 
 -- Custom channel-specific notification templates. Empty/inactive rows do not override defaults.
