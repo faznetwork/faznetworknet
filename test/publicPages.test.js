@@ -726,3 +726,29 @@ test("public header logo uses the 767px mobile breakpoint in every public templa
     assert.ok(!src.includes("@media(max-width:640px){.brand-logo-img"), view + " must not keep the 640px logo breakpoint");
   }
 });
+
+test("SaaS Pricing is visible on the root homepage navbar, banner and footer only", () => {
+  const rootHtml = render("index", { packages: [], error: null, success: null, isRootTenant: true, tenantId: 1 });
+  assert.ok(rootHtml.includes('href="/saas-pricing" class="hover:text-blue-700"'), "root navbar must link SaaS Pricing");
+  assert.ok(rootHtml.includes('id="saasHighlight"'), "root homepage must show the SaaS highlight banner");
+  assert.ok(rootHtml.includes("View SaaS Plans / Start Trial"), "banner CTA must link to SaaS plans");
+  assert.ok(rootHtml.includes("14-day free trial"), "banner must mention the free trial");
+  assert.ok(rootHtml.includes("SaaS Plans &amp; Free Trial"), "root footer Quick Links must link SaaS plans");
+  const bannerAt = rootHtml.indexOf('id="saasHighlight"');
+  assert.ok(bannerAt > rootHtml.indexOf('id="packages"'), "banner sits below the broadband packages section");
+  assert.ok(bannerAt < rootHtml.indexOf("<footer"), "banner sits above the footer");
+
+  const tenantHtml = render("index", { packages: [], error: null, success: null, isRootTenant: false, tenantId: 2 });
+  assert.ok(!tenantHtml.includes("/saas-pricing"), "tenant homepage must never expose /saas-pricing");
+  assert.ok(!tenantHtml.includes('id="saasHighlight"'), "tenant homepage must not show the SaaS banner");
+});
+
+test("SaaS Pricing navbar/footer links are root-only on public subpages", () => {
+  for (const view of ["about", "packages", "support", "coverage"]) {
+    const locals = view === "coverage" ? { areas: [], areasJson: "[]" } : {};
+    const rootHtml = render(view, { ...locals, isRootTenant: true, tenantId: 1 });
+    assert.ok(rootHtml.includes('href="/saas-pricing"'), view + " root render must link SaaS Pricing");
+    const tenantHtml = render(view, { ...locals, isRootTenant: false, tenantId: 2 });
+    assert.ok(!tenantHtml.includes("/saas-pricing"), view + " tenant render must hide /saas-pricing");
+  }
+});
