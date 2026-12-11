@@ -23,7 +23,7 @@ async function downloadPublicInvoicePdf(req, res) {
     if (tokenTenantId !== requestTenantId) {
       return res.status(403).json({ success: false, message: "This invoice link is invalid or has expired." });
     }
-    const { loadCustomerForInvoice, loadTransactionReceipt } = require("./customerController");
+    const { loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment } = require("./customerController");
     const customer = await loadCustomerForInvoice(verified.customerId, tokenTenantId);
     if (!customer) return res.status(404).json({ success: false, message: "Customer not found." });
     const appSettings = require("../services/appSettings");
@@ -41,7 +41,8 @@ async function downloadPublicInvoicePdf(req, res) {
       const safeTx = String(tx.trx_id || tx.id).replace(/[^a-zA-Z0-9._-]+/g, "_");
       filename = `${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf`;
     } else {
-      pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings });
+      const payment = await loadLatestQualifyingPayment(customer.username, tokenTenantId);
+      pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings });
       const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_");
       const stamp = new Date().toISOString().slice(0, 7);
       filename = `${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf`;

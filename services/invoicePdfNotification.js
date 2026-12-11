@@ -62,7 +62,7 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
     // the full panel row in this background task so the PDF is exact.
     if (customer.monthly_bill == null && customer.username) {
       try {
-        const { loadCustomerForInvoice } = require("./customerController");
+        const { loadCustomerForInvoice } = require("../controllers/customerController");
         const loaded = await loadCustomerForInvoice(customer.username);
         if (loaded) customer = loaded;
       } catch (_) { /* fall through with the partial row */ }
@@ -74,9 +74,16 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
       appSettings.getAllSettings().catch(() => ({}))
     ]);
     const isReceipt = !!(transaction && transaction.trx_id);
+    let payment = null;
+    if (!isReceipt && customer.username) {
+      try {
+        const { loadLatestQualifyingPayment } = require("../controllers/customerController");
+        payment = await loadLatestQualifyingPayment(customer.username);
+      } catch (_) { payment = null; }
+    }
     const pdfBuffer = isReceipt
       ? await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction, brand, settings })
-      : await invoicePdfService.generateInvoicePdfBuffer({ customer, brand, settings });
+      : await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings });
     const stamp = new Date().toISOString().slice(0, 7);
     const filename = isReceipt
       ? `${brandFilePrefix(brand)}-Receipt-${String(transaction.trx_id).replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
