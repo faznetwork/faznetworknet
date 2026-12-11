@@ -3,7 +3,7 @@ const db=require("../db");
 const tenantContext=require("./tenantContext");
 const CACHE_TTL_MS=30_000;
 const DEFAULTS={
- company_name:"FAZ NETWORK",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
+ company_name:"FAZ NETWORK",company_tagline:"Fiber Internet & Smart Hotspot services.",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
  support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",
  btrc_license_number:"",footer_copyright:"© {year} {company_name}. All Rights Reserved.",
  billing_cycle_type:"same_date_monthly",grace_period_days:"0",expiry_action:"quarantine",
@@ -64,6 +64,7 @@ function normalize(map){
  if(map.sms_provider_mode)out.sms_gateway_mode=map.sms_provider_mode;else out.sms_provider_mode=out.sms_gateway_mode;
  if(map.sms_device_webhook_url)out.sms_device_url=map.sms_device_webhook_url;else out.sms_device_webhook_url=out.sms_device_url;
  out.company_name=String(out.company_name||DEFAULTS.company_name).slice(0,160);
+ out.company_tagline=String(out.company_tagline||"").slice(0,200);
  out.public_base_url=String(out.public_base_url||"").slice(0,500);
  out.logo_url=String(out.logo_url||"").slice(0,1000);
  out.voucher_logo_url=String(map.portal_logo_url||out.logo_url||"").slice(0,1000);
@@ -98,6 +99,7 @@ async function load(force=false,explicitTenantId=null){
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
    const ctx=tenantContext.getTenantContext();
    if(!map.company_name)map.company_name=ctx?.tenant?.name?String(ctx.tenant.name):"ISP Workspace";
+   if(!Object.prototype.hasOwnProperty.call(map,"company_tagline"))map.company_tagline="";
    if(!Object.prototype.hasOwnProperty.call(map,"support_phone"))map.support_phone="";
    if(!Object.prototype.hasOwnProperty.call(map,"whatsapp_number"))map.whatsapp_number="";
    if(!Object.prototype.hasOwnProperty.call(map,"office_address"))map.office_address="";
@@ -123,7 +125,7 @@ function invalidate(explicitTenantId=null){
  if(entry)entry.expiresAt=0;
 }
 async function getBrandSettings(){const s=await load();return {
- company_name:s.company_name,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
+ company_name:s.company_name,company_tagline:s.company_tagline,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
 };}
