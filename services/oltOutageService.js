@@ -155,8 +155,11 @@ async function dispatchOutageNotification(payload, settings, deps = {}) {
   if (waEnabled && phones.length) {
     for (const phone of phones) {
       try {
-        await whatsappService.sendMessage({ to: phone, message: text, event: eventKey });
-        delivery.whatsapp += 1;
+        const waResult = await whatsappService.sendMessage({ to: phone, message: text, event: eventKey });
+        // sendMessage returns {skipped:true} (not a throw) when this tenant
+        // has not linked WhatsApp — a skipped alert must not count as delivered.
+        if (waResult && waResult.success !== false) delivery.whatsapp += 1;
+        else delivery.errors.push(`whatsapp(${phone}): ${waResult?.reason || "WhatsApp message was not sent."}`);
       } catch (err) {
         delivery.errors.push(`whatsapp(${phone}): ${err.message}`);
       }

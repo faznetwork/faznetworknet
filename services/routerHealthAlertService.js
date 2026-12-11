@@ -85,8 +85,10 @@ async function dispatchRouterAlert({ kind, routerName, metricLabel, valuePct, th
   if ((appSettings.bool(settings.whatsapp_enabled) || appSettings.bool(settings.notification_channel_whatsapp_enabled)) && targetPhones.length) {
     for (const phone of targetPhones) {
       try {
-        await whatsappService.sendMessage({ to: phone, message: text, event: isRecovery ? "router_health_recovered" : "router_health_alert" });
-        delivery.whatsapp += 1;
+        const waResult = await whatsappService.sendMessage({ to: phone, message: text, event: isRecovery ? "router_health_recovered" : "router_health_alert" });
+        // sendMessage returns {skipped:true} (not a throw) when this tenant
+        // has not linked WhatsApp — a skipped alert must not count as delivered.
+        if (waResult && waResult.success !== false) delivery.whatsapp += 1;
       } catch (_) {}
     }
   }
