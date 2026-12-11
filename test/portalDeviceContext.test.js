@@ -361,7 +361,8 @@ test("backend: claim-voucher rejects a missing MAC with 400 INVALID_MAC, and acc
 
 // ---- router template + admin snippet ----
 test("router page forwards the full MikroTik context to /portal", () => {
-  assert.ok(routerPage.includes('var target = "https://faznetwork.com/portal"'), "the fallback target must be /portal");
+  assert.ok(routerPage.includes('var target = "https://__PANEL_HOST__/portal"'), "the fallback target must be /portal on the operator's panel host placeholder");
+  assert.equal(routerPage.includes('var target = "https://faznetwork.com/portal"'), false, "the fallback target must not hardcode the root host");
   for (const variable of ["$(mac)", "$(ip)", "$(link-login-only)", "$(link-orig)", "$(chap-id)", "$(chap-challenge)"]) {
     assert.ok(routerPage.includes(variable), "the fallback target must forward " + variable);
   }
@@ -373,8 +374,9 @@ test("router page forwards the full MikroTik context to /portal", () => {
   assert.ok(routerPage.includes('encodeURIComponent("$(link-orig)")'), "the Buy links must carry link-orig");
 });
 
-test("admin MikroTik snippet points at faznetwork.com/portal with the full query string", () => {
-  assert.ok(admin.includes("https://faznetwork.com/portal?mac=$(mac)"), "the snippet must target /portal on the current domain");
+test("admin MikroTik snippet points at the tenant portal host with the full query string", () => {
+  assert.ok(admin.includes("<%= portalBaseUrl %>/portal?mac=$(mac)"), "the snippet must target /portal on the current tenant domain");
+  assert.equal(admin.includes("https://faznetwork.com/portal?mac=$(mac)"), false, "the snippet must not hardcode the root host");
   assert.equal(admin.includes("faznetwork-web.onrender.com/login.html"), false, "the snippet must not reference the stale onrender login.html");
   assert.ok(admin.includes("chap-id=$(chap-id)"), "the snippet must forward chap-id");
   assert.ok(admin.includes("chap-challenge=$(chap-challenge)"), "the snippet must forward chap-challenge");

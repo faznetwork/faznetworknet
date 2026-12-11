@@ -145,6 +145,37 @@ test("a failed session list does not mark a reachable router Offline", async () 
   }
 });
 
+test("per-tenant probes keep separate state, clients, and sessions", async () => {
+  const prober = loadProber();
+  const tenantContext = require("../services/tenantContext");
+  const { scopeSqlForTenant } = require("../services/tenantSqlScope");
+  const clients = {
+    1: fakeClient({ identity: { routerName: "T1-Router", version: "7.24.4", model: "RB4011" } }),
+    2: fakeClient({ identity: { routerName: "T2-Router", version: "7.24.4", model: "RB750" } })
+  };
+  prober.startRouterStatusProber({ client: (tenantId) => clients[tenantId], intervalMs: 60000 });
+  try {
+    await tenantContext.run(1, () => prober.probeOnce());
+    await tenantContext.run(2, () => prober.probeOnce());
+    const s1 = tenantContext.run(1, () => prober.getRouterStatusSnapshot());
+    const s2 = tenantContext.run(2, () => prober.getRouterStatusSnapshot());
+    assert.equal(s1.state, "online");
+    assert.equal(s2.state, "online");
+    assert.equal(s1.data.identity.routerName, "T1-Router");
+    assert.equal(s2.data.identity.routerName, "T2-Router");
+    assert.notEqual(s1.data, s2.data, "tenants must not share one snapshot object");
+    // The last_seen_at stamp runs inside the probing tenant's ALS context,
+    // so the rewriter scopes it to that tenant's customers only.
+    const stamped = scopeSqlForTenant(
+      "UPDATE customers SET last_seen_at = NOW(), updated_at = NOW() WHERE LOWER(BTRIM(username)) = ANY($1)",
+      2
+    );
+    assert.match(stamped, /WHERE tenant_id = 2 AND \(LOWER\(BTRIM\(username\)\) = ANY\(\$1\)\)/);
+  } finally {
+    await prober.stopRouterStatusProber();
+  }
+});
+
 test("concurrent probeOnce calls share one in-flight probe and never overlap", async () => {
   const prober = loadProber();
   const client = fakeClient({ delayMs: 200 });

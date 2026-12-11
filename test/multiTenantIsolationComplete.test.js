@@ -138,6 +138,34 @@ test("2. scopeSqlForTenant strictly isolates SELECT, JOIN, CTE, FOR UPDATE, INSE
   assert.ok(!q4.includes("(SELECT * FROM inventory_items"), "FOR UPDATE must not use subquery");
   assert.match(q4, /WHERE tenant_id = 2 AND \(id=\$1\) FOR UPDATE/);
 
+  // FOR UPDATE with JOINs: every JOINed tenant table must be scoped too,
+  // via its ON clause (never WHERE — that would break LEFT JOIN semantics).
+  // PGW bill-payment path: LEFT JOIN LATERAL over packages.
+  const q4a = scopeSqlForTenant(
+    "SELECT c.id, p.duration_months FROM customers c LEFT JOIN LATERAL (SELECT p.duration_months FROM packages p WHERE LOWER(p.profile_name) = LOWER(c.profile) ORDER BY p.id ASC LIMIT 1) p ON TRUE WHERE c.id = $1 FOR UPDATE OF c",
+    2
+  );
+  assert.match(q4a, /FROM \(SELECT \* FROM packages WHERE tenant_id = 2\) p WHERE/);
+  assert.match(q4a, /WHERE c\.tenant_id = 2 AND \(c\.id = \$1\) FOR UPDATE OF c/);
+  // Reseller renew path: INNER + LEFT JOINs with an OR in the ON clause —
+  // the OR body must be parenthesised so AND binds after it.
+  const q4b = scopeSqlForTenant(
+    "SELECT c.id, COALESCE(pkg.price,c.monthly_bill) AS charge, pu.caller_id FROM customers c INNER JOIN pops p ON p.id=c.pop_id AND p.reseller_id=$2 LEFT JOIN packages pkg ON LOWER(pkg.plan_name)=LOWER(c.package_name) OR LOWER(pkg.profile_name)=LOWER(c.profile) LEFT JOIN pppoe_users pu ON LOWER(pu.username)=LOWER(c.username) WHERE c.id=$1 AND c.pop_id=ANY($3::bigint[]) ORDER BY pkg.id ASC LIMIT 1 FOR UPDATE OF c",
+    2
+  );
+  assert.match(q4b, /ON \(p\.id=c\.pop_id AND p\.reseller_id=\$2\) AND p\.tenant_id = 2 LEFT JOIN/);
+  assert.match(q4b, /ON \(LOWER\(pkg\.plan_name\)=LOWER\(c\.package_name\) OR LOWER\(pkg\.profile_name\)=LOWER\(c\.profile\)\) AND pkg\.tenant_id = 2 LEFT JOIN/);
+  assert.match(q4b, /ON \(LOWER\(pu\.username\)=LOWER\(c\.username\)\) AND pu\.tenant_id = 2 WHERE/);
+  assert.match(q4b, /WHERE c\.tenant_id = 2 AND \(c\.id=\$1 AND c\.pop_id=ANY\(\$3::bigint\[\]\)\) ORDER BY/);
+  // Multi-table FOR UPDATE OF stays lockable: joined tables keep base-table form.
+  const q4c = scopeSqlForTenant(
+    "SELECT p.id FROM public.pops p INNER JOIN public.pop_hotspot_bindings b ON b.pop_id=p.id WHERE p.id=$1 FOR UPDATE OF p,b",
+    2
+  );
+  assert.ok(!q4c.includes("(SELECT * FROM pops"), "FOR UPDATE OF must keep base tables");
+  assert.ok(!q4c.includes("(SELECT * FROM pop_hotspot_bindings"), "FOR UPDATE OF must keep joined base tables");
+  assert.match(q4c, /ON \(b\.pop_id=p\.id\) AND b\.tenant_id = 2 WHERE/);
+
   // INSERT without tenant_id -> auto-injects tenant_id = 2
   const q5 = scopeSqlForTenant("INSERT INTO packages (plan_name, price) VALUES ($1, $2) RETURNING *", 2);
   assert.equal(q5, "INSERT INTO packages (tenant_id, plan_name, price) VALUES (2, $1, $2) RETURNING *");
@@ -165,10 +193,12 @@ test("2. scopeSqlForTenant strictly isolates SELECT, JOIN, CTE, FOR UPDATE, INSE
   assert.equal(scopeSqlForTenant(ddl, 2), ddl);
 });
 
-test("3. Under tenantContext.run(2), routerStatusProber never leaks Tenant 1 RB4011 live status", () => {
+test("3. Under tenantContext.run(2), routerStatusProber keeps a separate, empty snapshot — never Tenant 1 live status", () => {
   const snap = tenantContext.run(2, () => routerStatusProber.getRouterStatusSnapshot());
-  assert.equal(snap.state, "unconfigured");
-  assert.equal(snap.online, false);
+  // Tenant 2 has never been probed in this process: its own state starts
+  // at "checking" with no data — it must never inherit tenant 1's router.
+  assert.equal(snap.state, "checking");
+  assert.equal(snap.online, null);
   assert.equal(snap.data, null);
 });
 

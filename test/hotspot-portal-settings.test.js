@@ -148,9 +148,9 @@ test("logo upload stores bytes in PostgreSQL, saves the /api URL and exposes it 
   assert.equal(response.payload.portal_logo_url,"/api/brand-media/portal_logo");
   const stored=seen.find(entry=>entry.sql.startsWith("INSERT INTO brand_assets"));
   assert.ok(stored,"logo bytes must be stored in brand_assets");
-  assert.equal(stored.params[0],"portal_logo");
-  assert.equal(stored.params[1],"image/png");
-  assert.ok(Buffer.isBuffer(stored.params[2])&&stored.params[2].equals(tinyPng),"stored bytes must equal the uploaded bytes");
+  assert.equal(stored.params[1],"portal_logo");
+  assert.equal(stored.params[2],"image/png");
+  assert.ok(Buffer.isBuffer(stored.params[3])&&stored.params[3].equals(tinyPng),"stored bytes must equal the uploaded bytes");
   assert.ok(!fs.existsSync(oldPath),"previous legacy logo file must be removed after replacement");
   const update=seen.find(entry=>entry.sql.startsWith("UPDATE hotspot_portal_settings"));
   assert.ok(update.sql.includes("portal_logo_url=$1"));
@@ -182,8 +182,8 @@ test("banner upload stores bytes in PostgreSQL, saves the /api URL and exposes i
   assert.equal(response.payload.banner_url,"/api/brand-media/portal_banner");
   const stored=seen.find(entry=>entry.sql.startsWith("INSERT INTO brand_assets"));
   assert.ok(stored,"banner bytes must be stored in brand_assets");
-  assert.equal(stored.params[0],"portal_banner");
-  assert.ok(Buffer.isBuffer(stored.params[2])&&stored.params[2].equals(tinyPng),"stored bytes must equal the uploaded bytes");
+  assert.equal(stored.params[1],"portal_banner");
+  assert.ok(Buffer.isBuffer(stored.params[3])&&stored.params[3].equals(tinyPng),"stored bytes must equal the uploaded bytes");
   const update=seen.find(entry=>entry.sql.startsWith("UPDATE hotspot_portal_settings"));
   assert.ok(update.sql.includes("banner_url=$1"));
   assert.equal(update.params[0],"/api/brand-media/portal_banner");
@@ -213,8 +213,8 @@ test("mobile banner upload stores bytes in PostgreSQL, saves the /api URL and ex
   assert.equal(response.payload.mobile_banner_url,"/api/brand-media/portal_banner_mobile");
   const stored=seen.find(entry=>entry.sql.startsWith("INSERT INTO brand_assets"));
   assert.ok(stored,"mobile banner bytes must be stored in brand_assets");
-  assert.equal(stored.params[0],"portal_banner_mobile");
-  assert.ok(Buffer.isBuffer(stored.params[2])&&stored.params[2].equals(tinyPng),"stored bytes must equal the uploaded bytes");
+  assert.equal(stored.params[1],"portal_banner_mobile");
+  assert.ok(Buffer.isBuffer(stored.params[3])&&stored.params[3].equals(tinyPng),"stored bytes must equal the uploaded bytes");
   const update=seen.find(entry=>entry.sql.startsWith("UPDATE hotspot_portal_settings"));
   assert.ok(update.sql.includes("mobile_banner_url=$1"));
   assert.equal(update.params[0],"/api/brand-media/portal_banner_mobile");
@@ -249,7 +249,7 @@ test("delete logo, banner and mobile banner clear the stored URL, delete the bra
    assert.equal(response.payload.success,true);
    assert.equal(response.payload[item.field],null);
    assert.ok(seen.some(entry=>entry.sql.includes("SET "+item.column+"=NULL")),"delete must clear "+item.column);
-   assert.ok(seen.some(entry=>entry.sql.startsWith("DELETE FROM brand_assets")&&entry.params[0]===item.slot),"delete must remove the brand_assets row for "+item.slot);
+   assert.ok(seen.some(entry=>entry.sql.startsWith("DELETE FROM brand_assets")&&entry.params[1]===item.slot),"delete must remove the brand_assets row for "+item.slot);
    assert.ok(!fs.existsSync(filePath),"deleted "+item.column+" legacy file must be removed from public/uploads/branding");
   } finally {
    db.query=originalQuery;removeBrandingFile(filePath);
@@ -312,4 +312,26 @@ test("branding uploads are stored in PostgreSQL (memoryStorage) with a 2 MB JPG/
  assert.match(controller,/brandMedia\.saveBrandAsset\('portal_banner'/);
  assert.match(controller,/brandMedia\.saveBrandAsset\('portal_banner_mobile'/);
  assert.match(controller,/\/api\/brand-media\/portal_logo/);
+});
+
+test("hotspot login page never hardcodes the root panel host or root brand", () => {
+  // The router serves this page, so window.location is the router, not the
+  // panel: panel-served requests use their own origin (tenant subdomain
+  // included) and router-served installs use the baked-in __PANEL_HOST__
+  // placeholder the operator replaces at upload time. A hardcoded root
+  // host would show every tenant-2 hotspot user the root tenant's
+  // branding, packages and portal config.
+  assert.doesNotMatch(login, /BACKEND_BASE_URL=LOCAL_HOST\?window\.location\.origin:'https:\/\/faznetwork\.com'/);
+  assert.doesNotMatch(login, /:local apiUrl|https:\/\/faznetwork\.com' as BACKEND/);
+  assert.match(login, /return 'https:\/\/__PANEL_HOST__'/);
+  assert.match(login, /window\.location\.origin/);
+  assert.ok(login.includes("faznetwork.com')return window.location.origin"));
+  // Static pre-config defaults must be brand-neutral; the loaded tenant
+  // brand is the only brand shown.
+  assert.match(login, /<title>Hotspot Portal<\/title>/);
+  assert.doesNotMatch(login, /<title>FAZ NETWORK/);
+  assert.doesNotMatch(login, /id="brand-title-text">FAZ NETWORK</);
+  assert.doesNotMatch(login, /\|\| ?'FAZ NETWORK'\)/);
+  // A stale root helpline must not survive as the tenant's helpline.
+  assert.doesNotMatch(login, /globalHelpline\|\|portalHelpline/);
 });

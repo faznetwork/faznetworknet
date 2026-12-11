@@ -190,6 +190,35 @@ test("cleanupExpiredIpdrLogs deletes closed rows older than retentionDays", asyn
   assert.equal(calls[0].params[0], 180);
 });
 
+// P1-14: the cleanup DELETE must be tenant-scoped for tenant 2 through the
+// real SQL rewriter (no WITH ... DELETE ... USING shape, which PostgreSQL
+// rejects once rewritten), so one tenant's retention policy never deletes
+// another tenant's BTRC logs.
+test("cleanupExpiredIpdrLogs DELETE is scoper-safe and tenant-scoped for tenant 2", async () => {
+  const { scopeSqlForTenant } = require("../services/tenantSqlScope");
+  const calls = [];
+  await cleanupExpiredIpdrLogs({
+    retentionDays: 90,
+    query: async (sql) => {
+      calls.push(sql);
+      return { rowCount: 0, rows: [] };
+    }
+  });
+  assert.ok(calls.length > 0, "cleanup must issue a DELETE");
+  const scoped = scopeSqlForTenant(calls[0], 2);
+  assert.ok(!scoped.includes("DELETE FROM (SELECT"), "rewritten DELETE must not target a subquery");
+  const hits = (scoped.match(/tenant_id = 2/g) || []).length;
+  assert.ok(hits >= 2, "outer DELETE and inner SELECT must both carry the tenant filter, got " + hits);
+});
+
+test("IPDR cleanup runs per tenant from the notification-history job", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const job = fs.readFileSync(path.join(__dirname, "..", "jobs", "notificationHistoryCleanup.js"), "utf8");
+  assert.ok(job.includes("forEachActiveTenant"), "IPDR cleanup must iterate active tenants");
+  assert.ok(job.includes("cleanupExpiredIpdrLogs"), "job must still run the IPDR cleanup");
+});
+
 test("views/admin.ejs registers /admin/reports/ipdr across cleanRoute, routeFromPath, routeUrl, and dispatchRoute", () => {
   const fs = require("node:fs");
   const path = require("node:path");

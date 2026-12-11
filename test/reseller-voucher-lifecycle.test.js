@@ -42,6 +42,62 @@ test('tenant identity is validated before lifecycle reads',async()=>{
  await assert.rejects(lifecycle.listForReseller(0),error=>error.code==='RESELLER_ID_REQUIRED');
 });
 
+// P1-17: the voucher lifecycle must match sessions from the tenant's own
+// router. The prober snapshot is per-tenant since P0-1 and
+// mikrotikService._getConfig resolves (and caches) the router per tenant,
+// so a username that exists in two tenants can never match the other
+// tenant's live session.
+test('P1-17: router config resolves per tenant, so live sessions come from the tenant own router', async t => {
+  const tenantContext = require('../services/tenantContext');
+  const deviceCredentials = require('../services/deviceCredentials');
+  const prevKey = process.env.DEVICE_CREDENTIALS_ENCRYPTION_KEY;
+  process.env.DEVICE_CREDENTIALS_ENCRYPTION_KEY = 'a'.repeat(64);
+  try {
+    mikrotik.invalidateConfigCache();
+    let queries = 0;
+    t.mock.method(db, 'query', async () => {
+      queries += 1;
+      // The fake stands in for the ALS rewriter: in production db.query
+      // scopes router_devices to the requesting tenant.
+      const tid = tenantContext.getCurrentTenantId();
+      const host = tid === 2 ? '192.0.2.2' : '192.0.2.1';
+      return { rows: [{ id: tid, host, api_port: 8728, username: 'admin', password_encrypted: deviceCredentials.encrypt('secret-' + tid), is_active: true, use_ssl: false }] };
+    });
+    const c1 = await tenantContext.runWithTenant(1, () => mikrotik._getConfig());
+    const c2 = await tenantContext.runWithTenant(2, () => mikrotik._getConfig());
+    assert.equal(c1.host, '192.0.2.1');
+    assert.equal(c2.host, '192.0.2.2');
+    assert.notEqual(c1.password, c2.password);
+    const before = queries;
+    await tenantContext.runWithTenant(2, () => mikrotik._getConfig());
+    assert.equal(queries, before, 'tenant 2 config must come from its own cache, not tenant 1');
+  } finally {
+    mikrotik.invalidateConfigCache();
+    if (prevKey === undefined) delete process.env.DEVICE_CREDENTIALS_ENCRYPTION_KEY;
+    else process.env.DEVICE_CREDENTIALS_ENCRYPTION_KEY = prevKey;
+  }
+});
+
+test('P1-17: voucher lifecycle matches the tenant router session for the voucher username', async t => {
+  const tenantContext = require('../services/tenantContext');
+  t.mock.method(db, 'query', async () => ({ rows: [{
+    batch_id: 1, batch_key: 'B1', batch_created_at: new Date().toISOString(),
+    profile_key: 'Hotspot', validity: '30d', reseller_id: 41, voucher_id: 9001,
+    username: 'shared-user', status: 'unused', first_login_at: null,
+    expires_at: null, expired_at: null, time_limit: null, data_limit: null,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    mac_address: null, server: 'hotspot1'
+  }] }));
+  const sessionsMock = t.mock.method(mikrotik, 'getActiveHotspotSessions', async () => ([
+    { username: 'shared-user', address: '10.0.0.5', macAddress: 'AA:BB:CC:DD:EE:FF', uptime: '5m', bytesIn: 100, bytesOut: 100 }
+  ]));
+  const result = await tenantContext.runWithTenant(2, () => lifecycle.listForReseller(41, 100));
+  assert.ok(sessionsMock.mock.calls.length >= 1, 'lifecycle must read sessions through the tenant-aware MikroTik service');
+  assert.equal(result.vouchers.length, 1);
+  assert.equal(result.vouchers[0].status, 'ACTIVE');
+  assert.equal(result.vouchers[0].sessionIp, '10.0.0.5');
+});
+
 test('RouterOS duration formats are parsed for countdown and uptime comparisons',()=>{
  assert.equal(lifecycle.durationSeconds('00:02:00'),120);
  assert.equal(lifecycle.durationSeconds('1d02:03:04'),93784);

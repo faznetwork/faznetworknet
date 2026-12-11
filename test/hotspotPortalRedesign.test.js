@@ -88,8 +88,9 @@ test("P5: router page is a real login page with both login forms and the portal 
   assert.ok(routerPage.includes('id="voucher-claim-submit"'), "the router page needs the voucher claim button");
   assert.ok(routerPage.includes('id="voucher-pin"'), "the router page needs the voucher PIN field");
   assert.ok(routerPage.includes("/portal?mac=$(mac)"), "the router page must link to the portal with the MAC");
-  assert.ok(routerPage.includes("https://faznetwork.com/api/hotspot-auth/activate"), "the router page must call activate on the panel API");
-  assert.ok(routerPage.includes("https://faznetwork.com/api/hotspot-auth/claim-voucher"), "the router page must call claim-voucher on the panel API");
+  assert.ok(routerPage.includes("https://__PANEL_HOST__/api/hotspot-auth/activate"), "the router page must call activate on the operator's panel API host placeholder");
+  assert.ok(routerPage.includes("https://__PANEL_HOST__/api/hotspot-auth/claim-voucher"), "the router page must call claim-voucher on the operator's panel API host placeholder");
+  assert.ok(!routerPage.includes("https://faznetwork.com/api/hotspot-auth/"), "the router page must not hardcode the root API host");
   assert.ok(routerPage.includes("$(link-login-only)"), "the native MikroTik login form must post to link-login-only");
   assert.ok(routerPage.includes('id="claim-code"'), "the router page needs the TrxID claim input");
   assert.ok(routerPage.includes("trxId: value.toUpperCase()"), "the router claim must send the TrxID upper-cased");
@@ -100,14 +101,15 @@ test("P5: router page is a real login page with both login forms and the portal 
 });
 
 test("P5: router page keeps the /portal fallback string and link id (P4 contract)", () => {
-  assert.ok(routerPage.includes("https://faznetwork.com/portal"), "the router page must keep the /portal fallback URL");
+  assert.ok(routerPage.includes("https://__PANEL_HOST__/portal"), "the router page must keep the /portal fallback URL on the operator's panel host placeholder");
+  assert.equal(routerPage.includes("https://faznetwork.com/portal"), false, "the router page must not hardcode the root host as its /portal fallback");
   assert.ok(routerPage.includes('id="login-link"'), "the fallback link must keep its id");
   assert.ok(routerPage.includes("?mac=$(mac)"), "the fallback must carry the device MAC");
   assert.ok(routerPage.includes("link.href = target"), "the fallback link href must be set from JS");
   assert.ok(routerPage.includes("window.location.replace(target)"), "the fallback redirect must stay");
   assert.doesNotMatch(routerMarkup, /src\s*=\s*["']https?:\/\//, "no external src= in the router markup");
   const externalHrefs = [...routerMarkup.matchAll(/href\s*=\s*["'](https?:\/\/[^"']+)/gi)].map((m) => m[1]);
-  for (const href of externalHrefs) assert.ok(href.startsWith("https://faznetwork.com/"), "router links must only go to faznetwork.com, got " + href);
+  for (const href of externalHrefs) assert.ok(href.startsWith("https://__PANEL_HOST__/"), "router links must only go to the operator's panel host placeholder, got " + href);
 });
 
 test("portal headline is the general hotspot headline, no hardcoded package price", () => {

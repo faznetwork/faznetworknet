@@ -15,8 +15,9 @@ test('migration is transactional and re-runnable without destructive customer op
   assert.match(migration, /CREATE TABLE IF NOT EXISTS resellers/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS pops/);
   assert.match(migration, /ADD COLUMN IF NOT EXISTS pop_id BIGINT/);
-  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_primary_direct_name/);
-  assert.match(migration, /ON CONFLICT \(name\)[\s\S]*?DO NOTHING/);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_direct_name_per_tenant/);
+  assert.match(migration, /uq_pops_direct_name_per_tenant\s+ON pops\(tenant_id, name\)/);
+  assert.match(migration, /ON CONFLICT \(tenant_id, name\)[\s\S]*?DO NOTHING/);
   assert.doesNotMatch(migration, /\b(DROP TABLE|TRUNCATE|DELETE FROM customers)\b/i);
 });
 

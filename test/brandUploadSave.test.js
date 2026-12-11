@@ -30,8 +30,8 @@ function installMock({ settings = {}, assets = new Set() } = {}) {
     if (sql.startsWith("SELECT value FROM app_settings WHERE key=")) {
       return { rows: map.has(params[0]) ? [{ value: map.get(params[0]) }] : [] };
     }
-    if (sql.startsWith("SELECT 1 FROM brand_assets WHERE slot=")) {
-      return { rows: assets.has(params[0]) ? [{ "?column?": 1 }] : [] };
+    if (sql.startsWith("SELECT 1 FROM brand_assets WHERE tenant_id=")) {
+      return { rows: assets.has(params[1]) ? [{ "?column?": 1 }] : [] };
     }
     if (sql.startsWith("INSERT INTO app_settings")) {
       map.set(params[0], params[1]);

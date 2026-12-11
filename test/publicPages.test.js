@@ -224,9 +224,10 @@ test("homepage SEO tags are present", () => {
   assert.ok(index.includes('property="og:title"'));
   assert.ok(index.includes('property="og:description"'));
   assert.ok(index.includes('property="og:type" content="website"'));
-  assert.ok(index.includes('property="og:url" content="https://faznetwork.com/"'));
+  assert.ok(index.includes('property="og:url" content="<%= safeCanonicalUrl %>/">'), "og:url must use the tenant-aware canonical URL");
   assert.ok(index.includes('name="twitter:card" content="summary_large_image"'));
-  assert.ok(index.includes('rel="canonical" href="https://faznetwork.com/"'));
+  assert.ok(index.includes('rel="canonical" href="<%= safeCanonicalUrl %>/">'), "canonical must use the tenant-aware canonical URL");
+  assert.ok(!index.includes('https://faznetwork.com/'), "homepage SEO tags must not hardcode the root host");
 });
 
 test("robots.txt and sitemap.xml list the real public pages only", () => {
@@ -278,12 +279,14 @@ test("portal uses server-rendered helpline/WhatsApp and the plain Bengali device
   const warningTemplate = '"ডিভাইস শনাক্ত করা যায়নি। অনুগ্রহ করে " + brandName + " Wi-Fi লগইন পেজ থেকে চেষ্টা করুন।"';
   assert.equal((portal.split(warningTemplate).length - 1), 5, "all five device warnings must use the plain sentence");
   assert.ok(portal.includes("হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।"));
-  assert.ok(portal.includes('<div class="foot"><%= supportPhone %>'));
+  assert.ok(portal.includes('<div class="foot"><% if(supportPhone){ %><%= supportPhone %>'), "portal foot must show the support phone only when set");
+  assert.ok(portal.includes('typeof portalBaseUrl'), "portal foot must show the tenant host from portalBaseUrl");
+  assert.ok(!portal.includes('faznetwork.com'), "portal must not hardcode the root host");
   assert.ok(portal.includes('<span id="payNum"><%= supportPhone %></span>'));
   assert.ok(portal.includes("<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>"));
   assert.ok(!portal.includes('id="helpline-whatsapp" href="#"'), "WhatsApp link must not be href=\"#\"");
   assert.ok(portal.includes('"<%= supportPhone %>"'), "JS helpline fallback must use the server-rendered value");
-  assert.equal((portal.split("01339932887").length - 1), 1, "the helpline literal must survive only as the brand-missing fallback in the preamble");
+  assert.equal((portal.split("01339932887").length - 1), 0, "no root helpline literal may remain in the portal template");
   const html = render("portal", {});
   assert.ok(html.includes(warning), "rendered portal must show the plain warning");
   assert.ok(html.includes('href="https://wa.me/8801339932887"'), "rendered portal must link WhatsApp from brand settings");
@@ -317,7 +320,7 @@ test("public pages render the real office address and support hours, never 24/7"
   }
 });
 
-test("support hours and office address render from brand settings, with the real values as fallback", () => {
+test("support hours and office address render from brand settings, with no root fallback when unset", () => {
   const custom = { ...BRAND, office_address: "Custom Office, Test Town", support_hours: "08:00 AM \u2013 10:00 PM (Daily)" };
   const html = ejs.render(read("views/contact.ejs"), { brandSettings: custom }, { filename: path.join(root, "views", "contact.ejs") });
   assert.ok(html.includes("Custom Office, Test Town"), "office address must render from the setting");
@@ -325,8 +328,8 @@ test("support hours and office address render from brand settings, with the real
   assert.ok(!html.includes(SUPPORT_HOURS), "a custom support-hours value must replace the default");
   const blank = { ...BRAND, office_address: "", support_hours: "" };
   const fallbackHtml = ejs.render(read("views/contact.ejs"), { brandSettings: blank }, { filename: path.join(root, "views", "contact.ejs") });
-  assert.ok(fallbackHtml.includes(REAL_OFFICE_ADDRESS), "office fallback must be the real address");
-  assert.ok(fallbackHtml.includes(SUPPORT_HOURS), "support-hours fallback must be the real schedule");
+  assert.ok(!fallbackHtml.includes(REAL_OFFICE_ADDRESS), "an unset office address must not fall back to the root address");
+  assert.ok(!fallbackHtml.includes(SUPPORT_HOURS), "unset support hours must not fall back to the root schedule");
 });
 
 test("support_hours is a saved brand setting with an admin form field", () => {

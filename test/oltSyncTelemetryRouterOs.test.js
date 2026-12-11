@@ -24,7 +24,7 @@ const TOKEN = 'test-collector-token';
 const savedToken = process.env.OLT_COLLECTOR_TOKEN;
 process.env.OLT_COLLECTOR_TOKEN = TOKEN;
 
-const DEVICE_ROW = { id: 7, name: 'V-SOL-V1601E04-DP' };
+const DEVICE_ROW = { id: 7, tenantId: 1, name: 'V-SOL-V1601E04-DP' };
 
 // One reading exactly as faz-olt-telemetry-v2 builds it.
 function routerOsReading(overrides = {}) {
@@ -54,8 +54,8 @@ function mockRes() {
   };
 }
 
-function syncReq(body, token = TOKEN) {
-  return { body, headers: { authorization: 'Bearer ' + token }, ip: '127.0.0.1' };
+function syncReq(body, token = TOKEN, tenantId) {
+  return { body, headers: { authorization: 'Bearer ' + token }, ip: '127.0.0.1', ...(tenantId ? { tenantId } : {}) };
 }
 
 // DB stub: resolve the OLT by name (case-insensitive), by serial, or by
@@ -476,4 +476,27 @@ test('audit: one push with multiple readings processes and matches ALL customers
   assert.equal(inserts.length, 3);
   assert.equal(updates.length, 3);
   assert.deepEqual(updates.map((u) => u[0]).sort(), [1, 2, 3]);
+});
+
+test('a push naming another tenant device is rejected (404) and ingests nothing', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  // The device belongs to tenant 1, but the request resolved to tenant 2
+  // (e.g. a tenant-2 collector posting to the root host with a colliding
+  // device name). Nothing may be written into tenant 1.
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()]), TOKEN, 2), res);
+  assert.equal(res.statusCode, 404);
+  assert.match(res.payload.message, /OLT device not found/);
+  assert.equal(inserts.length, 0, 'no inventory rows may be ingested for a foreign device');
+});
+
+test('a push for the requesting tenant own device is accepted', async (t) => {
+  const inserts = [];
+  installDbStub(t, inserts);
+  const res = mockRes();
+  await oltController.syncTelemetry(syncReq(routerOsBody([routerOsReading()]), TOKEN, 1), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.processed, 1);
+  assert.equal(inserts.length, 1);
 });

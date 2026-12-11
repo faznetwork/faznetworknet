@@ -58,7 +58,7 @@ const SAMPLE_MAC_HTML = `
 <script>SessionKey.value = 'xyz99';</script>
 </body></html>`;
 
-test('webuiTarget resolves oid_overrides.webuiUrl, structured host/port, and env fallback', () => {
+test('webuiTarget resolves oid_overrides.webuiUrl, structured host/port, and per-tenant fallback; the global env var is ignored', () => {
   const prev = process.env.OLT_WEBUI_URL;
   try {
     delete process.env.OLT_WEBUI_URL;
@@ -72,11 +72,22 @@ test('webuiTarget resolves oid_overrides.webuiUrl, structured host/port, and env
     );
     assert.equal(vsolWebui.webuiTarget({ oid_overrides: {} }), null);
 
-    process.env.OLT_WEBUI_URL = 'https://103.54.37.182:1101';
+    // The tenant's own setting is the fallback when the device has none.
     assert.deepEqual(
-      vsolWebui.webuiTarget({ oid_overrides: {} }),
+      vsolWebui.webuiTarget({ oid_overrides: {} }, { tenantWebuiUrl: 'https://103.54.37.182:1101' }),
       { scheme: 'https', host: '103.54.37.182', port: 1101 }
     );
+    // A per-device URL still beats the tenant setting.
+    assert.deepEqual(
+      vsolWebui.webuiTarget({ oid_overrides: { webuiUrl: 'https://192.0.2.10:8443' } }, { tenantWebuiUrl: 'https://103.54.37.182:1101' }),
+      { scheme: 'https', host: '192.0.2.10', port: 8443 }
+    );
+
+    // P1-15: a global OLT_WEBUI_URL must never point a tenant's refresh at
+    // another tenant's OLT Web UI.
+    process.env.OLT_WEBUI_URL = 'https://103.54.37.182:1101';
+    assert.equal(vsolWebui.webuiTarget({ oid_overrides: {} }), null);
+    assert.equal(vsolWebui.webuiTarget({ oid_overrides: {} }, { tenantWebuiUrl: '' }), null);
   } finally {
     if (prev === undefined) delete process.env.OLT_WEBUI_URL;
     else process.env.OLT_WEBUI_URL = prev;
