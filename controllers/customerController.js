@@ -2506,7 +2506,11 @@ async function sendVerificationCode(req, res) {
     const rowId = inserted.rows[0]?.id;
     try {
       if (channel === "whatsapp") {
-        await require("../services/whatsappService").sendMessage({ to: target, message: verificationCodeMessage(code), event: "customer_verification", sensitive: true });
+        // sendMessage returns {skipped:true} (not a throw) when this tenant
+        // has not linked WhatsApp — treat it exactly like a failed send so
+        // the code is consumed and the caller is told it was not sent.
+        const sent = await require("../services/whatsappService").sendMessage({ to: target, message: verificationCodeMessage(code), event: "customer_verification", sensitive: true });
+        if (!sent || sent.success === false) throw new Error((sent && sent.reason) || "WhatsApp is not linked. Connect WhatsApp first.");
       } else {
         const sent = await require("../services/emailService").sendEmail({ to: target, subject: "FAZ NETWORK verification code", text: verificationCodeMessage(code), html: "<p>" + verificationCodeMessage(code) + "</p>", event: "customer_verification", sensitive: true });
         if (!sent || sent.success === false) throw new Error((sent && sent.error) || "Email could not be sent. Check the email settings and try again.");

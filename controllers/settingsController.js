@@ -366,6 +366,10 @@ async function testWhatsApp(req,res){
   if(!message)throw new Error("Test message is required.");
   if(message.length>4000)throw new Error("Test message must be 4000 characters or fewer.");
   const result=await require("../services/notificationDispatcher").testChannel("whatsapp",{to,message});
+  // A skipped test send (this tenant has not linked WhatsApp) is a failure
+  // to report, not a success: sendMessage returns {skipped:true} instead of
+  // throwing when the tenant's own device is not linked.
+  if(result&&result.skipped)throw new Error(result.reason||"WhatsApp is not linked for this tenant. Connect a WhatsApp device first.");
   return res.set("Cache-Control","no-store").json({success:true,message:"WhatsApp test message sent to the gateway successfully.",result});
  }catch(error){return errorResponse(res,error,502);}
 }
