@@ -144,7 +144,10 @@ async function deleteReseller(req,res){
    if(!reseller)return null;
 
    // 1. Preserve all POPs & customers by unassigning the reseller (tenant-scoped).
-   const unassigned=await client.query('UPDATE pops SET reseller_id=NULL,updated_at=NOW() WHERE reseller_id=$1 AND tenant_id=$2 RETURNING id',[id,tenantId]);
+   //    Unassigned POPs are deactivated: POP Management hides reseller-less
+   //    POPs, so leaving them 'active' made deleted resellers' POPs resurface
+   //    in other dropdowns (e.g. Usage Analytics) as if never deleted.
+   const unassigned=await client.query("UPDATE pops SET reseller_id=NULL,status='inactive',updated_at=NOW() WHERE reseller_id=$1 AND tenant_id=$2 RETURNING id",[id,tenantId]);
 
    // 2. The financial ledger is append-only: trigger trg_reseller_ledger_no_update
    //    rejects every UPDATE/DELETE on reseller_ledger_entries, and its

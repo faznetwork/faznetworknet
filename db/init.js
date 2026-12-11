@@ -1279,6 +1279,15 @@ async function syncDirectPopPerTenant() {
        ON CONFLICT (tenant_id, name) WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)' DO NOTHING`
     );
     result.seeded = Number(seeded.rowCount || 0);
+    // Orphan cleanup: POPs whose reseller was deleted before unassigning
+    // deactivated them are still 'active' with reseller_id NULL. They are
+    // invisible in POP Management (reseller INNER JOIN) yet resurfaced in
+    // other dropdowns. Deactivate every non-direct orphan; rows, customers
+    // and history are preserved.
+    await db.query(
+      `UPDATE pops SET status='inactive', updated_at=NOW()
+        WHERE reseller_id IS NULL AND name <> 'FAZ Main (Direct)' AND status='active'`
+    );
   } catch (error) {
     result.error = error.message;
     console.warn("[Database] Direct POP per-tenant sync failed:", error.message);

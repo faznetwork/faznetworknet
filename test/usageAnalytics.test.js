@@ -216,7 +216,17 @@ test("deleted/inactive POPs never appear in Usage Analytics POP options", async 
   // Safe Delete POP hard-deletes the row; deactivated POPs keep status='inactive'.
   // The filter query must therefore require status='active' for this tenant,
   // matching GET /api/pops/options.
-  assert.match(USAGE_POPS_SQL, /FROM pops WHERE tenant_id=\$1 AND status='active'/);
+  assert.match(USAGE_POPS_SQL, /WHERE p\.tenant_id=\$1 AND p\.status='active'/);
+  // Orphaned POPs of a deleted reseller (reseller_id NULL, preserved rows)
+  // must not show: only a live reseller's POPs or the canonical direct POP.
+  assert.match(USAGE_POPS_SQL, /r\.deleted_at IS NULL/);
+  assert.match(USAGE_POPS_SQL, /r\.id IS NOT NULL OR \(p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'\)/);
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const resellerSource = fs.readFileSync(path.join(__dirname, "..", "controllers", "resellerController.js"), "utf8");
+  assert.match(resellerSource, /UPDATE pops SET reseller_id=NULL,status='inactive'/, "reseller delete must deactivate unassigned POPs");
+  const initSource = fs.readFileSync(path.join(__dirname, "..", "db", "init.js"), "utf8");
+  assert.match(initSource, /UPDATE pops SET status='inactive'[\s\S]*?reseller_id IS NULL AND name <> 'FAZ Main \(Direct\)'/, "boot cleanup must deactivate existing orphan POPs");
   let seenSql = null;
   let seenParams = null;
   const pops = await fetchUsagePops(async (sql, params) => {
