@@ -428,5 +428,12 @@
   "olt_device": "OLT Device",
   "quick_duration": "Quick Duration",
   "hotspot_vouchers": "Hotspot / Vouchers",
-  "offline": "Offline"
+  "offline": "Offline",
+  "dashboard_tab_overview": "Overview",
+  "dashboard_tab_billing": "Billing & Receipts",
+  "dashboard_tab_plan_support": "Plan & Support",
+  "dashboard_tab_refer": "Refer & Earn",
+  "dashboard_wallet_topup": "Wallet Cash-In",
+  "dashboard_mac_reset": "MAC Reset",
+  "dashboard_quick_actions": "Quick Actions"
 }

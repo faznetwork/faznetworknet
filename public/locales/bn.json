@@ -428,5 +428,12 @@
   "olt_device": "OLT ডিভাইস",
   "quick_duration": "দ্রুত মেয়াদ",
   "hotspot_vouchers": "হটস্পট / ভাউচার",
-  "offline": "অফলাইন"
+  "offline": "অফলাইন",
+  "dashboard_tab_overview": "সারাংশ",
+  "dashboard_tab_billing": "বিল ও রসিদ",
+  "dashboard_tab_plan_support": "প্ল্যান ও সাপোর্ট",
+  "dashboard_tab_refer": "রেফার ও আয়",
+  "dashboard_wallet_topup": "ওয়ালেট ক্যাশ-ইন",
+  "dashboard_mac_reset": "ম্যাক রিসেট",
+  "dashboard_quick_actions": "দ্রুত কাজ"
 }
