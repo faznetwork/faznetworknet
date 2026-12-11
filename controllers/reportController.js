@@ -348,4 +348,183 @@ async function verifyCashHandover(req,res){
  }catch(e){console.error("[Reports:verifyCashHandover]",e);return res.status(500).json({success:false,message:"Unable to verify cash handover."});}
 }
 
-module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary};
+const {getCurrentTenantId}=require("../services/tenantContext");
+
+// ---- Usage Analytics (PPPoE customer_usage_daily / Hotspot hotspot_usage_daily) ----
+// Daily rows are written by the usage collectors keyed by Asia/Dhaka calendar
+// date, so every period below resolves against the Dhaka date, never UTC.
+function dhakaTodayIso(now=new Date()){
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+ const get=t=>parts.find(p=>p.type===t)?.value||"";
+ return `${get("year")}-${get("month")}-${get("day")}`;
+}
+function addDaysIso(iso,days){
+ const d=new Date(iso+"T12:00:00Z");
+ d.setUTCDate(d.getUTCDate()+days);
+ return d.toISOString().slice(0,10);
+}
+const USAGE_PERIODS=new Set(["today","yesterday","month","30d","custom"]);
+function resolveUsageRange(query={},now=new Date()){
+ const period=USAGE_PERIODS.has(clean(query.period).toLowerCase())?clean(query.period).toLowerCase():"today";
+ const today=dhakaTodayIso(now);
+ if(period==="today")return {period,startDate:today,endDate:today};
+ if(period==="yesterday"){const y=addDaysIso(today,-1);return {period,startDate:y,endDate:y};}
+ if(period==="month")return {period,startDate:today.slice(0,8)+"01",endDate:today};
+ if(period==="30d")return {period,startDate:addDaysIso(today,-29),endDate:today};
+ const startDate=dateOrNull(query.startDate),endDate=dateOrNull(query.endDate);
+ if(!startDate||!endDate)return {period,error:"Custom period requires valid startDate and endDate (YYYY-MM-DD)."};
+ if(startDate>endDate)return {period,error:"startDate must not be after endDate."};
+ if(addDaysIso(startDate,366)<endDate)return {period,error:"Custom period must not exceed 366 days."};
+ return {period,startDate,endDate};
+}
+function normalizeUsageQuery(query={},tenantId){
+ const type=clean(query.type).toLowerCase()==="hotspot"?"hotspot":"pppoe";
+ const range=resolveUsageRange(query);
+ const popRaw=Number(query.popId);
+ const popId=Number.isSafeInteger(popRaw)&&popRaw>=1?popRaw:null;
+ const sort=clean(query.sort).toLowerCase()==="asc"?"asc":"desc";
+ const format=clean(query.format).toLowerCase()==="csv"?"csv":"json";
+ const pageRaw=Number(query.page);
+ const page=Number.isSafeInteger(pageRaw)&&pageRaw>=1?pageRaw:1;
+ const limitRaw=Number(query.limit);
+ const limit=format==="csv"?10000:(Number.isSafeInteger(limitRaw)&&limitRaw>=1?Math.min(limitRaw,200):50);
+ return {type,...range,popId,search:clean(query.search,120),sort,format,page,limit,tenantId:Number(tenantId)||1};
+}
+// One grouped query shape per service. tenant_id is bound explicitly on the
+// usage table AND every joined table (customers/vouchers, pops, packages,
+// live sessions/counters, POP bindings) so a tenant can never read another
+// tenant's usage even if the SQL scope rewriter is bypassed.
+function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
+ const params=[opts.tenantId,opts.startDate,opts.endDate];
+ const dir=order==="asc"?"ASC":"DESC";
+ let sql;
+ if(opts.type==="hotspot"){
+  const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
+  if(opts.popId){params.push(opts.popId);where.push("hb.pop_id=$"+params.length);}
+  if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(v.username ILIKE $"+params.length+" OR COALESCE(v.customer_name,'') ILIKE $"+params.length+" OR COALESCE(v.phone,'') ILIKE $"+params.length+")");}
+  sql=`SELECT v.id AS voucher_id, v.username, v.customer_name, v.phone, v.profile, v.server,
+        v.status AS account_status, v.expires_at, hb.pop_id, p.name AS pop_name,
+        CASE WHEN COALESCE(v.data_limit,'') ~ '^[0-9]+$' THEN v.data_limit::bigint ELSE 0 END AS quota_bytes,
+        COALESCE(SUM(u.download_bytes),0)::bigint AS download_bytes,
+        COALESCE(SUM(u.upload_bytes),0)::bigint AS upload_bytes,
+        COALESCE(SUM(u.download_bytes+u.upload_bytes),0)::bigint AS total_bytes,
+        COUNT(DISTINCT u.usage_date)::int AS active_days, MAX(u.usage_date) AS last_usage_date,
+        EXISTS (SELECT 1 FROM hotspot_usage_counters uc WHERE uc.voucher_id=v.id AND uc.tenant_id=$1
+                  AND uc.active_session_id IS NOT NULL AND uc.sampled_at >= NOW() - INTERVAL '3 minutes') AS is_online
+       FROM hotspot_usage_daily u
+       JOIN hotspot_vouchers v ON v.id=u.voucher_id AND v.tenant_id=$1
+       LEFT JOIN LATERAL (SELECT b.pop_id FROM pop_hotspot_bindings b
+                           WHERE b.tenant_id=$1 AND b.hotspot_server=v.server
+                           ORDER BY b.pop_id ASC LIMIT 1) hb ON TRUE
+       LEFT JOIN pops p ON p.id=hb.pop_id AND p.tenant_id=$1
+      WHERE ${where.join(" AND ")}
+      GROUP BY v.id, hb.pop_id, p.name
+      ORDER BY total_bytes ${dir}, v.username ASC`;
+ }else{
+  const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
+  if(opts.popId){params.push(opts.popId);where.push("c.pop_id=$"+params.length);}
+  if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(c.full_name ILIKE $"+params.length+" OR c.username ILIKE $"+params.length+" OR COALESCE(c.phone,'') ILIKE $"+params.length+")");}
+  sql=`SELECT c.id AS customer_id, c.full_name, c.username, c.phone, c.package_name, c.profile,
+        c.pop_id, p.name AS pop_name, pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
+        c.status AS account_status,
+        COALESCE(SUM(u.download_bytes),0)::bigint AS download_bytes,
+        COALESCE(SUM(u.upload_bytes),0)::bigint AS upload_bytes,
+        COALESCE(SUM(u.download_bytes+u.upload_bytes),0)::bigint AS total_bytes,
+        COUNT(DISTINCT u.usage_date)::int AS active_days, MAX(u.usage_date) AS last_usage_date,
+        EXISTS (SELECT 1 FROM pppoe_live_sessions s WHERE LOWER(s.username)=LOWER(c.username) AND s.tenant_id=$1
+                  AND s.received_at >= NOW() - INTERVAL '3 minutes') AS is_online
+       FROM customer_usage_daily u
+       JOIN customers c ON c.id=u.customer_id AND c.tenant_id=$1
+       LEFT JOIN pops p ON p.id=c.pop_id AND p.tenant_id=$1
+       LEFT JOIN LATERAL (SELECT pk.plan_name, pk.rate_limit FROM packages pk
+                           WHERE pk.tenant_id=$1
+                             AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile))
+                           ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE
+      WHERE ${where.join(" AND ")}
+      GROUP BY c.id, p.name, pkg.plan_name, pkg.rate_limit
+      ORDER BY total_bytes ${dir}, c.username ASC`;
+ }
+ if(limit!==null){params.push(limit);sql+=" LIMIT $"+params.length;params.push(offset);sql+=" OFFSET $"+params.length;}
+ return {sql,params};
+}
+function shapeUsageRow(row,type){
+ const num=v=>Number(v||0);
+ return {
+  ...(type==="hotspot"
+   ? {voucher_id:num(row.voucher_id),customer_name:row.customer_name||"",server:row.server||"",quota_bytes:num(row.quota_bytes),expires_at:row.expires_at||null}
+   : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",package_rate_limit:row.package_rate_limit||null}),
+  username:row.username||"",
+  ...(type==="hotspot"?{phone:row.phone||"",profile:row.profile||""}:{}),
+  pop_id:row.pop_id==null?null:num(row.pop_id),
+  pop_name:row.pop_name||null,
+  account_status:row.account_status||"",
+  download_bytes:num(row.download_bytes),
+  upload_bytes:num(row.upload_bytes),
+  total_bytes:num(row.total_bytes),
+  active_days:num(row.active_days),
+  last_usage_date:row.last_usage_date?String(row.last_usage_date).slice(0,10):null,
+  is_online:row.is_online===true
+ };
+}
+function summarizeUsageRows(rows){
+ const num=v=>Number(v||0);
+ const totalDownload=rows.reduce((a,r)=>a+num(r.download_bytes),0);
+ const totalUpload=rows.reduce((a,r)=>a+num(r.upload_bytes),0);
+ const top=rows.reduce((best,r)=>(!best||num(r.total_bytes)>num(best.total_bytes)?r:best),null);
+ return {
+  total_download_bytes:totalDownload,
+  total_upload_bytes:totalUpload,
+  total_bytes:totalDownload+totalUpload,
+  active_consumers_count:rows.filter(r=>num(r.total_bytes)>0).length,
+  top_consumer:top&&num(top.total_bytes)>0?top:null
+ };
+}
+function csvCell(v){
+ const s=String(v??"");
+ return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+}
+function buildUsageCsv(rows,type){
+ const head=type==="hotspot"
+  ? ["Username","Customer Name","Phone","Profile","Server","POP","Download Bytes","Upload Bytes","Total Bytes","Quota Bytes","Active Days","Last Usage Date","Online"]
+  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Download Bytes","Upload Bytes","Total Bytes","Active Days","Last Usage Date","Online"];
+ const lines=[head.join(",")];
+ for(const r of rows){
+  const cells=type==="hotspot"
+   ? [r.username,r.customer_name,r.phone,r.profile,r.server,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.quota_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"]
+   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
+  lines.push(cells.map(csvCell).join(","));
+ }
+ return lines.join("\r\n")+"\r\n";
+}
+async function usageAnalytics(req,res){
+ try{
+  const opts=normalizeUsageQuery(req.query||{},getCurrentTenantId());
+  if(opts.error)return res.status(400).json({success:false,message:opts.error});
+  const pageQuery=buildUsageAnalyticsQuery(opts,{order:opts.sort,limit:opts.limit,offset:(opts.page-1)*opts.limit});
+  const allQuery=buildUsageAnalyticsQuery(opts,{order:"desc"});
+  const [pageRes,allRes,popsRes]=await Promise.all([
+   db.query(pageQuery.sql,pageQuery.params),
+   db.query(allQuery.sql,allQuery.params),
+   db.query("SELECT id,name FROM pops WHERE tenant_id=$1 ORDER BY name ASC,id ASC",[opts.tenantId]).catch(()=>({rows:[]}))
+  ]);
+  const allRows=(allRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
+  const summary=summarizeUsageRows(allRows);
+  if(opts.format==="csv"){
+   const stamp=opts.startDate===opts.endDate?opts.startDate:opts.startDate+"_to_"+opts.endDate;
+   res.setHeader("Content-Type","text/csv; charset=utf-8");
+   res.setHeader("Content-Disposition",`attachment; filename="usage-analytics-${opts.type}-${stamp}.csv"`);
+   return res.send(buildUsageCsv(allRows,opts.type));
+  }
+  const rows=(pageRes.rows||[]).map(r=>shapeUsageRow(r,opts.type));
+  return res.json({
+   success:true,type:opts.type,period:opts.period,
+   range:{startDate:opts.startDate,endDate:opts.endDate},
+   filters:{popId:opts.popId,search:opts.search,sort:opts.sort},
+   summary,rows,
+   pagination:{page:opts.page,limit:opts.limit,total_rows:allRows.length,total_pages:Math.max(1,Math.ceil(allRows.length/opts.limit))},
+   pops:(popsRes.rows||[]).map(p=>({id:Number(p.id),name:p.name}))
+  });
+ }catch(e){console.error("[Reports:usageAnalytics]",e);return res.status(500).json({success:false,message:"Unable to load usage analytics."});}
+}
+
+module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv};
