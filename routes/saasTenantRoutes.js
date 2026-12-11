@@ -37,6 +37,7 @@ router.put("/tenants/:id", controller.updateTenant);
 router.post("/tenants/:id/resend-invite", controller.resendInvite);
 router.post("/tenants/:id/renew", controller.renewTenant);
 router.patch("/tenants/:id/status", controller.updateStatus);
+router.delete("/tenants/:id", controller.deleteTenant);
 router.get("/tenants/:id/payments", controller.listPayments);
 
 module.exports = router;
