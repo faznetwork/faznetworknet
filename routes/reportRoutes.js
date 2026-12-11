@@ -5,6 +5,9 @@ const {requireRole}=require("../middleware/rbac");
 
 const adminOnly=requireRole(["super_admin","admin"]);
 const staffReadable=requireRole(["super_admin","admin","staff"]);
+const usageReadable=requireRole(["super_admin","tenant_admin","admin","staff"]);
+
+router.get("/usage-analytics",usageReadable,reports.usageAnalytics);
 
 router.get("/collection",adminOnly,reports.collection);
 router.get("/due",adminOnly,reports.due);
