@@ -38,6 +38,14 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
 .topup-step{flex:1;border-radius:999px;background:#f1f5f9;color:#64748b;padding:7px 4px;text-align:center}
 .topup-step-active{background:#2563eb;color:#fff}
 .topup-step-done{background:#dbeafe;color:#1d4ed8}
+.dash-tab-btn{flex:1;border-radius:.9rem;padding:.65rem .5rem;font-size:.8rem;font-weight:800;color:#475569;background:transparent;border:1px solid transparent;cursor:pointer}
+.dash-tab-btn:hover{background:#f1f5f9}
+.dash-tab-btn[aria-selected="true"]{background:#2563eb;color:#fff;box-shadow:0 6px 14px rgba(37,99,235,.22)}
+.dash-bottom-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:.55rem 0 .6rem;font-size:10px;font-weight:800;color:#64748b;background:transparent;border:0;cursor:pointer}
+.dash-bottom-btn[aria-selected="true"]{color:#1d4ed8}
+#dashboardBottomNav{padding-bottom:env(safe-area-inset-bottom,0px)}
+.quick-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:1rem;border:1px solid #e2e8f0;background:#fff;padding:.7rem .4rem;text-align:center;font-size:11px;font-weight:800;color:#334155;cursor:pointer;text-decoration:none}
+.quick-action:hover{border-color:#93c5fd;background:#eff6ff}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 @media print{body{background:#fff}body *{visibility:hidden}#receiptModal.receipt-open,#receiptModal.receipt-open *{visibility:visible}#receiptModal.receipt-open{position:absolute!important;inset:0;display:flex!important;background:#fff!important;padding:0}#receiptModalCard{box-shadow:none!important;border:1px solid #e2e8f0;max-height:none!important;width:100%!important;max-width:100%!important}#receiptPrintBtn,#receiptCloseBtn{display:none!important}}
 </style>
@@ -51,7 +59,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   <div class="flex items-center gap-2 sm:gap-3"><select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><button id="pwaInstallBtn" type="button" class="hidden items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"><span aria-hidden="true">📲</span><span data-key="install_app">Install App</span></button><span class="hidden items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 sm:inline-flex"><span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span data-key="secure_customer_portal">Secure customer portal</span><span id="customerLabel" class="hidden max-w-36 truncate text-sm font-bold text-slate-600 md:inline"></span><button id="logoutBtn" class="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-600 hover:border-slate-300 hover:bg-slate-50 sm:px-4 sm:text-sm"><span data-key="sign_out">Sign out</span> <span aria-hidden="true">↗</span></button></div>
  </div>
 </header>
-<main class="mx-auto max-w-7xl px-4 pb-12 pt-7 sm:px-6 sm:pt-10 lg:px-8">
+<main class="mx-auto max-w-7xl px-4 pb-28 pt-7 sm:px-6 sm:pt-10 md:pb-12 lg:px-8">
  <div id="pwaIosHint" class="hidden mb-4 flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-900">
   <span>Install <strong><%= brandName %> Self-Care</strong> on your iPhone: tap <strong>Share</strong> then <strong>Add to Home Screen</strong>.</span>
   <button id="pwaIosHintClose" type="button" class="rounded-lg px-2 py-1 text-blue-700 hover:bg-blue-100" aria-label="Dismiss">✕</button>
@@ -237,6 +245,127 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   }catch(_){}
  }
  const initials=name=>String(name||"F").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"F";
+ // --- 4-tab app layout: Overview / Billing & Receipts / Plan & Support / Refer & Earn ---
+ // The dashboard sections are built as one HTML string in load(); after the
+ // render, organizeDashboardTabs() moves each section into its tab panel so
+ // only one panel is visible at a time (desktop tab bar + sticky mobile
+ // bottom nav). Every section ID, modal and handler is kept as-is.
+ const DASHBOARD_TABS=[["overview","Overview","wifi","dashboard_tab_overview"],["billing","Billing & Receipts","receipt","dashboard_tab_billing"],["plan","Plan & Support","package","dashboard_tab_plan_support"],["refer","Refer & Earn","spark","dashboard_tab_refer"]];
+ let selfCareActiveTab="overview";
+ let pgwReturnPending=false;
+ function switchDashboardTab(name){
+  const names=DASHBOARD_TABS.map(t=>t[0]);
+  if(!names.includes(name))name="overview";
+  const panel=document.getElementById("tab-"+name);
+  if(panel&&!panel.querySelector("section")&&name!=="overview")name="overview";
+  selfCareActiveTab=name;
+  names.forEach(n=>{
+   const p=document.getElementById("tab-"+n);
+   if(p)p.classList.toggle("hidden",n!==name);
+  });
+  document.querySelectorAll("#dashboardTabBar [data-dashboard-tab], #dashboardBottomNav [data-dashboard-tab]").forEach(btn=>{
+   btn.setAttribute("aria-selected",btn.dataset.dashboardTab===name?"true":"false");
+  });
+ }
+ function syncDashboardTabVisibility(){
+  DASHBOARD_TABS.forEach(([name])=>{
+   const panel=document.getElementById("tab-"+name);
+   const hasContent=Boolean(panel&&panel.querySelector("section"));
+   document.querySelectorAll('[data-dashboard-tab="'+name+'"]').forEach(btn=>{
+    if(btn.closest("#dashboardTabBar,#dashboardBottomNav"))btn.classList.toggle("hidden",!hasContent);
+   });
+  });
+ }
+ function organizeDashboardTabs(hotspot){
+  const dashEl=$("dashboard");
+  if(!dashEl)return;
+  const sections=Array.from(dashEl.children).filter(el=>el.tagName==="SECTION");
+  if(!sections.length)return;
+  const hero=sections[0];
+  const panels={};
+  DASHBOARD_TABS.forEach(([name])=>{
+   const p=document.createElement("div");
+   p.id="tab-"+name;
+   p.className="dashboard-tab-panel space-y-5 sm:space-y-6";
+   p.setAttribute("role","tabpanel");
+   panels[name]=p;
+  });
+  const rest=sections.slice(1);
+  const move=(section,panel)=>{if(section&&panel)panel.appendChild(section);};
+  if(hotspot){
+   move(rest[0],panels.overview);
+   move(rest[1],panels.overview);
+   move(rest[2],panels.billing);
+  }else{
+   // Display order follows the tab spec: Overview = connection, details,
+   // usage (Quick Actions are prepended on top); Billing = bill payment,
+   // wallet cash-in + auto-renew, histories; Plan = package change,
+   // MAC reset, support tickets.
+   move(rest[0],panels.overview);
+   move(rest[1],panels.overview);
+   move(rest[5],panels.overview);
+   move(rest[6],panels.billing);
+   move(rest[2],panels.billing);
+   move(rest[7],panels.billing);
+   move(rest[8],panels.billing);
+   move(rest[4],panels.plan);
+   const macBox=$("macResetBox");
+   if(macBox){
+    const macSection=document.createElement("section");
+    macSection.className="glass rounded-3xl p-5 sm:p-6";
+    macSection.innerHTML='<div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700">Router</p><h3 class="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900" data-key="dashboard_mac_reset">MAC Reset</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("refresh")+'</span></div><p class="mt-4 text-xs leading-5 text-slate-500">Changed your router? We will verify you by WhatsApp OTP first, then an admin reviews the unlock.</p>';
+    macSection.appendChild(macBox);
+    panels.plan.appendChild(macSection);
+   }
+   move(rest[3],panels.plan);
+   const quick=document.createElement("div");
+   quick.className="space-y-2";
+   quick.innerHTML='<p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700" data-key="dashboard_quick_actions">Quick Actions</p><div class="grid grid-cols-3 gap-2 sm:gap-3"><a href="/payment" class="quick-action">'+icon("receipt","h-5 w-5 text-blue-600")+'<span data-key="pay_bill">Pay Bill</span></a><a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="quick-action">'+icon("down","h-5 w-5 text-blue-600")+'<span data-key="download_invoice">Download PDF Invoice</span></a><button type="button" data-dashboard-tab="billing" class="quick-action">'+icon("wallet","h-5 w-5 text-blue-600")+'<span data-key="dashboard_wallet_topup">Wallet Cash-In</span></button></div>';
+   panels.overview.prepend(quick);
+  }
+  const tabBar=document.createElement("nav");
+  tabBar.id="dashboardTabBar";
+  tabBar.className="hidden items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 md:flex";
+  tabBar.setAttribute("role","tablist");
+  tabBar.setAttribute("aria-label","Dashboard sections");
+  tabBar.innerHTML="";
+  DASHBOARD_TABS.forEach(([name,label,,key])=>{
+   const btn=document.createElement("button");
+   btn.type="button";
+   btn.setAttribute("role","tab");
+   btn.setAttribute("data-dashboard-tab",name);
+   btn.setAttribute("aria-selected",name==="overview"?"true":"false");
+   btn.className="dash-tab-btn";
+   const span=document.createElement("span");
+   span.setAttribute("data-key",key);
+   span.textContent=label;
+   btn.appendChild(span);
+   tabBar.appendChild(btn);
+  });
+  hero.after(tabBar);
+  Object.values(panels).forEach(p=>dashEl.appendChild(p));
+  const bottomNav=document.createElement("nav");
+  bottomNav.id="dashboardBottomNav";
+  bottomNav.className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-slate-200 bg-white/95 backdrop-blur md:hidden";
+  bottomNav.setAttribute("aria-label","Dashboard sections");
+  bottomNav.innerHTML="";
+  DASHBOARD_TABS.forEach(([name,label,ic,key])=>{
+   const btn=document.createElement("button");
+   btn.type="button";
+   btn.setAttribute("data-dashboard-tab",name);
+   btn.setAttribute("aria-selected",name==="overview"?"true":"false");
+   btn.className="dash-bottom-btn";
+   btn.innerHTML=icon(ic,"h-5 w-5");
+   const span=document.createElement("span");
+   span.setAttribute("data-key",key);
+   span.textContent=label;
+   btn.appendChild(span);
+   bottomNav.appendChild(btn);
+  });
+  dashEl.appendChild(bottomNav);
+  syncDashboardTabVisibility();
+  switchDashboardTab(selfCareActiveTab);
+ }
  async function load(){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),12000);
@@ -294,7 +423,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
    }
    $("customerLabel").textContent=name;if($("year"))$("year").textContent=new Date().getFullYear();
    const isExpired=(c.expiryDate?Number(c.remainingDays)<0:String(c.status||"").toLowerCase()==="expired"),isActive=!isExpired&&(["active","online"].includes(String(c.status||"").toLowerCase())||(c.remainingDays!==null&&c.remainingDays!==undefined&&Number(c.remainingDays)>=0)),statusKind=isExpired?"bad":isActive?"good":"warn";
-   let html='<section class="hero rounded-[1.75rem] p-5 text-slate-900 sm:rounded-[2rem] sm:p-8 lg:p-9"><div class="relative z-10 flex flex-col justify-between gap-7 lg:flex-row lg:items-center"><div class="flex min-w-0 items-start gap-4 sm:gap-5"><div class="relative shrink-0"><div class="flex h-[58px] w-[58px] items-center justify-center rounded-[1.3rem] border border-blue-200 bg-blue-50 text-lg font-extrabold tracking-wide text-blue-700 sm:h-[72px] sm:w-[72px] sm:rounded-[1.6rem] sm:text-xl">'+esc(initials(name))+'</div>'+(c.photoUrl?'<img src="'+esc(c.photoUrl)+'" alt="" class="absolute inset-0 h-[58px] w-[58px] rounded-[1.3rem] object-cover sm:h-[72px] sm:w-[72px] sm:rounded-[1.6rem]" onerror="this.remove()">':'')+'<span class="pulse absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white '+(statusKind==="good"?"bg-emerald-300 text-emerald-300":statusKind==="bad"?"bg-rose-500 text-rose-500":"bg-amber-500 text-amber-500")+'"></span></div><div class="min-w-0 flex-1"><p class="text-[10px] font-extrabold uppercase tracking-[.22em] text-blue-700 sm:text-xs">Welcome back</p><h2 class="mt-1.5 flex flex-wrap items-center gap-2 break-words text-2xl font-extrabold tracking-[-.04em] text-slate-900 sm:text-3xl">'+esc(name)+(hotspot?"":c.verified?'<span class="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white border border-white/25">'+icon("check","h-3.5 w-3.5")+'Verified</span>':'<span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800">Unverified</span>')+'</h2><p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 sm:text-sm"><span>'+icon("phone","inline-block h-3.5 w-3.5 align-[-2px]")+'</span>'+esc(c.phone||c.username||"Registered subscriber")+'<span class="text-slate-300">·</span><span class="font-semibold text-slate-800">'+esc(c.username||"")+'</span></p><div class="mt-4 flex flex-wrap items-center gap-2">'+pill(c.status||"Status unavailable",statusKind==="good"?"online":statusKind)+'<span class="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-800">'+icon(hotspot?"wifi":"bolt","h-3.5 w-3.5")+(hotspot?"Hotspot subscriber":"Home Fiber subscriber")+'</span></div></div></div><div class="relative z-10 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:min-w-[260px] sm:p-5"><p class="text-[10px] font-extrabold uppercase tracking-[.18em] text-blue-700">'+(hotspot?"ACTIVE HOTSPOT PROFILE":"YOUR CURRENT PLAN")+'</p><p class="mt-2 flex items-center gap-2 text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">'+icon(hotspot?"wifi":"bolt","h-5 w-5 text-blue-600")+'<span class="break-words">'+esc(hotspot?(c.profile||"Hotspot"): (c.planName||c.profile||"Internet plan"))+'</span></p><p class="mt-1 text-xs font-semibold text-slate-600">'+(hotspot?esc(c.limitUptime||"Validity from profile"):esc([c.rateLimit,c.packageDurationMonths>0?(c.packageDurationMonths+" month"+(c.packageDurationMonths===1?"":"s")):""].filter(Boolean).join(" · ")||"Package details unavailable"))+'</p><div class="mt-4 flex items-end justify-between gap-4 border-t border-slate-200 pt-3"><div><p class="text-[10px] font-bold text-slate-500">'+(hotspot?"PACKAGE PRICE":"MONTHLY FEE")+'</p><p class="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">'+money(hotspot?c.price:c.monthlyFee)+'<span class="ml-1 text-xs font-semibold text-slate-500">'+(hotspot?"":" / mo")+'</span></p></div><span class="mb-1 rounded-lg '+(isExpired?"border border-rose-200 bg-rose-300/15 text-rose-700":"border border-emerald-300/40 bg-emerald-300/15 text-emerald-800")+' px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider">'+(isExpired?"Renewal due":"FAZ connected")+'</span></div></div></div><div class="relative z-10 mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-[11px] font-semibold text-slate-500"><span class="flex items-center gap-2">'+icon("shield","h-4 w-4 text-blue-600")+'Your subscriber details are private</span><span><%= brandName %> · Self-care</span></div></section>';
+   let html='<section class="hero rounded-[1.75rem] p-5 text-slate-900 sm:rounded-[2rem] sm:p-8 lg:p-9"><div class="relative z-10 flex flex-col justify-between gap-7 lg:flex-row lg:items-center"><div class="flex min-w-0 items-start gap-4 sm:gap-5"><div class="relative shrink-0"><div class="flex h-[58px] w-[58px] items-center justify-center rounded-[1.3rem] border border-blue-200 bg-blue-50 text-lg font-extrabold tracking-wide text-blue-700 sm:h-[72px] sm:w-[72px] sm:rounded-[1.6rem] sm:text-xl">'+esc(initials(name))+'</div>'+(c.photoUrl?'<img src="'+esc(c.photoUrl)+'" alt="" class="absolute inset-0 h-[58px] w-[58px] rounded-[1.3rem] object-cover sm:h-[72px] sm:w-[72px] sm:rounded-[1.6rem]" onerror="this.remove()">':'')+'<span class="pulse absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white '+(statusKind==="good"?"bg-emerald-300 text-emerald-300":statusKind==="bad"?"bg-rose-500 text-rose-500":"bg-amber-500 text-amber-500")+'"></span></div><div class="min-w-0 flex-1"><p class="text-[10px] font-extrabold uppercase tracking-[.22em] text-blue-700 sm:text-xs">Welcome back</p><h2 class="mt-1.5 flex flex-wrap items-center gap-2 break-words text-2xl font-extrabold tracking-[-.04em] text-slate-900 sm:text-3xl">'+esc(name)+(hotspot?"":c.verified?'<span class="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white border border-white/25">'+icon("check","h-3.5 w-3.5")+'Verified</span>':'<span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800">Unverified</span>')+'</h2><p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 sm:text-sm"><span>'+icon("phone","inline-block h-3.5 w-3.5 align-[-2px]")+'</span>'+esc(c.phone||c.username||"Registered subscriber")+'<span class="text-slate-300">·</span><span class="font-semibold text-slate-800">'+esc(c.username||"")+'</span></p><div class="mt-4 flex flex-wrap items-center gap-2">'+pill(c.status||"Status unavailable",statusKind==="good"?"online":statusKind)+'<span class="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-800">'+icon(hotspot?"wifi":"bolt","h-3.5 w-3.5")+(hotspot?"Hotspot subscriber":"Home Fiber subscriber")+'</span></div></div></div><div class="relative z-10 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:min-w-[260px] sm:p-5"><p class="text-[10px] font-extrabold uppercase tracking-[.18em] text-blue-700">'+(hotspot?"ACTIVE HOTSPOT PROFILE":"YOUR CURRENT PLAN")+'</p><p class="mt-2 flex items-center gap-2 text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">'+icon(hotspot?"wifi":"bolt","h-5 w-5 text-blue-600")+'<span class="break-words">'+esc(hotspot?(c.profile||"Hotspot"): (c.planName||c.profile||"Internet plan"))+'</span></p><p class="mt-1 text-xs font-semibold text-slate-600">'+(hotspot?esc(c.limitUptime||"Validity from profile"):esc([c.rateLimit,c.packageDurationMonths>0?(c.packageDurationMonths+" month"+(c.packageDurationMonths===1?"":"s")):"",c.expiryDate?("Expires "+date(c.expiryDate)):""].filter(Boolean).join(" · ")||"Package details unavailable"))+'</p><div class="mt-4 flex items-end justify-between gap-4 border-t border-slate-200 pt-3"><div><p class="text-[10px] font-bold text-slate-500">'+(hotspot?"PACKAGE PRICE":"MONTHLY FEE")+'</p><p class="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">'+money(hotspot?c.price:c.monthlyFee)+'<span class="ml-1 text-xs font-semibold text-slate-500">'+(hotspot?"":" / mo")+'</span></p></div><span class="mb-1 rounded-lg '+(isExpired?"border border-rose-200 bg-rose-300/15 text-rose-700":"border border-emerald-300/40 bg-emerald-300/15 text-emerald-800")+' px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider">'+(isExpired?"Renewal due":"FAZ connected")+'</span></div>'+(!hotspot&&wallet?'<div class="mt-3 flex items-end justify-between gap-4 border-t border-slate-200 pt-3"><div><p class="text-[10px] font-bold text-slate-500">WALLET BALANCE</p><p class="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">'+money(wallet?Number(wallet.balance||0):Number(c.walletBalance||0))+'</p></div><button type="button" data-dashboard-tab="billing" class="mb-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Top up</button></div>':'')+'</div></div><div class="relative z-10 mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-[11px] font-semibold text-slate-500"><span class="flex items-center gap-2">'+icon("shield","h-4 w-4 text-blue-600")+'Your subscriber details are private</span><span><%= brandName %> · Self-care</span></div></section>';
    if(!hotspot){
     const remaining=Number(c.remainingDays),daysKnown=c.remainingDays!==null&&c.remainingDays!==undefined&&Number.isFinite(remaining),progress=daysKnown?Math.max(0,Math.min(100,(Math.max(0,remaining)/30)*100)):0,billing=String(c.billingStatus||"unpaid").toLowerCase(),paid=["paid","success","completed"].includes(billing),billingKind=paid?"good":"warn";
     html+='<section class="grid gap-5 lg:grid-cols-[1.03fr_.97fr]"><div class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700" data-key="account_billing">Account &amp; billing</p><h3 class="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900" data-key="plan_overview">Plan overview</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("calendar")+'</span></div><div class="mt-6 flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-semibold text-slate-500">Expiry / next due date</p><p class="mt-1.5 text-xl font-extrabold tracking-tight text-slate-900">'+date(c.expiryDate)+'</p></div><div>'+pill(!daysKnown?"No expiry date":remaining<0?Math.abs(remaining)+" days overdue":remaining===0?"Due today":remaining+" days left",remaining<0?"bad":remaining<=3?"warn":"good")+'</div></div><div class="mt-5"><div class="mb-2 flex justify-between text-[10px] font-bold text-slate-400"><span>Billing cycle</span><span>'+(daysKnown?(remaining<0?"Past due":Math.min(100,Math.round(progress))+"% remaining"):"Not available")+'</span></div><div class="meter-track"><div class="meter-fill" style="width:'+(daysKnown?progress:0)+'%;background:'+(remaining<=3?"linear-gradient(90deg,#fb7185,#e11d48)":"")+'"></div></div></div><div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4"><div><p class="text-xs font-semibold text-slate-500" data-key="payment_status">Payment status</p><p class="mt-1 text-sm font-extrabold text-slate-800">'+(paid?icon("check","inline-block h-4 w-4 text-blue-600 align-[-3px]")+" Paid":"Payment pending")+'</p></div>'+pill(paid?"Paid":"Unpaid",billingKind)+'</div><a href="/api/customer/invoice/pdf" target="_blank" rel="noopener" class="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-extrabold text-white hover:bg-blue-700" data-key="download_invoice">Download PDF Invoice</a></div><div class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.19em] text-blue-700">Live network</p><h3 class="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900">Your connection</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("wifi")+'</span></div><div class="mt-5 rounded-2xl border border-slate-100 bg-white/80 p-4"><div class="flex items-center justify-between gap-2"><span class="text-xs font-semibold text-slate-500">Assigned IP address</span><button id="copyIpBtn" data-copy="'+esc(c.ip||"")+'" class="copy-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10px] font-extrabold" '+(!c.ip?'disabled':'')+'>'+icon("copy","h-3.5 w-3.5")+' Copy IP</button></div><p class="mt-2 break-all font-mono text-xl font-bold tracking-tight text-slate-900">'+esc(c.ip||"Not connected")+'</p></div><div class="mt-4 flex items-center justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Session uptime</p><p class="mt-1.5 flex items-center gap-2 text-sm font-extrabold text-slate-800">'+icon("clock","h-4 w-4 text-blue-600")+' '+esc(c.uptime||"Offline")+'</p></div><span class="rounded-xl bg-slate-100 px-3 py-2 text-[10px] font-bold text-slate-500">'+(c.online?"LIVE SESSION":"NO ACTIVE SESSION")+'</span></div><div class="mt-5 grid grid-cols-2 gap-3"><div class="rounded-2xl bg-blue-50/80 p-4"><div class="flex items-center gap-2 text-blue-800">'+icon("down","h-4 w-4")+'<span class="text-[10px] font-extrabold uppercase tracking-wider">Download</span></div><p class="mt-2 text-xl font-extrabold tracking-tight text-slate-900">↓ '+Number(c.downloadMbps||0).toFixed(2)+' <span class="text-xs font-bold text-slate-500">Mbps</span></p><div class="mt-1 text-[10px] font-semibold text-slate-500">'+bytes(c.bytesIn)+' received</div><div class="meter-track mt-3"><div class="meter-fill" style="width:'+Math.min(100,Number(c.downloadMbps||0)*10)+'%"></div></div></div><div class="rounded-2xl bg-blue-50/80 p-4"><div class="flex items-center gap-2 text-blue-800">'+icon("up","h-4 w-4")+'<span class="text-[10px] font-extrabold uppercase tracking-wider">Upload</span></div><p class="mt-2 text-xl font-extrabold tracking-tight text-slate-900">↑ '+Number(c.uploadMbps||0).toFixed(2)+' <span class="text-xs font-bold text-slate-500">Mbps</span></p><div class="mt-1 text-[10px] font-semibold text-slate-500">'+bytes(c.bytesOut)+' sent</div><div class="meter-track mt-3"><div class="meter-fill" style="width:'+Math.min(100,Number(c.uploadMbps||0)*10)+'%"></div></div></div></div><div class="mt-5 border-t border-slate-100 pt-5"><div class="flex items-start justify-between gap-3"><div><p class="text-xs font-extrabold text-slate-700">Router MAC lock</p><p class="mt-1 text-xs leading-5 text-slate-500">'+(c.macLocked?('Locked to '+(c.lockedMac?esc(c.lockedMac):"your router")+'. Only this router can connect.'):'Not locked \u2014 any router can connect.')+'</p></div>'+pill(c.macLocked?"MAC locked":"Unlocked",c.macLocked?"warn":"good")+'</div><div id="macResetBox" class="mt-4"><div id="macResetIdlePanel"><button id="macResetRequestBtn" type="button" class="pay-cta mt-1 w-full">Router Changed / Request MAC Unlock</button><p id="macResetStatus" role="status" class="mt-2 text-xs font-semibold text-slate-500">Changed your router? We will verify you by WhatsApp OTP first, then an admin reviews the unlock.</p></div><div id="macResetOtpPanel" class="hidden"><p class="text-xs leading-5 text-slate-500">A 6-digit code was sent to your WhatsApp number. Enter it to verify.</p><label for="macResetOtpCode" class="mt-3 block text-xs font-extrabold text-slate-700">6-digit OTP from WhatsApp</label><input id="macResetOtpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" class="mt-1.5 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-extrabold tracking-[.35em] text-slate-800 focus:border-blue-500 focus:outline-none"><p id="macResetOtpStatus" role="status" class="mt-2 text-xs font-semibold text-slate-500">Code expires in 10 minutes.</p><div class="mt-3 flex flex-wrap gap-2"><button id="macResetOtpVerifyBtn" type="button" class="pay-cta flex-1">Verify OTP</button><button id="macResetOtpBackBtn" type="button" class="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-extrabold text-slate-700">Back</button></div></div><div id="macResetVerifiedPanel" class="hidden"><p class="text-xs leading-5 text-slate-500">WhatsApp verified. Add an optional note and submit your MAC reset request.</p><label for="macResetNote" class="mt-3 block text-xs font-extrabold text-slate-700">Note <span class="font-semibold text-slate-400">(optional, max 500 characters)</span></label><textarea id="macResetNote" rows="2" maxlength="500" placeholder="Example: Installed a new router" class="mt-1.5 w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"></textarea><button id="macResetSubmitBtn" type="button" class="pay-cta mt-3 w-full">Submit MAC Reset Request</button><p id="macResetSubmitStatus" role="status" class="mt-2 text-xs font-semibold text-slate-500"></p></div><div id="macResetPendingPanel" class="hidden"><div id="macResetPendingNote" class="rounded-2xl border border-amber-200 bg-amber-50 p-4"></div></div><div class="mt-4 border-t border-slate-100 pt-4"><p class="text-xs font-extrabold text-slate-700">Your MAC reset requests</p><div id="macResetHistoryList" class="mt-2 space-y-2">'+macResetHistoryHtml(selfCareMacResetRequests)+'</div></div></div></div></div></section>';
@@ -327,7 +456,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
     html+='<section class="grid gap-5 lg:grid-cols-[1.1fr_.9fr]"><div class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.18em] text-blue-700">Validity &amp; quota</p><h3 class="mt-1.5 text-lg font-extrabold text-slate-900">Your usage at a glance</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("database")+'</span></div><div class="mt-6 grid grid-cols-2 gap-3"><div class="rounded-2xl border border-slate-100 bg-white p-4"><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Data used</p><p class="mt-2 text-2xl font-extrabold text-slate-900">'+esc(c.usedGb??"0")+' <span class="text-xs text-slate-400">GB</span></p><p class="mt-1 text-[10px] text-slate-500">'+bytes(used)+' consumed</p></div><div class="rounded-2xl border border-slate-100 bg-white p-4"><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Remaining</p><p class="mt-2 text-2xl font-extrabold text-blue-700">'+(total>0?esc(c.remainingGb??"0"):"—")+' <span class="text-xs text-slate-400">GB</span></p><p class="mt-1 text-[10px] text-slate-500">'+(total>0?bytes(remainingBytes)+" left":"No quota limit reported")+'</p></div></div><div class="mt-5"><div class="mb-2 flex justify-between text-[10px] font-bold text-slate-400"><span>Data consumption</span><span>'+(total>0?quotaPercent.toFixed(0)+"% used":"Unlimited / unknown")+'</span></div><div class="meter-track h-2"><div class="meter-fill" style="width:'+(total>0?quotaPercent:0)+'%;background:'+(quotaPercent>90?"linear-gradient(90deg,#fb7185,#e11d48)":"")+'"></div></div></div><div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4"><div><p class="text-xs font-semibold text-slate-500">Time allowance</p><p class="mt-1 text-sm font-extrabold text-slate-800">'+esc(c.limitUptime||"Profile-defined validity")+'</p></div><div><p class="text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Live uptime</p><p class="mt-1 text-right text-sm font-extrabold text-slate-800">'+esc(c.uptime||"Offline")+'</p></div></div></div><div class="glass rounded-3xl p-5 sm:p-6"><div class="flex items-start justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-[.18em] text-blue-700">Connection details</p><h3 class="mt-1.5 text-lg font-extrabold text-slate-900">Hotspot session</h3></div><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">'+icon("wifi")+'</span></div><div class="mt-5 space-y-3"><div class="rounded-2xl border border-slate-100 bg-white p-4"><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Subscriber mobile / username</p><p class="mt-2 break-all font-mono text-lg font-bold text-slate-900">'+esc(c.phone||c.username)+'</p></div><div class="rounded-2xl border border-slate-100 bg-white p-4"><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Assigned IP</p><p class="mt-2 break-all font-mono text-lg font-bold text-slate-900">'+esc(c.ip||"Not connected")+'</p><p class="mt-1 text-xs text-slate-500">'+(c.online?"Connected":"No active session")+'</p></div></div></div></section>';
     html+='<section class="glass rounded-3xl p-5 sm:p-7"><div class="grid gap-6 lg:grid-cols-[.8fr_1.2fr] lg:items-center"><div><div class="flex items-center gap-2 text-blue-700">'+icon("wallet","h-5 w-5")+'<span class="text-[10px] font-extrabold uppercase tracking-[.18em]">Instant recharge</span></div><h3 class="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">Top up your Hotspot</h3><p class="mt-2 text-sm leading-6 text-slate-500">Send the exact price for your configured profile to the number shown, then enter the TrxID from your payment confirmation.</p><div class="mt-4 flex flex-wrap gap-2"><span class="rounded-lg bg-pink-50 px-3 py-2 text-xs font-extrabold text-pink-700">bKash</span><span class="rounded-lg bg-orange-50 px-3 py-2 text-xs font-extrabold text-orange-700">Nagad</span><span class="rounded-lg bg-violet-50 px-3 py-2 text-xs font-extrabold text-violet-700">Rocket</span></div></div><div class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"><div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Personal MFS accounts</p><p class="mt-1 text-xs text-slate-500">Choose a configured number below</p></div><span class="rounded-lg bg-blue-50 px-2 py-1 text-[10px] font-extrabold text-blue-700">Send Money</span></div>'+paymentAccountList(c)+'<div class="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-4"><p class="text-sm font-semibold text-blue-900">Hotspot package purchase or recharge</p><p class="mt-1 text-sm text-blue-800">Choose a package and verify payment in the Hotspot Portal. Your device MAC is bound only when you return to the Wi-Fi captive login page and enter your registered phone.</p><a href="/portal" class="mt-3 inline-flex rounded-xl bg-blue-700 px-4 py-3 text-sm font-extrabold text-white">Open Hotspot Portal</a></div><div id="hotspotRechargeResult" role="status" class="mt-3 hidden rounded-xl p-4 text-sm font-semibold"></div></div></div></section>';
    }
-   $("dashboard").innerHTML=html;$("dashboard").querySelectorAll("[data-copy-account]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyAccount||"");const old=button.textContent;button.textContent="Copied";setTimeout(()=>button.textContent=old,1200);}catch(_){}}));$("dashboard").classList.remove("hidden");$("loading").classList.add("hidden");
+   $("dashboard").innerHTML=html;organizeDashboardTabs(hotspot);$("dashboard").querySelectorAll("[data-copy-account]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyAccount||"");const old=button.textContent;button.textContent="Copied";setTimeout(()=>button.textContent=old,1200);}catch(_){}}));$("dashboard").classList.remove("hidden");$("loading").classList.add("hidden");
    if(!hotspot)loadUsage();
    $("renewForm")?.addEventListener("submit",async e=>{e.preventDefault();await submitPayment("/api/customer/renew",{trxId:$("renewTrx").value.trim()},"renewResult","renewBtn","Verify & Renew Line")});
    $("walletTopupBkashBtn")?.addEventListener("click",function(){openTopupModal("bkash");});
@@ -421,6 +550,8 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
    });
    
    document.querySelectorAll("[data-copy]").forEach(btn=>btn.addEventListener("click",async()=>{const value=btn.dataset.copy||"";if(!value)return;try{await navigator.clipboard.writeText(value);const span=btn.querySelector("span");if(span){const old=span.textContent;span.textContent="Copied!";setTimeout(()=>span.textContent=old,1400);}else{const old=btn.innerHTML;btn.innerHTML=icon("check","h-3.5 w-3.5")+" Copied";setTimeout(()=>btn.innerHTML=old,1400);}}catch(_){const input=document.createElement("textarea");input.value=value;input.style.position="fixed";input.style.opacity="0";document.body.appendChild(input);input.select();try{document.execCommand("copy");}finally{input.remove();}}}));
+   if(pgwReturnPending){pgwReturnPending=false;switchDashboardTab("billing");}
+   loadReferralCard();
   }catch(e){
    $("loading").classList.add("hidden");
    $("errorBox").textContent=e&&e.name==="AbortError"?"Dashboard request timed out after 12 seconds. Please retry.":(e.message||"Unable to load your account. Please retry.");
@@ -458,6 +589,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
  $("receiptCloseBtn")?.addEventListener("click",closeReceipt);
  $("receiptModal")?.addEventListener("click",function(e){if(e.target===$("receiptModal"))closeReceipt();});
  $("dashboard")?.addEventListener("click",function(e){const btn=e.target&&e.target.closest?e.target.closest("[data-receipt-kind]"):null;if(!btn)return;if(btn.dataset.receiptKind==="payment")openPaymentReceipt(btn.dataset.receiptIndex);else if(btn.dataset.receiptKind==="wallet")openWalletReceipt(btn.dataset.receiptIndex);});
+ $("dashboard")?.addEventListener("click",function(e){const tabBtn=e.target&&e.target.closest?e.target.closest("[data-dashboard-tab]"):null;if(tabBtn)switchDashboardTab(tabBtn.dataset.dashboardTab);});
  document.addEventListener("keydown",function(e){if(e.key==="Escape"){const m=$("walletTopupModal");if(m&&!m.classList.contains("hidden"))closeTopupModal();const r=$("receiptModal");if(r&&!r.classList.contains("hidden"))closeReceipt();}});
  $("walletTopupToOtpBtn")?.addEventListener("click",async function(){const amount=Number($("walletTopupModalAmount").value||0);const err=$("walletTopupStep1Error");if(!(amount>=100)){if(err)err.textContent="Minimum wallet top-up is ৳100.";return;}topupState.channel="send_money";if(err)err.textContent="";const label=$("walletTopupAmountLabel");if(label)label.textContent=money(amount);await topupSendOtp();});
  $("walletTopupOtpResendBtn")?.addEventListener("click",topupSendOtp);
@@ -477,6 +609,8 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   const st=params.get("pgw_status"),tranId=params.get("tran_id");
   const banner=$("pgwReturnBanner");
   if(!st||!banner)return;
+  pgwReturnPending=true;
+  switchDashboardTab("billing");
   try{window.history.replaceState({},document.title,window.location.pathname);}catch(_){}
   if(st==="completed"){
    let detailText="Your online payment has been verified and credited automatically.";
@@ -513,14 +647,17 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
    let host=document.getElementById("referralBonusCard");
    const dash=document.getElementById("dashboard");
    if(!dash)return;
-   if(!host){host=document.createElement("section");host.id="referralBonusCard";host.className="mt-6 rounded-3xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6";dash.appendChild(host);}
+   const referPanel=document.getElementById("tab-refer");
+   if(!host){host=document.createElement("section");host.id="referralBonusCard";host.className="mt-6 rounded-3xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6";(referPanel||dash).appendChild(host);}else if(referPanel&&host.parentElement!==referPanel){referPanel.appendChild(host);}
    host.innerHTML='<div class="flex flex-wrap items-start justify-between gap-4"><div><div class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-blue-700">Refer &amp; Earn · ৳'+esc(String(ref.bonusAmount||200))+' Bonus</div><h2 class="mt-2 text-lg font-extrabold text-slate-900">Invite Friends, Earn Wallet Credit</h2><p class="mt-1 text-xs text-slate-500">Share your referral link. When your friend activates their new internet connection, you earn <strong>৳'+esc(String(ref.bonusAmount||200))+'</strong> in your wallet automatically.</p></div><div class="flex gap-3 text-center"><div class="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2"><div class="text-[11px] font-bold text-slate-500">Referrals</div><div class="text-lg font-extrabold text-slate-900">'+esc(String(ref.totalReferrals||0))+'</div></div><div class="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2"><div class="text-[11px] font-bold text-blue-700">Earned</div><div class="text-lg font-extrabold text-blue-800">৳'+esc(String(ref.totalEarned||0))+'</div></div></div></div><div class="mt-4 grid gap-3 sm:grid-cols-2"><div class="rounded-2xl border border-slate-200 bg-slate-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your Referral Code</div><div class="mt-1 flex items-center justify-between gap-2"><code class="text-base font-extrabold tracking-widest text-blue-700">'+esc(ref.referralCode||"—")+'</code><button type="button" id="copyRefCodeBtn" class="copy-btn rounded-xl px-3 py-1.5 text-xs font-bold">Copy Code</button></div></div><div class="rounded-2xl border border-slate-200 bg-slate-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Shareable Invite Link</div><div class="mt-1 flex items-center justify-between gap-2"><span class="truncate text-xs font-semibold text-slate-600">'+esc(shareUrl)+'</span><button type="button" id="copyRefLinkBtn" class="copy-btn shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold">Copy Link</button></div></div></div>';
    const copyText=async(val,btn)=>{try{await navigator.clipboard.writeText(val);}catch(_){}if(btn){const old=btn.textContent;btn.textContent="Copied!";setTimeout(()=>{btn.textContent=old;},1400);}};
    document.getElementById("copyRefCodeBtn")?.addEventListener("click",e=>void copyText(ref.referralCode||"",e.currentTarget));
    document.getElementById("copyRefLinkBtn")?.addEventListener("click",e=>void copyText(shareUrl,e.currentTarget));
+   syncDashboardTabVisibility();
+   if(selfCareActiveTab==="refer")switchDashboardTab("refer");
   }catch(_){}
  }
- setTimeout(loadReferralCard,1200);
+ // Referral card loads at the end of load(), into the Refer tab panel.
 
  // PWA Service Worker registration + Install App prompt + iOS Safari hint
  if("serviceWorker" in navigator){
