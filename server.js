@@ -155,6 +155,9 @@ app.get("/login",(req,res)=>{
   return res.render("login",{next:String(req.query.next||"/admin"),error:null});
 });
 app.post("/login",rateLimiter.adminLogin,rbacAuthController.login);
+app.post("/login/forgot-password",rateLimiter.adminLogin,rbacAuthController.forgotPassword);
+app.get("/login/reset-password",rbacAuthController.showResetPassword);
+app.post("/login/reset-password",rateLimiter.adminLogin,rbacAuthController.resetPassword);
 app.get("/accept-tenant-invite",saasTenantController.renderAcceptInvitePage);
 app.get("/saas-pricing",saasTenantController.renderSaasPricingPage);
 app.get("/reseller/accept-invite",resellerAuthController.showAcceptInvite);
