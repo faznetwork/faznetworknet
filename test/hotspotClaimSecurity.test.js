@@ -241,7 +241,7 @@ test("H6: 6th failed PIN attempt locks that PIN for 15 minutes; another PIN is u
   mikrotik.isDeviceOnNetwork=async()=>true;
   db.withTransaction=async(callback)=>callback({query:async(sql)=>{
     if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
-    if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers"))return {rows:[]};
+    if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type,transaction_id FROM hotspot_vouchers"))return {rows:[]};
     throw new Error("Unexpected claim query: "+sql);
   }});
   try{
@@ -429,14 +429,16 @@ function installClaimVoucherFakes({row}){
     queries.push({sql,params,scope:"pool"});
     if(sql.includes("FROM app_settings"))return {rows:[{value:JSON.stringify(METADATA)}]};
     if(sql.startsWith("UPDATE hotspot_vouchers SET status='active'"))return {rows:[{id:row.id,username:MAC,status:"active",first_login_at:new Date(),expires_at:new Date(Date.now()+30*24*3600*1000),transaction_id:9001}]};
+    if(sql.includes("FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1"))return {rows:[]};
     if(sql.startsWith("INSERT INTO transactions"))return {rows:[{id:777}]};
     if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[]};
+    if(sql.startsWith("UPDATE hotspot_vouchers SET transaction_id=$1"))return {rows:[{id:row.id}]};
     throw new Error("Unexpected claimVoucher pool query: "+sql);
   };
   db.withTransaction=async(callback)=>callback({query:async(sql,params=[])=>{
     queries.push({sql,params,scope:"transaction"});
     if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
-    if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers")){
+    if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type,transaction_id FROM hotspot_vouchers")){
       return {rows:String(params[0]||"").trim().toUpperCase()===String(row.username||"").trim().toUpperCase()?[row]:[]};
     }
     if(sql.startsWith("SELECT id,status,expires_at,comment FROM hotspot_vouchers"))return {rows:[]};
@@ -508,9 +510,9 @@ test("P4: claimVoucher with blank phone/name still claims exactly as before",asy
     assert.equal(reservation.params[4],"","blank phone passes through as empty, never a guess");
     assert.equal(reservation.params[6],"","blank name passes through as empty");
     const txInsert=fakes.queries.find(q=>q.sql.startsWith("INSERT INTO transactions"));
-    assert.equal(txInsert.params[1],null,"audit sender_phone stays null when no phone was given");
+    assert.equal(txInsert.params[1],"","audit sender_phone param stays empty (SQL NULLIF stores null) when no phone was given");
     const payInsert=fakes.queries.find(q=>q.sql.startsWith("INSERT INTO hotspot_voucher_payments"));
-    assert.equal(payInsert.params[2],"Unlinked","audit phone stays Unlinked when no phone was given");
+    assert.equal(payInsert.params[2],"","audit phone param stays empty (SQL COALESCE stores Unlinked) when no phone was given");
   }finally{fakes.restore();}
 });
 

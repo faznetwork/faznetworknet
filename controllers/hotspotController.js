@@ -744,46 +744,29 @@ async function createUser(req, res) {
       }
 
       // A voucher created at the ISP counter is a cash sale immediately, not a sale
-      // deferred until the customer first logs in. Keep all ledger links atomic.
-      const trxId = "ADM-MANUAL-" + voucher.id;
-      const sale = await client.query(
-        "INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by) " +
-        "VALUES('cash',$1::text,NULLIF($2::text,''),$3::numeric,'processed',$4::text,$5::text,TRUE,'manual_hotspot','manual',NOW(),$6::text) " +
-        "RETURNING id,trx_id",
-        [
-          trxId,
-          phone,
-          Number(updated.rows[0].price || 0),
-          updated.rows[0].username,
-          "Admin manual counter cash sale for voucher " + voucher.id,
-          "admin_manual:" + voucher.id
-        ]
-      );
-      if (!sale.rows || sale.rows.length !== 1 || !sale.rows[0].id) {
+      // deferred until the customer first logs in. Record it idempotently
+      // (ADM-MANUAL-<voucherId>, status PAID) so it appears in both
+      // All Payments -> Hotspot and Voucher Sales History (Admin Manual).
+      // Free/complimentary vouchers (price 0 or explicitly marked) record
+      // no sale. Keep all ledger links atomic in this transaction.
+      const complimentary = body.free === true || body.complimentary === true ||
+        body.is_free === true || String(body.free || body.complimentary || "").toLowerCase() === "true";
+      const sale = await require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(client.query.bind(client), {
+        voucherId: voucher.id,
+        price: Number(updated.rows[0].price || 0),
+        phone,
+        profile: updated.rows[0].profile,
+        saleType: "manual",
+        matchedUsername: updated.rows[0].username,
+        rawSms: "Admin manual counter cash sale for voucher " + voucher.id,
+        claimedBy: "admin_manual:" + voucher.id,
+        complimentary
+      });
+      if (!sale.recorded && sale.reason !== "free" && sale.reason !== "already_recorded") {
         throw new Error("Admin manual cash sale transaction could not be persisted.");
       }
 
-      const payment = await client.query(
-        "INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type) " +
-        "VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,'manual') " +
-        "RETURNING transaction_id",
-        [sale.rows[0].id, voucher.id, phone, Number(updated.rows[0].price || 0), updated.rows[0].profile]
-      );
-      if (!payment.rows || payment.rows.length !== 1) {
-        throw new Error("Admin manual cash sale payment ledger could not be persisted.");
-      }
-
-      const linked = await client.query(
-        "UPDATE hotspot_vouchers SET transaction_id=$1::bigint,updated_at=NOW() " +
-        "WHERE id=$2::bigint AND subscriber_type='admin_voucher' AND transaction_id IS NULL " +
-        "RETURNING id,transaction_id",
-        [sale.rows[0].id, voucher.id]
-      );
-      if (!linked.rows || linked.rows.length !== 1) {
-        throw new Error("Admin manual cash sale could not be linked to its voucher.");
-      }
-
-      return { ...updated.rows[0], transaction_id: sale.rows[0].id, trx_id: sale.rows[0].trx_id };
+      return { ...updated.rows[0], transaction_id: sale.transactionId || null, trx_id: sale.trxId || null, sale_recorded: sale.recorded, sale_reason: sale.reason };
     });
 
     hotspotListCache.expiresAt = 0;
@@ -875,7 +858,7 @@ async function dashboardMetrics(req,res){
       mikrotikService.getHotspotUsers(),
       mikrotikService.getActiveHotspotSessions(),
       db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers"),
-      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.status='processed' AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp) AT TIME ZONE 'Asia/Dhaka')"),
+      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.status IN ('processed','PAID') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp) AT TIME ZONE 'Asia/Dhaka')"),
       db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers WHERE status='expired' AND expired_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka') AND expired_at < ((((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp) AT TIME ZONE 'Asia/Dhaka')"),
       db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers WHERE status='active' AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 hour'"),
       db.query("SELECT COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending, COUNT(*) FILTER (WHERE status='expired' AND expired_at >= date_trunc('day',NOW()))::int AS evicted_today FROM hotspot_vouchers")

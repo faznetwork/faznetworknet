@@ -301,7 +301,7 @@ async function claimVoucher(req,res){
     const claimed=await db.withTransaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["faz-voucher-pin:"+pin]);
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["faz-hotspot-mac:"+mac]);
-      const result=await client.query("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type FROM hotspot_vouchers WHERE UPPER(BTRIM(username))=$1::text AND COALESCE(subscriber_type,'legacy') <> 'direct_subscriber' ORDER BY id DESC LIMIT 2 FOR UPDATE",[pin]);
+      const result=await client.query("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type,transaction_id FROM hotspot_vouchers WHERE UPPER(BTRIM(username))=$1::text AND COALESCE(subscriber_type,'legacy') <> 'direct_subscriber' ORDER BY id DESC LIMIT 2 FOR UPDATE",[pin]);
       if(result.rows.length!==1)throw makeError("VOUCHER_INVALID",400,"Voucher PIN is incorrect.");
       const row=result.rows[0],status=String(row.status||"").toLowerCase();
       // Single-PIN: no password is required. A supplied password is accepted
@@ -322,7 +322,7 @@ async function claimVoucher(req,res){
         await client.query("UPDATE hotspot_vouchers SET mac_address=NULL,status=CASE WHEN LOWER(COALESCE(status,''))='active' THEN 'expired' ELSE status END,expired_at=CASE WHEN LOWER(COALESCE(status,''))='active' THEN COALESCE(expired_at,expires_at,NOW()) ELSE expired_at END,updated_at=NOW() WHERE id=$1",[conflict.id]);
       }
       await client.query("UPDATE hotspot_vouchers SET mac_address=$1::text,updated_at=NOW() WHERE id=$2::bigint",[mac,row.id]);
-      return {id:row.id,phone:String(row.phone||"Unlinked"),profile:String(row.profile||"Hotspot"),price:Number(row.price||0),subscriberType:String(row.subscriber_type||"legacy"),firstUse:status==="unused"||status==="pending_claim"};
+      return {id:row.id,phone:String(row.phone||"Unlinked"),profile:String(row.profile||"Hotspot"),price:Number(row.price||0),subscriberType:String(row.subscriber_type||"legacy"),transactionId:row.transaction_id||null,firstUse:status==="unused"||status==="pending_claim"};
     });
     // The PIN was verified — clear any earlier failed attempts for it.
     rateLimit.clearFailures("pin:"+pin);
@@ -334,12 +334,24 @@ async function claimVoucher(req,res){
           try{
             const saleType=claimed.subscriberType==="admin_voucher"?"manual":"scratch_card";
             const auditLabel=saleType==="manual"?"Admin manual voucher redemption":"Scratch-card redemption";
-            const trxId=(saleType==="manual"?"ADM-MANUAL-":"SCRATCH-")+claimed.id+"-"+Date.now();
             // P4: audit phone = the row's stored phone when it has one,
             // else the phone supplied with this claim, else "Unlinked".
             const auditPhone=claimed.phone&&claimed.phone!=="Unlinked"?claimed.phone:(phone||"Unlinked");
-            const tx=await db.query("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by) VALUES('cash',$1,$2,$3,'processed',$4,$5,true,'manual_hotspot',$6,NOW(),$7) RETURNING id",[trxId,auditPhone==="Unlinked"?null:auditPhone,claimed.price,mac,auditLabel+" for voucher "+claimed.id,saleType+":"+claimed.id,"hotspot_user"]);
-            await db.query("INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type) VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,$6::text) ON CONFLICT(transaction_id) DO NOTHING",[tx.rows[0].id,claimed.id,auditPhone,claimed.price,claimed.profile,saleType]);
+            // Idempotent sale (SCRATCH-<voucherId>, status PAID): skipped
+            // when the voucher is free or already linked to a prior
+            // MFS/PGW/reseller/admin payment, so activation never
+            // double-counts. Appears in All Payments -> Hotspot and
+            // Voucher Sales History (Scratch Card).
+            await require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(db.query.bind(db),{
+              voucherId:claimed.id,
+              price:claimed.price,
+              phone:auditPhone==="Unlinked"?"":auditPhone,
+              profile:claimed.profile,
+              saleType,
+              matchedUsername:mac,
+              rawSms:auditLabel+" for voucher "+claimed.id,
+              claimedBy:saleType+":"+claimed.id
+            });
           }catch(auditError){console.error("[Hotspot voucher sales audit] Failed to record sale:",JSON.stringify({voucherId:claimed.id,subscriberType:claimed.subscriberType,error:auditError.message}));body.sale_audit_warning=true;}
         }
         return res.status(statusCode).json(body);

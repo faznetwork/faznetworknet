@@ -41,6 +41,7 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
         insertSql=sql;insertParams=params;
         return {rows:[{id:501,username:params[0],password:params[1],profile:params[2],validity:params[3],price:params[4],status:"unused",created_at:generatedAt,batch_id:params[7]}]};
       }
+      if(sql.includes("FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1"))return {rows:[]};
       if(sql.startsWith("INSERT INTO transactions")) {
         saleSql=sql;saleParams=params;
         return {rows:[{id:901,trx_id:params[0]}]};
@@ -81,15 +82,16 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
     assert.equal(updateSql.includes("mac_lock = FALSE"),true);
     assert.equal(updateParams[1],"01712345678");
     assert.equal(updateParams[2],"New Customer");
-    assert.match(saleSql,/INSERT INTO transactions\(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by\)/);
-    assert.match(saleSql,/VALUES\('cash'.*'processed'.*'manual_hotspot'.*'manual'/);
+    assert.match(saleSql,/INSERT INTO transactions\(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by,tenant_id\)/);
+    assert.match(saleSql,/VALUES\('cash'.*'PAID'.*'manual_hotspot'/);
+    assert.equal(saleParams[5],"manual");
     assert.equal(saleParams[0],"ADM-MANUAL-501");
     assert.equal(saleParams[2],10);
     assert.match(paymentSql,/INSERT INTO hotspot_voucher_payments/);
-    assert.match(paymentSql,/sale_type\) VALUES/);
+    assert.match(paymentSql,/sale_type,tenant_id\)/);
     assert.equal(paymentParams[0],901);
     assert.equal(paymentParams[1],501);
-    assert.equal(paymentSql.includes("'manual'"),true);
+    assert.equal(paymentParams[5],"manual");
     assert.match(linkSql,/SET transaction_id=\$1::bigint/);
     assert.equal(res.body.voucher.transaction_id,901);
     assert.equal(res.body.voucher.trx_id,"ADM-MANUAL-501");
