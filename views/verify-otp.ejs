@@ -28,7 +28,7 @@
 </head>
 <body>
   <main class="card">
-    <h1 class="brand">FAZ <span>NETWORK</span></h1>
+    <h1 class="brand"><%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||"FAZ NETWORK" %></h1>
     <p class="subtitle">First-login email verification</p>
     <% if (error) { %>
       <div role="alert" aria-live="polite" class="alert"><%= error %></div>
