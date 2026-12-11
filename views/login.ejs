@@ -21,7 +21,7 @@
       <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"><%= error %></div>
     <% } %>
     <div>
-      <label class="mb-2 block text-sm font-bold text-slate-700">Admin Username</label>
+      <label class="mb-2 block text-sm font-bold text-slate-700">Username or Email</label>
       <input name="username" autocomplete="username" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
     </div>
     <div>
@@ -30,6 +30,43 @@
     </div>
     <button class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-bold text-white hover:bg-cyan-700">Sign in to Admin</button>
   </form>
+  <button type="button" id="forgotToggle" class="mt-4 block w-full text-center text-sm font-semibold text-cyan-700 hover:underline">Forgot username or password?</button>
+  <form id="forgotForm" class="mt-4 space-y-4" hidden>
+    <div>
+      <label class="mb-2 block text-sm font-bold text-slate-700">Username or Email</label>
+      <input name="identifier" autocomplete="username" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" placeholder="Enter your username or email" />
+    </div>
+    <button id="forgotBtn" class="w-full rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700">Send reset link</button>
+    <div id="forgotMsg" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700" role="status" aria-live="polite" hidden></div>
+  </form>
+  <script>
+    document.getElementById('forgotToggle').addEventListener('click', function () {
+      var form = document.getElementById('forgotForm');
+      form.hidden = !form.hidden;
+      if (!form.hidden) form.identifier.focus();
+    });
+    document.getElementById('forgotForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var btn = document.getElementById('forgotBtn');
+      var msg = document.getElementById('forgotMsg');
+      btn.disabled = true;
+      msg.hidden = false;
+      msg.textContent = 'Sending…';
+      try {
+        var resp = await fetch('/login/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ identifier: e.target.identifier.value.trim() })
+        });
+        var data = await resp.json().catch(function () { return {}; });
+        msg.textContent = data.message || 'If an active account matches, we have sent your username and a password reset link to your email.';
+      } catch (err) {
+        msg.textContent = 'Could not send the reset link. Please try again.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
   <a href="/" class="mt-5 block text-center text-sm font-semibold text-slate-500 hover:text-cyan-600">← Back to <%= brandName %> website</a>
 </div>
 </body>

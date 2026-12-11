@@ -65,6 +65,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "public_payment_sessions",
   "reseller_billing_accounts",
   "reseller_ledger_entries",
+  "admin_password_resets",
   "reseller_password_resets",
   "reseller_settlements",
   "reseller_voucher_batches",

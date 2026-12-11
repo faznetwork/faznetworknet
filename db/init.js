@@ -879,6 +879,23 @@ async function syncMultiTenantSchema() {
       result.created.push("reseller_password_resets");
     }
 
+    const adminUsersResetProbe = await db.query("SELECT to_regclass('public.admin_users') AS t");
+    if (adminUsersResetProbe.rows[0]?.t) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS admin_password_resets (
+          id BIGSERIAL PRIMARY KEY,
+          tenant_id INTEGER NOT NULL DEFAULT 1,
+          admin_user_id BIGINT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+          token_hash CHAR(64) NOT NULL UNIQUE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          used_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.query("CREATE INDEX IF NOT EXISTS idx_admin_pwd_resets_tenant ON admin_password_resets (tenant_id, admin_user_id, created_at DESC)");
+      result.created.push("admin_password_resets");
+    }
+
     // Allow tenant_admin role in admin_users and admin_invitations CHECK constraints,
     // and migrate any existing non-root tenant super_admin rows to tenant_admin.
     for (const roleTable of ["admin_users", "admin_invitations"]) {

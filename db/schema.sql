@@ -1810,3 +1810,15 @@ CREATE TABLE IF NOT EXISTS reseller_password_resets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_reseller_pwd_resets_tenant ON reseller_password_resets (tenant_id, reseller_id, created_at DESC);
+
+-- Admin/tenant-user forgot username/password recovery tokens
+CREATE TABLE IF NOT EXISTS admin_password_resets (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  admin_user_id BIGINT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_pwd_resets_tenant ON admin_password_resets (tenant_id, admin_user_id, created_at DESC);
