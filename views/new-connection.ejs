@@ -75,6 +75,7 @@ footer .text-slate-300{color:#cbd5e1!important}
       <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
       <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>" data-key="support">Support</a>
       <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
+      <% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><a href="/saas-pricing" class="hover:text-blue-700" data-i18n="saas_pricing_nav">SaaS Pricing</a><% } %>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
       <select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
