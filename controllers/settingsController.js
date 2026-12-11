@@ -213,7 +213,7 @@ async function saveMfsAccounts(req,res){
 
 const appSettingsService=require("../services/appSettings");
 const SETTINGS_RULES={
- company_name:{max:160},public_base_url:{url:true,max:500},logo_url:{pathOrUrl:true,max:1000},favicon_url:{pathOrUrl:true,max:1000},voucher_template:{oneOf:["basic","standard","pro"]},theme_color:{hexColor:true,max:7},
+ company_name:{max:160},company_tagline:{max:200},public_base_url:{url:true,max:500},logo_url:{pathOrUrl:true,max:1000},favicon_url:{pathOrUrl:true,max:1000},voucher_template:{oneOf:["basic","standard","pro"]},theme_color:{hexColor:true,max:7},
  support_phone:{phone:true,max:40},whatsapp_number:{phone:true,max:24},office_address:{max:1000},support_hours:{max:1000},btrc_license_number:{max:200},footer_copyright:{max:300},
  // Fixed billing policy (single source of truth): same-date monthly cycle and
  // quarantine-only expiry. billing_cycle_type and expiry_action are
