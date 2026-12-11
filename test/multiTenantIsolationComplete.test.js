@@ -266,16 +266,20 @@ test("6. P0/P1 Total Isolation: tenant_id=2 gets zero Root env/WhatsApp/SMS/Bran
     else process.env.RESEND_API_KEY = prevResend;
   }
 
-  // 2. Global Baileys WhatsApp socket is completely isolated from tenant_id=2
+  // 2. Tenant 2 gets its own WhatsApp session state — disconnected and
+  // unlinked until it links its own device. It never sees tenant 1's
+  // socket, QR, or account, and there is no `isolated` fake-status field:
+  // per-tenant WhatsApp is real now, not a blocked placeholder.
   const waStatus = await tenantContext.run(2, () => whatsappService.getStatusSnapshot());
   assert.equal(waStatus.connected, false);
   assert.equal(waStatus.isLinked, false);
   assert.equal(waStatus.qrDataUrl, null);
   assert.equal(waStatus.account, null);
-  assert.equal(waStatus.isolated, true);
+  assert.equal(waStatus.isolated, undefined);
   const waSend = await tenantContext.run(2, () => whatsappService.sendMessage({ to: "01700000000", message: "test" }));
   assert.equal(waSend.skipped, true);
-  assert.equal(waSend.isolated, true);
+  assert.equal(waSend.isolated, undefined);
+  assert.match(waSend.reason, /not linked/i);
 
   // 3. All 26+ newly scoped tables + app_settings redirect are isolated in tenantSqlScope
   const newlyScopedTables = [
@@ -388,7 +392,10 @@ test("8. hrController ORDER BY fix, forEachActiveTenant isolation, emailWorker t
     "uq_ip_pools_tenant_device_name",
     "uq_notification_templates_tenant_event_channel",
     "uq_hr_departments_tenant_name_ci",
-    "uq_hr_employees_tenant_code"
+    "uq_hr_employees_tenant_code",
+    "idx_whatsapp_sessions_tenant",
+    "idx_whatsapp_socket_lease_tenant",
+    "idx_whatsapp_connection_events_tenant"
   ]) {
     assert.ok(initSrc.includes(idx), `db/init.js must include ${idx}`);
   }

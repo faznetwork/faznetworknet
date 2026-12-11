@@ -19,6 +19,9 @@ function fakeBaileys() {
   };
 }
 
+// Rows are keyed `${tenantId}:${key}` — the fake enforces the same
+// per-tenant scoping the service promises: a query for tenant 2 can never
+// read, write, or delete tenant 1's rows.
 function fakeDatabase() {
   const rows = new Map();
   const queries = [];
@@ -28,35 +31,44 @@ function fakeDatabase() {
     async query(sql, params = []) {
       queries.push(sql.trim().replace(/\s+/g, " "));
       queryCalls.push({ sql: sql.trim().replace(/\s+/g, " "), params });
+      if (sql.trim().startsWith("DO ")) return { rows: [] };
       if (sql.includes("CREATE TABLE IF NOT EXISTS whatsapp_sessions")) return { rows: [] };
       if (sql.includes("CREATE TABLE IF NOT EXISTS whatsapp_connection_events")) return { rows: [] };
+      if (sql.includes("CREATE TABLE IF NOT EXISTS whatsapp_socket_lease")) return { rows: [] };
+      if (sql.includes("ALTER TABLE whatsapp_sessions") || sql.includes("ALTER TABLE whatsapp_connection_events") || sql.includes("ALTER TABLE whatsapp_socket_lease")) return { rows: [] };
+      if (sql.includes("CREATE INDEX IF NOT EXISTS idx_whatsapp")) return { rows: [] };
       if (sql.includes("INSERT INTO whatsapp_connection_events")) return { rows: [] };
       if (sql.includes("INSERT INTO audit_logs")) return { rows: [] };
       if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql.trim())) return { rows: [] };
-      if (sql.includes("SELECT value FROM whatsapp_sessions WHERE key = $1")) {
-        const value = rows.get(params[0]);
+      if (sql.includes("SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2")) {
+        const value = rows.get(params[0] + ":" + params[1]);
         return { rows: value === undefined ? [] : [{ value }] };
       }
-      if (sql.includes("SELECT key, value FROM whatsapp_sessions WHERE key = ANY")) {
-        return { rows: params[0].filter(key => rows.has(key)).map(key => ({ key, value: rows.get(key) })) };
+      if (sql.includes("SELECT key, value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = ANY")) {
+        return { rows: params[1].filter(key => rows.has(params[0] + ":" + key)).map(key => ({ key, value: rows.get(params[0] + ":" + key) })) };
       }
       if (sql.includes("INSERT INTO whatsapp_sessions")) {
-        if (database.failInsertKey && params[0] === database.failInsertKey) throw new Error("simulated insert failure");
-        rows.set(params[0], JSON.parse(params[1]));
+        if (database.failInsertKey && params[1] === database.failInsertKey) throw new Error("simulated insert failure");
+        rows.set(params[0] + ":" + params[1], JSON.parse(params[2]));
         return { rows: [] };
       }
-      if (sql.includes("DELETE FROM whatsapp_sessions WHERE key = $1 OR key LIKE $2")) {
-        for (const key of rows.keys()) {
-          if (key === params[0] || (params[1] === "key:%" && key.startsWith("key:"))) rows.delete(key);
+      if (sql.includes("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND (key = $2 OR key LIKE $3)")) {
+        for (const key of [...rows.keys()]) {
+          const sep = key.indexOf(":");
+          const tid = Number(key.slice(0, sep));
+          const plain = key.slice(sep + 1);
+          if (tid === params[0] && (plain === params[1] || (params[2] === "key:%" && plain.startsWith("key:")))) rows.delete(key);
         }
         return { rows: [] };
       }
-      if (sql.includes("DELETE FROM whatsapp_sessions WHERE key = $1")) {
-        rows.delete(params[0]);
+      if (sql.includes("DELETE FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2")) {
+        rows.delete(params[0] + ":" + params[1]);
         return { rows: [] };
       }
-      if (sql.includes("DELETE FROM whatsapp_sessions")) {
-        rows.clear();
+      if (sql.includes("DELETE FROM whatsapp_sessions WHERE tenant_id = $1")) {
+        for (const key of [...rows.keys()]) {
+          if (Number(key.slice(0, key.indexOf(":"))) === params[0]) rows.delete(key);
+        }
         return { rows: [] };
       }
       throw new Error("Unexpected query: " + sql);
@@ -135,8 +147,8 @@ test("does not invent a phone number when the connected JID is not a BD mobile",
 test("loggedOut disconnect preserves PostgreSQL session rows and requests re-linking", async () => {
   const { _handleConnectionClose } = require("../services/whatsappService");
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: true, token: "preserve-me" });
-  database.rows.set("key:session:abc", { key: "preserve-me-too" });
+  database.rows.set("1:creds", { registered: true, token: "preserve-me" });
+  database.rows.set("1:key:session:abc", { key: "preserve-me-too" });
   const before = new Map(database.rows);
   const status = await _handleConnectionClose(
     { lastDisconnect: { error: { output: { statusCode: 401 } } } },
@@ -152,8 +164,8 @@ test("Notification Hub manual unlink endpoint delegates to unlink and deletes st
   const whatsappService = require("../services/whatsappService");
   const settingsController = require("../controllers/settingsController");
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: true });
-  database.rows.set("key:session:abc", { key: true });
+  database.rows.set("1:creds", { registered: true });
+  database.rows.set("1:key:session:abc", { key: true });
   const originalUnlink = whatsappService.unlink;
   let response;
   whatsappService.unlink = () => originalUnlink({ database });
@@ -197,7 +209,7 @@ test("credential snapshots are taken inside the write queue and persist register
   auth.state.creds.registered = true;
   const secondWrite = auth.saveCreds();
   await Promise.all([firstWrite, secondWrite]);
-  assert.equal(database.rows.get("creds").registered, true);
+  assert.equal(database.rows.get("1:creds").registered, true);
   const restored = await createDatabaseAuthState({ database, baileys: fakeBaileys() });
   assert.equal(restored.state.creds.registered, true);
 });
@@ -216,14 +228,14 @@ test("live WhatsApp readiness requires an open socket user and registered creden
 test("fresh QR reset purges only unregistered auth rows and preserves account metadata", async () => {
   const { _resetUnregisteredAuthRows } = require("../services/whatsappService");
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: false, stale: true });
-  database.rows.set("key:pre-key:old", { key: "stale" });
-  database.rows.set("metadata", { phone: "+8801712345678" });
+  database.rows.set("1:creds", { registered: false, stale: true });
+  database.rows.set("1:key:pre-key:old", { key: "stale" });
+  database.rows.set("1:metadata", { phone: "+8801712345678" });
   const result = await _resetUnregisteredAuthRows(database, fakeBaileys());
   assert.deepEqual(result, { reset: true, reason: "unregistered" });
-  assert.equal(database.rows.has("creds"), false);
-  assert.equal(database.rows.has("key:pre-key:old"), false);
-  assert.deepEqual(database.rows.get("metadata"), { phone: "+8801712345678" });
+  assert.equal(database.rows.has("1:creds"), false);
+  assert.equal(database.rows.has("1:key:pre-key:old"), false);
+  assert.deepEqual(database.rows.get("1:metadata"), { phone: "+8801712345678" });
   assert.ok(database.queries.includes("BEGIN"));
   assert.ok(database.queries.includes("COMMIT"));
 });
@@ -231,8 +243,8 @@ test("fresh QR reset purges only unregistered auth rows and preserves account me
 test("fresh QR reset never purges a registered PostgreSQL session", async () => {
   const { _resetUnregisteredAuthRows } = require("../services/whatsappService");
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: true, token: "keep" });
-  database.rows.set("key:session:abc", { key: "keep" });
+  database.rows.set("1:creds", { registered: true, token: "keep" });
+  database.rows.set("1:key:session:abc", { key: "keep" });
   const before = [...database.rows];
   const result = await _resetUnregisteredAuthRows(database, fakeBaileys());
   assert.deepEqual(result, { reset: false, reason: "registered" });
@@ -251,32 +263,41 @@ test("fresh QR reset never purges a registered PostgreSQL session", async () => 
 
 function fakeLeaseDb(script = {}) {
   const queries = [];
-  let row = script.row ? { ...script.row } : null; // { owner_token, age_ms }
+  // One lease row per tenant, keyed by tenantId — mirroring the
+  // (tenant_id, lock_key) primary key.
+  const leaseRows = new Map();
+  if (script.row) leaseRows.set(1, { ...script.row });
   const database = {
     queries,
-    get leaseRow() { return row; },
-    setLeaseRow(next) { row = next ? { ...next } : null; },
+    get leaseRow() { return leaseRows.get(1) || null; },
+    setLeaseRow(next) { if (next) leaseRows.set(1, { ...next }); else leaseRows.delete(1); },
     async query(sql, params = []) {
       const flat = sql.trim().replace(/\s+/g, " ");
       queries.push({ sql: flat, params });
+      if (flat.startsWith("DO ")) return { rows: [] };
       if (flat.startsWith("CREATE TABLE IF NOT EXISTS whatsapp_socket_lease")) return { rows: [] };
       if (flat.startsWith("ALTER TABLE whatsapp_socket_lease")) return { rows: [] };
+      if (flat.startsWith("CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease")) return { rows: [] };
       if (flat.startsWith("SELECT owner_token,")) {
+        const row = leaseRows.get(params[0]);
         return { rows: row ? [{ owner_token: row.owner_token, age_ms: row.age_ms }] : [] };
       }
       if (flat.startsWith("INSERT INTO whatsapp_socket_lease")) {
-        const token = params[2];
+        const token = params[3];
+        const row = leaseRows.get(params[0]);
         const stale = !row || row.age_ms > 90000;
         if (!stale) return { rows: [] };
-        row = { owner_token: token, age_ms: 0 };
+        leaseRows.set(params[0], { owner_token: token, age_ms: 0 });
         return { rows: [{ owner_token: token }], rowCount: 1 };
       }
       if (flat.startsWith("UPDATE whatsapp_socket_lease SET heartbeat_at")) {
-        if (row && row.owner_token === params[1]) { row.age_ms = 0; return { rowCount: 1, rows: [] }; }
+        const row = leaseRows.get(params[0]);
+        if (row && row.owner_token === params[2]) { row.age_ms = 0; return { rowCount: 1, rows: [] }; }
         return { rowCount: 0, rows: [] };
       }
-      if (flat.startsWith("DELETE FROM whatsapp_socket_lease WHERE lock_key=$1 AND owner_token=$2")) {
-        if (row && row.owner_token === params[1]) row = null;
+      if (flat.startsWith("DELETE FROM whatsapp_socket_lease WHERE tenant_id=$1 AND lock_key=$2 AND owner_token=$3")) {
+        const row = leaseRows.get(params[0]);
+        if (row && row.owner_token === params[2]) leaseRows.delete(params[0]);
         return { rows: [], rowCount: 1 };
       }
       throw new Error("Unexpected lease query: " + flat);
@@ -294,9 +315,9 @@ test("socket ownership: free lease is claimed with a token-based lease row and n
   await whatsappService._acquireSocketOwnership(database);
   const inserts = database.queries.filter(q => q.sql.startsWith("INSERT INTO whatsapp_socket_lease"));
   assert.equal(inserts.length, 1);
-  assert.equal(inserts[0].params.length, 3);
-  assert.match(inserts[0].params[2], /^[0-9a-f-]{36}$/);
-  assert.equal(database.leaseRow.owner_token, inserts[0].params[2]);
+  assert.equal(inserts[0].params.length, 4);
+  assert.match(inserts[0].params[3], /^[0-9a-f-]{36}$/);
+  assert.equal(database.leaseRow.owner_token, inserts[0].params[3]);
   assert.equal(leaseQueryTexts(database, "SELECT pg_terminate_backend").length, 0);
   assert.equal(leaseQueryTexts(database, "pg_try_advisory_lock").length, 0);
   assert.equal(leaseQueryTexts(database, "pg_advisory_unlock").length, 0);
@@ -321,7 +342,7 @@ test("socket ownership: stale lease row is taken over atomically", async () => {
   const inserts = database.queries.filter(q => q.sql.startsWith("INSERT INTO whatsapp_socket_lease"));
   assert.equal(inserts.length, 1);
   assert.match(inserts[0].sql, /WHERE whatsapp_socket_lease\.heartbeat_at < NOW\(\) - INTERVAL '90 seconds'/);
-  assert.equal(database.leaseRow.owner_token, inserts[0].params[2]);
+  assert.equal(database.leaseRow.owner_token, inserts[0].params[3]);
   assert.equal(leaseQueryTexts(database, "SELECT pg_terminate_backend").length, 0);
   await whatsappService._releaseSocketOwnership(database);
   assert.equal(database.leaseRow, null);
@@ -404,14 +425,14 @@ test("resetRegisteredAuthRows purges dead creds, Signal keys and metadata", asyn
   auth.state.creds.registered = true;
   await auth.saveCreds();
   await auth.state.keys.set({ "session": { "abc": { private: Buffer.from([4, 5, 6]) } } });
-  database.rows.set("metadata", { phone: "+8801712345678" });
-  assert.equal(database.rows.has("creds"), true);
-  assert.equal(database.rows.has("metadata"), true);
+  database.rows.set("1:metadata", { phone: "+8801712345678" });
+  assert.equal(database.rows.has("1:creds"), true);
+  assert.equal(database.rows.has("1:metadata"), true);
   const result = await whatsappService._resetRegisteredAuthRows(database);
   assert.equal(result.reset, true);
-  assert.equal(database.rows.has("creds"), false);
-  assert.equal(database.rows.has("key:session:abc"), false);
-  assert.equal(database.rows.has("metadata"), false);
+  assert.equal(database.rows.has("1:creds"), false);
+  assert.equal(database.rows.has("1:key:session:abc"), false);
+  assert.equal(database.rows.has("1:metadata"), false);
 });
 
 /* Permanent-fix guard: a transient close (408 timeout, 500 restart, or any
@@ -423,9 +444,9 @@ test("resetRegisteredAuthRows purges dead creds, Signal keys and metadata", asyn
 test("transient closes (408 timeout, 500 restart) never wipe saved auth rows", async () => {
   const { _handleConnectionClose } = require("../services/whatsappService");
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: true, token: "keep-me" });
-  database.rows.set("key:session:abc", { key: "keep-me-too" });
-  database.rows.set("metadata", { phone: "+8801712345678" });
+  database.rows.set("1:creds", { registered: true, token: "keep-me" });
+  database.rows.set("1:key:session:abc", { key: "keep-me-too" });
+  database.rows.set("1:metadata", { phone: "+8801712345678" });
   const before = [...database.rows];
   try {
     for (const code of [408, 500]) {
@@ -509,7 +530,7 @@ test("restoreSession does not schedule a reconnect when the session is unlinked"
   const db = require("../db");
   whatsappService._setReconnectAllowed(true);
   t.mock.method(db, "query", async (sql) => {
-    if (String(sql).includes("SELECT value FROM whatsapp_sessions WHERE key = $1")) {
+    if (String(sql).includes("SELECT value FROM whatsapp_sessions WHERE tenant_id = $1 AND key = $2")) {
       return { rows: [{ value: { registered: false } }] };
     }
     return { rows: [] };
@@ -543,7 +564,7 @@ test("connectionReplaced close records a connection event and schedules a reconn
     await flushPromises();
     const eventInsert = calls.find(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
     assert.ok(eventInsert, "every close must record a connection event");
-    assert.deepEqual(eventInsert.params, ["disconnected", "connectionReplaced", 440, null]);
+    assert.deepEqual(eventInsert.params, [1, "disconnected", "connectionReplaced", 440, null]);
     assert.equal(
       whatsappService._isReconnectScheduled(), true,
       "a connectionReplaced close must schedule a reconnect"
@@ -557,7 +578,7 @@ test("connectionReplaced close records a connection event and schedules a reconn
     await flushPromises();
     const events = calls.filter(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
     assert.ok(events.length >= 2, "the loggedOut close is also recorded");
-    assert.deepEqual(events[events.length - 1].params, ["disconnected", "loggedOut", 401, null]);
+    assert.deepEqual(events[events.length - 1].params, [1, "disconnected", "loggedOut", 401, null]);
     assert.equal(
       whatsappService._isReconnectScheduled(), false,
       "a loggedOut close must NOT schedule a reconnect"
@@ -569,8 +590,8 @@ test("connectionReplaced close records a connection event and schedules a reconn
 
 test("unlink() writes an audit_logs row with WHATSAPP_UNLINK and deletes session rows", async () => {
   const database = fakeDatabase();
-  database.rows.set("creds", { registered: true });
-  database.rows.set("key:session:abc", { key: true });
+  database.rows.set("1:creds", { registered: true });
+  database.rows.set("1:key:session:abc", { key: true });
   await whatsappService.unlink({ database });
   assert.equal(database.rows.size, 0);
   assert.ok(database.queries.some(sql => sql.includes("DELETE FROM whatsapp_sessions")));
@@ -583,9 +604,9 @@ test("unlink() writes an audit_logs row with WHATSAPP_UNLINK and deletes session
 test("resetRegisteredAuthRows and resetUnregisteredAuthRows write audit_logs rows", async () => {
   const { _resetRegisteredAuthRows, _resetUnregisteredAuthRows } = require("../services/whatsappService");
   const registered = fakeDatabase();
-  registered.rows.set("creds", { registered: true });
-  registered.rows.set("key:session:abc", { key: true });
-  registered.rows.set("metadata", { phone: "+8801712345678" });
+  registered.rows.set("1:creds", { registered: true });
+  registered.rows.set("1:key:session:abc", { key: true });
+  registered.rows.set("1:metadata", { phone: "+8801712345678" });
   const r1 = await _resetRegisteredAuthRows(registered);
   assert.equal(r1.reset, true);
   const a1 = registered.queryCalls.find(c => c.sql.includes("INSERT INTO audit_logs"));
@@ -593,8 +614,8 @@ test("resetRegisteredAuthRows and resetUnregisteredAuthRows write audit_logs row
   assert.equal(a1.params[2], "WHATSAPP_SESSION_RESET_REGISTERED");
 
   const unregistered = fakeDatabase();
-  unregistered.rows.set("creds", { registered: false, stale: true });
-  unregistered.rows.set("key:pre-key:old", { key: "stale" });
+  unregistered.rows.set("1:creds", { registered: false, stale: true });
+  unregistered.rows.set("1:key:pre-key:old", { key: "stale" });
   const r2 = await _resetUnregisteredAuthRows(unregistered, fakeBaileys());
   assert.deepEqual(r2, { reset: true, reason: "unregistered" });
   const a2 = unregistered.queryCalls.find(c => c.sql.includes("INSERT INTO audit_logs"));
@@ -603,7 +624,7 @@ test("resetRegisteredAuthRows and resetUnregisteredAuthRows write audit_logs row
 
   // A registered session is never purged, so no audit row is written for it.
   const kept = fakeDatabase();
-  kept.rows.set("creds", { registered: true, token: "keep" });
+  kept.rows.set("1:creds", { registered: true, token: "keep" });
   const r3 = await _resetUnregisteredAuthRows(kept, fakeBaileys());
   assert.deepEqual(r3, { reset: false, reason: "registered" });
   assert.equal(kept.queryCalls.some(c => c.sql.includes("INSERT INTO audit_logs")), false);
@@ -709,9 +730,9 @@ test("a 405 close sets the clear error, records the event, and stops auto-reconn
     // The 405 was recorded with its reason and detail.
     await flushPromises();
     const events = calls.filter(c => c.sql.includes("INSERT INTO whatsapp_connection_events"));
-    const e405 = events.find(c => c.params[2] === 405);
+    const e405 = events.find(c => c.params[3] === 405);
     assert.ok(e405, "a 405 close must record a connection event");
-    assert.deepEqual(e405.params, ["disconnected", "unknown(405)", 405, "WhatsApp rejected the outdated WhatsApp Web version (405)."] );
+    assert.deepEqual(e405.params, [1, "disconnected", "unknown(405)", 405, "WhatsApp rejected the outdated WhatsApp Web version (405)."] );
     // A non-405 close resets the counter and schedules a reconnect again.
     const s4 = await _handleConnectionClose(update440, mockBaileys, closedSocket);
     assert.equal(whatsappService._getConsecutive405Closes(), 0);
