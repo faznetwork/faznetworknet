@@ -987,6 +987,7 @@ async function listCustomers(req,res){
         comment:row.pppoe_comment||row.remarks||"",
         profile:row.profile||row.pppoe_profile||"",
         wallet_balance:Number(row.wallet_balance||0),
+        verified:Boolean(row.phone_verified_at),
         computed_status:billing.status
       };
     }).filter(row=>requestedStatus==="all"||(requestedStatus==="unpaid"?["unpaid","expired"].includes(row.billing_status):row.billing_status===requestedStatus));
@@ -1083,7 +1084,7 @@ async function profile(req,res){
       id:dbUser?.id||null,username:clean(mtSecret?.name||dbUser?.username||username,100),
       full_name:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
       fullName:clean(dbUser?.full_name||(nameMatch?nameMatch[1].trim():"")||username,200),
-      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),email:clean(dbUser?.email,254)||null,whatsapp_phone:clean(dbUser?.whatsapp_phone,40)||null,phone_verified_at:dbUser?.phone_verified_at||null,email_verified_at:dbUser?.email_verified_at||null,nid:clean(dbUser?.nid,100),photo_url:clean(dbUser?.photo_url,500)||null,nid_front_url:clean(dbUser?.nid_front_url,500)||null,nid_back_url:clean(dbUser?.nid_back_url,500)||null,
+      phone:clean(dbUser?.phone||(phoneMatch?phoneMatch[1].trim():""),40),alternative_phone:clean(dbUser?.alternative_phone,40),email:clean(dbUser?.email,254)||null,whatsapp_phone:clean(dbUser?.whatsapp_phone,40)||null,phone_verified_at:dbUser?.phone_verified_at||null,email_verified_at:dbUser?.email_verified_at||null,verified:Boolean(dbUser?.phone_verified_at),nid:clean(dbUser?.nid,100),photo_url:clean(dbUser?.photo_url,500)||null,nid_front_url:clean(dbUser?.nid_front_url,500)||null,nid_back_url:clean(dbUser?.nid_back_url,500)||null,
       profile:profileName||clean(pppoeRow?.profile,100)||"—",package_name:clean(dbUser?.package_name||profileName||pppoeRow?.profile||"—",120),password:clean(mtSecret?.password||pppoeRow?.password||dbUser?.password||"",255),
       expiration_date:expiration||null,expirationDate:expiration||null,billing_cycle:clean(dbUser?.billing_cycle||"monthly",30),billing_duration_days:dbUser?.billing_duration_days==null?null:Number(dbUser.billing_duration_days),billing_expiry_override:Boolean(dbUser?.billing_expiry_override),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,paid_until:paidUntil||null,
       disabled:Boolean(mtSecret?.disabled??pppoeRow?.disabled),remote_address:clean(mtSecret?.remoteAddress||pppoeRow?.remote_address||dbUser?.remote_address,100),caller_id:clean(mtSecret?.callerId||pppoeRow?.caller_id||dbUser?.caller_id,100),
@@ -1694,6 +1695,15 @@ async function updateCustomer(req,res){
       const ok = await consumeVerificationToken(db, { channel: "whatsapp", target: newPhone880, token: body.phoneVerificationToken });
       if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_REQUIRED", message: "Verify the phone number first. Send the WhatsApp code and enter it before saving." });
       phoneVerifiedAt = new Date();
+    } else if (String(body.phoneVerificationToken || "").trim()) {
+      // Verified inside the Edit Info flow for the unchanged number (the
+      // legacy-customer case): consume the token and stamp, otherwise the
+      // verification is silently lost and the customer stays Unverified in
+      // Customer 360 and the Customer List. An invalid token is an error,
+      // never silently ignored.
+      const ok = await consumeVerificationToken(db, { channel: "whatsapp", target: newPhone880, token: body.phoneVerificationToken });
+      if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired phone verification token. Send a new code and try again." });
+      phoneVerifiedAt = new Date();
     }
     if (emailChanged) {
       if (newEmailLower) {
@@ -1703,6 +1713,10 @@ async function updateCustomer(req,res){
       } else {
         emailVerifiedAt = null;
       }
+    } else if (newEmailLower && String(body.emailVerificationToken || "").trim()) {
+      const ok = await consumeVerificationToken(db, { channel: "email", target: newEmailLower, token: body.emailVerificationToken });
+      if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired email verification token. Send a new code and try again." });
+      emailVerifiedAt = new Date();
     }
     const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
@@ -1786,7 +1800,7 @@ async function resolveCustomer360(idValue,tenantScope){
   try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
+    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -2603,6 +2617,12 @@ async function completeCustomerVerification(req, res) {
     if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired verification token. Send a new code and try again." });
     const column = channel === "whatsapp" ? "phone_verified_at" : "email_verified_at";
     const updated = await db.query("UPDATE customers SET " + column + "=NOW(), updated_at=NOW() WHERE id=$1 RETURNING phone_verified_at, email_verified_at", [row.id]);
+    if (!updated.rows.length) {
+      // The stamp did not land (e.g. the row belongs to another tenant than
+      // the active host): say so instead of a fake success that leaves the
+      // customer Unverified in Customer 360 and the Customer List.
+      return res.status(409).json({ success: false, code: "VERIFICATION_NOT_SAVED", message: "Verification could not be saved for this customer on this panel. Open the customer on their own tenant panel and try again." });
+    }
     const stamped = updated.rows[0] || {};
     return res.json({ success: true, message: "Customer verified.", phone_verified_at: stamped.phone_verified_at || null, email_verified_at: stamped.email_verified_at || null });
   } catch (error) { return errorResponse(res, error); }
