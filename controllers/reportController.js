@@ -500,8 +500,11 @@ function buildUsageCsv(rows,type){
 // so a deleted POP can never reappear; deactivated POPs (status='inactive', e.g.
 // the protected direct POP or batch-blocked POPs) must also stay out of the
 // filter, exactly like GET /api/pops/options which requires status='active'.
-// The direct POP stays eligible while active because customers are assigned to it.
-const USAGE_POPS_SQL="SELECT id,name FROM pops WHERE tenant_id=$1 AND status='active' ORDER BY name ASC,id ASC";
+// Deleting a reseller unassigns and preserves its POPs (reseller_id=NULL,
+// customers/history kept) and POP Management hides them via its reseller
+// INNER JOIN — so an orphaned POP must stay out of this filter too. Only the
+// canonical direct POP and POPs owned by a live (non-deleted) reseller show.
+const USAGE_POPS_SQL="SELECT p.id,p.name FROM pops p LEFT JOIN resellers r ON r.id=p.reseller_id AND r.tenant_id=p.tenant_id AND r.deleted_at IS NULL WHERE p.tenant_id=$1 AND p.status='active' AND (r.id IS NOT NULL OR (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)')) ORDER BY p.name ASC,p.id ASC";
 async function fetchUsagePops(queryFn,tenantId){
  const result=await queryFn(USAGE_POPS_SQL,[tenantId]);
  return (result.rows||[]).map(p=>({id:Number(p.id),name:p.name}));
