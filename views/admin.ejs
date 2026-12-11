@@ -9255,6 +9255,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                               (t.status === 'pending_invite' ? '<button type="button" class="btn btn-outline-primary saas-resend-btn" data-id="' + t.id + '">Resend Invite</button>' : '') +
                               '<button type="button" class="btn btn-outline-success saas-renew-btn" data-id="' + t.id + '" data-fee="' + Number(t.monthly_fee || 0) + '">+30d Renew</button>' +
                               '<button type="button" class="btn ' + (t.status === 'suspended' ? 'btn-outline-primary' : 'btn-outline-danger') + ' saas-status-btn" data-id="' + t.id + '" data-next="' + (t.status === 'suspended' ? 'active' : 'suspended') + '">' + (t.status === 'suspended' ? 'Activate' : 'Suspend') + '</button>' +
+                              '<button type="button" class="btn btn-danger saas-delete-btn" data-id="' + t.id + '" data-slug="' + esc(t.slug) + '" data-name="' + esc(t.name) + '">Delete</button>' +
                               '</div>';
                         return '<tr>' +
                             '<td><div class="fw-semibold">' + esc(t.name) + '</div><div class="text-muted font-monospace">' + esc(t.slug) + '</div></td>' +
@@ -9411,6 +9412,28 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                         await loadTenants();
                     } catch (err) { setFb(err.message || 'Status update failed.', false); }
                     finally { statusBtn.disabled = false; }
+                    return;
+                }
+                const deleteBtn = e.target.closest('.saas-delete-btn');
+                if (deleteBtn) {
+                    const slug = deleteBtn.dataset.slug || '';
+                    const typed = window.prompt('PERMANENTLY delete tenant "' + (deleteBtn.dataset.name || slug) + '" (' + slug + ')?\n\nThis deletes the subdomain, all tenant users, customers and ALL tenant data. This cannot be undone.\n\nType the tenant slug "' + slug + '" to confirm:');
+                    if (typed === null) return;
+                    if (typed.trim().toLowerCase() !== slug.toLowerCase()) { setFb('Slug did not match. Tenant was not deleted.', false); return; }
+                    deleteBtn.disabled = true;
+                    try {
+                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(deleteBtn.dataset.id), {
+                            method: 'DELETE',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                            body: JSON.stringify({ confirmSlug: typed.trim() })
+                        });
+                        const d = await r.json().catch(() => ({}));
+                        if (!r.ok || !d.success) throw new Error(d.message || 'Tenant delete failed.');
+                        setFb(d.message || 'Tenant deleted.', true);
+                        await loadTenants();
+                    } catch (err) { setFb(err.message || 'Tenant delete failed.', false); }
+                    finally { deleteBtn.disabled = false; }
                 }
             });
 
