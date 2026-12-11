@@ -25,12 +25,14 @@ test("Hotspot retention archives vouchers after verified RouterOS cleanup and ne
 });
 test("Scratch card redemption records a durable scratch_card sale",()=>{
  const source=read("controllers/hotspotAuthController.js");
+ const recorder=read("services/hotspotSaleRecorder.js");
  assert.match(source,/async function claimVoucher/);
  assert.match(source,/voucher_password/);
- assert.match(source,/sale_type,claimed_at,claimed_by/);
+ assert.match(recorder,/sale_type,claimed_at,claimed_by/);
  assert.match(source,/const saleType=claimed\.subscriberType==="admin_voucher"\?"manual":"scratch_card"/);
  assert.match(source,/saleType\+":"\+claimed\.id/);
- assert.match(source,/claimed\.profile,saleType\]\);/);
+ assert.match(source,/profile:claimed\.profile/);
+ assert.match(recorder,/ON CONFLICT \(trx_id\) DO NOTHING/);
  assert.match(source,/claimed\.firstUse&&claimed\.subscriberType!=="admin_voucher"/);
  assert.match(source,/claimed\.subscriberType/);
 });
@@ -67,8 +69,10 @@ test("Voucher sales archive stores verified voucher counts and leaves legacy cou
 
 test("Admin manual sales use a dedicated ADM-MANUAL transaction prefix",()=>{
  const source=read("controllers/hotspotAuthController.js");
- assert.match(source,/ADM-MANUAL-/);
+ const recorder=read("services/hotspotSaleRecorder.js");
+ assert.match(recorder,/ADM-MANUAL-/);
  assert.doesNotMatch(source,/\?"ADMIN-":"SCRATCH-"/);
+ assert.doesNotMatch(recorder,/\?"ADMIN-":"SCRATCH-"/);
 });
 test("Voucher sales history applies server-side category filtering and returns recalculated totals",()=>{
  const source=read("controllers/hotspotController.js");
