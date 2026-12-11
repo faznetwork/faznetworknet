@@ -138,9 +138,15 @@ async function dispatchOutageNotification(payload, settings, deps = {}) {
 
   const tenantContext = require("./tenantContext");
   const configuredEmails = parseList(settings.olt_outage_alert_emails);
+  // P2-23: alert emails must be explicitly configured (olt_outage_alert_emails,
+  // or ADMIN_ALERT_EMAIL on root). Never fall back to email_from_address:
+  // that is the sender, often a noreply, so the alert would silently go nowhere.
   const emails = configuredEmails.length
     ? configuredEmails
-    : parseList((tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "") || settings.email_from_address || "");
+    : parseList(tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "");
+  if (!emails.length) {
+    console.warn("[OLT Outage] No outage alert email is configured for this tenant; email alerts are skipped.");
+  }
 
   const { subject, text, html } = buildAlertMessages({
     ...payload,

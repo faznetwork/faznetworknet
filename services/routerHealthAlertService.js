@@ -76,7 +76,13 @@ async function dispatchRouterAlert({ kind, routerName, metricLabel, valuePct, th
   const targetPhones = phones.length ? phones : parseList(settings.whatsapp_number || settings.support_phone || "");
   const tenantContext = require("./tenantContext");
   const emails = parseList(settings.olt_outage_alert_emails);
-  const targetEmails = emails.length ? emails : parseList((tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "") || settings.email_from_address || "");
+  // P2-23: alert emails must be explicitly configured (olt_outage_alert_emails,
+  // or ADMIN_ALERT_EMAIL on root). Never fall back to email_from_address:
+  // that is the sender, often a noreply, so the alert would silently go nowhere.
+  const targetEmails = emails.length ? emails : parseList(tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "");
+  if (!targetEmails.length) {
+    console.warn("[Router Health] No outage alert email is configured for this tenant; email alerts are skipped.");
+  }
   const delivery = { whatsapp: 0, email: 0 };
 
   const whatsappService = deps.whatsappService || require("./whatsappService");
@@ -129,7 +135,12 @@ async function evaluateRouterHealth(snapshotData, options = {}) {
 
   for (const c of checks) {
     if (c.value === null || !Number.isFinite(c.value)) continue;
-    const stateKey = `${metrics.routerName}:${c.key}`;
+    // Keyed by tenant: two tenants may run routers with the same name, and
+    // one tenant's alert cooldown must never silence the other's.
+    const tenantKey = Number.isSafeInteger(Number(options.tenantId)) && Number(options.tenantId) > 0
+      ? `${Number(options.tenantId)}:`
+      : "";
+    const stateKey = `${tenantKey}${metrics.routerName}:${c.key}`;
     const prev = alertState.get(stateKey) || { active: false, lastAlertedAt: 0 };
 
     if (c.value >= c.threshold) {

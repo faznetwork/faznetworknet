@@ -239,7 +239,7 @@ function csvCell(value) {
 
 function buildIpdrCsv(rows = [], meta = {}) {
   const lines = [];
-  lines.push([csvCell("ISP Name"), csvCell(meta.companyName || "FAZ NETWORK"), csvCell("BTRC License"), csvCell(meta.btrcLicense || "N/A"), csvCell("Generated At"), csvCell(new Date().toISOString())].join(","));
+  lines.push([csvCell("ISP Name"), csvCell(meta.companyName || ""), csvCell("BTRC License"), csvCell(meta.btrcLicense || "N/A"), csvCell("Generated At"), csvCell(new Date().toISOString())].join(","));
   lines.push("");
   const headers = [
     "Log ID", "Service Type", "Username", "Customer Name", "Phone", "Package",
@@ -263,7 +263,7 @@ function buildIpdrCsv(rows = [], meta = {}) {
 
 function buildBtrcSummaryCsv(summary = {}, meta = {}) {
   const lines = [];
-  lines.push([csvCell("BTRC Subscriber Compliance Summary"), csvCell(meta.companyName || "FAZ NETWORK"), csvCell("BTRC License"), csvCell(meta.btrcLicense || "N/A"), csvCell("Generated At"), csvCell(new Date().toISOString())].join(","));
+  lines.push([csvCell("BTRC Subscriber Compliance Summary"), csvCell(meta.companyName || ""), csvCell("BTRC License"), csvCell(meta.btrcLicense || "N/A"), csvCell("Generated At"), csvCell(new Date().toISOString())].join(","));
   lines.push("");
   lines.push(["Service Type", "Total Subscribers", "Active", "Expired / Suspended", "Other"].map(csvCell).join(","));
   for (const s of summary.byService || []) {
@@ -296,18 +296,21 @@ async function cleanupExpiredIpdrLogs({ retentionDays, query = db.query.bind(db)
 
   let deleted = 0;
   for (;;) {
+    // Scoper-safe form: the old WITH ... DELETE ... USING shape cannot be
+    // tenant-rewritten (PostgreSQL rejects DELETE FROM a subquery), so the
+    // expired-row selection lives in an IN (SELECT ...) predicate instead.
+    // Both the outer DELETE and the inner SELECT carry the tenant filter
+    // when this runs inside a tenant scope.
     const res = await query(
-      `WITH old_rows AS (
-         SELECT id FROM ipdr_session_logs
-          WHERE status = 'closed'
-            AND COALESCE(ended_at, last_seen_at, created_at) < NOW() - ($1::int * INTERVAL '1 day')
-          ORDER BY started_at ASC, id ASC
-          LIMIT $2
-       )
-       DELETE FROM ipdr_session_logs target
-        USING old_rows
-        WHERE target.id = old_rows.id
-        RETURNING target.id`,
+      `DELETE FROM ipdr_session_logs
+        WHERE id IN (
+          SELECT id FROM ipdr_session_logs
+           WHERE status = 'closed'
+             AND COALESCE(ended_at, last_seen_at, created_at) < NOW() - ($1::int * INTERVAL '1 day')
+           ORDER BY started_at ASC, id ASC
+           LIMIT $2
+        )
+        RETURNING id`,
       [days, CLEANUP_BATCH_SIZE]
     );
     const count = Number(res.rowCount || 0);

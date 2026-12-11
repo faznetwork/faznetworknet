@@ -239,6 +239,36 @@ function scopeInsert(sql, tenantId) {
   return out;
 }
 
+// Scope the tables inside parenthesised `(SELECT ...)` spans, e.g. the
+// IN (SELECT ...) predicate of a DELETE or UPDATE. The outer statement's
+// own table is never inside parens, so this never touches it — but a
+// subquery that reads a tenant-scoped table must be scoped too, or the
+// outer tenant filter is bypassed through the subquery's rows.
+function scopeParenthesizedSelects(sql, tenantId) {
+  let out = sql;
+  let cursor = 0;
+  for (;;) {
+    const m = /\(\s*SELECT\b/i.exec(out.slice(cursor));
+    if (!m) break;
+    const openIdx = cursor + m.index; // the '('
+    let depth = 0;
+    let closeIdx = -1;
+    for (let i = openIdx; i < out.length; i++) {
+      if (out[i] === "(") depth++;
+      else if (out[i] === ")") {
+        depth--;
+        if (depth === 0) { closeIdx = i; break; }
+      }
+    }
+    if (closeIdx === -1) break;
+    const inner = out.slice(openIdx + 1, closeIdx);
+    const wrapped = wrapFromAndJoinTables(inner, tenantId);
+    out = out.slice(0, openIdx + 1) + wrapped + out.slice(closeIdx);
+    cursor = openIdx + 1 + wrapped.length + 1;
+  }
+  return out;
+}
+
 function scopeUpdate(sql, tenantId) {
   const m = sql.match(/^(\s*UPDATE\s+(?:ONLY\s+)?(?:public\.)?([a-z_][a-z0-9_]*))(?:\s+(?:AS\s+)?(?!SET\b)([a-z_][a-z0-9_]*))?(\s+SET\b)/i);
   if (!m) return sql;
@@ -246,7 +276,8 @@ function scopeUpdate(sql, tenantId) {
   if (!TENANT_SCOPED_TABLES.has(tbl)) return sql;
   const alias = m[3] && !SQL_KEYWORDS.has(m[3].toLowerCase()) ? m[3] : null;
   const qual = alias ? `${alias}.tenant_id` : "tenant_id";
-  return injectWhereCondition(sql, `${qual} = ${tenantId}`, /^(RETURNING\b|;)/i, m[0].length);
+  const withSubqueries = scopeParenthesizedSelects(sql, tenantId);
+  return injectWhereCondition(withSubqueries, `${qual} = ${tenantId}`, /^(RETURNING\b|;)/i, m[0].length);
 }
 
 function scopeDelete(sql, tenantId) {
@@ -256,20 +287,139 @@ function scopeDelete(sql, tenantId) {
   if (!TENANT_SCOPED_TABLES.has(tbl)) return sql;
   const alias = m[3] && !SQL_KEYWORDS.has(m[3].toLowerCase()) ? m[3] : null;
   const qual = alias ? `${alias}.tenant_id` : "tenant_id";
-  return injectWhereCondition(sql, `${qual} = ${tenantId}`, /^(RETURNING\b|;)/i, m[0].length);
+  const withSubqueries = scopeParenthesizedSelects(sql, tenantId);
+  return injectWhereCondition(withSubqueries, `${qual} = ${tenantId}`, /^(RETURNING\b|;)/i, m[0].length);
+}
+
+// Scope the tables inside `JOIN LATERAL (...)` / `JOIN (...)` subqueries.
+// A FOR UPDATE query must keep its first FROM table a plain base table
+// (PostgreSQL cannot lock rows of a subquery), so joined tables are never
+// wrapped — but the tables *inside* a joined subquery can be wrapped safely:
+// FOR UPDATE OF never references them, only the subquery's alias.
+function scopeJoinedSubqueries(sql, tenantId) {
+  let out = sql;
+  let cursor = 0;
+  for (;;) {
+    const re = /\bJOIN\s+(?:LATERAL\s+)?\(/gi;
+    re.lastIndex = cursor;
+    const m = re.exec(out);
+    if (!m) break;
+    const openIdx = m.index + m[0].length - 1; // the '('
+    let depth = 0;
+    let closeIdx = -1;
+    for (let i = openIdx; i < out.length; i++) {
+      if (out[i] === "(") depth++;
+      else if (out[i] === ")") {
+        depth--;
+        if (depth === 0) { closeIdx = i; break; }
+      }
+    }
+    if (closeIdx === -1) break;
+    const inner = out.slice(openIdx + 1, closeIdx);
+    const wrapped = wrapFromAndJoinTables(inner, tenantId);
+    out = out.slice(0, openIdx + 1) + wrapped + out.slice(closeIdx);
+    cursor = openIdx + 1 + wrapped.length + 1; // just past the close paren
+  }
+  return out;
+}
+
+// Find the first keyword match at the paren depth where the scan starts.
+// Returns { match: {index, match} | null, exitAt: number } where exitAt is
+// the index of the ')' that closes the enclosing scope (-1 if the scan
+// reaches the end without leaving it). A JOIN inside a subquery must only
+// see keywords at its own depth: without this, an ON body could swallow
+// the subquery's closing paren and corrupt the SQL.
+function scanKeywordAtDepth(sql, keywordRegex, startIndex) {
+  let depth = 0;
+  for (let i = 0; i < startIndex; i++) {
+    if (sql[i] === "(") depth++;
+    else if (sql[i] === ")") depth = Math.max(0, depth - 1);
+  }
+  const baseDepth = depth;
+  for (let i = startIndex; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "(") { depth++; continue; }
+    if (ch === ")") {
+      depth--;
+      if (depth < baseDepth) return { match: null, exitAt: i };
+      continue;
+    }
+    if (depth === baseDepth) {
+      const m = sql.slice(i).match(keywordRegex);
+      if (m && m.index === 0) return { match: { index: i, match: m[0] }, exitAt: -1 };
+    }
+  }
+  return { match: null, exitAt: -1 };
+}
+
+// Scope plain JOINed tables of a FOR UPDATE query by appending the tenant
+// condition to the JOIN's ON clause. The ON body is wrapped in parens first:
+// `ON A OR B` must become `ON (A OR B) AND t.tenant_id = N`, because AND
+// binds tighter than OR. Appending to ON (never to WHERE) preserves LEFT
+// JOIN semantics — an unmatched row stays NULL instead of being filtered
+// out. ON-less INNER/CROSS JOINs cannot take an ON condition, so their
+// tenant predicates are returned for the WHERE injection instead.
+// Returns { sql, whereConditions }.
+function scopeJoinedTables(sql, tenantId) {
+  const joinRe = /\b((?:LEFT|RIGHT|FULL|INNER|CROSS)\s+(?:OUTER\s+)?)?JOIN\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:(AS)\s+)?([a-z_][a-z0-9_]*)\b)?/gi;
+  const matches = [];
+  let m;
+  while ((m = joinRe.exec(sql)) !== null) {
+    // JOIN LATERAL / JOIN (subquery) are handled by scopeJoinedSubqueries;
+    // this regex only matches a table name, so a '(' after JOIN never lands here.
+    matches.push({ full: m[0], joinType: m[1] || "", table: m[2], asKw: m[3] || "", maybeAlias: m[4] || "", index: m.index });
+  }
+  const whereConditions = [];
+  // Apply right-to-left so earlier match indices stay valid.
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const match = matches[i];
+    const tbl = String(match.table || "").toLowerCase();
+    if (!TENANT_SCOPED_TABLES.has(tbl)) continue;
+    const hasAlias = Boolean(match.maybeAlias) && !SQL_KEYWORDS.has(String(match.maybeAlias).toLowerCase());
+    const qual = hasAlias ? String(match.maybeAlias) : tbl;
+    const isOuter = /^\s*(LEFT|RIGHT|FULL)\b/i.test(match.joinType || "");
+    const matchEnd = match.index + match.full.length;
+    // The JOIN alternative carries its optional type prefix (LEFT/INNER/…)
+    // so the scan stops BEFORE the type keyword: an ON body must end before
+    // "LEFT", not before "JOIN", or the type word lands inside the parens.
+    const JOIN_ALT = "(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)\\s+(?:OUTER\\s+)?)?JOIN\\b";
+    const next = scanKeywordAtDepth(sql, new RegExp(`^(${JOIN_ALT}|ON\\b|USING\\b|WHERE\\b|GROUP\\s+BY\\b|ORDER\\s+BY\\b|HAVING\\b|LIMIT\\b|OFFSET\\b|FOR\\b|;)`, "i"), matchEnd);
+    if (!next.match) continue; // No ON/USING before the enclosing scope closes: leave alone.
+    const rawNext = next.match.match.trim().toUpperCase();
+    const nextKind = /\bJOIN$/.test(rawNext) ? "JOIN" : rawNext.split(/\s+/)[0];
+    if (nextKind === "ON") {
+      const afterOn = next.match.index + next.match.match.length;
+      const end = scanKeywordAtDepth(sql, new RegExp(`^(${JOIN_ALT}|WHERE\\b|GROUP\\s+BY\\b|ORDER\\s+BY\\b|HAVING\\b|LIMIT\\b|OFFSET\\b|FOR\\b|;)`, "i"), afterOn);
+      const endIdx = end.match ? end.match.index : (end.exitAt >= 0 ? end.exitAt : sql.replace(/;\s*$/, "").length);
+      const body = sql.slice(afterOn, endIdx).trim();
+      sql = sql.slice(0, afterOn) + ` (${body}) AND ${qual}.tenant_id = ${tenantId} ` + sql.slice(endIdx);
+    } else if (nextKind === "USING") {
+      // USING joins have no ON clause to extend. An INNER join can take the
+      // predicate in WHERE; an outer join cannot without changing semantics.
+      if (!isOuter) whereConditions.push(`${qual}.tenant_id = ${tenantId}`);
+    } else if (!isOuter) {
+      // ON-less INNER/CROSS JOIN (or another JOIN/WHERE/etc. follows with no
+      // ON): the predicate goes in WHERE, which is inner-join semantics.
+      whereConditions.push(`${qual}.tenant_id = ${tenantId}`);
+    }
+  }
+  return { sql, whereConditions };
 }
 
 function scopeSelectForUpdate(sql, tenantId) {
-  const m = sql.match(/\bFROM\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:AS\s+)?([a-z_][a-z0-9_]*)\b)?/i);
-  if (!m) return sql;
+  const scoped = scopeJoinedSubqueries(sql, tenantId);
+  const joined = scopeJoinedTables(scoped, tenantId);
+  const m = joined.sql.match(/\bFROM\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?:\s+(?:AS\s+)?([a-z_][a-z0-9_]*)\b)?/i);
+  if (!m) return joined.sql;
   const tbl = m[1].toLowerCase();
-  if (!TENANT_SCOPED_TABLES.has(tbl)) return sql;
+  if (!TENANT_SCOPED_TABLES.has(tbl)) return joined.sql;
   const alias = m[2] && !SQL_KEYWORDS.has(m[2].toLowerCase()) ? m[2] : null;
   const qual = alias ? `${alias}.tenant_id` : "tenant_id";
   const searchStart = alias ? (m.index + m[0].length) : (m.index + m[0].length - (m[2] ? m[2].length : 0));
+  const conditions = [`${qual} = ${tenantId}`, ...joined.whereConditions];
   return injectWhereCondition(
-    sql,
-    `${qual} = ${tenantId}`,
+    joined.sql,
+    conditions.join(" AND "),
     /^(ORDER\s+BY\b|GROUP\s+BY\b|LIMIT\b|OFFSET\b|FOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b|;)/i,
     searchStart
   );

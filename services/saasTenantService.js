@@ -93,6 +93,21 @@ function hashToken(token) {
   return crypto.createHash("sha256").update(String(token || "")).digest("hex");
 }
 
+function buildTenantBaseUrl({ slug, req }) {
+  // The tenant's canonical public origin: https://<slug>.<baseDomain>.
+  // Seeded into tenant_settings.public_base_url at creation so callbacks
+  // and public links default to the tenant's own subdomain. Empty when no
+  // base domain can be resolved (local dev): callers fall back to the
+  // request host instead of seeding a wrong origin.
+  const baseDomain = resolveBaseDomain(req);
+  if (!baseDomain || baseDomain === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(baseDomain)) return "";
+  const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https")
+    .split(",")[0]
+    .trim();
+  const safeProto = proto === "http" ? "http" : "https";
+  return `${safeProto}://${slug}.${baseDomain}`;
+}
+
 function buildTenantInviteUrl({ slug, token, req }) {
   const baseDomain = resolveBaseDomain(req);
   const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https")
@@ -247,12 +262,35 @@ async function createAndInviteTenant(input = {}, req = null, deps = {}) {
     );
     const tenant = tRes.rows[0];
 
+    // Every tenant gets its own canonical direct POP ("FAZ Main (Direct)"):
+    // the fallback for owner-created customers without a POP. Its identity
+    // is (tenant_id, name), so the seed must carry this tenant's id.
+    await client.query(
+      `INSERT INTO pops (tenant_id, name, area_zone, commission_type, commission_rate, status)
+       VALUES ($1, 'FAZ Main (Direct)', 'Central', 'percentage', 0.00, 'active')
+       ON CONFLICT (tenant_id, name) WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)' DO NOTHING`,
+      [tenant.id]
+    );
+
     await client.query(
       `INSERT INTO tenant_settings (tenant_id, key, value, updated_at)
        VALUES ($1, 'company_name', $2, NOW())
        ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
       [tenant.id, tenant.name]
     );
+
+    // Default the tenant's public base URL to its own subdomain, so PGW
+    // callbacks and signed public links resolve to this tenant's host
+    // instead of the root domain.
+    const tenantBaseUrl = buildTenantBaseUrl({ slug: tenant.slug, req });
+    if (tenantBaseUrl) {
+      await client.query(
+        `INSERT INTO tenant_settings (tenant_id, key, value, updated_at)
+         VALUES ($1, 'public_base_url', $2, NOW())
+         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [tenant.id, tenantBaseUrl]
+      );
+    }
 
     await client.query(
       `INSERT INTO tenant_invitations (tenant_id, email, token_hash, expires_at)

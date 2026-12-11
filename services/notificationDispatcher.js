@@ -107,7 +107,7 @@ async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,
   }
   if(useMessageDirectly&&String(message||"").trim())return smsService.renderTemplate(String(message),{...context,...variables,name:context.name,customer_name:context.name});
   if(channel==="whatsapp"&&type==="hotspot"&&eventName==="renewal"){
-   const fallback="FAZ NETWORK: আপনার হটস্পট প্যাকেজ সফলভাবে রিনিউ হয়েছে। মেয়াদ: {expiry} পর্যন্ত। ধন্যবাদ!";
+   const fallback=(context.company_name?context.company_name+": ":"")+"আপনার হটস্পট প্যাকেজ সফলভাবে রিনিউ হয়েছে। মেয়াদ: {expiry} পর্যন্ত। ধন্যবাদ!";
    return smsService.renderTemplate(fallback,{...context,expiry:context.expiry_date||"নির্ধারিত হয়নি",package:context.package||"হটস্পট প্যাকেজ",price:context.price??""});
   }
   return formatMessage(settings,eventName,context,message,custom);
@@ -156,7 +156,7 @@ async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,
  }
  const settled=await Promise.allSettled(jobs.map(([,run])=>Promise.resolve().then(run)));
  const channelResults=settled.map((r,i)=>{const value=r.status==="fulfilled"?r.value:null;const status=r.status!=="fulfilled"?"failed":value?.skipped?"skipped":value?.success===false?"failed":jobs[i][0]==="email"&&value?.accepted?"queued":"sent";return {channel:jobs[i][0],status,...(r.status==="fulfilled"?{result:value}:{error:String(r.reason?.message||r.reason).slice(0,300)})};});
- for(let i=0;i<settled.length;i++){const item=settled[i],channel=jobs[i][0];if(channel==="email"&&(item.status==="rejected"||(item.status==="fulfilled"&&item.value?.success===false)))await history.recordMessage({channel:"email",to:recipientEmail,message:String(message||("FAZ NETWORK notification: "+eventName)),event:rawEvent||eventName,status:"failed",error:String(item.status==="rejected"?(item.reason?.message||item.reason):(item.value?.error||"Email enqueue failed")).slice(0,1000),gateway:settings.email_provider_mode||"outbox",userType:type});}
+ for(let i=0;i<settled.length;i++){const item=settled[i],channel=jobs[i][0];if(channel==="email"&&(item.status==="rejected"||(item.status==="fulfilled"&&item.value?.success===false)))await history.recordMessage({channel:"email",to:recipientEmail,message:String(message||((settings.company_name?settings.company_name+" ":"")+"notification: "+eventName)),event:rawEvent||eventName,status:"failed",error:String(item.status==="rejected"?(item.reason?.message||item.reason):(item.value?.error||"Email enqueue failed")).slice(0,1000),gateway:settings.email_provider_mode||"outbox",userType:type});}
  if(type==="hotspot"&&eventName==="renewal"){
   console.log("[Hotspot Notification Alert] Status:",channelResults.filter(result=>["sms","whatsapp","email"].includes(result.channel)));
  }
@@ -168,10 +168,11 @@ function dispatchNotification(payload={}){
  task.then(result=>{const failed=(result.results||[]).filter(item=>item.status==="failed");if(!result.success||failed.length)console.error("[Notification Hub] Channel delivery failure:",JSON.stringify({event:payload.event,userType:payload.userType,recipient:payload.to||payload.phone||payload.recipient||null,success:result.success===true,failedChannels:failed.map(item=>({channel:item.channel,error:item.error||item.message||null})),results:result.results||[],error:result.error||null}));});
  return {accepted:true,task};
 }
-async function testChannel(channel,{to,message="FAZ NETWORK test notification"}={}){
+async function testChannel(channel,{to,message}={}){
  const settings=await settingsService.getAllSettings();
- if(channel==="sms"){if(String(settings.sms_provider_mode||settings.sms_gateway_mode||"disabled")==="disabled")throw new Error("SMS engine is disabled. Select a provider mode and save settings first.");return smsService.sendSms({to,message,event:"manual",settings});}
- if(channel==="whatsapp")return whatsappService.sendMessage({to,message});
+ const text=String(message||"").trim()||((settings.company_name?settings.company_name+" ":"")+"test notification");
+ if(channel==="sms"){if(String(settings.sms_provider_mode||settings.sms_gateway_mode||"disabled")==="disabled")throw new Error("SMS engine is disabled. Select a provider mode and save settings first.");return smsService.sendSms({to,message:text,event:"manual",settings});}
+ if(channel==="whatsapp")return whatsappService.sendMessage({to,message:text});
  throw new Error("Unsupported notification channel.");
 }
 module.exports={dispatchNotification,dispatchNow,testChannel,normalizePhone,normalizeSmsPhone,eventKey,renewalRuleEvents,extractCustomerPhone,isValidBdWhatsAppPhone};
