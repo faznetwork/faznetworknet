@@ -435,5 +435,12 @@
   "dashboard_tab_refer": "রেফার ও আয়",
   "dashboard_wallet_topup": "ওয়ালেট ক্যাশ-ইন",
   "dashboard_mac_reset": "ম্যাক রিসেট",
-  "dashboard_quick_actions": "দ্রুত কাজ"
+  "dashboard_quick_actions": "দ্রুত কাজ",
+  "saas_pricing_nav": "SaaS মূল্য তালিকা",
+  "saas_plans_footer": "SaaS প্ল্যান ও ফ্রি ট্রায়াল",
+  "saas_highlight_eyebrow": "ISP মালিকদের জন্য",
+  "saas_highlight_heading": "নিজের হোয়াইট-লেবেল ISP বিলিং প্যানেল চালু করুন",
+  "saas_highlight_body": "নিজের সাবডোমেইনে অটোমেটেড MikroTik বিলিং, হটস্পট ভাউচার, রিসেলার পোর্টাল ও কাস্টমার Self-Care — শুরুতে ১৪ দিনের ফ্রি ট্রায়াল।",
+  "saas_highlight_cta": "SaaS প্ল্যান দেখুন / ট্রায়াল শুরু করুন",
+  "saas_highlight_note": "গ্রাহক-ভিত্তিক প্ল্যান। ট্রায়াল শুরুতে কোনো সেটআপ ফি নেই।"
 }
