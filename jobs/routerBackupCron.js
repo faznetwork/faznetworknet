@@ -52,11 +52,14 @@ async function runScheduledRouterBackups({ force = false } = {}) {
             if (recent.rows?.length) continue;
           }
           const runtime = await mikrotikService.runtimePool.getRuntime(router);
+          const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
           const result = await routerBackupService.createRouterBackup({
             router,
             runtime,
             backupType: "scheduled",
-            createdBy: "nightly-cron"
+            createdBy: "nightly-cron",
+            tenantId: tenantContext.getCurrentTenantId(),
+            companyName: String(brand.company_name || "").trim()
           });
           if (result.skipped) unchanged += 1;
           else backedUp += 1;
@@ -66,7 +69,7 @@ async function runScheduledRouterBackups({ force = false } = {}) {
         }
       }
 
-      const pruned = await routerBackupService.pruneOldBackups().catch(() => ({ deleted: 0, retentionDays: 30 }));
+      const pruned = await routerBackupService.pruneOldBackups({ tenantId: tenantContext.getCurrentTenantId() }).catch(() => ({ deleted: 0, retentionDays: 30 }));
       totalPruned += Number(pruned.deleted || 0);
     });
 

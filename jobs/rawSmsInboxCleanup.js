@@ -16,6 +16,7 @@
 // never pruned: they are the crash window where a claim happened but the
 // verified row was not linked yet.
 const db = require('../db');
+const tenantContext = require('../services/tenantContext');
 const RETENTION_DAYS = 60;
 const BATCH_SIZE = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,12 +26,17 @@ async function deleteInBatches(table) {
   if (table !== 'mfs_sms_inbox') throw new Error('Unsupported raw-SMS retention table.');
   let deleted = 0;
   for (;;) {
+    // P2-30: scoper-safe form (same lesson as P1-14). The old
+    // WITH...DELETE...USING shape cannot be rewritten by scopeSqlForTenant,
+    // so the cleanup ran globally unscoped. DELETE...WHERE id IN (SELECT...)
+    // is scoped on both the outer table and the inner SELECT.
     const sql =
-      'WITH old_rows AS (SELECT id FROM ' + table +
+      'DELETE FROM ' + table +
+      ' WHERE id IN (SELECT id FROM ' + table +
       ' WHERE received_at < NOW() - ($1::int * INTERVAL \'1 day\')' +
       ' AND (claimed_at IS NULL OR transaction_id IS NOT NULL)' +
       ' ORDER BY received_at,id LIMIT ' + BATCH_SIZE + ')' +
-      ' DELETE FROM ' + table + ' target USING old_rows WHERE target.id=old_rows.id RETURNING target.id';
+      ' RETURNING id';
     const result = await db.query(sql, [RETENTION_DAYS]);
     const count = Number(result.rowCount || 0);
     deleted += count;
@@ -46,7 +52,12 @@ async function runRawSmsInboxCleanup() {
   }
   running = true;
   try {
-    const deleted = await deleteInBatches('mfs_sms_inbox');
+    // P2-30: run per tenant so each tenant's 60-day inbox is pruned inside
+    // its own ALS scope instead of one global unscoped pass.
+    let deleted = 0;
+    await tenantContext.forEachActiveTenant(async () => {
+      deleted += await deleteInBatches('mfs_sms_inbox');
+    });
     const summary = { retentionDays: RETENTION_DAYS, deleted, claimedUnlinkedPreserved: true };
     console.info('[RAW SMS RETENTION] Cleanup completed.', JSON.stringify(summary));
     return summary;

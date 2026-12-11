@@ -1,5 +1,6 @@
 "use strict";
 const db=require("../db");
+const tenantContext=require("../services/tenantContext");
 const RETENTION_DAYS=60;
 const BATCH_SIZE=1000;
 const DAY_MS=24*60*60*1000;
@@ -24,7 +25,14 @@ async function runNotificationHistoryCleanup(){
   const terminalEmailJobsDeleted=await deleteInBatches("email_outbox");
   let ipdrCleanup={retentionDays:180,deleted:0};
   try{
-   ipdrCleanup=await require("../services/ipdrService").cleanupExpiredIpdrLogs();
+   // IPDR retention is per-tenant: each tenant's own ipdr_retention_days
+   // governs its BTRC logs, and the cleanup runs inside that tenant's
+   // scope so one tenant's policy never deletes another tenant's rows.
+   const perTenant=[];
+   await tenantContext.forEachActiveTenant(async()=>{
+    perTenant.push(await require("../services/ipdrService").cleanupExpiredIpdrLogs());
+   });
+   ipdrCleanup={retentionDays:perTenant[0]?.retentionDays??180,deleted:perTenant.reduce((sum,row)=>sum+(row.deleted||0),0)};
   }catch(ipdrErr){
    console.warn("[IPDR RETENTION] Cleanup skipped:",String(ipdrErr&&ipdrErr.message||ipdrErr));
   }
