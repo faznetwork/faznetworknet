@@ -431,6 +431,7 @@ async function syncOltOutageTable() {
     await db.query(`
       CREATE TABLE IF NOT EXISTS olt_outage_events (
         id BIGSERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL DEFAULT 1,
         olt_device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
         scope_type VARCHAR(20) NOT NULL CHECK (scope_type IN ('pon', 'splitter')),
         scope_key VARCHAR(160) NOT NULL,
@@ -446,6 +447,7 @@ async function syncOltOutageTable() {
     `);
     await db.query("CREATE INDEX IF NOT EXISTS idx_olt_outage_events_active ON olt_outage_events (olt_device_id, scope_type, scope_key) WHERE status = 'active'");
     await db.query("CREATE INDEX IF NOT EXISTS idx_olt_outage_events_created ON olt_outage_events (created_at DESC)");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_olt_outage_events_tenant_id ON olt_outage_events (tenant_id)");
     result.created = true;
     return result;
   } catch (error) {
@@ -1253,6 +1255,37 @@ async function syncResellerDeletedAtColumn() {
   return result;
 }
 
+async function syncDirectPopPerTenant() {
+  // The canonical direct POP ("FAZ Main (Direct)") is the fallback for
+  // owner-created customers without a POP. Its identity used to be global
+  // — one unique index on (name) for the whole database — so a second
+  // tenant could never have one and owner customer creation on tenant 2
+  // always failed with "Canonical active POP FAZ Main (Direct) is
+  // unavailable". The identity is (tenant_id, name): one direct POP per
+  // tenant, seeded here for every tenant row. Idempotent: safe on boot.
+  const result = { skipped: false, seeded: 0, error: null };
+  try {
+    const probe = await db.query("SELECT to_regclass('public.pops') AS pops_table, to_regclass('public.tenants') AS tenants_table");
+    if (!probe.rows[0] || !probe.rows[0].pops_table || !probe.rows[0].tenants_table) {
+      console.log("[Database] Direct POP per-tenant sync skipped: pops or tenants table does not exist yet.");
+      return { ...result, skipped: true };
+    }
+    await db.query('DROP INDEX IF EXISTS uq_pops_primary_direct_name');
+    await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_direct_name_per_tenant
+      ON pops (tenant_id, name) WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)'`);
+    const seeded = await db.query(
+      `INSERT INTO pops (tenant_id, name, area_zone, commission_type, commission_rate, status)
+       SELECT t.id, 'FAZ Main (Direct)', 'Central', 'percentage', 0.00, 'active' FROM tenants t
+       ON CONFLICT (tenant_id, name) WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)' DO NOTHING`
+    );
+    result.seeded = Number(seeded.rowCount || 0);
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] Direct POP per-tenant sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1284,7 +1317,8 @@ async function initializeDatabase() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   await syncMultiTenantUniqueConstraints();
+  await syncDirectPopPerTenant();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
