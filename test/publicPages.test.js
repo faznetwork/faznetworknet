@@ -768,4 +768,7 @@ test("GET /saas-pricing renders the shared public navbar and footer, never Admin
   assert.ok(html.includes("SaaS Plans &amp; Free Trial"), "footer Quick Links must include SaaS plans on root");
   // The public Admin Login button is gone.
   assert.ok(!html.includes("Admin Login"), "/saas-pricing must not render Admin Login");
+  // Brand lockup matches index/packages: logo replaces the brand-name text.
+  assert.ok(html.includes(".brand-has-logo .brand-name-text{display:none}"), "logo must hide the brand-name text like every other public page");
+  assert.ok(html.includes(".brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}"), "logo size must match the shared public header");
 });
