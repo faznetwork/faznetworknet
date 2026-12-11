@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>Live Server Console | FAZ NETWORK</title>
+  <title>Live Server Console | <%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||"FAZ NETWORK" %></title>
   <link rel="stylesheet" href="/css/live-logs.css">
 </head>
 <body>
   <main class="console-page">
     <header class="page-header">
       <div>
-        <p class="eyebrow">FAZ NETWORK · SUPERADMIN</p>
+        <p class="eyebrow"><%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||"FAZ NETWORK" %> · SUPERADMIN</p>
         <h1>Live Server Console</h1>
         <p class="subtitle">Recent in-memory server output and live events. History resets when the process restarts.</p>
       </div>

@@ -1,5 +1,5 @@
 <!doctype html>
-<% const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{}; const brandName=String(brand.company_name||"FAZ NETWORK"); const supportPhone=String(brand.support_phone||"01339932887"); const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,""); const waNumber=safeWhatsapp.indexOf("0")===0?"880"+safeWhatsapp.slice(1):safeWhatsapp; %>
+<% const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{}; const brandName=String(brand.company_name||"FAZ NETWORK"); const supportPhone=String(brand.support_phone||""); const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,""); const waNumber=safeWhatsapp.indexOf("0")===0?"880"+safeWhatsapp.slice(1):safeWhatsapp; %>
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><%= brandName %> Hotspot</title><% if(brand.favicon_url){ %><link rel="icon" href="<%= brand.favicon_url %>"><% } %><style>
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%}
@@ -171,7 +171,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div id="custom-html-area" class="hidden"></div>
 <div class="care">
 <div class="left"><div class="logo" id="brand-logo-slot"><span id="brand-logo-fn">FN</span><% if(brand.logo_url){ %><img id="brand-logo-img" src="<%= brand.logo_url %>" alt="<%= brandName %>" onerror="this.style.display='none';document.getElementById('brand-logo-fn').style.display='';"><% } %></div><div><b id="brand-title"><%= brandName %></b><p id="brand-subtitle">স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন</p></div></div>
-<a class="right" id="helpline-call" href="tel:<%= supportPhone %>"><small>কাস্টমার কেয়ার</small><b id="helpline-number"><%= supportPhone %></b></a>
+<% if(supportPhone){ %><a class="right" id="helpline-call" href="tel:<%= supportPhone %>"><small>কাস্টমার কেয়ার</small><b id="helpline-number"><%= supportPhone %></b></a><% } %>
 </div>
 <div class="ticker"><span><%= brandName %> &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp; <%= brandName %> &nbsp;•&nbsp; স্বয়ংক্রিয় হাই-স্পিড হটস্পট জোন &nbsp;•&nbsp;</span></div>
 <div class="hero">
@@ -199,7 +199,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="pill"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার পিন"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
 <button type="button" id="qr-scan-button" class="qr-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5zM3 13h8v8H3zM5 15v4h4v-4zM13 13h4v4h-4zM19 13h2v2h-2zM13 19h4v2h-4zM19 19h2v2h-2z"/></svg>Scan QR</button>
 </div>
-<div id="claim-code-box" class="hidden"><div class="claim-box"><h2>প্যাকেজ Claim করুন</h2><p class="helper">এই প্যাকেজটি claim করতে পেমেন্টের TrxID দিন। TrxID পাবেন bKash / Nagad পেমেন্টের SMS-এ। TrxID হারিয়ে গেলে হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।</p><div class="field"><label for="claim-phone">ফোন নম্বর <span class="opt">(আবশ্যক)</span></label><input id="claim-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678"></div><div class="field"><label for="claim-name">আপনার নাম <span class="opt">(আবশ্যক)</span></label><input id="claim-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div><div class="field"><label for="claim-code">Payment TrxID</label><input id="claim-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D"></div><div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
+<div id="claim-code-box" class="hidden"><div class="claim-box"><h2>প্যাকেজ Claim করুন</h2><p class="helper">এই প্যাকেজটি claim করতে পেমেন্টের TrxID দিন। TrxID পাবেন bKash / Nagad পেমেন্টের SMS-এ।<% if(supportPhone){ %> TrxID হারিয়ে গেলে হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।<% } %></p><div class="field"><label for="claim-phone">ফোন নম্বর <span class="opt">(আবশ্যক)</span></label><input id="claim-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678"></div><div class="field"><label for="claim-name">আপনার নাম <span class="opt">(আবশ্যক)</span></label><input id="claim-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div><div class="field"><label for="claim-code">Payment TrxID</label><input id="claim-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D"></div><div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
 <div id="result" aria-live="polite"></div>
 </div>
 <div class="alt">
@@ -216,7 +216,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <div class="slide s2"><h4>পড়ালেখা ঘরে<br>এখন আরও স্বাধীন</h4><p>অনলাইন ক্লাস, ভিডিও লেকচার — নিরবিচ্ছিন্ন</p><span class="tag">STUDY</span></div>
 <div class="slide s3"><h4>হাই-স্পিড ইন্টারনেটে<br>নিরবিচ্ছিন্ন স্ট্রিমিং</h4><p>Quality First — Speed Always</p><span class="tag">STREAMING</span></div>
 <div class="slide s4"><h4>লাইভ ফুটবল বিশ্বকাপ দেখুন<br><%= brandName %>-এর সাথে</h4><p>পরিবারের সাথে বড় পর্দায় — বাফার ফ্রি লাইভ</p><span class="tag">LIVE</span></div>
-<div class="foot"><%= supportPhone %> &nbsp;·&nbsp; faznetwork.com</div>
+<div class="foot"><% if(supportPhone){ %><%= supportPhone %> &nbsp;·&nbsp; <% } %><%= String(typeof portalBaseUrl!=="undefined"?portalBaseUrl:"").replace(/^https?:\/\//,"").replace(/\/.*$/,"") %></div>
 </div>
 <div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
 <div class="pkgs" id="pkgs">
@@ -252,10 +252,10 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 </div>
 <div class="strip">কার্ড সংগ্রহ অথবা ডাউনলোড নিতে<br>উপরের দেওয়া নাম্বারে যোগাযোগ করুন।</div>
 <div class="ficons">
-<a class="wa" id="helpline-whatsapp" href="<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.7c0 2.7 1.4 5.1 3.7 6.6L4 21l3.5-1.5c1.4.4 2.9.6 4.5.6 5.5 0 10-3.9 10-8.7S17.5 3 12 3zm5.2 12.1c-.2.6-1.2 1.2-1.7 1.2-.4.1-1 .1-1.6-.1-.4-.1-1-.3-1.7-.6-2.9-1.3-4.8-4.2-5-4.4-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.5.5c-.1.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.7-.1l1-1.1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.4.1.1.1.5-.1 1.1z"/></svg></a>
-<a class="ph" href="tel:<%= supportPhone %>" aria-label="Call helpline"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg></a>
+<% if(waNumber||supportPhone){ %><a class="wa" id="helpline-whatsapp" href="<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.7c0 2.7 1.4 5.1 3.7 6.6L4 21l3.5-1.5c1.4.4 2.9.6 4.5.6 5.5 0 10-3.9 10-8.7S17.5 3 12 3zm5.2 12.1c-.2.6-1.2 1.2-1.7 1.2-.4.1-1 .1-1.6-.1-.4-.1-1-.3-1.7-.6-2.9-1.3-4.8-4.2-5-4.4-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.5.5c-.1.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.7-.1l1-1.1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.4.1.1.1.5-.1 1.1z"/></svg></a><% } %>
+<% if(supportPhone){ %><a class="ph" href="tel:<%= supportPhone %>" aria-label="Call helpline"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg></a><% } %>
 </div>
-<p class="footer"><%= brandName %> • সহায়তা: <span id="footer-helpline"><%= supportPhone %></span></p>
+<p class="footer"><%= brandName %><% if(supportPhone){ %> • সহায়তা: <span id="footer-helpline"><%= supportPhone %></span><% } %></p>
 </main>
 <form id="portal-mikrotik-login" method="post" style="display:none"><input type="hidden" name="username" id="portal-mt-user" value=""><input type="hidden" name="password" id="portal-mt-pass" value=""><input type="hidden" name="dst" id="portal-mt-dst" value=""><input type="hidden" name="popup" value="true"></form><input type="hidden" id="portal-router-mac" value="">
 <div id="qr-scanner-modal" class="qr-modal hidden" role="dialog" aria-modal="true" aria-label="Voucher QR scanner"><div class="qr-modal-card"><h3 style="margin:0;font-size:16px">ভাউচার QR স্ক্যান</h3><video id="qr-scanner-video" autoplay muted playsinline></video><p id="qr-scanner-status" role="status">ক্যামেরা চালু হচ্ছে…</p><button type="button" id="qr-photo-button" class="btn btn-secondary" style="margin-top:6px">QR কোডের ছবি তুলুন</button><button type="button" id="qr-close-button" class="btn btn-primary" style="margin-top:8px">স্ক্যান বন্ধ করুন</button></div></div>
@@ -509,9 +509,9 @@ function renderPortalConfig(config){
   document.title=title+" Hotspot";
   var brandTitle=$("brand-title");if(brandTitle)brandTitle.textContent=title;
   if(subtitle)$("brand-subtitle").textContent=subtitle;
-  var callLink=$("helpline-call");callLink.href="tel:"+helpline.replace(/\s/g,"");
-  $("helpline-number").textContent=helpline;
-  $("footer-helpline").textContent=helpline;
+  var callLink=$("helpline-call");if(callLink){if(helpline){callLink.href="tel:"+helpline.replace(/\s/g,"");}else{callLink.classList.add("hidden");}}
+  var helplineNumber=$("helpline-number");if(helplineNumber)helplineNumber.textContent=helpline;
+  var footerHelpline=$("footer-helpline");if(footerHelpline)footerHelpline.textContent=helpline;
   var waDigits=normalizePhoneInput(helpline);
   var waNumber=waDigits.indexOf("0")===0?"880"+waDigits.slice(1):waDigits;
   $("helpline-whatsapp").href="https://wa.me/"+waNumber;
