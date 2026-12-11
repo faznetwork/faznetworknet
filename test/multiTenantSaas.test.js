@@ -622,3 +622,30 @@ test("schema.sql declares tenant_id on OLT, backup, network and payment tables",
   const wallet = fs.readFileSync(path.join(__dirname, "..", "migrations", "20261206_customer_wallet.sql"), "utf8");
   assert.match(wallet, /tenant_id INTEGER NOT NULL DEFAULT 1/, "customer_wallet_transactions migration must declare tenant_id");
 });
+
+test("SaaS Pricing placements are guarded by isRootTenant on every public page", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+  // res.locals.isRootTenant comes from the tenant resolver (true only for tenant 1).
+  const resolver = read("middleware/tenantResolver.js");
+  assert.match(resolver, /res\.locals\.isRootTenant = isRoot/);
+  assert.match(resolver, /res\.locals\.tenantId = Number\(tenant\.id\)/);
+  const pages = ["index", "about", "compliance", "contact", "coverage", "network", "new-connection", "packages", "privacy", "refund", "support", "terms"];
+  for (const page of pages) {
+    const src = read("views/" + page + ".ejs");
+    const links = src.split('href="/saas-pricing"').length - 1;
+    const guards = src.split('typeof isRootTenant !== "undefined" && isRootTenant').length - 1;
+    assert.ok(links >= 1, page + " must link /saas-pricing for the root platform");
+    assert.ok(guards >= links, page + " every /saas-pricing link must be root-guarded");
+  }
+  // Never on the admin login page.
+  assert.ok(!read("views/login.ejs").includes("/saas-pricing"), "admin login must not link /saas-pricing");
+  // en/bn label parity for the new placements.
+  const en = JSON.parse(read("public/locales/en.json"));
+  const bn = JSON.parse(read("public/locales/bn.json"));
+  for (const key of ["saas_pricing_nav", "saas_plans_footer", "saas_highlight_heading", "saas_highlight_cta"]) {
+    assert.ok(en[key], "en.json missing " + key);
+    assert.ok(bn[key], "bn.json missing " + key);
+  }
+});

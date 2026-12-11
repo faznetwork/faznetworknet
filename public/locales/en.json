@@ -435,5 +435,12 @@
   "dashboard_tab_refer": "Refer & Earn",
   "dashboard_wallet_topup": "Wallet Cash-In",
   "dashboard_mac_reset": "MAC Reset",
-  "dashboard_quick_actions": "Quick Actions"
+  "dashboard_quick_actions": "Quick Actions",
+  "saas_pricing_nav": "SaaS Pricing",
+  "saas_plans_footer": "SaaS Plans & Free Trial",
+  "saas_highlight_eyebrow": "For ISP Owners",
+  "saas_highlight_heading": "Launch your own white-label ISP billing panel",
+  "saas_highlight_body": "Automated MikroTik billing, hotspot vouchers, reseller portal and customer Self-Care on your own subdomain — with a 14-day free trial to get started.",
+  "saas_highlight_cta": "View SaaS Plans / Start Trial",
+  "saas_highlight_note": "Customer-based plans. No setup fee to start your trial."
 }
