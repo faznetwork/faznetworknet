@@ -172,11 +172,11 @@ async function login(req, res) {
   try {
     const result = activeTenantId > 1
       ? await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id FROM admin_users WHERE lower(username)=lower($1) AND tenant_id=$2 LIMIT 1',
+          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
           [username, activeTenantId]
         )
       : await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id FROM admin_users WHERE lower(username)=lower($1) LIMIT 1',
+          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
           [username]
         );
     const user = result.rows?.[0];
@@ -840,4 +840,144 @@ async function deleteUser(req, res) {
   }
 }
 
-module.exports = { login, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, resolveInviteBaseUrl, listInvitations, cancelInvitation, resendInvitation, resendPendingInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };
+// ---- Forgot username/password (admin + tenant users) ----
+// Tenant users who forget their username or password recover by email:
+// the mail carries their username and a one-time reset link on the same
+// tenant host they requested it from. Responses are always generic so the
+// endpoint never reveals whether an account exists.
+const RESET_TTL_MS = 30 * 60 * 1000;
+const RESET_PASSWORD_MIN = 8;
+const RESET_PASSWORD_MAX = 128;
+
+function resetTokenHash(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function resolveResetBaseUrl(req) {
+  // Host-first (unlike invites): the reset link must land on the tenant
+  // subdomain the user is signing in to, not the root BASE_URL.
+  const host = String(req?.get?.('x-forwarded-host') || req?.get?.('host') || '').split(',')[0].trim();
+  const proto = String(req?.get?.('x-forwarded-proto') || req?.protocol || 'https').split(',')[0].trim().toLowerCase();
+  if (host) return (proto === 'http' ? 'http' : 'https') + '://' + host;
+  return resolveInviteBaseUrl(req);
+}
+
+async function forgotPassword(req, res) {
+  const genericMsg = 'If an active account matches, we have sent your username and a password reset link to your email.';
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.username || '').trim();
+  if (!identifier) {
+    return res.status(400).json({ success: false, message: 'Enter your username or email address.' });
+  }
+  try {
+    const activeTenantId = Number(req.tenantId || 1);
+    const found = await db.query(
+      `SELECT id, username, email, role, status, COALESCE(tenant_id, 1) AS tenant_id
+         FROM admin_users
+        WHERE COALESCE(tenant_id, 1) = $2 AND lower(status) = 'active'
+          AND (lower(username) = lower($1) OR lower(email) = lower($1))
+        LIMIT 1`,
+      [identifier, activeTenantId]
+    );
+    const user = found.rows?.[0];
+    if (user && String(user.email || '').trim()) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + RESET_TTL_MS);
+      await db.withTransaction(async client => {
+        await client.query(
+          'UPDATE admin_password_resets SET used_at = NOW() WHERE admin_user_id = $1 AND tenant_id = $2 AND used_at IS NULL',
+          [user.id, activeTenantId]
+        );
+        await client.query(
+          'INSERT INTO admin_password_resets (tenant_id, admin_user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::timestamptz)',
+          [activeTenantId, user.id, resetTokenHash(rawToken), expiresAt.toISOString()]
+        );
+      });
+      const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+      const resetUrl = resolveResetBaseUrl(req) + '/login/reset-password?token=' + encodeURIComponent(rawToken);
+      const title = companyName + ' username and password reset';
+      const text = 'Hello ' + user.username + ',\n\nYour ' + companyName + ' sign-in username is: ' + user.username +
+        '\n\nReset your password with this one-time link (expires in 30 minutes):\n' + resetUrl +
+        '\n\nIf you did not request this, ignore this email.';
+      const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2>' + escapeHtml(companyName) + '</h2>' +
+        '<p>Hello ' + escapeHtml(user.username) + ',</p>' +
+        '<p>Your sign-in username is: <b>' + escapeHtml(user.username) + '</b></p>' +
+        '<p><a href="' + escapeHtml(resetUrl) + '" style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700">Reset Password</a></p>' +
+        '<p style="font-size:12px;color:#64748b">This link expires in 30 minutes and can only be used once. If you did not request this, ignore this email.</p></div>';
+      await require('../services/emailOutboxService').enqueueEmail({
+        to: String(user.email).trim(), subject: title, text, html,
+        event: 'admin_password_reset', sensitive: true, expiresAt,
+        idempotencyKey: 'admin-password-reset:' + String(user.id) + ':' + expiresAt.getTime()
+      });
+    }
+    return res.set('Cache-Control', 'no-store').json({ success: true, message: genericMsg });
+  } catch (error) {
+    console.error('[RBAC] Forgot password error:', error.message);
+    return res.set('Cache-Control', 'no-store').json({ success: true, message: genericMsg });
+  }
+}
+
+async function showResetPassword(req, res) {
+  const token = String(req.query?.token || '').trim();
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (!token) {
+    return res.status(400).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Missing password reset token.' });
+  }
+  try {
+    const found = await db.query(
+      `SELECT pr.id, pr.expires_at, pr.used_at, u.username, u.email, u.status
+         FROM admin_password_resets pr
+         JOIN admin_users u ON u.id = pr.admin_user_id
+        WHERE pr.token_hash = $1 AND pr.tenant_id = $2 LIMIT 1`,
+      [resetTokenHash(token), Number(req.tenantId || 1)]
+    );
+    const row = found.rows?.[0];
+    const valid = Boolean(row && !row.used_at && String(row.status).toLowerCase() === 'active' && new Date(row.expires_at).getTime() > Date.now());
+    if (!valid) {
+      return res.status(410).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'This password reset link is invalid, expired, or has already been used.' });
+    }
+    return res.render('admin-reset-password', { title: 'Reset Password', token, valid: true, account: { username: row.username, email: row.email }, error: null });
+  } catch (error) {
+    console.error('[RBAC] Show reset password error:', error.message);
+    return res.status(503).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Password reset service is temporarily unavailable.' });
+  }
+}
+
+async function resetPassword(req, res) {
+  const token = String(req.body?.token || '').trim();
+  const password = String(req.body?.password || '');
+  if (!token) return res.status(400).json({ success: false, message: 'Reset token is required.' });
+  if (password.length < RESET_PASSWORD_MIN || password.length > RESET_PASSWORD_MAX) {
+    return res.status(400).json({ success: false, message: `Password must be between ${RESET_PASSWORD_MIN} and ${RESET_PASSWORD_MAX} characters.` });
+  }
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const outcome = await db.withTransaction(async client => {
+      const found = await client.query(
+        'SELECT id, admin_user_id, tenant_id, expires_at, used_at FROM admin_password_resets WHERE token_hash = $1 AND tenant_id = $2 FOR UPDATE',
+        [resetTokenHash(token), Number(req.tenantId || 1)]
+      );
+      const row = found.rows?.[0];
+      if (!row || row.used_at || new Date(row.expires_at).getTime() <= Date.now()) return { ok: false };
+      const upd = await client.query(
+        `UPDATE admin_users SET password_hash = $1, is_first_login = FALSE, otp_code_hash = NULL, otp_expires_at = NULL, otp_attempts = 0, updated_at = NOW()
+          WHERE id = $2 AND COALESCE(tenant_id, 1) = $3 AND lower(status) = 'active' RETURNING id, username`,
+        [passwordHash, row.admin_user_id, row.tenant_id]
+      );
+      if (!upd.rows?.length) return { ok: false };
+      await client.query('UPDATE admin_password_resets SET used_at = NOW() WHERE admin_user_id = $1 AND used_at IS NULL', [row.admin_user_id]);
+      // End existing sessions so a leaked session cannot survive the reset.
+      await client.query("DELETE FROM session WHERE (sess->>'userId') = $1", [String(row.admin_user_id)]).catch(() => {});
+      return { ok: true, user: upd.rows[0] };
+    });
+    if (!outcome.ok) {
+      return res.status(410).json({ success: false, message: 'This password reset link is invalid, expired, or has already been used.' });
+    }
+    return res.set('Cache-Control', 'no-store').json({ success: true, redirect: '/login', message: 'Password has been reset successfully. You can now sign in.' });
+  } catch (error) {
+    console.error('[RBAC] Reset password error:', error.message);
+    return res.status(503).json({ success: false, message: 'Password reset service is temporarily unavailable.' });
+  }
+}
+
+module.exports = { login, forgotPassword, showResetPassword, resetPassword, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, resolveInviteBaseUrl, listInvitations, cancelInvitation, resendInvitation, resendPendingInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };
