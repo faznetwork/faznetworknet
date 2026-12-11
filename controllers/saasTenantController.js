@@ -119,6 +119,24 @@ async function updateStatus(req, res) {
   }
 }
 
+async function deleteTenant(req, res) {
+  try {
+    const result = await saasTenantService.deleteTenant(req.params.id, req.body?.confirmSlug);
+    const totalRows = Object.values(result.deleted || {}).reduce((a, n) => a + Number(n || 0), 0);
+    return res.json({
+      success: true,
+      tenant: result.tenant,
+      deletedRows: totalRows,
+      message: `Tenant "${result.tenant.name}" (${result.tenant.slug}) and all its data were permanently deleted.`
+    });
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({
+      success: false,
+      message: err?.message || "Could not delete tenant."
+    });
+  }
+}
+
 async function updateTenant(req, res) {
   try {
     const tenant = await saasTenantService.updateTenant(req.params.id, req.body || {});
@@ -378,6 +396,7 @@ module.exports = {
   resendInvite,
   renewTenant,
   updateStatus,
+  deleteTenant,
   updateTenant,
   listPayments,
   listPlans,
