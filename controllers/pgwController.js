@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const db = require("../db");
+const tenantContext = require("../services/tenantContext");
 const appSettings = require("../services/appSettings");
 const pgw = require("../services/pgw");
 const renewalService = require("../services/renewalService");
@@ -916,15 +917,16 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
           if (!customer) return;
           const channel = pgw.mapProviderToChannel(txResult.session.provider);
           const tx = { trx_id: `PGW-${txResult.session.tran_id}`, channel, amount: Number(txResult.session.amount || 0), status: "PAID", created_at: new Date() };
-          const pdfNotify = require("../services/invoicePdfNotification").sendInvoicePdfNotification({ customer, transaction: tx, event: "payment", req: null });
+          const pdfNotify = await require("../services/invoicePdfNotification").sendInvoicePdfNotification({ customer, transaction: tx, event: "payment", req: null });
           const pdfSuffix = require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+          const companyName = await require("../services/tenantBrand").getTenantCompanyName();
           require("../services/notificationDispatcher").dispatchNotification({
             userType: "pppoe",
             event: "payment",
             customer,
             to: customer.whatsapp_phone || customer.phone,
             username: customer.username,
-            message: `Your FAZ NETWORK payment of ৳${Number(tx.amount).toFixed(2)} via ${txResult.session.provider} is complete.` + pdfSuffix,
+            message: `Your ${companyName ? companyName + " " : ""}payment of ৳${Number(tx.amount).toFixed(2)} via ${txResult.session.provider} is complete.` + pdfSuffix,
             variables: { name: customer.full_name || customer.username, username: customer.username, amount: tx.amount, gateway: txResult.session.provider, trx_id: tx.trx_id }
           });
         } catch (err) {
@@ -980,7 +982,14 @@ async function handleCallback(req, res) {
   };
 
   try {
-    const session = await resolveSessionForCallback(providerId, callbackParams);
+    // The session is the authority on which tenant this callback belongs
+    // to — NOT the Host header. A gateway may call back on the root host
+    // (stale callback URL, misconfigured PUBLIC_BASE_URL); looking the
+    // session up under that host's tenant would 404 a paid tenant-2
+    // checkout. So the lookup runs unscoped by tran_id, and everything
+    // after it runs inside the session's own tenant context (settings,
+    // provider creds, fulfillment).
+    const session = await tenantContext.runUnscoped(() => resolveSessionForCallback(providerId, callbackParams));
     if (!session) {
       if (isIpn) {
         return res.status(404).json({ success: false, message: "Checkout session not found." });
@@ -988,6 +997,26 @@ async function handleCallback(req, res) {
       return res.redirect(303, "/payment?pgw_status=failed&reason=session_not_found");
     }
 
+    const sessionTenantId = Number(session.tenant_id);
+    const callbackWork = { session, provider, providerId, outcome, isIpn, callbackParams };
+    if (Number.isSafeInteger(sessionTenantId) && sessionTenantId >= 1) {
+      return await tenantContext.runWithTenant(sessionTenantId, () =>
+        handleCallbackForSession(req, res, callbackWork));
+    }
+    return await handleCallbackForSession(req, res, callbackWork);
+  } catch (err) {
+    console.error(`[PGW:${providerId}:${outcome}] Callback handling error:`, err?.message || err);
+    if (isIpn) {
+      return res.status(503).json({
+        success: false,
+        message: "Temporary error verifying payment callback."
+      });
+    }
+    return res.redirect(303, "/payment?pgw_status=error");
+  }
+}
+
+async function handleCallbackForSession(req, res, { session, provider, providerId, outcome, isIpn, callbackParams }) {
     if (session.provider !== providerId) {
       if (isIpn) {
         return res.status(400).json({ success: false, message: "Provider mismatch." });
@@ -1084,16 +1113,6 @@ async function handleCallback(req, res) {
         fulfilled.voucherCode ? { voucher: fulfilled.voucherCode } : {}
       )
     );
-  } catch (err) {
-    console.error(`[PGW:${providerId}:${outcome}] Callback handling error:`, err?.message || err);
-    if (isIpn) {
-      return res.status(503).json({
-        success: false,
-        message: "Temporary error verifying payment callback."
-      });
-    }
-    return res.redirect(303, "/payment?pgw_status=error");
-  }
 }
 
 module.exports = {

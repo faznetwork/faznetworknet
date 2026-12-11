@@ -100,7 +100,10 @@ async function generalSettings(req,res){
   const s=await getSettingsMap(keys);
   let router=null;
   try{router=await resolveSettingsRouter(req.query?.router_id);}catch(rErr){
-   if(rErr?.code!=="ROUTER_NOT_CONFIGURED"&&!tenantContext.getTenantId||tenantContext.getTenantId()<=1&&rErr?.code!=="ROUTER_NOT_CONFIGURED")throw rErr;
+   // P2-26: only "no router configured" is a soft empty-router result.
+   // The old condition was dead on tenant > 1 (!getTenantId is !function,
+   // always false), so every router failure there was swallowed silently.
+   if(rErr?.code!=="ROUTER_NOT_CONFIGURED")throw rErr;
   }
   return res.set("Cache-Control","no-store").json({success:true,settings:{
    router:router?{id:String(router.id),router_name:router.router_name,host:router.host,port:Number(router.api_port||8728),user:router.username,passwordConfigured:Boolean(router.password_encrypted),passwordSource:router.password_encrypted?"encrypted_router_record":"unset"}:{id:null,router_name:"",host:"",port:8728,user:"",passwordConfigured:false,passwordSource:"unset"},
@@ -210,7 +213,7 @@ async function saveMfsAccounts(req,res){
 
 const appSettingsService=require("../services/appSettings");
 const SETTINGS_RULES={
- company_name:{max:160},public_base_url:{url:true,max:500},logo_url:{pathOrUrl:true,max:1000},favicon_url:{pathOrUrl:true,max:1000},voucher_template:{oneOf:["basic","standard","pro"]},
+ company_name:{max:160},public_base_url:{url:true,max:500},logo_url:{pathOrUrl:true,max:1000},favicon_url:{pathOrUrl:true,max:1000},voucher_template:{oneOf:["basic","standard","pro"]},theme_color:{hexColor:true,max:7},
  support_phone:{phone:true,max:40},whatsapp_number:{phone:true,max:24},office_address:{max:1000},support_hours:{max:1000},btrc_license_number:{max:200},footer_copyright:{max:300},
  // Fixed billing policy (single source of truth): same-date monthly cycle and
  // quarantine-only expiry. billing_cycle_type and expiry_action are
@@ -227,6 +230,8 @@ const SETTINGS_RULES={
  sms_event_expiry_warning:{bool:true},sms_event_payment_receipt:{bool:true},sms_event_line_expiry:{bool:true},sms_event_welcome:{bool:true},
  sms_template_expiry_warning:{max:1200},sms_template_payment_receipt:{max:1200},sms_template_line_block:{max:1200},sms_template_welcome:{max:1200},
  olt_outage_alert_enabled:{bool:true},olt_outage_min_offline_count:{numberMin:2,numberMax:500},olt_outage_cooldown_minutes:{numberMin:1,numberMax:1440},olt_outage_alert_phones:{max:500},olt_outage_alert_emails:{max:500},
+ olt_collector_token:{secret:true,encrypt:true,max:300},
+olt_webui_url:{max:300},
  router_health_alert_enabled:{bool:true},router_cpu_threshold_pct:{numberMin:50,numberMax:100},router_ram_threshold_pct:{numberMin:50,numberMax:100},router_wan_threshold_pct:{numberMin:50,numberMax:100},router_health_cooldown_minutes:{numberMin:1,numberMax:1440},
  referral_enabled:{bool:true},referral_bonus_amount:{numberMin:200,numberMax:50000},referral_min_first_payment:{numberMin:0,numberMax:100000},
  pgw_enabled:{bool:true},pgw_active_provider:{oneOf:["none","bkash_tokenized","sslcommerz","aamarpay"]},pgw_sandbox_mode:{bool:true},pgw_allow_personal_mfs_fallback:{bool:true},
@@ -247,6 +252,7 @@ function validateSettingValue(key,value,rule){
  if(rule.pathOrUrl&&out)out=validateUrl(out);
  if(rule.appsScriptUrl&&out){let parsed;try{parsed=new URL(out);}catch(_){throw new Error(key+" must be a valid Google Apps Script Web App URL.");}if(parsed.protocol!=="https:"||parsed.hostname!=="script.google.com"||!/^\/macros\/s\/[^/]+\/exec\/?$/.test(parsed.pathname))throw new Error(key+" must be an HTTPS Google Apps Script URL ending in /macros/s/…/exec.");out=parsed.toString();}
  if(rule.email&&out&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out))throw new Error(key+" must be a valid email address.");
+ if(rule.hexColor&&out&&!/^#[0-9a-fA-F]{6}$/.test(out))throw new Error(key+" must be a hex colour like #1d4ed8.");
  return out;
 }
 function sanitizeSettingsOutput(map){
@@ -294,7 +300,7 @@ async function updateSettings(req,res){
     const slot=BRAND_IMAGE_SLOTS[key];
     const tid=tenantContext.getTenantId();
     const storedVal=tid>1?await appSettingsService.getSetting(key,tid):(await db.query("SELECT value FROM app_settings WHERE key=$1 LIMIT 1",[key])).rows?.[0]?.value;
-    const asset=tid>1?await db.query("SELECT 1 FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1",[tid,slot]):await db.query("SELECT 1 FROM brand_assets WHERE slot=$1 LIMIT 1",[slot]);
+    const asset=await db.query("SELECT 1 FROM brand_assets WHERE tenant_id=$1 AND slot=$2 LIMIT 1",[tid,slot]);
     if(asset.rows&&asset.rows.length&&brandMedia.isBrandMediaUrl(String(storedVal||""))){guardedKept.push(key);continue;}
    }
    updates.push([key,value]);
@@ -321,7 +327,9 @@ async function publicSettings(req,res){
 
 async function testNotification(req,res){
  try{
-  const channel=String(req.body?.channel||"sms").toLowerCase(),to=String(req.body?.to||"").trim(),message=String(req.body?.message||"FAZ NETWORK test notification").trim();
+  const channel=String(req.body?.channel||"sms").toLowerCase(),to=String(req.body?.to||"").trim();
+  const brand=await appSettingsService.getBrandSettings().catch(()=>({}));
+  const message=String(req.body?.message||((brand.company_name?brand.company_name+" ":"")+"test notification")).trim();
   if(channel==="sms"||channel==="whatsapp"){if(!to)throw new Error("A recipient mobile number is required.");}
   const result=await require("../services/notificationDispatcher").testChannel(channel,{to,message});
   return res.set("Cache-Control","no-store").json({success:true,message:"Test notification request completed.",result});
@@ -338,10 +346,12 @@ async function testEmail(req,res){
   if(!subject)throw new Error("Test email subject is required.");
   if(subject.length>200)throw new Error("Test email subject must be 200 characters or fewer.");
   const emailService=require("../services/emailService");
+  const brand=await appSettingsService.getBrandSettings().catch(()=>({}));
+  const hubName=String(brand.company_name||"").trim()?String(brand.company_name).trim()+" Notification Hub":"Notification Hub";
   const timeoutPromise=new Promise((_,reject)=>{timeout=setTimeout(()=>{abortController.abort();const error=new Error("Email provider did not respond within 12 seconds. The active transport was aborted; check provider connectivity and configuration.");error.code="ETIMEDOUT";reject(error);},deadlineMs);});
   // A successful test send proves SMTP connectivity and delivery. Avoid a separate verify()
   // handshake, which doubles the network wait and can stall the interactive request.
-  const result=await Promise.race([emailService.sendEmail({to,subject,html:"<p>This is a test email from <strong>FAZ NETWORK Notification Hub</strong>.</p><p>Your active email provider is configured and responding.</p>",text:"This is a test email from FAZ NETWORK Notification Hub. Your active email provider is configured and responding.",signal:abortController.signal}),timeoutPromise]);
+  const result=await Promise.race([emailService.sendEmail({to,subject,html:"<p>This is a test email from <strong>"+hubName+"</strong>.</p><p>Your active email provider is configured and responding.</p>",text:"This is a test email from "+hubName+". Your active email provider is configured and responding.",signal:abortController.signal}),timeoutPromise]);
   if(!result.success){
    const code=String(result.code||"");
    const status=code==="ETIMEDOUT"?504:(code==="SMTP_CONFIG_INVALID"||code==="ERESEND_NOT_CONFIGURED"||code==="ERESEND_SENDER_NOT_VERIFIED"||/required|valid recipient|valid from email/i.test(String(result.error||""))?400:502);

@@ -44,6 +44,7 @@ function dhakaTimestamp(value){
   return field("year")+"-"+field("month")+"-"+field("day")+" "+field("hour")+":"+field("minute")+":"+field("second");
 }
 function makeError(code,statusCode,message){const error=new Error(message);error.code=code;error.statusCode=statusCode;return error;}
+async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:String(brand.company_name||"FAZ NETWORK").trim()||"FAZ NETWORK",supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:"FAZ NETWORK",supportPhone:""};}}
 // C1: verify the claim secret for an unbound pending_claim/unused package.
 // TrxID-only: accepts only the payment TrxID (must be THE transaction that
 // staged this voucher). Returns {ok:true} or {ok:false, code, message}.
@@ -107,7 +108,7 @@ async function deviceLookup(req,res){
     const macBound=rows.filter(row=>normalizeMac(row.mac_address)===mac||normalizeMac(row.username)===mac);
     const phoneMatched=phone?rows.filter(row=>normalizePhone(row.phone)===phone):[];
     const candidates=macBound.length?macBound:phoneMatched;
-    if(candidates.length>1)return fail(409,"AMBIGUOUS_SUBSCRIBER","Multiple direct subscriber records match. Contact FAZ NETWORK support.");
+    if(candidates.length>1)return fail(409,"AMBIGUOUS_SUBSCRIBER","Multiple direct subscriber records match. Contact support.");
     if(!candidates.length)return res.json({success:true,found:false,status:null,requires_claim_secret:false,can_recharge:false});
     const row=candidates[0],status=String(row.status||"").toLowerCase();
     if(normalizeMac(row.mac_address)&&normalizeMac(row.mac_address)!==mac)return fail(403,"MAC_ALREADY_BOUND","This subscriber is permanently bound to another device.");
@@ -124,6 +125,7 @@ async function deviceLookup(req,res){
 }
 
 async function activate(req,res){
+  const {companyName,supportPhone}=await loadTenantBrand();
   const fail=(status,code,message,extra={})=>res.status(status).json({success:false,code,message,error:message,...extra});
   const phone=normalizePhone(req.body?.phone||req.body?.account_phone||"");
   const mac=normalizeMac(req.body?.mac||req.body?.device_mac||req.body?.macAddress||"");
@@ -153,8 +155,8 @@ async function activate(req,res){
       if(boundRow&&getKnownMac(boundRow)===mac&&["pending_claim","active"].includes(String(boundRow.status||"").toLowerCase())){
         let onNetwork;
         try{onNetwork=await mikrotikService.isDeviceOnNetwork(mac);}
-        catch(networkError){console.error("[Hotspot activation] On-network check failed:",networkError.message);return fail(503,"NETWORK_CHECK_FAILED","Could not verify the device is on the FAZ NETWORK Wi-Fi. Retry in a moment.");}
-        if(!onNetwork)return fail(403,"MAC_NOT_ON_NETWORK","Connect to the FAZ NETWORK Wi-Fi and retry from the same device.");
+        catch(networkError){console.error("[Hotspot activation] On-network check failed:",networkError.message);return fail(503,"NETWORK_CHECK_FAILED","Could not verify the device is on the "+companyName+" Wi-Fi. Retry in a moment.");}
+        if(!onNetwork)return fail(403,"MAC_NOT_ON_NETWORK","Connect to the "+companyName+" Wi-Fi and retry from the same device.");
       }
     }
     const metaResult=await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1");
@@ -172,7 +174,7 @@ async function activate(req,res){
       const accountRows=macRows.length?macRows:stagedDirect.length?stagedDirect:phoneRows;
       if(!accountRows.length)throw makeError("NO_ELIGIBLE_PACKAGE",404,"No pending or active Hotspot package was found for this phone or device MAC. Purchase a package first.");
       const knownMacs=[...new Set(accountRows.map(getKnownMac).filter(Boolean))];
-      if(knownMacs.length>1)throw makeError("ACCOUNT_MAC_CONFLICT",409,"This phone has conflicting saved MAC bindings. Contact FAZ NETWORK support.");
+      if(knownMacs.length>1)throw makeError("ACCOUNT_MAC_CONFLICT",409,"This phone has conflicting saved MAC bindings. Contact support.");
       const boundMac=knownMacs[0]||null;
       if(boundMac&&boundMac!==mac)throw makeError("MAC_MISMATCH",403,"This phone is already bound to another device. Contact support to request a device change.");
       const priority={pending_claim:0,active:1,unused:2,expired:3};
@@ -258,7 +260,7 @@ async function activate(req,res){
       const customerName=String(account.customer_name||"গ্রাহক").trim()||"গ্রাহক";
       const expiryStr=expiry?new Date(expiry).toLocaleString("en-BD",{timeZone:"Asia/Dhaka"}):"প্যাকেজ অনুযায়ী";
       const voucherCredential=String(account.username||"").trim();
-      notificationDispatcher.dispatchNotification({userType:"hotspot",event:"hotspot_first_login",to:phone,recipient:phone,phone,username:voucherCredential,customer:{username:voucherCredential,name:customerName,phone,profile:reservation.profile},customerName,message:`আসসালামু আলাইকুম ${customerName}, FAZ NETWORK হটস্পটে স্বাগতম!\nআপনার ${reservation.profile} প্যাকেজটি সক্রিয় হয়েছে।\nমেয়াদ: ${expiryStr} পর্যন্ত।\nহেল্পলাইন: 01339932887`,useMessageDirectly:true,channels:["sms","whatsapp"],variables:{name:customerName,username:voucherCredential,profile:reservation.profile,package:reservation.profile,expiry_date:expiryStr}});
+      notificationDispatcher.dispatchNotification({userType:"hotspot",event:"hotspot_first_login",to:phone,recipient:phone,phone,username:voucherCredential,customer:{username:voucherCredential,name:customerName,phone,profile:reservation.profile},customerName,message:`আসসালামু আলাইকুম ${customerName}, ${companyName} হটস্পটে স্বাগতম!\nআপনার ${reservation.profile} প্যাকেজটি সক্রিয় হয়েছে।\nমেয়াদ: ${expiryStr} পর্যন্ত।\n${supportPhone?`\nহেল্পলাইন: ${supportPhone}`:""}`,useMessageDirectly:true,channels:["sms","whatsapp"],variables:{name:customerName,username:voucherCredential,profile:reservation.profile,package:reservation.profile,expiry_date:expiryStr}});
     }
     if(phone)rateLimit.clearFailures("phone:"+phone);
     return res.json({success:true,message:"Hotspot account activated for this device.",username:mac,password:mac,mac,phone,profile:reservation.profile,first_login_at:account.first_login_at,expires_at:expiry?expiry.toISOString():null,validity:reservation.validity,redirect_url:redirectUrl});
@@ -272,6 +274,7 @@ async function activate(req,res){
 }
 
 async function claimVoucher(req,res){
+  const {companyName}=await loadTenantBrand();
   const fail=(status,code,message)=>res.status(status).json({success:false,code,message,error:message});
   const pin=String(req.body?.voucher_code||req.body?.pin||"").trim().toUpperCase();
   const password=String(req.body?.voucher_password||req.body?.password||"").trim();
@@ -292,7 +295,7 @@ async function claimVoucher(req,res){
   // successful "device absent" blocks it.
   try{
     const onNetwork=await mikrotikService.isDeviceOnNetwork(mac);
-    if(!onNetwork)return fail(403,"MAC_NOT_ON_NETWORK","Connect to the FAZ NETWORK Wi-Fi and retry from the same device.");
+    if(!onNetwork)return fail(403,"MAC_NOT_ON_NETWORK","Connect to the "+companyName+" Wi-Fi and retry from the same device.");
   }catch(networkError){console.warn("[Hotspot voucher claim] On-network check unavailable, proceeding on PIN proof:",networkError.message);}
   try{
     const claimed=await db.withTransaction(async client=>{

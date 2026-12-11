@@ -15,6 +15,7 @@ async function enabledPortalPackages(config){
 }
 async function publicPortalPayload(){
  const [settings,config,brand]=await Promise.all([ensure(),readPublicConfig(),appSettings.getBrandSettings()]);
+ const d=getDefaults();
  const packages=await enabledPortalPackages(config);
  const online=booleanSetting(settings.enable_online_payment??config.enable_online_purchase??config.enable_online_payment??config.features?.online_payment,true);
  const voucher=booleanSetting(settings.enable_voucher_pin??config.enable_voucher_login??config.enable_voucher_pin??config.features?.voucher_pin,true);
@@ -29,12 +30,12 @@ async function publicPortalPayload(){
   banner_url:settings.banner_url||null,
   mobileBannerUrl:settings.mobile_banner_url||null,
   mobile_banner_url:settings.mobile_banner_url||null,
-  portalTitle:config.portalTitle||settings.brand_title||defaults.brand_title,
-  brand_title:settings.brand_title||defaults.brand_title,
-  brand_subtitle:settings.brand_subtitle||defaults.brand_subtitle,
+  portalTitle:config.portalTitle||settings.brand_title||d.brand_title,
+  brand_title:settings.brand_title||d.brand_title,
+  brand_subtitle:settings.brand_subtitle||d.brand_subtitle,
   notice_text:settings.notice_text||'',
-  helpline:settings.helpline_number||defaults.helpline_number,
-  helpline_number:settings.helpline_number||defaults.helpline_number,
+  helpline:settings.helpline_number||d.helpline_number,
+  helpline_number:settings.helpline_number||d.helpline_number,
   redirect_url:settings.redirect_url||null,
   features:{online_payment:online,voucher_pin:voucher,qr_scan:qr,enable_online_purchase:online,enable_voucher_login:voucher,enable_qr_scanner:qr},
   enable_online_purchase:online,enable_voucher_login:voucher,enable_qr_scanner:qr,

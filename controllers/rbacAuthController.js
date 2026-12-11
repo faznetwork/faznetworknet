@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { getAdminCredentials } = require('../middleware/adminAuth');
 const { normalizeRole } = require('../middleware/rbac');
+const { getTenantCompanyName } = require('../services/tenantBrand');
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
@@ -33,9 +34,10 @@ async function sendSecurityNotification(user, action, req) {
   const ipAddress = String(req?.ip || '').split(',')[0].trim().slice(0, 64) || 'Unavailable';
   const userAgent = String(req?.get?.('user-agent') || req?.headers?.['user-agent'] || '').slice(0, 500) || 'Unavailable';
   const normalizedAction = action === 'logout' ? 'logout' : 'login';
-  const title = 'FAZ NETWORK staff ' + normalizedAction + ' security alert';
+  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+  const title = companyName + ' staff ' + normalizedAction + ' security alert';
   const text = 'Security event: ' + normalizedAction.toUpperCase() + '\nStaff: ' + username + '\nRole: ' + role + '\nTime (Asia/Dhaka, UTC+06:00): ' + timestamp + '\nISO timestamp: ' + occurredAt.toISOString() + '\nPublic client IP: ' + ipAddress + '\nUser-Agent: ' + userAgent;
-  const html = '<h2>FAZ NETWORK staff security alert</h2><p><b>Event:</b> ' + escapeHtml(normalizedAction.toUpperCase()) + '</p><p><b>Staff:</b> ' + escapeHtml(username) + '</p><p><b>Role:</b> ' + escapeHtml(role) + '</p><p><b>Time (Asia/Dhaka, UTC+06:00):</b> ' + escapeHtml(timestamp) + '</p><p><b>ISO timestamp:</b> ' + escapeHtml(occurredAt.toISOString()) + '</p><p><b>Public client IP:</b> ' + escapeHtml(ipAddress) + '</p><p><b>User-Agent:</b> ' + escapeHtml(userAgent) + '</p>';
+  const html = '<h2>' + escapeHtml(companyName) + ' staff security alert</h2><p><b>Event:</b> ' + escapeHtml(normalizedAction.toUpperCase()) + '</p><p><b>Staff:</b> ' + escapeHtml(username) + '</p><p><b>Role:</b> ' + escapeHtml(role) + '</p><p><b>Time (Asia/Dhaka, UTC+06:00):</b> ' + escapeHtml(timestamp) + '</p><p><b>ISO timestamp:</b> ' + escapeHtml(occurredAt.toISOString()) + '</p><p><b>Public client IP:</b> ' + escapeHtml(ipAddress) + '</p><p><b>User-Agent:</b> ' + escapeHtml(userAgent) + '</p>';
   return require('../services/emailOutboxService').enqueueEmail({ to: recipient, subject: title, text, html, event: 'admin_' + normalizedAction + '_alert', sensitive: true, idempotencyKey: 'admin-' + normalizedAction + '-alert:' + String(user.id || username) + ':' + occurredAt.getTime() });
 }
 
@@ -45,11 +47,12 @@ async function sendOtpEmail(user, code, expiresAt, purpose = 'admin_otp', client
   const expiry = new Date(expiresAt || Date.now() + OTP_TTL_MS);
   if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) throw new Error('OTP has expired and will not be queued.');
   const invitationOtp = purpose === 'invitation_otp';
-  const title = invitationOtp ? 'FAZ NETWORK invitation verification code' : 'FAZ NETWORK sign-in verification code';
+  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+  const title = invitationOtp ? companyName + ' invitation verification code' : companyName + ' sign-in verification code';
   const label = invitationOtp ? 'invitation verification code' : 'first-login verification code';
   const username = String(user.username || 'user').slice(0, 60);
-  const text = 'Hello ' + username + ',\n\nYour FAZ NETWORK ' + label + ' is ' + code + '. It expires in 5 minutes. Do not share this code.';
-  const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2>FAZ NETWORK</h2><p>Hello ' + escapeHtml(username) + ',</p><p>Your ' + escapeHtml(label) + ' is:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:16px;background:#f0fdf4;border-radius:10px;text-align:center">' + escapeHtml(code) + '</div><p>This code expires in <b>5 minutes</b>. Do not share it.</p></div>';
+  const text = 'Hello ' + username + ',\n\nYour ' + companyName + ' ' + label + ' is ' + code + '. It expires in 5 minutes. Do not share this code.';
+  const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2>' + escapeHtml(companyName) + '</h2><p>Hello ' + escapeHtml(username) + ',</p><p>Your ' + escapeHtml(label) + ' is:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:16px;background:#f0fdf4;border-radius:10px;text-align:center">' + escapeHtml(code) + '</div><p>This code expires in <b>5 minutes</b>. Do not share it.</p></div>';
   return require('../services/emailOutboxService').enqueueEmail({
     to: recipient, subject: title, text, html, event: invitationOtp ? 'admin_invitation_otp' : 'admin_login_otp',
     sensitive: true, expiresAt: expiry,
@@ -427,20 +430,21 @@ function roleSummaryFor(role) {
 
 async function sendInvitationEmail(invitation, rawToken, req = null) {
   const baseUrl = resolveInviteBaseUrl(req);
+  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
   const link = baseUrl + '/invite/' + encodeURIComponent(rawToken);
   const { label: roleLabel, permissions: rolePermissions } = roleSummaryFor(invitation.role);
-  const title = 'Invitation to join FAZ NETWORK (' + roleLabel + ')';
+  const title = 'Invitation to join ' + companyName + ' (' + roleLabel + ')';
   const text =
     'Hello,\n\n' +
-    'You have been invited to join FAZ NETWORK as ' + roleLabel + '.\n' +
+    'You have been invited to join ' + companyName + ' as ' + roleLabel + '.\n' +
     'Permissions: ' + rolePermissions + '.\n\n' +
     'Accept the invitation and set up your account here:\n' + link + '\n\n' +
     'This invitation link expires in 24 hours.';
   const html =
     '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px;color:#0f172a;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px">' +
-    '<h2 style="margin:0 0 12px;color:#0f172a">FAZ NETWORK</h2>' +
+    '<h2 style="margin:0 0 12px;color:#0f172a">' + escapeHtml(companyName) + '</h2>' +
     '<p style="margin:0 0 12px">Hello,</p>' +
-    '<p style="margin:0 0 8px">You have been invited to join the FAZ NETWORK admin portal as <b>' + escapeHtml(roleLabel) + '</b>.</p>' +
+    '<p style="margin:0 0 8px">You have been invited to join the ' + escapeHtml(companyName) + ' admin portal as <b>' + escapeHtml(roleLabel) + '</b>.</p>' +
     '<p style="margin:0 0 20px;font-size:13px;color:#475569"><b>Role scope:</b> ' + escapeHtml(rolePermissions) + '.</p>' +
     '<p style="margin:0 0 20px"><a href="' + escapeHtml(link) + '" style="display:inline-block;background:#047857;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700">Accept Invitation &amp; Set Password</a></p>' +
     '<p style="margin:0 0 6px;font-size:13px;color:#475569">If the button does not work, copy and open this link:</p>' +

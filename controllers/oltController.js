@@ -11,6 +11,8 @@
  * direct-mode device, with a bounded poll and a cache fallback).
  */
 const db = require('../db');
+const appSettings = require('../services/appSettings');
+const { decryptEmailSecret } = require('../services/emailService');
 const oltService = require('../services/olt');
 const vsolWebui = require('../services/olt/vsolWebui');
 const mikrotikService = require('../services/mikrotikService');
@@ -25,7 +27,7 @@ const { statusValue: vsolStatusValue } = require('../services/olt/vsol');
 const { logAuditAction, getAdminId, getIpAddress } = require('../utils/auditLogger');
 
 const DEVICE_COLUMNS = `
-  id, device_type AS "deviceType", name, vendor, model,
+  id, tenant_id AS "tenantId", device_type AS "deviceType", name, vendor, model,
   host(management_ip) AS "managementIp",
   management_port AS "managementPort",
   management_username AS "managementUsername",
@@ -437,13 +439,14 @@ async function correlateInventory(deviceId) {
  * Never throws: returns { attempted, ok, ... } so callers can degrade.
  */
 async function refreshFromWebui(device, { timeoutMs = 8000 } = {}) {
+  const tenantWebuiUrl = await resolveTenantWebuiUrl();
   let target = null;
-  try { target = vsolWebui.webuiTarget(device && { oid_overrides: device.oidOverrides || device.oid_overrides }); } catch (_) { target = null; }
+  try { target = vsolWebui.webuiTarget(device && { oid_overrides: device.oidOverrides || device.oid_overrides }, { tenantWebuiUrl }); } catch (_) { target = null; }
   if (!target) return { attempted: false, ok: false };
   try {
     const pollDevice = deviceForPoll(device);
     const result = await withTimeout(
-      vsolWebui.fetchWebuiTelemetry(pollDevice, { timeoutMs }),
+      vsolWebui.fetchWebuiTelemetry(pollDevice, { timeoutMs, tenantWebuiUrl }),
       30000,
       'OLT Web UI read timed out after 30000ms.'
     );
@@ -476,9 +479,21 @@ async function refreshFromWebui(device, { timeoutMs = 8000 } = {}) {
 const WEBUI_BACKGROUND_INTERVAL_MS = 5 * 60 * 1000;
 const webuiBackground = new Map();
 
-function scheduleBackgroundWebuiRefresh(device, { now = Date.now() } = {}) {
+// The requesting tenant's own OLT Web UI URL (tenant_settings.olt_webui_url,
+// set in General Settings). ALS-aware: it reads the current tenant's row, so
+// one tenant's refresh can never be pointed at another tenant's OLT.
+async function resolveTenantWebuiUrl() {
+  try {
+    const settings = await appSettings.getAllSettings();
+    return String(settings.olt_webui_url || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function scheduleBackgroundWebuiRefresh(device, { now = Date.now(), tenantWebuiUrl = '' } = {}) {
   let target = null;
-  try { target = vsolWebui.webuiTarget({ oid_overrides: device.oidOverrides || device.oid_overrides }); } catch (_) { target = null; }
+  try { target = vsolWebui.webuiTarget({ oid_overrides: device.oidOverrides || device.oid_overrides }, { tenantWebuiUrl }); } catch (_) { target = null; }
   if (!target) return false;
   const state = webuiBackground.get(device.id) || { running: false, last: 0 };
   if (state.running || now - state.last < WEBUI_BACKGROUND_INTERVAL_MS) return false;
@@ -560,18 +575,31 @@ function withTimeout(promise, ms, timeoutError) {
   });
 }
 
-function checkCollectorToken(req, res) {
+async function checkCollectorToken(req, res) {
+  const header = String(req.headers.authorization || '');
+  // Fast path: the single global token (root / legacy installs).
   const configured = String(process.env.OLT_COLLECTOR_TOKEN || '').trim();
+  if (configured && header === 'Bearer ' + configured) return true;
+  // Per-tenant token: each tenant's collector authenticates with its own
+  // token from tenant_settings (set in General Settings, stored encrypted),
+  // so one tenant's token can never push readings for another tenant.
+  // The settings lookup is ALS-aware: it reads the requesting tenant's row.
+  try {
+    const settings = await appSettings.getAllSettings();
+    let tenantToken = String(settings.olt_collector_token || '').trim();
+    if (tenantToken.startsWith('enc:v1:')) {
+      try { tenantToken = decryptEmailSecret(tenantToken); } catch (_) { tenantToken = ''; }
+    }
+    if (tenantToken && header === 'Bearer ' + tenantToken) return true;
+  } catch (_) {
+    // A settings failure must not mask the token verdict below.
+  }
   if (!configured) {
     sendError(res, 503, 'OLT collector token is not configured');
     return false;
   }
-  const header = String(req.headers.authorization || '');
-  if (header !== 'Bearer ' + configured) {
-    sendError(res, 401, 'Invalid or missing OLT collector token');
-    return false;
-  }
-  return true;
+  sendError(res, 401, 'Invalid or missing OLT collector token');
+  return false;
 }
 
 // One-line preview of a collector body for the Render log: first 300
@@ -687,7 +715,7 @@ function normalizeReadings(value) {
 // POST /api/olt/sync-telemetry — Bearer OLT_COLLECTOR_TOKEN (local collector push).
 async function syncTelemetry(req, res) {
   try {
-    if (!checkCollectorToken(req, res)) return;
+    if (!(await checkCollectorToken(req, res))) return;
     let body = req.body;
     // Raw text for the log, so a 400 shows exactly what the router
     // sent. The body never carries the collector token.
@@ -744,6 +772,14 @@ async function syncTelemetry(req, res) {
     }
     const device = await resolveOltDevice(body.oltId);
     if (!device) return sendError(res, 404, 'OLT device not found.');
+    // The device must belong to the tenant this request resolved to. The
+    // lookup above is tenant-scoped, but a push naming another tenant's
+    // device (same name/serial) must never write readings into it.
+    const requestTenantId = Number(req.tenantId || 0);
+    if (Number.isSafeInteger(requestTenantId) && requestTenantId >= 1
+      && Number(device.tenantId) !== requestTenantId) {
+      return sendError(res, 404, 'OLT device not found.');
+    }
     const { processed, skipped } = await upsertReadings(device.id, readings);
     const normalized = readings.map(normalizeIncomingReading).filter(Boolean);
     // Stale/duplicate ONU cleanup + customer Bind migration before correlating,
@@ -768,7 +804,7 @@ async function syncTelemetry(req, res) {
     await updateLastTest(device.id, 'ok', 'Connected via RouterOS collector push');
     // Fill the RX dBm / learned MACs the SNMP walk cannot see from the OLT
     // Web UI (rate-limited, non-overlapping, never blocks the push).
-    const webuiScheduled = scheduleBackgroundWebuiRefresh(device);
+    const webuiScheduled = scheduleBackgroundWebuiRefresh(device, { tenantWebuiUrl: await resolveTenantWebuiUrl() });
     // Evaluate PON / Splitter bulk outage thresholds non-blocking.
     require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
       console.warn('[OLT Outage] Evaluation warning (sync-telemetry):', err?.message || err);
@@ -895,7 +931,7 @@ async function syncOlt(req, res) {
 
     // Private LAN OLT (e.g. 172.21.21.2:161): Render cannot reach it, so a
     // direct SNMP walk always times out. If a forwarded Web UI URL is
-    // configured (oid_overrides.webuiUrl / OLT_WEBUI_URL), pull live OPM Diag
+    // configured (oid_overrides.webuiUrl / the tenant olt_webui_url setting), pull live OPM Diag
     // RX/TX dBm and the downstream learned-MAC table first; then prune stale
     // duplicate rows, re-correlate saved readings, and clear stale errors.
     if (isPrivateIp(device.managementIp)) {

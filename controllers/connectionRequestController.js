@@ -33,7 +33,8 @@ async function renderNewConnectionPage(req, res) {
       console.warn('[New Connection] DB package query warning:', error.message);
       return [];
     });
-    const helpline = String(process.env.HELPLINE_PHONE || '01339932887');
+    const brand = await appSettingsService.getBrandSettings().catch(() => ({}));
+    const helpline = String(brand.support_phone || '').trim();
     return res.render('new-connection', {
       title: 'New Connection Request · FAZ NETWORK',
       currentPath: req.path,
@@ -54,17 +55,18 @@ async function renderNewConnectionPage(req, res) {
 // from brand settings), SMS to the support number as fallback. Returns an
 // outcome object and never throws.
 async function notifyAdminNewRequest(request) {
-  const message = 'FAZ NETWORK: New connection request from ' + request.name + ' (' + request.phone + '). '
-    + 'Area: ' + request.area + '. Package: ' + request.package_name
-    + (request.package_price != null ? ' (Tk ' + request.package_price + ')' : '') + '. '
-    + 'Address: ' + request.address + '.';
   let settings = {};
   try {
     settings = await appSettingsService.getAllSettings();
   } catch (error) {
     console.warn('[New Connection] Admin notification settings unavailable:', error.message);
   }
-  const whatsappTo = String(settings.whatsapp_number || '8801339932887').replace(/\D/g, '');
+  const companyName = String(settings.company_name || '').trim();
+  const message = (companyName ? companyName + ': ' : '') + 'New connection request from ' + request.name + ' (' + request.phone + '). '
+    + 'Area: ' + request.area + '. Package: ' + request.package_name
+    + (request.package_price != null ? ' (Tk ' + request.package_price + ')' : '') + '. '
+    + 'Address: ' + request.address + '.';
+  const whatsappTo = String(settings.whatsapp_number || '').replace(/\D/g, '');
   try {
     const result = await whatsappService.sendMessage({
       to: whatsappTo,
@@ -80,7 +82,7 @@ async function notifyAdminNewRequest(request) {
   } catch (error) {
     console.warn('[New Connection] WhatsApp admin notification failed for request #' + request.id + ':', error.message);
   }
-  const smsTo = String(settings.support_phone || '01339932887');
+  const smsTo = String(settings.support_phone || '');
   try {
     const result = await smsService.sendSms({ to: smsTo, message, event: 'manual' });
     if (result && result.skipped) {

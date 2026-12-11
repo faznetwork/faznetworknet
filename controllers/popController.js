@@ -181,7 +181,7 @@ async function list(req, res) {
          COALESCE(voucher_sales.owner_income_month,0)::numeric(14,2) AS voucher_owner_income_month,
          COALESCE(voucher_sales.owner_income_week,0)::numeric(14,2) AS voucher_owner_income_week
        FROM public.pops p
-       INNER JOIN public.resellers r ON r.id=p.reseller_id
+       INNER JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
        LEFT JOIN public.customers c ON c.pop_id=p.id
        ${hotspotJoin}
        LEFT JOIN LATERAL (

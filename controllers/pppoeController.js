@@ -292,21 +292,14 @@ async function ingestLiveSessions(req, res) {
       }
     };
     const tenantContext = require("../services/tenantContext");
-    if (tenantContext.getTenantStore()) {
-      await db.withTransaction(runSyncTx);
-    } else {
-      const client = await db.getPool().connect();
-      try {
-        await client.query("BEGIN");
-        await runSyncTx(client);
-        await client.query("COMMIT");
-      } catch (error) {
-        try { await client.query("ROLLBACK"); } catch (_) {}
-        throw error;
-      } finally {
-        client.release();
-      }
+    // Adjacent to P0-2: fail closed without a resolved tenant. The old
+    // fallback ran the whole snapshot on a raw pool connection with no ALS,
+    // so a push that arrived on an unresolved host wiped every tenant's
+    // live sessions (unscoped DELETE) and stored the snapshot as tenant 1.
+    if (!tenantContext.getTenantStore()) {
+      return res.status(503).json({ success: false, message: "Tenant could not be resolved for this request. Post the PPPoE session snapshot to your workspace subdomain." });
     }
+    await db.withTransaction(runSyncTx);
     return res.status(200).json({
       success: true, code: 200, received: body.sessions.length, stored: sessions.length,
       receivedAt: new Date().toISOString(), source: "mikrotik-push"

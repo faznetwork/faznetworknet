@@ -95,7 +95,8 @@ async function updateTicket(req,res){
           const categoryLabel=CUSTOMER_TICKET_CATEGORY_LABELS[ticket.category]||ticket.category;
           const statusLabel=CUSTOMER_TICKET_STATUS_LABELS[status]||status;
           const note=adminNote.trim();
-          const message='FAZ NETWORK: Your support ticket ('+categoryLabel+') is now '+statusLabel+'. '+(note?note+' ':'')+'Thank you!';
+          const companyName=await require("../services/tenantBrand").getTenantCompanyName();
+          const message=(companyName?companyName+": ":"")+'Your support ticket ('+categoryLabel+') is now '+statusLabel+'. '+(note?note+' ':'')+'Thank you!';
           await require('../services/whatsappService').sendMessage({to,message,event:'support_ticket_status'});
         }
       }catch(notifyError){console.error('[Security] Ticket WhatsApp update failed:',notifyError.message);}

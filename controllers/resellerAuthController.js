@@ -92,7 +92,7 @@ async function invite(req, res) {
         );
         if (assigned.rows.length !== assignedPopIds.length) throw new Error('POP assignment changed during invitation creation; transaction rolled back.');
       }
-      await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt });
+      await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
       return inserted.rows[0];
     });
     return res.status(201).json({ success: true, reseller: { id: reseller.id, name: reseller.name, email: reseller.email, phone: reseller.phone, status: reseller.status }, message: 'Invitation email queued. The reseller account remains inactive until acceptance.' });
@@ -123,7 +123,7 @@ async function resendInvite(req, res) {
         'UPDATE resellers SET invite_token_hash=$1,invite_expires_at=$2,invited_at=NOW(),updated_at=NOW() WHERE id=$3 AND deleted_at IS NULL AND status=\'inactive\' RETURNING id,name,email,phone,status',
         [hash, expiresAt, id]
       );
-      await invitationService.queueInvitation({ reseller: updated.rows[0], token, client, expiresAt });
+      await invitationService.queueInvitation({ reseller: updated.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
       return { kind: 'queued' };
     });
     if (outcome.kind === 'missing') return res.status(404).json({ success: false, message: 'Reseller not found.' });
@@ -215,26 +215,20 @@ async function login(req, res) {
     const activeTenantId = Number(req.tenantId || 1);
     // Email is the canonical identifier. Only fall back to a legacy username
     // when no reseller email matches, avoiding ambiguous cross-namespace matches.
-    const byEmail = activeTenantId > 1
-      ? await db.query(
-          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
-          [identifier, activeTenantId]
-        )
-      : await db.query(
-          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(email)=lower($1) AND deleted_at IS NULL LIMIT 1',
-          [identifier]
-        );
-    const result = byEmail.rows[0] ? byEmail : (activeTenantId > 1
-      ? await db.query(
-          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
-          [identifier, activeTenantId]
-        )
-      : await db.query(
-          'SELECT id,name,email,username,password_hash,status FROM resellers WHERE lower(username)=lower($1) AND deleted_at IS NULL LIMIT 1',
-          [identifier]
-        ));
+    // Both branches always select tenant_id and always filter by it: the
+    // tenant-1 branch used to omit the filter, so the tenant check below
+    // (reseller.tenant_id || 1) could never fail and correctness rested
+    // solely on ALS rewriting.
+    const byEmail = await db.query(
+      'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
+      [identifier, activeTenantId]
+    );
+    const result = byEmail.rows[0] ? byEmail : await db.query(
+      'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
+      [identifier, activeTenantId]
+    );
     const reseller = result.rows[0];
-    if (!reseller || Number(reseller.tenant_id || 1) !== activeTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
+    if (!reseller || Number(reseller.tenant_id) !== activeTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
       return res.status(401).json({ success: false, message: 'Invalid credentials or inactive reseller account.' });
     }
     await ensureBillingAccount(reseller.id);

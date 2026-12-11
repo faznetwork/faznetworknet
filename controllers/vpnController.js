@@ -444,12 +444,15 @@ async function createClient(req, res) {
       }
     }
 
+    const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
+    const companyName = String(brand.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
     const script = vpnChrService.buildSstpClientScript({
       publicHost: config.public_host,
       sstpPort: config.sstp_port,
       username: client.sstp_username,
       password: plainPassword,
-      label: client.label
+      label: client.label,
+      companyName
     });
 
     return res.status(201).json({
@@ -496,12 +499,15 @@ async function getClientScript(req, res) {
     const row = found.rows?.[0];
     if (!row) return sendError(res, 404, 'VPN client not found.');
     const plainPassword = deviceCredentials.decrypt(row.encrypted_sstp_password);
+    const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
+    const companyName = String(brand.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
     const script = vpnChrService.buildSstpClientScript({
       publicHost: row.public_host,
       sstpPort: row.sstp_port,
       username: row.sstp_username,
       password: plainPassword,
-      label: row.label
+      label: row.label,
+      companyName
     });
     return res.set('Cache-Control', 'no-store').json({
       success: true,
