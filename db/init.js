@@ -1156,6 +1156,40 @@ async function syncMultiTenantUniqueConstraints() {
                   ALTER TABLE customer_deletion_tombstones ADD PRIMARY KEY (tenant_id, username);
                 END IF;
               END $$;`
+      },
+      {
+        tbl: "whatsapp_sessions",
+        sql: `ALTER TABLE whatsapp_sessions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+              DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+              BEGIN
+                SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+                  FROM pg_constraint WHERE conrelid = 'whatsapp_sessions'::regclass AND contype = 'p' LIMIT 1;
+                IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+                  EXECUTE format('ALTER TABLE whatsapp_sessions DROP CONSTRAINT %I', pk_name);
+                  ALTER TABLE whatsapp_sessions ADD PRIMARY KEY (tenant_id, key);
+                END IF;
+              END $$;
+              CREATE INDEX IF NOT EXISTS idx_whatsapp_sessions_tenant ON whatsapp_sessions (tenant_id);`
+      },
+      {
+        tbl: "whatsapp_socket_lease",
+        sql: `ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+              ALTER TABLE whatsapp_socket_lease ADD COLUMN IF NOT EXISTS owner_token TEXT;
+              DO $$ DECLARE pk_name TEXT; pk_def TEXT;
+              BEGIN
+                SELECT conname, pg_get_constraintdef(oid) INTO pk_name, pk_def
+                  FROM pg_constraint WHERE conrelid = 'whatsapp_socket_lease'::regclass AND contype = 'p' LIMIT 1;
+                IF pk_name IS NOT NULL AND pk_def NOT ILIKE '%tenant_id%' THEN
+                  EXECUTE format('ALTER TABLE whatsapp_socket_lease DROP CONSTRAINT %I', pk_name);
+                  ALTER TABLE whatsapp_socket_lease ADD PRIMARY KEY (tenant_id, lock_key);
+                END IF;
+              END $$;
+              CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease_tenant ON whatsapp_socket_lease (tenant_id);`
+      },
+      {
+        tbl: "whatsapp_connection_events",
+        sql: `ALTER TABLE whatsapp_connection_events ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+              CREATE INDEX IF NOT EXISTS idx_whatsapp_connection_events_tenant ON whatsapp_connection_events (tenant_id, created_at DESC);`
       }
     ];
 
