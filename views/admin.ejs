@@ -2064,6 +2064,7 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
+                    <li><a href="/admin/reports/usage" data-rbac-roles="super_admin,tenant_admin,admin,staff"><i class="bi bi-graph-up-arrow me-2"></i><span data-key="usage_analytics">Usage Analytics</span></a></li>
                     <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
                     <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
                     <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
@@ -3488,7 +3489,7 @@
             if(!container)return false;
             container.style.display='block';if(typeof closeSidebarMobile==='function')closeSidebarMobile();
             safeSetText('pageTitle',title||'Vouchers & Cleanup');
-            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong><div class="small text-muted mt-1">Calendar validity · First login starts the timer · Expired credentials are evicted</div></div><div class="d-flex flex-wrap gap-2 ms-auto"><button class="btn btn-outline-secondary btn-sm" onclick="window.loadHotspotVoucherRecords(\'all\',\'All Hotspot Users\')">All Users</button><button class="btn btn-outline-success btn-sm" onclick="window.loadHotspotVoucherRecords(\'online\',\'Online Hotspot Users\')">Online</button><button class="btn btn-outline-primary btn-sm" onclick="window.loadHotspotVoucherRecords(\'active\',\'Active Offline Users\')">Active</button><button class="btn btn-outline-secondary btn-sm" onclick="window.loadHotspotVoucherRecords(\'offline\',\'Offline Hotspot Users\')">Offline</button><button class="btn btn-outline-danger btn-sm" onclick="window.loadHotspotVoucherRecords(\'expired\',\'Expired Hotspot Users\')">Expired</button><button class="btn btn-outline-warning btn-sm" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button class="btn btn-outline-warning btn-sm" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Cleanup Pending\')">Cleanup Pending</button></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type</th><th>Phone</th><th>Voucher PIN / Username</th><th>Password</th><th>MAC Address</th><th>Profile</th><th>Validity</th><th>First Login</th><th>Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>';
+            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong><div class="small text-muted mt-1">Calendar validity · First login starts the timer · Expired credentials are evicted</div></div><div class="d-flex flex-wrap gap-2 ms-auto"><a href="/admin/reports/usage?type=hotspot" class="btn btn-outline-success btn-sm" title="Hotspot data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a><button class="btn btn-outline-secondary btn-sm" onclick="window.loadHotspotVoucherRecords(\'all\',\'All Hotspot Users\')">All Users</button><button class="btn btn-outline-success btn-sm" onclick="window.loadHotspotVoucherRecords(\'online\',\'Online Hotspot Users\')">Online</button><button class="btn btn-outline-primary btn-sm" onclick="window.loadHotspotVoucherRecords(\'active\',\'Active Offline Users\')">Active</button><button class="btn btn-outline-secondary btn-sm" onclick="window.loadHotspotVoucherRecords(\'offline\',\'Offline Hotspot Users\')">Offline</button><button class="btn btn-outline-danger btn-sm" onclick="window.loadHotspotVoucherRecords(\'expired\',\'Expired Hotspot Users\')">Expired</button><button class="btn btn-outline-warning btn-sm" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button class="btn btn-outline-warning btn-sm" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Cleanup Pending\')">Cleanup Pending</button></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type</th><th>Phone</th><th>Voucher PIN / Username</th><th>Password</th><th>MAC Address</th><th>Profile</th><th>Validity</th><th>First Login</th><th>Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>';
             if(typeof window.markHotspotHubTab==='function')window.markHotspotHubTab(window.__hotspotVoucherFilter);
             try{
                 const data=await jsonFetch('/api/hotspot/voucher-records?status='+encodeURIComponent(filter||'all'));
@@ -8758,6 +8759,229 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             await loadData();
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
         };
+        window.loadUsageAnalyticsModule = async function loadUsageAnalyticsModule(initialType) {
+            purgeStuckBackdrops();
+            const lang = localStorage.getItem('faz_preferred_lang') || 'en';
+            const dict = translations[lang] || translations.en || {};
+            const tr = (key, fallback) => dict[key] || fallback;
+            setPageTitleSafe(tr('usage_analytics', 'Usage Analytics'));
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            dynamic.hidden = false;
+            const esc = escapeHtml;
+            const state = {
+                type: initialType === 'hotspot' ? 'hotspot' : 'pppoe',
+                period: 'today', startDate: '', endDate: '',
+                popId: '', search: '', sort: 'desc', page: 1, limit: 50,
+                pops: [], maxTotal: 0
+            };
+            const fmtBytes = (value) => {
+                let bytes = Number(value || 0);
+                if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+                const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+                let unit = 0;
+                while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+                const text = unit <= 2 ? bytes.toFixed(unit === 2 ? 1 : 0) : bytes.toFixed(2);
+                return text.replace(/\.0+$/, '') + ' ' + units[unit];
+            };
+            const periodPills = [
+                ['today', tr('usage_today', 'Today')],
+                ['yesterday', tr('usage_yesterday', 'Yesterday')],
+                ['month', tr('usage_this_month', 'This Month')],
+                ['30d', tr('usage_last_30_days', 'Last 30 Days')],
+                ['custom', tr('usage_custom', 'Custom')]
+            ];
+            dynamic.innerHTML = `<section class="admin-view p-3" id="usageAnalyticsView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold text-uppercase">${esc(tr('report', 'Report'))}</div>
+                  <h3 class="mb-1">${esc(tr('usage_analytics', 'Usage Analytics'))}</h3>
+                  <div class="text-muted small" id="uaRangeLabel"></div>
+                </div>
+                <button type="button" class="btn btn-success btn-sm" id="uaExportBtn"><i class="bi bi-download me-1"></i>${esc(tr('usage_export_csv', 'Export CSV'))}</button>
+              </div>
+              <div class="d-flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Usage type">
+                <button type="button" class="btn btn-sm" id="uaTabPppoe" role="tab"><i class="bi bi-router me-1"></i>${esc(tr('usage_pppoe', 'PPPoE Usage'))}</button>
+                <button type="button" class="btn btn-sm" id="uaTabHotspot" role="tab"><i class="bi bi-wifi me-1"></i>${esc(tr('usage_hotspot', 'Hotspot Usage'))}</button>
+              </div>
+              <div class="card border-0 shadow-sm mb-3"><div class="card-body py-3">
+                <div class="d-flex flex-wrap align-items-end gap-2">
+                  <div class="d-flex flex-wrap gap-1" id="uaPeriodPills">
+                    ${periodPills.map(([value, label]) => `<button type="button" class="btn btn-sm btn-outline-success" data-ua-period="${value}">${esc(label)}</button>`).join('')}
+                  </div>
+                  <div id="uaCustomWrap" class="d-none flex-wrap align-items-end gap-2">
+                    <div><label class="form-label small fw-semibold mb-1" for="uaStartDate">${esc(tr('start_date', 'Start Date'))}</label><input type="date" class="form-control form-control-sm" id="uaStartDate"></div>
+                    <div><label class="form-label small fw-semibold mb-1" for="uaEndDate">${esc(tr('end_date', 'End Date'))}</label><input type="date" class="form-control form-control-sm" id="uaEndDate"></div>
+                    <button type="button" class="btn btn-sm btn-success" id="uaCustomApply">${esc(tr('apply', 'Apply'))}</button>
+                  </div>
+                  <div class="ms-md-auto d-flex flex-wrap gap-2">
+                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:210px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
+                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:150px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option></select>
+                    <select class="form-select form-select-sm" id="uaSort" style="min-width:140px" aria-label="Sort">
+                      <option value="desc">${esc(tr('usage_sort_highest', 'Highest first'))}</option>
+                      <option value="asc">${esc(tr('usage_sort_lowest', 'Lowest first'))}</option>
+                    </select>
+                  </div>
+                </div>
+              </div></div>
+              <div id="uaFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+              <div class="row g-3 mb-3" id="uaKpiRow"></div>
+              <div class="card border-0 shadow-sm">
+                <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                  <thead class="table-light" id="uaTableHead"></thead>
+                  <tbody id="uaTableBody"><tr><td class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr></tbody>
+                </table></div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3">
+                  <div class="small text-muted" id="uaPageInfo"></div>
+                  <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="uaPrevPage"><i class="bi bi-chevron-left"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="uaNextPage"><i class="bi bi-chevron-right"></i></button>
+                  </div>
+                </div>
+              </div>
+            </section>`;
+
+            const params = (extra) => {
+                const p = new URLSearchParams({ type: state.type, period: state.period, sort: state.sort });
+                if (state.period === 'custom') { p.set('startDate', state.startDate); p.set('endDate', state.endDate); }
+                if (state.popId) p.set('popId', state.popId);
+                if (state.search) p.set('search', state.search);
+                Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+                return p;
+            };
+            const syncControls = () => {
+                const pppoeTab = document.getElementById('uaTabPppoe');
+                const hotspotTab = document.getElementById('uaTabHotspot');
+                if (pppoeTab) { pppoeTab.className = 'btn btn-sm ' + (state.type === 'pppoe' ? 'btn-success' : 'btn-outline-success'); pppoeTab.setAttribute('aria-selected', state.type === 'pppoe' ? 'true' : 'false'); }
+                if (hotspotTab) { hotspotTab.className = 'btn btn-sm ' + (state.type === 'hotspot' ? 'btn-success' : 'btn-outline-success'); hotspotTab.setAttribute('aria-selected', state.type === 'hotspot' ? 'true' : 'false'); }
+                document.querySelectorAll('[data-ua-period]').forEach(btn => {
+                    const active = btn.dataset.uaPeriod === state.period;
+                    btn.classList.toggle('btn-success', active);
+                    btn.classList.toggle('btn-outline-success', !active);
+                });
+                const customWrap = document.getElementById('uaCustomWrap');
+                if (customWrap) { customWrap.classList.toggle('d-none', state.period !== 'custom'); customWrap.classList.toggle('d-flex', state.period === 'custom'); }
+            };
+            const kpiCard = (label, value, sub, icon) => `<div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted fw-semibold"><i class="bi ${icon} me-1 text-success"></i>${esc(label)}</div>
+                <div class="fs-4 fw-bold mt-1">${esc(value)}</div>
+                <div class="small text-muted">${esc(sub || '')}</div></div></div></div>`;
+            const renderData = (data) => {
+                const summary = data.summary || {};
+                const rows = Array.isArray(data.rows) ? data.rows : [];
+                state.maxTotal = rows.reduce((max, r) => Math.max(max, Number(r.total_bytes || 0)), 0);
+                const rangeLabel = document.getElementById('uaRangeLabel');
+                if (rangeLabel && data.range) rangeLabel.textContent = data.range.startDate === data.range.endDate ? data.range.startDate : data.range.startDate + ' → ' + data.range.endDate;
+                const top = summary.top_consumer;
+                const topName = top ? (top.full_name || top.customer_name || top.username || '—') : '—';
+                const kpiRow = document.getElementById('uaKpiRow');
+                if (kpiRow) kpiRow.innerHTML =
+                    kpiCard(tr('usage_total_download', 'Total Download'), fmtBytes(summary.total_download_bytes), '', 'bi-arrow-down-circle') +
+                    kpiCard(tr('usage_total_upload', 'Total Upload'), fmtBytes(summary.total_upload_bytes), '', 'bi-arrow-up-circle') +
+                    kpiCard(tr('usage_combined', 'Combined Traffic'), fmtBytes(summary.total_bytes), Number(summary.active_consumers_count || 0) + ' ' + tr('usage_active_consumers', 'Active consumers'), 'bi-activity') +
+                    kpiCard(tr('usage_top_consumer', 'Top Data Consumer'), top ? fmtBytes(top.total_bytes) : '—', topName + (top && top.username ? ' (' + top.username + ')' : ''), 'bi-trophy');
+                const head = document.getElementById('uaTableHead');
+                const body = document.getElementById('uaTableBody');
+                const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                if (body) {
+                    if (!rows.length) {
+                        body.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
+                    } else {
+                        body.innerHTML = rows.map((row, index) => {
+                            const name = row.full_name || row.customer_name || row.username || '—';
+                            const nameCell = state.type === 'pppoe' && row.customer_id
+                                ? `<a href="/admin/customers/${encodeURIComponent(row.customer_id)}" class="fw-semibold text-decoration-none">${esc(name)}</a>`
+                                : `<span class="fw-semibold">${esc(name)}</span>`;
+                            const pct = state.maxTotal > 0 ? Math.max(2, Math.round(Number(row.total_bytes || 0) / state.maxTotal * 100)) : 0;
+                            const quotaCell = state.type === 'hotspot'
+                                ? `<td class="text-end">${Number(row.quota_bytes || 0) > 0 ? esc(fmtBytes(row.quota_bytes)) : esc(tr('usage_unlimited', 'Unlimited'))}</td>` : '';
+                            const onlineBadge = row.is_online
+                                ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
+                                : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
+                            return `<tr>
+                              <td class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
+                              <td>${nameCell}<div class="small text-muted">${esc(row.username || '')}${row.phone ? ' · ' + esc(row.phone) : ''}</div></td>
+                              <td><span class="badge text-bg-light border">${esc(row.pop_name || '—')}</span><div class="small text-muted mt-1">${esc(row.package_name || row.profile || '')}</div></td>
+                              <td class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
+                              <td class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
+                              <td><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
+                              ${quotaCell}
+                              <td>${onlineBadge}</td>
+                            </tr>`;
+                        }).join('');
+                    }
+                }
+                const pagination = data.pagination || {};
+                const pageInfo = document.getElementById('uaPageInfo');
+                if (pageInfo) pageInfo.textContent = (pagination.total_rows || 0) + ' · ' + state.page + ' / ' + (pagination.total_pages || 1);
+                const prev = document.getElementById('uaPrevPage');
+                const next = document.getElementById('uaNextPage');
+                if (prev) prev.disabled = state.page <= 1;
+                if (next) next.disabled = state.page >= (pagination.total_pages || 1);
+                if (Array.isArray(data.pops)) {
+                    const popSelect = document.getElementById('uaPopFilter');
+                    if (popSelect && popSelect.options.length <= 1) {
+                        data.pops.forEach(pop => {
+                            const option = document.createElement('option');
+                            option.value = String(pop.id);
+                            option.textContent = pop.name;
+                            popSelect.appendChild(option);
+                        });
+                        popSelect.value = state.popId;
+                    }
+                }
+            };
+            let requestSeq = 0;
+            const loadData = async () => {
+                const seq = ++requestSeq;
+                const feedback = document.getElementById('uaFeedback');
+                if (feedback) feedback.textContent = '';
+                syncControls();
+                try {
+                    const data = await jsonFetch('/api/reports/usage-analytics?' + params({ page: state.page, limit: state.limit }).toString());
+                    if (seq !== requestSeq) return;
+                    if (!data || data.success === false) throw new Error(data?.message || 'Unable to load usage analytics.');
+                    renderData(data);
+                } catch (error) {
+                    if (seq !== requestSeq) return;
+                    if (feedback) feedback.innerHTML = '<span class="text-danger">' + esc(error.message || 'Unable to load usage analytics.') + '</span>';
+                    const body = document.getElementById('uaTableBody');
+                    if (body) body.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
+                }
+            };
+            document.getElementById('uaTabPppoe')?.addEventListener('click', () => { state.type = 'pppoe'; state.page = 1; void loadData(); });
+            document.getElementById('uaTabHotspot')?.addEventListener('click', () => { state.type = 'hotspot'; state.page = 1; void loadData(); });
+            document.querySelectorAll('[data-ua-period]').forEach(btn => btn.addEventListener('click', () => {
+                state.period = btn.dataset.uaPeriod;
+                state.page = 1;
+                if (state.period === 'custom') { syncControls(); return; }
+                void loadData();
+            }));
+            document.getElementById('uaCustomApply')?.addEventListener('click', () => {
+                state.startDate = document.getElementById('uaStartDate')?.value || '';
+                state.endDate = document.getElementById('uaEndDate')?.value || '';
+                state.page = 1;
+                void loadData();
+            });
+            let searchTimer = null;
+            document.getElementById('uaSearch')?.addEventListener('input', (event) => {
+                window.clearTimeout(searchTimer);
+                searchTimer = window.setTimeout(() => { state.search = event.target.value.trim(); state.page = 1; void loadData(); }, 350);
+            });
+            document.getElementById('uaPopFilter')?.addEventListener('change', (event) => { state.popId = event.target.value; state.page = 1; void loadData(); });
+            document.getElementById('uaSort')?.addEventListener('change', (event) => { state.sort = event.target.value; state.page = 1; void loadData(); });
+            document.getElementById('uaPrevPage')?.addEventListener('click', () => { if (state.page > 1) { state.page--; void loadData(); } });
+            document.getElementById('uaNextPage')?.addEventListener('click', () => { state.page++; void loadData(); });
+            document.getElementById('uaExportBtn')?.addEventListener('click', () => {
+                window.location.assign('/api/reports/usage-analytics?' + params({ format: 'csv' }).toString());
+            });
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+            await loadData();
+        };
         window.loadTenantWorkspaceWidget = async function loadTenantWorkspaceWidget() {
             const host = document.getElementById('tenantWorkspaceWidgetHost');
             if (!host) return;
@@ -10760,6 +10984,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                                     </div>
                                 </div>
                                 <div class="customer-toolbar-actions">
+                                    <a href="/admin/reports/usage?type=pppoe" class="btn btn-outline-success btn-sm" title="PPPoE data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a>
                                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="document.getElementById('customerImportFile').click()" title="Choose a customer CSV file"><i class="bi bi-upload me-1"></i>Import</button>
                                     <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportAllCustomersCsv()" title="Export customer records to CSV"><i class="bi bi-download me-1"></i>Export</button>
@@ -13717,6 +13942,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (route.view === 'vpn-port-forwarding') return { view: 'vpn-port-forwarding' };
                 if (route.view === 'ipdr-reports') return { view: 'ipdr-reports' };
                 if (route.view === 'cash-handovers') return { view: 'cash-handovers' };
+                if (route.view === 'usage-analytics') return { view: 'usage-analytics', type: String(route.type || '') === 'hotspot' ? 'hotspot' : 'pppoe' };
                 if (route.view === 'stock-inventory') return { view: 'stock-inventory' };
                 if (route.view === 'saas-tenants') return { view: 'saas-tenants' };
                 if (['devices', 'packages', 'ip-pools', 'staff', 'audit', 'maps', 'connection-requests', 'mac-reset-requests', 'package-change-requests'].indexOf(route.view) !== -1) {
@@ -13798,6 +14024,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/resellers/accounts': { view: 'reseller-accounts' },
                     '/admin/reports/ipdr': { view: 'ipdr-reports' },
                     '/admin/reports/cash-handovers': { view: 'cash-handovers' },
+                    '/admin/reports/usage': { view: 'usage-analytics' },
                     '/admin/operations/stock-inventory': { view: 'stock-inventory' },
                     '/admin/saas/tenants': { view: 'saas-tenants' }
                 };
@@ -13806,6 +14033,10 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             function readRoute() {
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
                 const pathRoute = routeFromPath(path);
+                if (pathRoute && pathRoute.view === 'usage-analytics') {
+                    const typeParam = new URLSearchParams(window.location.search).get('type');
+                    return cleanRoute({ view: 'usage-analytics', type: typeParam === 'hotspot' ? 'hotspot' : 'pppoe' });
+                }
                 if (pathRoute) return pathRoute;
                 if (path === '/admin' && window.location.hash === '#hotspot-webhook') return { view: 'page', page: 'general-settings' };
                 if (/^\/admin(?:\/|$)/.test(path) && path !== '/admin') return { view: 'not-found', path };
@@ -13894,6 +14125,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'vpn-port-forwarding') return '/admin/vpn/port-forwarding';
                 if (normalized.view === 'ipdr-reports') return '/admin/reports/ipdr';
                 if (normalized.view === 'cash-handovers') return '/admin/reports/cash-handovers';
+                if (normalized.view === 'usage-analytics') return '/admin/reports/usage' + (normalized.type === 'hotspot' ? '?type=hotspot' : '');
                 if (normalized.view === 'stock-inventory') return '/admin/operations/stock-inventory';
                 if (normalized.view === 'saas-tenants') return '/admin/saas/tenants';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
@@ -13988,6 +14220,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'network-diagram': return callIfAvailable('loadNetworkDiagram');
                     case 'ipdr-reports': return callIfAvailable('loadIpdrReportsModule');
                     case 'cash-handovers': return callIfAvailable('loadCashHandoverModule');
+                    case 'usage-analytics': return callIfAvailable('loadUsageAnalyticsModule', [r.type || 'pppoe']);
                     case 'stock-inventory': return callIfAvailable('loadStockInventoryModule');
                     case 'saas-tenants': return callIfAvailable('loadSaasTenantsModule');
                     case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
@@ -14111,6 +14344,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'loadNetworkDiagram': return { view: 'network-diagram' };
                     case 'loadNetworkMonitor': return { view: 'monitor', mode: String(args[0] || 'online') === 'usage' ? 'usage' : 'online' };
                     case 'loadAccountDashboard': return { view: 'account-dashboard' };
+                    case 'loadUsageAnalyticsModule': return { view: 'usage-analytics', type: args[0] === 'hotspot' ? 'hotspot' : 'pppoe' };
                     case 'loadVpnModule': return { view: 'vpn' };
                     case 'loadPortForwarding': return { view: 'vpn-port-forwarding' };
                     default: return null;
@@ -14150,7 +14384,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadHotspotProfiles', 'loadHotspotServerProfiles', 'loadVoucherGeneratorSection', 'loadHotspotVoucherRecords',
                 'loadHotspotVoucherSales', 'loadDevices', 'loadPlanPackages', 'loadIpPools',
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs',
-                'loadGoogleMapTracking', 'loadSupportTickets', 'loadHRModule', 'loadNetworkDiagram', 'loadNetworkMonitor', 'loadAccountDashboard', 'loadVpnModule', 'loadPortForwarding'
+                'loadGoogleMapTracking', 'loadSupportTickets', 'loadHRModule', 'loadNetworkDiagram', 'loadNetworkMonitor', 'loadAccountDashboard', 'loadVpnModule', 'loadPortForwarding', 'loadUsageAnalyticsModule'
             ].forEach(wrapNavigation);
 
             window.__fazRestoreAdminRoute = function() {

@@ -5,7 +5,7 @@
   const currentUserId=Number(body.dataset.adminId||0);
   const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
     ?new Set(['Dashboard','Customer','Report','Payments','Account & Support','Staff Management'])
-    :new Set(['Dashboard','Customer','Account & Support']);
+    :new Set(['Dashboard','Customer','Report','Account & Support']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function applyRoleNavigation(){
     document.querySelectorAll('#sidebar > .sidebar-menu > .menu-item').forEach(item=>{
@@ -18,6 +18,11 @@
         });
         if(label==='Customer') item.querySelectorAll('.submenu > li').forEach(li=>{
           if(/add customer|due collection/i.test(li.textContent||'')) li.hidden=true;
+        });
+        // Staff may open Usage Analytics only; the other Report pages stay admin-only.
+        if(label==='Report') item.querySelectorAll('.submenu > li').forEach(li=>{
+          const href=li.querySelector('a')?.getAttribute('href')||'';
+          if(href!=='/admin/reports/usage') li.hidden=true;
         });
       }
     });
