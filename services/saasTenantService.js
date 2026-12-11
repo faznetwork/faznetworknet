@@ -677,6 +677,118 @@ async function getTenantWorkspaceStatus(tenantId, deps = {}) {
   };
 }
 
+// Full tenant delete: subdomain + every tenant-scoped row + tenant users.
+// Irreversible. Guarded by root super_admin route + typed slug confirmation.
+// Runs unscoped (root ALS would otherwise rewrite tenant_id to 1) in ONE
+// transaction: any failure rolls everything back, nothing half-deleted.
+const APPEND_ONLY_TRIGGERS = [
+  ["reseller_ledger_entries", "trg_reseller_ledger_no_update"],
+  ["reseller_ledger_entries", "trg_reseller_ledger_append_only"],
+  ["customer_wallet_ledger", "trg_customer_wallet_ledger_append_only"]
+];
+
+async function deleteTenant(tenantId, confirmSlug, deps = {}) {
+  const dbModule = deps.db || db;
+  const id = Number.parseInt(String(tenantId), 10);
+  if (!Number.isInteger(id) || id <= 1) {
+    throw Object.assign(new Error("Valid non-root tenant ID is required."), { statusCode: 400 });
+  }
+  return tenantContext.runUnscoped(async () => {
+    const found = await dbModule.query(
+      "SELECT id, slug, name, subdomain, is_root FROM tenants WHERE id = $1 LIMIT 1", [id]
+    );
+    const tenant = found.rows?.[0];
+    if (!tenant || tenant.is_root) {
+      throw Object.assign(new Error("Tenant not found or cannot delete root tenant."), { statusCode: 404 });
+    }
+    if (String(confirmSlug || "").trim().toLowerCase() !== String(tenant.slug).toLowerCase()) {
+      throw Object.assign(new Error("Type the tenant slug exactly to confirm full deletion."), { statusCode: 400, code: "CONFIRM_SLUG_MISMATCH" });
+    }
+
+    const summary = await dbModule.withTransaction(async (client) => {
+      // Append-only ledger triggers reject DELETE; disable only those named
+      // triggers for this transaction, re-enable before commit.
+      for (const [table, trigger] of APPEND_ONLY_TRIGGERS) {
+        await client.query(
+          `DO $$ BEGIN
+             IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${table}'::regclass AND tgname = '${trigger}') THEN
+               EXECUTE 'ALTER TABLE public.${table} DISABLE TRIGGER ${trigger}';
+             END IF;
+           EXCEPTION WHEN undefined_table THEN NULL;
+           END $$`
+        );
+      }
+
+      const tablesRes = await client.query(
+        `SELECT table_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND column_name = 'tenant_id' AND table_name <> 'tenants'
+          ORDER BY table_name ASC`
+      );
+      const tables = (tablesRes.rows || []).map((r) => r.table_name)
+        .filter((name) => /^[a-z_][a-z0-9_]*$/.test(name));
+
+      const deleted = {};
+      let pending = [...tables];
+      // FK order is unknown across ~90 tables: delete in passes, rolling
+      // back to a savepoint on FK violations, until every table is cleared.
+      for (let pass = 0; pass <= tables.length && pending.length; pass += 1) {
+        const retry = [];
+        let progress = false;
+        for (const table of pending) {
+          await client.query("SAVEPOINT tenant_delete_sp");
+          try {
+            const res = await client.query(`DELETE FROM public."${table}" WHERE tenant_id = $1`, [id]);
+            await client.query("RELEASE SAVEPOINT tenant_delete_sp");
+            deleted[table] = Number(res.rowCount || 0);
+            progress = true;
+          } catch (error) {
+            await client.query("ROLLBACK TO SAVEPOINT tenant_delete_sp");
+            await client.query("RELEASE SAVEPOINT tenant_delete_sp");
+            if (error.code === "23503") { retry.push(table); continue; }
+            throw error;
+          }
+        }
+        pending = retry;
+        if (!progress) break;
+      }
+      if (pending.length) {
+        throw Object.assign(
+          new Error("Tenant data could not be fully deleted (blocked tables: " + pending.join(", ") + "). Nothing was deleted."),
+          { statusCode: 409, code: "TENANT_DELETE_BLOCKED" }
+        );
+      }
+
+      // Sessions carry tenant/user in JSON, no tenant_id column.
+      await client.query(
+        "DELETE FROM session WHERE (sess->>'tenantId') = $1 OR (sess->'auth'->>'tenantId') = $1",
+        [String(id)]
+      ).catch(() => {});
+
+      for (const [table, trigger] of APPEND_ONLY_TRIGGERS) {
+        await client.query(
+          `DO $$ BEGIN
+             IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${table}'::regclass AND tgname = '${trigger}') THEN
+               EXECUTE 'ALTER TABLE public.${table} ENABLE TRIGGER ${trigger}';
+             END IF;
+           EXCEPTION WHEN undefined_table THEN NULL;
+           END $$`
+        );
+      }
+
+      const removed = await client.query(
+        "DELETE FROM tenants WHERE id = $1 AND is_root = FALSE RETURNING id, slug, name, subdomain", [id]
+      );
+      if (!removed.rows?.length) {
+        throw Object.assign(new Error("Tenant not found or cannot delete root tenant."), { statusCode: 404 });
+      }
+      return { tenant: removed.rows[0], deleted };
+    });
+
+    invalidateTenantCache();
+    return summary;
+  });
+}
+
 module.exports = {
   normalizeSlug,
   normalizeEmail,
@@ -691,6 +803,7 @@ module.exports = {
   acceptTenantInvite,
   renewTenant,
   setTenantStatus,
+  deleteTenant,
   updateTenant,
   listTenants,
   getTenantWorkspaceStatus
