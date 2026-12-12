@@ -8,7 +8,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ADMIN = fs.readFileSync(path.resolve(__dirname, '../views/admin.ejs'), 'utf8');
+// P0: inline admin JS extracted to public/js/admin-app.js (+ early/css/tokens).
+const ADMIN = (fs.readFileSync(path.resolve(__dirname, '../views/admin.ejs'), 'utf8')
+  + "\n" + fs.readFileSync(path.resolve(__dirname, '../public/css/admin-app.css'), 'utf8')
+  + "\n" + fs.readFileSync(path.resolve(__dirname, '../public/css/faz-tokens.css'), 'utf8')
+  + "\n" + fs.readFileSync(path.resolve(__dirname, '../public/js/admin-app-early.js'), 'utf8')
+  + "\n" + fs.readFileSync(path.resolve(__dirname, '../public/js/admin-app.js'), 'utf8'));
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));

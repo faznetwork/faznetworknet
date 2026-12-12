@@ -18,7 +18,7 @@ const STANDALONE_ADMIN_PAGES = new Set([
 ]);
 
 test("every sidebar /admin/... link in views/admin.ejs maps cleanly through routeFromPath, cleanRoute, routeUrl, and dispatchRoute", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
 
   const sbStart = admin.indexOf('id="sidebar"');

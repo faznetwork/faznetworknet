@@ -119,7 +119,11 @@ test("i18n helper and locale dictionaries are served cleanly over HTTP", async (
 
 test("every target template includes the i18n helper and a language toggle", () => {
   for (const rel of PORTAL_TEMPLATES) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    let src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    // P0: public pages get header (and its langSelect) from the shared partial.
+    if (src.includes("partials/public-header")) {
+      src += "\n" + fs.readFileSync(path.join(ROOT, "views/partials/public-header.ejs"), "utf8");
+    }
     assert.ok(src.includes('/js/i18n.js'), `${rel} must load /js/i18n.js`);
     // The toggle lives in the template itself, or (reseller workspace pages) in the
     // shared topbar partial that the page includes.
@@ -151,7 +155,7 @@ test("every data-key used in the templates exists in both dictionaries", () => {
 });
 
 test("admin panel is wired to the centralized engine (no inline dictionary)", () => {
-  const src = fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8");
+  const src = (fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(src.includes('<script src="/js/i18n.js"></script>'), "admin.ejs must load the centralized helper");
   assert.ok(src.includes("window.FazI18n"), "admin.ejs must reference the FazI18n engine");
   assert.ok(!src.includes("const translations = {"), "admin.ejs must not keep the old inline translations object");

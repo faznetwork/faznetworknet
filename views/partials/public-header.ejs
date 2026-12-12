@@ -1,0 +1,36 @@
+<%
+// Self-contained: EJS includes do not inherit const declarations from the
+// parent template, so derive branding here from brandSettings locals.
+const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
+const brandName=String(brand.company_name||"FAZ NETWORK");
+const brandTagline=String(brand.company_tagline||"").trim();
+const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:""));
+const safeSupportHours=String(brand.support_hours||"");
+const safeWhatsapp=String(brand.whatsapp_number||"").replace(/\D/g,"");
+const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?helpline:""));
+const safeBtrc=String(brand.btrc_license_number||"");
+const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
+const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+%>
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
+    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
+    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold <%= (typeof navMuted!=="undefined"&&navMuted)?"text-slate-600":"text-slate-700" %> md:flex">
+      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>"<% if(typeof dataKeys!=="undefined"&&dataKeys){ %> data-key="packages"<% } %>>Packages</a>
+      <a href="/coverage" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/coverage') ? ' nav-active' : '' %>">Coverage</a>
+      <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
+      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>"<% if(typeof dataKeys!=="undefined"&&dataKeys){ %> data-key="support"<% } %>>Support</a>
+      <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
+      <% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><a href="/saas-pricing" class="hover:text-blue-700<%= (typeof saasActive!=="undefined"&&saasActive)?' nav-active':'' %>" data-i18n="saas_pricing_nav">SaaS Pricing</a><% } %>
+    </nav>
+    <div id="landingCtas" class="flex items-center gap-2">
+      <% if (typeof langSelectId !== "undefined" && langSelectId === "saasLangSelect") { %><select id="saasLangSelect" aria-label="Language" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold bg-white text-slate-800">
+        <option value="en">English</option>
+        <option value="bn">বাংলা</option>
+      </select><% } else if (typeof langSelectId !== "undefined" && langSelectId === "langSelect") { %><select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><% } %>
+      <a href="/payment" class="online-payment-cta" aria-label="Online Payment"><% if(typeof dataKeys!=="undefined"&&dataKeys){ %><span data-key="online_payment">Online Payment</span><% } else { %>Online Payment<% } %> ↗</a>
+      <% if (typeof customerLoginButton !== "undefined" && customerLoginButton) { %><button id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</button><% } else { %><a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a><% } %>
+    </div>
+  </div>
+</header>

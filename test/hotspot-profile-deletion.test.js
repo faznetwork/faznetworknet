@@ -73,7 +73,7 @@ test("RouterOS in-use removal rejection is translated to a clear conflict", asyn
 test("controller and UI protect default profile and do not optimistically remove failed deletions", () => {
   const root = path.resolve(__dirname, "..");
   const controller = fs.readFileSync(path.join(root, "controllers/hotspotController.js"), "utf8");
-  const admin = fs.readFileSync(path.join(root, "views/admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(root, "views/admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   const handlerStart = controller.indexOf("async function deleteProfile(req,res)");
   const handlerEnd = controller.indexOf("\nlet hotspotListCache", handlerStart);
   const handler = controller.slice(handlerStart, handlerEnd);

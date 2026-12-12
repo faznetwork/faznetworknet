@@ -129,7 +129,7 @@ test("list() never returns the stale 10.81 placeholder values",async()=>{
 // and the card totals use the frontend countRange() in views/admin.ejs.
 // Extract both helpers from the shipped file and test them for real.
 function loadCountRange(){
-  const adminSrc=fs.readFileSync(path.resolve(__dirname,"../views/admin.ejs"),"utf8");
+  const adminSrc=(fs.readFileSync(path.resolve(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   const lines=adminSrc.split("\n");
   const ipNumLine=lines.find(l=>l.includes("const ipNum=function"));
   const countRangeLine=lines.find(l=>l.includes("const countRange=function"));

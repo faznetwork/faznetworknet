@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const adminView = read('views/admin.ejs').replace(/\r\n/g, '\n');
+const adminView = (read('views/admin.ejs') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8")).replace(/\r\n/g, '\n');
 const routerRoutes = read('routes/routerDeviceRoutes.js');
 
 const devicesStart = adminView.indexOf('window.loadDevices = loadDevices;');
@@ -67,11 +67,11 @@ test('the lifecycle endpoints remain registered on the existing MikroTik router'
 
 test('the complete devices view and router modal scripts parse as JavaScript', () => {
   assert.doesNotThrow(() => new vm.Script(devicesView));
-  const modalStart = adminView.indexOf("<script>\n    (function(){\n      const form=document.getElementById('mikrotikAddRouterForm');");
-  const modalEnd = adminView.indexOf('</script>', modalStart);
-  assert.ok(modalStart >= 0 && modalEnd > modalStart, 'router modal script boundaries must exist');
-  const modalScript = adminView.slice(modalStart + '<script>'.length, modalEnd);
-  assert.doesNotThrow(() => new vm.Script(modalScript));
+  // P0: modal script extracted to public/js/admin-app.js; parse the whole
+  // extracted file (superset of the old inline modal script block).
+  assert.ok(adminView.includes("(function(){\n      const form=document.getElementById('mikrotikAddRouterForm');"), 'router modal script must exist in extracted admin JS');
+  const adminAppJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
+  assert.doesNotThrow(() => new vm.Script(adminAppJs));
 });
 
 test('MikroTik Management does not expose or invoke the deprecated cloud-incompatible discovery endpoint', () => {

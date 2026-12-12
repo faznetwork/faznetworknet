@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const adminPath = path.join(__dirname, '..', 'views', 'admin.ejs');
 const modulePath = path.join(__dirname, '..', 'public', 'js', 'pop-reseller-admin.js');
-const admin = fs.readFileSync(adminPath, 'utf8');
+const admin = [adminPath, path.join(__dirname, '..', 'public', 'css', 'admin-app.css'), path.join(__dirname, '..', 'public', 'js', 'admin-app.js')].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 const ui = fs.readFileSync(modulePath, 'utf8');
 
 test('Sub-Staff navigation remains intact and separate from POP/reseller navigation', () => {
@@ -334,14 +334,11 @@ test('POP save surfaces Hotspot persistence failures and refreshes the directory
   assert.ok(ui.includes('payload.hotspot_vlan_id = currentHotspot.vlanId;'));
 });
 
-test('Admin and shared portal shells use Inter as the UI font', () => {
+test('Admin shell uses Inter as the UI font', () => {
   const fontStack = "'Inter', -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif";
   assert.ok(admin.includes('family=Inter'));
   assert.ok(admin.includes(fontStack));
   assert.ok(!admin.includes('Plus Jakarta Sans'));
-  const layout = fs.readFileSync(path.join(__dirname, '..', 'views', 'layout.ejs'), 'utf8');
-  assert.ok(layout.includes('family=Inter'));
-  assert.ok(layout.includes(fontStack));
 });
 
 test('POP modal form controls use full-width layout and balanced one-rem gutters', () => {

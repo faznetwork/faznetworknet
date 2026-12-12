@@ -530,7 +530,7 @@ test("verify routes are registered for admins and resellers", () => {
 });
 
 test("admin form has Verify buttons, code boxes, badges and the mandatory submit block", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   for (const id of ["phoneVerifyBtn", "phoneVerifyBox", "phoneVerifyCode", "phoneVerifyConfirmBtn", "phoneVerifyResendBtn", "phoneVerifiedBadge", "emailVerifyBtn", "emailVerifyBox", "emailVerifyCode", "emailVerifyConfirmBtn", "emailVerifyResendBtn", "emailVerifiedBadge", "cpPhoneVerifyBtn", "cpPhoneVerifiedBadge", "cpEmailVerifyBtn", "cpEmailVerifiedBadge"]) {
     assert.ok(admin.includes('id="' + id + '"'), "admin.ejs must contain " + id);
   }

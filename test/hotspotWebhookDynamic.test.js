@@ -130,7 +130,7 @@ test("Admin voucher creation requires Customer Name and a valid 11-digit Banglad
   assert.equal(shortPhone.statusCode,400);
   assert.equal(shortPhone.body.code,"INVALID_ACCOUNT_PHONE");
 
-  const adminView=fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8");
+  const adminView=(fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminView,/id="hsCustomerName"[^>]*required/);
   assert.match(adminView,/id="hsUsername"[^>]*pattern="01\[3-9\]\[0-9\]\{8\}"[^>]*required/);
   assert.match(adminView,/id="hsNameFeedback"/);

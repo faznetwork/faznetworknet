@@ -338,7 +338,7 @@ test('customer 360 page has the support tickets section with status and note con
 });
 
 test('admin tickets view has the customer filter and the admin note field', () => {
-  const view = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  const view = (fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(view, /id="supportTicketCategoryFilter"/);
   assert.match(view, /value="customer">Customer tickets/);
   assert.match(view, /data-ticket-note=/);

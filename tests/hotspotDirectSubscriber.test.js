@@ -28,7 +28,7 @@ test("Admin Add Hotspot User is voucher-first and excludes direct-subscriber pro
 });
 
 test("Admin Add Hotspot User form omits activation mode, device MAC and manual password fields",()=>{
- const ui=read("views/admin.ejs");
+ const ui=(read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  const start=ui.indexOf("const form = document.getElementById('addHotspotUserForm')");
  const end=ui.indexOf("async function loadHotspotDashboard()",start);
  const formScript=ui.slice(start,end);
@@ -88,7 +88,7 @@ test("generated scratch vouchers persist batch IDs and can be retrieved for repr
  const controller=read("controllers/hotspotController.js");
  const generator=read("services/hotspotVoucherGenerator.js");
  const routes=read("routes/hotspotRoutes.js");
- const ui=read("views/admin.ejs");
+ const ui=(read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(schema,/ADD COLUMN IF NOT EXISTS batch_id VARCHAR\(36\)/);
  assert.match(migration,/ADD COLUMN IF NOT EXISTS batch_id VARCHAR\(36\)/);
  assert.match(controller,/hotspotVoucherGenerator\.generateVoucherBatch/);
@@ -103,7 +103,7 @@ test("generated scratch vouchers persist batch IDs and can be retrieved for repr
 
 test("unused scratch cards show PIN and password rather than a MAC in the voucher ledger",()=>{
  const controller=read("controllers/hotspotController.js");
- const ui=read("views/admin.ejs");
+ const ui=(read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(controller,/is_scratch_unused:scratchUnused/);
  assert.match(ui,/Voucher PIN \/ Username/);
  assert.match(ui,/scratchUnused\?\(v\.password\|\|'—'\):'—'/);

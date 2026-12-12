@@ -200,7 +200,7 @@ test("brand surfaces read dynamically from brandSettings (no hardcoded brand in 
   assert.match(portal, /<%= brandName %>/, "portal renders the saved brand name");
   assert.ok(!/FAZ NETWORK Wi-Fi/.test(portal), "portal JS messages must not hardcode the brand");
   // Admin: JS-rendered section eyebrows use the body dataset brand.
-  const admin = read("admin.ejs");
+  const admin = (read("admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(!/FAZ NETWORK ·/.test(admin), "admin JS eyebrows must not hardcode the brand");
   assert.match(admin, /document\.body\.dataset\.voucherBrand/, "admin eyebrows read the saved brand from the page");
   // Reseller: top-up guidance modal.

@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, "..");
 const read = p => fs.readFileSync(path.join(root, p), "utf8");
 
 test("public homepage links to the unified online payment portal", () => {
-  const view = read("views/index.ejs");
+  const view = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.match(view, /href="\/payment" class="online-payment-cta"/);
   assert.equal((view.match(/href="\/payment(?:\.html)?"/g) || []).length, 1, "homepage should have exactly one payment navigation link");
   assert.doesNotMatch(view, /online-payment-nav/);

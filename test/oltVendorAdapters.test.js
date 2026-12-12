@@ -460,7 +460,7 @@ test("testVsol on a closed port says the port did not accept a TCP connection ei
 test("OLT form is simple: only Name, Vendor, IP, Port, Username, Password, Serial, Location — no Protocol, connection mode, SNMP or OID fields", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const adminEjs = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   // The eight simple fields the form keeps.
   for (const id of ["oltName", "oltVendor", "oltManagementIp", "oltManagementPort", "oltManagementUsername", "oltManagementPassword", "oltSerialNumber", "oltLocation"]) {
     assert.ok(adminEjs.includes('id="' + id + '"'), "the OLT form must keep the " + id + " field");

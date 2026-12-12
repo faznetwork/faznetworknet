@@ -74,7 +74,7 @@ test("unknown service_type is rejected before querying transactions",async()=>{
 });
 
 test("Payments submenu and SPA route preserve dedicated service filters without page reload",()=>{
- const admin=fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8");
+ const admin=(fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(admin,/href="\/admin\/payments\/pppoe"[\s\S]*?PPPoE Payments/);
  assert.match(admin,/href="\/admin\/payments\/hotspot"[\s\S]*?Hotspot Payments/);
  assert.match(admin,/'\/admin\/payments\/pppoe': \{ view: 'payments',[^\n]*serviceType: 'pppoe' \}/);
@@ -105,7 +105,7 @@ test("PPPoE filter includes pppoe_users/customers matches when service_type is a
 });
 
 test("Customer type badge has dedicated Hotspot color and safely falls back to Unassigned",()=>{
- const admin=fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8");
+ const admin=(fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.ok(admin.includes("includes(requestedType) ? requestedType : 'unassigned'"));
  assert.ok(admin.includes("hotspot: 'bg-success'"));
  assert.ok(!admin.includes("classes.unknown"));

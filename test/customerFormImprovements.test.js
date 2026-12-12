@@ -501,7 +501,7 @@ test("check-phone routes are registered for admins and resellers", () => {
 });
 
 test("admin form merged the contact section, has the duplicate/map/OCR UI and the full reset", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(!admin.includes("Contact &amp; Notification Channels"), "the separate contact section must be gone from the Add form");
   assert.match(admin, /Required billing identity, contact email and connection date/);
   assert.ok(!admin.includes('id="customerWhatsappPhone"'), "the duplicate WhatsApp-number input must be gone");

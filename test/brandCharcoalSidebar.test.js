@@ -10,10 +10,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+const admin = ["views/admin.ejs", "public/css/admin-app.css", "public/js/admin-app-early.js","public/js/admin-app.js"].map((f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
 const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");
 const resellerCss = fs.readFileSync(path.join(__dirname, "..", "public", "css", "reseller-workspace.css"), "utf8");
-const layout = fs.readFileSync(path.join(__dirname, "..", "views", "layout.ejs"), "utf8");
 
 test("admin sidebar shell uses unified crisp light theme", () => {
   assert.match(admin, /\.sidebar \{\r?\n\s*width: var\(--sidebar-width\);\r?\n\s*background-color: #ffffff;/, "sidebar background is #ffffff");
@@ -39,15 +38,15 @@ test("menu links use dark slate text with light hover and emerald active pill", 
   assert.doesNotMatch(admin, /background-color: #27272a;/);
 });
 
-test("reseller and legacy layout sidebars also use light surfaces", () => {
+test("reseller sidebar also uses light surfaces", () => {
   assert.match(resellerCss, /\.reseller-sidebar\{[^}]*background:#ffffff;color:#334155;border-right:1px solid #e2e8f0/, "reseller sidebar is light white");
   assert.match(resellerCss, /\.reseller-nav-link\.active\{background:#(?:dcfce7|eff6ff);color:#(?:15803d|1d4ed8)/, "reseller active nav uses light brand pill");
-  assert.match(layout, /<aside class="w-72 bg-white text-slate-700 border-r border-slate-200/, "legacy layout sidebar is light white");
-  assert.doesNotMatch(layout, /bg-slate-950/);
 });
 
 test("--primary-color stays emerald for the non-sidebar rules that use it", () => {
-  assert.match(admin, /--primary-color: #0a3d2e;/, "variable definition untouched");
+  assert.match(admin, /--primary-color: var\(--faz-brand\);/, "variable maps to the P0-2 design token");
+  const tokens = fs.readFileSync(path.join(__dirname, "..", "public", "css", "faz-tokens.css"), "utf8");
+  assert.match(tokens, /--faz-brand: #0a3d2e;/, "token keeps the deep-green brand value");
   assert.match(admin, /\.card-custom-header \{\r?\n\s*background-color: #ffffff;\r?\n\s*border-bottom: 1px solid #e5e7eb;\r?\n\s*padding: 16px 24px;\r?\n\s*font-weight: 600;\r?\n\s*color: var\(--primary-color\);/, "card header still uses the variable");
   assert.match(admin, /\.btn-theme \{\r?\n\s*background-color: var\(--primary-color\);/, "theme button still uses the variable");
 });

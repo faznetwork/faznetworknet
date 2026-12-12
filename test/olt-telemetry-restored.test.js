@@ -87,7 +87,7 @@ test("multi-vendor migration exists and is idempotent", () => {
 });
 
 test("admin.ejs has the OLT Management form, Test/Sync/Auto-Match UI, NOC widgets, and 360 telemetry", () => {
-  const adminView = read("views/admin.ejs");
+  const adminView = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 
   // OLT Management form: the simple fields only — Name, Vendor, IP,
   // Port, Username, Password, Serial, Location.

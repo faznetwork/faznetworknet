@@ -26,11 +26,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 const login = fs.readFileSync(path.join(__dirname, "..", "views", "login.ejs"), "utf8");
 const resellerLogin = fs.readFileSync(path.join(__dirname, "..", "views", "reseller-login.ejs"), "utf8");
 const reports = fs.readFileSync(path.join(__dirname, "..", "views", "reports.ejs"), "utf8");
-const index = fs.readFileSync(path.join(__dirname, "..", "views", "index.ejs"), "utf8");
+const index = (fs.readFileSync(path.join(__dirname, "..", "views", "index.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
 const i18nHelper = fs.readFileSync(path.join(__dirname, "..", "public", "js", "i18n.js"), "utf8");
 
 const ONERROR = `onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"`;

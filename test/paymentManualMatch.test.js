@@ -81,7 +81,7 @@ test("manual Hotspot assignment rejects a package whose price differs from the t
 
 test("manual match modal exposes PPPoE and Hotspot fields and sends service_type",()=>{
  const fs=require("node:fs");
- const source=fs.readFileSync(require("node:path").join(__dirname,"../views/admin.ejs"),"utf8");
+ const source=(fs.readFileSync(require("node:path").join(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(source,/manualMatchTypePppoe/);
  assert.match(source,/manualMatchTypeHotspot/);
  assert.match(source,/manualMatchPhone/);

@@ -42,7 +42,7 @@ async function withMocks(mocks,fn){
   finally{Module._load=original;}
 }
 
-const adminEjs=fs.readFileSync(path.resolve(__dirname,"../views/admin.ejs"),"utf8");
+const adminEjs=(fs.readFileSync(path.resolve(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 function readSource(file){return fs.readFileSync(path.resolve(__dirname,"../"+file),"utf8");}
 
 // Every jsonFetch call site for the given URL fragment must carry a 120s

@@ -47,7 +47,7 @@ test("admin diagnostics bound both database and router waits", () => {
 });
 
 test("admin dashboard avoids duplicate RouterOS polling and pauses hidden-dashboard traffic", () => {
-  const admin = read("views/admin.ejs");
+  const admin = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(admin, /if \(!dashboard \|\| dashboard\.style\.display === 'none'\) return;/);
   assert.match(admin, /trafficTimer = setInterval\(\(\) => \{ void pollTraffic\(\); \}, 1000\)/);
   assert.match(admin, /\}, 30000\);/);
@@ -56,7 +56,7 @@ test("admin dashboard avoids duplicate RouterOS polling and pauses hidden-dashbo
 });
 
 test("admin inline script has no accidentally escaped line break before router test handler", () => {
-  const admin = read("views/admin.ejs");
+  const admin = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.doesNotMatch(
     admin,
     /Boolean\(d\.success\)\);\\n\s*document\.getElementById\('generalRouterTestBtn'\)/

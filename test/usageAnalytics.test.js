@@ -168,7 +168,7 @@ test("usage analytics route, sidebar entry, shortcuts and SPA registration exist
   assert.match(routes, /router\.get\("\/usage-analytics",usageReadable,reports\.usageAnalytics\)/);
   assert.match(routes, /requireRole\(\["super_admin","tenant_admin","admin","staff"\]\)/);
 
-  const admin = fs.readFileSync(path.join(root, "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(root, "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   // Top item under Report in the sidebar.
   const reportMenu = admin.indexOf('data-key="report"');
   const usageLink = admin.indexOf('href="/admin/reports/usage"');

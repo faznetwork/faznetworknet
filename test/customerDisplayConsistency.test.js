@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
-const adminEjs = read("views/admin.ejs");
+const adminEjs = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 const customerProfileEjs = read("views/customer-profile.ejs");
 const customerDashboardEjs = read("views/customer-dashboard.ejs");
 const resellerProfileEjs = read("views/reseller-customer-profile.ejs");

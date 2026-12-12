@@ -9,7 +9,7 @@ test('brand assets are admin protected, content checked, and rendered through sh
  const server=fs.readFileSync(path.join(root,'server.js'),'utf8');
  const controller=fs.readFileSync(path.join(root,'controllers/brandAssetController.js'),'utf8');
  const settings=fs.readFileSync(path.join(root,'services/appSettings.js'),'utf8');
- const admin=fs.readFileSync(path.join(root,'views/admin.ejs'),'utf8');
+ const admin=(fs.readFileSync(path.join(root,'views/admin.ejs'),'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  const reseller=fs.readFileSync(path.join(root,'views/partials/reseller-sidebar.ejs'),'utf8');
  assert.match(server,/\/api\/settings\/brand-assets.*requireRole\(\["super_admin"\]\)/);
  assert.match(controller,/detectImage\(req\.file\.buffer\)/);
@@ -22,7 +22,7 @@ test('brand assets are admin protected, content checked, and rendered through sh
 
 test('customer directory displays POP and reseller names supplied by the customer list joins',()=>{
  const controller=fs.readFileSync(path.join(root,'controllers/customerController.js'),'utf8');
- const admin=fs.readFileSync(path.join(root,'views/admin.ejs'),'utf8');
+ const admin=(fs.readFileSync(path.join(root,'views/admin.ejs'),'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(controller,/LEFT JOIN pops pop ON pop\.id=c\.pop_id/);
  assert.match(controller,/LEFT JOIN resellers reseller ON reseller\.id=pop\.reseller_id/);
  assert.match(controller,/pop\.name AS pop_name/);

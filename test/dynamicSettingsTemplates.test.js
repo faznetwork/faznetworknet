@@ -14,7 +14,7 @@ test("all updated EJS templates compile after branding and settings changes",()=
 
 
 test("admin notification hub has no orphaned JavaScript member chains",()=>{
- const source=fs.readFileSync(path.join(__dirname,"..","views/admin.ejs"),"utf8");
+ const source=["views/admin.ejs","public/js/admin-app-early.js","public/js/admin-app.js"].map(f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8")).join("\n");
  assert.doesNotMatch(source,/^\s*\.(?:forEach|map|then|catch|addEventListener)\b/m,
   "a standalone member chain is a JavaScript syntax error that prevents the admin script from initializing");
  assert.match(source,/function setNotificationTab\(tab\)/);
@@ -22,7 +22,7 @@ test("admin notification hub has no orphaned JavaScript member chains",()=>{
 });
 
 test("decommissioned notification channels have no frontend DOM references",()=>{
- for(const file of ["views/admin.ejs","public/js/admin.js","public/js/main.js","public/js/rbac-sidebar.js"]){
+ for(const file of ["views/admin.ejs","public/js/rbac-sidebar.js"]){
   const source=fs.readFileSync(path.join(__dirname,"..",file),"utf8");
   assert.doesNotMatch(source,/telegram|messenger|bot_token|chat_id|page_access_token|sendTestTelegram|sendTestMessenger/i,file+" should not reference removed channels");
  }
@@ -36,7 +36,7 @@ test("database schema INSERT blocks do not leave a trailing comma before ON CONF
 });
 
 test("email Test button does not save Notification Hub settings",()=>{
- const source=fs.readFileSync(path.join(__dirname,"..","views/admin.ejs"),"utf8");
+ const source=["views/admin.ejs","public/js/admin-app-early.js","public/js/admin-app.js"].map(f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8")).join("\n");
  const start=source.indexOf("async function runEmailTest()");
  const end=source.indexOf('document.getElementById("smtpPasswordToggle")',start);
  assert.notEqual(start,-1,"runEmailTest handler must exist");

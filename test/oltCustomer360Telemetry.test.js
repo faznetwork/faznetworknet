@@ -332,7 +332,7 @@ test("customer-profile.ejs has the Live OLT panel and fetches the telemetry endp
 });
 
 test("admin.ejs 360 modal and OLT Auto-Match table use the shared optical signal helper", () => {
-  const view = read("views/admin.ejs");
+  const view = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   for (const id of ["cpOnuIdentityMac", "cpOnuStatus", "cpOnuRxPower", "cpOnuTxPower", "cpOnuHealthBadge"]) {
     assert.match(view, new RegExp('id="' + id + '"'), "360 modal must contain #" + id);
   }

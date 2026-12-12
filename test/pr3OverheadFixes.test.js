@@ -28,7 +28,7 @@ test("hotspot expiry batch 25 and non-urgent scan capped at 5 minutes", () => {
 });
 
 test("dashboard polling 30s hidden-skip and pppoe users projection drops raw_config", () => {
-  const admin = read("views/admin.ejs");
+  const admin = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(admin, /if \(document\.hidden\) return;/);
   const pppoe = read("controllers/pppoeController.js");
   const usersFn = pppoe.slice(pppoe.indexOf("async function users"), pppoe.indexOf("async function profiles") > -1 ? pppoe.indexOf("async function profiles") : undefined);

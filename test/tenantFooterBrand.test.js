@@ -69,7 +69,7 @@ test("company_tagline is a real brand setting: default, tenant blanking, admin w
   const settingsController = fs.readFileSync(path.join(ROOT, "controllers", "settingsController.js"), "utf8");
   assert.ok(settingsController.includes("company_tagline:{max:200}"), "settings rule for company_tagline missing");
 
-  const admin = fs.readFileSync(path.join(ROOT, "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(ROOT, "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(admin.includes('id="setCompanyTagline"'), "admin tagline field missing");
   assert.ok(admin.includes("setCompanyTagline:s.company_tagline||''"), "admin tagline fill wiring missing");
   assert.ok(admin.includes("company_tagline:document.getElementById('setCompanyTagline').value"), "admin tagline submit wiring missing");

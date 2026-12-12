@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const adminEjs = fs.readFileSync(path.join(ROOT, "views", "admin.ejs"), "utf8");
+const adminEjs = (fs.readFileSync(path.join(ROOT, "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 const hotspotRoutesSrc = fs.readFileSync(path.join(ROOT, "routes", "hotspotRoutes.js"), "utf8");
 const serverSrc = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
 const userControllerSrc = fs.readFileSync(path.join(ROOT, "controllers", "hotspotUserController.js"), "utf8");

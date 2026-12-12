@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
 const controller=fs.readFileSync(path.join(__dirname,"..","controllers","settingsController.js"),"utf8");
-const admin=fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8");
+const admin=(fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 
 test("payment webhook settings are upserted atomically and returned without exposing the secret",()=>{
  assert.match(controller,/async function saveHotspotWebhookSettings/);

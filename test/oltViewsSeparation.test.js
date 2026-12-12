@@ -109,7 +109,7 @@ test('updateOnuSplitter updates or clears splitter_label and handles invalid/mis
 });
 
 test('admin.ejs separates OLT Management, ONT Information, and Fiber Topology into distinct views', () => {
-  const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  const adminEjs = (fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminEjs, /async function renderOntInformationView\(dynamic\)/);
   assert.match(adminEjs, /async function renderFiberTopologyView\(dynamic\)/);
   assert.match(adminEjs, /id="oltManagementView"/);
@@ -123,7 +123,7 @@ test('admin.ejs separates OLT Management, ONT Information, and Fiber Topology in
 });
 
 test('PPPoE Add Customer form is decluttered: keeps practical fields + dynamic OLT & splitter suggestions, omits premature ONU/MAC fields', () => {
-  const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  const adminEjs = (fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   for (const id of [
     'nidNumber',
     'alternativePhone',

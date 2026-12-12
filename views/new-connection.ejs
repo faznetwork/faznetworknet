@@ -12,7 +12,7 @@ const selectedPkg=safePackages.find(pkg=>String(pkg.id)===selectedPackageValue)|
 %>
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=p0-20261213"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="description" content="Request a new <%= brandName %> home internet connection.">
@@ -65,25 +65,7 @@ footer .text-slate-300{color:#cbd5e1!important}
 <script src="/js/i18n.js"></script>
 </head>
 <body class="text-slate-900">
-<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-  <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
-    <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= esc(brandName) %></span></a>
-    <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
-    <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold text-slate-700 md:flex">
-      <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>" data-key="packages">Packages</a>
-      <a href="/coverage" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/coverage') ? ' nav-active' : '' %>">Coverage</a>
-      <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
-      <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>" data-key="support">Support</a>
-      <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
-      <% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><a href="/saas-pricing" class="hover:text-blue-700" data-i18n="saas_pricing_nav">SaaS Pricing</a><% } %>
-    </nav>
-    <div id="landingCtas" class="flex items-center gap-2">
-      <select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
-      <a href="/payment" class="online-payment-cta" aria-label="Online Payment"><span data-key="online_payment">Online Payment</span> ↗</a>
-      <a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a>
-    </div>
-  </div>
-</header>
+<%- include('partials/public-header', {dataKeys:true,langSelectId:'langSelect'}) %>
 <script>
 (function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
 </script>
@@ -153,12 +135,7 @@ footer .text-slate-300{color:#cbd5e1!important}
   <% } %>
 </main>
 
-<footer class="border-t border-slate-800 bg-[#0b1120] py-8 text-slate-300">
-  <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 lg:px-8">
-    <p class="text-xs text-slate-300"><%= esc(copyrightText) %></p>
-    <p class="text-xs text-slate-300"><%= esc(safeOfficeAddress) %> · Helpline <%= esc(safeHelpline) %></p>
-  </div>
-</footer>
+<%- include('partials/public-footer', {footerVariant:'mini'}) %>
 
 <script>
 (function(){

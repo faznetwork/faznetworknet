@@ -44,7 +44,7 @@ test("admin hotspot portal settings reports configuration-store failures",()=>{
 });
 
 test("dashboard live traffic retries interface discovery after transient router/API failures",()=>{
- const admin=fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8");
+ const admin=(fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(admin,/async function retryLoadTrafficInterfaces\(\)/);
  assert.match(admin,/trafficInterfaceLoadInFlight/);
  assert.match(admin,/trafficInterfaceRetryTimer = setInterval/);
@@ -281,7 +281,7 @@ test("verifyImageContent accepts a real PNG buffer and rejects bytes that do not
 });
 
 test("admin panel has the logo and banner upload inputs and the settings script calls the upload and delete endpoints",()=>{
- const admin=fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8");
+ const admin=(fs.readFileSync(path.join(__dirname,"..","views","admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(admin,/id="general-settings-panel-hotspot-portal"/);
  assert.match(admin,/id="portalLogoFile"/);
  assert.match(admin,/id="portalBannerFile"/);

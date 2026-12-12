@@ -261,7 +261,7 @@ test("media migration cascades on customer delete and the route is registered", 
 });
 
 test("a stale disk URL falls back to initials/empty state instead of a broken image", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(admin, /cpPhotoImg\.onerror=\(\)=>\{cpPhotoImg\.removeAttribute\('src'\)/);
   assert.match(admin, /img\.onerror=\(\)=>\{img\.removeAttribute\('src'\);link\.classList\.add\('d-none'\);empty\.classList\.remove\('d-none'\);\}/);
   const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");

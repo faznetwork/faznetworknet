@@ -109,7 +109,75 @@ const sessionMiddleware=session({
 // against Supabase. The /login.html redirect must stay ahead of static
 // because public/login.html exists on disk and must never be served directly.
 app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
-app.use(express.static(path.join(__dirname,"public")));
+// Gzip compression via Node zlib (no extra dependency). Only compressible
+// text types over 1KB, only when the client accepts gzip; never touch
+// already-encoded bodies, SSE streams, or Cache-Control: no-transform.
+const zlib=require("zlib");
+const COMPRESSIBLE_TYPE=/^(?:text\/(?:html|css|plain|javascript|xml)|application\/(?:javascript|json|xml|x-javascript)|image\/svg\+xml)\b/i;
+app.use((req,res,next)=>{
+  if(req.method==="HEAD"||!/\bgzip\b/i.test(String(req.headers["accept-encoding"]||"")))return next();
+  const originalWrite=res.write.bind(res);
+  const originalEnd=res.end.bind(res);
+  let decided=false,compressing=false,gzip=null;
+  const decide=(firstChunk)=>{
+    decided=true;
+    const type=String(res.getHeader("Content-Type")||"");
+    const encoding=String(res.getHeader("Content-Encoding")||"");
+    const cacheControl=String(res.getHeader("Cache-Control")||"");
+    const length=Number(res.getHeader("Content-Length"));
+    if(encoding||/no-transform/i.test(cacheControl)||/^text\/event-stream\b/i.test(type)||!COMPRESSIBLE_TYPE.test(type))return false;
+    if(Number.isFinite(length)&&length<1024)return false;
+    return true;
+  };
+  const startGzip=()=>{
+    compressing=true;
+    res.removeHeader("Content-Length");
+    res.setHeader("Content-Encoding","gzip");
+    const vary=String(res.getHeader("Vary")||"");
+    if(!/\bAccept-Encoding\b/i.test(vary))res.setHeader("Vary",vary?vary+", Accept-Encoding":"Accept-Encoding");
+    gzip=zlib.createGzip({level:zlib.constants.Z_BEST_SPEED+3});
+    gzip.on("data",(chunk)=>originalWrite(chunk));
+    gzip.on("end",()=>originalEnd());
+    gzip.on("error",()=>{try{originalEnd();}catch(_){}});
+  };
+  res.write=(chunk,encoding,callback)=>{
+    if(typeof encoding==="function"){callback=encoding;encoding=undefined;}
+    if(!decided){
+      // Streamed bodies (chunked HTML) have no Content-Length; compress
+      // when the type qualifies. One-shot small bodies are caught in end().
+      if(decide(chunk))startGzip();else decided=true;
+    }
+    if(compressing){gzip.write(chunk,encoding,callback);return true;}
+    return originalWrite(chunk,encoding,callback);
+  };
+  res.end=(chunk,encoding,callback)=>{
+    if(typeof chunk==="function"){callback=chunk;chunk=undefined;encoding=undefined;}
+    if(typeof encoding==="function"){callback=encoding;encoding=undefined;}
+    if(!decided){
+      const size=chunk?Buffer.byteLength(chunk,typeof encoding==="string"?encoding:undefined):0;
+      const length=Number(res.getHeader("Content-Length"));
+      const total=Number.isFinite(length)?length:size;
+      if(total>=1024&&decide(chunk))startGzip();else decided=true;
+    }
+    if(compressing){
+      if(chunk)gzip.write(chunk,encoding);
+      gzip.end(callback);
+      return res;
+    }
+    return originalEnd(chunk,encoding,callback);
+  };
+  next();
+});
+app.use(express.static(path.join(__dirname,"public"),{
+  setHeaders(res,filePath){
+    const url=String((res.req&&res.req.originalUrl)||"");
+    if(/\.html?$/i.test(filePath)){res.setHeader("Cache-Control","no-cache");return;}
+    if(/[?&]v=/.test(url)){res.setHeader("Cache-Control","public, max-age=31536000, immutable");return;}
+    if(/\.(?:css|js|png|jpe?g|gif|svg|ico|webp|woff2?|ttf)$/i.test(filePath)){
+      res.setHeader("Cache-Control","public, max-age=86400");
+    }
+  }
+}));
 app.use(sessionMiddleware);
 app.use(createTenantResolver());
 // The RouterOS OLT collector posts JSON with a Content-Type Express does
@@ -277,7 +345,11 @@ app.get("/router",requireRole(["super_admin","tenant_admin"]),(req,res)=>res.ren
 // custom endpoint remains usable even when its path overlaps an existing API path.
 app.post("/api/pppoe/sync-sessions",require("./controllers/pppoeController").syncSessions);app.use("/api/admin/automation-call",requireAdmin,requireRole(["super_admin","tenant_admin"]),automationCallRoutes);app.use("/api/admin/hotspot-portal-settings",requireAdmin,require("./routes/hotspotPortalSettingsRoutes"));app.get("/api/public/portal-config",require("./controllers/hotspotPortalSettingsController").publicPortalConfig);app.get("/api/hotspot/public-branding",require("./controllers/hotspotPortalSettingsController").publicBranding);app.get("/api/public/payment/settings",publicPaymentController.paymentSettings);app.post("/api/public/payment/check-bill",rateLimiter.publicPayment,publicPaymentController.checkSubscriber);app.post("/api/public/payment/session",rateLimiter.publicPayment,publicPaymentController.createPaymentSession);app.post("/api/public/payment/confirm",rateLimiter.publicPayment,publicPaymentController.confirmPayment);app.use("/api/resellers",resellerRoutes);app.use("/api/reseller",resellerPortalRoutes);app.use("/api/reseller-portal",resellerPortalRoutes);app.use("/api/saas",require("./routes/saasTenantRoutes"));app.use("/api/pgw",require("./routes/pgwRoutes"));app.post("*",paymentController.dynamicWebhook);app.use("/api/notifications",requireRole(["super_admin","admin"]),require("./routes/notificationRoutes"));app.use("/api/admin/live-logs",requireAdmin,requireRole(["super_admin"]),require("./routes/adminLiveLogsRoutes"));app.use("/api/admin/reseller-finance",requireAdmin,requireRole(["super_admin","admin"]),resellerFinanceRoutes);app.use("/api/admin/users",requireAdmin,adminUserRoutes);app.use("/api/admin/security",requireAdmin,adminSecurityRoutes);app.use("/api/admin/connection-requests",requireAdmin,require("./routes/connectionRequestRoutes"));app.use("/api/hr",require("./routes/hrRoutes"));app.use("/api/router",requireRole(["super_admin","tenant_admin"]),routerRoutes);app.use("/api/vpn",requireRole(["super_admin"]),require("./routes/vpnRoutes"));app.post("/api/pppoe/check-subscriber",publicPaymentController.checkSubscriber);app.post("/api/pppoe/verify-renewal",publicPaymentController.verifyRenewal);app.use("/api/pppoe",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,pppoeRoutes);app.use("/api/customer",customerSelfCareRoutes);app.use("/api/hotspot-auth",require("./routes/hotspotAuthRoutes"));app.use("/api/payments-admin",requireRole(["super_admin","admin"]),paymentRoutes);app.use("/api",paymentRoutes);app.use("/api/pops",popRoutes);app.use("/api/customers",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,customerRoutes);app.use("/api/public",publicRoutes);app.use("/api/packages-admin",requireRole(["super_admin","admin"]),packageRoutes);app.use("/api/packages",requireRole(["super_admin","admin"]),packageRoutes);app.use("/api/ip-pools",requireRole(["super_admin","admin"]),ipPoolRoutes);app.use("/api/mikrotik",requireRole(["super_admin","admin"]),require("./routes/routerDeviceRoutes"));app.use("/api/devices",requireRole(["super_admin","admin"]),devicesRoutes);app.use("/api/inventory",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,require("./routes/inventoryRoutes"));app.use("/api/network-map",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,require("./routes/networkMapRoutes"));app.use("/api/settings",requireRole(["super_admin","tenant_admin"]),settingsRoutes);app.use("/api/settings/brand-assets",requireRole(["super_admin"]),require("./routes/brandAssetRoutes"));app.use("/api/admin/webhook-settings",requireRole(["super_admin","tenant_admin"]),require("./routes/webhookSettingsRoutes"));app.post("/api/reports/cash-handovers",requireRole(["super_admin","admin","staff"]),require("./controllers/reportController").createCashHandover);app.use("/api/reports",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,reportRoutes);app.post("/api/admin/diagnostics/mikrotik-test",requireRole(["super_admin","tenant_admin"]),require("./controllers/adminDiagnosticsController").mikrotikTest);app.post("/forward",paymentController.webhook);app.use("/api/hotspot",requireRole(["super_admin","admin"]),hotspotRoutes);
 app.use("/api/olt",oltRoutes); // Bare mount: auth is per-route inside the router (collector Bearer token vs admin session).
-app.get("/pppoe",requireRole(["super_admin","admin"]),(req,res)=>res.render("pppoe",{title:"PPPoE Management",page:"pppoe"}));app.get("/transactions",requireRole(["super_admin","admin"]),(req,res)=>res.render("transactions",{title:"Transactions",page:"transactions"}));app.get("/hotspot",requireRole(["super_admin","admin"]),(req,res)=>res.render("hotspot",{title:"Hotspot Vouchers",page:"hotspot"}));
+// Legacy standalone pages retired: /pppoe rendered a non-existent view (500),
+// and /transactions + /hotspot were the only consumers of the dead
+// layout.ejs/main.js/style.css shell. All three now redirect to their
+// canonical Admin SPA routes (guards unchanged).
+app.get("/pppoe",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin/customers/all"));app.get("/transactions",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin/payments/all"));app.get("/hotspot",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin/hotspot/vouchers/manage"));
 app.use((req,res)=>res.status(404).send("Not Found"));
 // Global error handler (must stay last): JSON for API paths instead of
 // Express's default HTML 500; no stack traces in responses.
