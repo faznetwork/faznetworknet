@@ -1,0 +1,233 @@
+/* FAZ design tokens (P0-2) — shared across Admin, Reseller, Customer, Portal, Auth, Public.
+   Tabler-inspired CSS variable layer. Load BEFORE page CSS so page rules can
+   consume var(--faz-*) and dark overrides below can restyle hardcoded surfaces. */
+:root {
+  --faz-primary: #1d4ed8;
+  --faz-primary-hover: #1e40af;
+  --faz-brand: #0a3d2e;
+  --faz-brand-hover: #0d4d3a;
+  --faz-accent: #10b981;
+  --faz-success: #16a34a;
+  --faz-warning: #f59e0b;
+  --faz-danger: #dc2626;
+  --faz-info: #0284c7;
+
+  --faz-slate-50: #f8fafc;
+  --faz-slate-100: #f1f5f9;
+  --faz-slate-200: #e2e8f0;
+  --faz-slate-300: #cbd5e1;
+  --faz-slate-400: #94a3b8;
+  --faz-slate-500: #64748b;
+  --faz-slate-600: #475569;
+  --faz-slate-700: #334155;
+  --faz-slate-800: #1e293b;
+  --faz-slate-900: #0f172a;
+
+  --faz-bg: #ebeeea;
+  --faz-surface: #ffffff;
+  --faz-surface-muted: #f6f7f5;
+  --faz-text: #0f172a;
+  --faz-text-muted: #64748b;
+  --faz-border: #e2e8f0;
+  --faz-sidebar-bg: #ffffff;
+  --faz-input-bg: #ffffff;
+
+  --faz-space-1: 4px;
+  --faz-space-2: 8px;
+  --faz-space-3: 12px;
+  --faz-space-4: 16px;
+  --faz-space-5: 20px;
+  --faz-space-6: 24px;
+  --faz-space-8: 32px;
+
+  --faz-radius-sm: 6px;
+  --faz-radius-md: 10px;
+  --faz-radius-lg: 14px;
+  --faz-radius-pill: 999px;
+
+  --faz-font-ui: 'Inter', 'Hind Siliguri', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --faz-font-heading: 'Outfit', 'Inter', 'Hind Siliguri', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --faz-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --faz-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --faz-shadow-md: 0 8px 24px rgba(15, 23, 42, .12);
+}
+
+body {
+  font-family: var(--faz-font-ui);
+}
+code, kbd, .font-mono, .tabular-nums {
+  font-family: var(--faz-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact tables */
+.table-sm {
+  --bs-table-cell-padding-y: .35rem;
+  --bs-table-cell-padding-x: .5rem;
+  font-size: .875rem;
+}
+.table-sm th {
+  font-size: .72rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--faz-text-muted);
+}
+
+/* Button hierarchy helpers (additive; existing Bootstrap buttons unchanged) */
+.btn-faz-primary {
+  background: var(--faz-primary);
+  border-color: var(--faz-primary);
+  color: #fff;
+  border-radius: var(--faz-radius-sm);
+}
+.btn-faz-primary:hover, .btn-faz-primary:focus {
+  background: var(--faz-primary-hover);
+  border-color: var(--faz-primary-hover);
+  color: #fff;
+}
+.btn-faz-brand {
+  background: var(--faz-brand);
+  border-color: var(--faz-brand);
+  color: #fff;
+  border-radius: var(--faz-radius-sm);
+}
+.btn-faz-brand:hover, .btn-faz-brand:focus {
+  background: var(--faz-brand-hover);
+  border-color: var(--faz-brand-hover);
+  color: #fff;
+}
+
+/* Reusable loading / empty / error states */
+.faz-loading, .faz-empty, .faz-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--faz-space-2);
+  padding: var(--faz-space-8) var(--faz-space-4);
+  text-align: center;
+  color: var(--faz-text-muted);
+  border: 1px dashed var(--faz-border);
+  border-radius: var(--faz-radius-lg);
+  background: var(--faz-surface-muted);
+}
+.faz-error {
+  color: var(--faz-danger);
+  border-color: var(--faz-danger);
+}
+.faz-loading::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--faz-border);
+  border-top-color: var(--faz-primary);
+  animation: faz-spin .8s linear infinite;
+}
+@keyframes faz-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Dark mode ---------- */
+[data-theme="dark"] {
+  --faz-bg: #0b1220;
+  --faz-surface: #111827;
+  --faz-surface-muted: #1e293b;
+  --faz-text: #e2e8f0;
+  --faz-text-muted: #94a3b8;
+  --faz-border: #334155;
+  --faz-sidebar-bg: #0f172a;
+  --faz-input-bg: #1e293b;
+  --faz-shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --faz-shadow-md: 0 8px 24px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+[data-theme="dark"] body {
+  background-color: var(--faz-bg) !important;
+  color: var(--faz-text);
+}
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .sidebar-header {
+  background: var(--faz-sidebar-bg) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .sidebar a,
+[data-theme="dark"] .sidebar .brand-name-text {
+  color: var(--faz-text);
+}
+[data-theme="dark"] .main-content {
+  background: var(--faz-bg);
+  color: var(--faz-text);
+}
+[data-theme="dark"] .card,
+[data-theme="dark"] .card-custom,
+[data-theme="dark"] .modal-content,
+[data-theme="dark"] .dropdown-menu,
+[data-theme="dark"] .list-group-item,
+[data-theme="dark"] .hotspot-voucher-card,
+[data-theme="dark"] .hotspot-detail-tile {
+  background-color: var(--faz-surface) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .card-header,
+[data-theme="dark"] .card-custom-header,
+[data-theme="dark"] .modal-header,
+[data-theme="dark"] .modal-footer {
+  background-color: var(--faz-surface-muted) !important;
+  color: var(--faz-text);
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .navbar,
+[data-theme="dark"] #adminTopBar {
+  background-color: var(--faz-surface) !important;
+  color: var(--faz-text);
+}
+[data-theme="dark"] .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: var(--faz-text);
+  --bs-table-border-color: var(--faz-border);
+  --bs-table-striped-bg: rgba(148, 163, 184, .08);
+  --bs-table-hover-bg: rgba(148, 163, 184, .14);
+  color: var(--faz-text);
+}
+[data-theme="dark"] .table thead th {
+  background-color: var(--faz-surface-muted) !important;
+  color: var(--faz-text-muted) !important;
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .form-control,
+[data-theme="dark"] .form-select,
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background-color: var(--faz-input-bg) !important;
+  color: var(--faz-text) !important;
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .form-control::placeholder,
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: var(--faz-text-muted);
+}
+[data-theme="dark"] .text-dark { color: var(--faz-text) !important; }
+[data-theme="dark"] .text-muted, [data-theme="dark"] .text-secondary { color: var(--faz-text-muted) !important; }
+[data-theme="dark"] .bg-white, [data-theme="dark"] .bg-light { background-color: var(--faz-surface) !important; }
+[data-theme="dark"] .border, [data-theme="dark"] .border-top,
+[data-theme="dark"] .border-bottom, [data-theme="dark"] .border-start,
+[data-theme="dark"] .border-end { border-color: var(--faz-border) !important; }
+[data-theme="dark"] .btn-light, [data-theme="dark"] .btn-outline-secondary {
+  background-color: var(--faz-surface-muted);
+  color: var(--faz-text);
+  border-color: var(--faz-border);
+}
+[data-theme="dark"] .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+[data-theme="dark"] .hotspot-subnav {
+  background: var(--faz-surface) !important;
+  border-color: var(--faz-border) !important;
+}
+[data-theme="dark"] .hotspot-subnav .hotspot-subnav-link {
+  background: var(--faz-surface-muted) !important;
+  color: var(--faz-text) !important;
+  border-color: var(--faz-border) !important;
+}
