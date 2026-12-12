@@ -1312,6 +1312,42 @@ async function syncDirectPopPerTenant() {
   return result;
 }
 
+// Hot-path indexes (PR2 egress audit), mirrored in db/schema.sql. Ensured at
+// boot too so live databases get them even if the schema query is skipped.
+// Each index is guarded by table/column existence and failures only warn.
+async function syncHotPathIndexes() {
+  const result = { created: [], skipped: false, error: null };
+  const indexes = [
+    { tbl: "pppoe_live_sessions", cols: ["tenant_id", "username"], sql: "CREATE INDEX IF NOT EXISTS idx_pppoe_live_sessions_tenant_username_lower ON pppoe_live_sessions (tenant_id, LOWER(username))" },
+    { tbl: "customers", cols: ["tenant_id", "status", "expiration_date"], sql: "CREATE INDEX IF NOT EXISTS idx_customers_tenant_status_expiration ON customers (tenant_id, status, expiration_date)" },
+    { tbl: "hotspot_vouchers", cols: ["tenant_id", "status", "expires_at"], sql: "CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_status_expires ON hotspot_vouchers (tenant_id, status, expires_at)" },
+    { tbl: "transactions", cols: ["tenant_id", "status", "created_at"], sql: "CREATE INDEX IF NOT EXISTS idx_transactions_tenant_status_created ON transactions (tenant_id, status, created_at DESC)" },
+    { tbl: "transactions", cols: ["trx_id"], sql: "CREATE INDEX IF NOT EXISTS idx_transactions_trx_id_upper_trim ON transactions (UPPER(TRIM(trx_id)))" },
+    { tbl: "mfs_sms_inbox", cols: ["trx_id"], sql: "CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_trx_id_upper_trim ON mfs_sms_inbox (UPPER(TRIM(trx_id)))" }
+  ];
+  try {
+    for (const idx of indexes) {
+      try {
+        const probe = await db.query(
+          `SELECT COUNT(*)::int AS n FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = $1 AND column_name = ANY($2::text[])`,
+          [idx.tbl, idx.cols]
+        );
+        if (Number(probe.rows[0]?.n || 0) !== idx.cols.length) continue;
+        await db.query(idx.sql);
+        result.created.push(idx.tbl);
+      } catch (error) {
+        console.warn(`[Database] Hot-path index on ${idx.tbl} skipped:`, error.message);
+      }
+    }
+  } catch (error) {
+    result.skipped = true;
+    result.error = error.message;
+    console.warn("[Database] Hot-path index sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1343,8 +1379,9 @@ async function initializeDatabase() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   await syncMultiTenantUniqueConstraints();
+  await syncHotPathIndexes();
   await syncDirectPopPerTenant();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, CREATE_INBOX_SQL };
