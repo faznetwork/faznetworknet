@@ -206,7 +206,7 @@ test("identity photo columns and media table exist in the migration and the sche
 });
 
 test("add customer form has the identity card, three slots and the shared camera modal", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(admin, /Identity Verification/);
   assert.match(admin, /id="identityPhotoInput"/);
   assert.match(admin, /id="identityNidFrontInput"/);

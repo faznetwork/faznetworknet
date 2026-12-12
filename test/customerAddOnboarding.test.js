@@ -74,7 +74,7 @@ test('effectiveProfile assigns configured Expired Profile when expiration date i
 });
 
 test('admin.ejs hides OTP rows until Verify succeeds, marks Email optional, removes phoneCredentialHelper, adds Expired preset & auto-serial username', () => {
-  const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  const adminEjs = (fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminEjs, /Email Address <span class="text-muted fw-normal">\(Optional\)<\/span>/);
   assert.match(adminEjs, /codeSent:\s*false/);
   assert.match(adminEjs, /const showCodeBox = !showVerified && state\.codeSent/);

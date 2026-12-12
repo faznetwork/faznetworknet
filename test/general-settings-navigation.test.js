@@ -4,8 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const adminView = read('views/admin.ejs');
-const mainScript = read('public/js/main.js');
+const adminView = ['views/admin.ejs', 'public/js/admin-app-early.js','public/js/admin-app.js', 'public/css/admin-app.css'].map(read).join('\n');
 const portalScript = read('public/js/hotspot-portal-settings.js');
 const serverSource = read('server.js');
 const settingsRoutes = read('routes/settingsRoutes.js');
@@ -23,20 +22,19 @@ const settingsPaths = [
 test('every General Settings sidebar link has a client target and an Express page route', () => {
   for (const [url, target] of settingsPaths) {
     assert.ok(adminView.includes(`href="${url}" data-settings-nav="${target}"`), `sidebar link missing for ${url}`);
-    assert.ok(mainScript.includes(`'${url}': '${target}'`), `client route missing for ${url}`);
+    assert.ok(adminView.includes(`'${url}': { view: 'settings', section: '${target}' }`), `client route missing for ${url}`);
   }
   assert.ok(serverSource.includes('hotspot-portal|webhooks'), 'shared settings route must include webhooks');
   assert.ok(serverSource.includes('renderAdminSettingsPage'), 'shared settings page renderer must exist');
 });
 
 test('settings submenu click and browser history keep route, panel, and active item synchronized', () => {
-  // The shared layout owns its own settings router; admin EJS uses only its
-  // canonical URL router for initial navigation, preventing duplicate panel loads.
-  assert.match(mainScript, /const validTargets = Object\.keys\(pathsByTarget\)/);
-  assert.match(mainScript, /window\.history\.pushState/);
-  assert.match(mainScript, /addEventListener\('popstate'/);
-  assert.match(mainScript, /window\.location\.reload\(\)/);
-  assert.match(mainScript, /item\.dataset\.settingsNav === target/);
+  // Admin EJS owns the canonical URL router for settings navigation
+  // (the legacy layout/main.js shell was retired in P0-1).
+  assert.match(adminView, /const validTargets = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'automation-call'\]/);
+  assert.match(adminView, /history\.pushState/);
+  assert.match(adminView, /addEventListener\('popstate'/);
+  assert.match(adminView, /dataset\.settingsNav/);
   assert.doesNotMatch(adminView, /initializeGeneralSettingsRoute/);
   assert.doesNotMatch(adminView, /if \(window\.location\.hash === '#hotspot-webhook'\) switchView\('general-settings'\)/);
   assert.match(adminView, /function readRoute\(\)/);

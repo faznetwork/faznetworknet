@@ -702,7 +702,7 @@ test("dashboard has the Router Changed / Request MAC Unlock action with the OTP 
 });
 
 test("admin panel has the MAC Reset Requests view, nav link, route and loader", () => {
-  const view = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const view = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(view, /id="view-mac-reset-requests"/);
   assert.match(view, /id="macResetRequestsBody"/);
   assert.match(view, /id="macResetStatusFilter"/);

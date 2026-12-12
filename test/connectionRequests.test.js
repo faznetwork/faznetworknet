@@ -201,10 +201,10 @@ test("public submit rejects invalid input with 400 and does not insert", async (
 });
 
 test("landing page Get Connected buttons link to the new-connection form", () => {
-  const indexView = read("views/index.ejs");
+  const indexView = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.ok(indexView.includes('href="/new-connection?package='));
   assert.ok(!indexView.includes('<button type="button" class="cta-primary" data-open-support>Get Connected'));
-  const formView = read("views/new-connection.ejs");
+  const formView = (read("views/new-connection.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   for (const field of ["reqName", "reqPhone", "reqAddress", "reqArea", "reqPackage"]) {
     assert.ok(formView.includes('id="' + field + '"'), "form is missing " + field);
   }
@@ -223,7 +223,7 @@ test("routes and admin view are wired for connection requests", () => {
   const adminRoutes = read("routes/connectionRequestRoutes.js");
   assert.ok(adminRoutes.includes("router.get('/',"));
   assert.ok(adminRoutes.includes("router.patch('/:id'"));
-  const adminView = read("views/admin.ejs");
+  const adminView = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(adminView.includes('href="/admin/connection-requests"'));
   assert.ok(adminView.includes('id="view-connection-requests"'));
   assert.ok(adminView.includes("'/admin/connection-requests': { view: 'connection-requests' }"));

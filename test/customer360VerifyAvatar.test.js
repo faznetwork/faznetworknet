@@ -302,7 +302,7 @@ test("profile page: one-time Verify Customer button, Verified badge, verify moda
 });
 
 test("360 modal: one-time Verify Customer button, Verified badge, verify modal and avatar upload", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   for (const id of ["cpVerifyCustomerBtn", "cpCustomerVerifiedBadge", "cpVerifyCustomerModal", "cpvPhoneSendBtn", "cpvPhoneCode", "cpvPhoneConfirmBtn", "cpvPhoneResendBtn", "cpvPhoneDone", "cpvEmailRow", "cpvEmailSendBtn", "cpAvatarFileInput", "cpCustomerPhotoCamera"]) {
     assert.ok(admin.includes('id="' + id + '"'), "admin.ejs must contain " + id);
   }
@@ -330,7 +330,7 @@ test("Contact section removed; Email + merged Phone / WhatsApp live inside Perso
   // A secondary WhatsApp note shows only when a different number is stored (digit-normalized).
   assert.match(profile, /waNorm\(c\.whatsapp_phone\)!==waNorm\(c\.phone\)/);
 
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(!admin.includes("Customer Contact &amp; Notifications"), "360 modal must not contain the Contact section");
   assert.ok(!admin.includes('id="cpNotificationReadiness"'), "360 modal must not contain the contact-readiness note");
   const adminHeading = admin.indexOf("Personal &amp; Compliance");

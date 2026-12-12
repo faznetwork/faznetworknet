@@ -53,7 +53,7 @@ test('reseller voucher print view supports readable localized templates and glob
 });
 
 test('admin voucher generator exposes persistent template selection and logo branding',()=>{
- const admin=read('views/admin.ejs');
+ const admin=(read('views/admin.ejs') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(admin,/id="adminVoucherTemplate"/);
  assert.match(admin,/id="saveVoucherTemplate"/);
  assert.match(admin,/voucher_template:currentVoucherTemplate/);

@@ -28,7 +28,7 @@ test('business overview runs KPI queries concurrently and returns normalized met
 test('business overview query and UI remain available behind the existing admin read-only guards',async()=>{
   const fs=require('node:fs');
   const server=fs.readFileSync(require.resolve('../server'),'utf8');
-  const view=fs.readFileSync(require.resolve('../views/admin.ejs'),'utf8');
+  const view=(fs.readFileSync(require.resolve('../views/admin.ejs'),'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(server,/\/api\/dashboard\/business-overview",requireAdmin,requireRole\(\["super_admin","admin","staff"\]\),requireStaffReadOnly,dashboardController\.businessOverview/);
   assert.match(view,/id="businessOverviewGrid" class="business-kpi-grid"/);
   assert.match(view,/business-kpi-grid\{grid-template-columns:1fr/);

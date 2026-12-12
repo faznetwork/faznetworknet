@@ -80,7 +80,7 @@ test("Voucher sales history applies server-side category filtering and returns r
  assert.match(source,/subscriber_type = \$/);
  assert.match(source,/totalVouchersSold:/);
  assert.match(source,/totalAmount:/);
- const view=read("views/admin.ejs");
+ const view=(read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(view,/id="hsSalesCategory"/);
  assert.match(view,/params\.set\('category',category\)/);
 });

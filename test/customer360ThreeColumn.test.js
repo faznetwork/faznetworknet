@@ -19,7 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");
-const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") /* faz-tokens.css excluded: --faz-slate-50 palette definition is not a page background */ + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 const hotspotUsersCss = fs.readFileSync(path.join(__dirname, "..", "public", "css", "hotspot-users-clean.css"), "utf8");
 const hotspotProfilesCss = fs.readFileSync(path.join(__dirname, "..", "public", "css", "hotspot-server-profiles.css"), "utf8");
 

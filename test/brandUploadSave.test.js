@@ -104,7 +104,7 @@ test("A payload of only an empty guarded logo_url succeeds instead of erroring",
 });
 
 test("Admin Brand & Identity form wires the avatar URL field and the sidebar live update", () => {
-  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const admin = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(admin.includes('id="setAvatarUrl"'), "avatar URL text input must exist");
   assert.ok(admin.includes("setAvatarUrl:s.admin_avatar_url"), "settings load must populate the avatar URL field");
   assert.ok(admin.includes("kind==='avatar'?'setAvatarUrl'"), "avatar upload must update its text input");

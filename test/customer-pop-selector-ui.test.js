@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const adminView = fs.readFileSync(path.join(root, 'views/admin.ejs'), 'utf8');
+const adminView = (fs.readFileSync(path.join(root, 'views/admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 const customerProfileView = fs.readFileSync(path.join(root, 'views/customer-profile.ejs'), 'utf8');
 const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const customerRoutes = fs.readFileSync(path.join(root, 'routes/customerRoutes.js'), 'utf8');
