@@ -177,8 +177,13 @@ async function stampCustomerLastSeen(usernames, dbOverride) {
     // this UPDATE to that tenant's customers only. Usernames are unique
     // per tenant, never globally, so an unscoped stamp here would write
     // across tenants.
+    // Throttled stamp: only rows whose last_seen_at is missing or older
+    // than 5 minutes are written, and updated_at is left alone — the old
+    // form mass-UPDATEd every online customer (and destroyed updated_at
+    // semantics) on every 30s probe. last_seen_at stays fresh within
+    // 5 minutes, which preserves Customer 360 offline-duration display.
     await database.query(
-      'UPDATE customers SET last_seen_at = NOW(), updated_at = NOW() WHERE LOWER(BTRIM(username)) = ANY($1)',
+      "UPDATE customers SET last_seen_at = NOW() WHERE LOWER(BTRIM(username)) = ANY($1) AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL '5 minutes')",
       [names]
     );
     return { stamped: names.length, skipped: false };
