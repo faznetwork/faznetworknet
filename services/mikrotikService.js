@@ -585,6 +585,50 @@ class MikroTikService {
     });
   }
 
+  // Bulk version of getPppoeLiveTraffic for the usage collector: ONE
+  // connection, /ppp/active/print once + /interface/print once, instead of
+  // both full prints (plus monitor-traffic) per customer every 5 minutes.
+  // Returns a Map keyed by lowercase username. Interface matching is the
+  // exact same rule as getPppoeLiveTraffic: candidates session.interface,
+  // <pppoe-name>, name; exact (case-insensitive) match only; a missing
+  // interface row yields null bytes, never 0.
+  async getPppoeUsageSnapshot() {
+    return this._withConnection("bulk PPPoE usage snapshot", async (connection) => {
+      const sessions = await connection.write("/ppp/active/print");
+      const interfaces = await connection.write("/interface/print");
+      const interfaceByName = new Map();
+      for (const row of Array.isArray(interfaces) ? interfaces : []) {
+        const key = this._str(row.name).toLowerCase();
+        if (key && !interfaceByName.has(key)) interfaceByName.set(key, row);
+      }
+      const snapshot = new Map();
+      for (const session of Array.isArray(sessions) ? sessions : []) {
+        if (this._str(session.service).toLowerCase() !== "pppoe") continue;
+        const name = this._str(session.name);
+        const key = name.toLowerCase();
+        if (!key || snapshot.has(key)) continue;
+        const candidates = [this._str(session.interface), "<pppoe-" + name + ">", name].filter(Boolean);
+        const iface = candidates.map(candidate => interfaceByName.get(candidate.toLowerCase())).find(Boolean);
+        snapshot.set(key, {
+          online: true,
+          username: name,
+          interface: iface ? this._str(iface.name) : "",
+          downloadBytes: iface ? this._number(iface["tx-byte"]) : null,
+          uploadBytes: iface ? this._number(iface["rx-byte"]) : null,
+          bytesOut: iface ? this._number(iface["tx-byte"]) : null,
+          bytesIn: iface ? this._number(iface["rx-byte"]) : null,
+          bytesAvailable: Boolean(iface),
+          uptime: this._str(session.uptime),
+          ip: this._str(session.address),
+          mac: this._str(session["caller-id"]),
+          sessionId: this._str(session[".id"]),
+          timestamp: new Date().toISOString()
+        });
+      }
+      return snapshot;
+    });
+  }
+
   async fetchExistingProfiles(options) {
     const timeouts = resolveProbeTimeouts(options);
     return this._withConnection("PPPoE profile sync", async (connection) => {
