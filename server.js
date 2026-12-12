@@ -130,7 +130,10 @@ app.use((req,res,next)=>{
     return true;
   };
   const startGzip=()=>{
-    compressing=true;
+    // express-session flushes headers (writetop) before calling write/end;
+    // once headers are sent we must not touch them or the process crashes.
+    if(res.headersSent)return false;
+    try{
     res.removeHeader("Content-Length");
     res.setHeader("Content-Encoding","gzip");
     const vary=String(res.getHeader("Vary")||"");
@@ -139,15 +142,18 @@ app.use((req,res,next)=>{
     gzip.on("data",(chunk)=>originalWrite(chunk));
     gzip.on("end",()=>originalEnd());
     gzip.on("error",()=>{try{originalEnd();}catch(_){}});
+    compressing=true;
+    return true;
+    }catch(_){compressing=false;gzip=null;return false;}
   };
   res.write=(chunk,encoding,callback)=>{
     if(typeof encoding==="function"){callback=encoding;encoding=undefined;}
     if(!decided){
       // Streamed bodies (chunked HTML) have no Content-Length; compress
       // when the type qualifies. One-shot small bodies are caught in end().
-      if(decide(chunk))startGzip();else decided=true;
+      if(!decide(chunk)||!startGzip())decided=true;
     }
-    if(compressing){gzip.write(chunk,encoding,callback);return true;}
+    if(compressing&&gzip){gzip.write(chunk,encoding,callback);return true;}
     return originalWrite(chunk,encoding,callback);
   };
   res.end=(chunk,encoding,callback)=>{
@@ -157,9 +163,9 @@ app.use((req,res,next)=>{
       const size=chunk?Buffer.byteLength(chunk,typeof encoding==="string"?encoding:undefined):0;
       const length=Number(res.getHeader("Content-Length"));
       const total=Number.isFinite(length)?length:size;
-      if(total>=1024&&decide(chunk))startGzip();else decided=true;
+      if(!(total>=1024&&decide(chunk)&&startGzip()))decided=true;
     }
-    if(compressing){
+    if(compressing&&gzip){
       if(chunk)gzip.write(chunk,encoding);
       gzip.end(callback);
       return res;
