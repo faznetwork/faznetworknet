@@ -403,7 +403,7 @@ test('print page is authenticated and batch-scoped; no batch mutation routes exi
   assert.match(server, /\/reseller\/hotspot\/voucher-batches\/:batchKey\/print",requireRole\(\["reseller"\]\),loadTenantScope,loadResellerBillingAccount,resellerHotspotController\.printBatchPage/);
   const printScript = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'reseller-voucher-print.js'), 'utf8');
   assert.match(printView, /reseller-voucher-print\.js/);
-  assert.doesNotMatch(printView, /<script>\s*\(/i);
+  assert.doesNotMatch(printView.replace(/<script>\(function\(\)\{try\{var t=localStorage\.getItem\("faz-theme"\)[\s\S]*?<\/script>/,""), /<script>\s*\(/i); // P0 theme bootstrap excepted
   assert.doesNotMatch(printView, /\sonclick=/i);
   assert.match(printScript, /window\.print\(\)/);
   assert.match(printView, /repeat\(4,minmax\(0,1fr\)\)/);

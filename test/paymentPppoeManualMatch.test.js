@@ -68,7 +68,7 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
 });
 
 test("manual-match admin UI refuses silent API failures and keeps the modal available",()=>{
- const source=fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8");
+ const source=(fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(source,/if \(!result \|\| result\.success !== true\)/);
  assert.match(source,/The server did not confirm that this payment was matched/);
  assert.match(source,/Payment was matched successfully, but the payment list could not refresh/);

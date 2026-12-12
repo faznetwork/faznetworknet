@@ -65,7 +65,7 @@ test("SMS history never lists staff or admin notification events",async()=>{
  }finally{db.query=original;}
 });
 test("History UI uses one selected Delete action and defaults to All customers",()=>{
- const fs=require("node:fs"),path=require("node:path"),source=fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8");
+ const fs=require("node:fs"),path=require("node:path"),source=(fs.readFileSync(path.join(__dirname,"../views/admin.ejs"),"utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(source,/option value="all" selected>All customers/);
  assert.doesNotMatch(source,/id="smsHistoryDeleteFilteredBtn"/);
  assert.match(source,/id="smsHistoryDeleteSelectedBtn"[^>]*disabled/);

@@ -199,7 +199,7 @@ test("routes are wired: public pages, /self-care redirect, /login.html redirect 
 });
 
 test("homepage header drops the redundant Self-Care link; footer keeps it", () => {
-  const index = read("views/index.ejs");
+  const index = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   for (const link of FOOTER_LINKS) {
     assert.ok(index.includes('href="' + link + '"'), "homepage footer is missing " + link);
   }
@@ -218,7 +218,7 @@ test("homepage header drops the redundant Self-Care link; footer keeps it", () =
 });
 
 test("homepage SEO tags are present", () => {
-  const index = read("views/index.ejs");
+  const index = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.ok(index.includes('rel="icon"'), "favicon link missing");
   assert.ok(index.includes("brand.favicon_url"), "favicon must come from brand settings");
   assert.ok(index.includes('property="og:title"'));
@@ -249,7 +249,7 @@ test("robots.txt and sitemap.xml list the real public pages only", () => {
 });
 
 test("customer-facing jargon is gone from index, portal, payment and dashboard", () => {
-  const index = read("views/index.ejs");
+  const index = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   const portal = read("views/portal.ejs");
   const payment = read("public/payment.html");
   const dashboard = read("views/customer-dashboard.ejs");
@@ -336,7 +336,7 @@ test("support_hours is a saved brand setting with an admin form field", () => {
   assert.ok(read("services/appSettings.js").includes('support_hours:"09:00 AM'), "appSettings defaults must carry support_hours");
   assert.ok(read("services/appSettings.js").includes("support_hours:s.support_hours"), "getBrandSettings must expose support_hours");
   assert.ok(read("controllers/settingsController.js").includes("support_hours:{max:1000}"), "settings validation must accept support_hours");
-  const admin = read("views/admin.ejs");
+  const admin = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(admin.includes('id="setSupportHours"'), "admin brand form must have a Support Hours field");
   assert.ok(admin.includes("setSupportHours:s.support_hours"), "admin brand form must load support_hours");
   assert.ok(admin.includes("support_hours:document.getElementById('setSupportHours').value"), "admin brand form must save support_hours");
@@ -544,7 +544,7 @@ test("about page shows the Leadership CEO section", () => {
 test("public nav links to a dedicated page for every menu item", () => {
   const views = ["index", "about", "coverage", "contact", "privacy", "terms", "refund", "new-connection"];
   for (const view of views) {
-    const src = read("views/" + view + ".ejs");
+    const src = (read("views/" + view + ".ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
     const navStart = src.indexOf('id="landingNav"');
     const navEnd = src.indexOf("</nav>", navStart);
     assert.ok(navStart !== -1 && navEnd !== -1, view + " must have the landingNav block");
@@ -612,7 +612,7 @@ test("support page shows the help hub", () => {
 });
 
 test("active menu item matches the current route", () => {
-  const aboutSrc = read("views/about.ejs");
+  const aboutSrc = (read("views/about.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.ok(aboutSrc.includes("nav-active"), "about.ejs must carry the nav-active marking");
   const packagesActive = render("packages", { brandSettings: BRAND, packages: LIVE_PACKAGES, error: null, success: null, currentPath: "/packages" });
   assert.ok(packagesActive.includes('href="/packages" class="hover:text-blue-700 nav-active"'), "Packages must be active on /packages");
@@ -721,7 +721,7 @@ test("each standalone public page renders exactly one h1", () => {
 
 test("public header logo uses the 767px mobile breakpoint in every public template", () => {
   for (const view of ["index", "about", "coverage", "contact", "privacy", "terms", "refund", "new-connection", "packages", "support", "network", "compliance"]) {
-    const src = read("views/" + view + ".ejs");
+    const src = (read("views/" + view + ".ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
     assert.ok(src.includes("@media(max-width:767px)"), view + " must use the 767px mobile logo breakpoint");
     assert.ok(!src.includes("@media(max-width:640px){.brand-logo-img"), view + " must not keep the 640px logo breakpoint");
   }

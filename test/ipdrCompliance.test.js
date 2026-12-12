@@ -222,7 +222,7 @@ test("IPDR cleanup runs per tenant from the notification-history job", () => {
 test("views/admin.ejs registers /admin/reports/ipdr across cleanRoute, routeFromPath, routeUrl, and dispatchRoute", () => {
   const fs = require("node:fs");
   const path = require("node:path");
-  const adminSrc = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const adminSrc = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminSrc, /if\s*\(\s*route\.view\s*===\s*'ipdr-reports'\s*\)\s*return\s*\{\s*view:\s*'ipdr-reports'\s*\}/);
   assert.match(adminSrc, /'\/admin\/reports\/ipdr':\s*\{\s*view:\s*'ipdr-reports'\s*\}/);
   assert.match(adminSrc, /if\s*\(\s*normalized\.view\s*===\s*'ipdr-reports'\s*\)\s*return\s*'\/admin\/reports\/ipdr'/);

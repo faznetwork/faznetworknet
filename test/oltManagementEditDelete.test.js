@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const adminEjs = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+const adminEjs = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
 
 test("OLT device card offers Edit and Delete next to Test / Sync / Auto-Match", () => {
   assert.ok(adminEjs.includes('data-olt-action="edit"'), "card must have an Edit button");

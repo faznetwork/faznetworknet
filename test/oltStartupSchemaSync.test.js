@@ -316,7 +316,7 @@ test("(b) the OLT facade always polls SNMP, whatever the stored protocol says", 
 });
 
 test("(b) the admin UI has no Protocol select and no connection-mode field", () => {
-  const adminEjs = read("views/admin.ejs");
+  const adminEjs = (read("views/admin.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.ok(!adminEjs.includes('id="oltProtocol"'), "the OLT form must have no Protocol select");
   assert.ok(!adminEjs.includes('id="oltConnectionMode"'), "the OLT form must have no connection-mode select");
   assert.ok(!adminEjs.includes("oltProtocolLabel"), "no protocol label helper may remain");

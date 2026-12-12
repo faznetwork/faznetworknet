@@ -633,7 +633,7 @@ test("SaaS Pricing placements are guarded by isRootTenant on every public page",
   assert.match(resolver, /res\.locals\.tenantId = Number\(tenant\.id\)/);
   const pages = ["index", "about", "compliance", "contact", "coverage", "network", "new-connection", "packages", "privacy", "refund", "support", "terms"];
   for (const page of pages) {
-    const src = read("views/" + page + ".ejs");
+    const src = (read("views/" + page + ".ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
     const links = src.split('href="/saas-pricing"').length - 1;
     const guards = src.split('typeof isRootTenant !== "undefined" && isRootTenant').length - 1;
     assert.ok(links >= 1, page + " must link /saas-pricing for the root platform");

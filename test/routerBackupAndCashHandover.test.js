@@ -145,7 +145,7 @@ test("RBAC guards and SPA route registration are enforced for backups and cash h
   const reportRoutes = fs.readFileSync(path.join(__dirname, "..", "routes", "reportRoutes.js"), "utf8");
   assert.match(reportRoutes, /router\.post\("\/cash-handovers\/:id\/verify",adminOnly/);
 
-  const adminSrc = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  const adminSrc = (fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminSrc, /if\s*\(\s*route\.view\s*===\s*'cash-handovers'\s*\)\s*return\s*\{\s*view:\s*'cash-handovers'\s*\}/);
   assert.match(adminSrc, /'\/admin\/reports\/cash-handovers':\s*\{\s*view:\s*'cash-handovers'\s*\}/);
   assert.match(adminSrc, /case\s*'cash-handovers':\s*return\s*callIfAvailable\('loadCashHandoverModule'\)/);

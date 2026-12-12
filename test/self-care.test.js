@@ -21,14 +21,14 @@ test("public customer controller retains login and removes deprecated account ch
 });
 
 test("public homepage retains customer login and removes deprecated account status section", () => {
-  const view = read("views/index.ejs");
+  const view = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.match(view, /id="customerLoginBtn"/);
   assert.doesNotMatch(view, /Quick Pay \/ Check Status/);
   assert.doesNotMatch(view, /id="account"/);
 });
 
 test("public hotspot package checkout uses configured MFS accounts and TrxID verification", async () => {
-  const view = read("views/index.ejs");
+  const view = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   const settings = read("controllers/settingsController.js");
   const controller = read("controllers/paymentController.js");
   assert.match(view, /data-buy-hotspot/);

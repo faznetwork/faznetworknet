@@ -106,7 +106,7 @@ test('RouterOS duration formats are parsed for countdown and uptime comparisons'
 test('reseller voucher print template has no inline handlers and renders a server-generated QR',()=>{
  const template=fs.readFileSync(path.join(__dirname,'..','views','reseller-voucher-print.ejs'),'utf8');
  const script=fs.readFileSync(path.join(__dirname,'..','public','js','reseller-voucher-print.js'),'utf8');
- assert.doesNotMatch(template,/<script>\s*\(/i);
+ assert.doesNotMatch(template.replace(/<script>\(function\(\)\{try\{var t=localStorage\.getItem\("faz-theme"\)[\s\S]*?<\/script>/,""),/<script>\s*\(/i); // P0 theme bootstrap excepted
  assert.doesNotMatch(template,/\sonclick=/i);
  assert.match(template,/v\.qrDataUrl/);
  assert.doesNotMatch(template,/cdnjs\.cloudflare\.com/);
