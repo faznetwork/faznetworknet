@@ -5,6 +5,8 @@
   </div>
   <div class="d-flex align-items-center gap-2 gap-sm-3 reseller-topbar-actions">
     <select id="langSelect" class="form-select form-select-sm" style="width:auto" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select>
+    <button id="fazThemeToggle" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"><i class="bi bi-moon-stars"></i></button>
+    <script>(function(){var b=document.getElementById("fazThemeToggle");if(!b||b.dataset.bound)return;b.dataset.bound="1";function icon(){var d=document.documentElement.getAttribute("data-theme")==="dark";b.innerHTML='<i class="bi '+(d?"bi-sun":"bi-moon-stars")+'"></i>';}icon();b.addEventListener("click",function(){var next=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",next);document.documentElement.setAttribute("data-bs-theme",next);try{localStorage.setItem("faz-theme",next);}catch(e){}icon();});})();</script>
     <span class="reseller-user-chip"><i class="bi bi-person-circle"></i><span><%= safeResellerName %></span></span>
     <% if (typeof billingAccount !== 'undefined' && billingAccount) { %>
       <% if (billingAccount.billing_mode === 'prepaid') { %><span class="badge rounded-pill badge-soft border"><span data-key="wallet">Wallet</span>: ৳<%= Number(billingAccount.wallet_balance).toFixed(2) %></span>
