@@ -27,6 +27,29 @@ async function withJobLock(fn) {
 }
 
 let running = false;
+let lastObservationPruneAt = 0;
+
+// Observations are append-only history; without pruning the table grows by
+// sessions x 144/day forever. Prune >30d rows in bounded batches, at most
+// hourly per process (tenant-scoped by the SQL rewriter like other queries).
+async function pruneOldObservations() {
+  const now = Date.now();
+  if (now - lastObservationPruneAt < 60 * 60 * 1000) return 0;
+  lastObservationPruneAt = now;
+  let total = 0;
+  for (let batch = 0; batch < 10; batch++) {
+    const result = await db.query(
+      `DELETE FROM network_observations
+        WHERE id IN (SELECT id FROM network_observations
+                      WHERE observed_at < NOW() - INTERVAL '30 days'
+                      ORDER BY observed_at ASC LIMIT 1000)`
+    );
+    total += result.rowCount || 0;
+    if (!result.rowCount || result.rowCount < 1000) break;
+  }
+  if (total) console.log("[NETWORK DISCOVERY] Pruned " + total + " network_observations older than 30 days.");
+  return total;
+}
 
 async function runNetworkDiscovery() {
   if (running) return { skipped: true, reason: "previous_run_active" };
@@ -34,6 +57,7 @@ async function runNetworkDiscovery() {
   let runId = null;
   let source = null;
   try {
+    await pruneOldObservations().catch((error) => console.warn("[NETWORK DISCOVERY] Observation prune failed:", error.message));
     // Only explicitly enabled RouterOS sources may be scanned in the background.
     const sourceResult = await db.query(
       "SELECT s.id AS source_id, s.device_id FROM network_discovery_sources s JOIN network_devices d ON d.id=s.device_id WHERE s.enabled=TRUE AND s.protocol IN ('routeros_api','mikrotik_api') AND d.device_type='mikrotik' ORDER BY s.id LIMIT 1"
@@ -94,13 +118,23 @@ async function runNetworkDiscovery() {
         uptime: String(session.uptime || "").slice(0, 100) || null,
         service: String(session.service || "pppoe").slice(0, 40)
       };
-      await db.query(
+      // Dedupe: same username + IP + router MAC already observed within 1h
+      // adds no new evidence, so skip the insert (was 1 row/session/10min).
+      const inserted = await db.query(
         `INSERT INTO network_observations
           (discovery_run_id,source_device_id,customer_id,observation_type,identity_type,identity_value,observed_value,match_status,match_confidence,evidence)
-         VALUES ($1,$2,$3,'pppoe_session','pppoe_username',$4,$5::jsonb,$6,$7,$8::jsonb)`,
+         SELECT $1,$2,$3,'pppoe_session','pppoe_username',$4,$5::jsonb,$6,$7,$8::jsonb
+          WHERE NOT EXISTS (
+            SELECT 1 FROM network_observations
+             WHERE observation_type='pppoe_session'
+               AND LOWER(identity_value)=LOWER($4)
+               AND observed_value->>'ip' IS NOT DISTINCT FROM $5::jsonb->>'ip'
+               AND observed_value->>'routerMac' IS NOT DISTINCT FROM $5::jsonb->>'routerMac'
+               AND observed_at > NOW() - INTERVAL '1 hour')`,
         [runId, deviceId, customer?.id || null, username, JSON.stringify(observedValue), status,
           customer ? 1 : null, JSON.stringify({ rule: customer ? "exact_case_insensitive_pppoe_username" : "no_unique_customer_match", source: "mikrotik_ppp_active" })]
       );
+      if (!inserted.rowCount) continue;
       discovered++;
       if (customer) matched++; else unmatched++;
     }
@@ -115,7 +149,7 @@ async function runNetworkDiscovery() {
            AND observation_type='bridge_host'
            AND LOWER(identity_value)=LOWER($2)
            AND observed_value=$3::jsonb
-           AND observed_at > NOW() - INTERVAL '9 minutes'
+           AND observed_at > NOW() - INTERVAL '1 hour'
          LIMIT 1`,
         [deviceId, mac, hostValue]
       );
