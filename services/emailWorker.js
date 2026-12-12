@@ -40,6 +40,17 @@ function classifyFailure(result) {
 }
 
 async function processJob(job) {
+  // Whole job (send + markDelivered/scheduleRetry + history) runs in the
+  // owning tenant's context so tenant-scoped queries, brand/SMTP settings
+  // and message history land on the right tenant, never tenant 1 by default.
+  const tenantId = Number(job.tenant_id || 1);
+  return tenantContext.runWithTenant(
+    { tenantId, isRoot: tenantId === 1 },
+    () => processJobInTenant(job)
+  );
+}
+
+async function processJobInTenant(job) {
   let payload;
   try {
     payload = crypto.decryptPayload(job.payload_ciphertext);
