@@ -14452,6 +14452,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 startNocPolling();
                 if (metricsTimer) clearInterval(metricsTimer);
                 metricsTimer = setInterval(() => {
+                    if (document.hidden) return;
                     if (metricsPollInFlight) return;
                     metricsPollInFlight = true;
                     (async () => {
@@ -14472,7 +14473,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                             metricsPollInFlight = false;
                         }
                     })();
-                }, 15000);
+                }, 30000);
             } catch (error) {
                 console.error('[Admin Boot] metrics timer failed:', error);
             }
