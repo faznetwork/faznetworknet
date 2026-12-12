@@ -60,7 +60,7 @@ function validityForProfile(profile, metadata) {
  * This only writes each profile's on-login field; it does not alter rate limits,
  * session timeouts, shared-user counts, user passwords, or RouterOS server login-by.
  */
-async function syncHotspotProfileScripts(deps = {}) {
+async function syncHotspotProfileScriptsForTenant(deps = {}) {
   const database = deps.db || db;
   const router = deps.mikrotikService || mikrotikService;
   const logger = deps.logger || console;
@@ -158,4 +158,29 @@ async function syncHotspotProfileScripts(deps = {}) {
   return result;
 }
 
-module.exports = { syncHotspotProfileScripts, validityForProfile, customHookFrom };
+// Startup call (no injected deps, no tenant context) syncs EVERY active
+// tenant's router; calls inside a tenant request/job context, or with
+// injected deps (tests), sync only the current tenant.
+async function syncHotspotProfileScripts(deps = {}) {
+  const tenantContext = require("../services/tenantContext");
+  const injected = Boolean(deps.db || deps.mikrotikService);
+  if (injected || tenantContext.getTenantStore()) {
+    return syncHotspotProfileScriptsForTenant(deps);
+  }
+  const totals = { checked: 0, updated: 0, skipped: 0, unchanged: 0, ineligible: 0, failed: 0, tenants: 0 };
+  await tenantContext.forEachActiveTenant(async () => {
+    totals.tenants += 1;
+    try {
+      const result = await syncHotspotProfileScriptsForTenant(deps);
+      for (const key of ["checked", "updated", "skipped", "unchanged", "ineligible", "failed"]) {
+        totals[key] += Number(result?.[key] || 0);
+      }
+    } catch (error) {
+      totals.failed += 1;
+      (deps.logger || console).warn("[HOTSPOT PROFILE SYNC] Tenant sync failed:", error?.message || error);
+    }
+  });
+  return totals;
+}
+
+module.exports = { syncHotspotProfileScripts, syncHotspotProfileScriptsForTenant, validityForProfile, customHookFrom };

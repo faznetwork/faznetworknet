@@ -8,7 +8,7 @@
 const db = require('../db');
 const vpnChrService = require('../services/vpnChrService');
 
-const VPN_EXPIRY_LOCK_KEY = 20261210;
+const VPN_EXPIRY_LOCK_KEY = 20261212;
 let running = false;
 
 async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChrService, skipLock = false } = {}) {
@@ -44,18 +44,21 @@ async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChr
 
     for (const row of due.rows || []) {
       try {
+        // Disable on CHR FIRST: only mark expired after the CHR disable
+        // succeeds, so a CHR failure leaves the row due and the next run
+        // retries instead of leaving the secret enabled forever.
+        if (chrService.isChrConfigured(row)) {
+          await chrService.setChrSecretDisabled(row, row, true);
+          suspendedOnChr += 1;
+        }
         await query(
           `UPDATE vpn_clients SET status='expired', updated_at=NOW() WHERE id=$1`,
           [row.id]
         );
         expired += 1;
-        if (chrService.isChrConfigured(row)) {
-          await chrService.setChrSecretDisabled(row, row, true);
-          suspendedOnChr += 1;
-        }
       } catch (err) {
         failed += 1;
-        console.warn('[VPN EXPIRY] Failed suspending VPN client #' + row.id + ':', err?.message || err);
+        console.warn('[VPN EXPIRY] Failed suspending VPN client #' + row.id + ' (will retry next run):', err?.message || err);
       }
     }
 

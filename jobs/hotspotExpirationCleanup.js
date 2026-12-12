@@ -2,6 +2,32 @@
 
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
+const HOTSPOT_EXPIRY_LOCK_KEY = 20261215;
+
+async function withExpiryLock(fn) {
+  let lockClient = null;
+  let lockHeld = false;
+  try {
+    try {
+      lockClient = await db.getPool().connect();
+      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [HOTSPOT_EXPIRY_LOCK_KEY]);
+      lockHeld = lockRes.rows?.[0]?.locked === true;
+      if (!lockHeld) {
+        console.log("[HOTSPOT EXPIRY] Skipped: another instance holds the lock.");
+        return { skipped: true, reason: "lock-held" };
+      }
+    } catch (lockErr) {
+      console.warn("[HOTSPOT EXPIRY] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+    }
+    return await fn();
+  } finally {
+    if (lockClient) {
+      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [HOTSPOT_EXPIRY_LOCK_KEY]); } catch (_) {}
+      lockClient.release();
+    }
+  }
+}
+
 
 function parseRouterOsDuration(value) {
   const text = String(value || "").trim().toLowerCase();
@@ -367,7 +393,7 @@ function startHotspotExpirationCleanup(deps = {}) {
     if (stopped) return;
     if (timer) clearTimeout(timer);
     try {
-      const next = await database.query("SELECT MIN(CASE WHEN status='active' AND pre_expiry_notified IS NOT TRUE AND expires_at > NOW() THEN expires_at - INTERVAL '5 minutes' ELSE expires_at END) AS next_at, BOOL_OR(status='expired' AND cleanup_status IN ('pending','not_required','failed')) AS retry_due FROM hotspot_vouchers WHERE ((status IN ('unused','active','pending_claim') AND expires_at IS NOT NULL) OR (status='expired' AND cleanup_status IN ('pending','not_required','failed')))");
+      const next = await require("../services/tenantContext").runUnscoped(() => database.query("SELECT MIN(CASE WHEN status='active' AND pre_expiry_notified IS NOT TRUE AND expires_at > NOW() THEN expires_at - INTERVAL '5 minutes' ELSE expires_at END) AS next_at, BOOL_OR(status='expired' AND cleanup_status IN ('pending','not_required','failed')) AS retry_due FROM hotspot_vouchers WHERE ((status IN ('unused','active','pending_claim') AND expires_at IS NOT NULL) OR (status='expired' AND cleanup_status IN ('pending','not_required','failed')))"));
       const row = next.rows?.[0] || {};
       const nextAt = row.next_at ? new Date(row.next_at).getTime() : Infinity;
       const continuation = runCleanup.getBatchContinuationState();
@@ -377,7 +403,7 @@ function startHotspotExpirationCleanup(deps = {}) {
       timer = setTimeout(async () => {
         if (!inFlight) {
           inFlight = true;
-          try { await require("../services/tenantContext").forEachActiveTenant(async () => { await runCleanup(); }); }
+          try { await withExpiryLock(() => require("../services/tenantContext").forEachActiveTenant(async () => { await runCleanup(); })); }
           catch (error) { logger.error("[HOTSPOT EXPIRY] Scheduled run failed:", error.message); }
           finally { inFlight = false; }
         }
@@ -390,7 +416,7 @@ function startHotspotExpirationCleanup(deps = {}) {
       if (typeof timer.unref === "function") timer.unref();
     }
   };
-  runCleanup().then(scheduleNext).catch(error => {
+  withExpiryLock(() => require("../services/tenantContext").forEachActiveTenant(async () => { await runCleanup(); })).then(scheduleNext).catch(error => {
     logger.error("[HOTSPOT EXPIRY] Startup recovery sweep failed:", error.message);
     scheduleNext().catch(err => logger.error("[HOTSPOT EXPIRY] Scheduler setup failed:", err.message));
   });
@@ -398,9 +424,10 @@ function startHotspotExpirationCleanup(deps = {}) {
 }
 
 function startHotspotRetentionCleanup() {
-  runHotspotRetentionCleanup().catch(error => console.error("[HOTSPOT RETENTION] Initial run failed:", error.message));
+  const runAllTenants = () => require("../services/tenantContext").forEachActiveTenant(() => runHotspotRetentionCleanup());
+  runAllTenants().catch(error => console.error("[HOTSPOT RETENTION] Initial run failed:", error.message));
   const interval = 60 * 60 * 1000;
-  return setInterval(() => runHotspotRetentionCleanup().catch(error => console.error("[HOTSPOT RETENTION] Scheduled run failed:", error.message)), interval);
+  return setInterval(() => runAllTenants().catch(error => console.error("[HOTSPOT RETENTION] Scheduled run failed:", error.message)), interval);
 }
 
 module.exports = {

@@ -1,6 +1,31 @@
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
 
+const NETWORK_DISCOVERY_LOCK_KEY = 20261216;
+async function withJobLock(fn) {
+  let lockClient = null;
+  let lockHeld = false;
+  try {
+    try {
+      lockClient = await db.getPool().connect();
+      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [NETWORK_DISCOVERY_LOCK_KEY]);
+      lockHeld = lockRes.rows?.[0]?.locked === true;
+      if (!lockHeld) {
+        console.log("[NETWORK DISCOVERY] Skipped: another instance holds the lock.");
+        return { skipped: true, reason: "lock-held" };
+      }
+    } catch (lockErr) {
+      console.warn("[NETWORK DISCOVERY] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+    }
+    return await fn();
+  } finally {
+    if (lockClient) {
+      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [NETWORK_DISCOVERY_LOCK_KEY]); } catch (_) {}
+      lockClient.release();
+    }
+  }
+}
+
 let running = false;
 
 async function runNetworkDiscovery() {
@@ -142,7 +167,7 @@ async function runNetworkDiscovery() {
 
 function startNetworkDiscovery() {
   const tenantContext = require("../services/tenantContext");
-  const runAll = () => tenantContext.forEachActiveTenant(() => runNetworkDiscovery());
+  const runAll = () => withJobLock(() => tenantContext.forEachActiveTenant(() => runNetworkDiscovery()));
   // First run occurs after schema initialization. A failed router connection is
   // recorded/logged and does not prevent the web process from starting.
   runAll().catch((error) => console.warn("[NETWORK DISCOVERY] Initial run failed:", error.message));
