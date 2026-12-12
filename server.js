@@ -103,6 +103,13 @@ const sessionMiddleware=session({
     sameSite:"lax"
   }
 });
+// Static assets are served BEFORE the PostgreSQL session middleware (and
+// before tenant resolution: public/ files are identical for every tenant),
+// so CSS/JS/icon requests never trigger session SELECT/touch UPDATE queries
+// against Supabase. The /login.html redirect must stay ahead of static
+// because public/login.html exists on disk and must never be served directly.
+app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
+app.use(express.static(path.join(__dirname,"public")));
 app.use(sessionMiddleware);
 app.use(createTenantResolver());
 // The RouterOS OLT collector posts JSON with a Content-Type Express does
@@ -110,8 +117,7 @@ app.use(createTenantResolver());
 // global parsers) and let the OLT route parse it leniently.
 app.use("/api/olt/sync-telemetry", express.raw({ type: () => true, limit: "1mb" }));
 app.use(express.json({limit:"1mb"}));
-app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));app.get("/login.html",(req,res)=>{const q=req.originalUrl.indexOf("?");res.redirect(302,"/portal"+(q>=0?req.originalUrl.slice(q):""));});
-app.use(express.static(path.join(__dirname,"public")));
+app.use(express.urlencoded({extended:true,limit:"1mb"}));app.use(express.text({type:"text/*"}));
 app.get("/payment",(req,res)=>res.sendFile(path.join(__dirname,"public","payment.html")));
 // Branding is read from a short-lived in-memory cache, never queried per EJS template.
 app.use(async(req,res,next)=>{
