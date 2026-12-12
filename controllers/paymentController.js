@@ -270,17 +270,44 @@ async function webhook(req,res){
   return errorResponse(res,error,claimedTransactionId!==null&&routerSucceeded?500:(error?.statusCode||400));
  }
 }
+// In-memory cache of the configured personal webhook path, per tenant.
+// dynamicWebhook sits in front of every POST; without this it queried
+// app_settings on EVERY POST and a DB failure 503'd the whole app.
+// Cache TTL 30s; settings save calls invalidateDynamicWebhookCache().
+// On DB failure we next() — a webhook lookup must never block or shadow
+// real routes.
+const DYNAMIC_WEBHOOK_CACHE_TTL_MS=30000;
+const dynamicWebhookPathCache=new Map(); // tenantId -> {path, expiresAt}
+function invalidateDynamicWebhookCache(tenantId){
+ if(tenantId==null){dynamicWebhookPathCache.clear();return;}
+ dynamicWebhookPathCache.delete(Number(tenantId)||1);
+}
+function dynamicWebhookTenantId(){
+ try{return Number(require("../services/tenantContext").getCurrentTenantId())||1;}catch(_){return 1;}
+}
+async function configuredWebhookPath(tenantId){
+ const cached=dynamicWebhookPathCache.get(tenantId);
+ if(cached&&cached.expiresAt>Date.now())return cached.path;
+ const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_url')");
+ const url=String(configured.rows.find(row=>row.key==="personal_payment_webhook_url")?.value||"").trim();
+ let configuredPath="";
+ if(url){
+  try{configuredPath=new URL(url,"http://faznetwork.local").pathname;}catch(_){configuredPath="";}
+  if(configuredPath&&!configuredPath.startsWith("/"))configuredPath="/"+configuredPath;
+ }
+ dynamicWebhookPathCache.set(tenantId,{path:configuredPath,expiresAt:Date.now()+DYNAMIC_WEBHOOK_CACHE_TTL_MS});
+ return configuredPath;
+}
 async function dynamicWebhook(req,res,next){
  try{
-  const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_url')");
-  const url=String(configured.rows.find(row=>row.key==="personal_payment_webhook_url")?.value||"").trim();
-  if(!url)return next();
-  let configuredPath=url;
-  try{configuredPath=new URL(url, "http://faznetwork.local").pathname;}catch(_){return next();}
-  if(!configuredPath.startsWith("/"))configuredPath="/"+configuredPath;
-  if(req.path!==configuredPath)return next();
+  const configuredPath=await configuredWebhookPath(dynamicWebhookTenantId());
+  if(!configuredPath||req.path!==configuredPath)return next();
   return webhook(req,res);
- }catch(error){return errorResponse(res,error,503);}
+ }catch(error){
+  // Never 503/shadow real routes because the webhook lookup failed.
+  console.warn("[Payment API] Dynamic webhook lookup failed; passing through:",error.message);
+  return next();
+ }
 }
 async function list(req,res){
  try{
@@ -872,4 +899,4 @@ async function verifyTrx(req,res){
 }
 function macFromBody(body){return normalizeMac(body?.mac||body?.device_mac||body?.macAddress||"");}
 
-module.exports={webhook,dynamicWebhook,list,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer,getCustomerPackage,persistCustomerRenewal};
+module.exports={webhook,dynamicWebhook,invalidateDynamicWebhookCache,list,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer,getCustomerPackage,persistCustomerRenewal};

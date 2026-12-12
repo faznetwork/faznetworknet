@@ -66,6 +66,7 @@ async function saveHotspotWebhookSettings(req,res){
    return await appSettingsSvc.getSettingsMap(["personal_payment_webhook_url","personal_payment_webhook_enabled","personal_payment_webhook_secret"],tid,tx);
   });
   const settings={webhookUrl:String(saved.personal_payment_webhook_url||""),webhookEnabled:parseBool(saved.personal_payment_webhook_enabled),secretConfigured:Boolean(String(saved.personal_payment_webhook_secret||""))};
+  try{require("./paymentController").invalidateDynamicWebhookCache(tid);}catch(_){}
   return res.set("Cache-Control","no-store").json({success:true,message:"Payment webhook settings saved to PostgreSQL.",data:settings,settings});
  }catch(error){return errorResponse(res,error,400);}
 }
@@ -308,6 +309,7 @@ async function updateSettings(req,res){
   if(!updates.length&&!guardedKept.length)throw new Error("No supported settings were supplied.");
   for(const [key,value] of updates)await upsertSetting(key,value);
   appSettingsService.invalidate();
+  if(updates.some(([key])=>key==="personal_payment_webhook_url")){try{require("./paymentController").invalidateDynamicWebhookCache(tenantContext.getTenantId());}catch(_){}}
   const all=await appSettingsService.getAllSettings();
   const safe=sanitizeSettingsOutput(all);
   const message=guardedKept.length?("System settings saved. Kept the saved brand image ("+guardedKept.join(", ")+") — upload a new image to replace it."):("System settings saved. Cached branding/settings refreshed.");
