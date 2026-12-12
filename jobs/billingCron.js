@@ -3,6 +3,32 @@ const mikrotikService=require("../services/mikrotikService");
 const {logAuditAction}=require("../utils/auditLogger");
 
 const EXPIRED_PROFILE="EXPIRED-PROFILE";
+const BILLING_EXPIRY_LOCK_KEY=20261213;
+const EXPIRY_WARNING_LOCK_KEY=20261217;
+
+async function withBillingLock(lockKey,label,fn){
+  let lockClient=null;
+  let lockHeld=false;
+  try{
+    try{
+      lockClient=await db.getPool().connect();
+      const lockRes=await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked",[lockKey]);
+      lockHeld=lockRes.rows?.[0]?.locked===true;
+      if(!lockHeld){
+        console.log("["+label+"] Skipped: another instance holds the lock.");
+        return {skipped:true,reason:"lock-held"};
+      }
+    }catch(lockErr){
+      console.warn("["+label+"] Advisory lock unavailable ("+lockErr.message+"); running without it.");
+    }
+    return await fn();
+  }finally{
+    if(lockClient){
+      try{if(lockHeld)await lockClient.query("SELECT pg_advisory_unlock($1)",[lockKey]);}catch(_){}
+      lockClient.release();
+    }
+  }
+}
 let expiryWarningInterval=null;
 const WARNING_RETRY_MINUTES=[15,30,60,180,360,360,360];
 
@@ -262,8 +288,8 @@ async function runBillingExpiration(){
 
 function startBillingCron(){
   const tenantContext=require("../services/tenantContext");
-  const runAllBilling=()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration());
-  const runAllWarnings=()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings());
+  const runAllBilling=()=>withBillingLock(BILLING_EXPIRY_LOCK_KEY,"BILLING EXPIRATION",()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration()));
+  const runAllWarnings=()=>withBillingLock(EXPIRY_WARNING_LOCK_KEY,"EXPIRY WARNINGS",()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings()));
   runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Initial run failed:",error.message));
   if(expiryWarningInterval)clearInterval(expiryWarningInterval);
   expiryWarningInterval=setInterval(()=>runAllWarnings().catch(error=>console.error("[Notification Hub] Expiry warning retry scan failed:",error.message)),15*60*1000);

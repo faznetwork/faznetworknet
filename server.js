@@ -273,6 +273,16 @@ app.post("/api/pppoe/sync-sessions",require("./controllers/pppoeController").syn
 app.use("/api/olt",oltRoutes); // Bare mount: auth is per-route inside the router (collector Bearer token vs admin session).
 app.get("/pppoe",requireRole(["super_admin","admin"]),(req,res)=>res.render("pppoe",{title:"PPPoE Management",page:"pppoe"}));app.get("/transactions",requireRole(["super_admin","admin"]),(req,res)=>res.render("transactions",{title:"Transactions",page:"transactions"}));app.get("/hotspot",requireRole(["super_admin","admin"]),(req,res)=>res.render("hotspot",{title:"Hotspot Vouchers",page:"hotspot"}));
 app.use((req,res)=>res.status(404).send("Not Found"));
+// Global error handler (must stay last): JSON for API paths instead of
+// Express's default HTML 500; no stack traces in responses.
+app.use((err,req,res,next)=>{
+ const status=Number(err?.statusCode||err?.status)||500;
+ console.error("[Server] Unhandled error",req.method,req.originalUrl,err);
+ if(res.headersSent)return next(err);
+ const message=status>=500?"Internal server error.":String(err?.message||"Request failed.");
+ if(String(req.path||"").startsWith("/api/"))return res.status(status).json({success:false,message});
+ return res.status(status).type("text/plain").send(message);
+});
 const httpServer=http.createServer(app);
 const { Server: SocketIOServer }=require("socket.io");
 const io=new SocketIOServer(httpServer,{serveClient:true,transports:["websocket","polling"],maxHttpBufferSize:1e6});
@@ -304,18 +314,71 @@ async function shutdown(signal){
 }
 process.on("SIGTERM",()=>{shutdown("SIGTERM").catch(error=>console.error("[Shutdown] Unexpected SIGTERM handler error:",error.message));});
 process.on("SIGINT",()=>{shutdown("SIGINT").catch(error=>console.error("[Shutdown] Unexpected SIGINT handler error:",error.message));});
-initializeDatabase().then(initResult=>{if(initResult?.skipped)console.warn("[EmailWorker] Not started because database schema initialization was skipped.");else require("./services/emailWorker").startEmailWorker();require("./controllers/broadcastController").resumePendingBroadcasts();startBillingCron();startUsageCollector();require("./jobs/hotspotUsageCollector").startHotspotUsageCollector();require("./jobs/vpnExpirationCron").startVpnExpirationCron();require("./jobs/tenantExpirationCron").startTenantExpirationCron();require("./jobs/routerBackupCron").startRouterBackupCron();startNetworkDiscovery();require("./services/routerStatusProber").startRouterStatusProber();syncHotspotProfileScripts().catch(e=>console.warn("[HOTSPOT PROFILE SYNC] Startup sync failed; retry after the next deployment:",e.message));startHotspotAutoHeal();startHotspotExpirationCleanup();startHotspotRetentionCleanup();require("./jobs/hotspotRenewalReconciliation").start();require("./jobs/notificationHistoryCleanup").startNotificationHistoryCleanup();require("./jobs/rawSmsInboxCleanup").startRawSmsInboxCleanup();if(WHATSAPP_AUTOSTART)require("./services/whatsappService").restoreSession().catch(e=>console.warn("[WhatsApp] Startup restore skipped:",e.message));}).catch(e=>{
-  console.error("[Database] Startup initialization failed:",e.message);
-  require("./services/emailWorker").startEmailWorker();
+// Boot: ALL background jobs start exactly once via startAllJobs(), whether
+// DB schema init succeeds, is skipped, or fails. Previously the failure
+// path started only a subset, so a transient DB error silently disabled
+// VPN/tenant/backup/discovery/auto-heal/reconciliation jobs until redeploy.
+// Init is retried with backoff; if it still fails, jobs start anyway and
+// init keeps retrying in the background (jobs tolerate missing tables via
+// their own error handling and will succeed once schema is ready).
+let allJobsStarted=false;
+function startAllJobs(initResult){
+  if(allJobsStarted)return;
+  allJobsStarted=true;
+  // Email worker stays skipped when schema init was skipped (no outbox
+  // table guarantee); on init FAILURE it starts as before, since the
+  // tables normally already exist from previous deploys.
+  if(initResult?.skipped)console.warn("[EmailWorker] Not started because database schema initialization was skipped.");
+  else require("./services/emailWorker").startEmailWorker();
+  require("./controllers/broadcastController").resumePendingBroadcasts();
   startBillingCron();
   startUsageCollector();
   require("./jobs/hotspotUsageCollector").startHotspotUsageCollector();
+  require("./jobs/vpnExpirationCron").startVpnExpirationCron();
+  require("./jobs/tenantExpirationCron").startTenantExpirationCron();
+  require("./jobs/routerBackupCron").startRouterBackupCron();
+  startNetworkDiscovery();
   require("./services/routerStatusProber").startRouterStatusProber();
+  syncHotspotProfileScripts().catch(e=>console.warn("[HOTSPOT PROFILE SYNC] Startup sync failed; retry after the next deployment:",e.message));
+  startHotspotAutoHeal();
   startHotspotExpirationCleanup();
   startHotspotRetentionCleanup();
-  // WhatsApp restore has its own bounded PostgreSQL retry policy and should
-  // still be attempted after transient schema/database startup failures.
+  require("./jobs/hotspotRenewalReconciliation").start();
+  require("./jobs/notificationHistoryCleanup").startNotificationHistoryCleanup();
+  require("./jobs/rawSmsInboxCleanup").startRawSmsInboxCleanup();
+  // WhatsApp restore has its own bounded PostgreSQL retry policy.
   // (Skipped on the PC: only Render autostarts the WhatsApp socket.)
-  if(WHATSAPP_AUTOSTART)require("./services/whatsappService").restoreSession().catch(error=>console.warn("[WhatsApp] Startup restore skipped:",error.message));
-});
+  if(WHATSAPP_AUTOSTART)require("./services/whatsappService").restoreSession().catch(e=>console.warn("[WhatsApp] Startup restore skipped:",e.message));
+}
+async function initializeDatabaseWithRetry(){
+  const delaysMs=[5000,10000,20000,40000,60000];
+  for(let attempt=0;;attempt++){
+    try{
+      const initResult=await initializeDatabase();
+      startAllJobs(initResult);
+      return;
+    }catch(e){
+      console.error("[Database] Startup initialization failed (attempt "+(attempt+1)+"):",e.message);
+      if(attempt<delaysMs.length){
+        await new Promise(resolve=>setTimeout(resolve,delaysMs[attempt]));
+        continue;
+      }
+      // Give up blocking boot: start every job now, keep retrying init
+      // every 60s in the background until it succeeds.
+      startAllJobs(null);
+      const retryTimer=setInterval(async()=>{
+        try{
+          await initializeDatabase();
+          console.log("[Database] Background schema initialization succeeded.");
+          clearInterval(retryTimer);
+        }catch(retryError){
+          console.error("[Database] Background schema initialization retry failed:",retryError.message);
+        }
+      },60000);
+      if(retryTimer.unref)retryTimer.unref();
+      return;
+    }
+  }
+}
+initializeDatabaseWithRetry();
 module.exports=app;

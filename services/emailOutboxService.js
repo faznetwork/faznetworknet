@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const db = require("../db");
 const { encryptPayload } = require("./emailPayloadCrypto");
 const emailNotificationState = require("./emailNotificationState");
+const tenantContext = require("./tenantContext");
 
 const MAX_EVENT_LENGTH = 100;
 const MAX_RECIPIENT_LENGTH = 254;
@@ -45,11 +46,11 @@ async function enqueueEmail({ event = "manual", to, subject, html, text, idempot
   const query = client ? client.query.bind(client) : db.query.bind(db);
   const result = await query(
     `INSERT INTO email_outbox
-      (idempotency_key, event_key, recipient_address, payload_ciphertext, status, attempts, available_at, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,'pending',0,$5,NOW(),NOW())
+      (idempotency_key, event_key, recipient_address, payload_ciphertext, status, attempts, available_at, created_at, updated_at, tenant_id)
+     VALUES ($1,$2,$3,$4,'pending',0,$5,NOW(),NOW(),$6)
      ON CONFLICT (idempotency_key) DO NOTHING
      RETURNING id, status, created_at`,
-    [key, normalizedEvent, recipient, encryptedPayload, new Date(availableAt)]
+    [key, normalizedEvent, recipient, encryptedPayload, new Date(availableAt), tenantContext.getCurrentTenantId()]
   );
   if (result.rows[0]) return { accepted: true, duplicate: false, jobId: result.rows[0].id, status: result.rows[0].status };
   const existing = await query(
@@ -81,7 +82,7 @@ async function claimBatch({ limit = 10, leaseSeconds = 90 } = {}) {
            updated_at=NOW()
        FROM candidates
        WHERE job.id=candidates.id
-       RETURNING job.id,job.event_key,job.recipient_address,job.payload_ciphertext,job.attempts,job.created_at`,
+       RETURNING job.id,job.tenant_id,job.event_key,job.recipient_address,job.payload_ciphertext,job.attempts,job.created_at`,
       [batchSize, lease]
     );
     return result.rows;

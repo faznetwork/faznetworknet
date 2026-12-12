@@ -12,6 +12,31 @@ const mikrotikService = require("../services/mikrotikService");
 const { normalizeProfileValidity, buildHotspotOnLoginScript } = require("../services/hotspotProfileConfig");
 
 const AUTO_HEAL_INTERVAL_MS = 15 * 60 * 1000;
+const HOTSPOT_AUTO_HEAL_LOCK_KEY = 20261214;
+async function withJobLock(fn) {
+  let lockClient = null;
+  let lockHeld = false;
+  try {
+    try {
+      lockClient = await db.getPool().connect();
+      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [HOTSPOT_AUTO_HEAL_LOCK_KEY]);
+      lockHeld = lockRes.rows?.[0]?.locked === true;
+      if (!lockHeld) {
+        console.log("[HOTSPOT AUTO-HEAL] Skipped: another instance holds the lock.");
+        return { skipped: true, reason: "lock-held" };
+      }
+    } catch (lockErr) {
+      console.warn("[HOTSPOT AUTO-HEAL] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+    }
+    return await fn();
+  } finally {
+    if (lockClient) {
+      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [HOTSPOT_AUTO_HEAL_LOCK_KEY]); } catch (_) {}
+      lockClient.release();
+    }
+  }
+}
+
 
 function parseMetadata(value) {
   try {
@@ -137,7 +162,7 @@ function createHotspotAutoHeal(deps = {}) {
 
   function startHotspotAutoHeal() {
     const tenantContext = require("../services/tenantContext");
-    const runAll = () => tenantContext.forEachActiveTenant(() => runHotspotAutoHeal());
+    const runAll = () => withJobLock(() => tenantContext.forEachActiveTenant(() => runHotspotAutoHeal()));
     // First run shortly after start (non-blocking); then every 15 minutes.
     // Overlapping runs are guarded by the `running` flag.
     firstTimer = setTimeout(() => {
