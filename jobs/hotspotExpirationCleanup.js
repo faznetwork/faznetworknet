@@ -123,7 +123,10 @@ function createHotspotExpirationCleanup(deps = {}) {
   const setScanCursor = (value) => { scanCursorsByTenant.set(tenantContext.getCurrentTenantId(), value); };
   let batchContinuation = false;
   let batchContinuationUrgent = false;
-  const MAX_EXPIRY_BATCH_SIZE = 5;
+  // 25 (was 5): one full RouterOS snapshot is taken per run, so a larger
+  // batch amortizes that snapshot over 5x more vouchers. Pre-expiry alert
+  // claiming shares the constant; claims stay atomic (SKIP LOCKED).
+  const MAX_EXPIRY_BATCH_SIZE = 25;
 
   const runHotspotExpirationCleanup = async function runHotspotExpirationCleanup() {
     if (running && !deps.allowConcurrent) return { skipped: true, reason: "already_running" };
@@ -397,8 +400,15 @@ function startHotspotExpirationCleanup(deps = {}) {
       const row = next.rows?.[0] || {};
       const nextAt = row.next_at ? new Date(row.next_at).getTime() : Infinity;
       const continuation = runCleanup.getBatchContinuationState();
+      // Urgent continuation (a due expiry was in the batch): 1s, unchanged.
+      // Non-urgent continuation is only the rotating scan: it used to loop
+      // every 30s forever whenever voucher count exceeded the batch size,
+      // taking a full RouterOS snapshot each time (up to 2,880/day/tenant).
+      // Cap it at 5 minutes, but still wake at the next real expiry/alert
+      // time if that comes first.
+      const untilNextMs = Number.isFinite(nextAt) ? nextAt - Date.now() : Infinity;
       const delay = continuation.pending
-        ? (continuation.urgent ? 1000 : 30000)
+        ? (continuation.urgent ? 1000 : Math.max(1000, Math.min(300000, untilNextMs)))
         : row.retry_due ? 30000 : Math.max(1000, Math.min(2147483647, Number.isFinite(nextAt) ? nextAt - Date.now() : 2147483647));
       timer = setTimeout(async () => {
         if (!inFlight) {

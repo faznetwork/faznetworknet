@@ -44,9 +44,14 @@ async function collectHotspotUsage() {
 
     const [vouchersRes, routerUsers, activeSessions] = await Promise.all([
       db.query(
+        // Bounded set only: live vouchers plus recently-expired ones (final
+        // byte-delta sampling). Ancient expired/archived rows can never match
+        // a router user again, so reading the whole table every 5min was
+        // pure egress.
         `SELECT id, username, mac_address, status
            FROM hotspot_vouchers
-          WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')
+          WHERE LOWER(COALESCE(status,'')) IN ('active','unused','pending_claim')
+             OR (LOWER(COALESCE(status,'')) = 'expired' AND expires_at > NOW() - INTERVAL '1 day')
           ORDER BY id DESC`
       ),
       mikrotikService.getHotspotUsers().catch((err) => {

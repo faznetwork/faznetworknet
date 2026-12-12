@@ -359,7 +359,11 @@ async function users(req, res) {
     const whereClause = conditions.length ? "WHERE " + conditions.map(c => "(" + c + ")").join(" AND ") : "";
 
     const result = await db.query(`
-      SELECT u.*,
+      SELECT u.id, u.tenant_id, u.username, u.password, u.profile, u.service,
+             u.caller_id, u.disabled, u.comment, u.phone, u.local_address,
+             u.remote_address, u.router_id, u.synced_at, u.created_at,
+             u.updated_at, u.status, u.billing_status, u.last_paid_at,
+             u.paid_until, u.expiry_date,
              c.id AS customer_id, c.created_at AS customer_created_at,
              c.expiration_date AS customer_expiration_date,
              c.package_name AS customer_package_name,
