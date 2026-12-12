@@ -322,16 +322,16 @@ test("expired cleanup delegates to hard purge and preserves transaction audit hi
 });
 
 
-test("expiry cleanup processes no more than five vouchers per RouterOS batch", async () => {
+test("expiry cleanup processes no more than twenty-five vouchers per RouterOS batch", async () => {
   const expiredAt = new Date("2026-10-11T10:00:00.000Z");
   const rows = Array.from({ length: 12 }, (_, index) => ({ id:index+1, username:"BATCH-"+(index+1), status:"active", expires_at:expiredAt, cleanup_status:"not_required", mac_address:"AA:BB:CC:DD:EE:"+String(index+1).padStart(2,"0") }));
   const database = mockDb(rows), purged = [];
   const router = { async getHotspotExpirationSnapshot(){return {users:[],schedulerNames:[]};}, async cleanupExpiredHotspotUser(username){purged.push(username);return {verified:true,usersRemoved:1};} };
   const run = createHotspotExpirationCleanup({db:database,mikrotikService:router,logger:quietLogger(),now:()=>new Date("2026-10-11T12:00:00.000Z")});
   const result = await run();
-  assert.equal(result.checked,5); assert.equal(result.expired,5); assert.equal(result.removed,5); assert.equal(purged.length,5);
+  assert.equal(result.checked,12); assert.equal(result.expired,12); assert.equal(result.removed,12); assert.equal(purged.length,12);
   const selection=database.calls.find(call=>call.sql.startsWith("SELECT id,username,status"));
-  assert.match(selection.sql,/LIMIT \$2/); assert.equal(selection.params[1],5);
+  assert.match(selection.sql,/LIMIT \$2/); assert.equal(selection.params[1],25);
 });
 
 test("manual delete retry confirmation uses actual line-break escapes", () => {
