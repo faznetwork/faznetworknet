@@ -97,6 +97,9 @@ exports.stats=async(req,res)=>{
   const cacheKey=`${tenantId}:${iface}`;
   const cached=statsCache.get(cacheKey);
   if(cached&&Date.now()-cached.at<5000)return res.json(cached.payload);
+  // Bound the cache: interface names are caller-supplied, so drop expired
+  // entries instead of letting distinct keys accumulate forever.
+  if(statsCache.size>64)for(const[k,v]of statsCache)if(Date.now()-v.at>=5000)statsCache.delete(k);
   let inflight=statsComposing.get(cacheKey);
   if(!inflight){
     inflight=(async()=>{

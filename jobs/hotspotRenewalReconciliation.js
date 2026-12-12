@@ -43,8 +43,26 @@ function createHotspotRenewalReconciliation(deps={}){
  function start(intervalMs=30000){
   const tenantContext=require("../services/tenantContext");
   const runAll=()=>tenantContext.forEachActiveTenant(()=>runOnce());
-  runAll().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Initial scan failed:",error.message));
-  return setInterval(()=>runAll().catch(error=>logger.error("[HOTSPOT RENEWAL RECONCILIATION] Scheduled scan failed:",error.message)),intervalMs);
+  // Idle backoff: a pass that finds no due renewal in any tenant doubles
+  // the wait (30s -> 60s -> 120s cap) instead of querying every 30s
+  // forever; any work found resets to the base interval. The 2-minute
+  // cap bounds how long a newly-due renewal can wait for pickup.
+  const maxIdleMs=Math.max(intervalMs,120000);
+  let idleStreak=0,timer=null,stopped=false;
+  const schedule=delay=>{timer=setTimeout(tick,delay);if(timer.unref)timer.unref();};
+  async function tick(){
+   let worked=false;
+   try{
+    const results=await runAll();
+    worked=(results||[]).some(r=>r&&r.ok&&r.value&&((r.value.checked||0)>0||(r.value.reconciled||0)>0||(r.value.failed||0)>0));
+   }catch(error){logger.error("[HOTSPOT RENEWAL RECONCILIATION] Scheduled scan failed:",error.message);}
+   if(stopped)return;
+   idleStreak=worked?0:Math.min(idleStreak+1,10);
+   schedule(Math.min(maxIdleMs,intervalMs*(2**idleStreak)));
+  }
+  tick();
+  // Timer-like handle so existing callers can stop the loop.
+  return {unref(){if(timer&&timer.unref)timer.unref();return this;},close(){stopped=true;if(timer)clearTimeout(timer);}};
  }
  return {runOnce,start};
 }

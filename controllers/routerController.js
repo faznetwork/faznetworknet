@@ -1,5 +1,13 @@
 const mikrotikService = require("../services/mikrotikService");
 const prober = require("../services/routerStatusProber");
+const tenantContext = require("../services/tenantContext");
+
+// Live traffic is polled every 1s per open dashboard; cache the RouterOS
+// reading for 2s per tenant+interface and coalesce concurrent polls so
+// N tabs cost one router query, never another tenant's data.
+const TRAFFIC_CACHE_TTL_MS = 2000;
+const trafficCache = new Map();
+const trafficInflight = new Map();
 
 const sendFallback = (res, label, error, data) => {
   const message = error && error.message ? error.message : "Unknown MikroTik service error";
@@ -78,7 +86,24 @@ exports.traffic = async (req, res) => {
       else role = "wan";
     }
 
-    const traffic = await mikrotikService.getInterfaceTraffic(interfaceName);
+    const cacheKey = tenantContext.getCurrentTenantId() + ":" + key;
+    const cached = trafficCache.get(cacheKey);
+    let traffic;
+    if (cached && Date.now() - cached.at < TRAFFIC_CACHE_TTL_MS) {
+      traffic = cached.traffic;
+    } else {
+      let inflight = trafficInflight.get(cacheKey);
+      if (!inflight) {
+        inflight = mikrotikService.getInterfaceTraffic(interfaceName)
+          .then((fresh) => {
+            trafficCache.set(cacheKey, { traffic: fresh, at: Date.now() });
+            return fresh;
+          })
+          .finally(() => trafficInflight.delete(cacheKey));
+        trafficInflight.set(cacheKey, inflight);
+      }
+      traffic = await inflight;
+    }
     const rawRxBps = Number(traffic.rxBitsPerSecond);
     const rawTxBps = Number(traffic.txBitsPerSecond);
     if (!Number.isFinite(rawRxBps) || rawRxBps < 0 || !Number.isFinite(rawTxBps) || rawTxBps < 0) {

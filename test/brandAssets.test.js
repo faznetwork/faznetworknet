@@ -31,7 +31,8 @@ function mockRes() {
     status(code) { this.statusCode = code; return this; },
     json(payload) { this.payload = payload; return this; },
     setHeader(name, value) { this.headers[String(name).toLowerCase()] = value; },
-    send(body) { this.body = body; return this; }
+    send(body) { this.body = body; return this; },
+    end() { return this; }
   };
 }
 function pngFile() { return { buffer: tinyPng, mimetype: "image/png", originalname: "logo.png", size: tinyPng.length }; }
@@ -137,7 +138,7 @@ test("brand upload keeps the 2 MB limit and maps oversize to 413", () => {
   assert.equal(res2.statusCode, 415);
 });
 
-test("brand-media endpoint serves the exact stored bytes with the stored mime and no-cache", async () => {
+test("brand-media endpoint serves the exact stored bytes with the stored mime, ETag and public cache", async () => {
   const installed = installBrandMock();
   try {
     await brandMedia.saveBrandAsset("logo", "image/png", tinyPng);
@@ -146,7 +147,11 @@ test("brand-media endpoint serves the exact stored bytes with the stored mime an
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers["content-type"], "image/png");
     assert.equal(res.headers["content-length"], String(tinyPng.length));
-    assert.match(res.headers["cache-control"], /no-store/);
+    assert.match(res.headers["cache-control"], /public, max-age=300/);
+    assert.ok(res.headers.etag, "ETag header must be set");
+    const res304 = mockRes();
+    await brandMedia.getBrandMedia({ params: { slot: "logo" }, headers: { "if-none-match": res.headers.etag } }, res304);
+    assert.equal(res304.statusCode, 304);
     assert.ok(Buffer.isBuffer(res.body) && res.body.equals(tinyPng), "served bytes must equal the uploaded bytes");
   } finally { installed.restore(); }
 });

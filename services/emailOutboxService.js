@@ -52,7 +52,15 @@ async function enqueueEmail({ event = "manual", to, subject, html, text, idempot
      RETURNING id, status, created_at`,
     [key, normalizedEvent, recipient, encryptedPayload, new Date(availableAt), tenantContext.getCurrentTenantId()]
   );
-  if (result.rows[0]) return { accepted: true, duplicate: false, jobId: result.rows[0].id, status: result.rows[0].status };
+  if (result.rows[0]) {
+    // Instant trigger: the worker backs off to 15-30s when idle, so wake
+    // it now instead of waiting for the next poll. Lazy require avoids a
+    // load-time cycle (emailWorker requires this module at the top); a
+    // wake before a caller-supplied transaction commits is harmless —
+    // that claim simply finds nothing and normal polling still applies.
+    try { require("./emailWorker").wakeEmailWorker(); } catch (_) { /* worker not running in this process */ }
+    return { accepted: true, duplicate: false, jobId: result.rows[0].id, status: result.rows[0].status };
+  }
   const existing = await query(
     "SELECT id,status,created_at FROM email_outbox WHERE idempotency_key=$1 LIMIT 1",
     [key]

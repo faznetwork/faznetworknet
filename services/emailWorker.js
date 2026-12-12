@@ -7,6 +7,11 @@ const emailNotificationState = require("./emailNotificationState");
 const tenantContext = require("./tenantContext");
 
 const POLL_INTERVAL_MS = Math.max(1000, Math.min(30000, Number(process.env.EMAIL_WORKER_POLL_MS) || 5000));
+// Idle backoff: repeated empty/disabled polls stretch toward this cap
+// (15-30s) instead of hitting PostgreSQL every base interval forever.
+// enqueueEmail wakes the worker instantly, so the longer idle wait does
+// not delay newly queued mail in this process.
+const IDLE_POLL_MAX_MS = Math.max(POLL_INTERVAL_MS, Math.min(30000, Math.max(15000, POLL_INTERVAL_MS * 6)));
 const LEASE_SECONDS = Math.max(30, Math.min(600, Number(process.env.EMAIL_WORKER_LEASE_SECONDS) || 90));
 const WORKER_CONCURRENCY = Math.max(1, Math.min(10, Number(process.env.EMAIL_WORKER_CONCURRENCY) || 3));
 const REQUESTED_BATCH_SIZE = Math.max(1, Math.min(50, Number(process.env.EMAIL_WORKER_BATCH_SIZE) || 10));
@@ -102,22 +107,43 @@ async function processJobInTenant(job) {
   }
 }
 
-async function waitForNextPoll() {
+async function waitForNextPoll(delayMs = POLL_INTERVAL_MS) {
   await new Promise(resolve => {
     wakeResolve = resolve;
     wakeTimer = setTimeout(() => {
       wakeTimer = null;
       wakeResolve = null;
       resolve();
-    }, POLL_INTERVAL_MS);
+    }, Math.max(0, delayMs));
     if (typeof wakeTimer.unref === "function") wakeTimer.unref();
   });
   wakeTimer = null;
 }
 
+// Instant trigger used by emailOutboxService.enqueueEmail (lazy-required
+// there to avoid a load-time circular require: this module requires the
+// outbox at the top). Safe to call when the worker is stopped/idle.
+function wakeEmailWorker() {
+  if (wakeTimer) clearTimeout(wakeTimer);
+  wakeTimer = null;
+  if (wakeResolve) {
+    const resolve = wakeResolve;
+    wakeResolve = null;
+    resolve();
+  }
+}
+
 async function runLoop() {
   let lastEnabledState = null;
   let lastOperationalError = null;
+  let idleStreak = 0;
+  // Each consecutive idle/disabled/error poll doubles the wait from the
+  // base interval up to IDLE_POLL_MAX_MS; finding work resets it.
+  const idleWait = async () => {
+    const delay = Math.min(IDLE_POLL_MAX_MS, POLL_INTERVAL_MS * (2 ** idleStreak));
+    idleStreak = Math.min(idleStreak + 1, 10);
+    await waitForNextPoll(delay);
+  };
   while (!stopped) {
     let enabled;
     try {
@@ -129,7 +155,7 @@ async function runLoop() {
         console.error("[EmailWorker] Could not read the persisted email notification setting; delivery is paused.", { error: message });
         lastOperationalError = message;
       }
-      await waitForNextPoll();
+      await idleWait();
       continue;
     }
 
@@ -138,7 +164,7 @@ async function runLoop() {
       lastEnabledState = enabled;
     }
     if (!enabled) {
-      await waitForNextPoll();
+      await idleWait();
       continue;
     }
 
@@ -150,7 +176,7 @@ async function runLoop() {
         console.error("[EmailWorker] Delivery is paused because the payload encryption key is unavailable or invalid.", { error: message });
         lastOperationalError = message;
       }
-      await waitForNextPoll();
+      await idleWait();
       continue;
     }
 
@@ -166,6 +192,7 @@ async function runLoop() {
       }
     }
     if (jobs.length) {
+      idleStreak = 0;
       let nextIndex = 0;
       const workerCount = Math.min(WORKER_CONCURRENCY, jobs.length);
       await Promise.all(Array.from({ length: workerCount }, async () => {
@@ -182,7 +209,7 @@ async function runLoop() {
       }));
       continue;
     }
-    await waitForNextPoll();
+    await idleWait();
   }
 }
 
@@ -211,4 +238,4 @@ async function stopEmailWorker() {
   console.info("[EmailWorker] Stopped.");
 }
 
-module.exports = { startEmailWorker, stopEmailWorker, processJob, classifyFailure };
+module.exports = { startEmailWorker, stopEmailWorker, processJob, classifyFailure, wakeEmailWorker };

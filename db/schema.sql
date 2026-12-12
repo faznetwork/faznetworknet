@@ -1757,6 +1757,23 @@ CREATE INDEX IF NOT EXISTS idx_pgw_checkout_sessions_tenant_id ON pgw_checkout_s
 CREATE INDEX IF NOT EXISTS idx_staff_cash_handovers_tenant_id ON staff_cash_handovers (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_hotspot_portal_settings_tenant_id ON hotspot_portal_settings (tenant_id);
 
+-- Hot-path indexes (PR2 egress audit): tenant-scoped lookups that previously
+-- fell back to sequential scans / unusable plain-column indexes.
+ALTER TABLE pppoe_live_sessions ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS idx_pppoe_live_sessions_tenant_username_lower
+  ON pppoe_live_sessions (tenant_id, LOWER(username));
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_status_expiration
+  ON customers (tenant_id, status, expiration_date);
+CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_status_expires
+  ON hotspot_vouchers (tenant_id, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_transactions_tenant_status_created
+  ON transactions (tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_transactions_trx_id_upper_trim
+  ON transactions (UPPER(TRIM(trx_id)));
+CREATE INDEX IF NOT EXISTS idx_mfs_sms_inbox_trx_id_upper_trim
+  ON mfs_sms_inbox (UPPER(TRIM(trx_id)));
+
 -- Dynamic Customer-Based SaaS Plans & ISP Trial/Signup Requests (2026-12-10)
 CREATE TABLE IF NOT EXISTS saas_plans (
   id SERIAL PRIMARY KEY,
