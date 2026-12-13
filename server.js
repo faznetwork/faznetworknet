@@ -286,6 +286,7 @@ app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,re
 app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
 app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
 app.get("/admin/reports/expenses",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
+app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
 app.get("/admin/reports/ipdr",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK IPDR & BTRC Reports",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/reports/cash-handovers",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Staff Cash Handover",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/operations/stock-inventory",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Stock Inventory",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
@@ -434,6 +435,7 @@ function startAllJobs(initResult){
   require("./jobs/notificationHistoryCleanup").startNotificationHistoryCleanup();
   require("./jobs/rawSmsInboxCleanup").startRawSmsInboxCleanup();
   require("./jobs/dailyOwnerDigest").startDailyOwnerDigest();
+  require("./jobs/customerStatusSnapshot").startCustomerStatusSnapshot();
   // WhatsApp restore has its own bounded PostgreSQL retry policy.
   // (Skipped on the PC: only Render autostarts the WhatsApp socket.)
   if(WHATSAPP_AUTOSTART)require("./services/whatsappService").restoreSession().catch(e=>console.warn("[WhatsApp] Startup restore skipped:",e.message));
