@@ -1098,3 +1098,10 @@ html[data-theme="dark"] [style*="color:#0"],html[data-theme="dark"] [style*="col
 html[data-theme="dark"] [style*="background:#e"],html[data-theme="dark"] [style*="background:#f"],html[data-theme="dark"] [style*="background: #e"],html[data-theme="dark"] [style*="background: #f"],html[data-theme="dark"] [style*="background-color:#e"],html[data-theme="dark"] [style*="background-color:#f"]{background:#111827!important;background-color:#111827!important}
 html[data-theme="dark"] .card,html[data-theme="dark"] .card-body,html[data-theme="dark"] .card-header{background:#111827!important;color:#e2e8f0!important}
 
+
+/* Dark mode round 4: automation gateway cards + hotspot profile surface */
+html[data-theme="dark"] .gateway-card,html[data-theme="dark"] #general-settings-panel-automation-call .gateway-card{background:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
+html[data-theme="dark"] .gateway-card h1,html[data-theme="dark"] .gateway-card h2,html[data-theme="dark"] .gateway-card h3,html[data-theme="dark"] .gateway-card label,html[data-theme="dark"] .gateway-card .form-label{color:#f1f5f9!important}
+html[data-theme="dark"] [class*="hp-profiles"],html[data-theme="dark"] [class*="hp-profile"]{background:#111827!important;color:#e2e8f0!important;border-color:#334155!important}
+html[data-theme="dark"] [class*="hp-profiles"] h3,html[data-theme="dark"] [class*="hp-profiles"] td,html[data-theme="dark"] [class*="hp-profiles"] th{color:#f1f5f9!important;background:transparent!important}
+html[data-theme="dark"] .customer-avatar,html[data-theme="dark"] [class*="avatar"]{background:#1e3a5f!important;color:#fff!important}

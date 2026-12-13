@@ -50,7 +50,7 @@ test("dark mode overrides headings, labels and inputs", () => {
 
 test("standalone report and settings views load tokens + theme bootstrap", () => {
   for (const [name, src] of [["reports.ejs", reports], ["settings.ejs", settings]]) {
-    assert.ok(src.includes('/css/faz-tokens.css?v=darkfix3-20261213'), `${name} links faz-tokens.css`);
+    assert.ok(src.includes('/css/faz-tokens.css?v=darkfix4-20261213'), `${name} links faz-tokens.css`);
     assert.ok(src.includes('localStorage.getItem("faz-theme")'), `${name} has anti-FOUC theme script`);
     assert.ok(src.includes('data-bs-theme'), `${name} sets data-bs-theme`);
   }
