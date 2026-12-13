@@ -1508,11 +1508,51 @@ async function syncFupColumns() {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warned_at TIMESTAMPTZ",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_bytes BIGINT NOT NULL DEFAULT 0",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_start DATE",
-      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_fup_throttled ON customers (tenant_id) WHERE fup_throttled = TRUE"
+      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_fup_throttled ON customers (tenant_id) WHERE fup_throttled = TRUE",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_override_mode VARCHAR(20) NOT NULL DEFAULT 'inherit'",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_cap_bytes BIGINT",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_rate_limit VARCHAR(100)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_throttle_profile VARCHAR(120)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_reset_mode VARCHAR(20)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE"
     ]) await db.query(sql);
   } catch (error) {
     result.error = error.message;
     console.warn("[Database] FUP sync failed:", error.message);
+  }
+  return result;
+}
+
+async function syncRouterRemoteAccess() {
+  // PR1: Customer 360 router remote access columns + temp forward table.
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_port INTEGER",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_protocol VARCHAR(10) NOT NULL DEFAULT 'http'",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_brand VARCHAR(80)",
+      "ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS public_access_host VARCHAR(253)",
+      "ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS temp_forward_port_range VARCHAR(20)",
+      `CREATE TABLE IF NOT EXISTS public.router_temp_forwards (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+        router_device_id BIGINT REFERENCES router_devices(id) ON DELETE SET NULL,
+        public_host VARCHAR(253) NOT NULL,
+        public_port INTEGER NOT NULL CHECK (public_port >= 1 AND public_port <= 65535),
+        target_ip VARCHAR(45) NOT NULL,
+        target_port INTEGER NOT NULL CHECK (target_port >= 1 AND target_port <= 65535),
+        protocol VARCHAR(10) NOT NULL DEFAULT 'http' CHECK (protocol IN ('http','https')),
+        mikrotik_rule_id VARCHAR(40), comment_token VARCHAR(64) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active','closed','expired')),
+        created_by VARCHAR(120), expires_at TIMESTAMPTZ NOT NULL, closed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE INDEX IF NOT EXISTS idx_router_temp_forwards_tenant_status_expiry ON public.router_temp_forwards (tenant_id, status, expires_at)",
+      "CREATE INDEX IF NOT EXISTS idx_router_temp_forwards_customer ON public.router_temp_forwards (tenant_id, customer_id, status)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_router_temp_forwards_active_port ON public.router_temp_forwards (tenant_id, router_device_id, public_port) WHERE status = 'active'"
+    ]) await db.query(sql);
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] Router remote access sync failed:", error.message);
   }
   return result;
 }
@@ -1556,7 +1596,8 @@ async function initializeDatabase() {
   await syncChurnTables();
   await syncIpamTables();
   await syncFupColumns();
+  await syncRouterRemoteAccess();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, CREATE_INBOX_SQL };
