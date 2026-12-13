@@ -1,7 +1,7 @@
 "use strict";
 /* P0-7: Backup status card (Settings > Router), tenant export, config history/diff viewer. */
 (function () {
-  const t = (k, fb) => (window.FazI18n && window.FazI18n.t ? window.FazI18n.t(k) : fb) || fb;
+  const t = (k, fb) => { const v = window.FazI18n && window.FazI18n.t ? window.FazI18n.t(k) : null; return v && v !== k ? v : fb; };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtBytes = (n) => { n = Number(n) || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B"; };
 
