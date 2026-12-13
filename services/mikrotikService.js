@@ -2274,6 +2274,24 @@ class MikroTikService {
   }
 
 
+  // FUP throttle profile: create if missing, otherwise sync rate-limit (and
+  // addressing fields when supplied) — same pattern as ensureExpiredProfile.
+  async ensureFupProfile(data, options){
+    const name=this._str(data?.name).trim();
+    const rateLimit=this._str(data?.rateLimit).trim();
+    if(!name||!rateLimit)throw new Error("FUP profile name and rate limit are required.");
+    const existing=await this.fetchExistingProfiles(options);
+    const profile=(Array.isArray(existing)?existing:[]).find(item=>String(item.name||"").toLowerCase()===name.toLowerCase());
+    if(!profile){
+      await this.createProfile({name,rateLimit,localAddress:data.localAddress||"",remoteAddress:data.remoteAddress||"",dnsServer:data.dnsServer||"",changeTcpMss:data.changeTcpMss||"default"},options);
+      return {name,rateLimit,created:true};
+    }
+    if(String(profile.rateLimit||"").trim()!==rateLimit){
+      await this.updateProfile(profile.id||name,{name,rateLimit,localAddress:data.localAddress||profile.localAddress||"",remoteAddress:data.remoteAddress||profile.remoteAddress||"",dnsServer:data.dnsServer||profile.dnsServer||"",changeTcpMss:data.changeTcpMss||profile.changeTcpMss||"default"},options);
+    }
+    return {name,rateLimit,created:false};
+  }
+
   async changeSecretProfile(username,profileName,options){
     const timeouts=resolveProbeTimeouts(options);
     const name=this._str(username).trim();

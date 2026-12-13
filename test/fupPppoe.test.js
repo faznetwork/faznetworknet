@@ -1,0 +1,225 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const fup = require('../services/fupService');
+
+const GB = 1024 ** 3;
+function baseRow(over = {}) {
+  return {
+    id: 7, username: 'user7', full_name: 'User Seven', phone: '01700000000',
+    whatsapp_phone: null, status: 'active', profile: 'Home-50',
+    package_name: 'Home-50', expiration_date: '2027-01-15',
+    billing_cycle: 'monthly', billing_duration_days: null,
+    fup_throttled: false, fup_throttled_at: null, fup_warned_at: null,
+    fup_cycle_bytes: 0, fup_cycle_start: '2026-12-15',
+    fup_enabled: true, fup_cap_bytes: 100 * GB, fup_rate_limit: '2M/2M',
+    fup_throttle_profile: 'Home-50-FUP', fup_reset_mode: 'cycle',
+    fup_warn_percent: 80,
+    pkg_local_address: '10.0.0.1', pkg_remote_address: 'PPPoE_Pool',
+    pkg_dns_server: '8.8.8.8', pkg_change_tcp_mss: 'default',
+    ...over,
+  };
+}
+function harness({ claimRows = [{ id: 7 }], waResult = { success: true } } = {}) {
+  const calls = { queries: [], router: [], wa: [], audit: [] };
+  const deps = {
+    today: '2026-12-20', tenantId: 1,
+    query: async (sql, params) => {
+      calls.queries.push({ sql, params });
+      if (/fup_warned_at=NOW\(\)/.test(sql)) return { rows: claimRows };
+      return { rows: [] };
+    },
+    router: {
+      ensureFupProfile: async (d) => { calls.router.push(['ensure', d]); },
+      changeSecretProfile: async (u, p) => { calls.router.push(['change', u, p]); },
+      kickActiveUser: async (u) => { calls.router.push(['kick', u]); return { kicked: true }; },
+    },
+    sendWhatsApp: async (m) => { calls.wa.push(m); return waResult; },
+    audit: async (e) => { calls.audit.push(e); },
+  };
+  return { calls, deps };
+}
+
+test('period start: cycle vs monthly_1st', () => {
+  assert.equal(fup.fupPeriodStart(baseRow(), '2026-12-20'), '2026-12-15');
+  assert.equal(fup.fupPeriodStart(baseRow({ fup_reset_mode: 'monthly_1st' }), '2026-12-20'), '2026-12-01');
+  assert.equal(fup.fupPeriodStart(baseRow({ billing_cycle: '30_days', expiration_date: '2027-01-10' }), '2026-12-20'), '2026-12-11');
+});
+
+test('below warn threshold: no warn, no throttle, state persisted', async () => {
+  const { calls, deps } = harness();
+  const r = await fup.evaluateRows([baseRow()], new Map([[7, 50 * GB]]), deps);
+  assert.deepEqual([r.warned, r.throttled, r.restored], [0, 0, 0]);
+  assert.equal(calls.wa.length, 0);
+  assert.equal(calls.router.length, 0);
+  assert.ok(calls.queries.some((q) => /fup_cycle_bytes=\$1/.test(q.sql)));
+});
+
+test('at 80%: idempotent WhatsApp warn once per cycle', async () => {
+  const { calls, deps } = harness();
+  const r = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), deps);
+  assert.equal(r.warned, 1);
+  assert.equal(calls.wa.length, 1);
+  assert.equal(calls.wa[0].event, 'fup_warning');
+  assert.ok(calls.audit.some((a) => a.action === 'FUP_WARNING'));
+  // Already warned this cycle -> no second message.
+  const h2 = harness();
+  const r2 = await fup.evaluateRows(
+    [baseRow({ fup_warned_at: '2026-12-19T00:00:00Z' })],
+    new Map([[7, 90 * GB]]), h2.deps);
+  assert.equal(r2.warned, 0);
+  assert.equal(h2.calls.wa.length, 0);
+  // Claim lost (concurrent pass) -> no message.
+  const h3 = harness({ claimRows: [] });
+  const r3 = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), h3.deps);
+  assert.equal(r3.warned, 0);
+  assert.equal(h3.calls.wa.length, 0);
+});
+
+test('warn send failure releases claim for retry', async () => {
+  const { calls, deps } = harness({ waResult: { success: false, skipped: true } });
+  const r = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), deps);
+  assert.equal(r.warned, 0);
+  assert.ok(calls.queries.some((q) => /fup_warned_at=NULL/.test(q.sql)));
+});
+
+test('at 100%: ensure profile, swap secret, kick, audit, notify', async () => {
+  const { calls, deps } = harness();
+  const r = await fup.evaluateRows([baseRow()], new Map([[7, 100 * GB]]), deps);
+  assert.equal(r.throttled, 1);
+  assert.deepEqual(calls.router.map((c) => c[0]), ['ensure', 'change', 'kick']);
+  assert.equal(calls.router[1][2], 'Home-50-FUP');
+  assert.equal(calls.router[0][1].rateLimit, '2M/2M');
+  assert.ok(calls.queries.some((q) => /fup_throttled=TRUE/.test(q.sql)));
+  assert.ok(calls.audit.some((a) => a.action === 'FUP_THROTTLE'));
+  assert.equal(calls.wa[0].event, 'fup_throttled');
+  // Already throttled this cycle -> no repeat router writes.
+  const h2 = harness();
+  const r2 = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true })], new Map([[7, 120 * GB]]), h2.deps);
+  assert.equal(r2.throttled, 0);
+  assert.equal(h2.calls.router.length, 0);
+});
+
+test('restore on new cycle and on monthly reset; never when blocked', async () => {
+  // New cycle: stored start is previous period, usage now low.
+  const h = harness();
+  const r = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true, fup_cycle_start: '2026-11-15' })],
+    new Map([[7, 1 * GB]]), h.deps);
+  assert.equal(r.restored, 1);
+  assert.deepEqual(h.calls.router.map((c) => c[0]), ['change', 'kick']);
+  assert.equal(h.calls.router[0][2], 'Home-50');
+  assert.ok(h.calls.audit.some((a) => a.action === 'FUP_RESTORE'));
+  // Monthly reset.
+  const h2 = harness();
+  const r2 = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true, fup_reset_mode: 'monthly_1st', fup_cycle_start: '2026-11-01' })],
+    new Map([[7, 0]]), h2.deps);
+  assert.equal(r2.restored, 1);
+  // FUP disabled on package -> restore.
+  const h3 = harness();
+  const r3 = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true, fup_enabled: false })],
+    new Map(), h3.deps);
+  assert.equal(r3.restored, 1);
+  // Blocked statuses + expired date: NEVER un-throttle.
+  for (const over of [
+    { status: 'expired' }, { status: 'suspended' }, { status: 'left' },
+    { status: 'inactive' }, { expiration_date: '2026-12-20' },
+    { expiration_date: '2026-12-01' },
+  ]) {
+    const hb = harness();
+    const rb = await fup.evaluateRows(
+      [baseRow({ fup_throttled: true, fup_cycle_start: '2026-11-15', ...over })],
+      new Map([[7, 0]]), hb.deps);
+    assert.equal(rb.restored, 0, JSON.stringify(over));
+    assert.equal(hb.calls.router.length, 0, JSON.stringify(over));
+  }
+});
+
+test('blocked customer is never warned/throttled either', async () => {
+  const { calls, deps } = harness();
+  const r = await fup.evaluateRows(
+    [baseRow({ status: 'suspended' })], new Map([[7, 200 * GB]]), deps);
+  assert.deepEqual([r.warned, r.throttled], [0, 0]);
+  assert.equal(calls.router.length, 0);
+  assert.equal(calls.wa.length, 0);
+});
+
+test('package normalize: FUP validation + defaults', async () => {
+  const pkg = require('../controllers/packageController');
+  const ok = await pkg.normalize({
+    planName: 'Home-50', price: 500, durationMonths: 1,
+    fupEnabled: true, fupCapGb: 300, fupRateLimit: '2M/2M',
+  });
+  assert.equal(ok.error, undefined);
+  assert.equal(ok.value.fupCapBytes, 300 * GB);
+  assert.equal(ok.value.fupThrottleProfile, 'Home-50-FUP');
+  assert.equal(ok.value.fupWarnPercent, 80);
+  assert.equal(ok.value.fupResetMode, 'cycle');
+  const noCap = await pkg.normalize({ planName: 'X', price: 1, fupEnabled: true, fupRateLimit: '2M/2M' });
+  assert.match(noCap.error, /cap/i);
+  const noRate = await pkg.normalize({ planName: 'X', price: 1, fupEnabled: true, fupCapGb: 10 });
+  assert.match(noRate.error, /speed/i);
+  const badMode = await pkg.normalize({ planName: 'X', price: 1, fupResetMode: 'weekly' });
+  assert.match(badMode.error, /reset/i);
+  const reserved = await pkg.normalize({
+    planName: 'X', price: 1, fupEnabled: true, fupCapGb: 10,
+    fupRateLimit: '2M/2M', fupThrottleProfile: 'EXPIRED-PROFILE',
+  });
+  assert.match(reserved.error, /reserved/i);
+});
+
+test('schema/init/collector/UI wiring + i18n parity', () => {
+  const root = path.join(__dirname, '..');
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const schema = read('db/schema.sql');
+  for (const col of ['fup_enabled', 'fup_cap_bytes', 'fup_rate_limit', 'fup_throttle_profile',
+    'fup_reset_mode', 'fup_warn_percent', 'fup_throttled', 'fup_warned_at', 'fup_cycle_bytes']) {
+    assert.ok(schema.includes(col), 'schema ' + col);
+  }
+  assert.ok(read('db/init.js').includes('syncFupColumns'));
+  assert.ok(read('jobs/customerUsageCollector.js').includes('evaluateFup'));
+  assert.ok(read('services/mikrotikService.js').includes('ensureFupProfile'));
+  assert.ok(read('controllers/packageController.js').includes('ensureFupProfile'));
+  assert.ok(read('controllers/customerController.js').includes('fup_throttled=FALSE'));
+  assert.ok(read('controllers/paymentController.js').includes('fup_throttled=FALSE'));
+  const adminApp = read('public/js/admin-app.js');
+  assert.ok(adminApp.includes('planFupEnabled'));
+  assert.ok(adminApp.includes('cpFupBox'));
+  assert.ok(adminApp.includes('fup_throttled_badge'));
+  assert.ok(read('views/admin.ejs').includes('cpFupBox'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=area4-fup-20261213'));
+  assert.ok(read('views/customer-dashboard.ejs').includes('fupHtml'));
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
+  assert.ok(en.fup_throttled_badge && bn.fup_throttled_badge);
+});
+
+test('usage service exposes fup object; report shape carries fup fields', async () => {
+  const usage = require('../services/customerUsageService');
+  const today = usage.dhakaToday();
+  const data = await usage.getCustomerUsage(
+    async () => ({ rows: [{ usage_date: today, download_bytes: 60 * GB, upload_bytes: 25 * GB }] }),
+    {
+      id: 7, username: 'user7', expiration_date: usage.shiftUsageDate(today, 10),
+      billing_cycle: 'monthly', fup_enabled: true, fup_cap_bytes: 100 * GB,
+      fup_rate_limit: '2M/2M', fup_reset_mode: 'monthly_1st', fup_warn_percent: 80,
+      fup_throttled: false,
+    });
+  assert.equal(data.fup.enabled, true);
+  assert.equal(data.fup.percentUsed, 85);
+  assert.equal(data.fup.throttled, false);
+  const report = require('../controllers/reportController');
+  const row = report.shapeUsageRow({
+    customer_id: 7, username: 'user7', fup_enabled: true, fup_cap_bytes: 100 * GB,
+    fup_cycle_bytes: 100 * GB, fup_throttled: true, download_bytes: 1, upload_bytes: 2, total_bytes: 3,
+  }, 'pppoe');
+  assert.equal(row.fup_throttled, true);
+  assert.equal(row.fup_percent, 100);
+  assert.match(report.buildUsageCsv([row], 'pppoe'), /Throttled \(FUP\)/);
+});

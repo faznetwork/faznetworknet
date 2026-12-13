@@ -1991,3 +1991,22 @@ ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS customer_id BIGINT;
 ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS reactivated_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_customer
   ON broadcast_recipients (tenant_id, customer_id, created_at DESC) WHERE customer_id IS NOT NULL;
+
+-- Area #4 PR2: PPPoE FUP v1 (data cap + auto-throttle profile swap).
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_cap_bytes BIGINT CHECK (fup_cap_bytes IS NULL OR fup_cap_bytes > 0);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_rate_limit VARCHAR(100);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_throttle_profile VARCHAR(120);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_reset_mode VARCHAR(20) NOT NULL DEFAULT 'cycle';
+ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_reset_mode_check;
+ALTER TABLE packages ADD CONSTRAINT packages_fup_reset_mode_check CHECK (fup_reset_mode IN ('cycle','monthly_1st'));
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_warn_percent INTEGER NOT NULL DEFAULT 80;
+ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_warn_percent_check;
+ALTER TABLE packages ADD CONSTRAINT packages_fup_warn_percent_check CHECK (fup_warn_percent BETWEEN 1 AND 99);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_throttled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_throttled_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warned_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_bytes BIGINT NOT NULL DEFAULT 0 CHECK (fup_cycle_bytes >= 0);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_start DATE;
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_fup_throttled
+  ON customers (tenant_id) WHERE fup_throttled = TRUE;

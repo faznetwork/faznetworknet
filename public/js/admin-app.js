@@ -1542,6 +1542,13 @@
                 '<div class="col-md-6"><label class="form-label">Remote Address / IP Pool</label><select id="planRemoteAddress" class="form-select"><option value="">No pool / direct address</option></select></div>' +
                 '<div class="col-md-6"><label class="form-label">DNS Servers</label><input id="planDnsServer" class="form-control" placeholder="8.8.8.8, 1.1.1.1"></div>' +
                 '<div class="col-md-6"><label class="form-label">Change TCP MSS</label><select id="planChangeTcpMss" class="form-select"><option value="yes">yes</option><option value="no">no</option><option value="default">default</option></select></div>' +
+                '<div class="col-12"><hr class="my-1"><div class="fw-bold" data-key="fup_title">FUP (Data Cap)</div></div>' +
+                '<div class="col-md-4"><div class="form-check form-switch mt-4"><input class="form-check-input" type="checkbox" id="planFupEnabled"><label class="form-check-label" for="planFupEnabled" data-key="fup_enable">Enable FUP data cap</label></div></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_cap_gb">Data cap (GB)</label><input id="planFupCapGb" type="number" min="0.1" step="0.1" class="form-control" placeholder="e.g. 300"></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_throttled_speed">Throttled speed</label><input id="planFupRateLimit" class="form-control" placeholder="e.g. 2M/2M"></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_profile">Throttle profile (blank = auto)</label><input id="planFupThrottleProfile" class="form-control" placeholder="PlanName-FUP"></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_reset">Reset rule</label><select id="planFupResetMode" class="form-select"><option value="cycle" data-key="fup_reset_cycle">Billing cycle</option><option value="monthly_1st" data-key="fup_reset_monthly">Monthly (1st)</option></select></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_warn_percent">Warn at (%)</label><input id="planFupWarnPercent" type="number" min="1" max="99" value="80" class="form-control"></div>' +
                 '</div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button id="planSaveBtn" class="btn btn-theme">Save &amp; Sync to MikroTik</button></div>' +
                 '</form></div></div></div>'
             );
@@ -1580,6 +1587,12 @@
             document.getElementById('planLocalAddress').value=plan?.local_address||plan?.localAddress||'';
             document.getElementById('planDnsServer').value=plan?.dns_server||plan?.dnsServer||'';
             document.getElementById('planChangeTcpMss').value=plan?.change_tcp_mss||plan?.changeTcpMss||'default';
+            const fupEnabledEl=document.getElementById('planFupEnabled'); if(fupEnabledEl)fupEnabledEl.checked=plan?.fup_enabled===true||plan?.fupEnabled===true;
+            const fupCapEl=document.getElementById('planFupCapGb'); if(fupCapEl)fupCapEl.value=plan?.fupCapGb??(plan?.fup_cap_bytes?Number((Number(plan.fup_cap_bytes)/(1024**3)).toFixed(2)):'');
+            const fupRateEl=document.getElementById('planFupRateLimit'); if(fupRateEl)fupRateEl.value=plan?.fup_rate_limit||plan?.fupRateLimit||'';
+            const fupProfileEl=document.getElementById('planFupThrottleProfile'); if(fupProfileEl)fupProfileEl.value=plan?.fup_throttle_profile||plan?.fupThrottleProfile||'';
+            const fupResetEl=document.getElementById('planFupResetMode'); if(fupResetEl)fupResetEl.value=plan?.fup_reset_mode||plan?.fupResetMode||'cycle';
+            const fupWarnEl=document.getElementById('planFupWarnPercent'); if(fupWarnEl)fupWarnEl.value=plan?.fup_warn_percent??plan?.fupWarnPercent??80;
             await populatePlanPools(plan?.remote_address||plan?.remoteAddress||plan?.pool_name||'');
             bootstrap.Modal.getOrCreateInstance(el).show();
         }
@@ -1602,7 +1615,13 @@
                     localAddress:document.getElementById('planLocalAddress')?.value?.trim() || null,
                     remoteAddress:document.getElementById('planRemoteAddress')?.value?.trim() || null,
                     dnsServer:document.getElementById('planDnsServer')?.value?.trim() || null,
-                    changeTcpMss:document.getElementById('planChangeTcpMss')?.value || 'yes'
+                    changeTcpMss:document.getElementById('planChangeTcpMss')?.value || 'yes',
+                    fupEnabled:document.getElementById('planFupEnabled')?.checked===true,
+                    fupCapGb:document.getElementById('planFupCapGb')?.value || null,
+                    fupRateLimit:document.getElementById('planFupRateLimit')?.value?.trim() || null,
+                    fupThrottleProfile:document.getElementById('planFupThrottleProfile')?.value?.trim() || null,
+                    fupResetMode:document.getElementById('planFupResetMode')?.value || 'cycle',
+                    fupWarnPercent:document.getElementById('planFupWarnPercent')?.value || 80
                 };
                 const response=await fetch('/api/packages/save',{
                     method:'POST',
@@ -3946,7 +3965,8 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const head = document.getElementById('uaTableHead');
                 const body = document.getElementById('uaTableBody');
                 const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
-                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
                 if (body) {
                     if (!rows.length) {
                         body.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
@@ -3959,6 +3979,13 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                             const pct = state.maxTotal > 0 ? Math.max(2, Math.round(Number(row.total_bytes || 0) / state.maxTotal * 100)) : 0;
                             const quotaCell = state.type === 'hotspot'
                                 ? `<td class="text-end">${Number(row.quota_bytes || 0) > 0 ? esc(fmtBytes(row.quota_bytes)) : esc(tr('usage_unlimited', 'Unlimited'))}</td>` : '';
+                            const fupCell = state.type === 'pppoe'
+                                ? (row.fup_throttled
+                                    ? `<td><span class="badge text-bg-danger">${esc(tr('fup_throttled_badge', 'Throttled (FUP)'))}</span><div class="small text-muted mt-1">${esc(fmtBytes(row.fup_cycle_bytes))} / ${esc(fmtBytes(row.fup_cap_bytes))}</div></td>`
+                                    : (row.fup_enabled
+                                        ? `<td><span class="badge text-bg-light border">${esc(tr('fup_on', 'FUP on'))} ${esc(String(row.fup_percent ?? 0))}%</span><div class="progress mt-1" style="height:5px"><div class="progress-bar ${Number(row.fup_percent||0)>=Number(row.fup_warn_percent||80)?'bg-warning':'bg-success'}" style="width:${Math.min(100,Number(row.fup_percent||0))}%"></div></div></td>`
+                                        : `<td class="text-muted">—</td>`))
+                                : '';
                             const onlineBadge = row.is_online
                                 ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
                                 : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
@@ -3969,7 +3996,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                               <td class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
                               <td class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
                               <td><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
-                              ${quotaCell}
+                              ${quotaCell}${fupCell}
                               <td>${onlineBadge}</td>
                             </tr>`;
                         }).join('');
@@ -6417,6 +6444,19 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const cycle=d.cycle||{},summary=d.summary||{},monthly=Array.isArray(d.monthly)?d.monthly:[];
                 setUsageText('cpUsageDownload',fmtBytes(summary.downloadBytes));setUsageText('cpUsageUpload',fmtBytes(summary.uploadBytes));setUsageText('cpUsageTotal',fmtBytes(summary.totalBytes));
                 setUsageText('cpUsagePeriod',(cycle.startDate&&cycle.endDate?FazDate.formatDate(cycle.startDate)+' – '+FazDate.formatDate(cycle.endDate):'Current cycle')+' · '+Number(summary.recordedDays||0)+' days recorded');
+                const fupBox=modalEl.querySelector('#cpFupBox');
+                if(fupBox){
+                    const fup=d.fup;
+                    if(fup&&fup.enabled){
+                        const pct=Math.min(100,Number(fup.percentUsed||0));
+                        const barCls=fup.throttled?'bg-danger':(pct>=Number(fup.warnPercent||80)?'bg-warning':'bg-success');
+                        fupBox.innerHTML='<div class="d-flex justify-content-between align-items-center gap-2"><span class="fw-semibold small" data-key="fup_title">FUP (Data Cap)</span>'+(fup.throttled?'<span class="badge text-bg-danger" data-key="fup_throttled_badge">Throttled (FUP)</span>':'<span class="badge text-bg-success" data-key="fup_on">FUP on</span>')+'</div>'
+                          +'<div class="progress mt-2" style="height:8px" role="progressbar" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar '+barCls+'" style="width:'+pct+'%"></div></div>'
+                          +'<div class="small text-muted mt-1">'+escapeHtml(fmtBytes(fup.usedBytes))+' / '+escapeHtml(fmtBytes(fup.capBytes))+' ('+escapeHtml(String(fup.percentUsed??0))+'%)'+(fup.rateLimit?' · '+escapeHtml(fup.rateLimit):'')+'</div>';
+                    }else if(fup&&fup.throttled){
+                        fupBox.innerHTML='<span class="badge text-bg-danger" data-key="fup_throttled_badge">Throttled (FUP)</span>';
+                    }else fupBox.innerHTML='';
+                }
                 const list=modalEl.querySelector('#cpUsageMonthlyList');
                 if(list)list.innerHTML=monthly.length?'<div class="fw-semibold mb-1">Monthly history</div>'+monthly.slice(0,6).map(r=>'<div class="d-flex justify-content-between gap-2"><span>'+escapeHtml(r.month)+'</span><span class="text-end">'+escapeHtml(fmtBytes(r.totalBytes))+' ('+escapeHtml(fmtBytes(r.downloadBytes))+' down / '+escapeHtml(fmtBytes(r.uploadBytes))+' up)</span></div>').join(''):'<span class="text-muted">No monthly history yet.</span>';
             }catch(e){setUsageText('cpUsageDownload','—');setUsageText('cpUsageUpload','—');setUsageText('cpUsageTotal','—');setUsageText('cpUsagePeriod','Usage is temporarily unavailable.');const list=modalEl.querySelector('#cpUsageMonthlyList');if(list)list.textContent='';}

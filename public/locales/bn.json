@@ -639,5 +639,19 @@
   "broadcast_left_30": "গত ৩০ দিনে ছেড়ে গেছে (উইন-ব্যাক)",
   "broadcast_left_60": "গত ৬০ দিনে ছেড়ে গেছে (উইন-ব্যাক)",
   "broadcast_left_90": "গত ৯০ দিনে ছেড়ে গেছে (উইন-ব্যাক)",
-  "broadcast_cooldown": "কুলডাউন (দিন, সম্প্রতি মেসেজ পাওয়া বাদ)"
+  "broadcast_cooldown": "কুলডাউন (দিন, সম্প্রতি মেসেজ পাওয়া বাদ)",
+  "fup_title": "FUP (ডেটা সীমা)",
+  "fup_enable": "FUP ডেটা সীমা চালু করুন",
+  "fup_cap_gb": "ডেটা সীমা (GB)",
+  "fup_throttled_speed": "সীমা শেষে গতি",
+  "fup_profile": "থ্রটল প্রোফাইল (খালি = অটো)",
+  "fup_reset": "রিসেট নিয়ম",
+  "fup_reset_cycle": "বিলিং চক্র",
+  "fup_reset_monthly": "মাসিক (১ তারিখ)",
+  "fup_warn_percent": "সতর্কতা (%)",
+  "fup_status": "FUP অবস্থা",
+  "fup_throttled_badge": "গতি কমানো (FUP)",
+  "fup_on": "FUP চালু",
+  "fup_off": "—",
+  "fup_used_of": "ব্যবহার /"
 }
