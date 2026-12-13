@@ -108,4 +108,15 @@ async function collectDigestStats(query, tenantId) {
   };
 }
 
-module.exports = { CHANNELS, SECTION_KEYS, DEFAULT_SECTIONS, validateSubscription, dhakaParts, isDue, buildDigestMessage, collectDigestStats };
+// Preview only: builds bn+en messages from real stats, sends nothing.
+function buildDigestPreview(stats = {}, sections = DEFAULT_SECTIONS, language = "bn") {
+  const merged = { ...DEFAULT_SECTIONS, ...(sections || {}) };
+  const lang = language === "en" ? "en" : "bn";
+  const messages = {
+    bn: buildDigestMessage(stats, merged, "bn"),
+    en: buildDigestMessage(stats, merged, "en")
+  };
+  return { language: lang, sections: merged, stats, message: messages[lang], messages, sent: false };
+}
+
+module.exports = { CHANNELS, SECTION_KEYS, DEFAULT_SECTIONS, validateSubscription, dhakaParts, isDue, buildDigestMessage, buildDigestPreview, collectDigestStats };
