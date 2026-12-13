@@ -217,7 +217,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
     const totalCustomers = state.pops.reduce(function (sum, pop) { return sum + Number(pop.customer_count || 0); }, 0);
     const sum = (key) => state.pops.reduce(function (total, pop) { return total + Number(pop[key] || 0); }, 0);
     const rows = state.pops.map(function (pop, index) {
-      const owner = pop.reseller_name || '—';
+      const owner = pop.reseller_name || (pop.reseller_id == null ? 'Direct' : '—');
       const commission = formatMoney(pop.commission_rate, pop.commission_type);
       return '<tr>' +
         '<td class="text-secondary">' + (index + 1) + '</td>' +
