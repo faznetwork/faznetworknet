@@ -33,7 +33,7 @@ function summarizeRuns(rows, now = Date.now()) {
       noRunsRecorded: runs.length === 0
     };
   }
-  out.staleAlert = out.router.stale || out.database.stale;
+  out.staleAlert = out.router.stale;
   return out;
 }
 
