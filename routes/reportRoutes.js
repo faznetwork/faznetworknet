@@ -12,6 +12,7 @@ router.get("/usage-analytics",usageReadable,reports.usageAnalytics);
 
 router.get("/digest-subscription",adminOnly,digest.getSubscription);
 router.put("/digest-subscription",adminOnly,digest.updateSubscription);
+router.get("/digest-preview",adminOnly,digest.getPreview);
 router.get("/collection",adminOnly,reports.collection);
 router.get("/due",adminOnly,reports.due);
 router.get("/hotspot-revenue",adminOnly,reports.hotspot);
