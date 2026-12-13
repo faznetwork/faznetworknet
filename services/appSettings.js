@@ -48,7 +48,7 @@ const DEFAULTS={
  pgw_aamarpay_signature_key:"",
  olt_collector_token:"",
  olt_webui_url:"",
- theme_color:"",
+ theme_color:"",totp_policy:"optional",
 };
 const tenantCaches=new Map();
 function getCacheEntry(tenantId){
