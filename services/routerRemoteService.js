@@ -1,0 +1,353 @@
+"use strict";
+
+// PR1: Customer 360 router remote access (direct open + temporary public
+// dst-nat forward). Panel is the source of truth: every temporary rule we
+// create on MikroTik carries a unique comment tag and is recorded in
+// router_temp_forwards; cleanup only ever removes rules whose comment
+// matches our own tag, never foreign NAT rules.
+
+const crypto = require("node:crypto");
+
+const COMMENT_PREFIX = "faz-temp-forward:";
+const MIN_TTL_MINUTES = 15;
+const MAX_TTL_MINUTES = 30;
+
+function fail(message, statusCode = 400, code = "ROUTER_REMOTE_INVALID") {
+  return Object.assign(new Error(message), { statusCode, code });
+}
+
+function isValidIpv4(value) {
+  const parts = String(value || "").trim().split(".");
+  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
+function isValidHost(value) {
+  const host = String(value || "").trim();
+  if (!host || host.length > 253 || /[\s/@?#:]/.test(host) || host.includes("://")) return false;
+  if (/^[\d.]+$/.test(host)) return isValidIpv4(host);
+  return /^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$/.test(host);
+}
+
+function validateRemotePort(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw fail("Router remote port must be a whole number between 1 and 65535.");
+  }
+  return port;
+}
+
+function validateProtocol(value) {
+  const protocol = String(value || "http").trim().toLowerCase();
+  if (!["http", "https"].includes(protocol)) throw fail("Router remote protocol must be http or https.");
+  return protocol;
+}
+
+function validateCustomerRemoteSettings(body = {}) {
+  return {
+    router_remote_port: validateRemotePort(body.router_remote_port ?? body.routerRemotePort),
+    router_remote_protocol: validateProtocol(body.router_remote_protocol ?? body.routerRemoteProtocol),
+    router_brand: String(body.router_brand ?? body.routerBrand ?? "").trim().slice(0, 80) || null
+  };
+}
+
+// "1075-1090" -> {start,end}; empty -> null. Range capped at 1024 ports so a
+// typo cannot reserve the whole port space.
+function parsePortRange(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const match = text.match(/^(\d{1,5})\s*-\s*(\d{1,5})$/);
+  if (!match) throw fail("Temp forward port range must look like 1075-1090.");
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  if (start < 1 || end > 65535 || start > end) throw fail("Temp forward port range must be within 1-65535, low-high.");
+  if (end - start + 1 > 1024) throw fail("Temp forward port range is too large (max 1024 ports).");
+  return { start, end, text: `${start}-${end}` };
+}
+
+function validateRouterPublicSettings(body = {}) {
+  const hostRaw = String(body.public_access_host ?? body.publicAccessHost ?? "").trim();
+  const range = parsePortRange(body.temp_forward_port_range ?? body.tempForwardPortRange);
+  if (hostRaw && !isValidHost(hostRaw)) {
+    throw fail("Public access host must be a valid IPv4 address or hostname (no protocol or port).");
+  }
+  if (Boolean(hostRaw) !== Boolean(range)) {
+    throw fail("Set both the public access host and the temp forward port range, or leave both empty.");
+  }
+  return { public_access_host: hostRaw || null, temp_forward_port_range: range ? range.text : null };
+}
+
+function clampTtlMinutes(value) {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes)) return MAX_TTL_MINUTES;
+  return Math.min(MAX_TTL_MINUTES, Math.max(MIN_TTL_MINUTES, Math.round(minutes)));
+}
+
+function directUrl({ protocol, ip, port }) {
+  if (!isValidIpv4(ip)) return null;
+  const validPort = validateRemotePort(port);
+  if (!validPort) return null;
+  return `${validateProtocol(protocol)}://${String(ip).trim()}:${validPort}`;
+}
+
+function tempUrl({ protocol, publicHost, publicPort }) {
+  if (!isValidHost(publicHost)) return null;
+  return `${validateProtocol(protocol)}://${String(publicHost).trim()}:${validateRemotePort(publicPort)}`;
+}
+
+function pickFreePort(range, usedPorts) {
+  const used = new Set((usedPorts || []).map(Number));
+  for (let port = range.start; port <= range.end; port++) {
+    if (!used.has(port)) return port;
+  }
+  return null;
+}
+
+function commentTag(token) {
+  return COMMENT_PREFIX + token;
+}
+
+function isOwnRuleComment(comment, token) {
+  const text = String(comment || "");
+  if (token) return text === commentTag(token);
+  return text.startsWith(COMMENT_PREFIX);
+}
+
+async function getCustomerRemoteState(query, tenantId, customerId) {
+  const customerRes = await query(
+    `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand
+       FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1`,
+    [customerId, tenantId]
+  );
+  const customer = customerRes.rows?.[0];
+  if (!customer) throw fail("Customer not found.", 404, "CUSTOMER_NOT_FOUND");
+  const [sessionRes, routerRes, forwardRes] = await Promise.all([
+    query(
+      `SELECT address, received_at FROM pppoe_live_sessions
+        WHERE tenant_id=$1 AND LOWER(username)=LOWER($2)
+        ORDER BY received_at DESC LIMIT 1`,
+      [tenantId, customer.username]
+    ),
+    query(
+      `SELECT id, router_name, public_access_host, temp_forward_port_range
+         FROM router_devices
+        WHERE tenant_id=$1 AND is_active=TRUE AND api_type='native_api'
+        ORDER BY id ASC LIMIT 1`,
+      [tenantId]
+    ),
+    query(
+      `SELECT id, public_host, public_port, target_ip, target_port, protocol, expires_at, created_at
+         FROM router_temp_forwards
+        WHERE tenant_id=$1 AND customer_id=$2 AND status='active' AND expires_at > NOW()
+        ORDER BY expires_at DESC LIMIT 1`,
+      [tenantId, customerId]
+    )
+  ]);
+  const liveIp = sessionRes.rows?.[0]?.address || null;
+  const router = routerRes.rows?.[0] || null;
+  const forward = forwardRes.rows?.[0] || null;
+  const protocol = customer.router_remote_protocol || "http";
+  return {
+    customer: {
+      id: customer.id,
+      username: customer.username,
+      status: customer.status,
+      routerRemotePort: customer.router_remote_port,
+      routerRemoteProtocol: protocol,
+      routerBrand: customer.router_brand
+    },
+    liveIp: isValidIpv4(liveIp) ? liveIp : null,
+    online: Boolean(liveIp),
+    directUrl: directUrl({ protocol, ip: liveIp, port: customer.router_remote_port }),
+    router: router
+      ? {
+          id: router.id,
+          name: router.router_name,
+          publicAccessHost: router.public_access_host,
+          tempForwardPortRange: router.temp_forward_port_range,
+          tempLinkConfigured: Boolean(router.public_access_host && router.temp_forward_port_range)
+        }
+      : null,
+    tempForward: forward
+      ? {
+          id: forward.id,
+          url: tempUrl({ protocol: forward.protocol, publicHost: forward.public_host, publicPort: forward.public_port }),
+          publicHost: forward.public_host,
+          publicPort: forward.public_port,
+          targetIp: forward.target_ip,
+          targetPort: forward.target_port,
+          expiresAt: forward.expires_at,
+          createdAt: forward.created_at
+        }
+      : null
+  };
+}
+
+async function updateCustomerRemoteSettings(query, tenantId, customerId, body) {
+  const settings = validateCustomerRemoteSettings(body);
+  const result = await query(
+    `UPDATE customers
+        SET router_remote_port=$1, router_remote_protocol=$2, router_brand=$3, updated_at=NOW()
+      WHERE id=$4 AND tenant_id=$5
+      RETURNING id, router_remote_port, router_remote_protocol, router_brand`,
+    [settings.router_remote_port, settings.router_remote_protocol, settings.router_brand, customerId, tenantId]
+  );
+  if (!result.rows?.[0]) throw fail("Customer not found.", 404, "CUSTOMER_NOT_FOUND");
+  return result.rows[0];
+}
+
+async function updateRouterPublicSettings(query, tenantId, routerId, body) {
+  const settings = validateRouterPublicSettings(body);
+  const result = await query(
+    `UPDATE router_devices
+        SET public_access_host=$1, temp_forward_port_range=$2, updated_at=NOW()
+      WHERE id=$3 AND tenant_id=$4
+      RETURNING id, router_name, public_access_host, temp_forward_port_range`,
+    [settings.public_access_host, settings.temp_forward_port_range, routerId, tenantId]
+  );
+  if (!result.rows?.[0]) throw fail("Router not found.", 404, "ROUTER_NOT_FOUND");
+  return result.rows[0];
+}
+
+// deps.mikrotik: service with createTempDstNat/removeTempDstNat (resolved for
+// the tenant's active router by the caller).
+async function createTempForward({ query, tenantId, customerId, ttlMinutes, createdBy, mikrotik, now = new Date() }) {
+  const state = await getCustomerRemoteState(query, tenantId, customerId);
+  if (!state.customer.routerRemotePort) {
+    throw fail("Set the customer router remote port first.", 400, "ROUTER_REMOTE_PORT_REQUIRED");
+  }
+  if (!state.online || !state.liveIp) {
+    throw fail("Customer is offline, so there is no live PPPoE IP to forward to.", 409, "CUSTOMER_OFFLINE");
+  }
+  if (!state.router?.tempLinkConfigured) {
+    throw fail(
+      "Temp public link is not configured for this router. Set the public access host and temp forward port range in Router settings.",
+      409,
+      "TEMP_LINK_NOT_CONFIGURED"
+    );
+  }
+  if (state.tempForward) {
+    throw fail("A temporary link is already active for this customer. Close it first.", 409, "TEMP_FORWARD_ACTIVE");
+  }
+  const range = parsePortRange(state.router.tempForwardPortRange);
+  const usedRes = await query(
+    `SELECT public_port FROM router_temp_forwards
+      WHERE tenant_id=$1 AND router_device_id=$2 AND status='active' AND expires_at > NOW()`,
+    [tenantId, state.router.id]
+  );
+  const publicPort = pickFreePort(range, (usedRes.rows || []).map((r) => r.public_port));
+  if (!publicPort) throw fail("No free port left in the temp forward range. Try again later.", 409, "TEMP_RANGE_EXHAUSTED");
+
+  const ttl = clampTtlMinutes(ttlMinutes);
+  const token = crypto.randomBytes(12).toString("hex");
+  const comment = commentTag(token);
+  const expiresAt = new Date(now.getTime() + ttl * 60 * 1000);
+
+  // Router rule first, then the DB record. If the record fails we remove the
+  // rule again so an untracked public forward can never linger.
+  const rule = await mikrotik.createTempDstNat({
+    publicPort,
+    targetIp: state.liveIp,
+    targetPort: state.customer.routerRemotePort,
+    comment
+  });
+  try {
+    const inserted = await query(
+      `INSERT INTO router_temp_forwards
+         (tenant_id, customer_id, router_device_id, public_host, public_port,
+          target_ip, target_port, protocol, mikrotik_rule_id, comment_token,
+          status, created_by, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',$11,$12)
+       RETURNING id, expires_at, created_at`,
+      [
+        tenantId, customerId, state.router.id, state.router.publicAccessHost, publicPort,
+        state.liveIp, state.customer.routerRemotePort, state.customer.routerRemoteProtocol,
+        rule?.id || null, token, createdBy || null, expiresAt.toISOString()
+      ]
+    );
+    const row = inserted.rows[0];
+    return {
+      id: row.id,
+      url: tempUrl({ protocol: state.customer.routerRemoteProtocol, publicHost: state.router.publicAccessHost, publicPort }),
+      publicHost: state.router.publicAccessHost,
+      publicPort,
+      targetIp: state.liveIp,
+      targetPort: state.customer.routerRemotePort,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+      ttlMinutes: ttl
+    };
+  } catch (error) {
+    try { await mikrotik.removeTempDstNat({ ruleId: rule?.id, comment }); } catch (_) {}
+    throw error;
+  }
+}
+
+async function closeTempForward({ query, tenantId, customerId, forwardId, mikrotik, status = "closed" }) {
+  const result = await query(
+    `SELECT id, mikrotik_rule_id, comment_token FROM router_temp_forwards
+      WHERE id=$1 AND tenant_id=$2 AND customer_id=$3 AND status='active' LIMIT 1`,
+    [forwardId, tenantId, customerId]
+  );
+  const row = result.rows?.[0];
+  if (!row) throw fail("Temporary link not found or already closed.", 404, "TEMP_FORWARD_NOT_FOUND");
+  await mikrotik.removeTempDstNat({ ruleId: row.mikrotik_rule_id, comment: commentTag(row.comment_token) });
+  await query(
+    `UPDATE router_temp_forwards SET status=$1, closed_at=NOW() WHERE id=$2 AND tenant_id=$3`,
+    [status, row.id, tenantId]
+  );
+  return { id: row.id, status };
+}
+
+// Cleanup for one tenant. Router failures leave the row active so the next
+// run retries; the rule is only removed when its comment matches our tag
+// (enforced inside mikrotik.removeTempDstNat).
+async function cleanupExpiredForTenant({ query, tenantId, mikrotik, now = new Date() }) {
+  const result = await query(
+    `SELECT id, customer_id, mikrotik_rule_id, comment_token FROM router_temp_forwards
+      WHERE tenant_id=$1 AND status='active' AND expires_at <= $2
+      ORDER BY expires_at ASC LIMIT 100`,
+    [tenantId, now.toISOString()]
+  );
+  let removed = 0;
+  let failed = 0;
+  for (const row of result.rows || []) {
+    try {
+      await mikrotik.removeTempDstNat({ ruleId: row.mikrotik_rule_id, comment: commentTag(row.comment_token) });
+      await query(
+        `UPDATE router_temp_forwards SET status='expired', closed_at=NOW() WHERE id=$1 AND tenant_id=$2`,
+        [row.id, tenantId]
+      );
+      removed++;
+    } catch (error) {
+      failed++;
+      console.warn("[RouterRemote] Expired forward cleanup failed:", row.id, error.message);
+    }
+  }
+  return { checked: (result.rows || []).length, removed, failed };
+}
+
+module.exports = {
+  COMMENT_PREFIX,
+  MIN_TTL_MINUTES,
+  MAX_TTL_MINUTES,
+  isValidIpv4,
+  isValidHost,
+  validateRemotePort,
+  validateProtocol,
+  validateCustomerRemoteSettings,
+  parsePortRange,
+  validateRouterPublicSettings,
+  clampTtlMinutes,
+  directUrl,
+  tempUrl,
+  pickFreePort,
+  commentTag,
+  isOwnRuleComment,
+  getCustomerRemoteState,
+  updateCustomerRemoteSettings,
+  updateRouterPublicSettings,
+  createTempForward,
+  closeTempForward,
+  cleanupExpiredForTenant
+};
