@@ -6,7 +6,7 @@
   const fmtBytes = (n) => { n = Number(n) || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B"; };
 
   async function loadStatusCard() {
-    const panel = document.getElementById("general-settings-panel-router");
+    const panel = document.getElementById("general-settings-panel-brand") || document.getElementById("general-settings-panel-router");
     if (!panel || document.getElementById("fazBackupStatusCard")) return;
     const card = document.createElement("div");
     card.id = "fazBackupStatusCard";
