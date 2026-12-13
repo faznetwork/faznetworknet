@@ -1,0 +1,105 @@
+"use strict";
+
+// Customer 360 router remote access endpoints. Mounted admin-only
+// (requireAdminOnly) with customer ownership checks in customerRoutes;
+// router public settings live under /api/mikrotik (super_admin/admin).
+
+const db = require("../db");
+const service = require("../services/routerRemoteService");
+const { audit } = require("../services/auditService");
+
+function tenantIdOf(req) {
+  return Number(req.tenantId || req.session?.tenantId || 1) || 1;
+}
+
+async function mikrotikForTenant() {
+  // Proxy resolves the tenant's active native-API router runtime.
+  return require("../services/mikrotikService");
+}
+
+function sendError(res, error) {
+  const status = error?.statusCode || 500;
+  if (status >= 500) console.error("[RouterRemote]", error?.message || error);
+  return res.status(status).json({
+    success: false,
+    code: error?.code || "ROUTER_REMOTE_ERROR",
+    message: status >= 500 ? "Router remote access request failed." : error.message
+  });
+}
+
+exports.getState = async (req, res) => {
+  try {
+    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), req.params.id);
+    return res.json({ success: true, ...state });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.updateSettings = async (req, res) => {
+  try {
+    const saved = await service.updateCustomerRemoteSettings(
+      db.query.bind(db), tenantIdOf(req), req.params.id, req.body || {});
+    await audit(req, {
+      action: "ROUTER_REMOTE_SETTINGS_UPDATE",
+      resourceType: "customer",
+      resourceId: req.params.id,
+      after: saved
+    });
+    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), req.params.id);
+    return res.json({ success: true, ...state });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.createTempLink = async (req, res) => {
+  try {
+    const mikrotik = await mikrotikForTenant();
+    const forward = await service.createTempForward({
+      query: db.query.bind(db),
+      tenantId: tenantIdOf(req),
+      customerId: req.params.id,
+      ttlMinutes: req.body?.ttlMinutes ?? req.body?.ttl_minutes,
+      createdBy: String(req.session?.adminUser || req.auth?.username || "admin").slice(0, 120),
+      mikrotik
+    });
+    await audit(req, {
+      action: "ROUTER_TEMP_FORWARD_CREATE",
+      resourceType: "customer",
+      resourceId: req.params.id,
+      after: { forwardId: forward.id, publicPort: forward.publicPort, expiresAt: forward.expiresAt }
+    });
+    return res.status(201).json({ success: true, tempForward: forward });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.closeTempLink = async (req, res) => {
+  try {
+    const mikrotik = await mikrotikForTenant();
+    const closed = await service.closeTempForward({
+      query: db.query.bind(db),
+      tenantId: tenantIdOf(req),
+      customerId: req.params.id,
+      forwardId: req.params.forwardId,
+      mikrotik
+    });
+    await audit(req, {
+      action: "ROUTER_TEMP_FORWARD_CLOSE",
+      resourceType: "customer",
+      resourceId: req.params.id,
+      after: closed
+    });
+    return res.json({ success: true, ...closed });
+  } catch (error) { return sendError(res, error); }
+};
+
+exports.updateRouterPublicSettings = async (req, res) => {
+  try {
+    const saved = await service.updateRouterPublicSettings(
+      db.query.bind(db), tenantIdOf(req), req.params.id, req.body || {});
+    await audit(req, {
+      action: "ROUTER_PUBLIC_ACCESS_SETTINGS_UPDATE",
+      resourceType: "router_device",
+      resourceId: req.params.id,
+      after: saved
+    });
+    return res.json({ success: true, router: saved });
+  } catch (error) { return sendError(res, error); }
+};
