@@ -2057,3 +2057,84 @@ CREATE INDEX IF NOT EXISTS idx_router_temp_forwards_customer
   ON router_temp_forwards (tenant_id, customer_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_router_temp_forwards_active_port
   ON router_temp_forwards (tenant_id, router_device_id, public_port) WHERE status = 'active';
+
+-- PR2: persistent invoices + VAT rates/ledger.
+CREATE TABLE IF NOT EXISTS tax_rates (
+  id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+  name VARCHAR(80) NOT NULL DEFAULT 'VAT', rate_bp INTEGER NOT NULL DEFAULT 0 CHECK (rate_bp >= 0 AND rate_bp <= 5000),
+  is_inclusive BOOLEAN NOT NULL DEFAULT TRUE, effective_from DATE NOT NULL DEFAULT CURRENT_DATE,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS idx_tax_rates_tenant_default ON tax_rates (tenant_id, is_default DESC, effective_from DESC);
+CREATE TABLE IF NOT EXISTS invoices (
+  id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+  customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  invoice_number VARCHAR(40) NOT NULL, seq BIGINT NOT NULL,
+  source_type VARCHAR(40) NOT NULL DEFAULT 'renewal', source_id VARCHAR(120),
+  subtotal_cents BIGINT NOT NULL DEFAULT 0, tax_rate_bp INTEGER NOT NULL DEFAULT 0,
+  vat_cents BIGINT NOT NULL DEFAULT 0, total_cents BIGINT NOT NULL DEFAULT 0, paid_cents BIGINT NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'issued' CHECK (status IN ('issued','paid','partially_paid','void')),
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), due_at DATE, snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_tenant_number ON invoices (tenant_id, invoice_number);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_tenant_seq ON invoices (tenant_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_source ON invoices (tenant_id, source_type, source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_invoices_tenant_customer ON invoices (tenant_id, customer_id, issued_at DESC);
+CREATE INDEX IF NOT EXISTS idx_invoices_tenant_issued ON invoices (tenant_id, issued_at DESC);
+CREATE TABLE IF NOT EXISTS invoice_lines (
+  id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+  invoice_id BIGINT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  description VARCHAR(255) NOT NULL, quantity NUMERIC(10,2) NOT NULL DEFAULT 1,
+  unit_cents BIGINT NOT NULL DEFAULT 0, subtotal_cents BIGINT NOT NULL DEFAULT 0,
+  tax_rate_bp INTEGER NOT NULL DEFAULT 0, vat_cents BIGINT NOT NULL DEFAULT 0, total_cents BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS idx_invoice_lines_invoice ON invoice_lines (tenant_id, invoice_id);
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount_cents BIGINT NOT NULL DEFAULT 0;
+
+-- PR2: double-entry accounting core (GL). Amounts integer cents, entries
+-- balanced + idempotent on (tenant, source_type, source_id).
+CREATE TABLE IF NOT EXISTS gl_accounts (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  code VARCHAR(20) NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  type VARCHAR(20) NOT NULL CHECK (type IN ('asset','liability','equity','income','expense')),
+  parent_id BIGINT REFERENCES gl_accounts(id) ON DELETE SET NULL,
+  is_system BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_accounts_tenant_code ON gl_accounts (tenant_id, code);
+CREATE TABLE IF NOT EXISTS gl_journal_entries (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  entry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  source_type VARCHAR(40) NOT NULL DEFAULT 'manual',
+  source_id VARCHAR(120),
+  memo VARCHAR(500),
+  posted_by VARCHAR(120),
+  period_key VARCHAR(7) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_entries_source
+  ON gl_journal_entries (tenant_id, source_type, source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_gl_entries_tenant_date ON gl_journal_entries (tenant_id, entry_date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_gl_entries_tenant_period ON gl_journal_entries (tenant_id, period_key);
+CREATE TABLE IF NOT EXISTS gl_journal_lines (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  entry_id BIGINT NOT NULL REFERENCES gl_journal_entries(id) ON DELETE CASCADE,
+  account_id BIGINT NOT NULL REFERENCES gl_accounts(id),
+  debit_cents BIGINT NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+  credit_cents BIGINT NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+  CHECK (debit_cents = 0 OR credit_cents = 0),
+  CHECK (debit_cents + credit_cents > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_gl_lines_entry ON gl_journal_lines (tenant_id, entry_id);
+CREATE INDEX IF NOT EXISTS idx_gl_lines_account ON gl_journal_lines (tenant_id, account_id);
+CREATE TABLE IF NOT EXISTS gl_closed_periods (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  period_key VARCHAR(7) NOT NULL CHECK (period_key ~ '^[0-9]{4}-[0-9]{2}$'),
+  closed_by VARCHAR(120),
+  closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_closed_periods ON gl_closed_periods (tenant_id, period_key);
