@@ -1,12 +1,35 @@
 'use strict';
 const db=require('../db');
 
+const {parseAuditFilters,auditRowsToCsv}=require('../services/auditService');
+async function queryAuditLogs(req,{forExport=false}={}){
+  const f=parseAuditFilters(req.query||{});
+  const tenantId=Number(req.session?.tenantId||req.tenantId||1)||1;
+  const where=['tenant_id=$1',...f.where.map(w=>w.replace(/\$(\d+)/g,(m,n)=>'$'+(Number(n)+1)))];
+  const params=[tenantId,...f.params];
+  const cols='id,tenant_id,actor_user_id,actor_username,actor_role,action,resource_type,resource_id,target_user_id,before_json,after_json,details,ip_address,created_at';
+  if(forExport){
+    const limit=Math.min(10000,Math.max(1,Number(req.query.limit)||5000));
+    const result=await db.query(`SELECT ${cols} FROM admin_audit_logs WHERE ${where.join(' AND ')} ORDER BY created_at DESC,id DESC LIMIT $${params.length+1}`,[...params,limit]);
+    return {rows:result.rows};
+  }
+  const total=await db.query(`SELECT COUNT(*)::int AS total FROM admin_audit_logs WHERE ${where.join(' AND ')}`,params);
+  const result=await db.query(`SELECT ${cols} FROM admin_audit_logs WHERE ${where.join(' AND ')} ORDER BY created_at DESC,id DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`,[...params,f.pageSize,f.offset]);
+  return {rows:result.rows,total:total.rows[0]?.total||0,page:f.page,pageSize:f.pageSize};
+}
 async function listAuditLogs(req,res){
   try{
-    const limit=Math.min(200,Math.max(1,Number(req.query.limit)||100));
-    const result=await db.query('SELECT id,actor_username,actor_role,action,target_user_id,details,ip_address,created_at FROM admin_audit_logs ORDER BY created_at DESC,id DESC LIMIT $1',[limit]);
-    return res.json({success:true,logs:result.rows});
+    const data=await queryAuditLogs(req);
+    return res.json({success:true,logs:data.rows,total:data.total,page:data.page,pageSize:data.pageSize,totalPages:Math.max(1,Math.ceil(data.total/data.pageSize))});
   }catch(error){console.error('[Security] Audit log query failed:',error.message);return res.status(500).json({success:false,message:'Unable to load audit logs.'});}
+}
+async function exportAuditLogs(req,res){
+  try{
+    const data=await queryAuditLogs(req,{forExport:true});
+    res.setHeader('Content-Type','text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="audit-logs.csv"');
+    return res.send(auditRowsToCsv(data.rows));
+  }catch(error){console.error('[Security] Audit export failed:',error.message);return res.status(500).json({success:false,message:'Unable to export audit logs.'});}
 }
 async function listTickets(req,res){
   try{
@@ -125,4 +148,4 @@ async function dispatchTicket(req,res){
     return res.json({success:true,message:'Ticket dispatch updated.',ticket:updated});
   }catch(error){return res.status(error?.statusCode||500).json({success:false,message:error?.message||'Unable to update ticket dispatch.'});}
 }
-module.exports={listAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket};
+module.exports={listAuditLogs,exportAuditLogs,queryAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket};

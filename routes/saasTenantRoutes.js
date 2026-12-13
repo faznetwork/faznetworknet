@@ -4,6 +4,7 @@ const express = require("express");
 const rateLimiter = require("../middleware/postgresRateLimiter");
 const { requireRole } = require("../middleware/rbac");
 const controller = require("../controllers/saasTenantController");
+const { requireStepUp } = require("../middleware/stepUp");
 
 const router = express.Router();
 
@@ -37,7 +38,7 @@ router.put("/tenants/:id", controller.updateTenant);
 router.post("/tenants/:id/resend-invite", controller.resendInvite);
 router.post("/tenants/:id/renew", controller.renewTenant);
 router.patch("/tenants/:id/status", controller.updateStatus);
-router.delete("/tenants/:id", controller.deleteTenant);
+router.delete("/tenants/:id", requireStepUp, controller.deleteTenant);
 router.get("/tenants/:id/payments", controller.listPayments);
 
 module.exports = router;

@@ -794,6 +794,7 @@
                                         '<div><strong><i class="bi bi-shield-lock text-success me-1"></i>Encrypted .rsc Config Backups — ' + esc(target.router_name) + '</strong><div class="small text-muted">AES-256-GCM encrypted at rest · Nightly scheduled + manual snapshots</div></div>' +
                                         '<div class="ms-auto d-flex gap-2">' +
                                             '<button type="button" class="btn btn-sm btn-success" id="mkBackupNowBtn"><i class="bi bi-cloud-arrow-up me-1"></i>Backup Now</button>' +
+                                            '<button type="button" class="btn btn-sm btn-outline-secondary" data-config-history="' + esc(target.id) + '">Config History</button>' +
                                             '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkBackupsCloseBtn">Close</button>' +
                                         '</div>' +
                                     '</div>' +

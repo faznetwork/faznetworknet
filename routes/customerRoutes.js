@@ -4,6 +4,7 @@ const controller=require('../controllers/customerController');
 const importController=require('../controllers/customerImportController');
 const router=express.Router();
 const {loadTenantScope,requireCustomerOwnership,requireAdminOnly}=require('../middleware/tenantScope');
+const {requireStepUp}=require('../middleware/stepUp');
 router.use(loadTenantScope);
 function requireExactDeleteUsername(req,res,next){
  const username=String(req.body?.username||'').trim();
@@ -39,7 +40,7 @@ router.get('/next-username',requireAdminOnly,controller.getNextUsername);
 router.get('/profile',requireCustomerOwnership,controller.profile);
 router.get('/:id/audit-logs',requireCustomerOwnership,controller.getAuditLogs);
 router.get('/:id/wallet',requireCustomerOwnership,controller.getWallet);
-router.post('/:id/wallet/adjust',requireCustomerOwnership,requireAdminOnly,controller.adjustWallet);
+router.post('/:id/wallet/adjust',requireCustomerOwnership,requireAdminOnly,requireStepUp,controller.adjustWallet);
 router.post('/:id/wallet/topup-requests/:requestId/approve',requireCustomerOwnership,requireAdminOnly,controller.approveTopupRequest);
 router.post('/:id/wallet/topup-requests/:requestId/reject',requireCustomerOwnership,requireAdminOnly,controller.rejectTopupRequest);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);

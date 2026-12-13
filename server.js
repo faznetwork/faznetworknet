@@ -185,6 +185,7 @@ app.use(express.static(path.join(__dirname,"public"),{
   }
 }));
 app.use(sessionMiddleware);
+app.use(require("./middleware/auditMutations").auditMutations);
 app.use(createTenantResolver());
 // The RouterOS OLT collector posts JSON with a Content-Type Express does
 // not always recognise as JSON, so capture its raw body here (before the
@@ -253,6 +254,8 @@ app.get("/reseller/hotspot/voucher-batches/:batchKey/print",requireRole(["resell
 app.get("/reseller/customers/:id",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,requireCustomerOwnership({notFoundStatus:403}),(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-customer-profile",{title:"FAZ NETWORK Reseller Customer Profile",customerId:String(req.params.id||"")}));
 app.get("/login/verify-otp",rbacAuthController.showOtp);
 app.post("/login/verify-otp",rbacAuthController.verifyOtp);
+app.get("/login/verify-2fa",rbacAuthController.showTotp);
+app.post("/login/verify-2fa",rateLimiter.adminLogin,rbacAuthController.verifyTotpLogin);
 app.get("/login/set-password",rbacAuthController.showSetPassword);
 app.post("/login/set-password",rbacAuthController.setFirstPassword);
 app.get("/invite/:token",rbacAuthController.showInvitation);

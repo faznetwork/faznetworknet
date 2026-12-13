@@ -214,19 +214,35 @@
       }));
     }catch(error){tbody.innerHTML='<tr><td colspan="7" class="text-danger text-center py-4">'+esc(error.message)+'</td></tr>';}
   };
-  window.loadAuditLogs=async function(){
-    if(role!=='super_admin'){window.alert('Only Super Admin can view audit logs.');return;}
+  let auditPage=1,auditTotalPages=1;
+  function auditQuery(page){const q=new URLSearchParams({page:String(page||1),pageSize:'50'});const v=id=>document.getElementById(id)?.value?.trim();if(v('auditFilterActor'))q.set('actor',v('auditFilterActor'));if(v('auditFilterAction'))q.set('action',v('auditFilterAction'));if(v('auditFilterResource'))q.set('resourceType',v('auditFilterResource'));if(v('auditFilterFrom'))q.set('from',v('auditFilterFrom'));if(v('auditFilterTo'))q.set('to',v('auditFilterTo')+'T23:59:59');return q;}
+  window.loadAuditLogs=async function(page){
+    if(!['super_admin','tenant_admin'].includes(role)){window.alert('Only Super Admin can view audit logs.');return;}
     if(typeof window.switchView==='function')window.switchView('audit-logs');
     const tbody=document.getElementById('rbacAuditBody');
     if(!tbody)return;
+    auditPage=Math.max(1,Number(page)||1);
     tbody.innerHTML='<tr><td colspan="7" class="text-center text-muted py-4">Loading audit logs…</td></tr>';
     try{
-      const response=await fetch('/api/admin/security/audit-logs?limit=100',{credentials:'same-origin',headers:{Accept:'application/json'}});
+      const q=auditQuery(auditPage);
+      const exportBtn=document.getElementById('auditExportBtn');if(exportBtn)exportBtn.href='/api/admin/security/audit-logs/export?'+q.toString();
+      const response=await fetch('/api/admin/security/audit-logs?'+q.toString(),{credentials:'same-origin',headers:{Accept:'application/json'}});
       const data=await response.json();
       if(!response.ok||!data.success)throw new Error(data.message||'Unable to load audit logs.');
-      tbody.innerHTML=(data.logs||[]).map(log=>'<tr><td>'+esc(log.created_at?new Date(log.created_at).toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}):'—')+'</td><td>'+esc(log.actor_username)+'</td><td>'+esc(log.actor_role)+'</td><td>'+esc(log.action)+'</td><td>'+esc(log.target_user_id||'—')+'</td><td><code class="text-wrap">'+esc(JSON.stringify(log.details||{}))+'</code></td><td>'+esc(log.ip_address||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="text-center text-muted py-4">No audit events recorded yet.</td></tr>';
+      auditTotalPages=data.totalPages||1;
+      const info=document.getElementById('auditPageInfo');if(info)info.textContent='Page '+data.page+' / '+auditTotalPages+' · '+data.total+' events';
+      tbody.innerHTML=(data.logs||[]).map(log=>{const diff=(log.before_json||log.after_json)?'<details><summary class="small">before → after</summary><pre class="small mb-0" style="white-space:pre-wrap">'+esc(JSON.stringify({before:log.before_json,after:log.after_json},null,1))+'</pre></details>':'<code class="text-wrap small">'+esc(JSON.stringify(log.details||{}))+'</code>';return '<tr><td>'+esc(log.created_at?new Date(log.created_at).toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}):'—')+'</td><td>'+esc(log.actor_username)+'</td><td>'+esc(log.actor_role)+'</td><td>'+esc(log.action)+'</td><td>'+esc([log.resource_type,log.resource_id||log.target_user_id].filter(Boolean).join(' #')||'—')+'</td><td>'+diff+'</td><td>'+esc(log.ip_address||'—')+'</td></tr>';}).join('')||'<tr><td colspan="7" class="text-center text-muted py-4">No audit events recorded yet.</td></tr>';
+      window.loadTotpStatus&&window.loadTotpStatus();
     }catch(error){tbody.innerHTML='<tr><td colspan="7" class="text-danger text-center py-4">'+esc(error.message)+'</td></tr>';}
   };
+  document.getElementById('auditPrevBtn')?.addEventListener('click',()=>window.loadAuditLogs(Math.max(1,auditPage-1)));
+  document.getElementById('auditNextBtn')?.addEventListener('click',()=>window.loadAuditLogs(Math.min(auditTotalPages,auditPage+1)));
+  async function totpApi(path,body){const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||'Request failed');return d;}
+  window.loadTotpStatus=async function(){const el=document.getElementById('totpStatusText');if(!el)return;try{const d=await totpApi('/api/admin/security/2fa/status');el.textContent=(d.enabled?'2FA is enabled':'2FA is not enabled')+' · Policy: '+d.policy+(d.enabled?' · Backup codes left: '+d.backupCodesRemaining:'');const sel=document.getElementById('totpPolicySelect');if(sel)sel.value=d.policy;}catch(e){el.textContent=e.message;}};
+  document.getElementById('totpSetupBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{const d=await totpApi('/api/admin/security/2fa/setup',{});document.getElementById('totpQrWrap').innerHTML='<img alt="2FA QR" width="140" height="140" src="'+d.qrDataUrl+'">';out.textContent='Scan the QR, then enter the 6-digit code. Secret: '+d.secret;}catch(e){out.textContent=e.message;}});
+  document.getElementById('totpEnableBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{const d=await totpApi('/api/admin/security/2fa/verify-enable',{code:document.getElementById('totpCodeInput').value});out.innerHTML='<strong>Save these backup codes now; each works once:</strong><br><code>'+esc((d.backupCodes||[]).join('  '))+'</code>';window.loadTotpStatus();}catch(e){out.textContent=e.message;}});
+  document.getElementById('totpDisableBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{await totpApi('/api/admin/security/2fa/disable',{code:document.getElementById('totpCodeInput').value});out.textContent='2FA disabled.';window.loadTotpStatus();}catch(e){out.textContent=e.message;}});
+  document.getElementById('totpPolicySelect')?.addEventListener('change',async e=>{try{await totpApi('/api/admin/security/2fa/policy',{policy:e.target.value});window.loadTotpStatus();}catch(err){window.alert(err.message);}});
   const ticketForm=document.getElementById('rbacTicketForm');
   if(ticketForm)ticketForm.addEventListener('submit',async event=>{
     event.preventDefault();

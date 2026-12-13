@@ -145,6 +145,18 @@ async function createRouterBackup({
       }
     }
 
+    // P0-7: previous success for config-history diff (best-effort).
+    let prevText = "", prevHash = null;
+    try {
+      const prev = await query(
+        `SELECT sha256_hash, encrypted_content FROM router_config_backups
+          WHERE router_device_id = $1 AND tenant_id = $2 AND status = 'success'
+          ORDER BY created_at DESC, id DESC LIMIT 1`, [router.id, tid]);
+      if (prev.rows?.[0]?.encrypted_content) {
+        prevHash = prev.rows[0].sha256_hash || null;
+        prevText = decryptBackupContent(prev.rows[0].encrypted_content);
+      }
+    } catch (_) {}
     const encrypted = encryptBackupContent(rscText);
     const ins = await query(
       `INSERT INTO router_config_backups
@@ -153,6 +165,14 @@ async function createRouterBackup({
        RETURNING id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash, status, created_by, created_at`,
       [tid, router.id, router.router_name || router.host || `Router #${router.id}`, type, sizeBytes, hash, encrypted, String(createdBy || "system").slice(0, 120)]
     );
+    try {
+      await require("./routerConfigHistoryService").recordHistory({
+        tenantId: tid, deviceId: router.id, backupId: ins.rows[0]?.id || null,
+        prevText, prevHash, nextText: rscText, query });
+      await require("./backupStatusService").recordRun({
+        tenantId: tid, kind: "router", status: "success", sizeBytes,
+        detail: `Router ${router.router_name || router.id} ${type} backup`, query });
+    } catch (_) { /* history/status must never fail a backup */ }
     return { skipped: false, backup: ins.rows[0] };
   } catch (err) {
     const message = String(err?.message || err).slice(0, 500);
@@ -163,6 +183,10 @@ async function createRouterBackup({
          VALUES ($1, $2, $3, $4, 'rsc', 0, 'failed', $5, $6, NOW())`,
         [tid, router.id, router.router_name || router.host || `Router #${router.id}`, type, message, String(createdBy || "system").slice(0, 120)]
       );
+    } catch (_) {}
+    try {
+      await require("./backupStatusService").recordRun({
+        tenantId: tid, kind: "router", status: "failed", sizeBytes: 0, detail: message, query });
     } catch (_) {}
     throw err;
   }

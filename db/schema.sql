@@ -1860,3 +1860,47 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_report_subscriptions_tenant_user
   ON report_subscriptions (tenant_id, COALESCE(user_id, 0));
 CREATE INDEX IF NOT EXISTS idx_report_subscriptions_due
   ON report_subscriptions (tenant_id, enabled, send_time);
+
+-- P0-6 TOTP 2FA + universal audit trail (2026-12-13)
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_secret_encrypted TEXT;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enrolled_at TIMESTAMPTZ;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_last_used_step BIGINT;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_backup_code_hashes JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS resource_type VARCHAR(60);
+ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS resource_id VARCHAR(100);
+ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS before_json JSONB;
+ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS after_json JSONB;
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_tenant_created ON admin_audit_logs(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_actor ON admin_audit_logs(actor_username, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_resource ON admin_audit_logs(resource_type, resource_id, created_at DESC);
+
+-- P0-7 Router config history/diff + backup run status
+CREATE TABLE IF NOT EXISTS router_config_history (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  device_id BIGINT NOT NULL REFERENCES router_devices(id) ON DELETE CASCADE,
+  backup_id BIGINT REFERENCES router_config_backups(id) ON DELETE SET NULL,
+  hash VARCHAR(64) NOT NULL,
+  prev_hash VARCHAR(64),
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  added_lines INTEGER NOT NULL DEFAULT 0,
+  removed_lines INTEGER NOT NULL DEFAULT 0,
+  diff_encrypted TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_router_config_history_device
+  ON router_config_history (tenant_id, device_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS system_backup_runs (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  kind VARCHAR(20) NOT NULL DEFAULT 'router' CHECK (kind IN ('router','database')),
+  status VARCHAR(20) NOT NULL DEFAULT 'success' CHECK (status IN ('success','failed')),
+  size_bytes BIGINT NOT NULL DEFAULT 0,
+  detail VARCHAR(500),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_system_backup_runs_tenant
+  ON system_backup_runs (tenant_id, kind, created_at DESC);

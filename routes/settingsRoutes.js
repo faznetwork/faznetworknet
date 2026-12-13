@@ -29,4 +29,6 @@ router.post("/notifications/whatsapp/test",controller.testWhatsApp);
 router.post("/notifications/email/test",controller.testEmail);
 router.post("/notifications/whatsapp/connect",controller.whatsappConnect);
 router.post("/notifications/whatsapp/unlink",controller.whatsappUnlink);
+router.get("/backup-status",require("../controllers/backupController").backupStatus);
+router.get("/tenant-export",require("../controllers/backupController").tenantExport);
 module.exports=router;

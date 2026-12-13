@@ -78,7 +78,7 @@ async function writeAudit(req, action, targetUserId, details) {
 
 async function resolveLegacyAdminIdentity(username) {
   const result = await db.query(
-    "SELECT id,username,role,status FROM admin_users WHERE lower(username)=lower($1) " +
+    "SELECT id,username,role,status,totp_enabled FROM admin_users WHERE lower(username)=lower($1) " +
     "AND lower(role) IN ('super_admin','superadmin') AND lower(status)='active' ORDER BY id ASC LIMIT 2",
     [String(username || '').trim()]
   );
@@ -91,7 +91,52 @@ async function resolveLegacyAdminIdentity(username) {
   if (!Number.isSafeInteger(id) || id < 1 || role !== 'super_admin' || String(row.status).toLowerCase() !== 'active') {
     return { kind: 'invalid' };
   }
-  return { kind: 'resolved', user: { id, username: row.username, role, legacy: true } };
+  return { kind: 'resolved', user: { id, username: row.username, role, legacy: true, totp_enabled: row.totp_enabled === true } };
+}
+
+async function maybeRequireTotp(req, res, user, nextTarget) {
+  const totp = require('../services/totpService');
+  if (!totp.ADMIN_2FA_ROLES.includes(String(user.role))) return false;
+  if (user.totp_enabled) {
+    req.session.pendingTotpUserId = user.id;
+    req.session.pendingTotpNext = nextTarget;
+    req.session.pendingTotpAttempts = 0;
+    req.session.pendingTotpLegacy = user.legacy === true;
+    await new Promise(resolve => req.session.save(() => resolve()));
+    res.redirect('/login/verify-2fa');
+    return true;
+  }
+  try {
+    const settings = await require('../services/appSettings').getAllSettings();
+    if (totp.normalizePolicy(settings.totp_policy) === 'mandatory') user.totpSetupRequired = true;
+  } catch (_) {}
+  return false;
+}
+function showTotp(req, res) {
+  if (!req.session?.pendingTotpUserId) return res.redirect('/login');
+  return res.render('verify-2fa', { error: null });
+}
+async function verifyTotpLogin(req, res) {
+  const userId = req.session?.pendingTotpUserId;
+  if (!userId) return res.redirect('/login');
+  if (Number(req.session.pendingTotpAttempts || 0) >= MAX_OTP_ATTEMPTS) return req.session.destroy(() => res.redirect('/login'));
+  try {
+    const result = await db.query('SELECT id,username,role,status,tenant_id,totp_enabled,totp_secret_encrypted,totp_backup_code_hashes,totp_last_used_step FROM admin_users WHERE id=$1 LIMIT 1', [userId]);
+    const user = result.rows[0];
+    if (!user || String(user.status).toLowerCase() !== 'active') return req.session.destroy(() => res.redirect('/login'));
+    const totp = require('../services/totpService');
+    const check = await totp.verifyUserCode(user, req.body?.otp || req.body?.code);
+    if (!check.ok) {
+      req.session.pendingTotpAttempts = Number(req.session.pendingTotpAttempts || 0) + 1;
+      return req.session.save(() => res.status(400).render('verify-2fa', { error: 'Invalid code. / ভুল কোড। আবার চেষ্টা করুন।' }));
+    }
+    const nextTarget = safeNext(req.session.pendingTotpNext);
+    const legacy = req.session.pendingTotpLegacy === true;
+    return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || 1), legacy }, nextTarget);
+  } catch (error) {
+    console.error('[RBAC 2FA] verification failed:', error.message);
+    return res.status(503).render('verify-2fa', { error: 'Verification is temporarily unavailable. Please retry.' });
+  }
 }
 
 function establishSession(req, res, user, nextTarget, loginType = 'login') {
@@ -112,6 +157,8 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
     req.session.tenantId = Number(user.tenant_id || req.tenantId || 1);
     req.session.legacySuperAdmin = user.legacy === true;
     req.session.loginAt = Date.now();
+    req.session.totpSetupRequired = user.totpSetupRequired === true;
+    req.session.stepUpVerifiedAt = Date.now();
     req.session.save(async saveErr => {
       if (saveErr) {
         console.error('[RBAC] Session save failed:', saveErr.message);
@@ -134,7 +181,7 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
           console.error('[RBAC login alert] Email delivery failed:', error.message);
         });
       }
-      return res.redirect(safeNext(nextTarget));
+      return res.redirect(user.totpSetupRequired ? '/admin/audit-logs' : safeNext(nextTarget));
     });
   });
 }
@@ -166,17 +213,18 @@ async function login(req, res) {
       console.error('[RBAC] Configured legacy admin credential matches multiple active super-admin identities.');
       return res.status(503).render('login', { next: nextTarget, error: 'Admin identity mapping is ambiguous. Contact the system administrator.' });
     }
+    if (await maybeRequireTotp(req, res, identity.user, nextTarget)) return;
     return establishSession(req, res, identity.user, nextTarget);
   }
 
   try {
     const result = activeTenantId > 1
       ? await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
+          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
           [username, activeTenantId]
         )
       : await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
+          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
           [username]
         );
     const user = result.rows?.[0];
@@ -202,7 +250,9 @@ async function login(req, res) {
           return res.redirect('/login/verify-otp');
         });
       }
-      return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || activeTenantId) }, nextTarget);
+      const sessionUser = { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || activeTenantId), totp_enabled: user.totp_enabled === true };
+      if (await maybeRequireTotp(req, res, sessionUser, nextTarget)) return;
+      return establishSession(req, res, sessionUser, nextTarget);
     }
   } catch (error) {
     // Fail closed for database-backed users; only the configured legacy shared account may use fallback.
@@ -980,4 +1030,4 @@ async function resetPassword(req, res) {
   }
 }
 
-module.exports = { login, forgotPassword, showResetPassword, resetPassword, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, resolveInviteBaseUrl, listInvitations, cancelInvitation, resendInvitation, resendPendingInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };
+module.exports = { login, showTotp, verifyTotpLogin, maybeRequireTotp, forgotPassword, showResetPassword, resetPassword, showOtp, verifyOtp, showSetPassword, setFirstPassword, listUsers, createUser, sendInvitationEmail, resolveInviteBaseUrl, listInvitations, cancelInvitation, resendInvitation, resendPendingInvitation, showInvitation, acceptInvitation, updateUserStatus, deleteUser, sendSecurityNotification };
