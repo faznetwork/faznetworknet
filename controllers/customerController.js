@@ -1340,7 +1340,7 @@ async function markPaid(req,res){
     const paidPhone=clean(customer?.phone||routerUser?.phone||"",40);
     // Record the payment like renew() does: without this row the renewal
     // never appears in Customer 360's Record of Payment.
-    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[paidTrxId,paidAmount,username,paidPhone]);
+    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[paidTrxId,paidAmount,username,paidPhone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:paidTrxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+paidTrxId,amount:paidAmount,channel:"cash"}));})();
     const paidCustomer=customer||{id:null,package_name:routerUser?.profile||activeProfile};
     if(paidCustomer.id){await recordChurn(req,{customerId:paidCustomer.id,username,oldStatus:customer?.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(paidCustomer.id);} if(paidCustomer.id)await logAuditAction({customerId:paidCustomer.id,adminId:getAdminId(req),action:"RENEW",details:{message:"Bill marked as paid; restored package profile and reset active session",paidUntil,package:paidCustomer.package_name,profile:activeProfile,amount:paidAmount,method:"cash",trxId:paidTrxId},ipAddress:getIpAddress(req)});
     const companyName=await require("../services/tenantBrand").getTenantCompanyName();
@@ -1373,7 +1373,7 @@ async function renew(req,res){
     await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,username]);
     const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
     const trxId="CASH-"+Date.now()+"-"+(customer?.id||username);
-    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[trxId,paidAmount,username,phone]);
+    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[trxId,paidAmount,username,phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+trxId,amount:paidAmount,channel:"cash"}));})();
     if(customer?.id){await recordChurn(req,{customerId:customer.id,username,oldStatus:customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(customer.id);}
     await logAuditAction({customerId:customer?.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${paidAmount.toFixed(2)} via cash (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount:paidAmount,method:"cash",trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const companyName=await require("../services/tenantBrand").getTenantCompanyName();
@@ -2060,7 +2060,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     const comment=buildExpirationComment(payload.customer.name,payload.customer.phone,newExpDate,"Renewed via "+method);
     const routerService=await getCustomerRouterService(payload.customer);
     await routerService.updateSecret(payload.customer.username,{password:payload.customer.password,profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
-    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await recordChurn(req,{customerId:payload.customer.id,username:payload.customer.username,oldStatus:payload.customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(payload.customer.id);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
+    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await recordChurn(req,{customerId:payload.customer.id,username:payload.customer.username,oldStatus:payload.customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(payload.customer.id);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:payload.customer.tenant_id,customer:payload.customer,amount,paidAmount:amount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:payload.customer.tenant_id,sourceId:"trx:"+trxId,amount,channel:method}));})();void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const notificationName=payload.customer.name||payload.customer.fullName||payload.customer.username;
     const packageName=payload.package?.name||payload.package?.planName||payload.customer.packageName||payload.customer.profile||"";
     const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:payload.customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
@@ -2839,6 +2839,24 @@ async function loadLatestQualifyingPayment(customerUsername, tenantId) {
   } catch (_) { return null; }
 }
 
+
+async function ensurePersistentInvoice(customer, payment, tenantId) {
+  try {
+    const invoiceService = require("../services/invoiceService");
+    const tid = Number(tenantId || customer.tenant_id || 1);
+    if (payment?.trx_id || payment?.id) {
+      return await invoiceService.issueInvoice({ tenantId: tid, customer, amount: Number(payment.amount || customer.monthly_bill || 0),
+        paidAmount: Number(payment.amount || 0), sourceType: "transaction", sourceId: payment.trx_id || payment.id });
+    }
+    const latest = await invoiceService.latestInvoiceForCustomer(tid, customer.id);
+    if (latest) return latest;
+    const amount = Number(customer.monthly_bill || customer.package_price || 0);
+    if (!(amount > 0)) return null;
+    return await invoiceService.issueInvoice({ tenantId: tid, customer, amount, paidAmount: 0,
+      sourceType: "cycle", sourceId: `${customer.id}:${String(customer.expiration_date || "").slice(0, 10) || new Date().toISOString().slice(0, 7)}` });
+  } catch (_) { return null; }
+}
+
 async function downloadInvoicePdf(req, res) {
   try {
     const customer = await loadCustomerForInvoice(req.params.id);
@@ -2849,10 +2867,11 @@ async function downloadInvoicePdf(req, res) {
       appSettings.getBrandSettings().catch(() => ({})),
       appSettings.getAllSettings().catch(() => ({}))
     ]);
-    const vatPercent = Number(req.query?.vat || 0);
+    // ?vat= is accepted for old links but IGNORED: VAT comes from Settings -> Tax.
     const cycleLabel = String(req.query?.cycle || '').trim().slice(0, 60);
     const payment = await loadLatestQualifyingPayment(customer.username);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, vatPercent, cycleLabel });
+    const invoice = await ensurePersistentInvoice(customer, payment);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, cycleLabel, invoice });
     const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     const stamp = new Date().toISOString().slice(0, 7);
     res.setHeader('Content-Type', 'application/pdf');
@@ -2880,10 +2899,10 @@ async function emailInvoicePdf(req, res) {
       appSettings.getBrandSettings().catch(() => ({})),
       appSettings.getAllSettings().catch(() => ({}))
     ]);
-    const vatPercent = Number(req.body?.vat || 0);
     const cycleLabel = String(req.body?.cycle || '').trim().slice(0, 60);
     const payment = await loadLatestQualifyingPayment(customer.username);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, vatPercent, cycleLabel });
+    const invoice = await ensurePersistentInvoice(customer, payment);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, cycleLabel, invoice });
     const company = String(brand.company_name || "").trim();
     const stamp = new Date().toISOString().slice(0, 7);
     const filename = `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;

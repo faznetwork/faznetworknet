@@ -144,7 +144,7 @@ function fitFontSize(doc, text, maxWidth, startSize, minSize) {
   return size;
 }
 
-function renderHeader(doc, { companyName, officeAddress, supportPhone, btrcLicense, title, docNoLabel, docNo, issueDate, dueLabel, dueDate, status, logoBuffer }) {
+function renderHeader(doc, { companyName, officeAddress, supportPhone, btrcLicense, vatRegistration, title, docNoLabel, docNo, issueDate, dueLabel, dueDate, status, logoBuffer }) {
   // Draw the logo first; if pdfkit rejects the bytes, the text layout falls
   // back to the no-logo positions and the PDF still generates.
   let hasLogo = false;
@@ -161,6 +161,7 @@ function renderHeader(doc, { companyName, officeAddress, supportPhone, btrcLicen
   if (officeAddress) { doc.text(officeAddress, textX, y, { width: textMaxWidth, ellipsis: true }); y += 13; }
   if (supportPhone) { doc.text("Helpline: " + supportPhone, textX, y); y += 13; }
   if (btrcLicense) { doc.text("BTRC License: " + btrcLicense, textX, y); y += 13; }
+  if (vatRegistration) { doc.text("VAT Reg: " + vatRegistration, textX, y); y += 13; }
 
   doc.fillColor("#1d4ed8").font("Helvetica-Bold").fontSize(22).text(title, 360, 48, { align: "right", width: 187 });
   doc.fillColor("#334155").font("Helvetica").fontSize(10)
@@ -265,9 +266,10 @@ async function buildDocument({ brand = {}, settings = {}, customer, doc }) {
       const officeAddress = String(brand.office_address || settings.office_address || "").trim();
       const supportPhone = String(brand.support_phone || settings.support_phone || "").trim();
       const btrcLicense = String(brand.btrc_license_number || settings.btrc_license_number || "").trim();
+      const vatRegistration = String(brand.vat_registration_number || settings.vat_registration_number || "").trim();
 
       const topDividerY = renderHeader(pdf, {
-        companyName, officeAddress, supportPhone, btrcLicense,
+        companyName, officeAddress, supportPhone, btrcLicense, vatRegistration,
         title: doc.title, docNoLabel: doc.docNoLabel, docNo: doc.docNo,
         issueDate: doc.issueDate, dueLabel: doc.dueLabel, dueDate: doc.dueDate,
         status: doc.status, logoBuffer
@@ -346,18 +348,24 @@ function resolveInvoicePaymentStatus(customer, payment, now = new Date()) {
  * (optional): when present and current-cycle, the invoice is PAID and shows
  * the payment method / TrxID / paid date.
  */
-function generateInvoicePdfBuffer({ customer, payment = null, brand = {}, settings = {}, vatPercent = 0, cycleLabel = "", invoiceNumber = "" } = {}) {
+function generateInvoicePdfBuffer({ customer, payment = null, brand = {}, settings = {}, vatPercent = 0, cycleLabel = "", invoiceNumber = "", invoice = null } = {}) {
   const now = new Date();
-  const invNo = invoiceNumber || `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${String(customer?.id || "0").padStart(5, "0")}`;
+  const invNo = invoice?.invoice_number || invoiceNumber || `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${String(customer?.id || "0").padStart(5, "0")}`;
   const issueDate = fmtDate(now);
   const expiryRaw = customer?.expiration_date || customer?.expiry_date || customer?.paid_until || null;
   const dueDate = expiryRaw ? fmtDate(expiryRaw) : issueDate;
   const { isPaid } = resolveInvoicePaymentStatus(customer, payment, now);
 
-  const baseAmount = Math.max(0, Number(customer?.monthly_bill || customer?.package_price || 0));
-  const vatPct = Math.min(50, Math.max(0, Number(vatPercent || 0)));
-  const vatAmount = Number(((baseAmount * vatPct) / 100).toFixed(2));
-  const grandTotal = Number((baseAmount + vatAmount).toFixed(2));
+  // Stored invoice wins: totals always match charged amount + configured
+  // VAT. vatPercent is legacy-only (no stored invoice, e.g. old links).
+  const baseAmount = invoice ? Number(invoice.subtotal_cents || 0) / 100
+    : Math.max(0, Number(customer?.monthly_bill || customer?.package_price || 0));
+  const vatPct = invoice ? Number(invoice.tax_rate_bp || 0) / 100
+    : Math.min(50, Math.max(0, Number(vatPercent || 0)));
+  const vatAmount = invoice ? Number(invoice.vat_cents || 0) / 100
+    : Number(((baseAmount * vatPct) / 100).toFixed(2));
+  const grandTotal = invoice ? Number(invoice.total_cents || 0) / 100
+    : Number((baseAmount + vatAmount).toFixed(2));
 
   const pkgLabel = customer?.package_name || customer?.profile || "Monthly Broadband Internet Service";
   const periodText = cycleLabel || `${issueDate.slice(0, 7)} Monthly`;
@@ -390,15 +398,15 @@ function generateInvoicePdfBuffer({ customer, payment = null, brand = {}, settin
       issueDate,
       dueLabel: "Due / Expiry:",
       dueDate,
-      status: isPaid ? "PAID" : "UNPAID",
+      status: invoice ? (invoice.status === "paid" ? "PAID" : "UNPAID") : (isPaid ? "PAID" : "UNPAID"),
       items: [{ description: `Broadband Internet — ${pkgLabel}`, cycle: periodText, amount: baseAmount }],
       cycleHeader: "Billing Cycle",
       subtotal: baseAmount,
       vatPct,
       vatAmount,
       grandTotal,
-      totalLabel: isPaid ? "Total Paid" : "Total Due",
-      balanceDue: isPaid ? 0 : null,
+      totalLabel: (invoice ? invoice.status === "paid" : isPaid) ? "Total Paid" : "Total Due",
+      balanceDue: invoice ? Math.max(0, grandTotal - Number(invoice.paid_cents || 0) / 100) : (isPaid ? 0 : null),
       paymentHeading,
       paymentLines,
       docWord: "invoice"

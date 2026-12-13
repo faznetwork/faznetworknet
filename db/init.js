@@ -1557,6 +1557,80 @@ async function syncRouterRemoteAccess() {
   return result;
 }
 
+async function syncInvoiceVatTables() {
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS public.tax_rates (id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        name VARCHAR(80) NOT NULL DEFAULT 'VAT', rate_bp INTEGER NOT NULL DEFAULT 0, is_inclusive BOOLEAN NOT NULL DEFAULT TRUE,
+        effective_from DATE NOT NULL DEFAULT CURRENT_DATE, is_default BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE INDEX IF NOT EXISTS idx_tax_rates_tenant_default ON public.tax_rates (tenant_id, is_default DESC, effective_from DESC)",
+      `CREATE TABLE IF NOT EXISTS public.invoices (id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL, invoice_number VARCHAR(40) NOT NULL, seq BIGINT NOT NULL,
+        source_type VARCHAR(40) NOT NULL DEFAULT 'renewal', source_id VARCHAR(120),
+        subtotal_cents BIGINT NOT NULL DEFAULT 0, tax_rate_bp INTEGER NOT NULL DEFAULT 0, vat_cents BIGINT NOT NULL DEFAULT 0,
+        total_cents BIGINT NOT NULL DEFAULT 0, paid_cents BIGINT NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'issued', issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), due_at DATE,
+        snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_tenant_number ON public.invoices (tenant_id, invoice_number)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_tenant_seq ON public.invoices (tenant_id, seq)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_source ON public.invoices (tenant_id, source_type, source_id) WHERE source_id IS NOT NULL",
+      "CREATE INDEX IF NOT EXISTS idx_invoices_tenant_customer ON public.invoices (tenant_id, customer_id, issued_at DESC)",
+      `CREATE TABLE IF NOT EXISTS public.invoice_lines (id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        invoice_id BIGINT NOT NULL REFERENCES public.invoices(id) ON DELETE CASCADE, description VARCHAR(255) NOT NULL,
+        quantity NUMERIC(10,2) NOT NULL DEFAULT 1, unit_cents BIGINT NOT NULL DEFAULT 0, subtotal_cents BIGINT NOT NULL DEFAULT 0,
+        tax_rate_bp INTEGER NOT NULL DEFAULT 0, vat_cents BIGINT NOT NULL DEFAULT 0, total_cents BIGINT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount_cents BIGINT NOT NULL DEFAULT 0"
+    ]) await db.query(sql);
+  } catch (error) { result.error = error.message; console.warn("[Database] Invoice/VAT sync failed:", error.message); }
+  return result;
+}
+
+async function syncGlTables() {
+  // PR2: double-entry GL core tables (also in schema.sql; boot sync so a
+  // schema.sql rollback cannot leave accounting without its tables).
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS public.gl_accounts (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        code VARCHAR(20) NOT NULL, name VARCHAR(160) NOT NULL,
+        type VARCHAR(20) NOT NULL CHECK (type IN ('asset','liability','equity','income','expense')),
+        parent_id BIGINT REFERENCES public.gl_accounts(id) ON DELETE SET NULL,
+        is_system BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_accounts_tenant_code ON public.gl_accounts (tenant_id, code)",
+      `CREATE TABLE IF NOT EXISTS public.gl_journal_entries (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        entry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        source_type VARCHAR(40) NOT NULL DEFAULT 'manual', source_id VARCHAR(120),
+        memo VARCHAR(500), posted_by VARCHAR(120), period_key VARCHAR(7) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_entries_source ON public.gl_journal_entries (tenant_id, source_type, source_id) WHERE source_id IS NOT NULL",
+      "CREATE INDEX IF NOT EXISTS idx_gl_entries_tenant_date ON public.gl_journal_entries (tenant_id, entry_date DESC, id DESC)",
+      `CREATE TABLE IF NOT EXISTS public.gl_journal_lines (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        entry_id BIGINT NOT NULL REFERENCES public.gl_journal_entries(id) ON DELETE CASCADE,
+        account_id BIGINT NOT NULL REFERENCES public.gl_accounts(id),
+        debit_cents BIGINT NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+        credit_cents BIGINT NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+        CHECK (debit_cents = 0 OR credit_cents = 0), CHECK (debit_cents + credit_cents > 0))`,
+      "CREATE INDEX IF NOT EXISTS idx_gl_lines_entry ON public.gl_journal_lines (tenant_id, entry_id)",
+      "CREATE INDEX IF NOT EXISTS idx_gl_lines_account ON public.gl_journal_lines (tenant_id, account_id)",
+      `CREATE TABLE IF NOT EXISTS public.gl_closed_periods (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        period_key VARCHAR(7) NOT NULL, closed_by VARCHAR(120),
+        closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_closed_periods ON public.gl_closed_periods (tenant_id, period_key)"
+    ]) await db.query(sql);
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] GL sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1597,7 +1671,9 @@ async function initializeDatabase() {
   await syncIpamTables();
   await syncFupColumns();
   await syncRouterRemoteAccess();
+  await syncInvoiceVatTables();
+  await syncGlTables();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, CREATE_INBOX_SQL };

@@ -155,8 +155,30 @@ async function post(input, mode) {
     return { replayed: false, ledgerEntryId: String(ledgerResult.rows[0].id), settlementId: String(settlement.id), account: updated.rows[0] };
   });
 }
-async function walletTopup(input) { return post(input, 'prepaid'); }
-async function receivableSettlement(input) { return post(input, 'postpaid'); }
+async function walletTopup(input) {
+  const result = await post(input, 'prepaid');
+  if (!result.replayed) {
+    const gl = require('./glService');
+    void gl.postSafely(gl.resellerTopupEntry({
+      tenantId: require('./tenantContext').getCurrentTenantId(),
+      sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
+      channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
+    }));
+  }
+  return result;
+}
+async function receivableSettlement(input) {
+  const result = await post(input, 'postpaid');
+  if (!result.replayed) {
+    const gl = require('./glService');
+    void gl.postSafely({ ...gl.resellerTopupEntry({
+      tenantId: require('./tenantContext').getCurrentTenantId(),
+      sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
+      channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
+    }), memo: 'Reseller receivable settlement' });
+  }
+  return result;
+}
 async function updateCreditLimit(input) {
   const resellerId = Number(positiveId(input.resellerId, 'reseller'));
   const actor = actorId(input.actorUserId);

@@ -241,6 +241,8 @@ async function webhook(req,res){
      const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
      if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
     });
+void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer.tenant_id,customer,amount:Number(payment.amount),paidAmount:Number(payment.amount),sourceType:"transaction",sourceId:payment.trxId});
+void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer.tenant_id,sourceId:"trx:"+payment.trxId,amount:Number(payment.amount),channel:payment.channel}));})();
     claimedTransactionId=null;claimedSmsId=null;
     notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
     return res.json({success:true,status:"PAID",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user.username,amount:payment.amount,channel:payment.channel});
@@ -485,6 +487,8 @@ async function manualMatch(req,res){
    const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
    if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
   });
+void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer.tenant_id,customer,amount:Number(tx.amount),paidAmount:Number(tx.amount),sourceType:"transaction",sourceId:trxId});
+void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer.tenant_id,sourceId:"trx:"+trxId,amount:Number(tx.amount),channel:tx.channel}));})();
   claimedTransactionId=null;
   notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
   return res.json({success:true,trxId:tx.trx_id,username:user.rows[0].username,expiration:renewal.expiration,message:"Exact payment accepted; customer renewed and MikroTik service activated."});

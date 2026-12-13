@@ -14,6 +14,7 @@ const STANDALONE_ADMIN_PAGES = new Set([
   "/admin/expenses/add",
   "/admin/expenses/all",
   "/admin/expenses/report",
+  "/admin/accounts",
   "/admin/live-logs",
   "/admin/settings/automation-call"
 ]);

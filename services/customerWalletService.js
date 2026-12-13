@@ -661,6 +661,24 @@ async function adminAdjust({ customerId, amount, type, note, adminId, idempotenc
   return result;
 }
 
+// GL auto-post (PR2): wallet top-up = liability, wallet renewal = income.
+// Fire-and-forget + idempotent on ledger id; never breaks wallet flow.
+function glPostWallet(result, kind, amount) {
+  if (!result || result.replayed || result.pending || !result.ledgerId) return;
+  try {
+    const gl = require('./glService');
+    const tenantId = require('./tenantContext').getCurrentTenantId();
+    const entry = kind === 'renewal'
+      ? gl.walletRenewalEntry({ tenantId, sourceId: 'wallet-ledger:' + result.ledgerId, amount })
+      : gl.walletTopupEntry({ tenantId, sourceId: 'wallet-ledger:' + result.ledgerId, amount });
+    void gl.postSafely(entry);
+  } catch (_) { /* GL optional */ }
+}
+async function topupWithTrxGl(args) { const r = await topupWithTrx(args); glPostWallet(r, 'topup', args.amount); return r; }
+async function topupWithCashInGl(args) { const r = await topupWithCashIn(args); glPostWallet(r, 'topup', args.amount); return r; }
+async function approveTopupRequestGl(args) { const r = await approveTopupRequest(args); glPostWallet(r, 'topup', r.amount); return r; }
+async function renewWithWalletGl(args) { const r = await renewWithWallet(args); glPostWallet(r, 'renewal', r.price); return r; }
+
 module.exports = {
   MIN_TOPUP,
   moneyCents,
@@ -668,9 +686,9 @@ module.exports = {
   getBalance,
   getHistory,
   getWallet,
-  topupWithTrx,
-  topupWithCashIn,
-  approveTopupRequest,
-  renewWithWallet,
+  topupWithTrx: topupWithTrxGl,
+  topupWithCashIn: topupWithCashInGl,
+  approveTopupRequest: approveTopupRequestGl,
+  renewWithWallet: renewWithWalletGl,
   adminAdjust
 };

@@ -1,4 +1,5 @@
 const db = require("../db");
+const glService=require("../services/glService");const glTenantId=(req)=>Number(req.tenantId||require("../services/tenantContext").getCurrentTenantId()||1);
 const {ALLOWED_CATEGORIES,normalizeSalesCategory,transactionCategorySql}=require("../services/hotspotSalesCategory");
 const METHODS = new Set(["all","cash","bkash","nagad","rocket","upay"]);
 const clean=(v,max=200)=>String(v??"").trim().slice(0,max);
@@ -59,17 +60,25 @@ async function expenses(req,res){try{
  res.json({success:true,rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:money(collection.rows[0].total)-money(summary.rows[0].month_expense)}});
  }catch(e){console.error("[Reports:expenses]",e);res.status(500).json({success:false,message:"Unable to load expense sheet."})}}
 async function addExpense(req,res){try{
- const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100);
+ const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100),vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));
  if(!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Title, category, positive amount and valid date are required."});
- const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[title,category,amount,date,notes||null,by]);res.status(201).json({success:true,expense:r.rows[0]});
+ if(await glService.isPeriodClosed(db.query.bind(db),glTenantId(req),glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
+ const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[title,category,amount,date,notes||null,by,vatCents]);
+ void glService.postSafely(glService.expenseEntry({tenantId:glTenantId(req),sourceId:"expense:"+r.rows[0].id,amount,category,entryDate:date,memo:title,postedBy:by,vatCents}));
+ res.status(201).json({success:true,expense:r.rows[0]});
  }catch(e){console.error("[Reports:addExpense]",e);res.status(500).json({success:false,message:"Unable to save expense."})}}
 async function updateExpense(req,res){try{
  const id=Number(req.params.id),title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000);
  if(!Number.isSafeInteger(id)||id<1||!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Valid expense fields are required."});
+ if(await glService.isPeriodClosed(db.query.bind(db),glTenantId(req),glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
  const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5 WHERE id=$6 RETURNING *",[title,category,amount,date,notes||null,id]);
- if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});res.json({success:true,expense:r.rows[0]});
+ if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
+ void (async()=>{const tid=glTenantId(req);const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-edit"}).catch(()=>{});await glService.postSafely({...glService.expenseEntry({tenantId:tid,sourceId:"expense:"+id+":"+Date.now(),amount,category,entryDate:date,memo:title,postedBy:"expense-edit"})});})();
+ res.json({success:true,expense:r.rows[0]});
  }catch(e){console.error("[Reports:updateExpense]",e);res.status(500).json({success:false,message:"Unable to update expense."})}}
-async function deleteExpense(req,res){try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const r=await db.query("DELETE FROM expenses WHERE id=$1 RETURNING id",[id]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});res.json({success:true,id})}catch(e){console.error("[Reports:deleteExpense]",e);res.status(500).json({success:false,message:"Unable to delete expense."})}}
+async function deleteExpense(req,res){try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const r=await db.query("DELETE FROM expenses WHERE id=$1 RETURNING id",[id]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
+ void (async()=>{const tid=glTenantId(req);const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-delete"}).catch(()=>{});})();
+ res.json({success:true,id})}catch(e){console.error("[Reports:deleteExpense]",e);res.status(500).json({success:false,message:"Unable to delete expense."})}}
 
 async function ipdr(req,res){
  try{
