@@ -290,6 +290,7 @@ async function renewCustomer(req, res) {
     if (outcome.kind==='not_found') return res.status(404).json({ success:false, message:'Customer was not found in your assigned POPs.' });
 
     const { customer, expirationDate, billing } = outcome;
+    void (()=>{const gl=require("../services/glService");const cents=gl.toCents(billing?.amount||customer.charge||0);return gl.postSafely({tenantId:customer.tenant_id,sourceType:"payment",sourceId:"trx:CASH-RESELLER-"+idempotencyKey,memo:"Reseller renewal",lines:[{code:"2300",debitCents:cents},{code:"4000",creditCents:cents}]});})();
     try {
       const router = await customerController.getCustomerRouterService(customer);
       const comment = customerController.buildExpirationComment(customer.full_name, customer.phone, expirationDate);

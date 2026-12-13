@@ -520,7 +520,8 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
     paymentAmount: 0,
     pppoeRouterSync: null,
     hotspotRouterSync: null,
-    voucherCode: null
+    voucherCode: null,
+    glEntry: null
   };
 
   const txResult = await dbModule.withTransaction(async (client) => {
@@ -602,6 +603,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
 
       postCommitEffects.referredCustomerId = Number(customer.id);
       postCommitEffects.paymentAmount = amountNumber;
+      postCommitEffects.glEntry = { kind: "wallet_topup", sourceId: "pgw:" + locked.tran_id, amount: amountNumber, channel, tenantId: locked.tenant_id };
     } else if (locked.purpose === "bill_payment") {
       const custRes = await client.query(
         `SELECT c.id, c.username, c.password, c.phone, c.package_name, c.profile, c.expiration_date,
@@ -665,6 +667,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
 
       postCommitEffects.referredCustomerId = Number(customer.id);
       postCommitEffects.paymentAmount = amountNumber;
+      postCommitEffects.glEntry = { kind: "payment", sourceId: "trx:" + txLedgerTrxId, amount: amountNumber, channel, tenantId: locked.tenant_id };
       postCommitEffects.pppoeRouterSync = {
         username: customer.username,
         password: customer.password,
@@ -795,6 +798,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       );
 
       postCommitEffects.voucherCode = voucherCode;
+      postCommitEffects.glEntry = { kind: "payment", sourceId: "trx:" + txLedgerTrxId, amount: amountNumber, channel, hotspot: true, tenantId: locked.tenant_id };
       postCommitEffects.hotspotRouterSync = {
         voucherId: voucherRow.id,
         voucherCode,
@@ -838,6 +842,12 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
     };
   });
 
+  if (!txResult.alreadyFulfilled && postCommitEffects.glEntry) {
+    const gl = require("../services/glService");
+    const g = postCommitEffects.glEntry;
+    void gl.postSafely(g.kind === "wallet_topup"
+      ? gl.walletTopupEntry(g) : gl.paymentEntry(g));
+  }
   if (!txResult.alreadyFulfilled) {
     if (postCommitEffects.referredCustomerId && postCommitEffects.paymentAmount > 0) {
       Promise.resolve(
