@@ -1904,3 +1904,90 @@ CREATE TABLE IF NOT EXISTS system_backup_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_system_backup_runs_tenant
   ON system_backup_runs (tenant_id, kind, created_at DESC);
+
+-- Area #4 IPAM registry (subnets + address history)
+CREATE TABLE IF NOT EXISTS ipam_subnets (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  cidr INET NOT NULL,
+  vlan_id INTEGER CHECK (vlan_id IS NULL OR (vlan_id >= 1 AND vlan_id <= 4094)),
+  vrf VARCHAR(60),
+  gateway INET,
+  purpose VARCHAR(120),
+  pop_id BIGINT,
+  notes VARCHAR(500),
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ipam_subnets_tenant_vrf ON ipam_subnets (tenant_id, COALESCE(vrf,''));
+CREATE INDEX IF NOT EXISTS idx_ipam_subnets_cidr_gist ON ipam_subnets USING GIST (cidr inet_ops);
+CREATE TABLE IF NOT EXISTS ipam_address_history (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  subnet_id BIGINT REFERENCES ipam_subnets(id) ON DELETE SET NULL,
+  ip_address INET NOT NULL,
+  customer_id BIGINT,
+  status VARCHAR(20) NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned','reserved','released')),
+  assigned_at TIMESTAMPTZ,
+  released_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ipam_addr_tenant_ip ON ipam_address_history (tenant_id, ip_address, created_at DESC);
+
+-- Area #4 PR1: churn / retention / win-back (2026-12-13)
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_at TIMESTAMPTZ;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_reason VARCHAR(20)
+  CHECK (left_reason IS NULL OR left_reason IN ('price','service','moved','competitor','other'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_note VARCHAR(500);
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_left_at ON customers (tenant_id, left_at DESC) WHERE left_at IS NOT NULL;
+
+-- Append-only status transitions. customer_id has NO foreign key on purpose:
+-- history (incl. the delete transition) must survive hard customer deletion.
+CREATE TABLE IF NOT EXISTS customer_status_history (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  customer_id BIGINT,
+  username VARCHAR(100),
+  old_status VARCHAR(20),
+  new_status VARCHAR(20) NOT NULL
+    CHECK (new_status IN ('active','inactive','left','expired','suspended','deleted')),
+  reason VARCHAR(40),
+  note VARCHAR(500),
+  changed_by VARCHAR(120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cust_status_hist_tenant_created
+  ON customer_status_history (tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cust_status_hist_customer
+  ON customer_status_history (tenant_id, customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cust_status_hist_left
+  ON customer_status_history (tenant_id, new_status, created_at DESC);
+
+-- Daily aggregate snapshot (counts only, egress-cheap). package_name is kept
+-- alongside package_id because customers reference packages by name.
+CREATE TABLE IF NOT EXISTS customer_status_daily (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  snapshot_date DATE NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  package_id BIGINT,
+  package_name VARCHAR(120),
+  pop_id BIGINT,
+  reseller_id BIGINT,
+  customer_count INTEGER NOT NULL DEFAULT 0 CHECK (customer_count >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_status_daily
+  ON customer_status_daily (tenant_id, snapshot_date, status,
+                            COALESCE(package_id,0), COALESCE(pop_id,0), COALESCE(reseller_id,0));
+CREATE INDEX IF NOT EXISTS idx_customer_status_daily_date
+  ON customer_status_daily (tenant_id, snapshot_date DESC);
+
+-- Win-back tracking on broadcast recipients.
+ALTER TABLE broadcast_logs ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS customer_id BIGINT;
+ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS reactivated_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_customer
+  ON broadcast_recipients (tenant_id, customer_id, created_at DESC) WHERE customer_id IS NOT NULL;

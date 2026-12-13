@@ -1433,6 +1433,65 @@ async function syncTotpAuditColumns(){
   return result;
 }
 
+async function syncIpamTables() {
+  const result = { skipped: false, error: null };
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS public.ipam_subnets (
+      id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1, cidr INET NOT NULL,
+      vlan_id INTEGER CHECK (vlan_id IS NULL OR (vlan_id >= 1 AND vlan_id <= 4094)),
+      vrf VARCHAR(60), gateway INET, purpose VARCHAR(120), pop_id BIGINT, notes VARCHAR(500),
+      deleted_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipam_subnets_tenant_vrf ON public.ipam_subnets (tenant_id, COALESCE(vrf,''))");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipam_subnets_cidr_gist ON public.ipam_subnets USING GIST (cidr inet_ops)");
+    await db.query(`CREATE TABLE IF NOT EXISTS public.ipam_address_history (
+      id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+      subnet_id BIGINT REFERENCES public.ipam_subnets(id) ON DELETE SET NULL,
+      ip_address INET NOT NULL, customer_id BIGINT,
+      status VARCHAR(20) NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned','reserved','released')),
+      assigned_at TIMESTAMPTZ, released_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_ipam_addr_tenant_ip ON public.ipam_address_history (tenant_id, ip_address, created_at DESC)");
+  } catch (error) { result.error = error.message; console.warn("[Database] IPAM sync failed:", error.message); }
+  return result;
+}
+
+async function syncChurnTables() {
+  // Area #4 PR1: churn lifecycle/history/snapshot + win-back columns.
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_at TIMESTAMPTZ",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_reason VARCHAR(20)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS left_note VARCHAR(500)",
+      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_left_at ON customers (tenant_id, left_at DESC) WHERE left_at IS NOT NULL",
+      `CREATE TABLE IF NOT EXISTS public.customer_status_history (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        customer_id BIGINT, username VARCHAR(100), old_status VARCHAR(20),
+        new_status VARCHAR(20) NOT NULL, reason VARCHAR(40), note VARCHAR(500),
+        changed_by VARCHAR(120), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE INDEX IF NOT EXISTS idx_cust_status_hist_tenant_created ON public.customer_status_history (tenant_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_cust_status_hist_customer ON public.customer_status_history (tenant_id, customer_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_cust_status_hist_left ON public.customer_status_history (tenant_id, new_status, created_at DESC)",
+      `CREATE TABLE IF NOT EXISTS public.customer_status_daily (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        snapshot_date DATE NOT NULL, status VARCHAR(20) NOT NULL,
+        package_id BIGINT, package_name VARCHAR(120), pop_id BIGINT, reseller_id BIGINT,
+        customer_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_status_daily ON public.customer_status_daily (tenant_id, snapshot_date, status, COALESCE(package_id,0), COALESCE(pop_id,0), COALESCE(reseller_id,0))",
+      "CREATE INDEX IF NOT EXISTS idx_customer_status_daily_date ON public.customer_status_daily (tenant_id, snapshot_date DESC)",
+      "ALTER TABLE broadcast_logs ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS customer_id BIGINT",
+      "ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS reactivated_at TIMESTAMPTZ",
+      "CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_customer ON broadcast_recipients (tenant_id, customer_id, created_at DESC) WHERE customer_id IS NOT NULL"
+    ]) await db.query(sql);
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] Churn sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1469,7 +1528,9 @@ async function initializeDatabase() {
   await syncReportSubscriptionsTable();
   await syncTotpAuditColumns();
   await syncBackupHistoryTables();
+  await syncChurnTables();
+  await syncIpamTables();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, CREATE_INBOX_SQL };
