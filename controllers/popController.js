@@ -181,7 +181,7 @@ async function list(req, res) {
          COALESCE(voucher_sales.owner_income_month,0)::numeric(14,2) AS voucher_owner_income_month,
          COALESCE(voucher_sales.owner_income_week,0)::numeric(14,2) AS voucher_owner_income_week
        FROM public.pops p
-       INNER JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
+       LEFT JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
        LEFT JOIN public.customers c ON c.pop_id=p.id
        ${hotspotJoin}
        LEFT JOIN LATERAL (
@@ -201,7 +201,7 @@ async function list(req, res) {
          INNER JOIN public.hotspot_vouchers v ON v.id=item.voucher_id
          WHERE b.pop_id=p.id AND b.status='issued'
        ) voucher_status ON TRUE
-       WHERE ${reseller ? 'p.reseller_id=$1' : 'p.reseller_id IS NOT NULL'}
+       WHERE ${reseller ? 'p.reseller_id=$1' : "((p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') OR r.id IS NOT NULL)"}
        GROUP BY p.id,r.id,hb.data,voucher_sales.issued_count,voucher_sales.gross_value,
          voucher_sales.owner_income,voucher_sales.reseller_commission,
          voucher_sales.owner_income_month,voucher_sales.owner_income_week,voucher_status.active_count
