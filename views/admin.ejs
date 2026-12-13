@@ -445,8 +445,30 @@
             </section>
             <!-- VIEW: SECURITY AUDIT LOGS -->
             <section id="view-audit-logs" class="admin-view" style="display:none">
-              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Security Audit Logs</h2><p class="text-muted mb-0">Recent account and support-ticket administration events.</p></div><button class="btn btn-outline-success btn-sm" onclick="window.loadAuditLogs()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>
-              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Time</th><th>Actor</th><th>Role</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead><tbody id="rbacAuditBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading audit logs…</td></tr></tbody></table></div></div>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1" data-key="audit_logs_title">Security Audit Logs</h2><p class="text-muted mb-0" data-key="audit_logs_subtitle">All admin changes: money, settings, router, package, reseller, inventory, HR and SaaS.</p></div><div class="d-flex gap-2"><a class="btn btn-outline-secondary btn-sm" id="auditExportBtn" href="/api/admin/security/audit-logs/export" data-key="audit_export_csv">Export CSV</a><button class="btn btn-outline-success btn-sm" onclick="window.loadAuditLogs(1)"><i class="bi bi-arrow-clockwise me-1"></i><span data-key="audit_refresh">Refresh</span></button></div></div>
+              <div class="card card-custom mb-3"><div class="card-body"><div class="row g-2 align-items-end">
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_actor">Actor</label><input id="auditFilterActor" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_action">Action</label><input id="auditFilterAction" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_resource">Resource</label><input id="auditFilterResource" class="form-control form-control-sm" placeholder="customers / settings"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_from">From</label><input id="auditFilterFrom" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_to">To</label><input id="auditFilterTo" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><button class="btn btn-success btn-sm w-100" onclick="window.loadAuditLogs(1)" data-key="audit_filter_apply">Apply filters</button></div>
+              </div></div></div>
+              <div class="card card-custom mb-3"><div class="card-body">
+                <h3 class="h6 fw-bold" data-key="totp_title">Two-factor authentication (2FA)</h3>
+                <p class="text-muted small mb-2" id="totpStatusText">…</p>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                  <button class="btn btn-outline-success btn-sm" id="totpSetupBtn" data-key="totp_setup">Set up authenticator</button>
+                  <span id="totpQrWrap"></span>
+                  <input id="totpCodeInput" class="form-control form-control-sm" style="width:170px" maxlength="11" placeholder="6-digit / backup code" aria-label="2FA code">
+                  <button class="btn btn-success btn-sm" id="totpEnableBtn" data-key="totp_enable">Verify &amp; enable</button>
+                  <button class="btn btn-outline-danger btn-sm" id="totpDisableBtn" data-key="totp_disable">Disable 2FA</button>
+                  <label class="small ms-2"><span data-key="totp_policy">Policy</span> <select id="totpPolicySelect" class="form-select form-select-sm d-inline-block" style="width:auto"><option value="optional">Optional</option><option value="mandatory">Mandatory</option></select></label>
+                </div>
+                <div id="totpResult" class="small mt-2" role="status"></div>
+              </div></div>
+              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Time</th><th>Actor</th><th>Role</th><th>Action</th><th>Resource</th><th>Change (before → after)</th><th>IP</th></tr></thead><tbody id="rbacAuditBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading audit logs…</td></tr></tbody></table></div>
+              <div class="card-footer d-flex justify-content-between align-items-center"><button class="btn btn-outline-secondary btn-sm" id="auditPrevBtn" data-key="audit_prev">Previous</button><span class="small text-muted" id="auditPageInfo"></span><button class="btn btn-outline-secondary btn-sm" id="auditNextBtn" data-key="audit_next">Next</button></div></div>
             </section>
             <!-- VIEW: ROLE-RESTRICTED STAFF MANAGEMENT -->
             <section id="view-staff-management" class="admin-view" style="display:none">
@@ -1416,5 +1438,6 @@
 <script src="/js/hotspot-portal-settings.js?v=readonly-profile-sync-20261019" defer></script>
 <script src="/js/pop-reseller-admin.js?v=pop-dual-pool-v13"></script>
 <script src="/js/daily-digest-settings.js?v=p0-digest-20261213" defer></script>
+<script src="/js/backup-history.js?v=p07-20261213" defer></script>
 </body>
 </html>
