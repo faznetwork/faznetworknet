@@ -115,6 +115,19 @@
                     <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
                 </ul>
             </li>
+            <li class="menu-item">
+                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-journal-check"></i> <span data-key="accounts">Accounts</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                </button>
+                <ul class="submenu">
+                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
+                    <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
+                    <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
+                    <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
+                    <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
+                </ul>
+            </li>
 
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
@@ -1445,5 +1458,6 @@
 <script src="/js/daily-digest-settings.js?v=p0-digest3-20261213" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>
 <script src="/js/ipam-registry.js?v=fix-ipam-mt2-20261213" defer></script>
+<script src="/js/tax-settings.js?v=pr2-vat-20261213" defer></script>
 </body>
 </html>
