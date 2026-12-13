@@ -174,27 +174,44 @@ async function getCustomerUsage(query, customer) {
     })
     .filter((c) => c.current || c.days > 0);
   // FUP v1: present only when the caller joined the package FUP fields.
+  // Effective config (package / custom / exempt) via the single helper
+  // the bulk evaluator uses; lazy require avoids a load cycle.
+  const cfg = require('./fupService').getEffectiveFupConfig(customer);
+  const override = {
+    mode: cfg.mode,
+    customCapBytes: customer.fup_custom_cap_bytes == null ? null : String(customer.fup_custom_cap_bytes),
+    customCapGb: customer.fup_custom_cap_bytes == null ? null : Number((Number(customer.fup_custom_cap_bytes) / (1024 ** 3)).toFixed(2)),
+    customRateLimit: customer.fup_custom_rate_limit || null,
+    customThrottleProfile: customer.fup_custom_throttle_profile || null,
+    customResetMode: customer.fup_custom_reset_mode || null,
+    manualForced: customer.fup_manual_forced === true,
+  };
   let fup = null;
-  if (customer.fup_enabled === true && Number(customer.fup_cap_bytes || 0) > 0) {
-    const resetMode = String(customer.fup_reset_mode || 'cycle').toLowerCase();
+  if (cfg.enabled) {
+    const resetMode = cfg.resetMode;
     const periodStart = resetMode === 'monthly_1st' ? today.slice(0, 8) + '01' : cycleStart;
     const periodRows = all.filter((row) => row.date >= periodStart && row.date <= today);
     const usedBytes = (BigInt(sumBytes(periodRows, 'downloadBytes')) + BigInt(sumBytes(periodRows, 'uploadBytes'))).toString();
-    const capBytes = String(customer.fup_cap_bytes);
+    const capBytes = String(cfg.capBytes);
     fup = {
       enabled: true,
+      exempt: false,
+      mode: cfg.mode,
       capBytes,
       usedBytes,
       percentUsed: Math.min(999, Math.round((Number(usedBytes) / Number(capBytes)) * 1000) / 10),
-      warnPercent: customer.fup_warn_percent == null ? 80 : Number(customer.fup_warn_percent),
-      rateLimit: customer.fup_rate_limit || null,
+      warnPercent: cfg.warnPercent,
+      rateLimit: cfg.rateLimit,
+      throttleProfile: cfg.throttleProfile,
       resetMode,
       periodStart,
       throttled: customer.fup_throttled === true,
       throttledAt: customer.fup_throttled_at || null,
+      manualForced: cfg.manualForced,
+      override,
     };
-  } else if (customer.fup_throttled === true) {
-    fup = { enabled: false, throttled: true, throttledAt: customer.fup_throttled_at || null, capBytes: null, usedBytes: String(customer.fup_cycle_bytes || 0), percentUsed: null };
+  } else {
+    fup = { enabled: false, exempt: cfg.exempt, mode: cfg.mode, throttled: customer.fup_throttled === true, throttledAt: customer.fup_throttled_at || null, capBytes: null, usedBytes: String(customer.fup_cycle_bytes || 0), percentUsed: null, manualForced: override.manualForced, override };
   }
   return {
     fup,

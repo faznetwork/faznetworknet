@@ -13,12 +13,14 @@ router.post('/devices/:id/backup', superAdminOnly, controller.backupSavedDevice)
 router.get('/devices/:id/backups', superAdminOnly, controller.listSavedDeviceBackups);
 router.get('/backups/:backupId/download', superAdminOnly, controller.downloadDeviceBackup);
 const backupController = require('../controllers/backupController');
+const routerRemoteController = require('../controllers/routerRemoteController');
 router.get('/devices/:id/config-history', superAdminOnly, backupController.listConfigHistory);
 router.get('/config-history/:historyId/diff', superAdminOnly, backupController.getConfigDiff);
 router.post('/devices/:id/config-restore', superAdminOnly, backupController.restoreConfig);
 router.post('/test-connection', controller.testConnection);
 router.post('/add-device', controller.addDevice);
 router.put('/devices/:id', controller.updateDevice);
+router.put('/devices/:id/remote-access-settings', routerRemoteController.updateRouterPublicSettings);
 router.post('/devices/:id/test-connection', controller.testSavedDevice);
 router.post('/devices/:id/activate', controller.activateDevice);
 router.delete('/devices/:id', controller.deleteDevice);

@@ -8,8 +8,41 @@ const { previousCycleStart, dhakaToday, usageDate } = require('./customerUsageSe
 
 const BLOCKED_STATUSES = new Set(['expired', 'suspended', 'left', 'inactive']);
 
-function fupPeriodStart(row, today) {
-  const mode = String(row.fup_reset_mode || 'cycle').toLowerCase();
+// Single source of truth for a customer's effective FUP config: package
+// config, overridden per customer (inherit | custom | exempt). Used by
+// the bulk evaluator below and by Customer 360 (via customerUsageService).
+// `customer` may be a merged row (package fup_* fields joined onto it);
+// `pkg` when given wins for the package fields.
+function getEffectiveFupConfig(customer = {}, pkg = null) {
+  const modeRaw = String(customer.fup_override_mode || 'inherit').toLowerCase();
+  const mode = ['inherit', 'custom', 'exempt'].includes(modeRaw) ? modeRaw : 'inherit';
+  const src = pkg || customer;
+  const warnPercent = Math.min(99, Math.max(1, Number(src.fup_warn_percent || 80)));
+  const manualForced = customer.fup_manual_forced === true;
+  if (mode === 'exempt') {
+    return { mode, exempt: true, enabled: false, capBytes: null, rateLimit: null,
+      throttleProfile: null, resetMode: null, warnPercent, manualForced: false };
+  }
+  if (mode === 'custom') {
+    const capBytes = Number(customer.fup_custom_cap_bytes || 0) || null;
+    const rateLimit = String(customer.fup_custom_rate_limit || '').trim() || null;
+    const throttleProfile = String(customer.fup_custom_throttle_profile || '').trim() || null;
+    const resetMode = String(customer.fup_custom_reset_mode || src.fup_reset_mode || 'cycle').toLowerCase();
+    return { mode, exempt: false, capBytes, rateLimit, throttleProfile,
+      resetMode: resetMode === 'monthly_1st' ? 'monthly_1st' : 'cycle', warnPercent, manualForced,
+      enabled: Boolean(capBytes > 0 && rateLimit && throttleProfile) };
+  }
+  const capBytes = Number(src.fup_cap_bytes || 0) || null;
+  const rateLimit = String(src.fup_rate_limit || '').trim() || null;
+  const throttleProfile = String(src.fup_throttle_profile || '').trim() || null;
+  const resetMode = String(src.fup_reset_mode || 'cycle').toLowerCase();
+  return { mode, exempt: false, capBytes, rateLimit, throttleProfile,
+    resetMode: resetMode === 'monthly_1st' ? 'monthly_1st' : 'cycle', warnPercent, manualForced,
+    enabled: Boolean(src.fup_enabled === true && capBytes > 0 && rateLimit && throttleProfile) };
+}
+
+function fupPeriodStart(row, today, cfg = null) {
+  const mode = String((cfg && cfg.resetMode) || row.fup_reset_mode || 'cycle').toLowerCase();
   if (mode === 'monthly_1st') return String(today).slice(0, 8) + '01';
   const expiry = usageDate(row.expiration_date) || today;
   return previousCycleStart(expiry, row.billing_cycle, row.billing_duration_days);
@@ -47,24 +80,24 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
   for (const row of rows || []) {
     result.checked++;
     try {
-      const enabled = row.fup_enabled === true && Number(row.fup_cap_bytes || 0) > 0
-        && String(row.fup_throttle_profile || '').trim() && String(row.fup_rate_limit || '').trim();
-      const periodStart = enabled ? fupPeriodStart(row, today) : null;
+      const cfg = getEffectiveFupConfig(row);
+      const enabled = cfg.enabled;
+      const periodStart = enabled ? fupPeriodStart(row, today, cfg) : null;
       const cycleBytes = enabled ? Number(usageByCustomer.get(row.id) || 0) : 0;
       const sameCycle = enabled && usageDate(row.fup_cycle_start) === periodStart;
       const blocked = isBlocked(row, today);
-      const pct = enabled ? percentUsed(cycleBytes, row.fup_cap_bytes) : 0;
+      const pct = enabled ? percentUsed(cycleBytes, cfg.capBytes) : 0;
 
       // --- Restore: new period (cycle/monthly reset), FUP disabled on the
       // package, or usage back under cap in a fresh period. Blocked
       // (expired/suspended/left/inactive) lines are NEVER un-throttled.
-      if (row.fup_throttled === true && (!enabled || !sameCycle || pct < 100)) {
+      if (row.fup_throttled === true && (!enabled || (!cfg.manualForced && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
         {
           await router.changeSecretProfile(row.username, row.profile);
           await router.kickActiveUser(row.username);
           await query(
-            `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,
+            `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,
              fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
              WHERE id=$3 AND tenant_id=$4`,
             [cycleBytes, periodStart, row.id, tenantId]
@@ -74,7 +107,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
              WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
             [row.profile, row.username, tenantId]
           ).catch(() => {});
-          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: row.profile, periodStart, reason: enabled ? 'period_reset' : 'fup_disabled' } });
+          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: row.profile, periodStart, reason: cfg.exempt ? 'fup_exempt' : (enabled ? 'period_reset' : 'fup_disabled') } });
           result.restored++;
           continue;
         }
@@ -94,18 +127,18 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       );
       if (blocked) { result.skippedBlocked++; continue; }
 
-      const warnPercent = Math.min(99, Math.max(1, Number(row.fup_warn_percent || 80)));
+      const warnPercent = cfg.warnPercent;
       // --- Throttle at >=100% (once per cycle; flag guards re-entry) ---
-      if (pct >= 100 && !(row.fup_throttled === true && sameCycle)) {
+      if ((pct >= 100 || cfg.manualForced) && !(row.fup_throttled === true && sameCycle)) {
         await router.ensureFupProfile({
-          name: String(row.fup_throttle_profile).trim(),
-          rateLimit: String(row.fup_rate_limit).trim(),
+          name: cfg.throttleProfile,
+          rateLimit: cfg.rateLimit,
           localAddress: row.pkg_local_address || '',
           remoteAddress: row.pkg_remote_address || '',
           dnsServer: row.pkg_dns_server || '',
           changeTcpMss: row.pkg_change_tcp_mss || 'default'
         });
-        await router.changeSecretProfile(row.username, String(row.fup_throttle_profile).trim());
+        await router.changeSecretProfile(row.username, cfg.throttleProfile);
         await router.kickActiveUser(row.username);
         await query(
           `UPDATE customers SET fup_throttled=TRUE,fup_throttled_at=NOW(),fup_cycle_bytes=$1,
@@ -115,14 +148,14 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
         await query(
           `UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW()
            WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
-          [String(row.fup_throttle_profile).trim(), row.username, tenantId]
+          [cfg.throttleProfile, row.username, tenantId]
         ).catch(() => {});
-        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_THROTTLE', details: { message: 'FUP data cap reached; moved to throttle profile', username: row.username, profile: String(row.fup_throttle_profile).trim(), rateLimit: String(row.fup_rate_limit).trim(), cycleBytes, capBytes: Number(row.fup_cap_bytes), periodStart } });
+        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_THROTTLE', details: { message: 'FUP data cap reached; moved to throttle profile', username: row.username, profile: cfg.throttleProfile, rateLimit: cfg.rateLimit, cycleBytes, capBytes: cfg.capBytes, mode: cfg.mode, manualForced: cfg.manualForced, periodStart } });
         if (deps.sendWhatsApp && (row.whatsapp_phone || row.phone)) {
           try {
             await deps.sendWhatsApp({
               to: row.whatsapp_phone || row.phone,
-              message: `প্রিয় ${row.full_name || row.username}, আপনার এই চক্রের ডেটা সীমা (${formatGb(row.fup_cap_bytes)} GB) শেষ হয়েছে। পরবর্তী চক্র শুরু না হওয়া পর্যন্ত গতি ${String(row.fup_rate_limit).trim()} থাকবে।`,
+              message: `প্রিয় ${row.full_name || row.username}, আপনার এই চক্রের ডেটা সীমা (${formatGb(cfg.capBytes)} GB) শেষ হয়েছে। পরবর্তী চক্র শুরু না হওয়া পর্যন্ত গতি ${cfg.rateLimit} থাকবে।`,
               event: 'fup_throttled', userType: 'pppoe'
             });
           } catch (_) { /* throttle stands even if WhatsApp fails */ }
@@ -145,7 +178,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
           try {
             const res = await deps.sendWhatsApp({
               to: row.whatsapp_phone || row.phone,
-              message: `প্রিয় ${row.full_name || row.username}, আপনি এই চক্রের ডেটা সীমার ${Math.floor(pct)}% (${formatGb(cycleBytes)} GB / ${formatGb(row.fup_cap_bytes)} GB) ব্যবহার করেছেন। সীমা শেষ হলে গতি ${String(row.fup_rate_limit).trim()} হয়ে যাবে।`,
+              message: `প্রিয় ${row.full_name || row.username}, আপনি এই চক্রের ডেটা সীমার ${Math.floor(pct)}% (${formatGb(cycleBytes)} GB / ${formatGb(cfg.capBytes)} GB) ব্যবহার করেছেন। সীমা শেষ হলে গতি ${cfg.rateLimit} হয়ে যাবে।`,
               event: 'fup_warning', userType: 'pppoe'
             });
             sent = Boolean(res && res.success);
@@ -160,7 +193,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
           ).catch(() => {});
         } else {
           result.warned++;
-          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_WARNING', details: { message: 'FUP threshold warning sent', username: row.username, percent: Math.floor(pct), cycleBytes, capBytes: Number(row.fup_cap_bytes), periodStart } });
+          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_WARNING', details: { message: 'FUP threshold warning sent', username: row.username, percent: Math.floor(pct), cycleBytes, capBytes: cfg.capBytes, periodStart } });
         }
       }
     } catch (error) {
@@ -175,6 +208,8 @@ const CANDIDATES_SQL = `
   SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.status,c.profile,
          c.package_name,c.expiration_date,c.billing_cycle,c.billing_duration_days,
          c.fup_throttled,c.fup_throttled_at,c.fup_warned_at,c.fup_cycle_bytes,c.fup_cycle_start,
+         c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,
+         c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_manual_forced,
          pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,
          pkg.fup_reset_mode,pkg.fup_warn_percent,
          pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,
@@ -187,7 +222,7 @@ const CANDIDATES_SQL = `
        ORDER BY pk.id ASC LIMIT 1
     ) pkg ON TRUE
    WHERE c.tenant_id=$1
-     AND (COALESCE(pkg.fup_enabled,FALSE)=TRUE OR c.fup_throttled=TRUE)
+     AND (COALESCE(pkg.fup_enabled,FALSE)=TRUE OR c.fup_override_mode='custom' OR c.fup_throttled=TRUE OR c.fup_manual_forced=TRUE)
    ORDER BY c.id ASC`;
 
 // Full pass: fetch candidates + their daily usage since the earliest period
@@ -203,8 +238,8 @@ async function evaluateFup(deps = {}) {
   const rows = candidates.rows || [];
   if (!rows.length) return { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, failed: 0 };
   const starts = rows
-    .filter((r) => r.fup_enabled === true)
-    .map((r) => fupPeriodStart(r, today))
+    .filter((r) => getEffectiveFupConfig(r).enabled)
+    .map((r) => fupPeriodStart(r, today, getEffectiveFupConfig(r)))
     .sort();
   const usageByCustomer = new Map();
   if (starts.length) {
@@ -214,7 +249,7 @@ async function evaluateFup(deps = {}) {
         WHERE tenant_id=$1 AND customer_id = ANY($2) AND usage_date >= $3::date AND usage_date <= $4::date`,
       [tenantId, ids, starts[0], today]
     );
-    const startById = new Map(rows.map((r) => [r.id, r.fup_enabled === true ? fupPeriodStart(r, today) : null]));
+    const startById = new Map(rows.map((r) => [r.id, getEffectiveFupConfig(r).enabled ? fupPeriodStart(r, today, getEffectiveFupConfig(r)) : null]));
     for (const u of usage.rows || []) {
       const start = startById.get(u.customer_id);
       if (!start) continue;
@@ -240,7 +275,7 @@ async function evaluateFup(deps = {}) {
 async function clearFupState(query, customerId) {
   if (!customerId) return;
   await query(
-    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,
+    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,
      fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1`,
     [customerId]
   );
@@ -248,10 +283,10 @@ async function clearFupState(query, customerId) {
 async function clearFupStateByUsername(query, username) {
   if (!username) return;
   await query(
-    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,
+    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,
      fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($1)`,
     [username]
   );
 }
 
-module.exports = { evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed, clearFupState, clearFupStateByUsername, CANDIDATES_SQL };
+module.exports = { evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed, getEffectiveFupConfig, clearFupState, clearFupStateByUsername, CANDIDATES_SQL };

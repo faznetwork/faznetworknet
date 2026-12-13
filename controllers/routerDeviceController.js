@@ -229,7 +229,7 @@ exports.listDevices = async (_req, res) => {
   try {
     const result = await db.query(
       "SELECT id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
-      "last_synced,board_model,ros_version,cpu_load,identity,is_active " +
+      "last_synced,board_model,ros_version,cpu_load,identity,is_active,public_access_host,temp_forward_port_range " +
       "FROM router_devices ORDER BY is_active DESC,id ASC"
     );
     return res.json({ success: true, devices: result.rows || [] });

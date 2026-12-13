@@ -192,7 +192,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('cpFupBox'));
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fix-ipam-mt2-20261213'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=pr1-router-remote-20261213'));
   assert.ok(read('views/customer-dashboard.ejs').includes('fupHtml'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
@@ -208,7 +208,7 @@ test('usage service exposes fup object; report shape carries fup fields', async 
     {
       id: 7, username: 'user7', expiration_date: usage.shiftUsageDate(today, 10),
       billing_cycle: 'monthly', fup_enabled: true, fup_cap_bytes: 100 * GB,
-      fup_rate_limit: '2M/2M', fup_reset_mode: 'monthly_1st', fup_warn_percent: 80,
+      fup_rate_limit: '2M/2M', fup_throttle_profile: 'Home-50-FUP', fup_reset_mode: 'monthly_1st', fup_warn_percent: 80,
       fup_throttled: false,
     });
   assert.equal(data.fup.enabled, true);
@@ -222,4 +222,89 @@ test('usage service exposes fup object; report shape carries fup fields', async 
   assert.equal(row.fup_throttled, true);
   assert.equal(row.fup_percent, 100);
   assert.match(report.buildUsageCsv([row], 'pppoe'), /Throttled \(FUP\)/);
+});
+
+test('effective config: inherit / custom / exempt', () => {
+  const inherit = fup.getEffectiveFupConfig(baseRow());
+  assert.deepEqual([inherit.mode, inherit.enabled, inherit.capBytes], ['inherit', true, 100 * GB]);
+  const custom = fup.getEffectiveFupConfig(baseRow({
+    fup_override_mode: 'custom', fup_custom_cap_bytes: 10 * GB,
+    fup_custom_rate_limit: '1M/1M', fup_custom_throttle_profile: 'user7-FUP',
+    fup_custom_reset_mode: 'monthly_1st',
+  }));
+  assert.deepEqual([custom.mode, custom.enabled, custom.capBytes, custom.rateLimit, custom.throttleProfile, custom.resetMode],
+    ['custom', true, 10 * GB, '1M/1M', 'user7-FUP', 'monthly_1st']);
+  // Custom works even when package FUP is off.
+  assert.equal(fup.getEffectiveFupConfig(baseRow({
+    fup_enabled: false, fup_override_mode: 'custom', fup_custom_cap_bytes: 10 * GB,
+    fup_custom_rate_limit: '1M/1M', fup_custom_throttle_profile: 'user7-FUP',
+  })).enabled, true);
+  const exempt = fup.getEffectiveFupConfig(baseRow({ fup_override_mode: 'exempt', fup_manual_forced: true }));
+  assert.deepEqual([exempt.exempt, exempt.enabled, exempt.manualForced], [true, false, false]);
+  assert.equal(fup.getEffectiveFupConfig(baseRow({ fup_override_mode: 'bogus' })).mode, 'inherit');
+});
+
+test('exempt never throttles and restores a throttled line', async () => {
+  const h = harness();
+  const r = await fup.evaluateRows([baseRow({ fup_override_mode: 'exempt' })], new Map([[7, 500 * GB]]), h.deps);
+  assert.equal(r.throttled, 0);
+  assert.equal(h.calls.router.length, 0);
+  const h2 = harness();
+  const r2 = await fup.evaluateRows([baseRow({ fup_override_mode: 'exempt', fup_throttled: true })], new Map([[7, 500 * GB]]), h2.deps);
+  assert.equal(r2.restored, 1);
+  assert.deepEqual(h2.calls.router.map((c) => c[0]), ['change', 'kick']);
+  assert.equal(h2.calls.router[0][2], 'Home-50');
+  assert.ok(h2.calls.audit.some((a) => a.action === 'FUP_RESTORE' && a.details.reason === 'fup_exempt'));
+  // Blocked exempt line is never un-throttled.
+  const h3 = harness();
+  const r3 = await fup.evaluateRows([baseRow({ fup_override_mode: 'exempt', fup_throttled: true, status: 'suspended' })], new Map([[7, 500 * GB]]), h3.deps);
+  assert.equal(r3.restored, 0);
+  assert.equal(h3.calls.router.length, 0);
+});
+
+test('custom cap throttles at custom limit with custom profile', async () => {
+  const h = harness();
+  const row = baseRow({
+    fup_override_mode: 'custom', fup_custom_cap_bytes: 10 * GB,
+    fup_custom_rate_limit: '1M/1M', fup_custom_throttle_profile: 'user7-FUP',
+    fup_custom_reset_mode: 'cycle',
+  });
+  const r = await fup.evaluateRows([row], new Map([[7, 11 * GB]]), h.deps);
+  assert.equal(r.throttled, 1);
+  assert.equal(h.calls.router.find((c) => c[0] === 'ensure')[1].name, 'user7-FUP');
+  assert.equal(h.calls.router.find((c) => c[0] === 'change')[2], 'user7-FUP');
+});
+
+test('manual forced throttles below cap and is not auto-restored under cap', async () => {
+  const h = harness();
+  const r = await fup.evaluateRows([baseRow({ fup_manual_forced: true })], new Map([[7, 1 * GB]]), h.deps);
+  assert.equal(r.throttled, 1);
+  const h2 = harness();
+  const r2 = await fup.evaluateRows([baseRow({ fup_manual_forced: true, fup_throttled: true })], new Map([[7, 1 * GB]]), h2.deps);
+  assert.equal(r2.restored, 0);
+  assert.equal(h2.calls.router.length, 0);
+});
+
+test('override wiring: schema, init, API routes, 360 UI, locales', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const schema = read('db/schema.sql'), init = read('db/init.js');
+  for (const col of ['fup_override_mode', 'fup_custom_cap_bytes', 'fup_custom_rate_limit', 'fup_custom_throttle_profile', 'fup_custom_reset_mode', 'fup_manual_forced']) {
+    assert.ok(schema.includes(col), 'schema ' + col);
+    assert.ok(init.includes(col), 'init ' + col);
+  }
+  const routes = read('routes/customerRoutes.js');
+  assert.ok(routes.includes("router.put('/:id/fup',requireCustomerOwnership,requireAdminOnly,controller.updateCustomerFup)"));
+  assert.ok(routes.includes("router.post('/:id/fup/apply',requireCustomerOwnership,requireAdminOnly,controller.applyCustomerFupNow)"));
+  assert.ok(routes.includes("router.post('/:id/fup/restore',requireCustomerOwnership,requireAdminOnly,controller.restoreCustomerFupSpeed)"));
+  const ctrl = read('controllers/customerController.js');
+  for (const a of ['FUP_OVERRIDE_UPDATE', 'FUP_MANUAL_APPLY', 'FUP_MANUAL_RESTORE']) assert.ok(ctrl.includes(a), a);
+  assert.ok(ctrl.includes('cannot be restored to full speed'));
+  const profile = read('views/customer-profile.ejs');
+  assert.ok(profile.includes('id="fup360Card"') && profile.includes('id="fup360Modal"'));
+  assert.ok(profile.includes('customer-fup.js?v=pr1-fup-override-20261213'));
+  const en = JSON.parse(read('public/locales/en.json')), bn = JSON.parse(read('public/locales/bn.json'));
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
+  for (const k of ['fup_edit_customer', 'fup_apply_now', 'fup_restore_speed', 'fup_mode_exempt']) {
+    assert.ok(en[k] && bn[k], k);
+  }
 });

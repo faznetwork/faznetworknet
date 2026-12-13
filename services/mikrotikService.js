@@ -1134,6 +1134,55 @@ class MikroTikService {
     });
   }
 
+  // Temporary public forward for Customer 360 router remote access.
+  // The rule always carries our comment tag; removal verifies the tag on
+  // the live rule before deleting, so foreign NAT rules are never touched.
+  async createTempDstNat({ publicPort, targetIp, targetPort, comment }) {
+    const port = Number(publicPort);
+    const toPort = Number(targetPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid public port for temp forward.");
+    if (!Number.isInteger(toPort) || toPort < 1 || toPort > 65535) throw new Error("Invalid target port for temp forward.");
+    if (ipv4ToInt(targetIp) === null) throw new Error("Invalid target IP for temp forward.");
+    if (!String(comment || "").startsWith("faz-temp-forward:")) throw new Error("Temp forward comment tag is required.");
+    return this._withConnection("temp dst-nat create", async (connection) => {
+      const existing = await connection.write("/ip/firewall/nat/print");
+      const clash = (Array.isArray(existing) ? existing : []).some((item) =>
+        this._str(item.chain).toLowerCase() === "dstnat" &&
+        this._str(item.protocol).toLowerCase() === "tcp" &&
+        this._str(item["dst-port"]) === String(port) &&
+        !this._bool(item.disabled));
+      if (clash) {
+        throw Object.assign(new Error("Public port " + port + " is already used by another NAT rule on the router."), { statusCode: 409, code: "TEMP_PORT_IN_USE" });
+      }
+      await connection.write("/ip/firewall/nat/add", this._writeParams({
+        chain: "dstnat",
+        protocol: "tcp",
+        "dst-port": String(port),
+        action: "dst-nat",
+        "to-addresses": String(targetIp).trim(),
+        "to-ports": String(toPort),
+        comment: String(comment)
+      }));
+      const rows = await connection.write("/ip/firewall/nat/print");
+      const created = (Array.isArray(rows) ? rows : []).find((item) => this._str(item.comment) === String(comment));
+      return { id: created ? this._str(created[".id"]) : null, comment: String(comment) };
+    });
+  }
+
+  async removeTempDstNat({ ruleId, comment }) {
+    if (!String(comment || "").startsWith("faz-temp-forward:")) throw new Error("Temp forward comment tag is required.");
+    return this._withConnection("temp dst-nat remove", async (connection) => {
+      const rows = await connection.write("/ip/firewall/nat/print");
+      const matches = (Array.isArray(rows) ? rows : []).filter((item) =>
+        this._str(item.comment) === String(comment) &&
+        (!ruleId || this._str(item[".id"]) === String(ruleId)));
+      for (const item of matches) {
+        await connection.write("/ip/firewall/nat/remove", this._writeParams({ ".id": this._str(item[".id"]) }));
+      }
+      return { removed: matches.length };
+    });
+  }
+
   async getHotspotUsers(options) {
     const timeouts=resolveProbeTimeouts(options);
     return this._withConnection("Hotspot user query", async (connection) => {

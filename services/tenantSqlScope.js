@@ -80,6 +80,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "router_config_history",
   "system_backup_runs",
   "router_devices",
+  "router_temp_forwards",
   "sms_delivery_logs",
   "sms_notification_log",
   "staff_cash_handovers",

@@ -2010,3 +2010,50 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_bytes BIGINT NOT NULL D
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_start DATE;
 CREATE INDEX IF NOT EXISTS idx_customers_tenant_fup_throttled
   ON customers (tenant_id) WHERE fup_throttled = TRUE;
+
+-- PR1: per-customer FUP override (inherit package / custom / exempt).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_override_mode VARCHAR(20) NOT NULL DEFAULT 'inherit';
+ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_override_mode_check;
+ALTER TABLE customers ADD CONSTRAINT customers_fup_override_mode_check CHECK (fup_override_mode IN ('inherit','custom','exempt'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_cap_bytes BIGINT CHECK (fup_custom_cap_bytes IS NULL OR fup_custom_cap_bytes > 0);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_rate_limit VARCHAR(100);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_throttle_profile VARCHAR(120);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_reset_mode VARCHAR(20);
+ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_custom_reset_mode_check;
+ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_reset_mode_check CHECK (fup_custom_reset_mode IS NULL OR fup_custom_reset_mode IN ('cycle','monthly_1st'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- PR1: Customer 360 router remote access (direct open + temp public forward).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_port INTEGER
+  CHECK (router_remote_port IS NULL OR (router_remote_port >= 1 AND router_remote_port <= 65535));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_protocol VARCHAR(10) NOT NULL DEFAULT 'http';
+ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_router_remote_protocol_check;
+ALTER TABLE customers ADD CONSTRAINT customers_router_remote_protocol_check
+  CHECK (router_remote_protocol IN ('http','https'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_brand VARCHAR(80);
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS public_access_host VARCHAR(253);
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS temp_forward_port_range VARCHAR(20);
+CREATE TABLE IF NOT EXISTS router_temp_forwards (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  router_device_id BIGINT REFERENCES router_devices(id) ON DELETE SET NULL,
+  public_host VARCHAR(253) NOT NULL,
+  public_port INTEGER NOT NULL CHECK (public_port >= 1 AND public_port <= 65535),
+  target_ip VARCHAR(45) NOT NULL,
+  target_port INTEGER NOT NULL CHECK (target_port >= 1 AND target_port <= 65535),
+  protocol VARCHAR(10) NOT NULL DEFAULT 'http' CHECK (protocol IN ('http','https')),
+  mikrotik_rule_id VARCHAR(40),
+  comment_token VARCHAR(64) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active','closed','expired')),
+  created_by VARCHAR(120),
+  expires_at TIMESTAMPTZ NOT NULL,
+  closed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_router_temp_forwards_tenant_status_expiry
+  ON router_temp_forwards (tenant_id, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_router_temp_forwards_customer
+  ON router_temp_forwards (tenant_id, customer_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_router_temp_forwards_active_port
+  ON router_temp_forwards (tenant_id, router_device_id, public_port) WHERE status = 'active';

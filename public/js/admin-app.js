@@ -705,6 +705,8 @@
                         form.elements.password.required = true;
                         form.elements.password.placeholder = 'Re-enter RouterOS API password to verify and save';
                         form.elements.timeout.value = String(Math.min(Number(router.timeout_ms) || 30000, 30000));
+                        if (form.elements.public_access_host) form.elements.public_access_host.value = router.public_access_host || '';
+                        if (form.elements.temp_forward_port_range) form.elements.temp_forward_port_range.value = router.temp_forward_port_range || '';
                         form.querySelectorAll('input').forEach(input => input.dispatchEvent(new Event('input', { bubbles: true })));
                         const title = document.getElementById('mikrotikAddRouterTitle');
                         if (title) title.textContent = 'Edit MikroTik Router';
@@ -9846,6 +9848,12 @@ document.addEventListener('DOMContentLoaded', function () {
           const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken})});
           const body=await response.json().catch(()=>({message:'Invalid server response'}));
           if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
+          const savedRouterId=String(body.router?.id||routerId||'');
+          if(savedRouterId){
+            const remoteResponse=await fetch('/api/mikrotik/devices/'+encodeURIComponent(savedRouterId)+'/remote-access-settings',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({public_access_host:$('routerPublicAccessHost')?.value.trim()||'',temp_forward_port_range:$('routerTempForwardRange')?.value.trim()||''})});
+            const remoteBody=await remoteResponse.json().catch(()=>({message:'Invalid server response'}));
+            if(!remoteResponse.ok||!remoteBody.success)throw new Error(remoteBody.message||'Router saved, but public access settings could not be saved.');
+          }
           result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
           const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
           if(modal)modal.hide();
