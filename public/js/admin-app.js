@@ -66,6 +66,9 @@
         // loaded by /js/i18n.js. `translations` is the same object the helper
         // populates, so every existing translations[lang][key] reader keeps working.
         const translations = (window.FazI18n && window.FazI18n.dictionaries) || { en: {}, bn: {} };
+        // Shared i18n helper for dynamic pages (MikroTik, IPAM, ...). Must stay
+        // at this scope: defining it inside one loader breaks other loaders.
+        const mt = (key, fallback) => { const lang = localStorage.getItem('faz_preferred_lang') || 'en'; const dict = (translations && (translations[lang] || translations.en)) || {}; return dict[key] || fallback; };
 
 
         function emergencyUiUnfreeze() {
@@ -348,7 +351,6 @@
             currentCustomerTitleKey = '';
             currentPaymentTitleKey = '';
             const esc = escapeHtml;
-            const mt = (key, fallback) => { const lang = localStorage.getItem('faz_preferred_lang') || 'en'; const dict = (translations && (translations[lang] || translations.en)) || {}; return dict[key] || fallback; };
             setPageTitleSafe(mt('mikrotik_management', 'MikroTik Management'));
             hideAdminViews();
             removeHotspotView();
