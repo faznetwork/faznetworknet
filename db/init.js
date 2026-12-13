@@ -1631,6 +1631,44 @@ async function syncGlTables() {
   return result;
 }
 
+async function syncSaasBillingTables() {
+  // PR3: SaaS self-service billing root tables (also in schema.sql).
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS owner_phone VARCHAR(40)",
+      `CREATE TABLE IF NOT EXISTS public.tenant_usage_snapshots (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        snapshot_date DATE NOT NULL, active_subscribers INTEGER NOT NULL DEFAULT 0,
+        total_customers INTEGER NOT NULL DEFAULT 0, routers INTEGER NOT NULL DEFAULT 0,
+        plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+        monthly_fee_cents BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_usage_snapshot_day ON public.tenant_usage_snapshots (tenant_id, snapshot_date)",
+      `CREATE TABLE IF NOT EXISTS public.tenant_invoices (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        invoice_number VARCHAR(40) UNIQUE, plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+        plan_name VARCHAR(120), kind VARCHAR(20) NOT NULL DEFAULT 'renew',
+        period_start TIMESTAMPTZ, period_end TIMESTAMPTZ, days INTEGER NOT NULL DEFAULT 30,
+        subtotal_cents BIGINT NOT NULL DEFAULT 0, proration_credit_cents BIGINT NOT NULL DEFAULT 0,
+        total_cents BIGINT NOT NULL DEFAULT 0, paid_cents BIGINT NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending', payment_method VARCHAR(40), payment_ref VARCHAR(120),
+        due_at TIMESTAMPTZ, paid_at TIMESTAMPTZ, snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE INDEX IF NOT EXISTS idx_tenant_invoices_tenant ON public.tenant_invoices (tenant_id, id DESC)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_invoices_payment_ref ON public.tenant_invoices (payment_method, payment_ref) WHERE payment_ref IS NOT NULL AND status = 'paid'",
+      `CREATE TABLE IF NOT EXISTS public.tenant_billing_events (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        invoice_id BIGINT REFERENCES public.tenant_invoices(id) ON DELETE SET NULL,
+        event_type VARCHAR(40) NOT NULL, stage VARCHAR(40), channel VARCHAR(20), period_key VARCHAR(40),
+        message TEXT, meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_billing_event_stage ON public.tenant_billing_events (tenant_id, event_type, stage, channel, period_key) WHERE stage IS NOT NULL AND period_key IS NOT NULL",
+      "CREATE INDEX IF NOT EXISTS idx_tenant_billing_events_tenant ON public.tenant_billing_events (tenant_id, created_at DESC)"
+    ]) await db.query(sql);
+  } catch (error) { result.error = error.message; console.warn("[Database] SaaS billing sync failed:", error.message); }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1673,7 +1711,8 @@ async function initializeDatabase() {
   await syncRouterRemoteAccess();
   await syncInvoiceVatTables();
   await syncGlTables();
+  await syncSaasBillingTables();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, CREATE_INBOX_SQL };
