@@ -227,7 +227,7 @@ async function evaluateOltOutages(oltDeviceId, options = {}) {
        FROM olt_onu_inventory i
        LEFT JOIN customers c
          ON (i.onu_mac IS NOT NULL AND LOWER(COALESCE(c.onu_mac, '')) = LOWER(i.onu_mac::text))
-         OR (c.olt_device_id = i.olt_device_id AND c.onu_id = i.onu_id)
+         OR (i.onu_serial IS NOT NULL AND c.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
       WHERE i.olt_device_id = $1`,
     [oltDeviceId]
   );
