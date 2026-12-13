@@ -1397,6 +1397,15 @@ async function syncBackupHistoryTables() {
       size_bytes BIGINT NOT NULL DEFAULT 0, detail VARCHAR(500),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     await db.query("CREATE INDEX IF NOT EXISTS idx_system_backup_runs_tenant ON public.system_backup_runs (tenant_id, kind, created_at DESC)");
+    // Backfill pre-P0-7 router backups into runs + history (idempotent).
+    await db.query(`INSERT INTO public.system_backup_runs (tenant_id, kind, status, size_bytes, detail, created_at)
+      SELECT b.tenant_id, 'router', b.status, b.size_bytes, 'backfill:backup:' || b.id, b.created_at
+      FROM public.router_config_backups b
+      WHERE NOT EXISTS (SELECT 1 FROM public.system_backup_runs r WHERE r.detail = 'backfill:backup:' || b.id)`);
+    await db.query(`INSERT INTO public.router_config_history (tenant_id, device_id, backup_id, hash, size_bytes, created_at)
+      SELECT b.tenant_id, b.router_device_id, b.id, COALESCE(b.sha256_hash, ''), b.size_bytes, b.created_at
+      FROM public.router_config_backups b
+      WHERE b.status = 'success' AND NOT EXISTS (SELECT 1 FROM public.router_config_history h WHERE h.backup_id = b.id)`);
   } catch (error) { result.error = error.message; console.warn("[Database] Backup history sync failed:", error.message); }
   return result;
 }

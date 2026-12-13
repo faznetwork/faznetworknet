@@ -51,3 +51,15 @@ test("stale logic: >48h stale, fresh ok, no runs honest", () => {
   const old = status.summarizeRuns([{ kind: "router", status: "success", created_at: "2026-12-10T00:00:00Z" }], now);
   assert.equal(old.router.stale, true);
 });
+
+test("backfill + polish wiring", () => {
+  const fs = require("node:fs"); const path = require("node:path");
+  const init = fs.readFileSync(path.join(__dirname, "..", "db", "init.js"), "utf8");
+  assert.match(init, /backfill:backup:/);
+  const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
+  assert.match(admin, /rbac-sidebar\.js\?v=p06-20261213/);
+  const app = fs.readFileSync(path.join(__dirname, "..", "public", "js", "admin-app.js"), "utf8");
+  assert.match(app, /customerImportFileError/);
+  const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "faz-tokens.css"), "utf8");
+  assert.match(css, /data-theme="dark"\] \.btn-outline-dark/);
+});

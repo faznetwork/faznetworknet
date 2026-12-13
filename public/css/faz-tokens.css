@@ -1106,3 +1106,6 @@ html[data-theme="dark"] [class*="hp-profiles"],html[data-theme="dark"] [class*="
 html[data-theme="dark"] [class*="hp-profiles"] h3,html[data-theme="dark"] [class*="hp-profiles"] td,html[data-theme="dark"] [class*="hp-profiles"] th{color:#f1f5f9!important;background:transparent!important}
 html[data-theme="dark"] .customer-avatar,html[data-theme="dark"] [class*="avatar"]{background:#1e3a5f!important;color:#fff!important}
 html[data-theme="dark"] .gateway-card .rounded-pill,html[data-theme="dark"] .gateway-card .rounded-pill span{color:#f1f5f9!important}
+
+html[data-theme="dark"] .btn-outline-dark{color:#f1f5f9!important;border-color:#64748b!important;background:transparent!important}
+html[data-theme="dark"] .btn-outline-dark:hover{background:#334155!important;color:#fff!important}
