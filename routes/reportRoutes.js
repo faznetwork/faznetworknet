@@ -1,6 +1,7 @@
 const express=require("express");
 const router=express.Router();
 const reports=require("../controllers/reportController");
+const digest=require("../controllers/reportSubscriptionController");
 const {requireRole}=require("../middleware/rbac");
 
 const adminOnly=requireRole(["super_admin","admin"]);
@@ -9,6 +10,8 @@ const usageReadable=requireRole(["super_admin","tenant_admin","admin","staff"]);
 
 router.get("/usage-analytics",usageReadable,reports.usageAnalytics);
 
+router.get("/digest-subscription",adminOnly,digest.getSubscription);
+router.put("/digest-subscription",adminOnly,digest.updateSubscription);
 router.get("/collection",adminOnly,reports.collection);
 router.get("/due",adminOnly,reports.due);
 router.get("/hotspot-revenue",adminOnly,reports.hotspot);

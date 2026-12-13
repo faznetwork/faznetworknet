@@ -1,6 +1,7 @@
 'use strict';
 const express=require('express');
 const controller=require('../controllers/customerController');
+const importController=require('../controllers/customerImportController');
 const router=express.Router();
 const {loadTenantScope,requireCustomerOwnership,requireAdminOnly}=require('../middleware/tenantScope');
 router.use(loadTenantScope);
@@ -27,6 +28,9 @@ router.get('/',controller.listCustomers);
 router.post('/',requireAdminOnly,controller.createCustomer);
 router.post('/provision',requireAdminOnly,controller.createCustomer);
 router.post('/customers',requireAdminOnly,controller.createCustomer);
+router.get('/import/template',requireAdminOnly,importController.template);
+router.post('/import/dry-run',requireAdminOnly,importController.dryRun);
+router.post('/import/commit',requireAdminOnly,importController.commit);
 router.post('/verify/send',requireAdminOnly,controller.sendVerificationCode);
 router.post('/verify/check',requireAdminOnly,controller.checkVerificationCode);
 router.post('/:id/verify/complete',requireAdminOnly,controller.completeCustomerVerification);
