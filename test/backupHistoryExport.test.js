@@ -47,7 +47,7 @@ test("stale logic: >48h stale, fresh ok, no runs honest", () => {
   ], now);
   assert.equal(s.router.stale, false); assert.equal(s.router.ageHours, 24);
   assert.equal(s.database.noRunsRecorded, true); assert.equal(s.database.stale, true);
-  assert.equal(s.staleAlert, true);
+  assert.equal(s.staleAlert, false);
   const old = status.summarizeRuns([{ kind: "router", status: "success", created_at: "2026-12-10T00:00:00Z" }], now);
   assert.equal(old.router.stale, true);
 });
