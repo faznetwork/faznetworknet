@@ -1377,6 +1377,53 @@ async function syncReportSubscriptionsTable() {
   return result;
 }
 
+async function syncBackupHistoryTables() {
+  // P0-7: router config history/diff + backup run status (idempotent boot sync).
+  const result = { skipped: false, error: null };
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS public.router_config_history (
+      id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+      device_id BIGINT NOT NULL REFERENCES router_devices(id) ON DELETE CASCADE,
+      backup_id BIGINT REFERENCES router_config_backups(id) ON DELETE SET NULL,
+      hash VARCHAR(64) NOT NULL, prev_hash VARCHAR(64),
+      size_bytes INTEGER NOT NULL DEFAULT 0, added_lines INTEGER NOT NULL DEFAULT 0,
+      removed_lines INTEGER NOT NULL DEFAULT 0, diff_encrypted TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_router_config_history_device ON public.router_config_history (tenant_id, device_id, created_at DESC)");
+    await db.query(`CREATE TABLE IF NOT EXISTS public.system_backup_runs (
+      id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+      kind VARCHAR(20) NOT NULL DEFAULT 'router' CHECK (kind IN ('router','database')),
+      status VARCHAR(20) NOT NULL DEFAULT 'success' CHECK (status IN ('success','failed')),
+      size_bytes BIGINT NOT NULL DEFAULT 0, detail VARCHAR(500),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_system_backup_runs_tenant ON public.system_backup_runs (tenant_id, kind, created_at DESC)");
+  } catch (error) { result.error = error.message; console.warn("[Database] Backup history sync failed:", error.message); }
+  return result;
+}
+
+async function syncTotpAuditColumns(){
+  const result={ok:false,error:null};
+  try{
+    for(const sql of [
+      "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_secret_encrypted TEXT",
+      "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enrolled_at TIMESTAMPTZ",
+      "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_last_used_step BIGINT",
+      "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_backup_code_hashes JSONB NOT NULL DEFAULT '[]'::jsonb",
+      "ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS resource_type VARCHAR(60)",
+      "ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS resource_id VARCHAR(100)",
+      "ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS before_json JSONB",
+      "ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS after_json JSONB",
+      "CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_tenant_created ON admin_audit_logs(tenant_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_actor ON admin_audit_logs(actor_username, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_resource ON admin_audit_logs(resource_type, resource_id, created_at DESC)"
+    ]) await db.query(sql);
+    result.ok=true;
+  }catch(error){result.error=error.message;console.warn("[Database] TOTP/audit sync failed:",error.message);}
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1411,7 +1458,9 @@ async function initializeDatabase() {
   await syncHotPathIndexes();
   await syncDirectPopPerTenant();
   await syncReportSubscriptionsTable();
+  await syncTotpAuditColumns();
+  await syncBackupHistoryTables();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, CREATE_INBOX_SQL };
