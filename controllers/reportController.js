@@ -423,7 +423,8 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(c.full_name ILIKE $"+params.length+" OR c.username ILIKE $"+params.length+" OR COALESCE(c.phone,'') ILIKE $"+params.length+")");}
   sql=`SELECT c.id AS customer_id, c.full_name, c.username, c.phone, c.package_name, c.profile,
         c.pop_id, p.name AS pop_name, pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
-        c.status AS account_status,
+        c.status AS account_status, c.fup_throttled, c.fup_cycle_bytes,
+        pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
         COALESCE(SUM(u.download_bytes),0)::bigint AS download_bytes,
         COALESCE(SUM(u.upload_bytes),0)::bigint AS upload_bytes,
         COALESCE(SUM(u.download_bytes+u.upload_bytes),0)::bigint AS total_bytes,
@@ -433,12 +434,12 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
        FROM customer_usage_daily u
        JOIN customers c ON c.id=u.customer_id AND c.tenant_id=$1
        LEFT JOIN pops p ON p.id=c.pop_id AND p.tenant_id=$1
-       LEFT JOIN LATERAL (SELECT pk.plan_name, pk.rate_limit FROM packages pk
+       LEFT JOIN LATERAL (SELECT pk.plan_name, pk.rate_limit, pk.fup_enabled, pk.fup_cap_bytes, pk.fup_rate_limit, pk.fup_warn_percent FROM packages pk
                            WHERE pk.tenant_id=$1
                              AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile))
                            ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE
       WHERE ${where.join(" AND ")}
-      GROUP BY c.id, p.name, pkg.plan_name, pkg.rate_limit
+      GROUP BY c.id, p.name, pkg.plan_name, pkg.rate_limit, pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent
       ORDER BY total_bytes ${dir}, c.username ASC`;
  }
  if(limit!==null){params.push(limit);sql+=" LIMIT $"+params.length;params.push(offset);sql+=" OFFSET $"+params.length;}
@@ -449,7 +450,7 @@ function shapeUsageRow(row,type){
  return {
   ...(type==="hotspot"
    ? {voucher_id:num(row.voucher_id),customer_name:row.customer_name||"",server:row.server||"",mac_address:row.mac_address||"",quota_bytes:num(row.quota_bytes),expires_at:row.expires_at||null}
-   : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",package_rate_limit:row.package_rate_limit||null}),
+   : {customer_id:num(row.customer_id),full_name:row.full_name||"",phone:row.phone||"",package_name:row.package_plan_name||row.package_name||"",profile:row.profile||"",package_rate_limit:row.package_rate_limit||null,fup_enabled:row.fup_enabled===true,fup_cap_bytes:row.fup_cap_bytes==null?null:num(row.fup_cap_bytes),fup_cycle_bytes:num(row.fup_cycle_bytes),fup_percent:row.fup_enabled===true&&num(row.fup_cap_bytes)>0?Math.round(num(row.fup_cycle_bytes)/num(row.fup_cap_bytes)*1000)/10:null,fup_rate_limit:row.fup_rate_limit||null,fup_warn_percent:row.fup_warn_percent==null?80:num(row.fup_warn_percent),fup_throttled:row.fup_throttled===true}),
   username:row.username||"",
   ...(type==="hotspot"?{phone:row.phone||"",profile:row.profile||""}:{}),
   pop_id:row.pop_id==null?null:num(row.pop_id),
@@ -483,12 +484,12 @@ function csvCell(v){
 function buildUsageCsv(rows,type){
  const head=type==="hotspot"
   ? ["Username","Customer Name","Phone","Profile","Server","POP","Download Bytes","Upload Bytes","Total Bytes","Quota Bytes","Active Days","Last Usage Date","Online"]
-  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Download Bytes","Upload Bytes","Total Bytes","Active Days","Last Usage Date","Online"];
+  : ["Customer ID","Customer Name","Username","Phone","Package","Profile","POP","Download Bytes","Upload Bytes","Total Bytes","FUP Used Bytes","FUP Cap Bytes","FUP Percent","FUP Status","Active Days","Last Usage Date","Online"];
  const lines=[head.join(",")];
  for(const r of rows){
   const cells=type==="hotspot"
    ? [r.username,r.customer_name,r.phone,r.profile,r.server,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.quota_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"]
-   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
+   : [r.customer_id,r.full_name,r.username,r.phone,r.package_name,r.profile,r.pop_name||"",r.download_bytes,r.upload_bytes,r.total_bytes,r.fup_enabled?r.fup_cycle_bytes:"",r.fup_enabled?r.fup_cap_bytes:"",r.fup_percent==null?"":r.fup_percent,r.fup_throttled?"Throttled (FUP)":(r.fup_enabled?"FUP on":""),r.active_days,r.last_usage_date||"",r.is_online?"Online":"Offline"];
   lines.push(cells.map(csvCell).join(","));
  }
  return lines.join("\r\n")+"\r\n";
