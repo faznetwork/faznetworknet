@@ -195,7 +195,7 @@ test("customer creation and edit preserve SQL parameter slots (ONU fields stay n
   assert.doesNotMatch(customerController, /c\.phone,c\.onu_mac,c\.router_mac/);
   assert.doesNotMatch(customerController, /onuMac:clean\(customer\.onu_mac/);
   assert.doesNotMatch(customerController, /oltPonPort:clean\(customer\.olt_pon_port/);
-  assert.match(customerController, /routerMac=clean\(body\.routerMac\|\|row\.router_mac,100\)/);
+  assert.match(customerController, /routerMac=hasOwn\(\"routerMac\"\)\?clean\(body\.routerMac,100\):clean\(row\.router_mac,100\)/);
   assert.match(customerController, /callerId:routerMac\|\|undefined/);
   assert.match(customerController, /FROM transactions/);
   assert.match(customerController, /billing_status/);

@@ -181,7 +181,7 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(mt, /createTempDstNat/);
   assert.match(mt, /faz-temp-forward:/);
   const profile = read("views/customer-profile.ejs");
-  assert.match(profile, /router-remote\.js\?v=pr1-router-remote-20261213/);
+  assert.match(profile, /router-remote\.js\?v=fix-c360-router-remote-20261214/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
   assert.match(admin, /admin-app\.js\?v=pr1-router-remote-20261213/);
@@ -209,4 +209,51 @@ test("regression: Customer 360 username key resolves (not numeric id only)", asy
   assert.equal(fwdCall.params[1], 7);
   const ctrl = read("controllers/routerRemoteController.js");
   assert.match(ctrl, /req\.tenantCustomer\?\.id \?\? req\.params\.id/);
+});
+
+test("state: live IP first, saved remote_address fallback, default port 8080", async () => {
+  const live = await svc.getCustomerRemoteState(mockDb({
+    customer: { id: 7, username: "cust1", status: "active", router_remote_port: null,
+      router_remote_protocol: "https", router_brand: null, remote_address: "10.99.0.9" }
+  }).query, 1, 7);
+  assert.equal(live.directIp, "10.20.0.5");
+  assert.equal(live.directUrl, "https://10.20.0.5:8080");
+  assert.equal(live.customer.effectiveRemotePort, 8080);
+
+  const offline = await svc.getCustomerRemoteState(mockDb({
+    session: null,
+    customer: { id: 7, username: "cust1", status: "active", router_remote_port: 8888,
+      router_remote_protocol: "http", router_brand: null, remote_address: "10.99.0.9" }
+  }).query, 1, 7);
+  assert.equal(offline.online, false);
+  assert.equal(offline.liveIp, null);
+  assert.equal(offline.directIp, "10.99.0.9");
+  assert.equal(offline.directUrl, "http://10.99.0.9:8888");
+
+  const noIp = await svc.getCustomerRemoteState(mockDb({
+    session: null,
+    customer: { id: 7, username: "cust1", status: "active", router_remote_port: null,
+      router_remote_protocol: "http", router_brand: null, remote_address: "bad" }
+  }).query, 1, 7);
+  assert.equal(noIp.directUrl, null);
+});
+
+test("UI: top action buttons + temp modal, no bottom card section", () => {
+  const js = read("public/js/router-remote.js");
+  assert.match(js, /customer360-action-dock/);
+  assert.match(js, /accessRouterBtn/);
+  assert.match(js, /tempLinkBtn/);
+  assert.match(js, /router_remote_access_router/);
+  assert.match(js, /tempLinkModal/);
+  assert.match(js, /router_remote_close_now/);
+  assert.match(js, /router_remote_not_configured/);
+  assert.doesNotMatch(js, /routerRemoteCard/);
+  assert.doesNotMatch(js, /Save remote settings|router_remote_save"/);
+  const profile = read("views/customer-profile.ejs");
+  assert.doesNotMatch(profile, /routerRemoteCard|Router Remote Access/);
+  const en = JSON.parse(read("public/locales/en.json"));
+  const bn = JSON.parse(read("public/locales/bn.json"));
+  for (const key of ["router_remote_access_router", "router_remote_temp_link_short", "router_remote_saved_ip"]) {
+    assert.ok(en[key] && bn[key], key);
+  }
 });

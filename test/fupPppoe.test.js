@@ -311,3 +311,27 @@ test('override wiring: schema, init, API routes, 360 UI, locales', () => {
     assert.ok(en[k] && bn[k], k);
   }
 });
+
+test('FUP save SQL: no parameter reused across SET target and CASE (inconsistent types 503)', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const ctrl = read('controllers/customerController.js');
+  // Root cause of the live 503: fup_override_mode=$1 (varchar SET target)
+  // plus CASE WHEN $1='exempt' (text comparison) in one statement.
+  assert.ok(!ctrl.includes("fup_manual_forced=CASE WHEN $1='exempt'"), 'mode param must not be reused in CASE');
+  assert.ok(ctrl.includes("fup_manual_forced=CASE WHEN $8='exempt'"), 'CASE uses duplicated mode param $8');
+  assert.ok(ctrl.includes('[mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode]'), 'mode passed twice');
+  // Lookup accepts numeric codes (10009) and text usernames: key is cast
+  // to text in both branches so $1 has one deduced type.
+  assert.ok(ctrl.includes('c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)'), 'id/username lookup casts $1::text');
+  // Same anti-pattern must not exist in accounting/VAT/SaaS SQL: a param
+  // that is a SET target and also a CASE WHEN comparison in one statement.
+  for (const f of ['controllers/glController.js', 'controllers/taxController.js', 'controllers/saasBillingController.js',
+    'services/glService.js', 'services/invoiceService.js', 'services/saasBillingService.js']) {
+    const src = read(f);
+    for (const m of src.matchAll(/SET\s+([a-z_]+)=\$(\d+)[^;"]*CASE WHEN \$\2\b/gi)) {
+      assert.fail(`${f}: $${m[2]} reused as SET target and CASE comparison`);
+    }
+  }
+  assert.ok(read('controllers/saasBillingController.js').includes('$2::bigint = 1 OR i.tenant_id = $2::bigint'));
+  assert.ok(read('services/glService.js').includes('SELECT $1::bigint, $2::bigint, id, $4::bigint, $5::bigint'));
+});
