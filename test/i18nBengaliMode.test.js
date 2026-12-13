@@ -189,5 +189,12 @@ test("MikroTik section strings have en/bn keys and are wired", () => {
     assert.ok(app.includes(`mt('${k}'`), `${k} wired in admin-app.js`);
   }
   const admin = fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8");
-  assert.match(admin, /admin-app\.js\?v=mikrotik-bn-20261213/);
+  assert.match(admin, /admin-app\.js\?v=mikrotik-fix-20261213/);
+});
+
+test("loadDevices esc defined before first use (no TDZ blank page)", () => {
+  const fs = require("node:fs"); const path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "public", "js", "admin-app.js"), "utf8");
+  const fn = src.slice(src.indexOf("async function loadDevices()"));
+  assert.ok(fn.indexOf("const esc = escapeHtml;") < fn.indexOf("esc(mt('mikrotik_loading'"));
 });
