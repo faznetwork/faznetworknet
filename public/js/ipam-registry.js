@@ -11,7 +11,7 @@
   }
   function mount() {
     const shell = document.querySelector(".ipam-shell");
-    if (!shell || document.getElementById("ipamRegistrySection")) return;
+    if (!shell || shell.querySelector(".ipam-loading") || document.getElementById("ipamRegistrySection")) return; // wait for pools render; mounting into loading shell gets wiped
     const sec = document.createElement("section");
     sec.id = "ipamRegistrySection";
     sec.className = "card border-0 shadow-sm mt-3";
@@ -48,7 +48,7 @@
           " · " + esc(t("ipam_subnets", "Subnets")) + ": " + esc(v.subnets.map((s) => s.cidr).join(", ") || "—") +
           " · " + esc(t("ipam_observed", "Observed")) + ": " + esc(v.observed.length) + "</div>").join("") ||
           esc(t("ipam_no_vlans", "No VLANs found."));
-      } catch (e) { msg.className = "small mb-2 text-danger"; msg.textContent = e.message; }
+      } catch (e) { msg.className = "small mb-2 text-danger"; msg.textContent = e.message; const vr = sec.querySelector("#ipamVlanRows"); if (vr) vr.textContent = e.message; }
     }
     sec.querySelector("#ipamSubnetForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();

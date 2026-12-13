@@ -77,5 +77,19 @@ test("ipam i18n parity + UI wiring", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   for (const k of ["ipam_registry", "ipam_free_finder", "ipam_vlan_registry"]) assert.ok(en[k] && bn[k], k);
   const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.match(admin, /ipam-registry\.js\?v=area4-20261213/);
+  assert.match(admin, /ipam-registry\.js\?v=fix-ipam-mt-20261213/);
+});
+
+test("regression: mt helper is shared scope for MikroTik + IPAM loaders", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "public", "js", "admin-app.js"), "utf8");
+  const defs = [...app.matchAll(/const mt = \(key, fallback\)/g)];
+  assert.equal(defs.length, 1, "mt must be defined exactly once");
+  const defAt = defs[0].index;
+  assert.ok(defAt < app.indexOf("async function loadDevices()"), "mt defined before MikroTik loader");
+  assert.ok(defAt < app.indexOf("async function loadIpPools()"), "mt defined before IPAM loader");
+  const ipam = app.slice(app.indexOf("async function loadIpPools()"));
+  assert.match(ipam, /mt\('mikrotik_delete', 'Delete'\)/, "IPAM delete button uses mt in scope");
+  const reg = fs.readFileSync(path.join(__dirname, "..", "public", "js", "ipam-registry.js"), "utf8");
+  assert.match(reg, /ipam-loading/, "registry waits for pools render before mounting");
+  assert.match(reg, /\/api\/ip-pools\/ipam\/vlans/, "registry loads VLANs");
 });

@@ -192,7 +192,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('cpFupBox'));
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=area4-fup-20261213'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fix-ipam-mt-20261213'));
   assert.ok(read('views/customer-dashboard.ejs').includes('fupHtml'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
