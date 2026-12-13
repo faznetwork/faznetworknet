@@ -114,10 +114,13 @@ function isOwnRuleComment(comment, token) {
 }
 
 async function getCustomerRemoteState(query, tenantId, customerId) {
+  // Customer 360 URLs carry the PPPoE username (admin-app links use
+  // username), so accept id-or-username exactly like usage-records/FUP.
   const customerRes = await query(
     `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand
-       FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1`,
-    [customerId, tenantId]
+       FROM customers
+      WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1`,
+    [String(customerId), tenantId]
   );
   const customer = customerRes.rows?.[0];
   if (!customer) throw fail("Customer not found.", 404, "CUSTOMER_NOT_FOUND");
@@ -140,7 +143,7 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
          FROM router_temp_forwards
         WHERE tenant_id=$1 AND customer_id=$2 AND status='active' AND expires_at > NOW()
         ORDER BY expires_at DESC LIMIT 1`,
-      [tenantId, customerId]
+      [tenantId, customer.id]
     )
   ]);
   const liveIp = sessionRes.rows?.[0]?.address || null;
@@ -188,9 +191,9 @@ async function updateCustomerRemoteSettings(query, tenantId, customerId, body) {
   const result = await query(
     `UPDATE customers
         SET router_remote_port=$1, router_remote_protocol=$2, router_brand=$3, updated_at=NOW()
-      WHERE id=$4 AND tenant_id=$5
+      WHERE (id::text=$4 OR LOWER(username)=LOWER($4)) AND tenant_id=$5
       RETURNING id, router_remote_port, router_remote_protocol, router_brand`,
-    [settings.router_remote_port, settings.router_remote_protocol, settings.router_brand, customerId, tenantId]
+    [settings.router_remote_port, settings.router_remote_protocol, settings.router_brand, String(customerId), tenantId]
   );
   if (!result.rows?.[0]) throw fail("Customer not found.", 404, "CUSTOMER_NOT_FOUND");
   return result.rows[0];
@@ -260,7 +263,7 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',$11,$12)
        RETURNING id, expires_at, created_at`,
       [
-        tenantId, customerId, state.router.id, state.router.publicAccessHost, publicPort,
+        tenantId, state.customer.id, state.router.id, state.router.publicAccessHost, publicPort,
         state.liveIp, state.customer.routerRemotePort, state.customer.routerRemoteProtocol,
         rule?.id || null, token, createdBy || null, expiresAt.toISOString()
       ]
@@ -285,9 +288,11 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
 
 async function closeTempForward({ query, tenantId, customerId, forwardId, mikrotik, status = "closed" }) {
   const result = await query(
-    `SELECT id, mikrotik_rule_id, comment_token FROM router_temp_forwards
-      WHERE id=$1 AND tenant_id=$2 AND customer_id=$3 AND status='active' LIMIT 1`,
-    [forwardId, tenantId, customerId]
+    `SELECT f.id, f.mikrotik_rule_id, f.comment_token FROM router_temp_forwards f
+       JOIN customers c ON c.id=f.customer_id AND c.tenant_id=f.tenant_id
+      WHERE f.id=$1 AND f.tenant_id=$2
+        AND (c.id::text=$3 OR LOWER(c.username)=LOWER($3)) AND f.status='active' LIMIT 1`,
+    [forwardId, tenantId, String(customerId)]
   );
   const row = result.rows?.[0];
   if (!row) throw fail("Temporary link not found or already closed.", 404, "TEMP_FORWARD_NOT_FOUND");
