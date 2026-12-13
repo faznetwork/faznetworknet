@@ -293,9 +293,12 @@ test('override wiring: schema, init, API routes, 360 UI, locales', () => {
     assert.ok(init.includes(col), 'init ' + col);
   }
   const routes = read('routes/customerRoutes.js');
-  assert.ok(routes.includes("router.put('/:id/fup',requireCustomerOwnership,requireAdminOnly,controller.updateCustomerFup)"));
-  assert.ok(routes.includes("router.post('/:id/fup/apply',requireCustomerOwnership,requireAdminOnly,controller.applyCustomerFupNow)"));
-  assert.ok(routes.includes("router.post('/:id/fup/restore',requireCustomerOwnership,requireAdminOnly,controller.restoreCustomerFupSpeed)"));
+  // PR3 entitlement guard: FUP override routes require the tenant's 'fup'
+  // feature before ownership/admin checks.
+  assert.ok(routes.includes("const requireFup=require('../services/tenantEntitlementService').requireFeature('fup');"));
+  assert.ok(routes.includes("router.put('/:id/fup',requireFup,requireCustomerOwnership,requireAdminOnly,controller.updateCustomerFup)"));
+  assert.ok(routes.includes("router.post('/:id/fup/apply',requireFup,requireCustomerOwnership,requireAdminOnly,controller.applyCustomerFupNow)"));
+  assert.ok(routes.includes("router.post('/:id/fup/restore',requireFup,requireCustomerOwnership,requireAdminOnly,controller.restoreCustomerFupSpeed)"));
   const ctrl = read('controllers/customerController.js');
   for (const a of ['FUP_OVERRIDE_UPDATE', 'FUP_MANUAL_APPLY', 'FUP_MANUAL_RESTORE']) assert.ok(ctrl.includes(a), a);
   assert.ok(ctrl.includes('cannot be restored to full speed'));

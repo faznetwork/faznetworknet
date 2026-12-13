@@ -221,6 +221,7 @@
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
                     <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
                     <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
+                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
                 </ul>
             </li>
 
@@ -1458,6 +1459,7 @@
 <script src="/js/daily-digest-settings.js?v=p0-digest3-20261213" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>
 <script src="/js/ipam-registry.js?v=fix-ipam-mt2-20261213" defer></script>
-<script src="/js/tax-settings.js?v=pr2-vat-20261213" defer></script>
+<script src="/js/tax-settings.js?v=pr3-vat-20261213" defer></script>
+<script src="/js/entitlements-ui.js?v=pr3-entitlements-20261213" defer></script>
 </body>
 </html>

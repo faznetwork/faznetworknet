@@ -2138,3 +2138,58 @@ CREATE TABLE IF NOT EXISTS gl_closed_periods (
   closed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_gl_closed_periods ON gl_closed_periods (tenant_id, period_key);
+
+-- PR3: SaaS self-service billing. Root-scoped platform tables (tenant_id =
+-- subject tenant); deliberately NOT tenantSqlScope-registered, same as
+-- tenant_subscription_payments. Queries bind tenant_id explicitly.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS owner_phone VARCHAR(40);
+CREATE TABLE IF NOT EXISTS tenant_usage_snapshots (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  snapshot_date DATE NOT NULL,
+  active_subscribers INTEGER NOT NULL DEFAULT 0,
+  total_customers INTEGER NOT NULL DEFAULT 0,
+  routers INTEGER NOT NULL DEFAULT 0,
+  plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+  monthly_fee_cents BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_usage_snapshot_day ON tenant_usage_snapshots (tenant_id, snapshot_date);
+CREATE INDEX IF NOT EXISTS idx_tenant_usage_snapshot_date ON tenant_usage_snapshots (snapshot_date DESC);
+CREATE TABLE IF NOT EXISTS tenant_invoices (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  invoice_number VARCHAR(40) UNIQUE,
+  plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL,
+  plan_name VARCHAR(120),
+  kind VARCHAR(20) NOT NULL DEFAULT 'renew' CHECK (kind IN ('renew','upgrade','downgrade')),
+  period_start TIMESTAMPTZ, period_end TIMESTAMPTZ,
+  days INTEGER NOT NULL DEFAULT 30 CHECK (days >= 1),
+  subtotal_cents BIGINT NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
+  proration_credit_cents BIGINT NOT NULL DEFAULT 0 CHECK (proration_credit_cents >= 0),
+  total_cents BIGINT NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+  paid_cents BIGINT NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','void')),
+  payment_method VARCHAR(40), payment_ref VARCHAR(120),
+  due_at TIMESTAMPTZ, paid_at TIMESTAMPTZ,
+  snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_invoices_tenant ON tenant_invoices (tenant_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tenant_invoices_status_due ON tenant_invoices (status, due_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_invoices_payment_ref
+  ON tenant_invoices (payment_method, payment_ref) WHERE payment_ref IS NOT NULL AND status = 'paid';
+CREATE TABLE IF NOT EXISTS tenant_billing_events (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  invoice_id BIGINT REFERENCES tenant_invoices(id) ON DELETE SET NULL,
+  event_type VARCHAR(40) NOT NULL,
+  stage VARCHAR(40), channel VARCHAR(20), period_key VARCHAR(40),
+  message TEXT, meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_billing_event_stage
+  ON tenant_billing_events (tenant_id, event_type, stage, channel, period_key)
+  WHERE stage IS NOT NULL AND period_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_tenant_billing_events_tenant ON tenant_billing_events (tenant_id, created_at DESC);

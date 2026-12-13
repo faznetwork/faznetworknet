@@ -1,0 +1,23 @@
+<!doctype html>
+<% const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{}; const brandName=String(brand.company_name||"FAZ NETWORK"); %>
+<html lang="en"><head>
+<script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><%= brandName %> · Billing &amp; Plan</title>
+<link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+<script src="/js/i18n.js"></script>
+<style>body{font-family:Inter,system-ui,sans-serif}.wrap{max-width:1200px}.metric strong{display:block;font-size:1.4rem}</style>
+</head><body>
+<header class="border-bottom py-3"><div class="container wrap d-flex justify-content-between align-items-center">
+<div class="fw-bold fs-5"><%= brandName %> · <span data-key="billing_plan">Billing &amp; Plan</span></div>
+<a href="/admin" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Admin Panel</a>
+</div></header>
+<main class="container wrap py-4">
+<div id="billMsg"></div>
+<div id="billMetrics" class="row g-3 mb-3"></div>
+<div id="billContent"><div class="card"><div class="card-body text-secondary">Loading…</div></div></div>
+</main>
+<script src="/js/saas-billing.js?v=pr3-saas-20261213"></script>
+</body></html>

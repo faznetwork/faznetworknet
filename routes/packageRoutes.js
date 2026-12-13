@@ -1,11 +1,13 @@
 const express=require("express");
 const controller=require("../controllers/packageController");
+const {requireFeatureWhen}=require("../services/tenantEntitlementService");
 const router=express.Router();
+const fupGuard=requireFeatureWhen("fup",(req)=>{const b=req.body||{};return b.fupEnabled===true||b.fupEnabled==="true"||b.fup_enabled===true;});
 router.get("/",controller.list);
 router.get("/pools",controller.pools);
-router.post("/",controller.create);
-router.post("/save",controller.savePlan);
-router.put("/:id",controller.update);
+router.post("/",fupGuard,controller.create);
+router.post("/save",fupGuard,controller.savePlan);
+router.put("/:id",fupGuard,controller.update);
 router.delete("/:id",controller.remove);
 router.post("/delete",controller.deletePlan||controller.remove);
 router.post("/sync",controller.sync);

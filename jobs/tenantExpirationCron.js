@@ -1,16 +1,40 @@
 "use strict";
 
+// PR3 dunning ladder: T-7 / T-3 / T-0 warnings, +3 grace notice,
+// +7 suspend. Each stage+channel is sent once per expiry period
+// (tenant_billing_events unique guard). Email always; WhatsApp when the
+// tenant has an owner/support phone and the root session is linked.
+
 const db = require("../db");
 const emailService = require("../services/emailService");
+const tenantContext = require("../services/tenantContext");
+const billing = require("../services/saasBillingService");
 const { invalidateTenantCache } = require("../middleware/tenantResolver");
 
 const TENANT_EXPIRY_LOCK_KEY = 20261211;
 let running = false;
 
+const STAGE_TEXT = {
+  warn_7: "expires in about 7 days",
+  warn_3: "expires in about 3 days",
+  expired_0: "has expired today. You are in the 7-day grace period",
+  grace_3: "expired 3 days ago. Grace ends in 4 days, then the workspace will be suspended",
+  suspend: "has been suspended after the grace period. Open Billing & Plan to pay and reactivate instantly"
+};
+
+async function defaultWhatsappSend({ to, message }) {
+  const whatsapp = require("../services/whatsappService");
+  return tenantContext.runWithTenant(1, () =>
+    whatsapp.sendMessage({ to, message, event: "saas_dunning", userType: "admin" })
+  );
+}
+
 async function runTenantExpiration({
   query = db.query.bind(db),
   emailSvc = emailService,
-  skipLock = false
+  whatsappSend = defaultWhatsappSend,
+  skipLock = false,
+  now = new Date()
 } = {}) {
   if (running) return { skipped: true };
   running = true;
@@ -34,57 +58,75 @@ async function runTenantExpiration({
       }
     }
 
-    // 1. Send 3-day expiry warning emails
-    const expiringSoon = await query(
-      `SELECT id, name, slug, owner_email, expires_at, plan_name
-         FROM tenants
-        WHERE is_root = FALSE
-          AND status IN ('active', 'trial')
-          AND expires_at > NOW()
-          AND expires_at <= NOW() + INTERVAL '3 days'
-          AND (expiry_warned_at IS NULL OR expiry_warned_at < expires_at - INTERVAL '4 days')
-        ORDER BY id ASC`
-    );
+    const due = await tenantContext.runUnscoped(() => query(
+      `SELECT t.id, t.name, t.slug, t.owner_email, t.owner_phone, t.expires_at, t.plan_name, t.status,
+              (SELECT value FROM tenant_settings WHERE tenant_id = t.id AND key = 'support_phone' LIMIT 1) AS support_phone
+         FROM tenants t
+        WHERE t.is_root = FALSE
+          AND t.status IN ('active', 'trial')
+          AND t.expires_at <= NOW() + INTERVAL '7 days'
+        ORDER BY t.id ASC`
+    ));
 
-    for (const tenant of expiringSoon.rows || []) {
+    for (const tenant of due.rows || []) {
+      const stageInfo = billing.dunningStage(tenant.expires_at, now);
+      if (!stageInfo) continue;
+      const { stage } = stageInfo;
+      const periodKey = new Date(tenant.expires_at).toISOString().slice(0, 10);
+      const expText = new Date(tenant.expires_at).toLocaleDateString("en-GB", {
+        timeZone: "Asia/Dhaka", dateStyle: "medium"
+      });
+      const text = `Hello,\n\nYour ISP SaaS workspace "${tenant.name}" (${tenant.plan_name}) ${STAGE_TEXT[stage]} (expiry ${expText}).\n\nRenew in Admin -> Billing & Plan: pay online, or Send Money with reference "${tenant.slug}".`;
+
+      // Email (once per stage+period; event insert is the claim).
       try {
-        const expText = new Date(tenant.expires_at).toLocaleDateString("en-GB", {
-          timeZone: "Asia/Dhaka",
-          dateStyle: "medium"
-        });
-        await emailSvc.sendEmail({
-          to: tenant.owner_email,
-          subject: `Action Required: ${tenant.name} workspace expires on ${expText}`,
-          text: `Hello,\n\nYour ISP SaaS workspace "${tenant.name}" (${tenant.plan_name}) will expire on ${expText}. Please renew your subscription to avoid automatic suspension.`,
-          html: `<p>Hello,</p><p>Your ISP SaaS workspace <strong>${tenant.name}</strong> (${tenant.plan_name}) will expire on <strong>${expText}</strong>.</p><p>Please renew your subscription to avoid automatic suspension.</p>`
-        });
-        await query("UPDATE tenants SET expiry_warned_at = NOW(), updated_at = NOW() WHERE id = $1", [
-          tenant.id
-        ]);
-        warned += 1;
+        const claim = await tenantContext.runUnscoped(() => billing.recordEvent({ query }, {
+          tenantId: tenant.id, eventType: "dunning", stage, channel: "email", periodKey, message: text
+        }));
+        if (claim) {
+          await emailSvc.sendEmail({
+            to: tenant.owner_email,
+            subject: `Subscription ${stage === "suspend" ? "suspended" : "renewal reminder"}: ${tenant.name} (${expText})`,
+            text,
+            html: `<p>${text.replace(/\n/g, "<br>")}</p>`
+          });
+          warned += 1;
+        }
       } catch (err) {
         failed += 1;
-        console.warn(`[TENANT EXPIRY] Warning email failed for tenant #${tenant.id}:`, err?.message || err);
+        console.warn(`[TENANT EXPIRY] Dunning email failed for tenant #${tenant.id}:`, err?.message || err);
+      }
+
+      // WhatsApp (best effort, once per stage+period).
+      const phone = String(tenant.owner_phone || tenant.support_phone || "").replace(/\D/g, "");
+      if (phone.length >= 11) {
+        try {
+          const claim = await tenantContext.runUnscoped(() => billing.recordEvent({ query }, {
+            tenantId: tenant.id, eventType: "dunning", stage, channel: "whatsapp", periodKey, message: text
+          }));
+          if (claim) await whatsappSend({ to: phone, message: text });
+        } catch (err) {
+          console.warn(`[TENANT EXPIRY] Dunning WhatsApp failed for tenant #${tenant.id}:`, err?.message || err);
+        }
+      }
+
+      if (stage === "suspend") {
+        const upd = await tenantContext.runUnscoped(() => query(
+          "UPDATE tenants SET status = 'suspended', updated_at = NOW() WHERE id = $1 AND status IN ('active','trial') RETURNING id",
+          [tenant.id]
+        ));
+        if (upd.rows?.length) suspended += 1;
+      } else {
+        await tenantContext.runUnscoped(() => query(
+          "UPDATE tenants SET expiry_warned_at = NOW(), updated_at = NOW() WHERE id = $1",
+          [tenant.id]
+        )).catch(() => {});
       }
     }
 
-    // 2. Auto-suspend expired non-root tenants
-    const expiredRes = await query(
-      `UPDATE tenants
-          SET status = 'suspended',
-              updated_at = NOW()
-        WHERE is_root = FALSE
-          AND status IN ('active', 'trial')
-          AND expires_at <= NOW()
-        RETURNING id, slug, name`
-    );
-    suspended = (expiredRes.rows || []).length;
-    if (suspended > 0) {
-      invalidateTenantCache();
-    }
-
+    if (suspended > 0) invalidateTenantCache();
     if (warned || suspended || failed) {
-      console.log(`[TENANT EXPIRY] warned=${warned} suspended=${suspended} failed=${failed}`);
+      console.log(`[TENANT EXPIRY] dunning warned=${warned} suspended=${suspended} failed=${failed}`);
     }
     return { warned, suspended, failed };
   } catch (error) {
@@ -109,4 +151,4 @@ function startTenantExpirationCron() {
   );
 }
 
-module.exports = { runTenantExpiration, startTenantExpirationCron };
+module.exports = { runTenantExpiration, startTenantExpirationCron, STAGE_TEXT };

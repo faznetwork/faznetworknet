@@ -4,6 +4,7 @@ const express = require("express");
 const rateLimiter = require("../middleware/postgresRateLimiter");
 const { requireRole } = require("../middleware/rbac");
 const controller = require("../controllers/saasTenantController");
+const billingController = require("../controllers/saasBillingController");
 const { requireStepUp } = require("../middleware/stepUp");
 
 const router = express.Router();
@@ -16,6 +17,14 @@ router.post("/invite/accept", rateLimiter.adminLogin, controller.acceptInviteApi
 
 // Authenticated tenant workspace quota & onboarding checklist
 router.get("/workspace-status", requireRole(["super_admin", "admin", "staff"]), controller.workspaceStatus);
+
+// Tenant-facing Billing & Plan (own workspace only; root sees overview)
+router.get("/billing/me", requireRole(["super_admin", "tenant_admin", "admin"]), billingController.billingMe);
+router.post("/billing/invoice", requireRole(["super_admin", "tenant_admin", "admin"]), billingController.createInvoice);
+router.post("/billing/checkout", requireRole(["super_admin", "tenant_admin", "admin"]), rateLimiter.publicPayment, billingController.checkout);
+router.post("/billing/claim-mfs", requireRole(["super_admin", "tenant_admin", "admin"]), rateLimiter.publicPayment, billingController.claimMfs);
+router.get("/billing/invoices/:id/pdf", requireRole(["super_admin", "tenant_admin", "admin"]), billingController.invoicePdf);
+router.get("/billing/overview", requireRole(["super_admin"]), controller.requireRootTenant, billingController.overview);
 
 // Root platform super_admin-only SaaS plans CRUD
 router.use("/plans", requireRole(["super_admin"]), controller.requireRootTenant);
