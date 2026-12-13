@@ -77,18 +77,31 @@ test("ipam i18n parity + UI wiring", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   for (const k of ["ipam_registry", "ipam_free_finder", "ipam_vlan_registry"]) assert.ok(en[k] && bn[k], k);
   const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.match(admin, /ipam-registry\.js\?v=fix-ipam-mt-20261213/);
+  assert.match(admin, /ipam-registry\.js\?v=fix-ipam-mt2-20261213/);
 });
 
 test("regression: mt helper is shared scope for MikroTik + IPAM loaders", () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "public", "js", "admin-app.js"), "utf8");
-  const defs = [...app.matchAll(/const mt = \(key, fallback\)/g)];
-  assert.equal(defs.length, 1, "mt must be defined exactly once");
-  const defAt = defs[0].index;
-  assert.ok(defAt < app.indexOf("async function loadDevices()"), "mt defined before MikroTik loader");
+  // Brace-depth scope analysis (strings/comments stripped): mt must be
+  // declared at the SAME depth as both loader functions (top level = 0),
+  // not nested inside one loader. Order-only checks missed this before.
+  const stripped = app
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length))
+    .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, (m) => m.replace(/[^\n]/g, " "));
+  const depthAt = (idx) => {
+    let d = 0;
+    for (let i = 0; i < idx; i++) { if (stripped[i] === "{") d++; else if (stripped[i] === "}") d--; }
+    return d;
+  };
+  const defAt = app.indexOf("window.mt = window.mt ||");
+  assert.ok(defAt >= 0, "mt assigned to window (truly global)");
+  assert.equal(depthAt(defAt), 0, "mt declared at top-level scope");
+  assert.equal(depthAt(app.indexOf("async function loadDevices()")), 0, "loadDevices top-level");
+  assert.equal(depthAt(app.indexOf("async function loadIpPools()")), 0, "loadIpPools top-level");
   assert.ok(defAt < app.indexOf("async function loadIpPools()"), "mt defined before IPAM loader");
   const ipam = app.slice(app.indexOf("async function loadIpPools()"));
-  assert.match(ipam, /mt\('mikrotik_delete', 'Delete'\)/, "IPAM delete button uses mt in scope");
+  assert.match(ipam, /window\.mt\('mikrotik_delete', 'Delete'\)/, "IPAM delete uses window.mt");
   const reg = fs.readFileSync(path.join(__dirname, "..", "public", "js", "ipam-registry.js"), "utf8");
   assert.match(reg, /ipam-loading/, "registry waits for pools render before mounting");
   assert.match(reg, /\/api\/ip-pools\/ipam\/vlans/, "registry loads VLANs");
