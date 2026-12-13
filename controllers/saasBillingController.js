@@ -175,7 +175,7 @@ async function invoicePdf(req, res) {
     const found = await tenantContext.runUnscoped(() => db.query(
       `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email
          FROM tenant_invoices i JOIN tenants t ON t.id = i.tenant_id
-        WHERE i.id = $1 AND ($2 = 1 OR i.tenant_id = $2) LIMIT 1`,
+        WHERE i.id = $1 AND ($2::bigint = 1 OR i.tenant_id = $2::bigint) LIMIT 1`,
       [invoiceId, tenantId]
     ));
     const invoice = found.rows?.[0];

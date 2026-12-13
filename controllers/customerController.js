@@ -1600,7 +1600,15 @@ async function updateCustomer(req,res){
       current=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
       if(!current.rows.length)return res.status(409).json({success:false,message:"Could not create the Billing Panel record for this MikroTik customer. Check for a duplicate username or database constraint."});
     }
-    const row=current.rows[0],username=clean(body.username||row.username,100),fullName=clean(body.fullName||body.name||row.full_name,200),phone=clean(body.phone||row.phone,40);
+    const row=current.rows[0],username=clean(body.username||row.username,100);
+    const hasBodyKey=(key)=>Object.prototype.hasOwnProperty.call(body,key);
+    // A field that was sent empty is an explicit edit, never a silent
+    // fallback to the stored value: required fields reject, optional
+    // fields clear. Only absent keys keep the stored value.
+    if((hasBodyKey("fullName")||hasBodyKey("name"))&&!clean(body.fullName||body.name,200))return res.status(400).json({success:false,message:"Full name is required."});
+    if(hasBodyKey("phone")&&!clean(body.phone,40))return res.status(400).json({success:false,message:"Phone number is required."});
+    if(hasBodyKey("phone")&&clean(body.phone,40)&&!normalizeVerificationPhone(body.phone))return res.status(400).json({success:false,message:"Enter a valid Bangladesh mobile number (01XXXXXXXXX)."});
+    const fullName=clean(body.fullName||body.name||row.full_name,200),phone=clean(body.phone||row.phone,40);
     let nextPopId=row.pop_id;
     if(hasPopAssignment){
       const targetPop=await db.query("SELECT id,status FROM pops WHERE id=$1 LIMIT 1",[requestedPopId]);
@@ -1627,7 +1635,7 @@ async function updateCustomer(req,res){
     const telegramLink=safeContactLink(telegramRaw,"telegram"),facebookLink=safeContactLink(facebookRaw,"facebook");
     if(telegramRaw&&!telegramLink)return res.status(400).json({success:false,message:"Telegram must be an @username or a valid t.me link."});
     if(facebookRaw&&!facebookLink)return res.status(400).json({success:false,message:"Facebook must be a valid HTTPS Facebook/Messenger link."});
-    const alternativePhone=clean(body.alternativePhone||body.alternative_phone||row.alternative_phone,40);
+    const alternativePhone=(hasOwn("alternativePhone")||hasOwn("alternative_phone"))?clean(body.alternativePhone??body.alternative_phone,40):clean(row.alternative_phone,40);
     const billingDateKey=["billing_expiry_date","next_billing_date","expirationDate","expiration_date"].find(hasOwn);
     const rawBillingDate=billingDateKey?body[billingDateKey]:row.expiration_date;
     if(["billing_expiry_date","next_billing_date"].includes(billingDateKey)&&!String(rawBillingDate||"").trim())return res.status(400).json({success:false,message:"Billing expiry date is required."});
@@ -1655,21 +1663,42 @@ async function updateCustomer(req,res){
     if(requestedAccountStatus==="active"&&dateStatus(expirationDate)==="expired")return res.status(409).json({success:false,message:"This expiry date is in the past. Update the expiry date before reactivating the account."});
     const disabled=requestedAccountStatus?["suspended","left"].includes(requestedAccountStatus):body.disabled===undefined?["inactive","suspended","left"].includes(String(row.status||"").toLowerCase()):["true","yes","1"].includes(String(body.disabled).toLowerCase());
     const billingStatus=String(body.billingStatus||body.billing_status||row.billing_status||"unpaid").toLowerCase()==="paid"?"paid":"unpaid";
-    const address=clean(body.installationAddress||body.address||row.installation_address,1000),areaZone=clean(body.areaZone||body.area_zone||row.area_zone,150);
+    const address=(hasOwn("installationAddress")||hasOwn("address"))?clean(body.installationAddress??body.address,1000):clean(row.installation_address,1000);
+    const areaZone=(hasOwn("areaZone")||hasOwn("area_zone"))?clean(body.areaZone??body.area_zone,150):clean(row.area_zone,150);
+    const nid=hasOwn("nid")?clean(body.nid,100):clean(row.nid,100);
+    // Router remote access fields live in Edit Info (Customer 360 top
+    // buttons only open/create links). Validate exactly like the
+    // router-remote settings endpoint; absent keys keep stored values.
+    let routerRemotePort=row.router_remote_port==null?null:Number(row.router_remote_port);
+    if(hasOwn("router_remote_port")||hasOwn("routerRemotePort")){
+      const rawPort=body.router_remote_port??body.routerRemotePort;
+      if(rawPort===null||String(rawPort).trim()==="")routerRemotePort=null;
+      else if(!Number.isInteger(Number(rawPort))||Number(rawPort)<1||Number(rawPort)>65535)return res.status(400).json({success:false,message:"Router remote port must be a whole number between 1 and 65535."});
+      else routerRemotePort=Number(rawPort);
+    }
+    let routerRemoteProtocol=clean(row.router_remote_protocol,10).toLowerCase()||"http";
+    if(hasOwn("router_remote_protocol")||hasOwn("routerRemoteProtocol")){
+      routerRemoteProtocol=clean(body.router_remote_protocol??body.routerRemoteProtocol,10).toLowerCase()||"http";
+      if(!["http","https"].includes(routerRemoteProtocol))return res.status(400).json({success:false,message:"Router remote protocol must be http or https."});
+    }
+    const routerBrand=(hasOwn("router_brand")||hasOwn("routerBrand"))?clean(body.router_brand??body.routerBrand,80):clean(row.router_brand,80);
     const updateLatitude=parseCoordinate(body.latitude,-90,90),updateLongitude=parseCoordinate(body.longitude,-180,180),updateLocationUrl=parseLocationUrl(body.locationUrl??body.location_url);
     if(updateLatitude.invalid||updateLongitude.invalid)return res.status(400).json({success:false,message:"Enter a valid location (latitude -90 to 90, longitude -180 to 180)."});
     if(updateLocationUrl.invalid)return res.status(400).json({success:false,message:"Enter a valid Google Maps link."});
     const latitude=updateLatitude.present?updateLatitude.value:(row.latitude==null?null:Number(row.latitude));
     const longitude=updateLongitude.present?updateLongitude.value:(row.longitude==null?null:Number(row.longitude));
     const locationUrl=updateLocationUrl.present?updateLocationUrl.value:(row.location_url||null);
-    const distributionBox=clean(body.distributionBox||body.distribution_box||body.fiberBox||row.distribution_box||row.fiber_box,150),routerMac=clean(body.routerMac||row.router_mac,100);
+    const distributionBox=(hasOwn("distributionBox")||hasOwn("distribution_box")||hasOwn("fiberBox"))?clean(body.distributionBox??body.distribution_box??body.fiberBox,150):clean(row.distribution_box||row.fiber_box,150);
+    const routerMac=hasOwn("routerMac")?clean(body.routerMac,100):clean(row.router_mac,100);
     const remoteAddressInput=String(body.remoteAddress??body.remote_address??"").trim();
     if((hasOwn("remoteAddress")||hasOwn("remote_address"))&&remoteAddressInput){
       const octets=remoteAddressInput.split(".");
       if(octets.length!==4||!octets.every(part=>/^\d{1,3}$/.test(part)&&Number(part)<=255))return res.status(400).json({success:false,message:"Static IP must be a valid IPv4 address."});
     }
-    const remoteAddress=clean(remoteAddressInput||row.remote_address,100);
-    const onuSerial=clean(body.onuSerial||body.onu_serial||row.onu_serial,150),fiberDropCore=clean(body.fiberDropCore||body.fiber_drop_core||row.fiber_drop_core,80),remarks=clean(body.remarks||body.note||row.remarks,1000);
+    const remoteAddress=(hasOwn("remoteAddress")||hasOwn("remote_address"))?clean(remoteAddressInput,100):clean(row.remote_address,100);
+    const onuSerial=(hasOwn("onuSerial")||hasOwn("onu_serial"))?clean(body.onuSerial??body.onu_serial,150):clean(row.onu_serial,150);
+    const fiberDropCore=(hasOwn("fiberDropCore")||hasOwn("fiber_drop_core"))?clean(body.fiberDropCore??body.fiber_drop_core,80):clean(row.fiber_drop_core,80);
+    const remarks=(hasOwn("remarks")||hasOwn("note"))?clean(body.remarks??body.note,1000):clean(row.remarks,1000);
     const usernameChanged=String(row.username).toLowerCase()!==username.toLowerCase(),packageChanged=String(row.profile||"").toLowerCase()!==profileName.toLowerCase();
     const duplicate=await db.query("SELECT id FROM customers WHERE id<>$1 AND (LOWER(username)=LOWER($2) OR phone=$3) LIMIT 1",[row.id,username,phone]);
     if(duplicate.rows.length)return res.status(409).json({success:false,message:"Another customer already uses this username or phone number."});
@@ -1682,20 +1711,6 @@ async function updateCustomer(req,res){
     const preservePastDueConnection=manualBillingOverride&&billingExpiryOverride;
     const effectiveDisabled=preservePastDueConnection?disabled:(expired||disabled);
     const routerProfile=requestedAccountStatus==="left"?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):preservePastDueConnection?profileName:effectiveProfile(profileName,expirationDate);
-    if(await mikrotikService.testConnection(undefined,SLOW_ROUTER_TIMEOUTS)){
-      if(usernameChanged){
-        const oldSecret=await mikrotikService.getPppoeSecret(previousUsername,SLOW_ROUTER_TIMEOUTS);
-        const newSecret=await mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS);
-        if(oldSecret) await mikrotikService.updateSecretIdentity(previousUsername,{username,password,profile:routerProfile,comment,disabled:effectiveDisabled,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
-        else if(newSecret) await mikrotikService.updateSecret(username,{password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
-        else await mikrotikService.createSecret({username,password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
-      }else{
-        const secret=await mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS);
-        if(secret) await mikrotikService.updateSecret(username,{password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
-        else await mikrotikService.createSecret({username,password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
-      }
-      if(packageChanged){try{await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);}catch(error){console.warn("[CUSTOMER UPDATE] Package change kick warning:",error.message);}}
-    }
     const nextStatus=requestedAccountStatus==="left"?"left":expired?"expired":effectiveDisabled?(requestedAccountStatus==="suspended"?"suspended":"inactive"):"active";
     // Mandatory contact verification: a changed phone/email needs a fresh
     // single-use token; unchanged values keep the stored stamp (NULL for
@@ -1735,13 +1750,38 @@ async function updateCustomer(req,res){
       if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired email verification token. Send a new code and try again." });
       emailVerifiedAt = new Date();
     }
-    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23='left' THEN COALESCE($39,left_note) ELSE NULL END WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null]);
+    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19::text,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23::text,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23::text='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23::text='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23::text='left' THEN COALESCE($39,left_note) ELSE NULL END,nid=$40,router_remote_port=$41,router_remote_protocol=$42,router_brand=$43 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null,nid||null,routerRemotePort,routerRemoteProtocol,routerBrand||null]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
       VALUES ($1,$2,$3,'pppoe',$4,$5,$6,$7,$8::date,$9,$10,CASE WHEN $10::text='paid' THEN $8::date ELSE NULL::date END,NULLIF($11,''),NULLIF($12,''),NOW(),NOW())
       ON CONFLICT(username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,phone=EXCLUDED.phone,expiry_date=EXCLUDED.expiry_date,status=EXCLUDED.status,billing_status=EXCLUDED.billing_status,paid_until=EXCLUDED.paid_until,caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),remote_address=EXCLUDED.remote_address,synced_at=NOW(),updated_at=NOW()`,
       [username,password,routerProfile,effectiveDisabled,comment,phone,String(process.env.ROUTER_HOST||""),expirationDate,nextStatus,nextBillingStatus,routerMac,remoteAddress]);
+    // Panel DB is the source of truth and is already saved above. Router
+    // sync is best-effort afterwards: a slow/unreachable MikroTik must
+    // never block or roll back an Edit Info save (the old order ran up
+    // to three 30s router calls before the UPDATE while the browser
+    // aborted at 8s, so every field looked like it did not update).
+    let routerSyncWarning="";
+    try{
+    if(await mikrotikService.testConnection(undefined,SLOW_ROUTER_TIMEOUTS)){
+      if(usernameChanged){
+        const oldSecret=await mikrotikService.getPppoeSecret(previousUsername,SLOW_ROUTER_TIMEOUTS);
+        const newSecret=await mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS);
+        if(oldSecret) await mikrotikService.updateSecretIdentity(previousUsername,{username,password,profile:routerProfile,comment,disabled:effectiveDisabled,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+        else if(newSecret) await mikrotikService.updateSecret(username,{password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+        else await mikrotikService.createSecret({username,password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+      }else{
+        const secret=await mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS);
+        if(secret) await mikrotikService.updateSecret(username,{password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+        else await mikrotikService.createSecret({username,password,profile:routerProfile,comment,disabled:effectiveDisabled,callerId:routerMac||undefined,remoteAddress,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+      }
+      if(packageChanged){try{await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);}catch(error){console.warn("[CUSTOMER UPDATE] Package change kick warning:",error.message);}}
+    }
+    }catch(routerError){
+      routerSyncWarning="Saved in panel, but MikroTik sync failed: "+(routerError.message||"router unreachable")+". Use Sync to MikroTik to retry.";
+      console.warn("[CUSTOMER UPDATE] Router sync warning:",routerError.message);
+    }
     await recordChurn(req,{customerId:row.id,username,oldStatus:row.status,newStatus:nextStatus,reason:nextStatus==="left"?leftReason:null,note:nextStatus==="left"?leftNote:null});
     if(hasPopAssignment&&Number(row.pop_id)!==Number(nextPopId)){
       await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"POP_REASSIGN",details:{message:"Customer POP assignment changed by administrator.",previousPopId:row.pop_id,nextPopId,actorRole:role},ipAddress:getIpAddress(req)});
@@ -1752,7 +1792,7 @@ async function updateCustomer(req,res){
     const previousStatus=String(row.status||"").toLowerCase();
     if(requestedAccountStatus==="expired"&&previousStatus!=="expired")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"expired",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগের মেয়াদ শেষ হয়েছে। পুনরায় চালু করতে রিনিউ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,new_expiry_date:expirationDate,package:packageDefinition.name}});
     if(requestedAccountStatus==="suspended"&&previousStatus!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:result.rows[0],username,to:result.rows[0].phone||result.rows[0].mobile||result.rows[0].account_phone||result.rows[0].mobile_number||result.rows[0].contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:result.rows[0].full_name||username,username,expiry_date:expirationDate,package:packageDefinition.name}});
-    return res.json({success:true,message:"Customer profile saved and synchronized with MikroTik.",customer:result.rows[0],kicked:packageChanged});
+    return res.json({success:true,message:routerSyncWarning||"Customer profile saved and synchronized with MikroTik.",routerSyncWarning:routerSyncWarning||null,customer:result.rows[0],kicked:packageChanged});
   }catch(error){return errorResponse(res,error);}
 }
 
@@ -1819,7 +1859,7 @@ async function resolveCustomer360(idValue,tenantScope){
   try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
+    customer:{id:customer.id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -2052,7 +2092,7 @@ async function unlockCustomerMac(req,res){
     return res.json({success:true,locked:false,lockedMac:"",previousMac:result.previousMac||null,message:"MAC lock removed. The customer can now connect from a new router — lock it again once the new router is online."});
   }catch(error){return errorResponse(res,error);}
 }
-async function toggleCustomerStatus(req,res){try{const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1,left_at=CASE WHEN $1='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1='active' THEN NULL ELSE left_note END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
+async function toggleCustomerStatus(req,res){try{const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1::text,left_at=CASE WHEN $1::text='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1::text='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1::text='active' THEN NULL ELSE left_note END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
 async function renewCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays);
     // Always restore the configured package profile, never EXPIRED.
     const activeProfile=clean(payload.package?.profileName||payload.customer.profile,100);
@@ -2154,7 +2194,7 @@ async function listPackageChangeRequests(req, res) {
       "LEFT JOIN customers c ON c.id=r.customer_id " +
       "LEFT JOIN packages cp ON cp.id=r.current_package_id " +
       "LEFT JOIN packages rp ON rp.id=r.requested_package_id " +
-      "WHERE ($1::text='all' OR r.status=$1) " +
+      "WHERE ($1::text='all' OR r.status=$1::text) " +
       "AND ($2::text='' OR r.customer_id::text=$2) " +
       "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
       "ORDER BY r.created_at DESC LIMIT 100",
@@ -2274,7 +2314,7 @@ async function listMacResetRequests(req, res) {
       "c.username,c.full_name,c.phone,c.router_mac " +
       "FROM mac_reset_requests r " +
       "LEFT JOIN customers c ON c.id=r.customer_id " +
-      "WHERE ($1::text='all' OR r.status=$1) " +
+      "WHERE ($1::text='all' OR r.status=$1::text) " +
       "AND ($2::text='' OR r.customer_id::text=$2) " +
       "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
       "ORDER BY r.created_at DESC LIMIT 100",
@@ -2957,7 +2997,7 @@ async function downloadTransactionReceiptPdf(req, res) {
 // un-throttled into active internet from here.
 async function loadCustomerFupRow(req){
   const key=clean(req.params.id,100);
-  const result=await db.query("SELECT c.*,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss FROM customers c LEFT JOIN LATERAL (SELECT pk.* FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+  const result=await db.query("SELECT c.*,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss FROM customers c LEFT JOIN LATERAL (SELECT pk.* FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
   return result.rows[0]||null;
 }
 function fupBlocked(row){
@@ -2992,8 +3032,11 @@ async function updateCustomerFup(req,res){
       if(profile.toLowerCase()===clean(row.profile,120).toLowerCase())return res.status(400).json({success:false,message:"FUP throttle profile must differ from the package profile."});
     }
     const previous={mode:row.fup_override_mode||"inherit",customCapBytes:row.fup_custom_cap_bytes,customRateLimit:row.fup_custom_rate_limit,customThrottleProfile:row.fup_custom_throttle_profile,customResetMode:row.fup_custom_reset_mode};
-    await db.query("UPDATE customers SET fup_override_mode=$1,fup_custom_cap_bytes=$2,fup_custom_rate_limit=$3,fup_custom_throttle_profile=$4,fup_custom_reset_mode=$5,fup_manual_forced=CASE WHEN $1='exempt' THEN FALSE ELSE fup_manual_forced END,updated_at=NOW() WHERE id=$6 AND tenant_id=$7",
-      [mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id]);
+    // Mode is passed twice ($1 SET target, $8 CASE comparison): reusing one
+    // parameter in both contexts makes Postgres reject the statement with
+    // "inconsistent types deduced for parameter $1" (varchar vs text).
+    await db.query("UPDATE customers SET fup_override_mode=$1,fup_custom_cap_bytes=$2,fup_custom_rate_limit=$3,fup_custom_throttle_profile=$4,fup_custom_reset_mode=$5,fup_manual_forced=CASE WHEN $8='exempt' THEN FALSE ELSE fup_manual_forced END,updated_at=NOW() WHERE id=$6 AND tenant_id=$7",
+      [mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode]);
     await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_OVERRIDE_UPDATE",details:{message:"Customer FUP override updated to "+mode,username:row.username,previous,next:{mode,customCapBytes:capBytes,customRateLimit:rateLimit,customThrottleProfile:profile,customResetMode:resetMode}},ipAddress:getIpAddress(req)});
     // Exempt restores a throttled line immediately (blocked lines stay
     // quarantined; the evaluator also enforces this every pass).
