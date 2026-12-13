@@ -173,7 +173,31 @@ async function getCustomerUsage(query, customer) {
       };
     })
     .filter((c) => c.current || c.days > 0);
+  // FUP v1: present only when the caller joined the package FUP fields.
+  let fup = null;
+  if (customer.fup_enabled === true && Number(customer.fup_cap_bytes || 0) > 0) {
+    const resetMode = String(customer.fup_reset_mode || 'cycle').toLowerCase();
+    const periodStart = resetMode === 'monthly_1st' ? today.slice(0, 8) + '01' : cycleStart;
+    const periodRows = all.filter((row) => row.date >= periodStart && row.date <= today);
+    const usedBytes = (BigInt(sumBytes(periodRows, 'downloadBytes')) + BigInt(sumBytes(periodRows, 'uploadBytes'))).toString();
+    const capBytes = String(customer.fup_cap_bytes);
+    fup = {
+      enabled: true,
+      capBytes,
+      usedBytes,
+      percentUsed: Math.min(999, Math.round((Number(usedBytes) / Number(capBytes)) * 1000) / 10),
+      warnPercent: customer.fup_warn_percent == null ? 80 : Number(customer.fup_warn_percent),
+      rateLimit: customer.fup_rate_limit || null,
+      resetMode,
+      periodStart,
+      throttled: customer.fup_throttled === true,
+      throttledAt: customer.fup_throttled_at || null,
+    };
+  } else if (customer.fup_throttled === true) {
+    fup = { enabled: false, throttled: true, throttledAt: customer.fup_throttled_at || null, capBytes: null, usedBytes: String(customer.fup_cycle_bytes || 0), percentUsed: null };
+  }
   return {
+    fup,
     customer: { id: customer.id, username: customer.username },
     cycle: { type: cycle, durationDays: customer.billing_duration_days || null, startDate: cycleStart, endDate: expiry, throughDate: today },
     summary,
