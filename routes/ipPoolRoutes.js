@@ -1,7 +1,16 @@
 const express=require("express");
 const controller=require("../controllers/ipPoolController");
+const ipam=require("../controllers/ipamController");
 const router=express.Router();
 router.get("/",controller.list);
+router.get("/ipam/subnets",ipam.listSubnets);
+router.post("/ipam/subnets",ipam.createSubnet);
+router.put("/ipam/subnets/:id",ipam.updateSubnet);
+router.delete("/ipam/subnets/:id",ipam.deleteSubnet);
+router.get("/ipam/free",ipam.freeFinder);
+router.get("/ipam/vlans",ipam.vlanRegistry);
+router.get("/ipam/addresses",ipam.listAddresses);
+router.post("/ipam/addresses",ipam.recordAddress);
 router.post("/sync-to-mikrotik",controller.syncPanelToMikrotik);
 router.post("/sync",controller.syncFromMikrotik);
 router.post("/",controller.create);
