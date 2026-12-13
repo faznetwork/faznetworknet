@@ -16,8 +16,8 @@ const devicesView = adminView.slice(devicesStart, devicesEnd);
 
 test('MikroTik Devices renders Primary / Standby roles and a connection status for every saved router', () => {
   assert.ok(devicesView.includes("const savedRouters = Array.isArray(routerResponse.devices) ? routerResponse.devices : [];"));
-  assert.ok(devicesView.includes('Primary</span>'));
-  assert.ok(devicesView.includes('Standby</span>'));
+  assert.ok(devicesView.includes("mt('mikrotik_primary', 'Primary')"));
+  assert.ok(devicesView.includes("mt('mikrotik_standby', 'Standby')"));
   assert.ok(devicesView.includes('data-router-status'));
   assert.ok(devicesView.includes("savedRouters.map(router =>"));
 });
@@ -45,11 +45,11 @@ test('saved routers can be edited through the existing lifecycle API without UI 
 
 test('gateway summary cards appear above the saved router table', () => {
   const summaryAt = devicesView.indexOf('aria-label="MikroTik gateway summary"');
-  const tableAt = devicesView.indexOf('IP &amp; API Port');
+  const tableAt = devicesView.indexOf("mt('mikrotik_col_ip', 'IP & API Port')");
   assert.ok(summaryAt >= 0 && tableAt > summaryAt, 'gateway counters should sit above the table');
-  assert.ok(devicesView.includes('Saved routers'));
-  assert.ok(devicesView.includes('Active gateway'));
-  assert.ok(devicesView.includes('Standby routers'));
+  assert.ok(devicesView.includes("'Saved routers'"));
+  assert.ok(devicesView.includes("'Active gateway'"));
+  assert.ok(devicesView.includes("'Standby routers'"));
 });
 
 test('MikroTik Management displays only the authoritative saved-gateway list', () => {

@@ -177,3 +177,17 @@ test("customer 360 PDF buttons and reseller password change are translatable", (
   assert.ok(selfCare.includes('data-key="download_invoice"'), "Self-Care must tag the Download PDF Invoice button");
   assert.ok(selfCare.includes('data-key="pay_bill"'), "Self-Care must tag the Pay Bill action");
 });
+
+test("MikroTik section strings have en/bn keys and are wired", () => {
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, "public/locales/en.json"), "utf8"));
+  const bn = JSON.parse(fs.readFileSync(path.join(ROOT, "public/locales/bn.json"), "utf8"));
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort(), "locale parity");
+  const app = fs.readFileSync(path.join(ROOT, "public/js/admin-app.js"), "utf8");
+  const keys = ["mikrotik_management","mikrotik_backups","mikrotik_test","mikrotik_edit","mikrotik_delete","mikrotik_add_router","mikrotik_saved_gateways","mikrotik_col_router","mikrotik_col_status","mikrotik_col_actions","mikrotik_backups_title","mikrotik_backup_now","mikrotik_config_history","mikrotik_close","mikrotik_download","mikrotik_no_backups"];
+  for (const k of keys) {
+    assert.ok(en[k] && bn[k] && en[k] !== bn[k], `${k} translated`);
+    assert.ok(app.includes(`mt('${k}'`), `${k} wired in admin-app.js`);
+  }
+  const admin = fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8");
+  assert.match(admin, /admin-app\.js\?v=mikrotik-bn-20261213/);
+});

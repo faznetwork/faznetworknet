@@ -2,7 +2,7 @@
 
 const db = require("../db");
 const tenantContext = require("../services/tenantContext");
-const { validateSubscription, DEFAULT_SECTIONS } = require("../services/dailyDigestService");
+const { validateSubscription, DEFAULT_SECTIONS, collectDigestStats, buildDigestPreview } = require("../services/dailyDigestService");
 
 const COLUMNS = "id, tenant_id, user_id, channel, send_time, sections, whatsapp_number, email, language, enabled, last_sent_date";
 
@@ -64,4 +64,27 @@ async function updateSubscription(req, res) {
   }
 }
 
-module.exports = { getSubscription, updateSubscription, shape };
+// Read-only preview: tenant-scoped stats + bn/en message, never sends.
+async function previewForTenant(tenantId, userId, query = db.query.bind(db)) {
+  const result = await query(
+    `SELECT ${COLUMNS} FROM report_subscriptions WHERE tenant_id=$1 AND user_id IS NOT DISTINCT FROM $2 LIMIT 1`,
+    [tenantId, userId]
+  );
+  const sub = shape(result.rows[0]);
+  const stats = await collectDigestStats(query, tenantId);
+  return buildDigestPreview(stats, sub.sections, sub.language);
+}
+
+async function getPreview(req, res) {
+  try {
+    const tenantId = tenantContext.getCurrentTenantId();
+    const userId = req.session?.userId || null;
+    const preview = await previewForTenant(tenantId, userId);
+    res.json({ success: true, preview });
+  } catch (e) {
+    console.error("[Digest:preview]", e);
+    res.status(500).json({ success: false, message: "Unable to build daily digest preview." });
+  }
+}
+
+module.exports = { getSubscription, updateSubscription, getPreview, previewForTenant, shape };

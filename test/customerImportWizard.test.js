@@ -122,3 +122,16 @@ test("import locale keys exist with en/bn parity", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.ok(en.customer_import_title && bn.customer_import_title);
 });
+
+test("dry-run invalid payload: row errors, zero inserts (no commit)", async () => {
+  const inserts = [];
+  const { query, calls } = mockQuery({ inserts });
+  const result = await service.validateRows([
+      { fullName: "", phone: "123", username: "", package: "Nope" },
+      { fullName: "Bad Date", phone: "01712345678", username: "baddate", password: "x", package: "Home 500", expiryDate: "99/99/9999" }
+    ], { tenantId: 1, query });
+  assert.equal(result.validCount, 0);
+  assert.equal(result.errorCount, 2);
+  assert.equal(inserts.length, 0);
+  assert.ok(!calls.some((c) => c.sql.includes("INSERT")));
+});
