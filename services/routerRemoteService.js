@@ -11,6 +11,7 @@ const crypto = require("node:crypto");
 const COMMENT_PREFIX = "faz-temp-forward:";
 const MIN_TTL_MINUTES = 15;
 const MAX_TTL_MINUTES = 30;
+const DEFAULT_REMOTE_PORT = 8080;
 
 function fail(message, statusCode = 400, code = "ROUTER_REMOTE_INVALID") {
   return Object.assign(new Error(message), { statusCode, code });
@@ -117,7 +118,7 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
   // Customer 360 URLs carry the PPPoE username (admin-app links use
   // username), so accept id-or-username exactly like usage-records/FUP.
   const customerRes = await query(
-    `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand
+    `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand, remote_address
        FROM customers
       WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1`,
     [String(customerId), tenantId]
@@ -147,6 +148,10 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
     )
   ]);
   const liveIp = sessionRes.rows?.[0]?.address || null;
+  // Live PPPoE session IP first; saved static remote_address only as fallback.
+  const savedIp = isValidIpv4(customer.remote_address) ? String(customer.remote_address).trim() : null;
+  const directIp = isValidIpv4(liveIp) ? liveIp : savedIp;
+  const effectivePort = customer.router_remote_port || DEFAULT_REMOTE_PORT;
   const router = routerRes.rows?.[0] || null;
   const forward = forwardRes.rows?.[0] || null;
   const protocol = customer.router_remote_protocol || "http";
@@ -156,12 +161,15 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
       username: customer.username,
       status: customer.status,
       routerRemotePort: customer.router_remote_port,
+      effectiveRemotePort: effectivePort,
       routerRemoteProtocol: protocol,
       routerBrand: customer.router_brand
     },
     liveIp: isValidIpv4(liveIp) ? liveIp : null,
+    savedIp,
+    directIp,
     online: Boolean(liveIp),
-    directUrl: directUrl({ protocol, ip: liveIp, port: customer.router_remote_port }),
+    directUrl: directUrl({ protocol, ip: directIp, port: effectivePort }),
     router: router
       ? {
           id: router.id,
@@ -216,9 +224,6 @@ async function updateRouterPublicSettings(query, tenantId, routerId, body) {
 // the tenant's active router by the caller).
 async function createTempForward({ query, tenantId, customerId, ttlMinutes, createdBy, mikrotik, now = new Date() }) {
   const state = await getCustomerRemoteState(query, tenantId, customerId);
-  if (!state.customer.routerRemotePort) {
-    throw fail("Set the customer router remote port first.", 400, "ROUTER_REMOTE_PORT_REQUIRED");
-  }
   if (!state.online || !state.liveIp) {
     throw fail("Customer is offline, so there is no live PPPoE IP to forward to.", 409, "CUSTOMER_OFFLINE");
   }
@@ -251,7 +256,7 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
   const rule = await mikrotik.createTempDstNat({
     publicPort,
     targetIp: state.liveIp,
-    targetPort: state.customer.routerRemotePort,
+    targetPort: state.customer.effectiveRemotePort,
     comment
   });
   try {
@@ -264,7 +269,7 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
        RETURNING id, expires_at, created_at`,
       [
         tenantId, state.customer.id, state.router.id, state.router.publicAccessHost, publicPort,
-        state.liveIp, state.customer.routerRemotePort, state.customer.routerRemoteProtocol,
+        state.liveIp, state.customer.effectiveRemotePort, state.customer.routerRemoteProtocol,
         rule?.id || null, token, createdBy || null, expiresAt.toISOString()
       ]
     );
@@ -275,7 +280,7 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
       publicHost: state.router.publicAccessHost,
       publicPort,
       targetIp: state.liveIp,
-      targetPort: state.customer.routerRemotePort,
+      targetPort: state.customer.effectiveRemotePort,
       expiresAt: row.expires_at,
       createdAt: row.created_at,
       ttlMinutes: ttl
@@ -334,6 +339,7 @@ async function cleanupExpiredForTenant({ query, tenantId, mikrotik, now = new Da
 
 module.exports = {
   COMMENT_PREFIX,
+  DEFAULT_REMOTE_PORT,
   MIN_TTL_MINUTES,
   MAX_TTL_MINUTES,
   isValidIpv4,

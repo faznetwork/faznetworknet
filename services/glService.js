@@ -117,7 +117,7 @@ async function postEntry(query, entry = {}) {
   for (const l of lines) {
     const r = await query(
       `INSERT INTO gl_journal_lines (tenant_id, entry_id, account_id, debit_cents, credit_cents)
-       SELECT $1, $2, id, $4, $5 FROM gl_accounts WHERE tenant_id=$1 AND code=$3`,
+       SELECT $1::bigint, $2::bigint, id, $4::bigint, $5::bigint FROM gl_accounts WHERE tenant_id=$1::bigint AND code=$3`,
       [tenantId, entryId, l.code, l.debitCents, l.creditCents]
     );
     if (!r.rowCount) throw glError(`Unknown GL account code ${l.code}.`, 422, "GL_UNKNOWN_ACCOUNT");
