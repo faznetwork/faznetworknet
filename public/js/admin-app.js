@@ -347,6 +347,7 @@
             purgeStuckBackdrops();
             currentCustomerTitleKey = '';
             currentPaymentTitleKey = '';
+            const esc = escapeHtml;
             const mt = (key, fallback) => { const lang = localStorage.getItem('faz_preferred_lang') || 'en'; const dict = (translations && (translations[lang] || translations.en)) || {}; return dict[key] || fallback; };
             setPageTitleSafe(mt('mikrotik_management', 'MikroTik Management'));
             hideAdminViews();
@@ -357,7 +358,6 @@
             dynamic.style.display = 'block';
             dynamic.innerHTML = '<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>' + esc(mt('mikrotik_loading', 'Loading saved MikroTik gateways…')) + '</div></section>';
 
-            const esc = escapeHtml;
             try {
                 const routerResponse = await jsonFetch('/api/mikrotik/devices');
                 if (routerResponse.success === false) {
