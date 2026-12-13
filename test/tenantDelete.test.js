@@ -81,7 +81,7 @@ test("delete route is root super_admin only and UI requires typed slug", () => {
   const root = path.join(__dirname, "..");
   const routes = fs.readFileSync(path.join(root, "routes", "saasTenantRoutes.js"), "utf8");
   assert.match(routes, /router\.use\("\/tenants", requireRole\(\["super_admin"\]\), controller\.requireRootTenant\)/);
-  assert.match(routes, /router\.delete\("\/tenants\/:id", controller\.deleteTenant\)/);
+  assert.match(routes, /router\.delete\("\/tenants\/:id", requireStepUp, controller\.deleteTenant\)/);
   const admin = (fs.readFileSync(path.join(root, "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(admin, /saas-delete-btn/);
   assert.match(admin, /Type the tenant slug/);

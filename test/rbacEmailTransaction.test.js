@@ -54,7 +54,7 @@ test("legacy shared credential binds only to its unique active super-admin datab
   const statements = [];
   db.query = async (sql, args) => {
     statements.push({ sql, args });
-    if (sql.includes("SELECT id,username,role,status FROM admin_users")) {
+    if (sql.includes("SELECT id,username,role,status,totp_enabled FROM admin_users")) {
       return { rows: [{ id: 11, username: "legacy.root", role: "super_admin", status: "active" }] };
     }
     if (sql.includes("UPDATE admin_users SET last_login_at")) return { rows: [], rowCount: 1 };
