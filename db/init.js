@@ -1492,6 +1492,31 @@ async function syncChurnTables() {
   return result;
 }
 
+async function syncFupColumns() {
+  // Area #4 PR2: PPPoE FUP v1 package config + per-customer state.
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_cap_bytes BIGINT",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_rate_limit VARCHAR(100)",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_throttle_profile VARCHAR(120)",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_reset_mode VARCHAR(20) NOT NULL DEFAULT 'cycle'",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_warn_percent INTEGER NOT NULL DEFAULT 80",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_throttled BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_throttled_at TIMESTAMPTZ",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warned_at TIMESTAMPTZ",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_bytes BIGINT NOT NULL DEFAULT 0",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_cycle_start DATE",
+      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_fup_throttled ON customers (tenant_id) WHERE fup_throttled = TRUE"
+    ]) await db.query(sql);
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] FUP sync failed:", error.message);
+  }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1530,7 +1555,8 @@ async function initializeDatabase() {
   await syncBackupHistoryTables();
   await syncChurnTables();
   await syncIpamTables();
+  await syncFupColumns();
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, CREATE_INBOX_SQL };
