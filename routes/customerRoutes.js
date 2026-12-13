@@ -6,6 +6,7 @@ const routerRemoteController=require('../controllers/routerRemoteController');
 const router=express.Router();
 const {loadTenantScope,requireCustomerOwnership,requireAdminOnly}=require('../middleware/tenantScope');
 const {requireStepUp}=require('../middleware/stepUp');
+const requireFup=require('../services/tenantEntitlementService').requireFeature('fup');
 router.use(loadTenantScope);
 function requireExactDeleteUsername(req,res,next){
  const username=String(req.body?.username||'').trim();
@@ -50,9 +51,9 @@ router.post('/:id/router-remote/temp-link',requireCustomerOwnership,requireAdmin
 router.delete('/:id/router-remote/temp-link/:forwardId',requireCustomerOwnership,requireAdminOnly,routerRemoteController.closeTempLink);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);
 router.get('/:id/usage-records',requireCustomerOwnership,controller.getCustomerUsageRecords);
-router.put('/:id/fup',requireCustomerOwnership,requireAdminOnly,controller.updateCustomerFup);
-router.post('/:id/fup/apply',requireCustomerOwnership,requireAdminOnly,controller.applyCustomerFupNow);
-router.post('/:id/fup/restore',requireCustomerOwnership,requireAdminOnly,controller.restoreCustomerFupSpeed);
+router.put('/:id/fup',requireFup,requireCustomerOwnership,requireAdminOnly,controller.updateCustomerFup);
+router.post('/:id/fup/apply',requireFup,requireCustomerOwnership,requireAdminOnly,controller.applyCustomerFupNow);
+router.post('/:id/fup/restore',requireFup,requireCustomerOwnership,requireAdminOnly,controller.restoreCustomerFupSpeed);
 router.get('/:id/invoice/pdf',requireCustomerOwnership,controller.downloadInvoicePdf);
 router.get('/:id/payments/:txId/receipt/pdf',requireCustomerOwnership,controller.downloadTransactionReceiptPdf);
 router.post('/:id/invoice/email',requireCustomerOwnership,requireAdminOnly,controller.emailInvoicePdf);

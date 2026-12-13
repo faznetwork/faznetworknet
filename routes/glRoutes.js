@@ -5,6 +5,7 @@ const gl = require("../controllers/glController");
 const { requireRole } = require("../middleware/rbac");
 
 const adminOnly = requireRole(["super_admin", "tenant_admin", "admin"]);
+router.use(require("../services/tenantEntitlementService").requireFeature("accounting"));
 
 router.get("/dashboard", adminOnly, gl.dashboard);
 router.get("/journal", adminOnly, gl.journal);
