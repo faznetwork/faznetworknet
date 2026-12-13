@@ -74,6 +74,12 @@ function isStaticOrHealthPath(reqPath) {
   return false;
 }
 
+function isSaasBillingPath(reqPath) {
+  const p = String(reqPath || "");
+  return p === "/admin/billing-plan" || p.startsWith("/api/saas/billing") ||
+    p.startsWith("/api/pgw/callback/") || p === "/login" || p.startsWith("/api/auth/");
+}
+
 function isInviteBootstrapPath(reqPath) {
   const p = String(reqPath || "");
   return p === "/accept-tenant-invite" || p.startsWith("/api/saas/invite/");
@@ -203,7 +209,9 @@ function createTenantResolver(options = {}) {
             tenantName: tenant.name
           });
         }
-      } else if (status === "suspended") {
+      } else if (status === "suspended" && !(expired && isSaasBillingPath(req.path))) {
+        // Expired-then-suspended tenants may still open Billing & Plan and
+        // pay to reactivate; a manually suspended unexpired tenant cannot.
         return renderStatusResponse(req, res, 403, {
           code: "TENANT_SUSPENDED",
           title: "Workspace Suspended",
@@ -211,14 +219,19 @@ function createTenantResolver(options = {}) {
           message: "This ISP workspace is currently suspended. Please contact your platform administrator to restore access.",
           tenantName: tenant.name
         });
-      } else if (expired) {
-        return renderStatusResponse(req, res, 403, {
-          code: "TENANT_EXPIRED",
-          title: "Subscription Expired",
-          heading: "Workspace Subscription Expired",
-          message: "This ISP workspace subscription has expired. Please renew your plan to restore dashboard and portal access.",
-          tenantName: tenant.name
-        });
+      } else if (expired && status !== "suspended") {
+        // PR3 dunning grace: full access for 7 days past expiry, then the
+        // expiration cron suspends and only billing paths stay open.
+        const graceUntil = new Date(tenant.expires_at).getTime() + 7 * 86400000;
+        if (Date.now() > graceUntil && !isSaasBillingPath(req.path)) {
+          return renderStatusResponse(req, res, 403, {
+            code: "TENANT_EXPIRED",
+            title: "Subscription Expired",
+            heading: "Workspace Subscription Expired",
+            message: "This ISP workspace subscription has expired. Please renew your plan to restore dashboard and portal access.",
+            tenantName: tenant.name
+          });
+        }
       }
     }
 
@@ -234,5 +247,6 @@ module.exports = {
   classifyHost,
   resolveBaseDomain,
   invalidateTenantCache,
-  stripPort
+  stripPort,
+  isSaasBillingPath
 };
