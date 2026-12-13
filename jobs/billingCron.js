@@ -1,6 +1,7 @@
 const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
 const {logAuditAction}=require("../utils/auditLogger");
+const churnService=require("../services/churnService");
 
 const EXPIRED_PROFILE="EXPIRED-PROFILE";
 const BILLING_EXPIRY_LOCK_KEY=20261213;
@@ -176,7 +177,7 @@ async function runBillingExpiration(){
     // Expiration dates are Bangladesh calendar dates. An explicit migration
     // override allows billing to be marked expired without changing live service.
     const q=await db.query(
-      "SELECT id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override,wallet_balance,wallet_auto_renew,monthly_bill,email,profile,billing_status FROM customers WHERE expiration_date IS NOT NULL AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY expiration_date ASC,id ASC",
+      "SELECT id,tenant_id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override,wallet_balance,wallet_auto_renew,monthly_bill,email,profile,billing_status FROM customers WHERE expiration_date IS NOT NULL AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY expiration_date ASC,id ASC",
       [EXPIRED_PROFILE,graceDays]
     );
     if(!q.rows.length){
@@ -229,6 +230,10 @@ async function runBillingExpiration(){
             "UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE id=$1",
             [customer.id]
           );
+          await churnService.recordStatusHistory(client.query.bind(client),{
+            tenantId:customer.tenant_id||1,customerId:customer.id,username:customer.username,
+            oldStatus:customer.status,newStatus:"expired",reason:"billing_expiry",changedBy:"billing-cron"
+          });
           if(overridden){
             // Persist the billing state only; preserve profile, disabled flag and
             // active session for an explicitly overridden migration customer.
