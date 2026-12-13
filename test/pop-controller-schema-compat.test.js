@@ -68,7 +68,7 @@ test('POP directory keeps reseller scoping on the schema-compatible projection',
 
 
 
-test('admin POP directory includes only reseller-owned POPs and returns reseller-only customer totals', async t => {
+test('admin POP directory includes canonical direct POP plus reseller-owned POPs with real customer totals', async t => {
   const calls = [];
   // The direct/core and unassigned records must not enter reseller-facing projections.
   const fixturePops = [
@@ -79,18 +79,18 @@ test('admin POP directory includes only reseller-owned POPs and returns reseller
   t.mock.method(db, 'query', async (sql, values) => {
     calls.push({ sql, values });
     if (sql.includes('to_regclass')) return { rows: [{ available: false }] };
-    assert.match(sql, /p\.reseller_id IS NOT NULL/);
-    return { rows: fixturePops.filter(pop => pop.reseller_id !== null) };
+    assert.match(sql, /FAZ Main \(Direct\)/);
+    return { rows: fixturePops.filter(pop => pop.reseller_id !== null || pop.name === 'FAZ Main (Direct)') };
   });
   const res = responseRecorder();
   await controller.list({ auth: { role: 'super_admin' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.payload.pops.map(pop => pop.id), [4]);
-  assert.equal(res.payload.pops.reduce((sum, pop) => sum + pop.customer_count, 0), 1);
+  assert.deepEqual(res.payload.pops.map(pop => pop.id), [1, 4]);
+  assert.equal(res.payload.pops.reduce((sum, pop) => sum + pop.customer_count, 0), 22);
   const directorySql = calls[1].sql;
-  assert.match(directorySql, /INNER JOIN public\.resellers r ON r\.id=p\.reseller_id/);
-  assert.match(directorySql, /WHERE p\.reseller_id IS NOT NULL/);
-  assert.doesNotMatch(directorySql, /LEFT JOIN public\.resellers/);
+  assert.match(directorySql, /LEFT JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
+  assert.match(directorySql, /\(p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'\) OR r\.id IS NOT NULL/);
+  assert.match(directorySql, /COUNT\(DISTINCT c\.id\)::int AS customer_count/);
 });
 
 test('admin customer POP options expose only active reseller-owned PPPoE POPs', async t => {
@@ -341,5 +341,6 @@ test('P2-29: POP directory never lists POPs of a soft-deleted reseller', async t
   await controller.list({ auth: { role: 'super_admin' } }, res);
   assert.equal(res.statusCode, 200);
   const directorySql = calls[1].sql;
-  assert.match(directorySql, /INNER JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
+  assert.match(directorySql, /LEFT JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
+  assert.match(directorySql, /OR r\.id IS NOT NULL/);
 });

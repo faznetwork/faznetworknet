@@ -911,11 +911,29 @@ class MikroTikService {
         .filter((item) => item.name && ["pppoe", "any"].includes(item.service.trim().toLowerCase()));
     });
   }
+  // /ppp/active/print carries NO byte counters, so session RX/TX must come
+  // from the customer's PPPoE interface counters (exact <pppoe-name> match,
+  // same rule as getPppoeUsageSnapshot). One extra /interface/print on the
+  // same connection; missing interface -> empty bytes, never fabricated.
+  async _interfaceBytesByUsername(connection) {
+    const map = new Map();
+    try {
+      const interfaces = await connection.write("/interface/print");
+      for (const row of Array.isArray(interfaces) ? interfaces : []) {
+        const name = this._str(row.name);
+        const match = name.match(/^<pppoe-(.+)>$/i);
+        if (match) map.set(match[1].toLowerCase(), { bytesIn: this._str(row["rx-byte"]), bytesOut: this._str(row["tx-byte"]) });
+        else if (name) map.set(name.toLowerCase(), { bytesIn: this._str(row["rx-byte"]), bytesOut: this._str(row["tx-byte"]) });
+      }
+    } catch (_) { /* counters unavailable; sessions still return */ }
+    return map;
+  }
   async getActiveSessions(options) {
     const timeouts=resolveProbeTimeouts(options);
     return this._withConnection("active PPPoE session query", async (connection) => {
       const rows = await connection.write("/ppp/active/print");
-      return (Array.isArray(rows) ? rows : []).filter((item) => this._str(item.service).toLowerCase() === "pppoe").map((item) => ({ id: this._str(item[".id"]), username: this._str(item.name), service: this._str(item.service), address: this._str(item.address), uptime: this._str(item.uptime), callerId: this._str(item["caller-id"]), bytesIn: this._str(item["bytes-in"]), bytesOut: this._str(item["bytes-out"]), encoding: this._str(item.encoding), sessionId: this._str(item["session-id"]), radius: this._str(item.radius), raw: item })).filter((item) => item.username);
+      const ifaceBytes = await this._interfaceBytesByUsername(connection);
+      return (Array.isArray(rows) ? rows : []).filter((item) => this._str(item.service).toLowerCase() === "pppoe").map((item) => { const counters = ifaceBytes.get(this._str(item.name).toLowerCase()) || {}; return { id: this._str(item[".id"]), username: this._str(item.name), service: this._str(item.service), address: this._str(item.address), uptime: this._str(item.uptime), callerId: this._str(item["caller-id"]), bytesIn: this._str(item["bytes-in"]) || counters.bytesIn || "", bytesOut: this._str(item["bytes-out"]) || counters.bytesOut || "", encoding: this._str(item.encoding), sessionId: this._str(item["session-id"]), radius: this._str(item.radius), raw: item }; }).filter((item) => item.username);
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
 
@@ -964,14 +982,15 @@ class MikroTikService {
               error.code = "INVALID_ROUTER_PAYLOAD";
               throw error;
             }
+            const ifaceBytes = await this._interfaceBytesByUsername(connection);
             return rows.filter(item => this._str(item.service).toLowerCase() === "pppoe")
-              .map(item => ({
+              .map(item => { const counters = ifaceBytes.get(this._str(item.name).toLowerCase()) || {}; return {
                 id: this._str(item[".id"]), username: this._str(item.name), service: this._str(item.service),
                 address: this._str(item.address), uptime: this._str(item.uptime), callerId: this._str(item["caller-id"]),
-                bytesIn: this._str(item["bytes-in"]), bytesOut: this._str(item["bytes-out"]),
+                bytesIn: this._str(item["bytes-in"]) || counters.bytesIn || "", bytesOut: this._str(item["bytes-out"]) || counters.bytesOut || "",
                 encoding: this._str(item.encoding), sessionId: this._str(item["session-id"]),
                 radius: this._str(item.radius), raw: item
-              })).filter(item => item.username);
+              }; }).filter(item => item.username);
           }, config, operationTimeoutMs, handshakeTimeoutMs);
           break;
         } catch (error) {

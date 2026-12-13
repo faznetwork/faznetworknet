@@ -34,7 +34,7 @@ test('POP UI uses stable POP totals, direct POP protection and soft status toggl
   assert.ok(ui.includes('Number(pop.customer_count || 0)'));
   assert.ok(!ui.includes('DIRECT_POP_NAME'));
   assert.ok(!ui.includes('FAZ Main (Direct)'));
-  assert.ok(ui.includes("const owner = pop.reseller_name || '—';"));
+  assert.ok(ui.includes("const owner = pop.reseller_name || (pop.reseller_id == null ? 'Direct' : '—');"));
   assert.ok(ui.includes("state.pops.reduce(function (sum, pop) { return sum + Number(pop.customer_count || 0); }, 0)"));
   assert.ok(ui.includes("method: 'PATCH', body: { status: nextStatus }"));
   assert.ok(ui.includes("if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || ''))"));

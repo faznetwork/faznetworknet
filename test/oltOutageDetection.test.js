@@ -199,3 +199,11 @@ test("skips evaluation when disabled or when inventory statuses are uninitialize
   assert.equal(unknownRes.evaluated, false);
   assert.equal(unknownRes.skipped, "uninitialized_statuses");
 });
+
+test("outage inventory join uses real customer ONU columns (no c.olt_device_id)", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "services", "oltOutageService.js"), "utf8");
+  assert.doesNotMatch(src, /c\.olt_device_id|c\.onu_id/);
+  assert.match(src, /LOWER\(c\.onu_serial\) = LOWER\(i\.onu_serial\)/);
+});
