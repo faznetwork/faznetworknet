@@ -261,6 +261,24 @@ function buildIpdrCsv(rows = [], meta = {}) {
   return lines.join("\r\n") + "\r\n";
 }
 
+// Streamed BTRC/IPDR CSV export: chunked OFFSET pages written incrementally,
+// so large ranges never load into memory and are never silently capped.
+async function streamIpdrCsv(filters = {}, { query = db.query.bind(db), write, meta = {}, chunkSize = 1000 } = {}) {
+  if (typeof write !== "function") throw new Error("streamIpdrCsv requires a write(chunk) function");
+  const size = Math.min(5000, Math.max(100, Number(chunkSize) || 1000));
+  write(buildIpdrCsv([], meta));
+  let offset = 0, total = 0;
+  for (;;) {
+    const { rows } = await searchIpdrLogs({ ...filters, page: Math.floor(offset / size) + 1, limit: size }, { query, maxLimit: size });
+    if (!rows.length) break;
+    // Reuse row formatting: strip the 3 header lines buildIpdrCsv emits.
+    write(buildIpdrCsv(rows, meta).split("\r\n").slice(3).join("\r\n"));
+    total += rows.length; offset += rows.length;
+    if (rows.length < size) break;
+  }
+  return { rows: total };
+}
+
 function buildBtrcSummaryCsv(summary = {}, meta = {}) {
   const lines = [];
   lines.push([csvCell("BTRC Subscriber Compliance Summary"), csvCell(meta.companyName || ""), csvCell("BTRC License"), csvCell(meta.btrcLicense || "N/A"), csvCell("Generated At"), csvCell(new Date().toISOString())].join(","));
@@ -326,6 +344,7 @@ module.exports = {
   searchIpdrLogs,
   buildSearchWhere,
   buildIpdrCsv,
+  streamIpdrCsv,
   buildBtrcSummaryCsv,
   cleanupExpiredIpdrLogs,
   DEFAULT_RETENTION_DAYS

@@ -91,15 +91,12 @@ async function ipdrExport(req,res){
  try{
   const ipdrService=require("../services/ipdrService");
   const appSettings=require("../services/appSettings");
-  const [result,brand]=await Promise.all([
-   ipdrService.searchIpdrLogs({...req.query,page:1,limit:20000},{maxLimit:20000}),
-   appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
-  ]);
-  const csv=ipdrService.buildIpdrCsv(result.rows,{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""});
+  const brand=await appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}));
   const stamp=new Date().toISOString().slice(0,10);
   res.setHeader("Content-Type","text/csv; charset=utf-8");
   res.setHeader("Content-Disposition",`attachment; filename="ipdr-logs-${stamp}.csv"`);
-  return res.send(csv);
+  await ipdrService.streamIpdrCsv(req.query||{},{write:(chunk)=>res.write(chunk),meta:{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""}});
+  return res.end();
  }catch(e){console.error("[Reports:ipdrExport]",e);return res.status(500).json({success:false,message:"Unable to export IPDR CSV."});}
 }
 
@@ -602,4 +599,15 @@ async function usageAnalytics(req,res){
  }catch(e){console.error("[Reports:usageAnalytics]",e);return res.status(500).json({success:false,message:"Unable to load usage analytics."});}
 }
 
-module.exports={collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline};
+
+async function growthChurn(req,res){
+ try{
+  const churnService=require("../services/churnService");
+  const tenantContext=require("../services/tenantContext");
+  const tenantId=Number(req.tenantId||req.tenant?.id||tenantContext.getCurrentTenantId()||1);
+  const data=await churnService.getGrowthChurn(db.query.bind(db),tenantId,{months:req.query.months});
+  return res.set("Cache-Control","no-store").json({success:true,...data});
+ }catch(e){console.error("[Reports:growthChurn]",e);return res.status(500).json({success:false,message:"Unable to load growth / churn report."});}
+}
+
+module.exports={growthChurn,collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline};
