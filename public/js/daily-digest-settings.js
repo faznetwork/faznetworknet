@@ -37,13 +37,17 @@
       }).join("") +
       "</div>" +
       '<div id="dailyDigestStatus" class="small mt-3" role="status"></div>' +
-      '<div class="text-end mt-3"><button type="submit" class="btn btn-success" data-key="daily_digest_save">Save digest settings</button></div>' +
+      '<div id="dailyDigestPreview" class="mt-3 d-none"><pre id="dailyDigestPreviewText" class="border rounded p-3 mb-1" style="white-space:pre-wrap"></pre>' +
+      '<small class="text-muted" data-key="daily_digest_preview_note">Preview only — nothing was sent.</small></div>' +
+      '<div class="text-end mt-3"><button type="button" id="dailyDigestPreviewBtn" class="btn btn-outline-secondary me-2" data-key="daily_digest_preview">Preview</button>' +
+      '<button type="submit" class="btn btn-success" data-key="daily_digest_save">Save digest settings</button></div>' +
       "</form></div></div>"
     );
     panel.appendChild(card);
     if (window.FazI18n && typeof window.FazI18n.apply === "function") window.FazI18n.apply(card);
     load();
     document.getElementById("dailyDigestForm").addEventListener("submit", save);
+    document.getElementById("dailyDigestPreviewBtn").addEventListener("click", preview);
   }
   async function load() {
     try {
@@ -86,6 +90,21 @@
       status.textContent = data.success ? "✓" : (data.message || "Save failed");
       status.className = "small mt-3 " + (data.success ? "text-success" : "text-danger");
     } catch (_) { status.textContent = "Save failed"; status.className = "small mt-3 text-danger"; }
+  }
+  async function preview() {
+    const box = document.getElementById("dailyDigestPreview");
+    const text = document.getElementById("dailyDigestPreviewText");
+    const status = document.getElementById("dailyDigestStatus");
+    try {
+      const res = await fetch("/api/reports/digest-preview", { credentials: "same-origin" });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message || "Preview failed");
+      text.textContent = data.preview.message;
+      box.classList.remove("d-none");
+    } catch (e) {
+      status.textContent = e.message || "Preview failed";
+      status.className = "small mt-3 text-danger";
+    }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
