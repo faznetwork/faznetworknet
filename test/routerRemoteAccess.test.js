@@ -44,7 +44,7 @@ function mockDb(overrides = {}) {
   const calls = [];
   const query = async (sql, params) => {
     calls.push({ sql, params });
-    if (/FROM customers WHERE id/.test(sql)) {
+    if (/FROM customers/.test(sql)) {
       return { rows: [overrides.customer || {
         id: 7, username: "cust1", status: "active",
         router_remote_port: 8080, router_remote_protocol: "http", router_brand: "TP-Link"
@@ -64,7 +64,7 @@ function mockDb(overrides = {}) {
       if (overrides.insertFails) throw new Error("insert failed");
       return { rows: [{ id: 42, expires_at: params[11], created_at: new Date().toISOString() }] };
     }
-    if (/SELECT id, mikrotik_rule_id/.test(sql)) {
+    if (/mikrotik_rule_id, f\.comment_token|SELECT id, mikrotik_rule_id/.test(sql)) {
       return { rows: overrides.closeRow ? [overrides.closeRow] : [] };
     }
     if (/status='active' AND expires_at <=/.test(sql)) return { rows: overrides.expired || [] };
@@ -192,4 +192,21 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
     "router_remote_not_configured", "router_public_access_host"]) {
     assert.ok(en[key] && bn[key], key);
   }
+});
+
+test("regression: Customer 360 username key resolves (not numeric id only)", async () => {
+  // Live bug: /admin/customers/:username -> data-id=username; FUP
+  // usage-records resolves id-or-username, router-remote used id=$1
+  // and failed with Customer not found / request failed.
+  const { query, calls } = mockDb();
+  const state = await svc.getCustomerRemoteState(query, 2, "cust1");
+  assert.equal(state.customer.id, 7);
+  assert.equal(state.directUrl, "http://10.20.0.5:8080");
+  const custCall = calls.find((c) => /FROM customers/.test(c.sql));
+  assert.match(custCall.sql, /id::text=\$1 OR LOWER\(username\)=LOWER\(\$1\)/);
+  assert.equal(custCall.params[0], "cust1");
+  const fwdCall = calls.find((c) => /FROM router_temp_forwards/.test(c.sql) && /customer_id/.test(c.sql));
+  assert.equal(fwdCall.params[1], 7);
+  const ctrl = read("controllers/routerRemoteController.js");
+  assert.match(ctrl, /req\.tenantCustomer\?\.id \?\? req\.params\.id/);
 });

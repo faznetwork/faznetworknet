@@ -12,6 +12,11 @@ function tenantIdOf(req) {
   return Number(req.tenantId || req.session?.tenantId || 1) || 1;
 }
 
+// requireCustomerOwnership already resolved id-or-username to the row.
+function customerKeyOf(req) {
+  return req.tenantCustomer?.id ?? req.params.id;
+}
+
 async function mikrotikForTenant() {
   // Proxy resolves the tenant's active native-API router runtime.
   return require("../services/mikrotikService");
@@ -29,7 +34,7 @@ function sendError(res, error) {
 
 exports.getState = async (req, res) => {
   try {
-    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), req.params.id);
+    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), customerKeyOf(req));
     return res.json({ success: true, ...state });
   } catch (error) { return sendError(res, error); }
 };
@@ -37,14 +42,14 @@ exports.getState = async (req, res) => {
 exports.updateSettings = async (req, res) => {
   try {
     const saved = await service.updateCustomerRemoteSettings(
-      db.query.bind(db), tenantIdOf(req), req.params.id, req.body || {});
+      db.query.bind(db), tenantIdOf(req), customerKeyOf(req), req.body || {});
     await audit(req, {
       action: "ROUTER_REMOTE_SETTINGS_UPDATE",
       resourceType: "customer",
       resourceId: req.params.id,
       after: saved
     });
-    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), req.params.id);
+    const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), customerKeyOf(req));
     return res.json({ success: true, ...state });
   } catch (error) { return sendError(res, error); }
 };
@@ -55,7 +60,7 @@ exports.createTempLink = async (req, res) => {
     const forward = await service.createTempForward({
       query: db.query.bind(db),
       tenantId: tenantIdOf(req),
-      customerId: req.params.id,
+      customerId: customerKeyOf(req),
       ttlMinutes: req.body?.ttlMinutes ?? req.body?.ttl_minutes,
       createdBy: String(req.session?.adminUser || req.auth?.username || "admin").slice(0, 120),
       mikrotik
@@ -76,7 +81,7 @@ exports.closeTempLink = async (req, res) => {
     const closed = await service.closeTempForward({
       query: db.query.bind(db),
       tenantId: tenantIdOf(req),
-      customerId: req.params.id,
+      customerId: customerKeyOf(req),
       forwardId: req.params.forwardId,
       mikrotik
     });
