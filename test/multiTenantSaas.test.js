@@ -32,12 +32,15 @@ test("host classification resolves root, subdomain, reserved hosts, and custom d
 test("tenantResolver blocks unknown, suspended, and expired tenants while allowing invite bootstrap", async () => {
   invalidateTenantCache();
   const futureDate = new Date(Date.now() + 10 * 86400 * 1000).toISOString();
-  const pastDate = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
+  const pastDate = new Date(Date.now() - 10 * 86400 * 1000).toISOString();
+  const graceDate = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
 
   const tenantsBySlug = {
     activeisp: { id: 2, slug: "activeisp", name: "Active ISP", is_root: false, status: "active", expires_at: futureDate },
     suspendedisp: { id: 3, slug: "suspendedisp", name: "Suspended ISP", is_root: false, status: "suspended", expires_at: futureDate },
     expiredisp: { id: 4, slug: "expiredisp", name: "Expired ISP", is_root: false, status: "active", expires_at: pastDate },
+    graceisp: { id: 6, slug: "graceisp", name: "Grace ISP", is_root: false, status: "active", expires_at: graceDate },
+    lateisp: { id: 7, slug: "lateisp", name: "Late ISP", is_root: false, status: "suspended", expires_at: pastDate },
     pendingisp: { id: 5, slug: "pendingisp", name: "Pending ISP", is_root: false, status: "pending_invite", expires_at: futureDate }
   };
 
@@ -99,6 +102,16 @@ test("tenantResolver blocks unknown, suspended, and expired tenants while allowi
   assert.equal(expiredRes.nextCalled, false);
   assert.equal(expiredRes.res.statusCode, 403);
   assert.equal(expiredRes.res.body.code, "TENANT_EXPIRED");
+
+  // PR3 grace: expired 2 days ago still has full access; suspended after
+  // grace can open Billing & Plan to pay, but nothing else.
+  const graceRes = await runMiddleware("graceisp.example-isp.com", "/admin");
+  assert.equal(graceRes.nextCalled, true);
+  const lateBilling = await runMiddleware("lateisp.example-isp.com", "/admin/billing-plan");
+  assert.equal(lateBilling.nextCalled, true);
+  const lateAdmin = await runMiddleware("lateisp.example-isp.com", "/admin");
+  assert.equal(lateAdmin.nextCalled, false);
+  assert.equal(lateAdmin.res.body.code, "TENANT_SUSPENDED");
 
   const pendingBlocked = await runMiddleware("pendingisp.example-isp.com", "/admin");
   assert.equal(pendingBlocked.nextCalled, false);
@@ -407,23 +420,28 @@ test("tenant_settings isolation, quota enforcement, root-only SaaS guard, and au
   assert.equal(guardStatus, 403);
   assert.equal(guardBody.code, "ROOT_TENANT_ONLY");
 
-  // 4. Daily auto-expiry cron sends 3-day warning & auto-suspends expired tenants
+  // 4. Dunning ladder: T-3 warning email; suspend only after +7 grace
   const sentWarnings = [];
   const cronResult = await runTenantExpiration({
     skipLock: true,
     emailSvc: { async sendEmail(m) { sentWarnings.push(m); return { success: true }; } },
-    query: async (sql) => {
-      if (sql.includes("INTERVAL '3 days'")) {
-        return { rows: [{ id: 8, name: "Warn ISP", slug: "warnisp", owner_email: "warn@isp.com", plan_name: "Basic", expires_at: new Date(Date.now() + 2 * 86400 * 1000).toISOString() }] };
+    whatsappSend: async () => ({ success: true }),
+    query: async (sql, params = []) => {
+      if (sql.includes("INSERT INTO tenant_billing_events")) return { rows: [{ id: 1 }] };
+      if (sql.includes("FROM tenants t")) {
+        return { rows: [
+          { id: 8, name: "Warn ISP", slug: "warnisp", owner_email: "warn@isp.com", plan_name: "Basic", status: "active", expires_at: new Date(Date.now() + 2 * 86400 * 1000).toISOString() },
+          { id: 9, name: "Late ISP", slug: "lateisp", owner_email: "late@isp.com", plan_name: "Basic", status: "active", expires_at: new Date(Date.now() - 8 * 86400 * 1000).toISOString() }
+        ] };
       }
       if (sql.includes("SET expiry_warned_at = NOW()")) return { rows: [] };
-      if (sql.includes("SET status = 'suspended'")) return { rows: [{ id: 9, slug: "lateisp", name: "Late ISP" }] };
+      if (sql.includes("SET status = 'suspended'")) return { rows: [{ id: params[0] }] };
       return { rows: [] };
     }
   });
-  assert.equal(cronResult.warned, 1);
+  assert.equal(cronResult.warned, 2);
   assert.equal(cronResult.suspended, 1);
-  assert.equal(sentWarnings.length, 1);
+  assert.equal(sentWarnings.length, 2);
   assert.equal(sentWarnings[0].to, "warn@isp.com");
 });
 

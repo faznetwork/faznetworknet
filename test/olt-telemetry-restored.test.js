@@ -25,7 +25,9 @@ test("server mounts /api/olt and the router defines every OLT endpoint", () => {
   const controller = read("controllers/oltController.js");
 
   assert.match(server, /require\("\.\/routes\/oltRoutes"\)/);
-  assert.match(server, /app\.use\("\/api\/olt",\s*oltRoutes\)/);
+  // PR3 entitlement guard: /api/olt mount requires the tenant's 'olt'
+  // feature before the router (auth remains per-route inside it).
+  assert.match(server, /app\.use\("\/api\/olt",\s*require\("\.\/services\/tenantEntitlementService"\)\.requireFeature\("olt"\),\s*oltRoutes\)/);
 
   assert.match(routes, /router\.post\(['"]\/sync-telemetry['"],\s*controller\.syncTelemetry\)/);
   assert.match(routes, /router\.post\(['"]\/:id\/test['"],\s*adminOnly,\s*controller\.testOlt\)/);
