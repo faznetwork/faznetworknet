@@ -501,6 +501,8 @@ function buildReturnRedirectUrl(session, statusLabel, extraParams = {}) {
     basePath = "/customer/dashboard";
   } else if (session?.purpose === "hotspot_voucher" || initMeta.returnOrigin === "portal") {
     basePath = "/portal";
+  } else if (session?.purpose === "saas_renewal" || initMeta.returnOrigin === "saas_billing") {
+    basePath = "/admin/billing-plan";
   }
   const qs = new URLSearchParams();
   qs.set("pgw_status", statusLabel);
@@ -558,7 +560,15 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       ? existingPayload.initMeta
       : {};
 
-    if (locked.purpose === "wallet_topup") {
+    if (locked.purpose === "saas_renewal") {
+      // PR3: root-collected SaaS subscription. Idempotent via invoice lock
+      // + alreadyFulfilled session guard above.
+      const invoiceId = Number(initMeta.saasInvoiceId || 0);
+      if (!invoiceId) throw Object.assign(new Error("SaaS invoice missing on checkout session."), { code: "SAAS_INVOICE_MISSING" });
+      await require("../services/saasBillingService").markInvoicePaid(invoiceId, {
+        method: `pgw_${locked.provider}`, ref: safeGatewayTrx, amountCents
+      }, { client });
+    } else if (locked.purpose === "wallet_topup") {
       const custRes = await client.query(
         "SELECT id, username, phone, wallet_balance FROM customers WHERE id = $1 FOR UPDATE",
         [locked.customer_id]

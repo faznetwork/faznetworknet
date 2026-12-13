@@ -1,0 +1,220 @@
+"use strict";
+
+// PR3: tenant-facing Billing & Plan + root SaaS overview.
+// Checkout always uses the ROOT tenant's PGW/MFS configuration (the platform
+// collects), never the tenant's own gateway settings.
+
+const db = require("../db");
+const tenantContext = require("../services/tenantContext");
+const appSettings = require("../services/appSettings");
+const pgw = require("../services/pgw");
+const billing = require("../services/saasBillingService");
+const saasTenantService = require("../services/saasTenantService");
+
+function fail(res, err, fallback) {
+  return res.status(err?.statusCode || 500).json({
+    success: false,
+    code: err?.code || "SAAS_BILLING_FAILED",
+    message: err?.statusCode ? err.message : fallback
+  });
+}
+
+async function rootSettings() {
+  return tenantContext.runWithTenant(1, () => appSettings.getAllSettings());
+}
+
+async function billingMe(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || 1);
+    const isRoot = tenantId === 1;
+    const [workspace, plansRes, invoices, settings] = await Promise.all([
+      saasTenantService.getTenantWorkspaceStatus(tenantId),
+      tenantContext.runUnscoped(() =>
+        db.query("SELECT id, slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json FROM saas_plans WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC")
+      ),
+      isRoot ? Promise.resolve([]) : billing.listInvoices(tenantId),
+      rootSettings()
+    ]);
+    const publicCfg = pgw.getPublicPgwConfig(settings);
+    const tenantRes = await tenantContext.runUnscoped(() =>
+      db.query("SELECT slug, owner_email, owner_phone, plan_id, monthly_fee, expires_at, status FROM tenants WHERE id = $1 LIMIT 1", [tenantId])
+    );
+    const tenant = tenantRes.rows?.[0] || {};
+    const overview = isRoot ? await billing.getBillingOverview() : null;
+    return res.set("Cache-Control", "no-store").json({
+      success: true,
+      isRoot,
+      workspace,
+      tenant: { slug: tenant.slug, planId: tenant.plan_id, monthlyFee: Number(tenant.monthly_fee || 0), expiresAt: tenant.expires_at, status: tenant.status },
+      plans: plansRes.rows || [],
+      invoices,
+      checkout: {
+        pgwEnabled: publicCfg.pgw_enabled,
+        provider: publicCfg.pgw_active_provider,
+        providerLabel: publicCfg.pgw_provider_label,
+        mfsReference: tenant.slug || "",
+        mfsNumbers: {
+          bkash: String(settings.mfs_bkash_number || ""),
+          nagad: String(settings.mfs_nagad_number || ""),
+          rocket: String(settings.mfs_rocket_number || ""),
+          upay: String(settings.mfs_upay_number || "")
+        }
+      },
+      overview
+    });
+  } catch (err) {
+    console.error("[SaaS Billing] me failed:", err?.message || err);
+    return fail(res, err, "Could not load billing information.");
+  }
+}
+
+async function createInvoice(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || 1);
+    if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
+    const planId = req.body?.planId ? Number(req.body.planId) : null;
+    const { invoice, quote } = await billing.createInvoice(tenantId, planId);
+    return res.status(201).json({ success: true, invoice, quote });
+  } catch (err) {
+    return fail(res, err, "Could not create the invoice.");
+  }
+}
+
+// Self-serve PGW checkout against ROOT gateway config. Session row carries
+// tenant_id=1 so the existing callback verifies with root settings; the
+// subject tenant + invoice ride in gateway_payload.initMeta.
+async function checkout(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || 1);
+    if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
+    const planId = req.body?.planId ? Number(req.body.planId) : null;
+    const { invoice, quote, tenant } = await billing.createInvoice(tenantId, planId);
+    if (quote.totalCents <= 0) {
+      const paid = await billing.markInvoicePaid(invoice.id, { method: "proration_credit", ref: `credit:${invoice.id}`, amountCents: 0 });
+      return res.json({ success: true, paid: true, invoice: paid.invoice, message: "Proration credit covered the full amount. Plan applied." });
+    }
+    const settings = await rootSettings();
+    const publicCfg = pgw.getPublicPgwConfig(settings);
+    if (!publicCfg.pgw_enabled) {
+      return res.status(409).json({
+        success: false, code: "ROOT_PGW_DISABLED", invoice,
+        message: "Online payment is not configured on the platform yet. Use MFS Send Money with your slug as reference, or contact the platform team."
+      });
+    }
+    const provider = pgw.getProvider(publicCfg.pgw_active_provider);
+    const tranId = billing.generateTranId();
+    const amount = billing.taka(quote.totalCents).toFixed(2);
+    const inserted = await tenantContext.runUnscoped(() => db.query(
+      `INSERT INTO pgw_checkout_sessions
+         (tenant_id, tran_id, provider, purpose, customer_id, package_id, amount, currency, status, gateway_payload)
+       VALUES (1, $1, $2, 'saas_renewal', NULL, $3, $4::numeric, 'BDT', 'initiated', $5::jsonb)
+       RETURNING *`,
+      [tranId, provider.id, String(quote.planId || ""), amount,
+       JSON.stringify({ initMeta: { saasTenantId: tenantId, saasInvoiceId: invoice.id, returnOrigin: "saas_billing" } })]
+    ));
+    const sessionRow = inserted.rows[0];
+    const baseUrl = pgw.resolveBaseUrl(req, settings);
+    const callbackUrls = pgw.buildCallbackUrls(baseUrl, provider.id, tranId);
+    let initResult;
+    try {
+      initResult = await provider.initiateCheckout({
+        session: sessionRow,
+        config: pgw.buildProviderConfig(provider.id, settings),
+        callbackUrls,
+        customer: {
+          name: tenant.name || tenant.slug,
+          phone: String(tenant.owner_phone || "").replace(/\D/g, "") || "01700000000",
+          email: tenant.owner_email || "billing@faznetwork.local"
+        }
+      });
+    } catch (providerErr) {
+      await tenantContext.runUnscoped(() => db.query(
+        "UPDATE pgw_checkout_sessions SET status = 'failed', updated_at = NOW() WHERE id = $1 AND credited_at IS NULL",
+        [sessionRow.id]
+      )).catch(() => {});
+      return res.status(502).json({ success: false, code: providerErr?.code || "PGW_INIT_FAILED", invoice, message: providerErr?.message || "Unable to connect to the payment gateway right now." });
+    }
+    await tenantContext.runUnscoped(() => db.query(
+      `UPDATE pgw_checkout_sessions SET status = 'pending',
+         gateway_payment_id = COALESCE($2, gateway_payment_id),
+         gateway_payload = gateway_payload || $3::jsonb, updated_at = NOW()
+       WHERE id = $1`,
+      [sessionRow.id, initResult.gatewayPaymentId || null, JSON.stringify({ initResponse: initResult.raw || {} })]
+    ));
+    return res.status(201).json({
+      success: true, invoice, tran_id: tranId, provider: provider.id,
+      amount: Number(amount), checkout_url: initResult.checkoutUrl
+    });
+  } catch (err) {
+    console.error("[SaaS Billing] checkout failed:", err?.message || err);
+    return fail(res, err, "Could not start checkout.");
+  }
+}
+
+async function claimMfs(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || 1);
+    if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
+    let invoiceId = Number(req.body?.invoiceId || 0);
+    if (!invoiceId) {
+      const planId = req.body?.planId ? Number(req.body.planId) : null;
+      const created = await billing.createInvoice(tenantId, planId);
+      invoiceId = created.invoice.id;
+    }
+    const result = await billing.claimMfsPayment(tenantId, invoiceId, req.body?.trxId);
+    return res.json({ success: true, invoice: result.invoice, alreadyPaid: Boolean(result.alreadyPaid), message: "Payment verified. Subscription renewed." });
+  } catch (err) {
+    return fail(res, err, "Could not verify this TrxID.");
+  }
+}
+
+async function invoicePdf(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || 1);
+    const invoiceId = Number(req.params.id);
+    const found = await tenantContext.runUnscoped(() => db.query(
+      `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email
+         FROM tenant_invoices i JOIN tenants t ON t.id = i.tenant_id
+        WHERE i.id = $1 AND ($2 = 1 OR i.tenant_id = $2) LIMIT 1`,
+      [invoiceId, tenantId]
+    ));
+    const invoice = found.rows?.[0];
+    if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found." });
+    const PDFDocument = require("pdfkit");
+    const doc = new PDFDocument({ size: "A4", margin: 48 });
+    const chunks = [];
+    doc.on("data", (c) => chunks.push(c));
+    const done = new Promise((resolve) => doc.on("end", resolve));
+    doc.fontSize(18).text("FAZ NETWORK — SaaS Invoice");
+    doc.moveDown().fontSize(11);
+    doc.text(`Invoice: ${invoice.invoice_number || invoice.id}`);
+    doc.text(`Workspace: ${invoice.tenant_name} (${invoice.tenant_slug})`);
+    doc.text(`Plan: ${invoice.plan_name || "-"} (${invoice.kind})`);
+    doc.text(`Period days: ${invoice.days}`);
+    doc.text(`Subtotal: Tk ${billing.taka(invoice.subtotal_cents).toFixed(2)}`);
+    if (Number(invoice.proration_credit_cents) > 0) {
+      doc.text(`Proration credit: -Tk ${billing.taka(invoice.proration_credit_cents).toFixed(2)}`);
+    }
+    doc.text(`Total: Tk ${billing.taka(invoice.total_cents).toFixed(2)}`);
+    doc.text(`Status: ${String(invoice.status).toUpperCase()}`);
+    if (invoice.paid_at) doc.text(`Paid at: ${new Date(invoice.paid_at).toISOString().slice(0, 10)} via ${invoice.payment_method || "-"}`);
+    doc.end();
+    const buffer = await done.then(() => Buffer.concat(chunks));
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${invoice.invoice_number || "saas-invoice-" + invoice.id}.pdf"`);
+    return res.send(buffer);
+  } catch (err) {
+    console.error("[SaaS Billing] invoice PDF failed:", err?.message || err);
+    return fail(res, err, "Could not generate the invoice PDF.");
+  }
+}
+
+async function overview(req, res) {
+  try {
+    return res.set("Cache-Control", "no-store").json({ success: true, overview: await billing.getBillingOverview() });
+  } catch (err) {
+    return fail(res, err, "Could not load the SaaS overview.");
+  }
+}
+
+module.exports = { billingMe, createInvoice, checkout, claimMfs, invoicePdf, overview };
