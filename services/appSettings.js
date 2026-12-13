@@ -5,7 +5,7 @@ const CACHE_TTL_MS=30_000;
 const DEFAULTS={
  company_name:"FAZ NETWORK",company_tagline:"Fiber Internet & Smart Hotspot services.",public_base_url:"",logo_url:"",voucher_logo_url:"",favicon_url:"",admin_avatar_url:"",voucher_template:"standard",
  support_phone:"01339932887",whatsapp_number:"8801339932887",office_address:"Maligaon, Sarkar Para, Atwari, Panchagarh",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",
- btrc_license_number:"",footer_copyright:"© {year} {company_name}. All Rights Reserved.",
+ btrc_license_number:"",vat_registration_number:"",footer_copyright:"© {year} {company_name}. All Rights Reserved.",
  billing_cycle_type:"same_date_monthly",grace_period_days:"0",expiry_action:"quarantine",
  sms_gateway_mode:"disabled",sms_provider_mode:"disabled",sms_provider_preset:"custom",sms_api_url:"",sms_api_key:"",sms_sender_id:"",sms_api_method:"POST_JSON",sms_http_param_mapping:'{"to":"{to}","message":"{message}","token":"{token}","sender_id":"{sender_id}"}',
  sms_device_url:"",sms_device_webhook_url:"",sms_device_token:"",sms_device_http_method:"POST_JSON",sms_device_param_mapping:'{"to":"{to}","message":"{message}","token":"{token}"}',
@@ -127,7 +127,7 @@ function invalidate(explicitTenantId=null){
 async function getBrandSettings(){const s=await load();return {
  company_name:s.company_name,company_tagline:s.company_tagline,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
- btrc_license_number:s.btrc_license_number,footer_copyright:s.footer_copyright
+ btrc_license_number:s.btrc_license_number,vat_registration_number:s.vat_registration_number||"",footer_copyright:s.footer_copyright
 };}
 async function getSetting(key,explicitTenantId=null,client=null){
  const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
