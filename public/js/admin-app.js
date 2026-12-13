@@ -6024,12 +6024,189 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             URL.revokeObjectURL(url);
         }
 
+        // ---- P0-4 Customer CSV Import Wizard (4 steps) ----
+        const CUSTOMER_IMPORT_FIELDS = [
+            ['fullName', 'Customer Name', ['customer name', 'name', 'full name', 'fullname']],
+            ['phone', 'Phone', ['phone', 'mobile', 'phone number', 'contact']],
+            ['username', 'PPPoE Username', ['pppoe username', 'username', 'user name', 'user id', 'userid']],
+            ['password', 'PPPoE Password', ['pppoe password', 'password', 'pass']],
+            ['package', 'Package', ['package', 'package name', 'profile', 'plan']],
+            ['pop', 'POP', ['pop', 'pop name']],
+            ['connectionDate', 'Connection Date', ['connection date', 'activation date', 'start date', 'join date']],
+            ['expirationDate', 'Expiry Date', ['expiry date', 'expiration date', 'expire date', 'validity date', 'validity']],
+            ['email', 'Email', ['email', 'e-mail']],
+            ['address', 'Address', ['address', 'installation address']],
+            ['areaZone', 'Area', ['area', 'area zone', 'zone']],
+            ['nid', 'NID', ['nid', 'national id']],
+            ['remarks', 'Remarks', ['remarks', 'note', 'notes', 'comment']]
+        ];
+        let customerImportState = { headers: [], rows: [], mapping: {}, validation: null };
+
+        function customerImportT(key, fallback) {
+            const lang = localStorage.getItem('faz_preferred_lang') || 'en';
+            const dict = (translations && (translations[lang] || translations.en)) || {};
+            return dict[key] || fallback;
+        }
+
+        // Minimal RFC-4180 CSV parser: quoted cells, escaped quotes, CRLF.
+        function parseCustomerImportCsv(text) {
+            const rows = [];
+            let row = [], cell = '', inQuotes = false;
+            const src = String(text || '').replace(/^﻿/, '');
+            for (let i = 0; i < src.length; i++) {
+                const ch = src[i];
+                if (inQuotes) {
+                    if (ch === '"') {
+                        if (src[i + 1] === '"') { cell += '"'; i++; }
+                        else inQuotes = false;
+                    } else cell += ch;
+                } else if (ch === '"') inQuotes = true;
+                else if (ch === ',') { row.push(cell); cell = ''; }
+                else if (ch === '\n' || ch === '\r') {
+                    if (ch === '\r' && src[i + 1] === '\n') i++;
+                    row.push(cell); cell = '';
+                    if (row.some(c => String(c).trim() !== '')) rows.push(row);
+                    row = [];
+                } else cell += ch;
+            }
+            row.push(cell);
+            if (row.some(c => String(c).trim() !== '')) rows.push(row);
+            return rows;
+        }
+
+        function openCustomerImportWizard() {
+            let modal = document.getElementById('customerImportModal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.className = 'modal fade';
+                modal.id = 'customerImportModal';
+                modal.tabIndex = -1;
+                modal.innerHTML = '<div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable"><div class="modal-content">' +
+                    '<div class="modal-header"><h5 class="modal-title fw-bold">' + escapeHtml(customerImportT('customer_import_title', 'Import Customers (CSV)')) + '</h5>' +
+                    '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+                    '<div class="modal-body" id="customerImportBody"></div>' +
+                    '<div class="modal-footer" id="customerImportFooter"></div></div></div>';
+                document.body.appendChild(modal);
+            }
+            customerImportState = { headers: [], rows: [], mapping: {}, validation: null };
+            renderCustomerImportStep(1);
+            (bootstrap.Modal.getInstance(modal) || new bootstrap.Modal(modal)).show();
+        }
+
+        function renderCustomerImportStep(step) {
+            const body = document.getElementById('customerImportBody');
+            const footer = document.getElementById('customerImportFooter');
+            if (!body || !footer) return;
+            const t = customerImportT;
+            const steps = [t('customer_import_step_upload', 'Upload'), t('customer_import_step_mapping', 'Column Mapping'), t('customer_import_step_preview', 'Validation Preview'), t('customer_import_step_done', 'Result')];
+            const stepper = '<div class="d-flex flex-wrap gap-2 mb-3">' + steps.map((label, i) =>
+                '<span class="badge ' + (i + 1 === step ? 'text-bg-primary' : 'text-bg-secondary') + '">' + (i + 1) + '. ' + escapeHtml(label) + '</span>').join('') + '</div>';
+
+            if (step === 1) {
+                body.innerHTML = stepper +
+                    '<p class="text-muted">' + escapeHtml(t('customer_import_csv_only', 'CSV files only. XLSX is not supported yet — save the sheet as CSV first.')) + '</p>' +
+                    '<div class="mb-3"><a class="btn btn-outline-secondary btn-sm" href="/api/customers/import/template"><i class="bi bi-download me-1"></i>' + escapeHtml(t('customer_import_template', 'Download sample template')) + '</a></div>' +
+                    '<input type="file" id="customerImportWizardFile" class="form-control" accept=".csv,text/csv">';
+                footer.innerHTML = '<button type="button" class="btn btn-light border" data-bs-dismiss="modal">' + escapeHtml(t('cancel', 'Cancel')) + '</button>' +
+                    '<button type="button" class="btn btn-primary" id="customerImportNext1">' + escapeHtml(t('customer_import_next', 'Next')) + '</button>';
+                document.getElementById('customerImportNext1').onclick = async () => {
+                    const input = document.getElementById('customerImportWizardFile');
+                    const file = input && input.files && input.files[0];
+                    if (!file) { alert(t('customer_import_choose_file', 'Choose a CSV file first.')); return; }
+                    const parsed = parseCustomerImportCsv(await file.text());
+                    if (parsed.length < 2) { alert(t('customer_import_empty', 'The CSV has no data rows.')); return; }
+                    customerImportState.headers = parsed[0].map(h => String(h).trim());
+                    customerImportState.rows = parsed.slice(1);
+                    customerImportState.mapping = {};
+                    CUSTOMER_IMPORT_FIELDS.forEach(([field, , aliases]) => {
+                        const idx = customerImportState.headers.findIndex(h => aliases.includes(h.toLowerCase()));
+                        if (idx >= 0) customerImportState.mapping[field] = idx;
+                    });
+                    renderCustomerImportStep(2);
+                };
+            } else if (step === 2) {
+                const options = selected => '<option value="-1">—</option>' + customerImportState.headers.map((h, i) =>
+                    '<option value="' + i + '"' + (selected === i ? ' selected' : '') + '>' + escapeHtml(h) + '</option>').join('');
+                body.innerHTML = stepper + '<div class="row g-3">' + CUSTOMER_IMPORT_FIELDS.map(([field, label]) =>
+                    '<div class="col-md-4"><label class="form-label">' + escapeHtml(label) + '</label>' +
+                    '<select class="form-select customer-import-map" data-field="' + field + '">' + options(customerImportState.mapping[field]) + '</select></div>').join('') + '</div>' +
+                    '<p class="text-muted mt-3 mb-0">' + customerImportState.rows.length + ' ' + escapeHtml(t('customer_import_rows_found', 'rows found')) + '</p>';
+                footer.innerHTML = '<button type="button" class="btn btn-light border" id="customerImportBack2">' + escapeHtml(t('customer_import_back', 'Back')) + '</button>' +
+                    '<button type="button" class="btn btn-primary" id="customerImportNext2">' + escapeHtml(t('customer_import_validate', 'Validate')) + '</button>';
+                document.getElementById('customerImportBack2').onclick = () => renderCustomerImportStep(1);
+                document.getElementById('customerImportNext2').onclick = async () => {
+                    document.querySelectorAll('.customer-import-map').forEach(sel => {
+                        const idx = Number(sel.value);
+                        if (idx >= 0) customerImportState.mapping[sel.dataset.field] = idx;
+                        else delete customerImportState.mapping[sel.dataset.field];
+                    });
+                    const data = await window.jsonFetch('/api/customers/import/dry-run', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
+                    if (!data || data.success === false) { alert((data && data.message) || 'Validation failed.'); return; }
+                    customerImportState.validation = data;
+                    renderCustomerImportStep(3);
+                };
+            } else if (step === 3) {
+                const v = customerImportState.validation || { rows: [], validCount: 0, errorCount: 0 };
+                const shown = v.rows.slice(0, 200);
+                body.innerHTML = stepper +
+                    '<div class="alert alert-info py-2">' + escapeHtml(t('customer_import_valid', 'Valid')) + ': <strong>' + v.validCount + '</strong> · ' +
+                    escapeHtml(t('customer_import_errors', 'Errors')) + ': <strong>' + v.errorCount + '</strong></div>' +
+                    '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>#</th><th>' + escapeHtml(t('customer_import_col_name', 'Name')) + '</th><th>' + escapeHtml(t('customer_import_col_phone', 'Phone')) + '</th><th>' + escapeHtml(t('customer_import_col_username', 'Username')) + '</th><th>' + escapeHtml(t('customer_import_col_package', 'Package')) + '</th><th>' + escapeHtml(t('customer_import_col_status', 'Status')) + '</th></tr></thead><tbody>' +
+                    shown.map(r => '<tr><td>' + r.row + '</td><td>' + escapeHtml(r.fullName) + '</td><td>' + escapeHtml(r.phone) + '</td><td>' + escapeHtml(r.username) + '</td><td>' + escapeHtml(r.package) + '</td><td>' +
+                        (r.valid ? '<span class="badge text-bg-success">OK</span>' : '<span class="badge text-bg-danger">' + escapeHtml(r.errors.join(', ')) + '</span>') + '</td></tr>').join('') +
+                    '</tbody></table></div>' +
+                    (v.errorCount ? '<button type="button" class="btn btn-outline-danger btn-sm" id="customerImportErrorCsv"><i class="bi bi-download me-1"></i>' + escapeHtml(t('customer_import_error_csv', 'Download error CSV')) + '</button>' : '');
+                footer.innerHTML = '<button type="button" class="btn btn-light border" id="customerImportBack3">' + escapeHtml(t('customer_import_back', 'Back')) + '</button>' +
+                    '<button type="button" class="btn btn-success" id="customerImportCommit"' + (v.validCount ? '' : ' disabled') + '>' + escapeHtml(t('customer_import_commit', 'Import valid rows')) + ' (' + v.validCount + ')</button>';
+                document.getElementById('customerImportBack3').onclick = () => renderCustomerImportStep(2);
+                const errorBtn = document.getElementById('customerImportErrorCsv');
+                if (errorBtn) errorBtn.onclick = downloadCustomerImportErrors;
+                document.getElementById('customerImportCommit').onclick = async () => {
+                    const data = await window.jsonFetch('/api/customers/import/commit', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
+                    if (!data || data.success === false) { alert((data && data.message) || 'Import failed.'); return; }
+                    customerImportState.result = data;
+                    renderCustomerImportStep(4);
+                };
+            } else {
+                const r = customerImportState.result || {};
+                body.innerHTML = stepper + '<div class="alert alert-success">' +
+                    escapeHtml(t('customer_import_inserted', 'Imported')) + ': <strong>' + (r.inserted || 0) + '</strong> · ' +
+                    escapeHtml(t('customer_import_skipped', 'Skipped (errors/conflicts)')) + ': <strong>' + ((r.errorCount || 0) + (r.skippedConflicts || 0)) + '</strong></div>' +
+                    '<p class="text-muted mb-0">' + escapeHtml(t('customer_import_unverified_note', 'Imported customers are unverified and pending router provisioning. Use Sync from Panel to push them to MikroTik.')) + '</p>';
+                footer.innerHTML = '<button type="button" class="btn btn-primary" data-bs-dismiss="modal">' + escapeHtml(t('customer_import_close', 'Close')) + '</button>';
+                if (typeof refreshCustomerSection === 'function') refreshCustomerSection();
+            }
+        }
+
+        function customerImportMappedRows() {
+            return customerImportState.rows.map(cells => {
+                const row = {};
+                CUSTOMER_IMPORT_FIELDS.forEach(([field]) => {
+                    const idx = customerImportState.mapping[field];
+                    row[field] = idx == null ? '' : String(cells[idx] == null ? '' : cells[idx]).trim();
+                });
+                return row;
+            });
+        }
+
+        function downloadCustomerImportErrors() {
+            const v = customerImportState.validation || { rows: [] };
+            const cell = value => '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+            const lines = [['Row', 'Name', 'Phone', 'Username', 'Package', 'POP', 'Errors'].map(cell).join(',')];
+            v.rows.filter(r => !r.valid).forEach(r => lines.push([r.row, r.fullName, r.phone, r.username, r.package, r.pop, r.errors.join('; ')].map(cell).join(',')));
+            const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'customer-import-errors.csv';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+        }
+
         function handleCustomerImportSelection(input) {
-            const file = input && input.files && input.files[0];
-            if (!file) return;
-            // Keep customer imports non-destructive until a dedicated, validated bulk-import API exists.
-            alert('CSV selected: ' + file.name + '\nBulk import is not enabled in the current backend, so no customer records were changed. Please use Add Customer for individual records.');
-            input.value = '';
+            if (input) input.value = '';
+            openCustomerImportWizard();
         }
 
         function renderCustomerTable(users) {
@@ -6066,7 +6243,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                                 </div>
                                 <div class="customer-toolbar-actions">
                                     <a href="/admin/reports/usage?type=pppoe" class="btn btn-outline-success btn-sm" title="PPPoE data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a>
-                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="document.getElementById('customerImportFile').click()" title="Choose a customer CSV file"><i class="bi bi-upload me-1"></i>Import</button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="openCustomerImportWizard()" title="Import customers from CSV"><i class="bi bi-upload me-1"></i>Import</button>
                                     <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportAllCustomersCsv()" title="Export customer records to CSV"><i class="bi bi-download me-1"></i>Export</button>
                                     <button type="button" class="btn btn-success btn-add-customer" onclick="showAddCustomerForm()"><i class="bi bi-plus-lg me-1"></i>Add Customer</button>
