@@ -84,3 +84,52 @@ test("schema, scope, routes, locales parity wiring", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.ok(en.daily_digest && bn.daily_digest);
 });
+
+test("digest preview builds bn+en from subscription sections/language, sends nothing", async () => {
+  const { buildDigestPreview } = require("../services/dailyDigestService");
+  const { previewForTenant } = require("../controllers/reportSubscriptionController");
+  const stats = { yesterdayCollection: 5000, yesterdayPayments: 4, expiringToday: 1, dueCount: 2, dueAmount: 900, offlineOnus: 3, lowStock: 0 };
+  const direct = buildDigestPreview(stats, { lowStock: false }, "en");
+  assert.equal(direct.sent, false);
+  assert.match(direct.messages.bn, /গতকালের কালেকশন: ৳5,000/);
+  assert.match(direct.message, /Yesterday's collection/);
+  assert.doesNotMatch(direct.messages.en, /Low stock/);
+
+  const queries = [];
+  const query = async (sql, params = []) => {
+    queries.push({ sql, params });
+    if (sql.includes("FROM report_subscriptions")) {
+      return { rows: [{ id: 5, tenant_id: 7, user_id: 9, channel: "both", send_time: "08:00", sections: { offlineOnus: false }, whatsapp_number: "", email: "", language: "en", enabled: true, last_sent_date: null }] };
+    }
+    if (sql.includes("FROM transactions")) return { rows: [{ total: 5000, count: 4 }] };
+    if (sql.includes("FROM customers")) return { rows: [{ expiring_today: 1, due_count: 2, due_amount: 900 }] };
+    if (sql.includes("olt_onu_inventory")) return { rows: [{ offline: 3 }] };
+    if (sql.includes("inventory_items")) return { rows: [{ low: 0 }] };
+    throw new Error("unexpected query: " + sql);
+  };
+  const preview = await previewForTenant(7, 9, query);
+  assert.equal(preview.sent, false);
+  assert.equal(preview.language, "en");
+  assert.match(preview.message, /Daily Report/);
+  assert.doesNotMatch(preview.message, /Offline ONUs/);
+  assert.match(preview.messages.bn, /দৈনিক রিপোর্ট/);
+  assert.ok(queries.every((q) => q.params[0] === 7), "all preview queries tenant-scoped");
+  assert.ok(!queries.some((q) => /INSERT|UPDATE|DELETE/i.test(q.sql)), "preview writes nothing");
+});
+
+test("digest preview route + UI wiring, no send path in controller", () => {
+  const root = path.join(__dirname, "..");
+  const routes = fs.readFileSync(path.join(root, "routes/reportRoutes.js"), "utf8");
+  assert.match(routes, /digest-preview",adminOnly,digest\.getPreview/);
+  const controller = fs.readFileSync(path.join(root, "controllers/reportSubscriptionController.js"), "utf8");
+  assert.doesNotMatch(controller, /whatsappService|emailOutbox|sendMessage|enqueueEmail/);
+  const ui = fs.readFileSync(path.join(root, "public/js/daily-digest-settings.js"), "utf8");
+  assert.match(ui, /dailyDigestPreviewBtn/);
+  assert.match(ui, /\/api\/reports\/digest-preview/);
+  const admin = fs.readFileSync(path.join(root, "views/admin.ejs"), "utf8");
+  assert.match(admin, /daily-digest-settings\.js\?v=p0-digest3-20261213/);
+  const en = JSON.parse(fs.readFileSync(path.join(root, "public/locales/en.json"), "utf8"));
+  const bn = JSON.parse(fs.readFileSync(path.join(root, "public/locales/bn.json"), "utf8"));
+  assert.ok(en.daily_digest_preview && bn.daily_digest_preview);
+  assert.ok(en.daily_digest_preview_note && bn.daily_digest_preview_note);
+});
