@@ -6107,13 +6107,14 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 body.innerHTML = stepper +
                     '<p class="text-muted">' + escapeHtml(t('customer_import_csv_only', 'CSV files only. XLSX is not supported yet — save the sheet as CSV first.')) + '</p>' +
                     '<div class="mb-3"><a class="btn btn-outline-secondary btn-sm" href="/api/customers/import/template"><i class="bi bi-download me-1"></i>' + escapeHtml(t('customer_import_template', 'Download sample template')) + '</a></div>' +
-                    '<input type="file" id="customerImportWizardFile" class="form-control" accept=".csv,text/csv">';
+                    '<input type="file" id="customerImportWizardFile" class="form-control" accept=".csv,text/csv">' +
+                    '<div id="customerImportFileError" class="alert alert-warning py-2 mt-3 d-none" role="alert"></div>';
                 footer.innerHTML = '<button type="button" class="btn btn-light border" data-bs-dismiss="modal">' + escapeHtml(t('cancel', 'Cancel')) + '</button>' +
                     '<button type="button" class="btn btn-primary" id="customerImportNext1">' + escapeHtml(t('customer_import_next', 'Next')) + '</button>';
                 document.getElementById('customerImportNext1').onclick = async () => {
                     const input = document.getElementById('customerImportWizardFile');
                     const file = input && input.files && input.files[0];
-                    if (!file) { alert(t('customer_import_choose_file', 'Choose a CSV file first.')); return; }
+                    if (!file) { const e = document.getElementById('customerImportFileError'); if (e) { e.textContent = t('customer_import_choose_file', 'Choose a CSV file first.'); e.classList.remove('d-none'); } input && input.focus(); return; }
                     const parsed = parseCustomerImportCsv(await file.text());
                     if (parsed.length < 2) { alert(t('customer_import_empty', 'The CSV has no data rows.')); return; }
                     customerImportState.headers = parsed[0].map(h => String(h).trim());
