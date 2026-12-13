@@ -70,6 +70,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "reseller_settlements",
   "reseller_voucher_batches",
   "reseller_voucher_issuance_items",
+  "report_subscriptions",
   "resellers",
   "router_config_backups",
   "router_devices",

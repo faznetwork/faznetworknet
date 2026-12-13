@@ -1839,3 +1839,24 @@ CREATE TABLE IF NOT EXISTS admin_password_resets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_admin_pwd_resets_tenant ON admin_password_resets (tenant_id, admin_user_id, created_at DESC);
+
+-- P0-5 Daily Owner Digest subscriptions (per tenant + admin user)
+CREATE TABLE IF NOT EXISTS report_subscriptions (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  user_id BIGINT REFERENCES admin_users(id) ON DELETE CASCADE,
+  channel VARCHAR(20) NOT NULL DEFAULT 'both' CHECK (channel IN ('whatsapp','email','both')),
+  send_time TIME NOT NULL DEFAULT '08:00',
+  sections JSONB NOT NULL DEFAULT '{"collection":true,"expiriesDue":true,"offlineOnus":true,"lowStock":true}'::jsonb,
+  whatsapp_number VARCHAR(20),
+  email VARCHAR(254),
+  language VARCHAR(5) NOT NULL DEFAULT 'bn' CHECK (language IN ('bn','en')),
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  last_sent_date DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_report_subscriptions_tenant_user
+  ON report_subscriptions (tenant_id, COALESCE(user_id, 0));
+CREATE INDEX IF NOT EXISTS idx_report_subscriptions_due
+  ON report_subscriptions (tenant_id, enabled, send_time);

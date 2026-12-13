@@ -430,6 +430,7 @@ function startAllJobs(initResult){
   require("./jobs/hotspotRenewalReconciliation").start();
   require("./jobs/notificationHistoryCleanup").startNotificationHistoryCleanup();
   require("./jobs/rawSmsInboxCleanup").startRawSmsInboxCleanup();
+  require("./jobs/dailyOwnerDigest").startDailyOwnerDigest();
   // WhatsApp restore has its own bounded PostgreSQL retry policy.
   // (Skipped on the PC: only Render autostarts the WhatsApp socket.)
   if(WHATSAPP_AUTOSTART)require("./services/whatsappService").restoreSession().catch(e=>console.warn("[WhatsApp] Startup restore skipped:",e.message));
