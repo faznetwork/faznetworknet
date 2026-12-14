@@ -132,7 +132,7 @@ test("create rolls back router rule when DB insert fails", async () => {
     removeTempDstNat: async (args) => { removed.push(args); return { removed: 1 }; }
   };
   await assert.rejects(
-    svc.createTempForward({ query: mockDb({ insertFails: true }).query, tenantId: 1, customerId: 7, mikrotik, probeFn: async () => true }),
+    svc.createTempForward({ query: mockDb({ insertFails: true }).query, tenantId: 1, customerId: 7, mikrotik, probeFn: async () => true, proberSnapshot: null }),
     /insert failed/);
   assert.equal(removed.length, 1);
   assert.equal(removed[0].ruleId, "*9");
