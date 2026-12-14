@@ -28,6 +28,7 @@ function sendError(res, error) {
   return res.status(status).json({
     success: false,
     code: error?.code || "ROUTER_REMOTE_ERROR",
+    liveIp: error?.liveIp || null,
     message: status >= 500 ? "Router remote access request failed." : error.message
   });
 }
@@ -36,6 +37,41 @@ exports.getState = async (req, res) => {
   try {
     const state = await service.getCustomerRemoteState(db.query.bind(db), tenantIdOf(req), customerKeyOf(req));
     return res.json({ success: true, ...state });
+  } catch (error) { return sendError(res, error); }
+};
+
+// Access Router click: resolve live IP + manual/cached/auto-detected port.
+// 409 ROUTER_REMOTE_NO_PORT (with liveIp) when nothing answers, so the UI
+// shows a clear message instead of opening a dead tab.
+exports.accessRouter = async (req, res) => {
+  try {
+    const mikrotik = await mikrotikForTenant();
+    const target = await service.resolveAccessTarget({
+      query: db.query.bind(db),
+      tenantId: tenantIdOf(req),
+      customerId: customerKeyOf(req),
+      mikrotik
+    });
+    if (target.detected) {
+      await audit(req, {
+        action: "ROUTER_REMOTE_PORT_DETECTED",
+        resourceType: "customer",
+        resourceId: req.params.id,
+        after: { port: target.port, protocol: target.protocol, method: target.method }
+      });
+    }
+    return res.json({
+      success: true,
+      online: true,
+      liveIp: target.liveIp,
+      liveIpSource: target.liveIpSource,
+      directUrl: target.directUrl,
+      port: target.port,
+      protocol: target.protocol,
+      portSource: target.portSource,
+      method: target.method,
+      detected: target.detected
+    });
   } catch (error) { return sendError(res, error); }
 };
 
