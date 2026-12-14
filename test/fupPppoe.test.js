@@ -184,7 +184,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
     assert.ok(schema.includes(col), 'schema ' + col);
   }
   assert.ok(read('db/init.js').includes('syncFupColumns'));
-  assert.ok(read('jobs/customerUsageCollector.js').includes('evaluateFup'));
+  assert.ok(read('jobs/fupEvaluator.js').includes('evaluateFup')); assert.ok(read('server.js').includes('startFupEvaluator'));
   assert.ok(read('services/mikrotikService.js').includes('ensureFupProfile'));
   assert.ok(read('controllers/packageController.js').includes('ensureFupProfile'));
   assert.ok(read('controllers/customerController.js').includes('fup_throttled=FALSE'));

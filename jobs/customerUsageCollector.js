@@ -120,16 +120,11 @@ async function collectCustomerUsage(){
         console.warn("[IPDR PPPoE] Session snapshot sync failed (non-blocking):",ipdrErr.message);
       }
     }
-    // FUP evaluation rides this same pass: daily usage rows are already
-    // written above, so it reads customer_usage_daily only — zero extra
-    // router polling. Router writes happen only on throttle/restore.
-    let fup=null;
-    try{
-      fup=await require("../services/fupService").evaluateFup({today:date});
-      if(fup&&(fup.warned||fup.throttled||fup.restored||fup.failed))console.log("[FUP] warned="+fup.warned+" throttled="+fup.throttled+" restored="+fup.restored+" failed="+fup.failed);
-    }catch(fupErr){
-      console.warn("[FUP] Evaluation failed (non-blocking):",fupErr.message);
-    }
+    // FUP evaluation runs on its own schedule (jobs/fupEvaluator.js,
+    // own advisory lock) — NOT inside this pass. Riding the collector
+    // lock meant only the lock-winning instance ever evaluated, so auto
+    // FUP silently never fired on the instance that kept losing.
+    const fup=null;
     if(sampled||failed)console.log("[USAGE RECORD] Sampled="+sampled+" failed="+failed+" skippedNoInterface="+skippedNoInterface+" date="+date);
     return {sampled,failed,skippedNoInterface,fup};
   }catch(error){console.error("[USAGE RECORD] Collector failed:",error.message);return {sampled,failed:failed+1,error:error.message};}

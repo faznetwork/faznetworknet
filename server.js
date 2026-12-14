@@ -425,6 +425,7 @@ function startAllJobs(initResult){
   require("./controllers/broadcastController").resumePendingBroadcasts();
   startBillingCron();
   startUsageCollector();
+  require("./jobs/fupEvaluator").startFupEvaluator();
   require("./jobs/hotspotUsageCollector").startHotspotUsageCollector();
   require("./jobs/vpnExpirationCron").startVpnExpirationCron();
   require("./jobs/tenantExpirationCron").startTenantExpirationCron();
