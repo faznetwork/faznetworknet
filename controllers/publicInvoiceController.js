@@ -26,26 +26,25 @@ async function downloadPublicInvoicePdf(req, res) {
     const { loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment } = require("./customerController");
     const customer = await loadCustomerForInvoice(verified.customerId, tokenTenantId);
     if (!customer) return res.status(404).json({ success: false, message: "Customer not found." });
-    const appSettings = require("../services/appSettings");
+    const pdfBranding = require("../services/pdfBranding");
     const invoicePdfService = require("../services/invoicePdfService");
-    const [brand, settings] = await Promise.all([
-      appSettings.getBrandSettings().catch(() => ({})),
-      appSettings.getAllSettings().catch(() => ({}))
-    ]);
+    // The signed token binds the tenant, and the customer row is loaded for
+    // exactly that tenant: branding must come from the same tenant's settings.
+    const { brand, settings, tenantId: docTenantId } = await pdfBranding.resolveDocumentBrand({ customer, tenantId: tokenTenantId });
     let pdfBuffer;
     let filename;
     if (verified.txId) {
       const tx = await loadTransactionReceipt(customer.username, verified.txId, tokenTenantId);
       if (!tx) return res.status(404).json({ success: false, message: "Receipt not found." });
-      pdfBuffer = await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction: tx, brand, settings });
+      pdfBuffer = await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction: tx, brand, settings, tenantId: docTenantId });
       const safeTx = String(tx.trx_id || tx.id).replace(/[^a-zA-Z0-9._-]+/g, "_");
-      filename = `${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf`;
+      filename = `${brandFilePrefix(brand, docTenantId)}-Receipt-${safeTx}.pdf`;
     } else {
       const payment = await loadLatestQualifyingPayment(customer.username, tokenTenantId);
-      pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings });
+      pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, tenantId: docTenantId });
       const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_");
       const stamp = new Date().toISOString().slice(0, 7);
-      filename = `${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf`;
+      filename = `${brandFilePrefix(brand, docTenantId)}-Invoice-${safeUser}-${stamp}.pdf`;
     }
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);

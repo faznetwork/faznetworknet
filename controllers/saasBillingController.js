@@ -173,35 +173,90 @@ async function invoicePdf(req, res) {
     const tenantId = Number(req.tenantId || 1);
     const invoiceId = Number(req.params.id);
     const found = await tenantContext.runUnscoped(() => db.query(
-      `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email
+      `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email, t.owner_phone
          FROM tenant_invoices i JOIN tenants t ON t.id = i.tenant_id
         WHERE i.id = $1 AND ($2::bigint = 1 OR i.tenant_id = $2::bigint) LIMIT 1`,
       [invoiceId, tenantId]
     ));
     const invoice = found.rows?.[0];
     if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found." });
-    const PDFDocument = require("pdfkit");
-    const doc = new PDFDocument({ size: "A4", margin: 48 });
-    const chunks = [];
-    doc.on("data", (c) => chunks.push(c));
-    const done = new Promise((resolve) => doc.on("end", resolve));
-    doc.fontSize(18).text("FAZ NETWORK — SaaS Invoice");
-    doc.moveDown().fontSize(11);
-    doc.text(`Invoice: ${invoice.invoice_number || invoice.id}`);
-    doc.text(`Workspace: ${invoice.tenant_name} (${invoice.tenant_slug})`);
-    doc.text(`Plan: ${invoice.plan_name || "-"} (${invoice.kind})`);
-    doc.text(`Period days: ${invoice.days}`);
-    doc.text(`Subtotal: Tk ${billing.taka(invoice.subtotal_cents).toFixed(2)}`);
-    if (Number(invoice.proration_credit_cents) > 0) {
-      doc.text(`Proration credit: -Tk ${billing.taka(invoice.proration_credit_cents).toFixed(2)}`);
+
+    // Platform-to-tenant billing documents are branded from the ROOT/platform
+    // settings, never from the billed tenant and never from a hardcoded name.
+    const pdfBranding = require("../services/pdfBranding");
+    const invoicePdfService = require("../services/invoicePdfService");
+    const { brandFilePrefix } = require("../services/tenantBrand");
+    const { brand, settings, tenantId: platformTenantId } = await pdfBranding.resolveDocumentBrand({ platform: true });
+
+    const date = (value) => {
+      const parsed = value ? new Date(value) : null;
+      return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString().slice(0, 10) : "—";
+    };
+    const subtotal = billing.taka(invoice.subtotal_cents);
+    const credit = billing.taka(invoice.proration_credit_cents);
+    const total = billing.taka(invoice.total_cents);
+    const paid = billing.taka(invoice.paid_cents);
+    const status = String(invoice.status || "pending").toLowerCase() === "paid" ? "PAID"
+      : String(invoice.status || "").toLowerCase() === "void" ? "VOID" : "UNPAID";
+
+    const meta = [
+      { label: "Issue Date", value: date(invoice.created_at) },
+      { label: "Due Date", value: date(invoice.due_at) }
+    ];
+    if (invoice.paid_at) meta.push({ label: "Payment Date", value: date(invoice.paid_at) });
+
+    const paymentLines = [];
+    if (status === "PAID") {
+      paymentLines.push(`Paid via ${invoice.payment_method || "platform billing"}${invoice.payment_ref ? ` — Ref: ${invoice.payment_ref}` : ""}`);
+    } else {
+      const mfs = ["bkash", "nagad", "rocket", "upay"]
+        .map((key) => ({ key, number: String(settings[`mfs_${key}_number`] || "").trim() }))
+        .filter((entry) => entry.number)
+        .map((entry) => `${entry.key}: ${entry.number}`);
+      paymentLines.push(mfs.length ? `Send Money: ${mfs.join("  |  ")}` : "Please pay through the Billing & Plan page or contact platform billing.");
+      paymentLines.push(`Reference: ${invoice.tenant_slug || "your workspace slug"}`);
     }
-    doc.text(`Total: Tk ${billing.taka(invoice.total_cents).toFixed(2)}`);
-    doc.text(`Status: ${String(invoice.status).toUpperCase()}`);
-    if (invoice.paid_at) doc.text(`Paid at: ${new Date(invoice.paid_at).toISOString().slice(0, 10)} via ${invoice.payment_method || "-"}`);
-    doc.end();
-    const buffer = await done.then(() => Buffer.concat(chunks));
+
+    const billTo = {
+      heading: "BILL TO",
+      name: String(invoice.tenant_name || invoice.tenant_slug || "Workspace"),
+      lines: [
+        `Workspace: ${invoice.tenant_slug || "—"}`,
+        invoice.owner_email ? `Billing email: ${invoice.owner_email}` : "",
+        invoice.owner_phone ? `Phone: ${invoice.owner_phone}` : "",
+        `Plan: ${invoice.plan_name || "—"} (${invoice.kind || "renew"})`
+      ].filter(Boolean)
+    };
+
+    const buffer = await invoicePdfService.buildDocument({
+      brand, settings, tenantId: platformTenantId, platform: true,
+      doc: {
+        title: "INVOICE",
+        numberLabel: "Invoice #",
+        number: String(invoice.invoice_number || invoice.id),
+        meta,
+        status,
+        billTo,
+        items: [{
+          description: `SaaS subscription — ${invoice.plan_name || "Platform plan"} (${invoice.kind || "renew"})`,
+          cycle: `${Number(invoice.days || 30)} days`,
+          amount: subtotal
+        }],
+        cycleHeader: "Period",
+        subtotal,
+        discountAmount: credit,
+        discountLabel: "Proration credit",
+        grandTotal: total,
+        totalLabel: status === "PAID" ? "Total Paid" : "Total Due",
+        balanceDue: status === "PAID" ? 0 : Math.max(0, total - paid),
+        paymentHeading: status === "PAID" ? "Payment Details" : "Payment Instructions",
+        paymentLines,
+        docWord: "invoice"
+      }
+    });
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${invoice.invoice_number || "saas-invoice-" + invoice.id}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${brandFilePrefix(brand, platformTenantId)}-${invoice.invoice_number || "SaaS-Invoice-" + invoice.id}.pdf"`);
+    res.setHeader("Cache-Control", "no-store");
     return res.send(buffer);
   } catch (err) {
     console.error("[SaaS Billing] invoice PDF failed:", err?.message || err);
