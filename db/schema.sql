@@ -2031,6 +2031,9 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_action_mode VARCHAR(20
 ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_custom_action_mode_check;
 ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_action_mode_check CHECK (fup_custom_action_mode IS NULL OR fup_custom_action_mode IN ('throttle','warn_only'));
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ;
+-- Exact RouterOS profile name currently applied by FUP. Stored so every
+-- panel/router sync can preserve an active throttle without recomputing it.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120);
 
 -- PR1: Customer 360 router remote access (direct open + temp public forward).
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_port INTEGER

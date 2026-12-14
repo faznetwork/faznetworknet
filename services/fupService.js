@@ -1,31 +1,32 @@
 'use strict';
-// services/fupService.js — PPPoE FUP v1 (Area #4 PR2).
-// Evaluated inside the existing bulk usage-collector pass: usage comes from
-// customer_usage_daily (already written by that pass), so evaluation adds
-// ZERO router polling. Router writes happen only on an actual throttle /
-// restore transition (profile swap + kick, same pattern as billing expiry).
+// services/fupService.js — PPPoE FUP (silent throttle + polite upgrade notice).
+//
+// Stability contract:
+// - A customer is kicked / has their /ppp/secret profile changed ONLY on a
+//   real normal -> throttled or throttled -> normal transition.
+// - While `fup_throttled` is true for the current cycle, every later pass is
+//   a no-op on the router: no profile write, no kick, no re-notification.
+// - `fup_active_profile` stores the EXACT RouterOS profile name returned by
+//   ensureFupProfile(). All panel/router sync jobs must preserve it.
+// - Customer alerts are one atomic, once-per-cycle polite upgrade request.
+//   They never contain the GB cap, used GB, percentage, speed cut, FUP,
+//   throttle, suspend or block wording.
 const { previousCycleStart, dhakaToday, usageDate } = require('./customerUsageService');
 
 const BLOCKED_STATUSES = new Set(['expired', 'suspended', 'left', 'inactive']);
 
-// Single source of truth for a customer's effective FUP config: package
-// config, overridden per customer (inherit | custom | exempt). Used by
-// the bulk evaluator below and by Customer 360 (via customerUsageService).
-// `customer` may be a merged row (package fup_* fields joined onto it);
-// `pkg` when given wins for the package fields.
 function normalizeActionMode(value) {
   return String(value || 'throttle').toLowerCase() === 'warn_only' ? 'warn_only' : 'throttle';
 }
 
-// Customer-facing FUP text: the cap is internal/hidden, so this polite
-// upgrade request is the ONLY wording customers ever receive — no GB,
-// no percentage, no FUP/throttle/suspend terms, in either language.
+// Customer-facing FUP text: the cap and speed reduction are internal/hidden.
+// This polite upgrade request is the ONLY wording customers ever receive.
 function politeUpgradeMessage(row, companyName, lang = 'bn') {
   const name = row.full_name || row.username || '';
   const isp = companyName || 'FAZ NETWORK';
-  return lang === 'en'
+  return String(lang).toLowerCase() === 'en'
     ? `Dear ${name}, our system has detected high data usage on your connection. To continue enjoying uninterrupted high-speed internet, we kindly request you to upgrade your package. Thank you — ${isp}.`
-    : `প্রিয় ${name}, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। নিরবচ্ছিন্ন ও দ্রুতগতির ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — ${isp}।`;
+    : `প্রিয় ${name}, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। আরও ভালো ও নিরবচ্ছিন্ন ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — ${isp}।`;
 }
 
 function getEffectiveFupConfig(customer = {}, pkg = null) {
@@ -68,8 +69,6 @@ function fupPeriodStart(row, today, cfg = null) {
 function isBlocked(row, today) {
   if (BLOCKED_STATUSES.has(String(row.status || '').toLowerCase())) return true;
   const expiry = usageDate(row.expiration_date);
-  // Expiry date is the first expired day (00:00 Asia/Dhaka), matching
-  // billingCron/dateStatus. Never un-throttle an expired line.
   return Boolean(expiry && expiry <= today);
 }
 
@@ -79,17 +78,91 @@ function percentUsed(cycleBytes, capBytes) {
   return (Number(cycleBytes || 0) / cap) * 100;
 }
 
+// Exact active throttle profile for sync jobs. Prefer the stored RouterOS
+// name; fall back to the effective config for rows created before the
+// fup_active_profile column existed.
+function resolveFupThrottleProfile(row = {}) {
+  const active = String(row.fup_active_profile || '').trim();
+  if (active) return active;
+  const cfg = getEffectiveFupConfig(row);
+  return cfg.enabled && cfg.actionMode !== 'warn_only' ? cfg.throttleProfile : null;
+}
+
+// Every panel/router/profile sync must call this instead of blindly using
+// the package profile. Only an active, unexpired throttled customer keeps the
+// exact FUP profile; blocked/expired lines must stay on the quarantine or
+// package profile chosen by billing.
+function resolveRouterProfile(row, normalProfile) {
+  if (row && row.fup_throttled === true && !isBlocked(row, dhakaToday())) {
+    const throttle = resolveFupThrottleProfile(row);
+    if (throttle) return throttle;
+  }
+  return normalProfile;
+}
+
+// Atomic once-per-cycle claim for the single polite upgrade notice. Both
+// stamp columns are used together so 80%, 100%, warn-only and manual apply
+// can never double-send in the same cycle.
+async function claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes }) {
+  const claim = await query(
+    `UPDATE customers SET fup_warned_at=NOW(),fup_warn_only_sent_at=NOW(),
+       fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
+     WHERE id=$3 AND tenant_id=$4
+       AND (fup_cycle_start IS DISTINCT FROM $2::date OR (fup_warned_at IS NULL AND fup_warn_only_sent_at IS NULL))
+     RETURNING id`,
+    [cycleBytes, periodStart, row.id, tenantId]
+  );
+  return Boolean(claim.rows && claim.rows.length);
+}
+
+async function releasePoliteNotice(query, row, tenantId) {
+  await query(
+    `UPDATE customers SET fup_warned_at=NULL,fup_warn_only_sent_at=NULL,updated_at=NOW()
+     WHERE id=$1 AND tenant_id=$2`,
+    [row.id, tenantId]
+  ).catch(() => {});
+}
+
+// Single customer-alert primitive used by the evaluator AND manual apply.
+// Throttle events keep the claim even if WhatsApp is down (no repeated
+// reconnect + no repeated message); warning events release it for retry.
+async function sendPoliteUpgradeOnce(options = {}) {
+  const { query, sendWhatsApp, row, companyName, lang, event = 'fup_warning',
+    tenantId = 1, periodStart, cycleBytes = 0, audit = null, auditDetails = null } = options;
+  if (!query || !sendWhatsApp || !row || !(row.whatsapp_phone || row.phone)) return false;
+  const claimed = await claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes });
+  if (!claimed) return false;
+  let sent = false;
+  try {
+    const res = await sendWhatsApp({
+      to: row.whatsapp_phone || row.phone,
+      message: politeUpgradeMessage(row, companyName, lang),
+      event,
+      userType: 'pppoe'
+    });
+    sent = Boolean(res && res.success);
+  } catch (_) {
+    sent = false;
+  }
+  if (!sent) {
+    if (event === 'fup_warning' || event === 'fup_warn_only') await releasePoliteNotice(query, row, tenantId);
+    return false;
+  }
+  if (audit && auditDetails) await audit(auditDetails);
+  return true;
+}
+
 // Core evaluation over already-fetched rows. deps:
 //   query(sql, params), router {ensureFupProfile, changeSecretProfile,
 //   kickActiveUser}, sendWhatsApp({to,message,event,userType}),
 //   audit({customerId,adminId,action,details}), today (Dhaka YYYY-MM-DD),
-//   tenantId, companyName
+//   tenantId, companyName, lang
 async function evaluateRows(rows, usageByCustomer, deps = {}) {
   const query = deps.query;
   const router = deps.router;
   const today = deps.today || dhakaToday();
   const tenantId = Number(deps.tenantId || 1);
-  const result = { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, failed: 0 };
+  const result = { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, skippedThrottled: 0, failed: 0 };
   for (const row of rows || []) {
     result.checked++;
     try {
@@ -100,120 +173,100 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const sameCycle = enabled && usageDate(row.fup_cycle_start) === periodStart;
       const blocked = isBlocked(row, today);
       const pct = enabled ? percentUsed(cycleBytes, cfg.capBytes) : 0;
+      const alreadyThrottled = row.fup_throttled === true && sameCycle;
 
-      // --- Restore: new period (cycle/monthly reset), FUP disabled on the
-      // package, or usage back under cap in a fresh period. Blocked
-      // (expired/suspended/left/inactive) lines are NEVER un-throttled.
+      // --- Restore: new period, FUP disabled, warn-only, or usage back under
+      // cap in a fresh period. Blocked lines are NEVER un-throttled.
       if (row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || (!cfg.manualForced && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
-        {
-          await router.changeSecretProfile(row.username, row.profile);
-          await router.kickActiveUser(row.username);
-          await query(
-            `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
-             fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
-             WHERE id=$3 AND tenant_id=$4`,
-            [cycleBytes, periodStart, row.id, tenantId]
-          );
-          await query(
-            `UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW()
-             WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
-            [row.profile, row.username, tenantId]
-          ).catch(() => {});
-          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: row.profile, periodStart, reason: cfg.exempt ? 'fup_exempt' : (cfg.actionMode === 'warn_only' ? 'fup_warn_only' : (enabled ? 'period_reset' : 'fup_disabled')) } });
-          result.restored++;
-          continue;
-        }
+        await router.changeSecretProfile(row.username, row.profile);
+        await router.kickActiveUser(row.username);
+        await query(
+          `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
+           fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
+           fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
+           WHERE id=$3 AND tenant_id=$4`,
+          [cycleBytes, periodStart, row.id, tenantId]
+        );
+        await query(
+          `UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW()
+           WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
+          [row.profile, row.username, tenantId]
+        ).catch(() => {});
+        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: row.profile, periodStart, reason: cfg.exempt ? 'fup_exempt' : (cfg.actionMode === 'warn_only' ? 'fup_warn_only' : (enabled ? 'period_reset' : 'fup_disabled')) } });
+        result.restored++;
+        continue;
       }
       if (!enabled) continue;
 
-      // Persist cycle state (bytes + period) every pass for UI/reporting.
-      // Warned/throttled flags from a previous period are cleared here so a
-      // new cycle can warn/throttle again.
+      // Persist cycle state every pass for UI/reporting. A new period clears
+      // the throttle state and the exact active profile so restore (above)
+      // can run exactly once.
       await query(
         `UPDATE customers SET fup_cycle_bytes=$1,fup_cycle_start=$2::date,
          fup_warned_at=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_warned_at END,
          fup_warn_only_sent_at=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_warn_only_sent_at END,
          fup_throttled=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN FALSE ELSE fup_throttled END,
          fup_throttled_at=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_throttled_at END,
+         fup_active_profile=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_active_profile END,
          updated_at=NOW() WHERE id=$3 AND tenant_id=$4`,
         [cycleBytes, periodStart, row.id, tenantId]
       );
       if (blocked) { result.skippedBlocked++; continue; }
 
       const warnPercent = cfg.warnPercent;
-      // --- Throttle at >=100% (once per cycle; flag guards re-entry) ---
-      if (cfg.actionMode !== 'warn_only' && (pct >= 100 || cfg.manualForced) && !(row.fup_throttled === true && sameCycle)) {
-        await router.ensureFupProfile({
+      const warnOnly = cfg.actionMode === 'warn_only';
+      const throttleDue = !warnOnly && !alreadyThrottled && (pct >= 100 || cfg.manualForced);
+      const warnDue = !alreadyThrottled && pct >= warnPercent && (warnOnly || pct < 100);
+      const noticeAlreadySent = sameCycle && Boolean(row.fup_warned_at || row.fup_warn_only_sent_at);
+
+      // One polite upgrade notice per cycle, shared by 80% / 100% /
+      // warn-only / manual-force paths. Never sent to an already-throttled
+      // row again, so repeated cron passes cannot spam or reconnect.
+      if ((throttleDue || warnDue) && !noticeAlreadySent) {
+        const event = warnOnly ? 'fup_warn_only' : (throttleDue ? 'fup_throttled' : 'fup_warning');
+        const auditDetails = event === 'fup_throttled' ? null : {
+          customerId: row.id, adminId: 'fup-service',
+          action: warnOnly ? 'FUP_WARN_ONLY' : 'FUP_WARNING',
+          details: { message: warnOnly ? 'FUP warn-only upgrade request sent (no throttle)' : 'FUP threshold warning sent', username: row.username, percent: Math.floor(pct), cycleBytes, capBytes: cfg.capBytes, actionMode: cfg.actionMode, periodStart }
+        };
+        const sent = await sendPoliteUpgradeOnce({
+          query, sendWhatsApp: deps.sendWhatsApp, row, companyName: deps.companyName, lang: deps.lang,
+          event, tenantId, periodStart, cycleBytes, audit: deps.audit, auditDetails
+        });
+        if (sent) result.warned++;
+      }
+
+      // Already throttled in DB (and therefore on MikroTik): do NOTHING else.
+      if (alreadyThrottled) { result.skippedThrottled++; continue; }
+
+      // --- Normal -> throttled transition: exactly one profile write + kick.
+      if (throttleDue) {
+        const ensured = await router.ensureFupProfile({
           name: cfg.throttleProfile,
           rateLimit: cfg.rateLimit,
+          inheritFrom: row.profile,
           localAddress: row.pkg_local_address || '',
           remoteAddress: row.pkg_remote_address || '',
           dnsServer: row.pkg_dns_server || '',
           changeTcpMss: row.pkg_change_tcp_mss || 'default'
         });
-        await router.changeSecretProfile(row.username, cfg.throttleProfile);
+        const throttleProfile = (ensured && ensured.name) || cfg.throttleProfile;
+        await router.changeSecretProfile(row.username, throttleProfile);
         await router.kickActiveUser(row.username);
         await query(
-          `UPDATE customers SET fup_throttled=TRUE,fup_throttled_at=NOW(),fup_cycle_bytes=$1,
-           fup_cycle_start=$2::date,updated_at=NOW() WHERE id=$3 AND tenant_id=$4`,
-          [cycleBytes, periodStart, row.id, tenantId]
+          `UPDATE customers SET fup_throttled=TRUE,fup_throttled_at=NOW(),fup_active_profile=$1,
+           fup_cycle_bytes=$2,fup_cycle_start=$3::date,updated_at=NOW()
+           WHERE id=$4 AND tenant_id=$5`,
+          [throttleProfile, cycleBytes, periodStart, row.id, tenantId]
         );
         await query(
           `UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW()
            WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
-          [cfg.throttleProfile, row.username, tenantId]
+          [throttleProfile, row.username, tenantId]
         ).catch(() => {});
-        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_THROTTLE', details: { message: 'FUP data cap reached; moved to throttle profile', username: row.username, profile: cfg.throttleProfile, rateLimit: cfg.rateLimit, cycleBytes, capBytes: cfg.capBytes, mode: cfg.mode, manualForced: cfg.manualForced, periodStart } });
-        if (deps.sendWhatsApp && (row.whatsapp_phone || row.phone)) {
-          try {
-            await deps.sendWhatsApp({
-              to: row.whatsapp_phone || row.phone,
-              message: politeUpgradeMessage(row, deps.companyName, deps.lang),
-              event: 'fup_throttled', userType: 'pppoe'
-            });
-          } catch (_) { /* throttle stands even if WhatsApp fails */ }
-        }
+        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_THROTTLE', details: { message: 'FUP data cap reached; moved to throttle profile', username: row.username, profile: throttleProfile, rateLimit: cfg.rateLimit, cycleBytes, capBytes: cfg.capBytes, mode: cfg.mode, manualForced: cfg.manualForced, periodStart } });
         result.throttled++;
-        continue;
-      }
-
-      // --- Warn at >= warn% once per cycle (atomic claim). Warn-only
-      // mode has no throttle step, so it also fires at/above 100%; the
-      // claim stamps BOTH warned_at and warn_only_sent_at so the 80%
-      // and 100% paths (or a mid-cycle mode switch) can never double-send.
-      const warnOnly = cfg.actionMode === 'warn_only';
-      if (pct >= warnPercent && (warnOnly || pct < 100) && !(row.fup_warned_at && sameCycle) && !(row.fup_warn_only_sent_at && sameCycle)) {
-        const claim = await query(
-          `UPDATE customers SET fup_warned_at=NOW(),fup_warn_only_sent_at=CASE WHEN $5::boolean THEN NOW() ELSE fup_warn_only_sent_at END,fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
-           WHERE id=$3 AND tenant_id=$4 AND (fup_warned_at IS NULL OR fup_cycle_start IS DISTINCT FROM $2::date)
-             AND (fup_warn_only_sent_at IS NULL OR fup_cycle_start IS DISTINCT FROM $2::date)
-           RETURNING id`,
-          [cycleBytes, periodStart, row.id, tenantId, warnOnly]
-        );
-        if (!claim.rows || !claim.rows.length) continue; // already warned
-        let sent = false;
-        if (deps.sendWhatsApp && (row.whatsapp_phone || row.phone)) {
-          try {
-            const res = await deps.sendWhatsApp({
-              to: row.whatsapp_phone || row.phone,
-              message: politeUpgradeMessage(row, deps.companyName, deps.lang),
-              event: warnOnly ? 'fup_warn_only' : 'fup_warning', userType: 'pppoe'
-            });
-            sent = Boolean(res && res.success);
-          } catch (_) { sent = false; }
-        }
-        if (!sent) {
-          // Release the claim so the next pass retries instead of the
-          // warning being silently lost for the whole cycle.
-          await query(
-            `UPDATE customers SET fup_warned_at=NULL,fup_warn_only_sent_at=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2`,
-            [row.id, tenantId]
-          ).catch(() => {});
-        } else {
-          result.warned++;
-          if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: warnOnly ? 'FUP_WARN_ONLY' : 'FUP_WARNING', details: { message: warnOnly ? 'FUP warn-only upgrade request sent (no throttle)' : 'FUP threshold warning sent', username: row.username, percent: Math.floor(pct), cycleBytes, capBytes: cfg.capBytes, actionMode: cfg.actionMode, periodStart } });
-        }
       }
     } catch (error) {
       result.failed++;
@@ -226,7 +279,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
 const CANDIDATES_SQL = `
   SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.status,c.profile,
          c.package_name,c.expiration_date,c.billing_cycle,c.billing_duration_days,
-         c.fup_throttled,c.fup_throttled_at,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
+         c.fup_throttled,c.fup_throttled_at,c.fup_active_profile,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
          c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,
          c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,
          pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,
@@ -244,9 +297,6 @@ const CANDIDATES_SQL = `
      AND (COALESCE(pkg.fup_enabled,FALSE)=TRUE OR c.fup_override_mode='custom' OR c.fup_throttled=TRUE OR c.fup_manual_forced=TRUE)
    ORDER BY c.id ASC`;
 
-// Full pass: fetch candidates + their daily usage since the earliest period
-// start in one bounded query, then evaluate. Called from the usage
-// collector after daily rows are written (same pass, no extra polling).
 async function evaluateFup(deps = {}) {
   const db = deps.db || require('../db');
   const query = deps.query || db.query.bind(db);
@@ -255,7 +305,7 @@ async function evaluateFup(deps = {}) {
   const today = deps.today || dhakaToday();
   const candidates = await query(CANDIDATES_SQL, [tenantId]);
   const rows = candidates.rows || [];
-  if (!rows.length) return { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, failed: 0 };
+  if (!rows.length) return { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, skippedThrottled: 0, failed: 0 };
   const starts = rows
     .filter((r) => getEffectiveFupConfig(r).enabled)
     .map((r) => fupPeriodStart(r, today, getEffectiveFupConfig(r)))
@@ -290,24 +340,33 @@ async function evaluateFup(deps = {}) {
 
 // Clear FUP state on renewal / package change. The caller has already
 // swapped the secret back to the full-speed package profile; this only
-// resets panel state so the new cycle can warn/throttle afresh. Safe to
-// call when columns exist (post-init); failures are swallowed by callers
-// that wrap it, and it never un-throttles by itself.
-async function clearFupState(query, customerId) {
+// resets panel state so the new cycle can warn/throttle afresh.
+async function clearFupState(query, customerId, tenantId) {
   if (!customerId) return;
+  const tid = Number(tenantId || 1);
   await query(
-    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
-     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1`,
-    [customerId]
+    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
+     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
+     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2`,
+    [customerId, tid]
   );
 }
-async function clearFupStateByUsername(query, username) {
+async function clearFupStateByUsername(query, username, tenantId) {
   if (!username) return;
+  const tid = Number(tenantId || 1);
   await query(
-    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
-     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($1)`,
-    [username]
+    `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
+     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
+     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW()
+     WHERE LOWER(username)=LOWER($1) AND tenant_id=$2`,
+    [username, tid]
   );
 }
 
-module.exports = { evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed, getEffectiveFupConfig, normalizeActionMode, politeUpgradeMessage, clearFupState, clearFupStateByUsername, CANDIDATES_SQL };
+module.exports = {
+  evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed,
+  getEffectiveFupConfig, normalizeActionMode, politeUpgradeMessage,
+  resolveFupThrottleProfile, resolveRouterProfile,
+  claimPoliteNotice, releasePoliteNotice, sendPoliteUpgradeOnce,
+  clearFupState, clearFupStateByUsername, CANDIDATES_SQL
+};

@@ -148,6 +148,7 @@ async function normalize(body){
     value.fupCapBytes=Math.trunc(value.fupCapBytes);
     if(value.fupActionMode!=="warn_only"){
       if(!value.fupRateLimit)return{error:"FUP throttled speed (e.g. 2M/2M) is required when FUP throttling is enabled."};
+      if(!/^[0-9A-Za-z.\/\s]+$/.test(value.fupRateLimit)||value.fupRateLimit.length>128||!/\d/.test(value.fupRateLimit))return{error:"FUP throttled speed has an invalid RouterOS rate-limit format."};
       if(!value.fupThrottleProfile)value.fupThrottleProfile=(value.planName+"-FUP").slice(0,120);
       if(isSystemProfile(value.fupThrottleProfile)||/^expired(-profile)?$/i.test(value.fupThrottleProfile))return{error:"FUP throttle profile name is reserved."};
       if(value.fupThrottleProfile.toLowerCase()===value.planName.toLowerCase())return{error:"FUP throttle profile must differ from the plan profile."};
@@ -278,6 +279,7 @@ async function savePlan(req,res){
     if(n.value.fupEnabled&&n.value.fupActionMode!=="warn_only"){
       await mikrotikService.ensureFupProfile({
         name:n.value.fupThrottleProfile,rateLimit:n.value.fupRateLimit,
+        inheritFrom:n.value.planName,
         localAddress:n.value.localAddress,remoteAddress:n.value.remoteAddress,
         dnsServer:n.value.dnsServer,changeTcpMss:n.value.changeTcpMss
       },SLOW_ROUTER_TIMEOUTS);
@@ -386,7 +388,7 @@ async function syncPanelToMikrotik(req,res){
           rateLimit:clean(row.rate_limit,100)
         },row.profile_name||row.plan_name,{livePools,panelPools,target:existing});
         if(row.fup_enabled===true&&row.fup_action_mode!=="warn_only"&&row.fup_throttle_profile&&row.fup_rate_limit){
-          await mikrotikService.ensureFupProfile({name:clean(row.fup_throttle_profile,120),rateLimit:clean(row.fup_rate_limit,100),localAddress:clean(row.local_address,255),remoteAddress:clean(row.remote_address||row.pool_name,255),dnsServer:clean(row.dns_server,255),changeTcpMss:clean(row.change_tcp_mss||"default",20).toLowerCase()},SLOW_ROUTER_TIMEOUTS);
+          await mikrotikService.ensureFupProfile({name:clean(row.fup_throttle_profile,120),rateLimit:clean(row.fup_rate_limit,100),inheritFrom:name,localAddress:clean(row.local_address,255),remoteAddress:clean(row.remote_address||row.pool_name,255),dnsServer:clean(row.dns_server,255),changeTcpMss:clean(row.change_tcp_mss||"default",20).toLowerCase()},SLOW_ROUTER_TIMEOUTS);
         }
         outcomes.push({name,status:existing?"updated":"created",...(synced&&synced.warning?{warning:synced.warning}:{})});
       }catch(error){outcomes.push({name,status:"failed",message:routerError(error)});}
@@ -515,4 +517,4 @@ async function sync(req,res){
   }
 }
 
-module.exports={list,pools,create,update,savePlan,remove,deletePlan,sync,syncPanelToMikrotik,syncMikrotikProfile,normalize,isValidIpv4,isValidPoolRanges,resolveRemoteAddress,derivePoolRangeFromLocalAddress};
+module.exports={list,pools,create,update,savePlan,remove,deletePlan,sync,syncPanelToMikrotik,syncMikrotikProfile,normalize,isSystemProfile,isValidIpv4,isValidPoolRanges,resolveRemoteAddress,derivePoolRangeFromLocalAddress};

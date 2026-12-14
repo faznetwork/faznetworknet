@@ -301,7 +301,7 @@ async function renewCustomer(req, res) {
       await router.kickActiveUser(customer.username).catch(() => null);
       await db.withTransaction(async client => {
         await client.query(
-          `UPDATE customers SET status='active',provisioning_status='provisioned',updated_at=NOW() WHERE id=$1`,
+          `UPDATE customers SET status='active',provisioning_status='provisioned',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1`,
           [customer.id]
         );
         await client.query(

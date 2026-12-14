@@ -483,6 +483,9 @@ async function usage(req,res){
   // Same shared usage service as the admin 360 endpoint: one cycle
   // definition, one date handling, one aggregation.
   const data=await customerUsageService.getCustomerUsage(db.query,customer);
+  // FUP data cap, throttle state and rate limit are internal only. The
+  // subscriber sees usage history, never the silent speed policy.
+  delete data.fup;
   return res.json({success:true,...data});
  }catch(e){console.error("[Customer self-care usage]",e);return res.status(503).json({success:false,message:"Unable to load usage history right now."});}
 }

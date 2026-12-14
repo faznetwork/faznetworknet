@@ -32,7 +32,7 @@ function harness({ claimRows = [{ id: 7 }], waResult = { success: true } } = {})
       return { rows: [] };
     },
     router: {
-      ensureFupProfile: async (d) => { calls.router.push(['ensure', d]); },
+      ensureFupProfile: async (d) => { calls.router.push(['ensure', d]); return { name: d.name }; },
       changeSecretProfile: async (u, p) => { calls.router.push(['change', u, p]); },
       kickActiveUser: async (u) => { calls.router.push(['kick', u]); return { kicked: true }; },
     },
@@ -93,6 +93,7 @@ test('at 100%: ensure profile, swap secret, kick, audit, notify', async () => {
   assert.equal(calls.router[1][2], 'Home-50-FUP');
   assert.equal(calls.router[0][1].rateLimit, '2M/2M');
   assert.ok(calls.queries.some((q) => /fup_throttled=TRUE/.test(q.sql)));
+  assert.ok(calls.queries.some((q) => /fup_active_profile=\$1/.test(q.sql)));
   assert.ok(calls.audit.some((a) => a.action === 'FUP_THROTTLE'));
   assert.equal(calls.wa[0].event, 'fup_throttled');
   // Already throttled this cycle -> no repeat router writes.
@@ -178,7 +179,8 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const schema = read('db/schema.sql');
   for (const col of ['fup_enabled', 'fup_cap_bytes', 'fup_rate_limit', 'fup_throttle_profile',
-    'fup_reset_mode', 'fup_warn_percent', 'fup_throttled', 'fup_warned_at', 'fup_cycle_bytes']) {
+    'fup_reset_mode', 'fup_warn_percent', 'fup_throttled', 'fup_warned_at', 'fup_cycle_bytes',
+    'fup_active_profile', 'fup_warn_only_sent_at']) {
     assert.ok(schema.includes(col), 'schema ' + col);
   }
   assert.ok(read('db/init.js').includes('syncFupColumns'));
@@ -193,7 +195,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
   assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fup-warn-only-20261214'));
-  assert.ok(read('views/customer-dashboard.ejs').includes('fupHtml'));
+  assert.ok(!read('views/customer-dashboard.ejs').includes('fupHtml'), 'self-care dashboard no longer renders FUP cap/speed UI');
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
@@ -338,7 +340,7 @@ test('FUP save SQL: no parameter reused across SET target and CASE (inconsistent
 
 
 test('warn_only: polite hidden-cap message, zero router writes at 80% and 100%', async () => {
-  const forbidden = /GB|%|FUP|throttl|suspend|সীমা|গতি কম|ধীর/i;
+  const forbidden = /GB|%|FUP|throttl|suspend|slow|speed cut|সীমা|গতি কম|ধীর/i;
   for (const used of [85 * GB, 150 * GB]) {
     const { calls, deps } = harness();
     deps.companyName = 'FAZ NETWORK';
@@ -351,7 +353,7 @@ test('warn_only: polite hidden-cap message, zero router writes at 80% and 100%',
     assert.equal(calls.wa.length, 1);
     assert.equal(calls.wa[0].event, 'fup_warn_only');
     assert.equal(calls.wa[0].message,
-      'প্রিয় User Seven, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। নিরবচ্ছিন্ন ও দ্রুতগতির ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — FAZ NETWORK।');
+      'প্রিয় User Seven, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। আরও ভালো ও নিরবচ্ছিন্ন ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — FAZ NETWORK।');
     assert.ok(!forbidden.test(calls.wa[0].message));
     assert.ok(calls.audit.some((a) => a.action === 'FUP_WARN_ONLY'));
     assert.ok(!calls.queries.some((q) => /fup_throttled=TRUE/.test(q.sql)));
@@ -381,9 +383,9 @@ test('warn_only dedupe: once per cycle across stamps, claim stamps both', async 
   const h3 = harness();
   await fup.evaluateRows([baseRow({ fup_action_mode: 'warn_only' })], new Map([[7, 90 * GB]]), h3.deps);
   const claim = h3.calls.queries.find((q) => /fup_warned_at=NOW\(\)/.test(q.sql));
-  assert.ok(/fup_warn_only_sent_at=CASE WHEN \$5::boolean THEN NOW\(\)/.test(claim.sql));
-  assert.ok(/fup_warn_only_sent_at IS NULL/.test(claim.sql));
-  assert.equal(claim.params[4], true);
+  assert.ok(/fup_warned_at=NOW\(\),fup_warn_only_sent_at=NOW\(\)/.test(claim.sql));
+  assert.ok(/fup_warned_at IS NULL AND fup_warn_only_sent_at IS NULL/.test(claim.sql));
+  assert.equal(claim.params[1], '2026-12-15');
 });
 
 test('warn_only config: enabled without rate/profile; custom override wins; manual force ignored', async () => {
@@ -414,7 +416,7 @@ test('warn_only config: enabled without rate/profile; custom override wins; manu
 });
 
 test('throttle mode messages also hide cap/GB/percent/FUP terms', async () => {
-  const forbidden = /GB|%|FUP|throttl|suspend|সীমা/i;
+  const forbidden = /GB|%|FUP|throttl|suspend|slow|speed cut|সীমা|গতি কম|ধীর/i;
   for (const used of [85 * GB, 100 * GB]) {
     const { calls, deps } = harness();
     deps.companyName = 'FAZ NETWORK';
@@ -436,7 +438,9 @@ test('warn_only wiring: schema, init, controllers, UI, locales', () => {
   assert.ok(read('public/js/admin-app.js').includes('planFupActionMode'));
   assert.ok(read('public/js/customer-fup.js').includes('fup360ActionMode'));
   assert.ok(read('views/customer-profile.ejs').includes('fup360ActionMode'));
-  assert.ok(read('views/customer-dashboard.ejs').includes("fup.actionMode!=='warn_only'"), 'self-care hides warn-only cap');
+  const dashboard = read('views/customer-dashboard.ejs');
+  assert.ok(!/FUP|Throttled|Data Cap|fupHtml/i.test(dashboard), 'self-care hides every FUP cap/speed term');
+  assert.ok(read('controllers/customerSelfCareController.js').includes('delete data.fup'), 'self-care API omits FUP state');
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort(), 'i18n parity');

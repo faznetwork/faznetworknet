@@ -55,6 +55,15 @@ function ipMatchesPoolRange(ip,range){const target=ipv4ToInt(ip);if(target===nul
 function resolvePoolFromRanges(ip,pools){if(ipv4ToInt(ip)===null||!Array.isArray(pools))return null;for(const pool of pools){const ranges=String(pool?.ranges||'').split(',').map(x=>x.trim()).filter(Boolean);if(ranges.some(r=>ipMatchesPoolRange(ip,r)))return pool.name||null;}return null;}
 function normalizeHotspotMac(value){const compact=String(value??'').trim().replace(/[:-]/g,'');return /^[0-9a-fA-F]{12}$/.test(compact)?compact.match(/.{2}/g).join(':').toUpperCase():'';}
 
+// RouterOS PPP rate-limit syntax (simple + burst forms): digits with optional
+// k/M/G suffix, optional /tx, and optional space-separated burst fields.
+// Reject RouterOS command metacharacters before a profile write is attempted.
+function normalizeFupRateLimit(value){
+  const rate=String(value??'').trim().replace(/\s+/g,' ');
+  if(!rate||rate.length>128||!/^[0-9A-Za-z.\/\s]+$/.test(rate)||!/\d/.test(rate))return '';
+  return rate;
+}
+
 class MikroTikService {
   constructor(routerId = null) {
     this.routerId = routerId == null ? null : String(routerId);
@@ -2323,22 +2332,37 @@ class MikroTikService {
   }
 
 
-  // FUP throttle profile: create if missing, otherwise sync rate-limit (and
-  // addressing fields when supplied) — same pattern as ensureExpiredProfile.
+  // FUP throttle profile: create if missing, otherwise keep the EXACT
+  // RouterOS profile name and sync rate-limit + inherited addressing fields.
+  // RouterOS profile names are case-sensitive in /ppp/secret, so returning
+  // the live exact name prevents a false mismatch and a broken PPPoE session.
   async ensureFupProfile(data, options){
-    const name=this._str(data?.name).trim();
-    const rateLimit=this._str(data?.rateLimit).trim();
-    if(!name||!rateLimit)throw new Error("FUP profile name and rate limit are required.");
+    const configuredName=this._str(data?.name).trim();
+    const rateLimit=normalizeFupRateLimit(data?.rateLimit);
+    if(!configuredName||!rateLimit)throw new Error("Valid FUP profile name and RouterOS rate-limit are required.");
+    if(this._isSystemProfileName(configuredName))throw new Error("FUP throttle profile name is reserved.");
     const existing=await this.fetchExistingProfiles(options);
-    const profile=(Array.isArray(existing)?existing:[]).find(item=>String(item.name||"").toLowerCase()===name.toLowerCase());
+    const list=Array.isArray(existing)?existing:[];
+    const profile=list.find(item=>String(item.name||"").toLowerCase()===configuredName.toLowerCase());
+    const exactName=profile?this._str(profile.name).trim():configuredName;
+    const inheritName=this._str(data?.inheritFrom).trim();
+    const base=inheritName?list.find(item=>String(item.name||"").toLowerCase()===inheritName.toLowerCase()):null;
+    const localAddress=this._str(data?.localAddress).trim()||this._str(base?.localAddress).trim();
+    const remoteAddress=this._str(data?.remoteAddress).trim()||this._str(base?.remoteAddress).trim();
+    const dnsServer=this._str(data?.dnsServer).trim()||this._str(base?.dnsServer).trim();
+    const changeTcpMss=this._str(data?.changeTcpMss).trim()||this._str(base?.changeTcpMss).trim()||"default";
+    const desired={name:exactName,rateLimit,localAddress,remoteAddress,dnsServer,changeTcpMss};
     if(!profile){
-      await this.createProfile({name,rateLimit,localAddress:data.localAddress||"",remoteAddress:data.remoteAddress||"",dnsServer:data.dnsServer||"",changeTcpMss:data.changeTcpMss||"default"},options);
-      return {name,rateLimit,created:true};
+      await this.createProfile(desired,options);
+      return {name:exactName,rateLimit,created:true,updated:false};
     }
-    if(String(profile.rateLimit||"").trim()!==rateLimit){
-      await this.updateProfile(profile.id||name,{name,rateLimit,localAddress:data.localAddress||profile.localAddress||"",remoteAddress:data.remoteAddress||profile.remoteAddress||"",dnsServer:data.dnsServer||profile.dnsServer||"",changeTcpMss:data.changeTcpMss||profile.changeTcpMss||"default"},options);
-    }
-    return {name,rateLimit,created:false};
+    const needsUpdate=this._str(profile.rateLimit).trim()!==rateLimit
+      ||this._str(profile.localAddress).trim()!==localAddress
+      ||this._str(profile.remoteAddress).trim()!==remoteAddress
+      ||this._str(profile.dnsServer).trim()!==dnsServer
+      ||this._str(profile.changeTcpMss).trim()!==changeTcpMss;
+    if(needsUpdate)await this.updateProfile(profile.id||exactName,desired,options);
+    return {name:exactName,rateLimit,created:false,updated:needsUpdate};
   }
 
   async changeSecretProfile(username,profileName,options){
