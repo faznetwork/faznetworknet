@@ -171,15 +171,19 @@ test("admin panel is wired to the centralized engine (no inline dictionary)", ()
   }
 });
 
-test("customer 360 PDF buttons and reseller password change are translatable", () => {
+test("customer 360 top bar drops redundant invoice buttons; per-payment PDF receipt stays translatable", () => {
   const profile = fs.readFileSync(path.join(ROOT, "views/customer-profile.ejs"), "utf8");
-  assert.ok(profile.includes('data-key="download_invoice"'), "Customer 360 must tag the Download PDF Invoice button");
-  assert.ok(profile.includes('data-key="pdf_receipt"'), "Customer 360 must tag the PDF Receipt button");
+  assert.ok(!profile.includes('id="downloadInvoicePdf"'), "Customer 360 top bar must not show Download PDF Invoice");
+  assert.ok(!profile.includes('id="emailInvoicePdf"'), "Customer 360 top bar must not show Email Invoice");
+  assert.ok(!profile.includes('data-key="download_invoice"'), "Customer 360 must not tag a removed top-bar invoice button");
+  assert.ok(!profile.includes('data-key="email_invoice"'), "Customer 360 must not tag a removed top-bar email button");
+  assert.ok(profile.includes('data-key="pdf_receipt"'), "Billing & Payment History must keep the per-payment PDF Receipt action");
+  assert.ok(profile.includes('/receipt/pdf"'), "Billing & Payment History must keep the per-payment PDF download link");
   const topbar = fs.readFileSync(path.join(ROOT, "views/partials/reseller-topbar.ejs"), "utf8");
   assert.ok(topbar.includes('data-key="change_password"'), "reseller topbar must tag the password button");
   assert.ok(topbar.includes('data-key="change_reseller_password"'), "reseller change-password modal must be tagged");
   const selfCare = fs.readFileSync(path.join(ROOT, "views/customer-dashboard.ejs"), "utf8");
-  assert.ok(selfCare.includes('data-key="download_invoice"'), "Self-Care must tag the Download PDF Invoice button");
+  assert.ok(selfCare.includes('data-key="download_invoice"'), "Self-Care must keep the Download PDF Invoice action");
   assert.ok(selfCare.includes('data-key="pay_bill"'), "Self-Care must tag the Pay Bill action");
 });
 
