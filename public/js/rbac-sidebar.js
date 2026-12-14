@@ -3,24 +3,32 @@
   const body=document.body;
   const role=String(body.dataset.userRole||'super_admin');
   const currentUserId=Number(body.dataset.adminId||0);
+  // Match top menus by i18n data-key (labels change with language);
+  // English label kept as fallback. 'accounts' included for admin: the
+  // /admin/accounts route + GL API allow admin, so hiding the menu broke it.
+  const allowedTopMenuKeys=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
+    ?new Set(['dashboard','customer','report','accounts','payments','account_support','staff_management'])
+    :new Set(['dashboard','customer','report','account_support']);
   const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['Dashboard','Customer','Report','Payments','Account & Support','Staff Management'])
+    ?new Set(['Dashboard','Customer','Report','Accounts','Payments','Account & Support','Staff Management'])
     :new Set(['Dashboard','Customer','Report','Account & Support']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function applyRoleNavigation(){
     document.querySelectorAll('#sidebar > .sidebar-menu > .menu-item').forEach(item=>{
-      const label=(item.querySelector(':scope > a span, :scope > button span')?.textContent||'').trim();
-      if(allowedTopMenus&&!allowedTopMenus.has(label)) item.hidden=true;
+      const labelEl=item.querySelector(':scope > a span, :scope > button span');
+      const label=(labelEl?.textContent||'').trim();
+      const menuKey=labelEl?.dataset?.key||'';
+      if(allowedTopMenus&&!allowedTopMenuKeys.has(menuKey)&&!allowedTopMenus.has(label)) item.hidden=true;
       if(role==='staff'){
         item.querySelectorAll('a,button').forEach(control=>{
           const text=(control.textContent||'').trim().toLowerCase();
           if(/add customer|due collection|add expenses|delete|edit|sync|push exp|settings|manage|payment|invoice|billing/.test(text)) control.hidden=true;
         });
-        if(label==='Customer') item.querySelectorAll('.submenu > li').forEach(li=>{
+        if(menuKey==='customer'||label==='Customer') item.querySelectorAll('.submenu > li').forEach(li=>{
           if(/add customer|due collection/i.test(li.textContent||'')) li.hidden=true;
         });
         // Staff may open Usage Analytics only; the other Report pages stay admin-only.
-        if(label==='Report') item.querySelectorAll('.submenu > li').forEach(li=>{
+        if(menuKey==='report'||label==='Report') item.querySelectorAll('.submenu > li').forEach(li=>{
           const href=li.querySelector('a')?.getAttribute('href')||'';
           if(href!=='/admin/reports/usage') li.hidden=true;
         });
