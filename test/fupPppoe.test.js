@@ -448,3 +448,23 @@ test('warn_only wiring: schema, init, controllers, UI, locales', () => {
     assert.ok(en[k] && bn[k], k);
   }
 });
+
+test('reconcile: DB throttled but secret reverted -> re-apply once', async () => {
+  const h = harness();
+  h.deps.router.getSecretProfile = async () => ({ username: 'cust1', profile: 'Home-50' });
+  const r = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true, fup_active_profile: 'Home-50-FUP' })],
+    new Map([[7, 120 * GB]]), h.deps);
+  assert.equal(r.throttled, 1);
+  assert.deepEqual(h.calls.router.map((c) => c[0]), ['ensure', 'change', 'kick']);
+  assert.equal(h.calls.router[1][2], 'Home-50-FUP');
+  assert.ok(h.calls.audit.some((a) => a.action === 'FUP_RECONCILE'));
+  // Matching secret profile -> zero writes (no disconnect loop).
+  const h2 = harness();
+  h2.deps.router.getSecretProfile = async () => ({ username: 'cust1', profile: 'Home-50-FUP' });
+  const r2 = await fup.evaluateRows(
+    [baseRow({ fup_throttled: true, fup_active_profile: 'Home-50-FUP' })],
+    new Map([[7, 120 * GB]]), h2.deps);
+  assert.equal(r2.throttled, 0);
+  assert.equal(h2.calls.router.length, 0);
+});

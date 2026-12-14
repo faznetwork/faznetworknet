@@ -56,6 +56,15 @@ async function updateSubscription(req, res) {
       [tenantId, userId, value.channel, value.sendTime, JSON.stringify(value.sections),
        value.whatsappNumber, value.email, value.language, value.enabled]
     );
+    if (!value.enabled) {
+      // Owner toggle OFF must mean zero sends for the whole tenant: legacy
+      // duplicate rows (NULL user_id + per-admin rows) would otherwise keep
+      // sending from an enabled row the UI never shows.
+      await db.query(
+        "UPDATE report_subscriptions SET enabled=FALSE, updated_at=NOW() WHERE tenant_id=$1 AND enabled=TRUE",
+        [tenantId]
+      );
+    }
     res.json({ success: true, subscription: shape(result.rows[0]) });
   } catch (e) {
     if (e.statusCode === 400) return res.status(400).json({ success: false, message: e.message });

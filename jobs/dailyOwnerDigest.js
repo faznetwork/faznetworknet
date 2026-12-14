@@ -23,6 +23,17 @@ async function sendForTenant(tenantId, deps) {
   const { date } = dhakaParts(now);
   let sent = 0;
   for (const sub of due) {
+    // Atomic claim re-checking enabled=TRUE at send time: toggling OFF
+    // between the SELECT and the send (or a duplicate enabled row for the
+    // same destination) can never produce a message.
+    const claim = await query(
+      `UPDATE report_subscriptions SET last_sent_date=$3::date, updated_at=NOW()
+        WHERE tenant_id=$1 AND id=$2 AND enabled=TRUE
+          AND (last_sent_date IS NULL OR last_sent_date < $3::date)
+        RETURNING id`,
+      [tenantId, sub.id, date]
+    );
+    if (!claim.rows || !claim.rows.length) continue;
     const sections = { ...DEFAULT_SECTIONS, ...(sub.sections || {}) };
     const message = buildDigestMessage(stats, sections, sub.language || "bn");
     let delivered = false;
@@ -44,11 +55,13 @@ async function sendForTenant(tenantId, deps) {
       } catch (e) { console.warn(`[DIGEST] Email failed tenant=${tenantId}:`, e.message); }
     }
     if (delivered) {
-      await query(
-        "UPDATE report_subscriptions SET last_sent_date=$3::date, updated_at=NOW() WHERE tenant_id=$1 AND id=$2",
-        [tenantId, sub.id, date]
-      );
       sent += 1;
+    } else {
+      // Release the claim so a transient WhatsApp/email failure retries.
+      await query(
+        "UPDATE report_subscriptions SET last_sent_date=$3::date, updated_at=NOW() WHERE tenant_id=$1 AND id=$2 AND enabled=TRUE",
+        [tenantId, sub.id, sub.last_sent_date ? String(sub.last_sent_date).slice(0, 10) : null]
+      ).catch(() => {});
     }
   }
   return { sent, skipped: (subs.rows || []).length - due.length };

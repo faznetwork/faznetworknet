@@ -49,6 +49,7 @@ test("job sends per tenant only, marks last_sent_date, tenant-scoped queries", a
     if (sql.includes("FROM customers")) return { rows: [{ expiring_today: 1, due_count: 2, due_amount: 500 }] };
     if (sql.includes("olt_onu_inventory")) return { rows: [{ offline: 1 }] };
     if (sql.includes("inventory_items")) return { rows: [{ low: 0 }] };
+    if (sql.includes("UPDATE report_subscriptions SET last_sent_date")) return { rows: [{ id: params[1] }] };
     return { rows: [] };
   };
   const result = await runDailyOwnerDigest({
@@ -105,6 +106,7 @@ test("digest preview builds bn+en from subscription sections/language, sends not
     if (sql.includes("FROM customers")) return { rows: [{ expiring_today: 1, due_count: 2, due_amount: 900 }] };
     if (sql.includes("olt_onu_inventory")) return { rows: [{ offline: 3 }] };
     if (sql.includes("inventory_items")) return { rows: [{ low: 0 }] };
+    if (sql.includes("UPDATE report_subscriptions SET last_sent_date")) return { rows: [{ id: params[1] }] };
     throw new Error("unexpected query: " + sql);
   };
   const preview = await previewForTenant(7, 9, query);
@@ -132,4 +134,27 @@ test("digest preview route + UI wiring, no send path in controller", () => {
   const bn = JSON.parse(fs.readFileSync(path.join(root, "public/locales/bn.json"), "utf8"));
   assert.ok(en.daily_digest_preview && bn.daily_digest_preview);
   assert.ok(en.daily_digest_preview_note && bn.daily_digest_preview_note);
+});
+
+test("toggle OFF: claim re-checks enabled, duplicate rows cannot send", async () => {
+  const sentWhats = [];
+  const query = async (sql) => {
+    if (sql.includes("FROM report_subscriptions s")) return { rows: [{ id: 2, user_id: null, channel: "whatsapp", send_time: "08:00", sections: {}, whatsapp_number: "01712345678", email: null, language: "bn", enabled: true, last_sent_date: null }] };
+    if (sql.includes("FROM transactions")) return { rows: [{ total: 0, count: 0 }] };
+    if (sql.includes("FROM customers")) return { rows: [{ expiring_today: 0, due_count: 0, due_amount: 0 }] };
+    // Claim fails: row was toggled OFF after SELECT.
+    return { rows: [] };
+  };
+  const result = await runDailyOwnerDigest({
+    skipLock: true, query, now: new Date("2026-12-13T02:30:00Z"),
+    whatsapp: { sendMessage: async (m) => { sentWhats.push(m); return { success: true }; } },
+    emailOutbox: { enqueueEmail: async () => ({}) },
+    forEachActiveTenant: async (fn) => [{ tenantId: 7, ok: true, value: await fn(7) }]
+  });
+  assert.equal(result.sent, 0);
+  assert.equal(sentWhats.length, 0);
+  const ctrl = fs.readFileSync(path.join(__dirname, "..", "controllers/reportSubscriptionController.js"), "utf8");
+  assert.match(ctrl, /UPDATE report_subscriptions SET enabled=FALSE/);
+  const job = fs.readFileSync(path.join(__dirname, "..", "jobs/dailyOwnerDigest.js"), "utf8");
+  assert.match(job, /AND enabled=TRUE[\s\S]*RETURNING id/);
 });

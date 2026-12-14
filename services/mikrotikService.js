@@ -2391,6 +2391,15 @@ class MikroTikService {
     return {name:exactName,rateLimit,created:false,updated:needsUpdate};
   }
 
+  async getSecretProfile(username,options){
+    const timeouts=resolveProbeTimeouts(options);
+    const name=this._str(username).trim();
+    if(!name)throw new Error("PPPoE username is required.");
+    return this._withConnection("PPPoE secret profile read",async(connection)=>{
+      const secret=await this._findSecret(connection,name);
+      return {username:name,profile:this._str(secret.profile).trim()};
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
   async changeSecretProfile(username,profileName,options){
     const timeouts=resolveProbeTimeouts(options);
     const name=this._str(username).trim();

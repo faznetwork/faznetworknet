@@ -282,8 +282,35 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
         if (sent) result.warned++;
       }
 
-      // Already throttled in DB (and therefore on MikroTik): do NOTHING else.
-      if (alreadyThrottled) { result.skippedThrottled++; continue; }
+      // Already throttled in DB: normally a no-op, BUT reconcile the router
+      // secret once if a sync/manual edit reverted it to the full-speed
+      // profile (DB said throttled, MikroTik never enforced). Matching
+      // profile = zero router writes, so no disconnect loop.
+      if (alreadyThrottled) {
+        const expected = String(row.fup_active_profile || cfg.throttleProfile || '').trim();
+        if (expected && pct >= 100 && !blocked && router && typeof router.getSecretProfile === 'function') {
+          const current = await router.getSecretProfile(row.username).catch(() => null);
+          if (current && String(current.profile || '').trim().toLowerCase() !== expected.toLowerCase()) {
+            const ensured = await router.ensureFupProfile({
+              name: cfg.throttleProfile || expected, rateLimit: cfg.rateLimit,
+              inheritFrom: row.profile, localAddress: row.pkg_local_address || '',
+              remoteAddress: row.pkg_remote_address || '', dnsServer: row.pkg_dns_server || '',
+              changeTcpMss: row.pkg_change_tcp_mss || 'default'
+            });
+            const throttleProfile = (ensured && ensured.name) || expected;
+            await router.changeSecretProfile(row.username, throttleProfile);
+            await router.kickActiveUser(row.username);
+            await query(
+              `UPDATE customers SET fup_active_profile=$1,updated_at=NOW() WHERE id=$2 AND tenant_id=$3`,
+              [throttleProfile, row.id, tenantId]
+            );
+            if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RECONCILE', details: { message: 'FUP throttle re-applied: router secret was not on throttle profile', username: row.username, profile: throttleProfile, wasProfile: current.profile, rateLimit: cfg.rateLimit, periodStart } });
+            result.throttled++;
+            continue;
+          }
+        }
+        result.skippedThrottled++; continue;
+      }
 
       // --- Normal -> throttled transition: exactly one profile write + kick.
       if (throttleDue) {
@@ -336,7 +363,7 @@ const CANDIDATES_SQL = `
       SELECT pk.* FROM packages pk
        WHERE pk.tenant_id=$1
          AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile))
-       ORDER BY pk.id ASC LIMIT 1
+       ORDER BY (LOWER(pk.plan_name)=LOWER(c.package_name)) DESC, COALESCE(pk.fup_enabled,FALSE) DESC, pk.id ASC LIMIT 1
     ) pkg ON TRUE
    WHERE c.tenant_id=$1
      AND (COALESCE(pkg.fup_enabled,FALSE)=TRUE OR c.fup_override_mode='custom' OR c.fup_throttled=TRUE OR c.fup_manual_forced=TRUE)
