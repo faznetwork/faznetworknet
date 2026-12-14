@@ -1,0 +1,13 @@
+<% /* Admin shell close: pairs with partials/admin-shell-open.ejs.
+   Emits shell behaviour scripts (sidebar toggle/active menu/theme),
+   RBAC sidebar visibility and entitlement lock badges, then closes
+   #adminShellContent, .main-content, body and html. Page scripts must
+   be loaded BEFORE this include; admin-return.js is page-loaded once. */ %>
+        </div><!-- /#adminShellContent -->
+    </div><!-- /.main-content -->
+    <script src="/js/admin-navigation.js?v=20261122" defer></script>
+    <script src="/js/admin-shell.js?v=phase2-shell-20261214"></script>
+    <script src="/js/rbac-sidebar.js?v=phase2-shell-20261214" defer></script>
+    <script src="/js/entitlements-ui.js?v=pr3-entitlements-20261213" defer></script>
+</body>
+</html>

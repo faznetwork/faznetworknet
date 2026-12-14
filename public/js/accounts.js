@@ -170,10 +170,16 @@
   }
 
   const views = { dashboard, journal, chart, reports, period };
-  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => b.onclick = () => {
+  function showTab(tab, push) {
+    const b = document.querySelector('#accTabs [data-tab="' + tab + '"]');
+    if (!b || !views[tab]) return false;
     document.querySelectorAll("#accTabs .nav-link").forEach((x) => x.classList.toggle("active", x === b));
+    if (push && location.hash !== "#" + tab) history.pushState(null, "", "#" + tab);
     content.innerHTML = '<div class="card-body text-secondary">Loading…</div>';
-    views[b.dataset.tab]().catch(fail);
-  });
-  loadDict().then(() => { const h = location.hash.replace("#",""); const b = document.querySelector('#accTabs [data-tab="' + h + '"]'); if (b) b.click(); else dashboard().catch(fail); });
+    views[tab]().catch(fail);
+    return true;
+  }
+  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab, true));
+  window.addEventListener("hashchange", () => { if (!showTab(location.hash.replace("#", ""), false)) showTab("dashboard", false); });
+  loadDict().then(() => { if (!showTab(location.hash.replace("#", ""), false)) dashboard().catch(fail); });
 })();

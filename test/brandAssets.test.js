@@ -338,9 +338,10 @@ test("reseller login renders the uploaded logo and dynamic company name", () => 
   assert.doesNotMatch(login, /<h1>FAZ NETWORK<\/h1>/);
 });
 
-test("reports header renders the uploaded logo and dynamic brand name", () => {
+test("reports renders inside admin shell (sidebar logo + dynamic brand)", () => {
   const reports = fs.readFileSync(path.join(__dirname, "..", "views", "reports.ejs"), "utf8");
-  assert.match(reports, /brand\.logo_url/);
+  assert.match(reports, /include\('partials\/admin-shell-open'/);
   assert.match(reports, /<%= brandName %>/);
-  assert.doesNotMatch(reports, /bi-bar-chart-line me-2"><\/i>FAZ NETWORK/);
+  const shell = fs.readFileSync(path.join(__dirname, "..", "views", "partials", "admin-shell-open.ejs"), "utf8");
+  assert.match(shell, /brandSettings\.logo_url|shellBrand\.logo_url/);
 });

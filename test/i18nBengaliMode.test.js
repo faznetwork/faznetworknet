@@ -124,6 +124,11 @@ test("every target template includes the i18n helper and a language toggle", () 
     if (src.includes("partials/public-header")) {
       src += "\n" + fs.readFileSync(path.join(ROOT, "views/partials/public-header.ejs"), "utf8");
     }
+    // Phase 2: standalone admin pages get sidebar (and its langSelect)
+    // from the shared admin shell partial.
+    if (src.includes("partials/admin-shell-open")) {
+      src += "\n" + fs.readFileSync(path.join(ROOT, "views/partials/admin-shell-open.ejs"), "utf8");
+    }
     assert.ok(src.includes('/js/i18n.js'), `${rel} must load /js/i18n.js`);
     // The toggle lives in the template itself, or (reseller workspace pages) in the
     // shared topbar partial that the page includes.
