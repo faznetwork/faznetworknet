@@ -7,11 +7,11 @@
   // English label kept as fallback. 'accounts' included for admin: the
   // /admin/accounts route + GL API allow admin, so hiding the menu broke it.
   const allowedTopMenuKeys=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['dashboard','customer','report','accounts','payments','account_support','staff_management'])
-    :new Set(['dashboard','customer','report','account_support']);
+    ?new Set(['dashboard','menu_customers','menu_billing_accounts','menu_reports','menu_support_operations','staff_management'])
+    :new Set(['dashboard','menu_customers','menu_reports','menu_support_operations']);
   const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['Dashboard','Customer','Report','Accounts','Payments','Account & Support','Staff Management'])
-    :new Set(['Dashboard','Customer','Report','Account & Support']);
+    ?new Set(['Dashboard','Customers','Billing & Accounts','Reports','Support & Operations','Staff Management'])
+    :new Set(['Dashboard','Customers','Reports','Support & Operations']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function applyRoleNavigation(){
     document.querySelectorAll('#sidebar > .sidebar-menu > .menu-item').forEach(item=>{
@@ -24,11 +24,11 @@
           const text=(control.textContent||'').trim().toLowerCase();
           if(/add customer|due collection|add expenses|delete|edit|sync|push exp|settings|manage|payment|invoice|billing/.test(text)) control.hidden=true;
         });
-        if(menuKey==='customer'||label==='Customer') item.querySelectorAll('.submenu > li').forEach(li=>{
+        if(menuKey==='menu_customers'||label==='Customers') item.querySelectorAll('.submenu > li').forEach(li=>{
           if(/add customer|due collection/i.test(li.textContent||'')) li.hidden=true;
         });
         // Staff may open Usage Analytics only; the other Report pages stay admin-only.
-        if(menuKey==='report'||label==='Report') item.querySelectorAll('.submenu > li').forEach(li=>{
+        if(menuKey==='menu_reports'||label==='Reports') item.querySelectorAll('.submenu > li').forEach(li=>{
           const href=li.querySelector('a')?.getAttribute('href')||'';
           if(href!=='/admin/reports/usage') li.hidden=true;
         });
