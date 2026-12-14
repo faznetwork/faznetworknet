@@ -278,25 +278,26 @@ app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"));
 
 app.get("/customer/dashboard",(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");res.set("Pragma","no-cache");res.set("Expires","0");return res.render("customer-dashboard",{title:"FAZ NETWORK Customer Self-Care"});});
 // Normalize the trailing-slash admin entry point before the SPA router reads window.location.pathname.
-app.get("/admin/live-logs",requireAdmin,requireRole(["super_admin"]),(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");return res.render("live-logs",{title:"FAZ NETWORK Live Server Console",deploymentInfo});});
+const adminShellLocals=(req,title,extra={})=>({title,dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0,...extra});
+app.get("/admin/live-logs",requireAdmin,requireRole(["super_admin"]),(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");return res.render("live-logs",adminShellLocals(req,"FAZ NETWORK Live Server Console",{deploymentInfo}));});
 app.get("/admin/",requireAdmin,(req,res)=>res.redirect(302,"/admin/dashboard"));
 app.get("/admin",requireAdmin,(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 
-app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
-app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
-app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
-app.get("/admin/reports/expenses",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
-app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Reports"}));
-app.get("/admin/reports/vat-return",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK VAT Return"}));
-app.get("/admin/billing-plan",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("billing-plan",{title:"FAZ NETWORK Billing & Plan"}));
-app.get("/admin/accounts",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("accounts",{title:"FAZ NETWORK Accounts"}));
+app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
+app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
+app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
+app.get("/admin/reports/expenses",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
+app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
+app.get("/admin/reports/vat-return",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK VAT Return")));
+app.get("/admin/billing-plan",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("billing-plan",adminShellLocals(req,"FAZ NETWORK Billing & Plan")));
+app.get("/admin/accounts",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("accounts",adminShellLocals(req,"FAZ NETWORK Accounts")));
 app.get("/admin/reports/ipdr",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK IPDR & BTRC Reports",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/reports/cash-handovers",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Staff Cash Handover",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/operations/stock-inventory",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Stock Inventory",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/saas/tenants",requireRole(["super_admin"]),saasTenantController.requireRootTenant,(req,res)=>res.render("admin",{title:"FAZ NETWORK SaaS Tenants",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
  // The Expenses submenu reuses the existing authenticated expense CRUD/reporting UI.
  // /add opens the form, /all shows the expense ledger, and /report shows totals.
- app.get(/^\/admin\/expenses\/(add|all|report)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",{title:"FAZ NETWORK Expense Sheet"}));
+ app.get(/^\/admin\/expenses\/(add|all|report)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Expense Sheet")));
 app.get(/^\/admin\/hr\/.*/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get(/^\/admin\/monitor\/(usage|online)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get(/^\/admin\/(staff|resellers\/sub-staff)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
@@ -313,7 +314,7 @@ app.get(/^\/admin\/.*/,requireAdmin,(req,res,next)=>{
   if(customerRoute&&!customerSectionSlugs.has(decodeURIComponent(customerRoute[1]).toLowerCase())) return next();
   return res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0});
 });
-app.get("/admin/customers/:id",requireAdmin,(req,res)=>res.render("customer-profile",{title:"Customer 360",customerId:String(req.params.id||""),currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff")}));
+app.get("/admin/customers/:id",requireAdmin,(req,res)=>res.render("customer-profile",{title:"Customer 360",customerId:String(req.params.id||""),currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/dashboard",requireAdmin,(req,res)=>res.redirect("/admin"));
 app.get("/hotspot/webhook",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin#hotspot-webhook"));
 
