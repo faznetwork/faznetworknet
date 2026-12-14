@@ -2901,21 +2901,20 @@ async function downloadInvoicePdf(req, res) {
   try {
     const customer = await loadCustomerForInvoice(req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
-    const appSettings = require('../services/appSettings');
+    const pdfBranding = require('../services/pdfBranding');
     const invoicePdfService = require('../services/invoicePdfService');
-    const [brand, settings] = await Promise.all([
-      appSettings.getBrandSettings().catch(() => ({})),
-      appSettings.getAllSettings().catch(() => ({}))
-    ]);
+    // Branding is bound to the customer's own tenant record, not the ambient
+    // request context (admin, reseller, cron and signed links all land here).
+    const { brand, settings, tenantId: docTenantId } = await pdfBranding.resolveDocumentBrand({ customer, tenantId: req.tenantId });
     // ?vat= is accepted for old links but IGNORED: VAT comes from Settings -> Tax.
     const cycleLabel = String(req.query?.cycle || '').trim().slice(0, 60);
-    const payment = await loadLatestQualifyingPayment(customer.username);
-    const invoice = await ensurePersistentInvoice(customer, payment);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, cycleLabel, invoice });
+    const payment = await loadLatestQualifyingPayment(customer.username, docTenantId);
+    const invoice = await ensurePersistentInvoice(customer, payment, docTenantId);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, tenantId: docTenantId, cycleLabel, invoice });
     const safeUser = String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     const stamp = new Date().toISOString().slice(0, 7);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand, docTenantId)}-Invoice-${safeUser}-${stamp}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     return res.send(pdfBuffer);
   } catch (err) {
@@ -2932,20 +2931,17 @@ async function emailInvoicePdf(req, res) {
     if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
       return res.status(400).json({ success: false, message: 'Customer does not have a valid email address.' });
     }
-    const appSettings = require('../services/appSettings');
+    const pdfBranding = require('../services/pdfBranding');
     const invoicePdfService = require('../services/invoicePdfService');
     const emailService = require('../services/emailService');
-    const [brand, settings] = await Promise.all([
-      appSettings.getBrandSettings().catch(() => ({})),
-      appSettings.getAllSettings().catch(() => ({}))
-    ]);
+    const { brand, settings, tenantId: docTenantId } = await pdfBranding.resolveDocumentBrand({ customer, tenantId: req.tenantId });
     const cycleLabel = String(req.body?.cycle || '').trim().slice(0, 60);
-    const payment = await loadLatestQualifyingPayment(customer.username);
-    const invoice = await ensurePersistentInvoice(customer, payment);
-    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, cycleLabel, invoice });
+    const payment = await loadLatestQualifyingPayment(customer.username, docTenantId);
+    const invoice = await ensurePersistentInvoice(customer, payment, docTenantId);
+    const pdfBuffer = await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, tenantId: docTenantId, cycleLabel, invoice });
     const company = String(brand.company_name || "").trim();
     const stamp = new Date().toISOString().slice(0, 7);
-    const filename = `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
+    const filename = `${brandFilePrefix(brand, docTenantId)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, '_')}-${stamp}.pdf`;
     const sendRes = await emailService.sendEmail({
       to: recipient,
       subject: `${company ? company + " " : ""}Monthly Internet Invoice (${stamp}) — ${customer.full_name || customer.username}`,
@@ -2972,16 +2968,13 @@ async function downloadTransactionReceiptPdf(req, res) {
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
     const tx = await loadTransactionReceipt(customer.username, req.params.txId);
     if (!tx) return res.status(404).json({ success: false, message: 'Receipt not found.' });
-    const appSettings = require('../services/appSettings');
+    const pdfBranding = require('../services/pdfBranding');
     const invoicePdfService = require('../services/invoicePdfService');
-    const [brand, settings] = await Promise.all([
-      appSettings.getBrandSettings().catch(() => ({})),
-      appSettings.getAllSettings().catch(() => ({}))
-    ]);
-    const pdfBuffer = await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction: tx, brand, settings });
+    const { brand, settings, tenantId: docTenantId } = await pdfBranding.resolveDocumentBrand({ customer, tenantId: req.tenantId });
+    const pdfBuffer = await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction: tx, brand, settings, tenantId: docTenantId });
     const safeTx = String(tx.trx_id || tx.id).replace(/[^a-zA-Z0-9._-]+/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${brandFilePrefix(brand, docTenantId)}-Receipt-${safeTx}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     return res.send(pdfBuffer);
   } catch (err) {

@@ -67,27 +67,27 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
         if (loaded) customer = loaded;
       } catch (_) { /* fall through with the partial row */ }
     }
-    const appSettings = require("./appSettings");
+    const pdfBranding = require("./pdfBranding");
     const invoicePdfService = require("./invoicePdfService");
-    const [brand, settings] = await Promise.all([
-      appSettings.getBrandSettings().catch(() => ({})),
-      appSettings.getAllSettings().catch(() => ({}))
-    ]);
+    // Background email jobs have no request/ALS tenant: bind every read to
+    // customer.tenant_id so a tenant's receipt is never branded with the
+    // platform (or another workspace's) identity.
+    const { brand, settings, tenantId: docTenantId } = await pdfBranding.resolveDocumentBrand({ customer });
     const isReceipt = !!(transaction && transaction.trx_id);
     let payment = null;
     if (!isReceipt && customer.username) {
       try {
         const { loadLatestQualifyingPayment } = require("../controllers/customerController");
-        payment = await loadLatestQualifyingPayment(customer.username);
+        payment = await loadLatestQualifyingPayment(customer.username, docTenantId);
       } catch (_) { payment = null; }
     }
     const pdfBuffer = isReceipt
-      ? await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction, brand, settings })
-      : await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings });
+      ? await invoicePdfService.buildTransactionReceiptPdf({ customer, transaction, brand, settings, tenantId: docTenantId })
+      : await invoicePdfService.generateInvoicePdfBuffer({ customer, payment, brand, settings, tenantId: docTenantId });
     const stamp = new Date().toISOString().slice(0, 7);
     const filename = isReceipt
-      ? `${brandFilePrefix(brand)}-Receipt-${String(transaction.trx_id).replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
-      : `${brandFilePrefix(brand)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_")}-${stamp}.pdf`;
+      ? `${brandFilePrefix(brand, docTenantId)}-Receipt-${String(transaction.trx_id).replace(/[^a-zA-Z0-9._-]+/g, "_")}.pdf`
+      : `${brandFilePrefix(brand, docTenantId)}-Invoice-${String(customer.username || customer.id).replace(/[^a-zA-Z0-9._-]+/g, "_")}-${stamp}.pdf`;
     const company = String(brand.company_name || "").trim();
     const subject = isReceipt
       ? `${company ? company + " " : ""}Payment Receipt — ${transaction.trx_id}`

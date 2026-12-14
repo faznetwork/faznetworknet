@@ -527,15 +527,16 @@ async function downloadInvoicePdf(req,res){
   const {loadCustomerForInvoice,loadLatestQualifyingPayment}=require("./customerController");
   const customer=await loadCustomerForInvoice(resolved.customer.username);
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
-  const appSettings=require("../services/appSettings");
+  const pdfBranding=require("../services/pdfBranding");
   const invoicePdfService=require("../services/invoicePdfService");
-  const [brand,settings]=await Promise.all([appSettings.getBrandSettings().catch(()=>({})),appSettings.getAllSettings().catch(()=>({}))]);
-  const payment=await loadLatestQualifyingPayment(customer.username);
-  const pdfBuffer=await invoicePdfService.generateInvoicePdfBuffer({customer,payment,brand,settings});
+  // Always brand from the customer's own tenant record/settings.
+  const {brand,settings,tenantId:docTenantId}=await pdfBranding.resolveDocumentBrand({customer,tenantId:req.tenantId});
+  const payment=await loadLatestQualifyingPayment(customer.username,docTenantId);
+  const pdfBuffer=await invoicePdfService.generateInvoicePdfBuffer({customer,payment,brand,settings,tenantId:docTenantId});
   const safeUser=String(customer.username||customer.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
   const stamp=new Date().toISOString().slice(0,7);
   res.setHeader("Content-Type","application/pdf");
-  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand)}-Invoice-${safeUser}-${stamp}.pdf"`);
+  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand,docTenantId)}-Invoice-${safeUser}-${stamp}.pdf"`);
   res.setHeader("Cache-Control","no-store");
   return res.send(pdfBuffer);
  }catch(e){console.error("[Customer self-care invoice PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF invoice."});}
@@ -552,13 +553,13 @@ async function downloadReceiptPdf(req,res){
   if(!tx)return res.status(404).json({success:false,message:"Receipt not found."});
   const customer=await loadCustomerForInvoice(resolved.customer.username);
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
-  const appSettings=require("../services/appSettings");
+  const pdfBranding=require("../services/pdfBranding");
   const invoicePdfService=require("../services/invoicePdfService");
-  const [brand,settings]=await Promise.all([appSettings.getBrandSettings().catch(()=>({})),appSettings.getAllSettings().catch(()=>({}))]);
-  const pdfBuffer=await invoicePdfService.buildTransactionReceiptPdf({customer,transaction:tx,brand,settings});
+  const {brand,settings,tenantId:docTenantId}=await pdfBranding.resolveDocumentBrand({customer,tenantId:req.tenantId});
+  const pdfBuffer=await invoicePdfService.buildTransactionReceiptPdf({customer,transaction:tx,brand,settings,tenantId:docTenantId});
   const safeTx=String(tx.trx_id||tx.id).replace(/[^a-zA-Z0-9._-]+/g,"_");
   res.setHeader("Content-Type","application/pdf");
-  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand)}-Receipt-${safeTx}.pdf"`);
+  res.setHeader("Content-Disposition",`attachment; filename="${brandFilePrefix(brand,docTenantId)}-Receipt-${safeTx}.pdf"`);
   res.setHeader("Cache-Control","no-store");
   return res.send(pdfBuffer);
  }catch(e){console.error("[Customer self-care receipt PDF]",e);return res.status(500).json({success:false,message:"Unable to generate PDF receipt."});}

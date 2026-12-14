@@ -98,7 +98,19 @@ async function load(force=false,explicitTenantId=null){
    const result=await queryWithTimeout(db.query("SELECT key,value FROM tenant_settings WHERE tenant_id=$1",[tenantId]),1200);
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
    const ctx=tenantContext.getTenantContext();
-   if(!map.company_name)map.company_name=ctx?.tenant?.name?String(ctx.tenant.name):"ISP Workspace";
+   // A tenant's company name comes from its own settings, then from its
+   // tenants row. Never inherit the root DEFAULTS.company_name: an explicit
+   // tenant id (customer.tenant_id in a background PDF job) may differ from
+   // the ambient request tenant, so the context name is only used when it
+   // actually belongs to THIS tenant.
+   if(!map.company_name){
+    const ctxName=Number(ctx?.tenant?.id)===tenantId?ctx?.tenant?.name:null;
+    map.company_name=ctxName?String(ctxName):"";
+    if(!map.company_name){
+     try{const tr=await queryWithTimeout(tenantContext.runUnscoped(()=>db.query("SELECT name FROM tenants WHERE id=$1 LIMIT 1",[tenantId])),1200);map.company_name=String((tr.rows||[])[0]?.name||"");}catch(_){}
+    }
+    if(!map.company_name)map.company_name="ISP Workspace";
+   }
    if(!Object.prototype.hasOwnProperty.call(map,"company_tagline"))map.company_tagline="";
    if(!Object.prototype.hasOwnProperty.call(map,"support_phone"))map.support_phone="";
    if(!Object.prototype.hasOwnProperty.call(map,"whatsapp_number"))map.whatsapp_number="";
@@ -115,7 +127,18 @@ async function load(force=false,explicitTenantId=null){
    try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE tenant_id=$1 AND slot='logo' LIMIT 1",[tenantId]),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   }
   entry.cached=normalize(map);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;
- }catch(error){if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}let seed={};if(tenantId>1){const ctxName=tenantContext.getTenantContext()?.tenant?.name;if(ctxName)seed={company_name:String(ctxName)};}entry.cached=normalize(seed);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}finally{entry.refreshPromise=null;}})();
+ }catch(error){
+  if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}
+  // A failed settings read must NEVER fall back to the platform's own name,
+  // phone, address or logo on a tenant document (e.g. a PDF invoice).
+  let seed={};
+  if(tenantId>1){
+   const ctx=tenantContext.getTenantContext();
+   const ctxName=Number(ctx?.tenant?.id)===tenantId?ctx?.tenant?.name:null;
+   seed={company_name:ctxName?String(ctxName):"ISP Workspace",company_tagline:"",support_phone:"",whatsapp_number:"",office_address:"",support_hours:"",logo_url:"",favicon_url:"",admin_avatar_url:"",portal_logo_url:"",btrc_license_number:"",vat_registration_number:"",notification_channel_sms_enabled:"false",notification_channel_whatsapp_enabled:"false"};
+  }
+  entry.cached=normalize(seed);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;
+ }finally{entry.refreshPromise=null;}})();
  return entry.refreshPromise;
 }
 function invalidate(explicitTenantId=null){
@@ -124,7 +147,9 @@ function invalidate(explicitTenantId=null){
  const entry=tenantCaches.get(tenantId);
  if(entry)entry.expiresAt=0;
 }
-async function getBrandSettings(){const s=await load();return {
+// An explicit tenant id lets a PDF (or any background job) read the settings
+// of the record's own tenant, independent of the ambient request context.
+async function getBrandSettings(explicitTenantId=null){const s=await load(false,explicitTenantId);return {
  company_name:s.company_name,company_tagline:s.company_tagline,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,vat_registration_number:s.vat_registration_number||"",footer_copyright:s.footer_copyright
@@ -158,5 +183,5 @@ async function upsertSetting(key,value,explicitTenantId=null,client=null){
  }
  invalidate(tenantId);
 }
-async function getAllSettings(){return load();}
+async function getAllSettings(explicitTenantId=null){return load(false,explicitTenantId);}
 module.exports={DEFAULTS,load,getBrandSettings,getAllSettings,getSetting,getSettingsMap,upsertSetting,invalidate,bool};
