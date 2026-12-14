@@ -1514,7 +1514,10 @@ async function syncFupColumns() {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_rate_limit VARCHAR(100)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_throttle_profile VARCHAR(120)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_reset_mode VARCHAR(20)",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE"
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_action_mode VARCHAR(20) NOT NULL DEFAULT 'throttle'",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_action_mode VARCHAR(20)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ"
     ]) await db.query(sql);
   } catch (error) {
     result.error = error.message;

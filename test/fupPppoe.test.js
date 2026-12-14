@@ -192,7 +192,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('cpFupBox'));
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fix-admin-nav-20261214'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fup-warn-only-20261214'));
   assert.ok(read('views/customer-dashboard.ejs').includes('fupHtml'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
@@ -304,7 +304,7 @@ test('override wiring: schema, init, API routes, 360 UI, locales', () => {
   assert.ok(ctrl.includes('cannot be restored to full speed'));
   const profile = read('views/customer-profile.ejs');
   assert.ok(profile.includes('id="fup360Card"') && profile.includes('id="fup360Modal"'));
-  assert.ok(profile.includes('customer-fup.js?v=pr1-fup-override-20261213'));
+  assert.ok(profile.includes('customer-fup.js?v=fup-warn-only-20261214'));
   const en = JSON.parse(read('public/locales/en.json')), bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   for (const k of ['fup_edit_customer', 'fup_apply_now', 'fup_restore_speed', 'fup_mode_exempt']) {
@@ -319,7 +319,7 @@ test('FUP save SQL: no parameter reused across SET target and CASE (inconsistent
   // plus CASE WHEN $1='exempt' (text comparison) in one statement.
   assert.ok(!ctrl.includes("fup_manual_forced=CASE WHEN $1='exempt'"), 'mode param must not be reused in CASE');
   assert.ok(ctrl.includes("fup_manual_forced=CASE WHEN $8='exempt'"), 'CASE uses duplicated mode param $8');
-  assert.ok(ctrl.includes('[mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode]'), 'mode passed twice');
+  assert.ok(ctrl.includes('[mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode,actionMode,actionMode]'), 'mode/actionMode passed twice, never reused across SET+CASE');
   // Lookup accepts numeric codes (10009) and text usernames: key is cast
   // to text in both branches so $1 has one deduced type.
   assert.ok(ctrl.includes('c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)'), 'id/username lookup casts $1::text');
@@ -334,4 +334,113 @@ test('FUP save SQL: no parameter reused across SET target and CASE (inconsistent
   }
   assert.ok(read('controllers/saasBillingController.js').includes('$2::bigint = 1 OR i.tenant_id = $2::bigint'));
   assert.ok(read('services/glService.js').includes('SELECT $1::bigint, $2::bigint, id, $4::bigint, $5::bigint'));
+});
+
+
+test('warn_only: polite hidden-cap message, zero router writes at 80% and 100%', async () => {
+  const forbidden = /GB|%|FUP|throttl|suspend|সীমা|গতি কম|ধীর/i;
+  for (const used of [85 * GB, 150 * GB]) {
+    const { calls, deps } = harness();
+    deps.companyName = 'FAZ NETWORK';
+    const r = await fup.evaluateRows(
+      [baseRow({ fup_action_mode: 'warn_only', fup_rate_limit: null, fup_throttle_profile: null })],
+      new Map([[7, used]]), deps);
+    assert.equal(r.warned, 1);
+    assert.equal(r.throttled, 0);
+    assert.equal(calls.router.length, 0, 'warn_only must never touch MikroTik');
+    assert.equal(calls.wa.length, 1);
+    assert.equal(calls.wa[0].event, 'fup_warn_only');
+    assert.equal(calls.wa[0].message,
+      'প্রিয় User Seven, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। নিরবচ্ছিন্ন ও দ্রুতগতির ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — FAZ NETWORK।');
+    assert.ok(!forbidden.test(calls.wa[0].message));
+    assert.ok(calls.audit.some((a) => a.action === 'FUP_WARN_ONLY'));
+    assert.ok(!calls.queries.some((q) => /fup_throttled=TRUE/.test(q.sql)));
+  }
+  // English variant is exact and equally hidden.
+  const en = fup.politeUpgradeMessage({ full_name: 'User Seven' }, 'FAZ NETWORK', 'en');
+  assert.equal(en, 'Dear User Seven, our system has detected high data usage on your connection. To continue enjoying uninterrupted high-speed internet, we kindly request you to upgrade your package. Thank you — FAZ NETWORK.');
+  assert.ok(!forbidden.test(en));
+});
+
+test('warn_only dedupe: once per cycle across stamps, claim stamps both', async () => {
+  // Already sent warn-only this cycle (100% pass after 80% pass).
+  const h = harness();
+  const r = await fup.evaluateRows(
+    [baseRow({ fup_action_mode: 'warn_only', fup_warn_only_sent_at: '2026-12-19T00:00:00Z' })],
+    new Map([[7, 150 * GB]]), h.deps);
+  assert.equal(r.warned, 0);
+  assert.equal(h.calls.wa.length, 0);
+  // Already warned in throttle mode this cycle, then switched to warn_only.
+  const h2 = harness();
+  const r2 = await fup.evaluateRows(
+    [baseRow({ fup_action_mode: 'warn_only', fup_warned_at: '2026-12-19T00:00:00Z' })],
+    new Map([[7, 150 * GB]]), h2.deps);
+  assert.equal(r2.warned, 0);
+  assert.equal(h2.calls.wa.length, 0);
+  // Claim SQL stamps both columns and guards on both.
+  const h3 = harness();
+  await fup.evaluateRows([baseRow({ fup_action_mode: 'warn_only' })], new Map([[7, 90 * GB]]), h3.deps);
+  const claim = h3.calls.queries.find((q) => /fup_warned_at=NOW\(\)/.test(q.sql));
+  assert.ok(/fup_warn_only_sent_at=CASE WHEN \$5::boolean THEN NOW\(\)/.test(claim.sql));
+  assert.ok(/fup_warn_only_sent_at IS NULL/.test(claim.sql));
+  assert.equal(claim.params[4], true);
+});
+
+test('warn_only config: enabled without rate/profile; custom override wins; manual force ignored', async () => {
+  const pkgWarn = fup.getEffectiveFupConfig(baseRow({ fup_action_mode: 'warn_only', fup_rate_limit: null, fup_throttle_profile: null, fup_manual_forced: true }));
+  assert.equal(pkgWarn.enabled, true);
+  assert.equal(pkgWarn.actionMode, 'warn_only');
+  assert.equal(pkgWarn.manualForced, false);
+  const customWarn = fup.getEffectiveFupConfig(baseRow({
+    fup_override_mode: 'custom', fup_custom_cap_bytes: 10 * GB,
+    fup_custom_rate_limit: null, fup_custom_throttle_profile: null,
+    fup_custom_action_mode: 'warn_only',
+  }));
+  assert.equal(customWarn.enabled, true);
+  assert.equal(customWarn.actionMode, 'warn_only');
+  const customThrottle = fup.getEffectiveFupConfig(baseRow({
+    fup_action_mode: 'warn_only', fup_override_mode: 'custom',
+    fup_custom_cap_bytes: 10 * GB, fup_custom_rate_limit: '1M/1M',
+    fup_custom_throttle_profile: 'user7-FUP', fup_custom_action_mode: 'throttle',
+  }));
+  assert.equal(customThrottle.actionMode, 'throttle');
+  // Manual-forced warn-only customer is never throttled by the evaluator.
+  const { calls, deps } = harness();
+  const r = await fup.evaluateRows(
+    [baseRow({ fup_action_mode: 'warn_only', fup_manual_forced: true })],
+    new Map([[7, 1 * GB]]), deps);
+  assert.equal(r.throttled, 0);
+  assert.equal(calls.router.length, 0);
+});
+
+test('throttle mode messages also hide cap/GB/percent/FUP terms', async () => {
+  const forbidden = /GB|%|FUP|throttl|suspend|সীমা/i;
+  for (const used of [85 * GB, 100 * GB]) {
+    const { calls, deps } = harness();
+    deps.companyName = 'FAZ NETWORK';
+    await fup.evaluateRows([baseRow()], new Map([[7, used]]), deps);
+    assert.equal(calls.wa.length, 1);
+    assert.ok(!forbidden.test(calls.wa[0].message), calls.wa[0].message);
+  }
+});
+
+test('warn_only wiring: schema, init, controllers, UI, locales', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  for (const col of ['fup_action_mode', 'fup_custom_action_mode', 'fup_warn_only_sent_at']) {
+    assert.ok(read('db/schema.sql').includes(col), col + ' in schema');
+    assert.ok(read('db/init.js').includes(col), col + ' in init');
+  }
+  assert.ok(read('controllers/packageController.js').includes('fupActionMode'));
+  assert.ok(read('controllers/customerController.js').includes('customActionMode'));
+  assert.ok(read('controllers/customerController.js').includes('warn-only mode; throttling is disabled'));
+  assert.ok(read('public/js/admin-app.js').includes('planFupActionMode'));
+  assert.ok(read('public/js/customer-fup.js').includes('fup360ActionMode'));
+  assert.ok(read('views/customer-profile.ejs').includes('fup360ActionMode'));
+  assert.ok(read('views/customer-dashboard.ejs').includes("fup.actionMode!=='warn_only'"), 'self-care hides warn-only cap');
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort(), 'i18n parity');
+  for (const k of ['fup_action_mode', 'fup_action_throttle', 'fup_action_warn_only', 'fup_warn_only_badge']) {
+    assert.ok(en[k] && bn[k], k);
+  }
 });

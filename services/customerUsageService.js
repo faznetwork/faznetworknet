@@ -184,6 +184,7 @@ async function getCustomerUsage(query, customer) {
     customRateLimit: customer.fup_custom_rate_limit || null,
     customThrottleProfile: customer.fup_custom_throttle_profile || null,
     customResetMode: customer.fup_custom_reset_mode || null,
+    customActionMode: customer.fup_custom_action_mode || null,
     manualForced: customer.fup_manual_forced === true,
   };
   let fup = null;
@@ -204,6 +205,7 @@ async function getCustomerUsage(query, customer) {
       rateLimit: cfg.rateLimit,
       throttleProfile: cfg.throttleProfile,
       resetMode,
+      actionMode: cfg.actionMode,
       periodStart,
       throttled: customer.fup_throttled === true,
       throttledAt: customer.fup_throttled_at || null,
@@ -211,7 +213,7 @@ async function getCustomerUsage(query, customer) {
       override,
     };
   } else {
-    fup = { enabled: false, exempt: cfg.exempt, mode: cfg.mode, throttled: customer.fup_throttled === true, throttledAt: customer.fup_throttled_at || null, capBytes: null, usedBytes: String(customer.fup_cycle_bytes || 0), percentUsed: null, manualForced: override.manualForced, override };
+    fup = { enabled: false, exempt: cfg.exempt, mode: cfg.mode, actionMode: cfg.actionMode, throttled: customer.fup_throttled === true, throttledAt: customer.fup_throttled_at || null, capBytes: null, usedBytes: String(customer.fup_cycle_bytes || 0), percentUsed: null, manualForced: override.manualForced, override };
   }
   return {
     fup,
