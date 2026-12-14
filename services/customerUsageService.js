@@ -40,10 +40,25 @@ function usageDate(value) {
   return raw.slice(0, 10);
 }
 
-function dhakaToday() {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+function dhakaToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   const get = (type) => parts.find((p) => p.type === type)?.value || '';
   return get('year') + '-' + get('month') + '-' + get('day');
+}
+
+// Instant of 00:00:00 Asia/Dhaka on a Dhaka calendar date (YYYY-MM-DD),
+// derived from the zone offset via Intl — never UTC midnight. E.g.
+// 2026-12-14 Dhaka starts 2026-12-13T18:00:00Z.
+function dhakaDayStartInstant(dateStr) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  let start = Date.UTC(y, m - 1, d);
+  for (let i = 0; i < 2; i++) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(start));
+    const get = (t) => Number(parts.find((p) => p.type === t)?.value || 0);
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+    start = Date.UTC(y, m - 1, d) - (asUtc - start);
+  }
+  return new Date(start);
 }
 
 function shiftUsageDate(value, days) {
@@ -190,7 +205,7 @@ async function getCustomerUsage(query, customer) {
   let fup = null;
   if (cfg.enabled) {
     const resetMode = cfg.resetMode;
-    const periodStart = resetMode === 'monthly_1st' ? today.slice(0, 8) + '01' : cycleStart;
+    const periodStart = resetMode === 'daily' ? today : (resetMode === 'monthly_1st' ? today.slice(0, 8) + '01' : cycleStart);
     const periodRows = all.filter((row) => row.date >= periodStart && row.date <= today);
     const usedBytes = (BigInt(sumBytes(periodRows, 'downloadBytes')) + BigInt(sumBytes(periodRows, 'uploadBytes'))).toString();
     const capBytes = String(cfg.capBytes);
@@ -226,4 +241,4 @@ async function getCustomerUsage(query, customer) {
   };
 }
 
-module.exports = { usageDate, dhakaToday, shiftUsageDate, shiftUsageMonths, previousCycleStart, cycleWindows, getCustomerUsage };
+module.exports = { usageDate, dhakaToday, dhakaDayStartInstant, shiftUsageDate, shiftUsageMonths, previousCycleStart, cycleWindows, getCustomerUsage };

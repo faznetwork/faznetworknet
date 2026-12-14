@@ -648,6 +648,7 @@
   "fup_reset": "Reset rule",
   "fup_reset_cycle": "Billing cycle",
   "fup_reset_monthly": "Monthly (1st)",
+  "fup_reset_daily": "Daily (resets 12:00 AM)",
   "fup_warn_percent": "Warn at (%)",
   "fup_status": "FUP Status",
   "fup_throttled_badge": "Throttled (FUP)",

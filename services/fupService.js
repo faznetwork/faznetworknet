@@ -15,6 +15,16 @@ const { previousCycleStart, dhakaToday, usageDate } = require('./customerUsageSe
 
 const BLOCKED_STATUSES = new Set(['expired', 'suspended', 'left', 'inactive']);
 
+const RESET_MODES = ['cycle', 'monthly_1st', 'daily'];
+// Daily FUP throttles silently every day; the polite upgrade notice is
+// gated by this multi-day cooldown so customers are not messaged daily.
+const NOTICE_COOLDOWN_DAYS = 30;
+
+function normalizeResetMode(value) {
+  const mode = String(value || 'cycle').toLowerCase();
+  return RESET_MODES.includes(mode) ? mode : 'cycle';
+}
+
 function normalizeActionMode(value) {
   return String(value || 'throttle').toLowerCase() === 'warn_only' ? 'warn_only' : 'throttle';
 }
@@ -46,7 +56,7 @@ function getEffectiveFupConfig(customer = {}, pkg = null) {
     const resetMode = String(customer.fup_custom_reset_mode || src.fup_reset_mode || 'cycle').toLowerCase();
     const actionMode = normalizeActionMode(customer.fup_custom_action_mode || src.fup_action_mode);
     return { mode, exempt: false, actionMode, capBytes, rateLimit, throttleProfile,
-      resetMode: resetMode === 'monthly_1st' ? 'monthly_1st' : 'cycle', warnPercent, manualForced: actionMode === 'warn_only' ? false : manualForced,
+      resetMode: normalizeResetMode(resetMode), warnPercent, manualForced: actionMode === 'warn_only' ? false : manualForced,
       enabled: Boolean(capBytes > 0 && (actionMode === 'warn_only' || (rateLimit && throttleProfile))) };
   }
   const capBytes = Number(src.fup_cap_bytes || 0) || null;
@@ -55,12 +65,17 @@ function getEffectiveFupConfig(customer = {}, pkg = null) {
   const resetMode = String(src.fup_reset_mode || 'cycle').toLowerCase();
   const actionMode = normalizeActionMode(src.fup_action_mode);
   return { mode, exempt: false, actionMode, capBytes, rateLimit, throttleProfile,
-    resetMode: resetMode === 'monthly_1st' ? 'monthly_1st' : 'cycle', warnPercent, manualForced: actionMode === 'warn_only' ? false : manualForced,
+    resetMode: normalizeResetMode(resetMode), warnPercent, manualForced: actionMode === 'warn_only' ? false : manualForced,
     enabled: Boolean(src.fup_enabled === true && capBytes > 0 && (actionMode === 'warn_only' || (rateLimit && throttleProfile))) };
 }
 
 function fupPeriodStart(row, today, cfg = null) {
-  const mode = String((cfg && cfg.resetMode) || row.fup_reset_mode || 'cycle').toLowerCase();
+  const mode = normalizeResetMode((cfg && cfg.resetMode) || row.fup_custom_reset_mode || row.fup_reset_mode);
+  // Daily: period is the current Asia/Dhaka calendar day. `today` is the
+  // Dhaka date (dhakaToday via Intl), so usage sums only today's
+  // customer_usage_daily row — reconnects accumulate deltas into that row
+  // and can never reset or double-count it.
+  if (mode === 'daily') return String(today).slice(0, 10);
   if (mode === 'monthly_1st') return String(today).slice(0, 8) + '01';
   const expiry = usageDate(row.expiration_date) || today;
   return previousCycleStart(expiry, row.billing_cycle, row.billing_duration_days);
@@ -103,21 +118,29 @@ function resolveRouterProfile(row, normalProfile) {
 // Atomic once-per-cycle claim for the single polite upgrade notice. Both
 // stamp columns are used together so 80%, 100%, warn-only and manual apply
 // can never double-send in the same cycle.
-async function claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes }) {
+async function claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes, cooldownDays = 0, now = null }) {
+  // cooldownDays > 0 (daily reset): claim only when the last polite notice
+  // is older than the cooldown — fup_notice_sent_at is NOT cleared by the
+  // daily period rollover, so throttling stays daily but messaging does not.
+  // cooldownDays = 0 (cycle/monthly): legacy once-per-period claim.
+  const cutoff = cooldownDays > 0
+    ? new Date((now ? new Date(now) : new Date()).getTime() - cooldownDays * 86400000).toISOString()
+    : null;
   const claim = await query(
-    `UPDATE customers SET fup_warned_at=NOW(),fup_warn_only_sent_at=NOW(),
+    `UPDATE customers SET fup_warned_at=NOW(),fup_warn_only_sent_at=NOW(),fup_notice_sent_at=NOW(),
        fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
      WHERE id=$3 AND tenant_id=$4
-       AND (fup_cycle_start IS DISTINCT FROM $2::date OR (fup_warned_at IS NULL AND fup_warn_only_sent_at IS NULL))
+       AND (($5::timestamptz IS NOT NULL AND (fup_notice_sent_at IS NULL OR fup_notice_sent_at < $5::timestamptz))
+         OR ($5::timestamptz IS NULL AND (fup_cycle_start IS DISTINCT FROM $2::date OR (fup_warned_at IS NULL AND fup_warn_only_sent_at IS NULL))))
      RETURNING id`,
-    [cycleBytes, periodStart, row.id, tenantId]
+    [cycleBytes, periodStart, row.id, tenantId, cutoff]
   );
   return Boolean(claim.rows && claim.rows.length);
 }
 
 async function releasePoliteNotice(query, row, tenantId) {
   await query(
-    `UPDATE customers SET fup_warned_at=NULL,fup_warn_only_sent_at=NULL,updated_at=NOW()
+    `UPDATE customers SET fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,updated_at=NOW()
      WHERE id=$1 AND tenant_id=$2`,
     [row.id, tenantId]
   ).catch(() => {});
@@ -128,9 +151,10 @@ async function releasePoliteNotice(query, row, tenantId) {
 // reconnect + no repeated message); warning events release it for retry.
 async function sendPoliteUpgradeOnce(options = {}) {
   const { query, sendWhatsApp, row, companyName, lang, event = 'fup_warning',
-    tenantId = 1, periodStart, cycleBytes = 0, audit = null, auditDetails = null } = options;
+    tenantId = 1, periodStart, cycleBytes = 0, audit = null, auditDetails = null,
+    cooldownDays = 0, now = null } = options;
   if (!query || !sendWhatsApp || !row || !(row.whatsapp_phone || row.phone)) return false;
-  const claimed = await claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes });
+  const claimed = await claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes, cooldownDays, now });
   if (!claimed) return false;
   let sent = false;
   try {
@@ -173,11 +197,27 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const sameCycle = enabled && usageDate(row.fup_cycle_start) === periodStart;
       const blocked = isBlocked(row, today);
       const pct = enabled ? percentUsed(cycleBytes, cfg.capBytes) : 0;
-      const alreadyThrottled = row.fup_throttled === true && sameCycle;
+      let alreadyThrottled = row.fup_throttled === true && sameCycle;
+      const daily = enabled && cfg.resetMode === 'daily';
+
+      // --- Period rollover while still over cap (e.g. first pass after
+      // Dhaka midnight already past today's daily cap, or a new cycle):
+      // stay throttled, just roll the period stamp. No router write, no
+      // kick, no message — restore+re-throttle would reconnect twice.
+      if (row.fup_throttled === true && enabled && cfg.actionMode !== 'warn_only' && !sameCycle && pct >= 100 && !blocked) {
+        await query(
+          `UPDATE customers SET fup_cycle_bytes=$1,fup_cycle_start=$2::date,
+           fup_warned_at=NULL,fup_warn_only_sent_at=NULL,
+           fup_manual_forced=CASE WHEN $5::boolean THEN FALSE ELSE fup_manual_forced END,
+           updated_at=NOW() WHERE id=$3 AND tenant_id=$4`,
+          [cycleBytes, periodStart, row.id, tenantId, daily]
+        );
+        alreadyThrottled = true;
+      }
 
       // --- Restore: new period, FUP disabled, warn-only, or usage back under
       // cap in a fresh period. Blocked lines are NEVER un-throttled.
-      if (row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || (!cfg.manualForced && (!sameCycle || pct < 100)))) {
+      if (!alreadyThrottled && row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || ((!cfg.manualForced || (daily && !sameCycle)) && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
         await router.changeSecretProfile(row.username, row.profile);
         await router.kickActiveUser(row.username);
@@ -218,7 +258,11 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const warnOnly = cfg.actionMode === 'warn_only';
       const throttleDue = !warnOnly && !alreadyThrottled && (pct >= 100 || cfg.manualForced);
       const warnDue = !alreadyThrottled && pct >= warnPercent && (warnOnly || pct < 100);
-      const noticeAlreadySent = sameCycle && Boolean(row.fup_warned_at || row.fup_warn_only_sent_at);
+      const noticeStamp = row.fup_notice_sent_at ? new Date(row.fup_notice_sent_at).getTime() : NaN;
+      const noticeInCooldown = daily && Number.isFinite(noticeStamp)
+        && noticeStamp >= (deps.now ? new Date(deps.now) : new Date()).getTime() - NOTICE_COOLDOWN_DAYS * 86400000;
+      const noticeAlreadySent = noticeInCooldown
+        || (sameCycle && Boolean(row.fup_warned_at || row.fup_warn_only_sent_at));
 
       // One polite upgrade notice per cycle, shared by 80% / 100% /
       // warn-only / manual-force paths. Never sent to an already-throttled
@@ -232,7 +276,8 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
         };
         const sent = await sendPoliteUpgradeOnce({
           query, sendWhatsApp: deps.sendWhatsApp, row, companyName: deps.companyName, lang: deps.lang,
-          event, tenantId, periodStart, cycleBytes, audit: deps.audit, auditDetails
+          event, tenantId, periodStart, cycleBytes, audit: deps.audit, auditDetails,
+          cooldownDays: daily ? NOTICE_COOLDOWN_DAYS : 0, now: deps.now || null
         });
         if (sent) result.warned++;
       }
@@ -279,7 +324,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
 const CANDIDATES_SQL = `
   SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.status,c.profile,
          c.package_name,c.expiration_date,c.billing_cycle,c.billing_duration_days,
-         c.fup_throttled,c.fup_throttled_at,c.fup_active_profile,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
+         c.fup_throttled,c.fup_throttled_at,c.fup_active_profile,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_notice_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
          c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,
          c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,
          pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,
@@ -346,7 +391,7 @@ async function clearFupState(query, customerId, tenantId) {
   const tid = Number(tenantId || 1);
   await query(
     `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
-     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
+     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,
      fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2`,
     [customerId, tid]
   );
@@ -356,7 +401,7 @@ async function clearFupStateByUsername(query, username, tenantId) {
   const tid = Number(tenantId || 1);
   await query(
     `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
-     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
+     fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,
      fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW()
      WHERE LOWER(username)=LOWER($1) AND tenant_id=$2`,
     [username, tid]
@@ -365,7 +410,7 @@ async function clearFupStateByUsername(query, username, tenantId) {
 
 module.exports = {
   evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed,
-  getEffectiveFupConfig, normalizeActionMode, politeUpgradeMessage,
+  getEffectiveFupConfig, normalizeActionMode, normalizeResetMode, politeUpgradeMessage, NOTICE_COOLDOWN_DAYS, RESET_MODES,
   resolveFupThrottleProfile, resolveRouterProfile,
   claimPoliteNotice, releasePoliteNotice, sendPoliteUpgradeOnce,
   clearFupState, clearFupStateByUsername, CANDIDATES_SQL

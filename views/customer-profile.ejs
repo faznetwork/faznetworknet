@@ -618,10 +618,10 @@ load();loadLiveSession();loadOltTelemetry();setInterval(load,60000);setInterval(
 <div class="fup360-custom d-none"><label class="form-label" for="fup360CapGb" data-key="fup_cap_gb">Data cap (GB)</label><input id="fup360CapGb" type="number" min="0.1" step="0.1" class="form-control mb-3" placeholder="e.g. 300">
 <label class="form-label" for="fup360Rate" data-key="fup_throttled_speed">Throttled speed</label><input id="fup360Rate" class="form-control mb-3" placeholder="e.g. 2M/2M">
 <label class="form-label" for="fup360Profile" data-key="fup_profile">Throttle profile (blank = auto)</label><input id="fup360Profile" class="form-control mb-3" placeholder="username-FUP">
-<label class="form-label" for="fup360Reset" data-key="fup_reset">Reset rule</label><select id="fup360Reset" class="form-select mb-3"><option value="cycle" data-key="fup_reset_cycle">Billing cycle</option><option value="monthly_1st" data-key="fup_reset_monthly">Monthly (1st)</option></select>
+<label class="form-label" for="fup360Reset" data-key="fup_reset">Reset rule</label><select id="fup360Reset" class="form-select mb-3"><option value="cycle" data-key="fup_reset_cycle">Billing cycle</option><option value="monthly_1st" data-key="fup_reset_monthly">Monthly (1st)</option><option value="daily" data-key="fup_reset_daily">Daily (resets 12:00 AM)</option></select>
 <label class="form-label" for="fup360ActionMode" data-key="fup_action_mode">Action when limit is reached</label><select id="fup360ActionMode" class="form-select"><option value="throttle" data-key="fup_action_throttle">Throttle speed</option><option value="warn_only" data-key="fup_action_warn_only">Warn only (polite upgrade request, no throttle)</option></select></div>
 </div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button id="fup360SaveBtn" type="button" class="btn btn-primary"><span data-key="save">Save</span></button></div></div></div></div>
 <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-<script src="/js/customer-fup.js?v=fup-warn-only-20261214" defer></script>
+<script src="/js/customer-fup.js?v=fup-daily-20261214" defer></script>
 <script src="/js/router-remote.js?v=fix-c360-router-remote-20261214" defer></script>
 <%- include('partials/admin-shell-close') %>

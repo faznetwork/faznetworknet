@@ -140,7 +140,7 @@ async function normalize(body){
   if(!Number.isFinite(value.price)||value.price<=0)return{error:"Exact Monthly Price must be greater than 0."};
   if(!Number.isInteger(value.durationMonths)||value.durationMonths<1)return{error:"Duration must be at least 1 month."};
   if(!["yes","no","default"].includes(value.changeTcpMss))return{error:"Change TCP MSS must be yes, no, or default."};
-  if(!["cycle","monthly_1st"].includes(value.fupResetMode))return{error:"FUP reset mode must be cycle or monthly_1st."};
+  if(!["cycle","monthly_1st","daily"].includes(value.fupResetMode))return{error:"FUP reset mode must be cycle, monthly_1st or daily."};
   if(!["throttle","warn_only"].includes(value.fupActionMode))return{error:"FUP action mode must be throttle or warn_only."};
   if(!Number.isInteger(value.fupWarnPercent)||value.fupWarnPercent<1||value.fupWarnPercent>99)return{error:"FUP warning percent must be between 1 and 99."};
   if(value.fupEnabled){

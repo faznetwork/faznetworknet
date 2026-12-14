@@ -194,7 +194,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('cpFupBox'));
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fup-warn-only-20261214'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=fup-daily-20261214'));
   assert.ok(!read('views/customer-dashboard.ejs').includes('fupHtml'), 'self-care dashboard no longer renders FUP cap/speed UI');
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
@@ -306,7 +306,7 @@ test('override wiring: schema, init, API routes, 360 UI, locales', () => {
   assert.ok(ctrl.includes('cannot be restored to full speed'));
   const profile = read('views/customer-profile.ejs');
   assert.ok(profile.includes('id="fup360Card"') && profile.includes('id="fup360Modal"'));
-  assert.ok(profile.includes('customer-fup.js?v=fup-warn-only-20261214'));
+  assert.ok(profile.includes('customer-fup.js?v=fup-daily-20261214'));
   const en = JSON.parse(read('public/locales/en.json')), bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   for (const k of ['fup_edit_customer', 'fup_apply_now', 'fup_restore_speed', 'fup_mode_exempt']) {

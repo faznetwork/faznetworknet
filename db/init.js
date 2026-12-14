@@ -1558,7 +1558,14 @@ async function syncFupColumns() {
       "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_action_mode VARCHAR(20) NOT NULL DEFAULT 'throttle'",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_action_mode VARCHAR(20)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120)"
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_notice_sent_at TIMESTAMPTZ",
+      // Daily reset mode: refresh CHECK constraints on live DBs whose
+      // schema.sql constraints predate 'daily'.
+      "ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_reset_mode_check",
+      "ALTER TABLE packages ADD CONSTRAINT packages_fup_reset_mode_check CHECK (fup_reset_mode IN ('cycle','monthly_1st','daily'))",
+      "ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_custom_reset_mode_check",
+      "ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_reset_mode_check CHECK (fup_custom_reset_mode IS NULL OR fup_custom_reset_mode IN ('cycle','monthly_1st','daily'))"
     ]) await db.query(sql);
     // Backfill legacy throttled rows so panel/router syncs can preserve the
     // exact FUP profile before the next evaluator transition rewrites it.
