@@ -130,11 +130,95 @@ test('hub routes are admin-only; destructive writes need typed confirm + audit',
   assert.match(ui, /oltOnuDrawer/);
   assert.match(ui, /typedWord:'REBOOT'/);
   assert.match(ui, /typedWord:'RESET'/);
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-hub-20261215'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-submenu-20261215'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   for (const key of ['olt_system_info', 'olt_alarms', 'olt_pon_ports', 'olt_reboot_onu', 'olt_deregister_onu']) {
     assert.ok(en[key], 'en ' + key);
     assert.ok(bn[key], 'bn ' + key);
   }
+});
+
+test('srvWan PPPoE payload matches discovered fields; validation enforced', () => {
+  const body = new URLSearchParams(vsolWebui.buildSrvWanPppoePayload('EPON0/1:5', {
+    pppoeUsername: '10006', pppoePassword: 'secret', vlanId: 100, vlanCos: 5
+  }));
+  assert.equal(body.get('connMode'), 'PPPOE');
+  assert.equal(body.get('wanType'), 'route');
+  assert.equal(body.get('natEnable'), 'Enable');
+  assert.equal(body.get('pppoeUsername'), '10006');
+  assert.equal(body.get('vlanMode'), 'Tag');
+  assert.equal(body.get('vlanId'), '100');
+  assert.equal(body.get('vlanCos'), '5');
+  assert.equal(body.get('serviceMode'), 'Internet');
+  assert.equal(body.get('who'), '100');
+  const noVlan = new URLSearchParams(vsolWebui.buildSrvWanPppoePayload('EPON0/1:5', {
+    pppoeUsername: 'u', pppoePassword: 'p', natEnable: false
+  }));
+  assert.equal(noVlan.get('vlanMode'), 'Disable');
+  assert.equal(noVlan.get('natEnable'), 'Disable');
+  assert.throws(() => vsolWebui.buildSrvWanPppoePayload('EPON0/1:5', { pppoeUsername: '', pppoePassword: 'p' }), /username/);
+  assert.throws(() => vsolWebui.buildSrvWanPppoePayload('EPON0/1:5', { pppoeUsername: 'u', pppoePassword: '' }), /password/);
+  assert.throws(() => vsolWebui.buildSrvWanPppoePayload('EPON0/1:5', { pppoeUsername: 'u', pppoePassword: 'p', vlanId: 4096 }), /VLAN ID/);
+  assert.throws(() => vsolWebui.buildSrvWanPppoePayload('bogus', { pppoeUsername: 'u', pppoePassword: 'p' }), /Invalid ONU ID/);
+});
+
+test('setupOnuPppoe posts srvWan, flags unverified, always logs out', async () => {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.method + ' ' + req.url);
+    let data = '';
+    req.on('data', (c) => { data += c; });
+    req.on('end', () => {
+      if (req.url === '/action/srvWan.html') hits.push('body:' + data);
+      res.end('<html>ok</html>');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const device = {
+    oid_overrides: { webuiUrl: 'http://127.0.0.1:' + server.address().port },
+    management_username: 'admin', management_password: 'x'
+  };
+  try {
+    const result = await vsolWebui.setupOnuPppoe(device, 'EPON0/1:5',
+      { pppoeUsername: '10006', pppoePassword: 'secret', vlanId: 100 }, { timeoutMs: 3000 });
+    assert.equal(result.ok, true);
+    assert.equal(result.verified, false);
+  } finally { server.close(); }
+  assert.ok(hits.includes('POST /action/srvWan.html'));
+  assert.ok(hits.some((h) => h.startsWith('body:') && h.includes('connMode=PPPOE') && h.includes('pppoeUsername=10006')));
+  assert.equal(hits.filter((h) => h === 'GET /action/login.html').length, 1);
+});
+
+test('OLT sidebar sub-menus, routes, RBAC guard, setup-pppoe wiring, i18n', () => {
+  const admin = read('views/admin.ejs');
+  for (const href of ['/admin/olt/overview', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
+    assert.ok(admin.includes('href="' + href + '"'), href);
+  }
+  assert.match(admin, /olt-management-submenu/);
+  assert.match(admin, /data-rbac-roles="super_admin,admin"/);
+  const server = read('server.js');
+  assert.match(server, /admin\\\/\(\?:olt/);
+  assert.match(server, /requireRole\(\["super_admin","admin"\]\)/);
+  const ui = read('public/js/admin-app.js');
+  for (const mode of ["'pon-ports'", "'alarms'"]) assert.ok(ui.includes(mode), mode);
+  assert.match(ui, /\/admin\/olt\/onus/);
+  assert.match(ui, /renderOltHubListView/);
+  assert.match(ui, /oltSetupPppoeModal/);
+  assert.match(ui, /onu\/setup-pppoe/);
+  assert.match(ui, /router-remote\/'\+kind|router-remote\//);
+  assert.match(ui, /olt_access_needs_customer/);
+  const routes = read('routes/oltRoutes.js');
+  assert.match(routes, /onu\/setup-pppoe', adminOnly, controller\.oltSetupOnuPppoe/);
+  const controller = read('controllers/oltController.js');
+  assert.match(controller, /OLT_ONU_SETUP_PPPOE/);
+  assert.match(controller, /Never audit the PPPoE password/);
+  assert.ok(!/auditDetails:[\s\S]{0,200}pppoePassword/.test(controller));
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  for (const key of ['olt_overview', 'olt_onu_list', 'olt_alarms_logs', 'olt_setup_pppoe', 'olt_access_onu', 'olt_temp_link', 'olt_pppoe_username', 'olt_vlan_id']) {
+    assert.ok(en[key], 'en ' + key);
+    assert.ok(bn[key], 'bn ' + key);
+  }
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
 });

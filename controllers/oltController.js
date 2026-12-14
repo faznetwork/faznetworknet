@@ -1558,7 +1558,7 @@ async function oltOnuDetail(req, res) {
   }
 }
 
-function hubWrite({ action, confirmWord, run }) {
+function hubWrite({ action, confirmWord, run, validate, auditDetails }) {
   return async (req, res) => {
     try {
       const device = await loadHubDevice(req, res);
@@ -1571,6 +1571,10 @@ function hubWrite({ action, confirmWord, run }) {
       if (run.needsOnu && !vsolWebui.onuParts(onuId)) {
         return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
       }
+      if (validate) {
+        const problem = validate(body);
+        if (problem) return sendError(res, 400, problem);
+      }
       const result = await hubCall(device, (d, o) => run(d, o, body, onuId));
       await logAuditAction({
         adminId: getAdminId(req),
@@ -1580,7 +1584,8 @@ function hubWrite({ action, confirmWord, run }) {
           oltName: device.name || null,
           onuId: onuId || null,
           onuMac: body.onuMac || null,
-          verified: result?.verified !== false
+          verified: result?.verified !== false,
+          ...(auditDetails ? auditDetails(body) : {})
         },
         ipAddress: getIpAddress(req)
       });
@@ -1604,6 +1609,30 @@ const oltDeregisterOnu = hubWrite({
   action: 'OLT_ONU_DEREGISTER',
   confirmWord: 'RESET',
   run: Object.assign((d, o, body, onuId) => vsolWebui.deregisterOnu(d, onuId, body.onuMac, o), { needsOnu: true })
+});
+const oltSetupOnuPppoe = hubWrite({
+  action: 'OLT_ONU_SETUP_PPPOE',
+  run: Object.assign((d, o, body, onuId) => vsolWebui.setupOnuPppoe(d, onuId, {
+    pppoeUsername: body.pppoeUsername,
+    pppoePassword: body.pppoePassword,
+    pppoeServiceName: body.pppoeServiceName,
+    vlanId: body.vlanId,
+    vlanCos: body.vlanCos,
+    natEnable: body.natEnable !== false,
+    serviceMode: body.serviceMode,
+    wanProfileId: body.wanProfileId,
+    currentWanId: body.currentWanId
+  }, o), { needsOnu: true }),
+  validate: (body) => {
+    if (body.confirm !== true) return 'Confirmation is required to set up ONU PPPoE.';
+    try { vsolWebui.buildSrvWanPppoePayload(body.onuId, body); } catch (e) { return e.message; }
+    return null;
+  },
+  // Never audit the PPPoE password.
+  auditDetails: (body) => ({
+    pppoeUsername: String(body.pppoeUsername || '').trim() || null,
+    vlanId: body.vlanId === undefined || body.vlanId === '' ? 0 : Number(body.vlanId)
+  })
 });
 const oltSaveConfig = hubWrite({
   action: 'OLT_SAVE_CONFIG',
@@ -1635,6 +1664,7 @@ module.exports = {
   oltRebootOnu,
   oltSetOnuEnabled,
   oltDeregisterOnu,
+  oltSetupOnuPppoe,
   oltSaveConfig,
   oltRebootOlt,
   // Exported for testability (no HTTP involved).

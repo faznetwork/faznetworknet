@@ -166,7 +166,7 @@ test("admin panel is wired to the centralized engine (no inline dictionary)", ()
   assert.ok(!src.includes("const translations = {"), "admin.ejs must not keep the old inline translations object");
   assert.ok(src.includes('id="langSelect"'), "admin.ejs must keep the #langSelect toggle");
   // Newer modules are covered in the sidebar.
-  for (const key of ["ipdr_btrc_reports", "cash_handover", "ont_information", "fiber_topology", "stock_inventory", "mikrotik_discovery"]) {
+  for (const key of ["ipdr_btrc_reports", "cash_handover", "olt_onu_list", "fiber_topology", "stock_inventory", "mikrotik_discovery"]) {
     assert.ok(src.includes(`data-key="${key}"`), `admin.ejs sidebar must cover ${key}`);
   }
 });
@@ -198,7 +198,7 @@ test("MikroTik section strings have en/bn keys and are wired", () => {
     assert.ok(app.includes(`mt('${k}'`), `${k} wired in admin-app.js`);
   }
   const admin = fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8");
-  assert.match(admin, /admin-app\.js\?v=olt-hub-20261215/);
+  assert.match(admin, /admin-app\.js\?v=olt-submenu-20261215/);
 });
 
 test("loadDevices esc defined before first use (no TDZ blank page)", () => {

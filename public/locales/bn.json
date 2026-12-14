@@ -839,5 +839,22 @@
   "olt_voltage": "ভোল্টেজ",
   "olt_bias": "TX বায়াস",
   "olt_type_to_confirm": "টাইপ করুন",
-  "olt_to_confirm": "নিশ্চিত করতে"
+  "olt_to_confirm": "নিশ্চিত করতে",
+  "olt_overview": "সারসংক্ষেপ ও সিস্টেম তথ্য",
+  "olt_onu_list": "ONU / ONT তালিকা",
+  "olt_alarms_logs": "অ্যালার্ম ও লগ",
+  "olt_setup_pppoe": "ONU PPPoE সেটআপ",
+  "olt_setup_pppoe_msg": "এই HGU ONU-তে PPPoE WAN সেট করা হবে। ONU আবার সংযোগ নিতে পারে।",
+  "olt_pppoe_username": "PPPoE ইউজারনেম",
+  "olt_pppoe_password": "PPPoE পাসওয়ার্ড",
+  "olt_vlan_id": "VLAN ID (0 = নেই)",
+  "olt_vlan_cos": "VLAN CoS",
+  "olt_nat": "NAT",
+  "olt_service_mode": "সার্ভিস মোড",
+  "olt_wan_profile": "WAN প্রোফাইল ID",
+  "olt_access_onu": "ONU খুলুন",
+  "olt_temp_link": "ONU টেম্প লিংক",
+  "olt_access_needs_customer": "Access ONU ব্যবহার করতে আগে এই ONU-তে গ্রাহক বাঁধুন।",
+  "olt_unverified_note": "OLT-তে পাঠানো হয়েছে। এই কাজটি এখনো লাইভ যাচাই হয়নি; এক মিনিট পর ONU দেখুন।",
+  "olt_onu_count": "ONU"
 }

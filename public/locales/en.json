@@ -839,5 +839,22 @@
   "olt_voltage": "Voltage",
   "olt_bias": "TX Bias",
   "olt_type_to_confirm": "Type",
-  "olt_to_confirm": "to confirm"
+  "olt_to_confirm": "to confirm",
+  "olt_overview": "Overview & System Info",
+  "olt_onu_list": "ONU / ONT List",
+  "olt_alarms_logs": "Alarms & Logs",
+  "olt_setup_pppoe": "Setup ONU PPPoE",
+  "olt_setup_pppoe_msg": "Set PPPoE WAN on this HGU ONU. The ONU may reconnect.",
+  "olt_pppoe_username": "PPPoE Username",
+  "olt_pppoe_password": "PPPoE Password",
+  "olt_vlan_id": "VLAN ID (0 = none)",
+  "olt_vlan_cos": "VLAN CoS",
+  "olt_nat": "NAT",
+  "olt_service_mode": "Service Mode",
+  "olt_wan_profile": "WAN Profile ID",
+  "olt_access_onu": "Access ONU",
+  "olt_temp_link": "ONU Temp Link",
+  "olt_access_needs_customer": "Bind a customer to this ONU first to use Access ONU.",
+  "olt_unverified_note": "Sent to the OLT. This action is not live-verified yet; check the ONU after a minute.",
+  "olt_onu_count": "ONUs"
 }

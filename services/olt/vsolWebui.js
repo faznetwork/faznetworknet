@@ -593,6 +593,59 @@ function buildDeregisterPayload(onuId, mac) {
   });
 }
 
+/**
+ * srvWan.html WAN-connect profile payload for HGU ONU PPPoE setup.
+ * Field names from read-only discovery of the live V1601E04-DP page:
+ * wan_profid, wanTypeS, current_WanId, wanType (bridge/route), natEnable,
+ * connMode (DHCP/Static/PPPOE), ipAddress/ipNetmask/gateway/masterDns/
+ * slaveDns, ppoeProxy, pppoeUsername, pppoePassword, pppoeServname,
+ * pppoeMode, vlanMode, vlanId, vlanCos, qinqenable, service mode.
+ * The submit itself was NOT verified live (no live ONU WAN config was
+ * modified during discovery), so callers must flag verified:false.
+ */
+function buildSrvWanPppoePayload(onuId, opts = {}) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  const username = String(opts.pppoeUsername || '').trim();
+  const password = String(opts.pppoePassword || '');
+  if (!username || username.length > 64 || /\s/.test(username)) {
+    throw new Error('PPPoE username is required (max 64 chars, no spaces).');
+  }
+  if (!password || password.length > 64) throw new Error('PPPoE password is required (max 64 chars).');
+  const vlanId = opts.vlanId === undefined || opts.vlanId === null || opts.vlanId === '' ? 0 : Number(opts.vlanId);
+  if (!Number.isInteger(vlanId) || vlanId < 0 || vlanId > 4095) throw new Error('VLAN ID must be 0-4095.');
+  const vlanCos = opts.vlanCos === undefined || opts.vlanCos === null || opts.vlanCos === '' ? 0 : Number(opts.vlanCos);
+  if (!Number.isInteger(vlanCos) || vlanCos < 0 || vlanCos > 7) throw new Error('VLAN CoS must be 0-7.');
+  const profileId = Number.isInteger(Number(opts.wanProfileId)) && Number(opts.wanProfileId) > 0 ? Number(opts.wanProfileId) : 1;
+  const wanId = Number.isInteger(Number(opts.currentWanId)) && Number(opts.currentWanId) > 0 ? Number(opts.currentWanId) : 1;
+  const serviceModes = ['Internet', 'Other', 'Multicast', 'Tr069', 'Tr069_Internet', 'Tr069_VoIP', 'VoIP_Internet', 'Tr069_VoIP_Internet'];
+  const serviceMode = serviceModes.includes(String(opts.serviceMode || '')) ? String(opts.serviceMode) : 'Internet';
+  return formEncode({
+    wan_profid: profileId,
+    wanTypeS: 'route',
+    current_WanId: wanId,
+    wanType: 'route',
+    natEnable: opts.natEnable === false ? 'Disable' : 'Enable',
+    connMode: 'PPPOE',
+    ipAddress: '',
+    ipNetmask: '',
+    gateway: '',
+    masterDns: '',
+    slaveDns: '',
+    ppoeProxy: 'Disable',
+    pppoeUsername: username,
+    pppoePassword: password,
+    pppoeServname: String(opts.pppoeServiceName || '').trim().slice(0, 64),
+    pppoeMode: 'Auto',
+    vlanMode: vlanId > 0 ? 'Tag' : 'Disable',
+    vlanId,
+    vlanCos,
+    qinqenable: 'Disable',
+    serviceMode,
+    who: 100
+  });
+}
+
 function buildSaveConfigPayload() {
   return formEncode({ who: 100 });
 }
@@ -683,6 +736,14 @@ async function deregisterOnu(device, onuId, mac, opts = {}) {
   });
 }
 
+async function setupOnuPppoe(device, onuId, wanOpts = {}, opts = {}) {
+  const payload = buildSrvWanPppoePayload(onuId, wanOpts);
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/srvWan.html', payload);
+    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
+  });
+}
+
 async function saveConfig(device, opts = {}) {
   return withWebuiSession(device, opts, async (call) => {
     await call('POST', '/action/configfile.html', buildSaveConfigPayload());
@@ -715,6 +776,7 @@ module.exports = {
   buildOnuRebootPayload,
   buildOnuEnabledPayload,
   buildDeregisterPayload,
+  buildSrvWanPppoePayload,
   buildSaveConfigPayload,
   buildRebootOltPayload,
   withWebuiSession,
@@ -725,6 +787,7 @@ module.exports = {
   rebootOnu,
   setOnuEnabled,
   deregisterOnu,
+  setupOnuPppoe,
   saveConfig,
   rebootOlt
 };

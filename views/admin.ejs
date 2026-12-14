@@ -206,9 +206,19 @@
                     <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-hdd-network me-2"></i><span data-key="devices">MikroTik Devices</span></a></li>
                     <li><a href="/admin/packages"><span data-key="plan_packages">Plan & Packages</span></a></li>
                     <li><a href="/admin/network/ip-pools"><span data-key="ip_pools">IP Pools</span></a></li>
-                    <li><a href="/admin/network/olt"><i class="bi bi-diagram-3 me-2"></i><span data-key="olt_management">OLT Management</span></a></li>
-                    <li><a href="/admin/network/olt/onts"><i class="bi bi-hdd-stack me-2"></i><span data-key="ont_information">ONT Information</span></a></li>
-                    <li><a href="/admin/network/olt/topology"><i class="bi bi-bezier2 me-2"></i><span data-key="fiber_topology">Fiber Topology</span></a></li>
+                    <li data-rbac-roles="super_admin,admin">
+                        <button class="dropdown-toggle" type="button" onclick="toggleSubmenu(event, this)" aria-expanded="false" aria-controls="olt-management-submenu">
+                            <i class="bi bi-diagram-3 me-2"></i> <span data-key="olt_management">OLT Management</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                        </button>
+                        <ul id="olt-management-submenu" class="submenu" aria-label="OLT Management sections">
+                            <li><a href="/admin/olt/overview"><i class="bi bi-speedometer2 me-2"></i><span data-key="olt_overview">Overview &amp; System Info</span></a></li>
+                            <li><a href="/admin/olt/pon-ports"><i class="bi bi-diagram-2 me-2"></i><span data-key="olt_pon_ports">PON Ports</span></a></li>
+                            <li><a href="/admin/olt/onus"><i class="bi bi-hdd-stack me-2"></i><span data-key="olt_onu_list">ONU / ONT List</span></a></li>
+                            <li><a href="/admin/olt/alarms"><i class="bi bi-bell me-2"></i><span data-key="olt_alarms_logs">Alarms &amp; Logs</span></a></li>
+                            <li><a href="/admin/olt/topology"><i class="bi bi-bezier2 me-2"></i><span data-key="fiber_topology">Fiber Topology</span></a></li>
+                        </ul>
+                    </li>
                     <li>
                         <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                             <i class="bi bi-activity"></i> <span data-key="monitor">Monitor</span>
@@ -1385,7 +1395,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-    <script src="/js/admin-app.js?v=olt-hub-20261215"></script>
+    <script src="/js/admin-app.js?v=olt-submenu-20261215"></script>
     <script src="/js/rbac-sidebar.js?v=phase2-shell-20261214" defer></script>
     
 

@@ -1010,7 +1010,79 @@
                 oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
             }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
         }
-        async function oltOnuDrawer(deviceId,onuId,onuMac,customerLabel){
+        // Access ONU / Temp Link reuse the Customer 360 router-remote
+        // endpoints (live PPPoE IP + auto port detection + MikroTik dstnat
+        // temp forward). No bound customer = honest disabled state above.
+        async function oltAccessOnu(customerId,kind,status){
+            if(!customerId)return;
+            const win=kind==='access'?window.open('about:blank','_blank'):null;
+            if(win)win.opener=null;
+            try{
+                const d=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/router-remote/'+kind,{
+                    method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(kind==='temp-link'?{ttlMinutes:30}:{}),timeout:30000});
+                if(!d||d.success===false)throw new Error(d?.message||'Access ONU failed.');
+                const url=d.directUrl||d.tempForward?.url||null;
+                if(url){
+                    if(win)win.location.href=url;else window.open(url,'_blank','noopener');
+                    status('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span> <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener" class="text-break">'+escapeHtml(url)+'</a>');
+                }else{
+                    if(win)win.close();
+                    status('<span class="text-warning">'+escapeHtml(d.message||mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</span>');
+                }
+            }catch(error){
+                if(win)win.close();
+                status('<span class="text-danger">'+escapeHtml(error.message||'Access ONU failed.')+'</span>');
+            }
+        }
+        function oltSetupPppoeModal(deviceId,onuId,onuMac,customerUsername,status){
+            document.getElementById('oltSetupPppoeModal')?.remove();
+            const wrap=document.createElement('div');
+            const field=(id,label,input)=>'<div class="col-md-6"><label class="form-label small fw-semibold" for="'+id+'">'+escapeHtml(label)+'</label>'+input+'</div>';
+            wrap.innerHTML='<div class="modal fade" id="oltSetupPppoeModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">'
+                +'<div class="modal-header"><h5 class="modal-title">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+' <span class="font-monospace small text-muted">'+escapeHtml(onuId)+'</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+                +'<div class="modal-body"><p class="small text-muted">'+escapeHtml(mt('olt_setup_pppoe_msg','Set PPPoE WAN on this HGU ONU. The ONU may reconnect.'))+'</p>'
+                +'<div class="row g-2">'
+                +field('oltPppoeUsername',mt('olt_pppoe_username','PPPoE Username'),'<input class="form-control" id="oltPppoeUsername" autocomplete="off" maxlength="64" value="'+escapeHtml(customerUsername||'')+'">')
+                +field('oltPppoePassword',mt('olt_pppoe_password','PPPoE Password'),'<input class="form-control" id="oltPppoePassword" type="password" autocomplete="new-password" maxlength="64">')
+                +field('oltPppoeVlanId',mt('olt_vlan_id','VLAN ID (0 = none)'),'<input class="form-control" id="oltPppoeVlanId" type="number" min="0" max="4095" value="0">')
+                +field('oltPppoeVlanCos',mt('olt_vlan_cos','VLAN CoS'),'<input class="form-control" id="oltPppoeVlanCos" type="number" min="0" max="7" value="0">')
+                +field('oltPppoeWanProfile',mt('olt_wan_profile','WAN Profile ID'),'<input class="form-control" id="oltPppoeWanProfile" type="number" min="1" value="1">')
+                +field('oltPppoeServiceMode',mt('olt_service_mode','Service Mode'),'<select class="form-select" id="oltPppoeServiceMode"><option>Internet</option><option>Tr069_Internet</option><option>Other</option></select>')
+                +'<div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="oltPppoeNat" checked><label class="form-check-label" for="oltPppoeNat">'+escapeHtml(mt('olt_nat','NAT'))+'</label></div></div>'
+                +'</div><div id="oltSetupPppoeStatus" class="small mt-3" role="status"></div></div>'
+                +'<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">'+escapeHtml(mt('cancel','Cancel'))+'</button>'
+                +'<button type="button" class="btn btn-primary" id="oltSetupPppoeSubmit">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+'</button></div>'
+                +'</div></div></div>';
+            document.body.appendChild(wrap.firstElementChild);
+            const modalEl=document.getElementById('oltSetupPppoeModal');
+            const modal=window.bootstrap?new window.bootstrap.Modal(modalEl):null;
+            modalEl.addEventListener('hidden.bs.modal',()=>modalEl.remove());
+            if(modal)modal.show();
+            document.getElementById('oltSetupPppoeSubmit')?.addEventListener('click',async()=>{
+                const val=id=>document.getElementById(id)?.value?.trim()||'';
+                const msg=document.getElementById('oltSetupPppoeStatus');
+                const body={onuId,onuMac,confirm:true,
+                    pppoeUsername:val('oltPppoeUsername'),pppoePassword:val('oltPppoePassword'),
+                    vlanId:Number(val('oltPppoeVlanId')||0),vlanCos:Number(val('oltPppoeVlanCos')||0),
+                    wanProfileId:Number(val('oltPppoeWanProfile')||1),
+                    serviceMode:val('oltPppoeServiceMode')||'Internet',
+                    natEnable:document.getElementById('oltPppoeNat')?.checked!==false};
+                if(!body.pppoeUsername||!body.pppoePassword){
+                    if(msg){msg.className='small mt-3 text-danger';msg.textContent=mt('olt_pppoe_username','PPPoE Username')+' / '+mt('olt_pppoe_password','PPPoE Password');}
+                    return;
+                }
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu/setup-pppoe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeout:20000});
+                    if(!d||d.success===false)throw new Error(d?.message||'Setup ONU PPPoE failed.');
+                    modal?.hide();
+                    status('<span class="text-success">'+escapeHtml(mt('olt_unverified_note','Sent to the OLT. This action is not live-verified yet; check the ONU after a minute.'))+'</span>');
+                }catch(error){
+                    if(msg){msg.className='small mt-3 text-danger';msg.textContent=error.message||'Setup ONU PPPoE failed.';}
+                }
+            });
+        }
+        async function oltOnuDrawer(deviceId,onuId,onuMac,customerLabel,customerId,customerUsername){
             document.getElementById('oltOnuDrawer')?.remove();
             const wrap=document.createElement('div');
             wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(440px,100vw)"><div class="offcanvas-header"><h5 class="offcanvas-title font-monospace">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
@@ -1021,7 +1093,11 @@
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuEnableBtn">'+escapeHtml(mt('olt_enable_onu','Enable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn">'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn">'+escapeHtml(mt('olt_deregister_onu','Reset / Deregister ONU'))+'</button>'
-                +'</div><div id="oltOnuDrawerStatus" class="small mt-3" role="status"></div></div></div>';
+                +'<button type="button" class="btn btn-sm btn-outline-primary" id="oltOnuSetupPppoeBtn">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_access_onu','Access ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_temp_link','ONU Temp Link'))+'</button>'
+                +'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</div>')
+                +'<div id="oltOnuDrawerStatus" class="small mt-3" role="status"></div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
             if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
@@ -1039,6 +1115,9 @@
             document.getElementById('oltOnuEnableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:true},{title:mt('olt_enable_onu','Enable ONU'),message:onuId}));
             document.getElementById('oltOnuDisableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:false},{title:mt('olt_disable_onu','Disable ONU'),message:onuId}));
             document.getElementById('oltOnuDeregisterBtn')?.addEventListener('click',()=>void write('onu/deregister',{},{title:mt('olt_deregister_onu','Reset / Deregister ONU'),message:onuId,typedWord:'RESET'}));
+            document.getElementById('oltOnuSetupPppoeBtn')?.addEventListener('click',()=>void oltSetupPppoeModal(deviceId,onuId,onuMac,customerUsername||'',status));
+            document.getElementById('oltOnuAccessBtn')?.addEventListener('click',()=>void oltAccessOnu(customerId,'access',status));
+            document.getElementById('oltOnuTempLinkBtn')?.addEventListener('click',()=>void oltAccessOnu(customerId,'temp-link',status));
             try{
                 const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu-detail?onuId='+encodeURIComponent(onuId),{timeout:20000});
                 if(!d||d.success===false)throw new Error(d?.message||'OLT request failed.');
@@ -1124,7 +1203,7 @@
                 return;
             }
             const detailBtn=target.closest('[data-olt-onu-detail]');
-            if(detailBtn)return void oltOnuDrawer(detailBtn.dataset.oltId,detailBtn.dataset.oltOnuId,detailBtn.dataset.oltOnuMac,detailBtn.dataset.oltCustomer);
+            if(detailBtn)return void oltOnuDrawer(detailBtn.dataset.oltId,detailBtn.dataset.oltOnuId,detailBtn.dataset.oltOnuMac,detailBtn.dataset.oltCustomer,detailBtn.dataset.oltCustomerId,detailBtn.dataset.oltCustomerUsername);
             const toggle=target.closest('[data-olt-bind-toggle]');
             if(toggle){const row=document.getElementById('oltBindPicker-'+toggle.dataset.oltBindToggle);if(row)row.classList.toggle('d-none');return;}
             const confirmBtn=target.closest('[data-olt-bind-confirm]');
@@ -1334,7 +1413,7 @@
                         +'<td class="text-muted">'+esc(txText)+'</td>'
                         +'<td><span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(h.label)+'</span></td>'
                         +'<td class="small text-muted text-nowrap">'+esc(seen)+'</td>'
-                        +'<td><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-onu-detail data-olt-id="'+esc(String(o.oltDeviceId||''))+'" data-olt-onu-id="'+esc(o.onuId||'')+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'" data-olt-customer="'+esc(o.customer?(o.customer.fullName||o.customer.username||''):'')+'">'+esc(mt('olt_details','Details'))+'</button></td>'
+                        +'<td><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-onu-detail data-olt-id="'+esc(String(o.oltDeviceId||''))+'" data-olt-onu-id="'+esc(o.onuId||'')+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'" data-olt-customer="'+esc(o.customer?(o.customer.fullName||o.customer.username||''):'')+'" data-olt-customer-id="'+esc(o.customer?String(o.customer.id||''):'')+'" data-olt-customer-username="'+esc(o.customer?(o.customer.username||''):'')+'">'+esc(mt('olt_details','Details'))+'</button></td>'
                         +'</tr>'
                         +(o.customer?'':'<tr id="oltBindPicker-'+key+'" class="d-none table-light"><td colspan="10"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'" data-olt-onu-id="'+esc(String(o.id||''))+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'">Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div></td></tr>');
                 }).join('');
@@ -1511,8 +1590,9 @@
             purgeStuckBackdrops();
             currentCustomerTitleKey='';
             currentPaymentTitleKey='';
-            const activeMode=mode==='onts'?'onts':mode==='topology'?'topology':'overview';
-            setPageTitleSafe(activeMode==='onts'?'ONT Information':activeMode==='topology'?'Fiber Topology':'OLT Management');
+            const activeMode=['pon-ports','onts','alarms','topology'].includes(mode)?mode:'overview';
+            setPageTitleSafe(activeMode==='onts'?mt('olt_onu_list','ONU / ONT List'):activeMode==='topology'?mt('fiber_topology','Fiber Topology'):activeMode==='pon-ports'?mt('olt_pon_ports','PON Ports'):activeMode==='alarms'?mt('olt_alarms_logs','Alarms & Logs'):mt('olt_overview','Overview & System Info'));
+            if(typeof restoreActiveSidebarMenu==='function')restoreActiveSidebarMenu();
             hideAdminViews();
             removeHotspotView();
             const dynamic=document.getElementById('dynamicPageContent');
@@ -1527,6 +1607,11 @@
                 }
                 if(activeMode==='topology'){
                     await renderFiberTopologyView(dynamic);
+                    if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
+                    return;
+                }
+                if(activeMode==='pon-ports'||activeMode==='alarms'){
+                    await renderOltHubListView(dynamic,activeMode);
                     if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
                     return;
                 }
@@ -1595,6 +1680,7 @@
                 if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
                 document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
                 refreshOltLiveCounts();
+                olts.forEach(device=>void oltHubLoad(device.id,'system'));
                 document.getElementById('oltCreateForm')?.addEventListener('submit',async event=>{
                     event.preventDefault();
                     const form=event.currentTarget,msg=document.getElementById('oltFormMessage'),button=form.querySelector('button[type="submit"]');
@@ -1620,6 +1706,41 @@
             }
         }
 
+        async function renderOltHubListView(dynamic,mode){
+            const esc=escapeHtml;
+            const kind=mode==='alarms'?'alarms':'pon';
+            const title=mode==='alarms'?mt('olt_alarms_logs','Alarms & Logs'):mt('olt_pon_ports','PON Ports');
+            dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>'+esc(mt('olt_loading','Loading from OLT…'))+'</div></section>';
+            const response=await jsonFetch('/api/devices');
+            if(response?.success===false)throw new Error(response.message||'Unable to load device inventory');
+            const devices=(Array.isArray(response)?response:(Array.isArray(response?.devices)?response.devices:[]))
+                .filter(device=>String(device.deviceType||'').toLowerCase()==='olt');
+            let ponSummaryByDevice={};
+            if(kind==='pon'){
+                try{
+                    const st=await jsonFetch('/api/olt/status',{timeout:8000});
+                    for(const d of (st.devices||[]))ponSummaryByDevice[d.id]=Array.isArray(d.ponSummary)?d.ponSummary:[];
+                }catch(_){/* counts are best-effort */}
+            }
+            dynamic.innerHTML='<section class="admin-view p-3" id="oltHubListView">'
+                +'<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><div class="me-auto">'
+                +'<div class="small text-success fw-bold">'+esc(mt('olt_management','OLT Management'))+'</div>'
+                +'<h3 class="mb-1">'+esc(title)+'</h3></div>'
+                +'<button class="btn btn-outline-success" id="oltHubListRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>'+esc(mt('refresh','Refresh'))+'</button></div>'
+                +(devices.length?devices.map(device=>'<div class="card border mb-3"><div class="card-body">'
+                    +'<div class="fw-bold">'+esc(device.name||'OLT')+'</div>'
+                    +'<div class="small text-muted">'+esc([device.vendor,device.model,device.managementIp].filter(Boolean).join(' · '))+'</div>'
+                    +((ponSummaryByDevice[device.id]||[]).length?'<div class="d-flex flex-wrap gap-1 mt-2">'
+                        +ponSummaryByDevice[device.id].map(p=>'<span class="badge text-bg-light border text-dark fw-normal"><strong>'+esc(p.ponPort)+'</strong>: '+Number(p.total||0)+' '+esc(mt('olt_onu_count','ONUs'))+' · <span class="text-success">'+Number(p.online||0)+' online</span></span>').join(' ')
+                        +'</div>':'')
+                    +'<div id="oltHub-'+esc(device.id)+'" class="mt-3"></div>'
+                    +'<div id="oltDiag-'+esc(device.id)+'" class="small mt-2" role="status" aria-live="polite"></div>'
+                    +'</div></div>').join('')
+                    :'<div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div>')
+                +'</section>';
+            document.getElementById('oltHubListRefreshBtn')?.addEventListener('click',()=>void loadOltManagement(mode));
+            devices.forEach(device=>void oltHubLoad(device.id,kind));
+        }
         async function loadIpPools(){
             purgeStuckBackdrops(); currentCustomerTitleKey=''; currentPaymentTitleKey=''; setPageTitleSafe('IP Pools');
             hideAdminViews(); removeHotspotView();
@@ -9342,7 +9463,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 hotspotFilters: ['all', 'active', 'offline'],
                 hotspotTitles: ['all_user', 'active_user', 'offline_user'],
                 voucherFilters: ['all', 'cleanup'],
-                oltModes: ['overview', 'onts', 'topology']
+                oltModes: ['overview', 'pon-ports', 'onts', 'alarms', 'topology']
             };
             const customerTitleByFilter = {
                 all: 'all_customer', online: 'online_customer', offline: 'offline_customer',
@@ -9466,6 +9587,12 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/network/mikrotik-devices': { view: 'devices' },
                     '/admin/packages': { view: 'packages' },
                     '/admin/network/ip-pools': { view: 'ip-pools' },
+                    '/admin/olt': { view: 'olt', mode: 'overview' },
+                    '/admin/olt/overview': { view: 'olt', mode: 'overview' },
+                    '/admin/olt/pon-ports': { view: 'olt', mode: 'pon-ports' },
+                    '/admin/olt/onus': { view: 'olt', mode: 'onts' },
+                    '/admin/olt/alarms': { view: 'olt', mode: 'alarms' },
+                    '/admin/olt/topology': { view: 'olt', mode: 'topology' },
                     '/admin/network/olt': { view: 'olt', mode: 'overview' },
                     '/admin/network/olt/onts': { view: 'olt', mode: 'onts' },
                     '/admin/network/olt/topology': { view: 'olt', mode: 'topology' },
@@ -9581,9 +9708,11 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'packages') return '/admin/packages';
                 if (normalized.view === 'ip-pools') return '/admin/network/ip-pools';
                 if (normalized.view === 'olt') {
-                    if (normalized.mode === 'onts') return '/admin/network/olt/onts';
-                    if (normalized.mode === 'topology') return '/admin/network/olt/topology';
-                    return '/admin/network/olt';
+                    if (normalized.mode === 'pon-ports') return '/admin/olt/pon-ports';
+                    if (normalized.mode === 'onts') return '/admin/olt/onus';
+                    if (normalized.mode === 'alarms') return '/admin/olt/alarms';
+                    if (normalized.mode === 'topology') return '/admin/olt/topology';
+                    return '/admin/olt/overview';
                 }
                 if (normalized.view === 'staff') return '/admin/staff';
                 if (normalized.view === 'audit') return '/admin/audit-logs';

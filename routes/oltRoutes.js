@@ -49,6 +49,7 @@ router.get('/:id/onu-detail', adminOnly, controller.oltOnuDetail);
 router.post('/:id/onu/reboot', adminOnly, controller.oltRebootOnu);
 router.post('/:id/onu/enabled', adminOnly, controller.oltSetOnuEnabled);
 router.post('/:id/onu/deregister', adminOnly, controller.oltDeregisterOnu);
+router.post('/:id/onu/setup-pppoe', adminOnly, controller.oltSetupOnuPppoe);
 router.post('/:id/save-config', adminOnly, controller.oltSaveConfig);
 router.post('/:id/reboot', adminOnly, controller.oltRebootOlt);
 
