@@ -648,6 +648,7 @@
   "fup_reset": "রিসেট নিয়ম",
   "fup_reset_cycle": "বিলিং চক্র",
   "fup_reset_monthly": "মাসিক (১ তারিখ)",
+  "fup_reset_daily": "প্রতিদিন (রাত ১২টায় রিসেট)",
   "fup_warn_percent": "সতর্কতা (%)",
   "fup_status": "FUP অবস্থা",
   "fup_throttled_badge": "গতি কমানো (FUP)",
