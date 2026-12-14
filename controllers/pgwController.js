@@ -652,6 +652,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
                 fup_throttled_at = NULL,
                 fup_active_profile = NULL,
                 fup_warned_at = NULL,
+                fup_notice_sent_at = NULL,
                 fup_warn_only_sent_at = NULL,
                 fup_manual_forced = FALSE,
                 fup_cycle_bytes = 0,
