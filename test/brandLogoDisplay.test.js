@@ -99,14 +99,9 @@ test("reseller login header shows a 130x100 logo and hides the name while it loa
   assert.equal(count(resellerLogin, ONERROR), 1, "reseller img carries the onerror fallback");
 });
 
-test("reports header shows a 130x100 logo and hides the name while it loads", () => {
-  assert.ok(reports.includes(".brand-logo-img{width:130px;height:100px;object-fit:contain}"), "reports logo rule is 130x100 / contain");
-  assert.ok(reports.includes(".brand-has-logo .brand-name-text{display:none}"), "reports hide rule exists");
-  assert.ok(reports.includes('<div class="fw-bold fs-4 brand-lockup<% if (brand.logo_url) { %> brand-has-logo<% } %>">'), "reports lockup gets brand-has-logo when a logo URL exists");
-  assert.ok(reports.includes('<img src="<%= brand.logo_url %>" alt="" class="brand-logo-img me-2"'), "reports img uses the shared class");
-  assert.ok(reports.includes('<span class="brand-name-text"><%= brandName %></span>'), "reports brand name is wrapped in .brand-name-text");
-  assert.ok(reports.includes("bi-bar-chart-line"), "no-logo fallback icon is still rendered");
-  assert.equal(count(reports, ONERROR), 1, "reports img carries the onerror fallback");
+test("reports uses admin shell sidebar logo (no standalone header)", () => {
+  assert.ok(reports.includes("include('partials/admin-shell-open'"), "reports embeds shell");
+  assert.ok(!reports.includes('data-admin-back'), "no standalone back bar");
 });
 
 test("public homepage header logo is 130x100 with lockup/hide/onerror", () => {

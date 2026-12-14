@@ -135,7 +135,7 @@ test("schema/init/tenant scope/server/sidebar/UI wiring", () => {
   assert.match(server, /\/api\/accounts/);
   assert.match(server, /\/admin\/accounts/);
   assert.match(read("views/admin.ejs"), /data-key="accounts"/);
-  assert.match(read("views/accounts.ejs"), /accounts\.js\?v=pr2-gl-20261213/);
+  assert.match(read("views/accounts.ejs"), /accounts\.js\?v=phase2-shell-20261214/);
   const en = JSON.parse(read("public/locales/en.json"));
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());

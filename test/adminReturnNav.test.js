@@ -78,20 +78,23 @@ test('wiring: no replace navigation, back buttons, cache versions, i18n parity',
   const admin = read('views/admin.ejs');
   assert.ok(admin.includes('/js/admin-return.js?v=fix-admin-nav-20261214'));
   assert.ok(admin.includes('/js/admin-app.js?v=fix-admin-nav-20261214'));
-  const fallbacks = {
-    'views/customer-profile.ejs': '/admin/customers/all',
-    'views/accounts.ejs': '/admin/dashboard',
-    'views/billing-plan.ejs': '/admin/saas/tenants',
-    'views/reports.ejs': '/admin/reports/usage',
-    'views/live-logs.ejs': '/admin/dashboard'
-  };
-  for (const [file, fallback] of Object.entries(fallbacks)) {
+  // Phase 2: Accounts/Reports/Billing/Live Logs also sit inside the shell;
+  // no standalone back bars, admin-return still loaded once per page.
+  for (const file of ['views/accounts.ejs', 'views/billing-plan.ejs', 'views/reports.ejs', 'views/live-logs.ejs']) {
     const html = read(file);
-    assert.ok(html.includes('data-admin-back'), file);
-    assert.ok(html.includes('data-admin-back-fallback="' + fallback + '"'), file);
+    assert.ok(html.includes("include('partials/admin-shell-open'"), file);
+    assert.ok(html.includes("include('partials/admin-shell-close')"), file);
+    assert.ok(!html.includes('data-admin-back'), file);
     assert.ok(html.includes('/js/admin-return.js?v=fix-admin-nav-20261214'), file);
     assert.ok(!html.includes('href="/admin"'), file + ' bare /admin back');
   }
+  // Phase 2: Customer 360 sits inside the admin shell (sidebar nav +
+  // browser Back with saved state), so it has no standalone back bar.
+  const profile = read('views/customer-profile.ejs');
+  assert.ok(profile.includes("include('partials/admin-shell-open'"));
+  assert.ok(profile.includes("include('partials/admin-shell-close')"));
+  assert.ok(!profile.includes('data-admin-back'));
+  assert.ok(profile.includes('/js/admin-return.js?v=fix-admin-nav-20261214'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
