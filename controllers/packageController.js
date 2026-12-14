@@ -98,7 +98,8 @@ function decorate(row,poolMap){
     fupRateLimit:row.fup_rate_limit||"",
     fupThrottleProfile:row.fup_throttle_profile||"",
     fupResetMode:row.fup_reset_mode||"cycle",
-    fupWarnPercent:row.fup_warn_percent==null?80:Number(row.fup_warn_percent)
+    fupWarnPercent:row.fup_warn_percent==null?80:Number(row.fup_warn_percent),
+    fupActionMode:row.fup_action_mode==="warn_only"?"warn_only":"throttle"
   };
 }
 
@@ -131,7 +132,8 @@ async function normalize(body){
     fupRateLimit:clean(b.fupRateLimit,100),
     fupThrottleProfile:clean(b.fupThrottleProfile,120),
     fupResetMode:clean(b.fupResetMode||"cycle",20).toLowerCase(),
-    fupWarnPercent:b.fupWarnPercent==null||b.fupWarnPercent===""?80:Number.parseInt(b.fupWarnPercent,10)
+    fupWarnPercent:b.fupWarnPercent==null||b.fupWarnPercent===""?80:Number.parseInt(b.fupWarnPercent,10),
+    fupActionMode:clean(b.fupActionMode||"throttle",20).toLowerCase()
   };
   if(!value.planName)return{error:"Plan Name is required."};
   if(isSystemProfile(value.planName))return{error:"System/internal MikroTik profiles are protected and cannot be used as internet plans."};
@@ -139,14 +141,17 @@ async function normalize(body){
   if(!Number.isInteger(value.durationMonths)||value.durationMonths<1)return{error:"Duration must be at least 1 month."};
   if(!["yes","no","default"].includes(value.changeTcpMss))return{error:"Change TCP MSS must be yes, no, or default."};
   if(!["cycle","monthly_1st"].includes(value.fupResetMode))return{error:"FUP reset mode must be cycle or monthly_1st."};
+  if(!["throttle","warn_only"].includes(value.fupActionMode))return{error:"FUP action mode must be throttle or warn_only."};
   if(!Number.isInteger(value.fupWarnPercent)||value.fupWarnPercent<1||value.fupWarnPercent>99)return{error:"FUP warning percent must be between 1 and 99."};
   if(value.fupEnabled){
     if(!Number.isFinite(value.fupCapBytes)||value.fupCapBytes<=0)return{error:"FUP data cap (GB) is required when FUP is enabled."};
     value.fupCapBytes=Math.trunc(value.fupCapBytes);
-    if(!value.fupRateLimit)return{error:"FUP throttled speed (e.g. 2M/2M) is required when FUP is enabled."};
-    if(!value.fupThrottleProfile)value.fupThrottleProfile=(value.planName+"-FUP").slice(0,120);
-    if(isSystemProfile(value.fupThrottleProfile)||/^expired(-profile)?$/i.test(value.fupThrottleProfile))return{error:"FUP throttle profile name is reserved."};
-    if(value.fupThrottleProfile.toLowerCase()===value.planName.toLowerCase())return{error:"FUP throttle profile must differ from the plan profile."};
+    if(value.fupActionMode!=="warn_only"){
+      if(!value.fupRateLimit)return{error:"FUP throttled speed (e.g. 2M/2M) is required when FUP throttling is enabled."};
+      if(!value.fupThrottleProfile)value.fupThrottleProfile=(value.planName+"-FUP").slice(0,120);
+      if(isSystemProfile(value.fupThrottleProfile)||/^expired(-profile)?$/i.test(value.fupThrottleProfile))return{error:"FUP throttle profile name is reserved."};
+      if(value.fupThrottleProfile.toLowerCase()===value.planName.toLowerCase())return{error:"FUP throttle profile must differ from the plan profile."};
+    }
   }
   if(value.remoteAddress){
     const pools=await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
@@ -256,7 +261,8 @@ async function savePlan(req,res){
       fupRateLimit:body.fupRateLimit??body.fup_rate_limit,
       fupThrottleProfile:body.fupThrottleProfile??body.fup_throttle_profile,
       fupResetMode:body.fupResetMode??body.fup_reset_mode,
-      fupWarnPercent:body.fupWarnPercent??body.fup_warn_percent
+      fupWarnPercent:body.fupWarnPercent??body.fup_warn_percent,
+      fupActionMode:body.fupActionMode??body.fup_action_mode
     });
     if(n.error)return errorResponse(res,new Error(n.error),400);
 
@@ -269,7 +275,7 @@ async function savePlan(req,res){
 
     // MikroTik is provisioned first. Database is only changed after RouterOS accepts the profile.
     await syncMikrotikProfile(n.value,existing?.profile_name||"");
-    if(n.value.fupEnabled){
+    if(n.value.fupEnabled&&n.value.fupActionMode!=="warn_only"){
       await mikrotikService.ensureFupProfile({
         name:n.value.fupThrottleProfile,rateLimit:n.value.fupRateLimit,
         localAddress:n.value.localAddress,remoteAddress:n.value.remoteAddress,
@@ -289,21 +295,22 @@ async function savePlan(req,res){
       n.value.changeTcpMss,
       n.value.fupEnabled,
       n.value.fupEnabled?n.value.fupCapBytes:null,
-      n.value.fupEnabled?n.value.fupRateLimit:null,
-      n.value.fupEnabled?n.value.fupThrottleProfile:null,
+      n.value.fupEnabled&&n.value.fupActionMode!=="warn_only"?n.value.fupRateLimit:null,
+      n.value.fupEnabled&&n.value.fupActionMode!=="warn_only"?n.value.fupThrottleProfile:null,
       n.value.fupResetMode,
-      n.value.fupWarnPercent
+      n.value.fupWarnPercent,
+      n.value.fupActionMode
     ];
 
     let result;
     if(planId!==null){
       result=await db.query(
-        "UPDATE packages SET plan_name=$1,pool_name=$2,profile_name=$1,rate_limit=$3,price=$4,duration_months=$5,local_address=$6,remote_address=$7,dns_server=$8,change_tcp_mss=$9,fup_enabled=$10,fup_cap_bytes=$11,fup_rate_limit=$12,fup_throttle_profile=$13,fup_reset_mode=$14,fup_warn_percent=$15,updated_at=NOW() WHERE id=$16::bigint RETURNING *",
+        "UPDATE packages SET plan_name=$1,pool_name=$2,profile_name=$1,rate_limit=$3,price=$4,duration_months=$5,local_address=$6,remote_address=$7,dns_server=$8,change_tcp_mss=$9,fup_enabled=$10,fup_cap_bytes=$11,fup_rate_limit=$12,fup_throttle_profile=$13,fup_reset_mode=$14,fup_warn_percent=$15,fup_action_mode=$16,updated_at=NOW() WHERE id=$17::bigint RETURNING *",
         [...values,planId]
       );
     }else{
       result=await db.query(
-        "INSERT INTO packages(plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent) VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(plan_name) DO UPDATE SET pool_name=EXCLUDED.pool_name,profile_name=EXCLUDED.profile_name,rate_limit=EXCLUDED.rate_limit,price=EXCLUDED.price,duration_months=EXCLUDED.duration_months,local_address=EXCLUDED.local_address,remote_address=EXCLUDED.remote_address,dns_server=EXCLUDED.dns_server,change_tcp_mss=EXCLUDED.change_tcp_mss,fup_enabled=EXCLUDED.fup_enabled,fup_cap_bytes=EXCLUDED.fup_cap_bytes,fup_rate_limit=EXCLUDED.fup_rate_limit,fup_throttle_profile=EXCLUDED.fup_throttle_profile,fup_reset_mode=EXCLUDED.fup_reset_mode,fup_warn_percent=EXCLUDED.fup_warn_percent,updated_at=NOW() RETURNING *",
+        "INSERT INTO packages(plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent,fup_action_mode) VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(plan_name) DO UPDATE SET pool_name=EXCLUDED.pool_name,profile_name=EXCLUDED.profile_name,rate_limit=EXCLUDED.rate_limit,price=EXCLUDED.price,duration_months=EXCLUDED.duration_months,local_address=EXCLUDED.local_address,remote_address=EXCLUDED.remote_address,dns_server=EXCLUDED.dns_server,change_tcp_mss=EXCLUDED.change_tcp_mss,fup_enabled=EXCLUDED.fup_enabled,fup_cap_bytes=EXCLUDED.fup_cap_bytes,fup_rate_limit=EXCLUDED.fup_rate_limit,fup_throttle_profile=EXCLUDED.fup_throttle_profile,fup_reset_mode=EXCLUDED.fup_reset_mode,fup_warn_percent=EXCLUDED.fup_warn_percent,fup_action_mode=EXCLUDED.fup_action_mode,updated_at=NOW() RETURNING *",
         values
       );
     }
@@ -378,7 +385,7 @@ async function syncPanelToMikrotik(req,res){
           changeTcpMss:clean(row.change_tcp_mss||"default",20).toLowerCase(),
           rateLimit:clean(row.rate_limit,100)
         },row.profile_name||row.plan_name,{livePools,panelPools,target:existing});
-        if(row.fup_enabled===true&&row.fup_throttle_profile&&row.fup_rate_limit){
+        if(row.fup_enabled===true&&row.fup_action_mode!=="warn_only"&&row.fup_throttle_profile&&row.fup_rate_limit){
           await mikrotikService.ensureFupProfile({name:clean(row.fup_throttle_profile,120),rateLimit:clean(row.fup_rate_limit,100),localAddress:clean(row.local_address,255),remoteAddress:clean(row.remote_address||row.pool_name,255),dnsServer:clean(row.dns_server,255),changeTcpMss:clean(row.change_tcp_mss||"default",20).toLowerCase()},SLOW_ROUTER_TIMEOUTS);
         }
         outcomes.push({name,status:existing?"updated":"created",...(synced&&synced.warning?{warning:synced.warning}:{})});

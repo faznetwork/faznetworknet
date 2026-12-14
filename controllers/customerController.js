@@ -1333,7 +1333,7 @@ async function markPaid(req,res){
     const comment=buildExpirationComment(customer?.full_name||"",customer?.phone||routerUser?.phone||"",paidUntil,clean(customer?.remarks||routerUser?.comment||"",1000));
     await mikrotikService.updateSecret(username,{password:customer?.password||routerUser?.password||"",profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
     await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
-    await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[paidUntil,username]);
+    await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[paidUntil,username]);
     await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,paidUntil,comment,username]);
     const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
     const paidTrxId="CASH-"+Date.now()+"-"+(customer?.id||username);
@@ -1369,7 +1369,7 @@ async function renew(req,res){
     if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
     await mikrotikService.updateSecret(username,{password:customer?.password||routerUser?.password||"",profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
     await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
-    await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[newExpDate,username]);
+    await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[newExpDate,username]);
     await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,username]);
     const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
     const trxId="CASH-"+Date.now()+"-"+(customer?.id||username);
@@ -1933,7 +1933,7 @@ const customerUsageService=require("../services/customerUsageService");
 async function getCustomerUsageRecords(req,res){
   try{
     const key=clean(req.params.id,100);
-    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
     // Shared with Customer Self-Care (services/customerUsageService.js):
@@ -2044,7 +2044,7 @@ async function applyPackageChange(payload, plan) {
 
   // Package changes do not modify the customer's explicit static IP.
   await db.query(
-    "UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,status=$4,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5",
+    "UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,status=$4,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5",
     [plan.plan_name, plan.profile_name, plan.price, expired ? "expired" : "active", payload.customer.id]
   );
   await db.query(
@@ -2100,7 +2100,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     const comment=buildExpirationComment(payload.customer.name,payload.customer.phone,newExpDate,"Renewed via "+method);
     const routerService=await getCustomerRouterService(payload.customer);
     await routerService.updateSecret(payload.customer.username,{password:payload.customer.password,profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
-    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await recordChurn(req,{customerId:payload.customer.id,username:payload.customer.username,oldStatus:payload.customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(payload.customer.id);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:payload.customer.tenant_id,customer:payload.customer,amount,paidAmount:amount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:payload.customer.tenant_id,sourceId:"trx:"+trxId,amount,channel:method}));})();void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
+    await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);await recordChurn(req,{customerId:payload.customer.id,username:payload.customer.username,oldStatus:payload.customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(payload.customer.id);await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:payload.customer.tenant_id,customer:payload.customer,amount,paidAmount:amount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:payload.customer.tenant_id,sourceId:"trx:"+trxId,amount,channel:method}));})();void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const notificationName=payload.customer.name||payload.customer.fullName||payload.customer.username;
     const packageName=payload.package?.name||payload.package?.planName||payload.customer.packageName||payload.customer.profile||"";
     const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:payload.customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
@@ -3018,34 +3018,39 @@ async function updateCustomerFup(req,res){
     const b=req.body||{};
     const mode=clean(b.mode||b.fup_override_mode||"inherit",20).toLowerCase();
     if(!["inherit","custom","exempt"].includes(mode))return res.status(400).json({success:false,message:"FUP mode must be inherit, custom or exempt."});
-    let capBytes=null,rateLimit=null,profile=null,resetMode=null;
+    let capBytes=null,rateLimit=null,profile=null,resetMode=null,actionMode=null;
     if(mode==="custom"){
       capBytes=b.customCapBytes!=null&&b.customCapBytes!==""?Number(b.customCapBytes):(b.customCapGb!=null&&b.customCapGb!==""?Math.round(Number(b.customCapGb)*(1024**3)):null);
       rateLimit=clean(b.customRateLimit,100)||null;
       profile=clean(b.customThrottleProfile,120)||((clean(row.username,100)+"-FUP").slice(0,120));
       resetMode=clean(b.customResetMode||"cycle",20).toLowerCase();
+      actionMode=clean(b.customActionMode||b.fup_custom_action_mode||"throttle",20).toLowerCase();
+      if(!["throttle","warn_only"].includes(actionMode))return res.status(400).json({success:false,message:"FUP action mode must be throttle or warn_only."});
       if(!Number.isFinite(capBytes)||capBytes<=0)return res.status(400).json({success:false,message:"Custom FUP data cap (GB) is required."});
       capBytes=Math.trunc(capBytes);
-      if(!rateLimit)return res.status(400).json({success:false,message:"Custom FUP throttled speed (e.g. 2M/2M) is required."});
+      if(actionMode!=="warn_only"&&!rateLimit)return res.status(400).json({success:false,message:"Custom FUP throttled speed (e.g. 2M/2M) is required."});
       if(!["cycle","monthly_1st"].includes(resetMode))return res.status(400).json({success:false,message:"FUP reset mode must be cycle or monthly_1st."});
-      if(/^expired(-profile)?$/i.test(profile))return res.status(400).json({success:false,message:"FUP throttle profile name is reserved."});
-      if(profile.toLowerCase()===clean(row.profile,120).toLowerCase())return res.status(400).json({success:false,message:"FUP throttle profile must differ from the package profile."});
+      if(actionMode==="warn_only"){rateLimit=null;profile=null;}
+      else{
+        if(/^expired(-profile)?$/i.test(profile))return res.status(400).json({success:false,message:"FUP throttle profile name is reserved."});
+        if(profile.toLowerCase()===clean(row.profile,120).toLowerCase())return res.status(400).json({success:false,message:"FUP throttle profile must differ from the package profile."});
+      }
     }
-    const previous={mode:row.fup_override_mode||"inherit",customCapBytes:row.fup_custom_cap_bytes,customRateLimit:row.fup_custom_rate_limit,customThrottleProfile:row.fup_custom_throttle_profile,customResetMode:row.fup_custom_reset_mode};
+    const previous={mode:row.fup_override_mode||"inherit",customCapBytes:row.fup_custom_cap_bytes,customRateLimit:row.fup_custom_rate_limit,customThrottleProfile:row.fup_custom_throttle_profile,customResetMode:row.fup_custom_reset_mode,customActionMode:row.fup_custom_action_mode};
     // Mode is passed twice ($1 SET target, $8 CASE comparison): reusing one
     // parameter in both contexts makes Postgres reject the statement with
     // "inconsistent types deduced for parameter $1" (varchar vs text).
-    await db.query("UPDATE customers SET fup_override_mode=$1,fup_custom_cap_bytes=$2,fup_custom_rate_limit=$3,fup_custom_throttle_profile=$4,fup_custom_reset_mode=$5,fup_manual_forced=CASE WHEN $8='exempt' THEN FALSE ELSE fup_manual_forced END,updated_at=NOW() WHERE id=$6 AND tenant_id=$7",
-      [mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode]);
-    await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_OVERRIDE_UPDATE",details:{message:"Customer FUP override updated to "+mode,username:row.username,previous,next:{mode,customCapBytes:capBytes,customRateLimit:rateLimit,customThrottleProfile:profile,customResetMode:resetMode}},ipAddress:getIpAddress(req)});
+    await db.query("UPDATE customers SET fup_override_mode=$1,fup_custom_cap_bytes=$2,fup_custom_rate_limit=$3,fup_custom_throttle_profile=$4,fup_custom_reset_mode=$5,fup_custom_action_mode=$9,fup_manual_forced=CASE WHEN $8='exempt' OR $10='warn_only' THEN FALSE ELSE fup_manual_forced END,updated_at=NOW() WHERE id=$6 AND tenant_id=$7",
+      [mode,capBytes,rateLimit,profile,resetMode,row.id,row.tenant_id,mode,actionMode,actionMode]);
+    await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_OVERRIDE_UPDATE",details:{message:"Customer FUP override updated to "+mode,username:row.username,previous,next:{mode,customCapBytes:capBytes,customRateLimit:rateLimit,customThrottleProfile:profile,customResetMode:resetMode,customActionMode:actionMode}},ipAddress:getIpAddress(req)});
     // Exempt restores a throttled line immediately (blocked lines stay
     // quarantined; the evaluator also enforces this every pass).
     let restored=false;
-    if(mode==="exempt"&&row.fup_throttled===true&&!fupBlocked(row)){
+    if((mode==="exempt"||actionMode==="warn_only")&&row.fup_throttled===true&&!fupBlocked(row)){
       try{
         await fupSwapProfile(row,row.profile);
-        await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
-        await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_RESTORE",details:{message:"FUP exempt: restored to package profile",username:row.username,profile:row.profile,reason:"fup_exempt"},ipAddress:getIpAddress(req)});
+        await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
+        await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_RESTORE",details:{message:"FUP exempt/warn-only: restored to package profile",username:row.username,profile:row.profile,reason:mode==="exempt"?"fup_exempt":"fup_warn_only"},ipAddress:getIpAddress(req)});
         restored=true;
       }catch(restoreError){console.warn("[FUP] Exempt restore failed (evaluator will retry):",restoreError.message);}
     }
@@ -3058,6 +3063,7 @@ async function applyCustomerFupNow(req,res){
     if(!row)return res.status(404).json({success:false,message:"Customer not found."});
     const cfg=require("../services/fupService").getEffectiveFupConfig(row);
     if(cfg.exempt)return res.status(409).json({success:false,message:"Customer is FUP-exempt. Change the FUP mode first."});
+    if(cfg.actionMode==="warn_only")return res.status(409).json({success:false,message:"Customer is in warn-only mode; throttling is disabled for this customer."});
     if(!cfg.enabled)return res.status(409).json({success:false,message:"No effective FUP config for this customer (package FUP off and no custom override)."});
     if(fupBlocked(row))return res.status(409).json({success:false,message:"Customer is expired/suspended/left; FUP cannot be applied to a quarantined line."});
     const routerService=await getCustomerRouterService(row);
@@ -3074,7 +3080,7 @@ async function restoreCustomerFupSpeed(req,res){
     if(!row)return res.status(404).json({success:false,message:"Customer not found."});
     if(fupBlocked(row))return res.status(409).json({success:false,message:"Customer is expired/suspended/left and cannot be restored to full speed. Renew or reactivate first."});
     await fupSwapProfile(row,row.profile);
-    await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
+    await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
     await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_MANUAL_RESTORE",details:{message:"Full speed restored manually from Customer 360",username:row.username,profile:row.profile},ipAddress:getIpAddress(req)});
     return res.json({success:true,throttled:false,profile:row.profile,message:"Full speed restored."});
   }catch(error){return errorResponse(res,error);}
