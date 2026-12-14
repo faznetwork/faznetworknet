@@ -34,7 +34,7 @@ const SOURCE_AGENT = 'faznetwork-vsol-webui';
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 function boundedTimeout(ms) {
-  return Math.max(500, Math.min(Number(ms) || 8000, 30000));
+  return Math.max(500, Math.min(Number(ms) || 8000, 15000));
 }
 
 /** Resolve {scheme, host, port} from device.oid_overrides.webuiUrl (or opts.tenantWebuiUrl), or null. */
@@ -132,7 +132,13 @@ function decodeEntities(text) {
 }
 
 function cellText(html) {
-  return decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+  // Preserve <input value="..."> text: V-SOL systeminfo renders the system
+  // name as a hostname input, so stripping tags alone loses the value.
+  const withInputs = String(html || '').replace(
+    /<input\b[^>]*\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi,
+    (m, dq, sq, bare) => ' ' + (dq ?? sq ?? bare ?? '') + ' '
+  );
+  return decodeEntities(withInputs.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 /** Every <tr> of the document as an array of cell texts. */
@@ -148,6 +154,13 @@ function tableRows(html) {
     if (cells.length) rows.push(cells);
   }
   return rows;
+}
+
+function parseNumber(text) {
+  const m = String(text ?? '').match(/-?\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
 function parseDbm(text) {
@@ -183,13 +196,17 @@ function selectOptions(html, name) {
  */
 function parseOpmRows(html) {
   const rows = tableRows(html);
-  let col = { mac: 1, description: 2, tx: 7, rx: 8 };
+  let col = { mac: 1, description: 2, distance: 3, temperature: 4, voltage: 5, bias: 6, tx: 7, rx: 8 };
   const header = rows.find((r) => r.some((c) => /rx\s*power/i.test(c)) && r.some((c) => /onu\s*id/i.test(c)));
   if (header) {
     const find = (re, fallback) => { const i = header.findIndex((c) => re.test(c)); return i >= 0 ? i : fallback; };
     col = {
       mac: find(/mac/i, 1),
       description: find(/description/i, 2),
+      distance: find(/distance/i, 3),
+      temperature: find(/temp/i, 4),
+      voltage: find(/voltage/i, 5),
+      bias: find(/bias/i, 6),
       tx: find(/tx\s*power/i, 7),
       rx: find(/rx\s*power/i, 8)
     };
@@ -205,6 +222,10 @@ function parseOpmRows(html) {
       ponPort: id.ponPort,
       onuMac: mac,
       description: cells[col.description] || null,
+      distanceM: parseNumber(cells[col.distance]),
+      temperatureC: parseNumber(cells[col.temperature]),
+      voltageV: parseNumber(cells[col.voltage]),
+      biasMa: parseNumber(cells[col.bias]),
       rxPowerDbm: parseDbm(cells[col.rx]),
       txPowerDbm: parseDbm(cells[col.tx])
     });
@@ -267,6 +288,7 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
   const password = String(device?.management_password || device?.managementPassword || '');
   if (!username || !password) throw new Error('OLT has no management username/password for the Web UI.');
   let cookie = await login(target, { username, password, timeoutMs });
+  try {
   const notes = [];
 
   const call = async (method, path, body) => {
@@ -333,6 +355,346 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
   }));
   // ONUs that only appear in the MAC table (no OPM row) are not invented.
   return { readings, macRows, ponPages, macPages, notes };
+  } finally {
+    try { await request(target, { method: 'GET', path: '/action/login.html', cookie, timeoutMs: Math.min(timeoutMs, 5000) }); } catch (_) { /* best-effort logout */ }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* OLT Management Hub: system info, alarms, PON ports, ONU detail and  */
+/* write actions. Page/field names from read-only discovery on a live  */
+/* V1601E04-DP (2026-12-15):                                           */
+/*   systeminfo.html  name/serial/HW/FW/MAC/model/uptime/CPU/memory    */
+/*   alarminfo.html   alarm log (couter/alarmtype/search fields)       */
+/*   poninfo.html     PON optical temp/voltage/bias/TX + link/traffic  */
+/*   onuopmdiag.html  ONU distance/temp/voltage/bias/TX/RX             */
+/*   onuConfirm.html  port_id/mac/onu_id/auth_mode/loid/password       */
+/*   onuReboot.html   reboot_enable/port_id/add_onu_id_range           */
+/*   reboot.html      whichfun(0) -> who=0 ; configfile.html           */
+/*                    whichfun(2) save config, who=100                 */
+/*   srvWan.html      EXISTS: WAN/PPPoE profile config (Phase 2 note;   */
+/*                    HGU ONU WAN/PPPoE remote management lives there)  */
+/* Honest limits: immediate ONU reboot, ONU enable/disable and ONU     */
+/* deregister endpoints were NOT verified live (discovery was          */
+/* read-only); payloads below are best-effort from the discovered      */
+/* form fields and every such action is audit-logged + typed-confirm   */
+/* gated in the panel.                                                 */
+/* ------------------------------------------------------------------ */
+
+function formEncode(fields) {
+  return Object.entries(fields)
+    .filter(([, v]) => v !== undefined && v !== null)
+    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v)))
+    .join('&');
+}
+
+/** Split "EPON0/1:5" -> { pon: 1, index: 5, ponPort, onuId } or null. */
+function onuParts(onuId) {
+  const id = parseOnuId(onuId);
+  if (!id) return null;
+  const m = id.onuId.match(/EPON0\/(\d+):(\d+)/);
+  return { pon: Number(m[1]), index: Number(m[2]), ponPort: id.ponPort, onuId: id.onuId };
+}
+
+const SYSTEM_LABELS = [
+  ['name', /system name|device name|hostname/i],
+  ['serialNumber', /serial number|serial/i],
+  ['hardwareVersion', /hardware version/i],
+  ['firmwareVersion', /firmware version/i],
+  ['macAddress', /mac address|^mac$/i],
+  ['model', /device model|model/i],
+  ['softwareCreatedTime', /software created time/i],
+  ['systemTime', /system time/i],
+  ['uptime', /running time|uptime/i],
+  ['cpuPercent', /cpu usage|cpu/i],
+  ['memoryPercent', /memory usage|memory/i],
+  ['temperatureC', /temperature/i]
+];
+
+/**
+ * Label-anchored extraction from the flat page text. The live V1601E04-DP
+ * systeminfo page does not render simple label|value rows (the name is an
+ * <input>, fields share rows / nested layout tables), so a row-cell map
+ * shifts values onto the wrong labels. Instead: find every known label in
+ * the text, and take the text between it and the next known label as its
+ * value.
+ */
+function labelAnchoredValues(html) {
+  const text = cellText(html);
+  const hits = [];
+  for (const [field, re] of SYSTEM_LABELS) {
+    const m = new RegExp(re.source, 'i').exec(text);
+    if (m) hits.push({ field, start: m.index, end: m.index + m[0].length });
+  }
+  hits.sort((a, b) => a.start - b.start);
+  const values = {};
+  hits.forEach((hit, i) => {
+    const stop = i + 1 < hits.length ? hits[i + 1].start : text.length;
+    const value = text.slice(hit.end, stop).replace(/^[\s:|-]+/, '').trim();
+    if (value && values[hit.field] === undefined) values[hit.field] = value;
+  });
+  return values;
+}
+
+/** Parse systeminfo.html into a system summary (missing fields stay null). */
+function parseSystemInfo(html) {
+  const v = labelAnchoredValues(html);
+  const clean = (value) => {
+    const text = String(value || '').trim();
+    return text ? text.split(/\s{2,}/)[0].trim() || null : null;
+  };
+  return {
+    name: clean(v.name),
+    serialNumber: clean(v.serialNumber),
+    hardwareVersion: clean(v.hardwareVersion),
+    firmwareVersion: clean(v.firmwareVersion),
+    macAddress: normalizeMac(v.macAddress || ''),
+    model: clean(v.model),
+    uptime: clean(v.uptime),
+    cpuPercent: parseNumber(v.cpuPercent),
+    memoryPercent: parseNumber(v.memoryPercent),
+    temperatureC: parseNumber(v.temperatureC)
+  };
+}
+
+const DATE_TIME_RE = /\d{4}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}[-/]\d{1,2}[-/]\d{4}[ ]\d{1,2}:\d{2}(?::\d{2})?/;
+
+/** Parse alarminfo.html alarm log rows. Only rows carrying a real
+ * date/time are alarms; header/legend/filter rows are dropped. */
+function parseAlarms(html) {
+  const rows = tableRows(html);
+  const headerIdx = rows.findIndex((r) => r.some((c) => /alarm/i.test(c)) && r.some((c) => /time|date/i.test(c)));
+  const header = headerIdx >= 0 ? rows[headerIdx] : null;
+  const find = (re, fallback) => {
+    if (!header) return fallback;
+    const i = header.findIndex((c) => re.test(c));
+    return i >= 0 ? i : fallback;
+  };
+  const col = {
+    time: find(/time|date/i, 0),
+    type: find(/type/i, 1),
+    level: find(/level|severity/i, 2),
+    source: find(/source|port|object/i, 3),
+    message: find(/description|message|content/i, 4)
+  };
+  const alarms = [];
+  rows.forEach((cells, i) => {
+    if (i === headerIdx || cells.length < 2) return;
+    const dateCell = cells.findIndex((c) => DATE_TIME_RE.test(c));
+    if (dateCell < 0) return; // header / filter / legend row, not an alarm
+    const at = (idx) => (idx === col.time ? cells[dateCell] : cells[idx]) || null;
+    alarms.push({
+      time: (cells[dateCell].match(DATE_TIME_RE) || [cells[dateCell]])[0],
+      type: at(col.type),
+      level: at(col.level),
+      source: at(col.source),
+      message: at(col.message) || cells[cells.length - 1] || null
+    });
+  });
+  return alarms;
+}
+
+/**
+ * Parse poninfo.html. The live page has separate optical and link/traffic
+ * tables with one row per PON in each; merge them by PON so each port
+ * appears once with optical temp/voltage/bias/TX plus link Up/Down.
+ */
+function parsePonPorts(html) {
+  const rows = tableRows(html);
+  const byPort = new Map();
+  let header = null;
+  const ensure = (ponPort) => {
+    if (!byPort.has(ponPort)) {
+      byPort.set(ponPort, {
+        ponPort, temperatureC: null, voltageV: null, biasMa: null,
+        txPowerDbm: null, linkStatus: null
+      });
+    }
+    return byPort.get(ponPort);
+  };
+  for (const cells of rows) {
+    const isHeader = cells.some((c) => /temp|voltage|bias|tx|link|status|traffic|bytes|rate/i.test(c))
+      && !cells.some((c) => /^EPON\s*0?\s*\/\s*\d+$/i.test(c.trim()));
+    if (isHeader) { header = cells; continue; }
+    const portIdx = cells.findIndex((c) => /^(?:EPON\s*0?\s*\/\s*)?(\d+)$/i.test(c.trim())
+      || /^PON\s*\d+$/i.test(c.trim()));
+    if (portIdx < 0) continue;
+    const num = Number((cells[portIdx].match(/(\d+)\s*$/) || [])[1]);
+    if (!num) continue;
+    const port = ensure('EPON0/' + num);
+    const find = (re) => (header ? header.findIndex((c) => re.test(c)) : -1);
+    const setNum = (field, re, parse) => {
+      const i = find(re);
+      if (i >= 0 && i !== portIdx && port[field] === null) port[field] = parse(cells[i]);
+    };
+    setNum('temperatureC', /temp/i, parseNumber);
+    setNum('voltageV', /voltage/i, parseNumber);
+    setNum('biasMa', /bias/i, parseNumber);
+    setNum('txPowerDbm', /tx/i, parseDbm);
+    // Link status: header column first, else any Up/Down cell in the row.
+    const linkIdx = find(/link|status/i);
+    const linkCell = (linkIdx >= 0 && cells[linkIdx]) || cells.find((c) => /^(link\s*)?(up|down)$/i.test(c.trim()));
+    if (linkCell) {
+      const m = String(linkCell).match(/\b(up|down)\b/i);
+      if (m) port.linkStatus = m[1].toLowerCase() === 'up' ? 'Up' : 'Down';
+    }
+    // No optical header seen (single combined table): positional fallback.
+    if (!header && port.temperatureC === null) {
+      const nums = cells.slice(portIdx + 1).map(parseNumber).filter((n) => n !== null);
+      if (nums.length >= 4) {
+        [port.temperatureC, port.voltageV, port.biasMa] = nums;
+        port.txPowerDbm = parseDbm(String(nums[3]));
+      }
+    }
+  }
+  return [...byPort.values()].sort((a, b) => a.ponPort.localeCompare(b.ponPort, undefined, { numeric: true }));
+}
+
+/* Payload builders (exported for tests). who=100 is the normal form    */
+/* submit code; whichfun(n) on reboot/config pages sets who=n.         */
+function buildOnuRebootPayload(onuId) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  // onuReboot.html is the scheduled-reboot form; submitting enable with
+  // a single-ONU range is the best-effort immediate reboot (unverified).
+  return formEncode({
+    reboot_enable: 1,
+    port_id: parts.pon,
+    add_onu_id_range: String(parts.index),
+    who: 100
+  });
+}
+
+function buildOnuEnabledPayload(onuId, mac, enable) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  // No dedicated enable/disable form was found in read-only discovery;
+  // best-effort via the ONU confirm/auth form (unverified live).
+  return formEncode({
+    port_id: parts.pon,
+    mac: normalizeMac(mac) || '',
+    onu_id: parts.index,
+    auth_mode: enable ? 'enable' : 'disable',
+    who: 100
+  });
+}
+
+function buildDeregisterPayload(onuId, mac) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  // Deregister endpoint unverified in read-only discovery; best-effort
+  // delete submit on the ONU confirm form (typed RESET gated in UI).
+  return formEncode({
+    port_id: parts.pon,
+    mac: normalizeMac(mac) || '',
+    onu_id: parts.index,
+    auth_mode: 'delete',
+    who: 100
+  });
+}
+
+function buildSaveConfigPayload() {
+  return formEncode({ who: 100 });
+}
+
+function buildRebootOltPayload() {
+  // reboot.html whichfun(0) sets who=0 before submit.
+  return formEncode({ who: 0 });
+}
+
+/**
+ * One Web UI session: login, run fn(call), ALWAYS logout in finally so
+ * V-SOL web session slots never leak. call(method, path, body) returns
+ * the response HTML and throws on HTTP/session rejection.
+ */
+async function withWebuiSession(device, { timeoutMs = 8000, tenantWebuiUrl = '' } = {}, fn) {
+  const target = webuiTarget(device, { tenantWebuiUrl });
+  if (!target) throw new Error('OLT has no Web UI URL configured (oid_overrides.webuiUrl or the tenant olt_webui_url setting).');
+  const username = String(device?.management_username || device?.managementUsername || '');
+  const password = String(device?.management_password || device?.managementPassword || '');
+  if (!username || !password) throw new Error('OLT has no management username/password for the Web UI.');
+  let cookie = await login(target, { username, password, timeoutMs });
+  const call = async (method, path, body) => {
+    const res = await request(target, { method, path, body, cookie, timeoutMs });
+    cookie = cookieFrom(res.headers, cookie);
+    if (res.status >= 400) throw new Error('OLT Web UI ' + path + ' failed (HTTP ' + res.status + ').');
+    if (looksLoggedOut(res.body)) throw new Error('OLT Web UI session was rejected for ' + path + '.');
+    return res.body;
+  };
+  try {
+    return await fn(call);
+  } finally {
+    try { await request(target, { method: 'GET', path: '/action/login.html', cookie, timeoutMs: Math.min(timeoutMs, 5000) }); } catch (_) { /* best-effort logout */ }
+  }
+}
+
+async function getSystemInfo(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => parseSystemInfo(await call('GET', '/action/systeminfo.html')));
+}
+
+async function getAlarms(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => parseAlarms(await call('GET', '/action/alarminfo.html')));
+}
+
+async function getPonPorts(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => parsePonPorts(await call('GET', '/action/poninfo.html')));
+}
+
+/** Live ONU detail from onuopmdiag.html for one ONU id. */
+async function getOnuDetails(device, onuId, opts = {}) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  return withWebuiSession(device, opts, async (call) => {
+    const landing = await call('GET', '/action/onuopmdiag.html');
+    const sessionKey = extractSessionKey(landing);
+    const pon = selectOptions(landing, 'select').find((o) => new RegExp('^pon\\s*' + parts.pon + '$', 'i').test(o.label));
+    let rows = parseOpmRows(landing);
+    if (pon) {
+      const body = formEncode({ select: pon.value, who: 100, onuid: 0, SessionKey: sessionKey || undefined });
+      rows = parseOpmRows(await call('POST', '/action/onuopmdiag.html', body));
+    }
+    const row = rows.find((r) => r.onuId === parts.onuId) || null;
+    if (!row) return { onuId: parts.onuId, ponPort: parts.ponPort, found: false };
+    return { ...row, found: true };
+  });
+}
+
+async function rebootOnu(device, onuId, opts = {}) {
+  const payload = buildOnuRebootPayload(onuId);
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/onuReboot.html', payload);
+    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
+  });
+}
+
+async function setOnuEnabled(device, onuId, mac, enable, opts = {}) {
+  const payload = buildOnuEnabledPayload(onuId, mac, enable);
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/onuConfirm.html', payload);
+    return { ok: true, onuId: onuParts(onuId).onuId, enabled: Boolean(enable), verified: false };
+  });
+}
+
+async function deregisterOnu(device, onuId, mac, opts = {}) {
+  const payload = buildDeregisterPayload(onuId, mac);
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/onuConfirm.html', payload);
+    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
+  });
+}
+
+async function saveConfig(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/configfile.html', buildSaveConfigPayload());
+    return { ok: true };
+  });
+}
+
+async function rebootOlt(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => {
+    await call('POST', '/action/reboot.html', buildRebootOltPayload());
+    return { ok: true };
+  });
 }
 
 module.exports = {
@@ -344,5 +706,25 @@ module.exports = {
   learnedMacsByOnu,
   selectOptions,
   parseDbm,
-  parseOnuId
+  parseNumber,
+  parseOnuId,
+  onuParts,
+  parseSystemInfo,
+  parseAlarms,
+  parsePonPorts,
+  buildOnuRebootPayload,
+  buildOnuEnabledPayload,
+  buildDeregisterPayload,
+  buildSaveConfigPayload,
+  buildRebootOltPayload,
+  withWebuiSession,
+  getSystemInfo,
+  getAlarms,
+  getPonPorts,
+  getOnuDetails,
+  rebootOnu,
+  setOnuEnabled,
+  deregisterOnu,
+  saveConfig,
+  rebootOlt
 };

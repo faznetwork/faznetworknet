@@ -102,6 +102,10 @@ test('parseOpmRows parses live RX/TX dBm and leaves N/A as null', () => {
     ponPort: 'EPON0/1',
     onuMac: 'a2:3e:02:26:ed:40',
     description: '10003',
+    distanceM: 1138,
+    temperatureC: 34,
+    voltageV: 3.3,
+    biasMa: 16,
     rxPowerDbm: -19.59,
     txPowerDbm: 2.24
   });

@@ -940,6 +940,124 @@
                 oltSetDiag(deviceId,'<div>Sync complete: '+Number(d.processed||0)+' processed · '+Number(d.matched||0)+' matched'+(c.unmatched!=null?' · '+Number(c.unmatched)+' unmatched':'')+(d.note?' — '+escapeHtml(d.note):'')+'</div>'+(d.checkedAt?'<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>':''),'text-success');
             }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'ONU sync failed.')+'</span>');}
         }
+        // ---- OLT Management Hub (V-SOL Web UI) ----
+        function oltHubHost(deviceId){return document.getElementById('oltHub-'+deviceId);}
+        function oltHubSet(deviceId,html){const el=oltHubHost(deviceId);if(el)el.innerHTML=html;}
+        async function oltHubLoad(deviceId,kind){
+            oltHubSet(deviceId,'<div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>');
+            try{
+                const path=kind==='system'?'system-info':kind==='alarms'?'alarms':'pon-ports';
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{timeout:20000});
+                if(!d||d.success===false)throw new Error(d?.message||'OLT request failed.');
+                if(kind==='system'){
+                    const s=d.systemInfo||{};
+                    const cell=(label,value)=>'<div class="col-6 col-md-3"><div class="small text-muted">'+escapeHtml(label)+'</div><strong>'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
+                    oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_system_info','OLT System Info'))+'</div><div class="row g-2">'
+                        +cell(mt('olt_cpu','CPU'),s.cpuPercent!=null?s.cpuPercent+'%':null)
+                        +cell(mt('olt_memory','Memory'),s.memoryPercent!=null?s.memoryPercent+'%':null)
+                        +cell(mt('olt_temperature','Temperature'),s.temperatureC!=null?s.temperatureC+' °C':null)
+                        +cell(mt('olt_uptime','Uptime'),s.uptime)
+                        +cell(mt('olt_model','Model'),s.model||s.name)
+                        +cell(mt('olt_firmware','Firmware'),s.firmwareVersion)
+                        +cell(mt('olt_hardware','Hardware'),s.hardwareVersion)
+                        +cell(mt('olt_serial','Serial'),s.serialNumber)
+                        +'</div></div>');
+                }else if(kind==='alarms'){
+                    const rows=(d.alarms||[]).slice(0,50);
+                    oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_alarms','Alarms'))+'</div>'
+                        +(rows.length?'<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>'
+                            +rows.map(a=>'<tr><td class="text-nowrap small">'+escapeHtml(a.time||'—')+'</td><td>'+escapeHtml(a.type||'—')+'</td><td>'+escapeHtml(a.level||'—')+'</td><td>'+escapeHtml(a.source||'—')+'</td><td>'+escapeHtml(a.message||'—')+'</td></tr>').join('')
+                            +'</tbody></table></div>':'<div class="text-muted">'+escapeHtml(mt('olt_no_alarms','No alarms reported.'))+'</div>')+'</div>');
+                }else{
+                    const rows=d.ponPorts||[];
+                    oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div>'
+                        +(rows.length?'<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>PON</th><th>Temp</th><th>Voltage</th><th>Bias</th><th>TX dBm</th><th>Link</th></tr></thead><tbody>'
+                            +rows.map(p=>'<tr><td class="font-monospace">'+escapeHtml(p.ponPort)+'</td><td>'+escapeHtml(p.temperatureC!=null?p.temperatureC+' °C':'—')+'</td><td>'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</td><td>'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</td><td>'+escapeHtml(p.txPowerDbm!=null?p.txPowerDbm:'—')+'</td><td>'+escapeHtml(p.linkStatus||'—')+'</td></tr>').join('')
+                            +'</tbody></table></div>':'<div class="text-muted">—</div>')+'</div>');
+                }
+            }catch(error){oltHubSet(deviceId,'<div class="alert alert-danger py-2 mb-0">'+escapeHtml(error.message||'OLT request failed.')+'</div>');}
+        }
+        function oltConfirmModal({title,message,typedWord}){
+            return new Promise(resolve=>{
+                document.getElementById('oltConfirmModal')?.remove();
+                const wrap=document.createElement('div');
+                wrap.innerHTML='<div class="modal fade" id="oltConfirmModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">'
+                    +'<div class="modal-header"><h5 class="modal-title">'+escapeHtml(title)+'</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+                    +'<div class="modal-body"><p>'+escapeHtml(message)+'</p>'
+                    +(typedWord?'<label class="form-label small fw-semibold">'+escapeHtml(mt('olt_type_to_confirm','Type'))+' <code>'+escapeHtml(typedWord)+'</code> '+escapeHtml(mt('olt_to_confirm','to confirm'))+'</label><input class="form-control" id="oltConfirmInput" autocomplete="off">':'')
+                    +'</div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">'+escapeHtml(mt('cancel','Cancel'))+'</button>'
+                    +'<button type="button" class="btn btn-danger" id="oltConfirmYes"'+(typedWord?' disabled':'')+'>'+escapeHtml(mt('confirm','Confirm'))+'</button></div>'
+                    +'</div></div></div>';
+                document.body.appendChild(wrap.firstElementChild);
+                const modalEl=document.getElementById('oltConfirmModal');
+                const modal=window.bootstrap?new window.bootstrap.Modal(modalEl):null;
+                let done=false;
+                const finish=value=>{if(done)return;done=true;modal?.hide();setTimeout(()=>modalEl.remove(),300);resolve(value);};
+                const input=document.getElementById('oltConfirmInput');
+                const yes=document.getElementById('oltConfirmYes');
+                input?.addEventListener('input',()=>{yes.disabled=input.value.trim()!==typedWord;});
+                yes?.addEventListener('click',()=>finish(typedWord?input.value.trim():true));
+                modalEl.addEventListener('hidden.bs.modal',()=>finish(null));
+                if(modal)modal.show();else finish(window.confirm(message)?(typedWord||true):null);
+            });
+        }
+        async function oltHubWrite(deviceId,path,body,{title,message,typedWord}={}){
+            const confirm=await oltConfirmModal({title:title||mt('confirm','Confirm'),message:message||'',typedWord});
+            if(confirm===null||confirm===false)return;
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirm:typedWord?confirm:undefined}),timeout:20000});
+                if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
+                oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
+        }
+        async function oltOnuDrawer(deviceId,onuId,onuMac,customerLabel){
+            document.getElementById('oltOnuDrawer')?.remove();
+            const wrap=document.createElement('div');
+            wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(440px,100vw)"><div class="offcanvas-header"><h5 class="offcanvas-title font-monospace">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
+                +'<div class="offcanvas-body"><div class="small text-muted mb-2">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
+                +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
+                +'<hr><div class="d-flex flex-wrap gap-2">'
+                +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn">'+escapeHtml(mt('olt_reboot_onu','Reboot ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuEnableBtn">'+escapeHtml(mt('olt_enable_onu','Enable ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn">'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn">'+escapeHtml(mt('olt_deregister_onu','Reset / Deregister ONU'))+'</button>'
+                +'</div><div id="oltOnuDrawerStatus" class="small mt-3" role="status"></div></div></div>';
+            document.body.appendChild(wrap.firstElementChild);
+            const drawerEl=document.getElementById('oltOnuDrawer');
+            if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
+            const status=html=>{const el=document.getElementById('oltOnuDrawerStatus');if(el)el.innerHTML=html;};
+            const write=async(path,body,opts)=>{
+                const confirm=await oltConfirmModal(opts);
+                if(confirm===null||confirm===false)return;
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,onuId,onuMac,confirm:opts.typedWord?confirm:undefined}),timeout:20000});
+                    if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
+                    status('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+                }catch(error){status('<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
+            };
+            document.getElementById('oltOnuRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{},{title:mt('olt_reboot_onu','Reboot ONU'),message:onuId}));
+            document.getElementById('oltOnuEnableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:true},{title:mt('olt_enable_onu','Enable ONU'),message:onuId}));
+            document.getElementById('oltOnuDisableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:false},{title:mt('olt_disable_onu','Disable ONU'),message:onuId}));
+            document.getElementById('oltOnuDeregisterBtn')?.addEventListener('click',()=>void write('onu/deregister',{},{title:mt('olt_deregister_onu','Reset / Deregister ONU'),message:onuId,typedWord:'RESET'}));
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu-detail?onuId='+encodeURIComponent(onuId),{timeout:20000});
+                if(!d||d.success===false)throw new Error(d?.message||'OLT request failed.');
+                const o=d.onu||{};
+                const row=(label,value)=>'<div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">'+escapeHtml(label)+'</span><strong>'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
+                const body=document.getElementById('oltOnuDrawerBody');
+                if(body)body.innerHTML=o.found===false
+                    ?'<div class="alert alert-warning py-2 mb-0">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
+                    :row('PON',o.ponPort)+row('MAC',o.onuMac)+row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
+                     +row(mt('olt_tx','TX Power'),o.txPowerDbm!=null?o.txPowerDbm+' dBm':null)
+                     +row(mt('olt_distance','Distance'),o.distanceM!=null?o.distanceM+' m':null)
+                     +row(mt('olt_temperature','Temperature'),o.temperatureC!=null?o.temperatureC+' °C':null)
+                     +row(mt('olt_voltage','Voltage'),o.voltageV!=null?o.voltageV+' V':null)
+                     +row(mt('olt_bias','TX Bias'),o.biasMa!=null?o.biasMa+' mA':null);
+            }catch(error){
+                const body=document.getElementById('oltOnuDrawerBody');
+                if(body)body.innerHTML='<div class="alert alert-danger py-2 mb-0">'+escapeHtml(error.message||'OLT request failed.')+'</div>';
+            }
+        }
         function oltRxBadgeHtml(rxPowerDbm,status){
             const info=(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
                 ?window.OltSignalHealth.classifyOpticalSignal(rxPowerDbm,status)
@@ -998,8 +1116,15 @@
                 if(action==='automatch')return void oltRunAutoMatch(id);
                 if(action==='edit')return void oltEditDevice(id);
                 if(action==='delete')return void oltDeleteDevice(id);
+                if(action==='hub-system')return void oltHubLoad(id,'system');
+                if(action==='hub-alarms')return void oltHubLoad(id,'alarms');
+                if(action==='hub-pon')return void oltHubLoad(id,'pon');
+                if(action==='hub-save')return void oltHubWrite(id,'save-config',{},{title:mt('olt_save_config','Save Config'),message:mt('olt_save_config_msg','Save the running configuration on the OLT?')});
+                if(action==='hub-reboot')return void oltHubWrite(id,'reboot',{},{title:mt('olt_reboot','Reboot OLT'),message:mt('olt_reboot_msg','All ONUs will disconnect until the OLT restarts.'),typedWord:'REBOOT'});
                 return;
             }
+            const detailBtn=target.closest('[data-olt-onu-detail]');
+            if(detailBtn)return void oltOnuDrawer(detailBtn.dataset.oltId,detailBtn.dataset.oltOnuId,detailBtn.dataset.oltOnuMac,detailBtn.dataset.oltCustomer);
             const toggle=target.closest('[data-olt-bind-toggle]');
             if(toggle){const row=document.getElementById('oltBindPicker-'+toggle.dataset.oltBindToggle);if(row)row.classList.toggle('d-none');return;}
             const confirmBtn=target.closest('[data-olt-bind-confirm]');
@@ -1159,7 +1284,7 @@
               </div></div>
               <div class="card border-0 shadow-sm"><div class="card-body p-0">
                 <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
-                  <thead class="table-light"><tr><th>ONU ID</th><th>PON Port</th><th>ONU MAC</th><th>Customer</th><th>Status</th><th>RX dBm</th><th>TX dBm</th><th>Signal Health</th><th>Last Seen</th></tr></thead>
+                  <thead class="table-light"><tr><th>ONU ID</th><th>PON Port</th><th>ONU MAC</th><th>Customer</th><th>Status</th><th>RX dBm</th><th>TX dBm</th><th>Signal Health</th><th>Last Seen</th><th></th></tr></thead>
                   <tbody id="ontTableBody"></tbody>
                 </table></div>
               </div></div>
@@ -1187,7 +1312,7 @@
                 });
                 const tbody=document.getElementById('ontTableBody');
                 if(!tbody)return;
-                if(!filtered.length){tbody.innerHTML='<tr><td colspan="9" class="text-center text-muted py-4">No ONUs match the selected filters.</td></tr>';return;}
+                if(!filtered.length){tbody.innerHTML='<tr><td colspan="10" class="text-center text-muted py-4">No ONUs match the selected filters.</td></tr>';return;}
                 tbody.innerHTML=filtered.map((o,idx)=>{
                     const h=classify(o.rxPowerDbm,o.status);
                     const key='ont'+idx;
@@ -1209,8 +1334,9 @@
                         +'<td class="text-muted">'+esc(txText)+'</td>'
                         +'<td><span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(h.label)+'</span></td>'
                         +'<td class="small text-muted text-nowrap">'+esc(seen)+'</td>'
+                        +'<td><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-onu-detail data-olt-id="'+esc(String(o.oltDeviceId||''))+'" data-olt-onu-id="'+esc(o.onuId||'')+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'" data-olt-customer="'+esc(o.customer?(o.customer.fullName||o.customer.username||''):'')+'">'+esc(mt('olt_details','Details'))+'</button></td>'
                         +'</tr>'
-                        +(o.customer?'':'<tr id="oltBindPicker-'+key+'" class="d-none table-light"><td colspan="9"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'" data-olt-onu-id="'+esc(String(o.id||''))+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'">Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div></td></tr>');
+                        +(o.customer?'':'<tr id="oltBindPicker-'+key+'" class="d-none table-light"><td colspan="10"><div class="d-flex gap-2 flex-wrap align-items-center"><input class="form-control form-control-sm" style="max-width:260px" placeholder="Customer username or ID" data-olt-bind-input="'+key+'"><button type="button" class="btn btn-sm btn-success" data-olt-bind-confirm="'+key+'" data-olt-onu-id="'+esc(String(o.id||''))+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'">Confirm bind</button><span class="small align-self-center" data-olt-bind-status="'+key+'"></span></div></td></tr>');
                 }).join('');
             };
 
@@ -1438,6 +1564,8 @@
                     <div class="d-flex flex-wrap gap-1 mt-2" id="oltPonSummary-${esc(device.id)}"><span class="small text-muted">Loading PON summary…</span></div>
                     <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
                     <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
+                    <div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-system" data-olt-id="${esc(device.id)}">${esc(mt('olt_system_info','OLT System Info'))}</button><button type="button" class="btn btn-sm btn-outline-warning" data-olt-action="hub-alarms" data-olt-id="${esc(device.id)}">${esc(mt('olt_alarms','Alarms'))}</button><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-pon" data-olt-id="${esc(device.id)}">${esc(mt('olt_pon_ports','PON Ports'))}</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="hub-save" data-olt-id="${esc(device.id)}">${esc(mt('olt_save_config','Save Config'))}</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="hub-reboot" data-olt-id="${esc(device.id)}">${esc(mt('olt_reboot','Reboot OLT'))}</button></div>
+                    <div id="oltHub-${esc(device.id)}" class="mt-3"></div>
                     <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
                   </div></div></div>`).join(''):'<div class="col-12"><div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div></div>'}</div>
                   <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>

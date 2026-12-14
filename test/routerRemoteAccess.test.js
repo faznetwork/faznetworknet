@@ -190,7 +190,7 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(profile, /router-remote\.js\?v=router-remote-autodetect-20261214/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
-  assert.match(admin, /admin-app\.js\?v=billing-cycle-usage-20261214/);
+  assert.match(admin, /admin-app\.js\?v=olt-hub-20261215/);
   const en = JSON.parse(read("public/locales/en.json"));
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.equal(Object.keys(en).length, Object.keys(bn).length);

@@ -1491,6 +1491,130 @@ async function resolveOutage(req, res) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* OLT Management Hub endpoints (V-SOL Web UI). Reads are admin-only;  */
+/* writes are admin-only, audit-logged, and destructive actions need   */
+/* a typed confirmation (REBOOT / RESET) enforced server-side too.     */
+/* Tenant isolation: network_devices is tenant-scoped by the DB layer  */
+/* and the loaded device tenant is re-checked against the request      */
+/* tenant before any OLT call.                                         */
+/* ------------------------------------------------------------------ */
+const tenantContext = require('../services/tenantContext');
+
+async function loadHubDevice(req, res) {
+  const id = parseId(req.params.id);
+  if (!id) { sendError(res, 400, 'Invalid OLT device ID.'); return null; }
+  const device = await loadOltDevice(id);
+  if (!device) { sendError(res, 404, 'OLT device not found.'); return null; }
+  const tenantId = tenantContext.getCurrentTenantId();
+  if (device.tenantId != null && Number(device.tenantId) !== Number(tenantId) && !tenantContext.isRootTenant()) {
+    sendError(res, 404, 'OLT device not found.');
+    return null;
+  }
+  return device;
+}
+
+async function hubCall(device, fn) {
+  const tenantWebuiUrl = await resolveTenantWebuiUrl();
+  const pollDevice = deviceForPoll(device);
+  const result = await withTimeout(
+    fn(pollDevice, { timeoutMs: 12000, tenantWebuiUrl }),
+    15000,
+    'OLT Web UI request timed out after 15000ms.'
+  );
+  if (result && result.__timeout) throw new Error(result.error);
+  return result;
+}
+
+function hubRead(handler, key) {
+  return async (req, res) => {
+    try {
+      const device = await loadHubDevice(req, res);
+      if (!device) return;
+      const data = await hubCall(device, handler);
+      return res.json({ success: true, [key]: data });
+    } catch (error) {
+      console.error('[OLT hub read]', error?.message || error);
+      return sendError(res, 503, String(error?.message || error).slice(0, 240));
+    }
+  };
+}
+
+const oltSystemInfo = hubRead((d, o) => vsolWebui.getSystemInfo(d, o), 'systemInfo');
+const oltAlarms = hubRead((d, o) => vsolWebui.getAlarms(d, o), 'alarms');
+const oltPonPorts = hubRead((d, o) => vsolWebui.getPonPorts(d, o), 'ponPorts');
+
+async function oltOnuDetail(req, res) {
+  try {
+    const device = await loadHubDevice(req, res);
+    if (!device) return;
+    const onuId = String(req.query.onuId || req.params.onuId || '').trim();
+    if (!vsolWebui.onuParts(onuId)) return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
+    const detail = await hubCall(device, (d, o) => vsolWebui.getOnuDetails(d, onuId, o));
+    return res.json({ success: true, onu: detail });
+  } catch (error) {
+    console.error('[OLT hub onu detail]', error?.message || error);
+    return sendError(res, 503, String(error?.message || error).slice(0, 240));
+  }
+}
+
+function hubWrite({ action, confirmWord, run }) {
+  return async (req, res) => {
+    try {
+      const device = await loadHubDevice(req, res);
+      if (!device) return;
+      const body = req.body || {};
+      if (confirmWord && String(body.confirm || '').trim() !== confirmWord) {
+        return sendError(res, 400, 'Type ' + confirmWord + ' to confirm this action.');
+      }
+      const onuId = String(body.onuId || '').trim();
+      if (run.needsOnu && !vsolWebui.onuParts(onuId)) {
+        return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
+      }
+      const result = await hubCall(device, (d, o) => run(d, o, body, onuId));
+      await logAuditAction({
+        adminId: getAdminId(req),
+        action,
+        details: {
+          oltDeviceId: device.id,
+          oltName: device.name || null,
+          onuId: onuId || null,
+          onuMac: body.onuMac || null,
+          verified: result?.verified !== false
+        },
+        ipAddress: getIpAddress(req)
+      });
+      return res.json({ success: true, result });
+    } catch (error) {
+      console.error('[OLT hub write]', error?.message || error);
+      return sendError(res, 503, String(error?.message || error).slice(0, 240));
+    }
+  };
+}
+
+const oltRebootOnu = hubWrite({
+  action: 'OLT_ONU_REBOOT',
+  run: Object.assign((d, o, body, onuId) => vsolWebui.rebootOnu(d, onuId, o), { needsOnu: true })
+});
+const oltSetOnuEnabled = hubWrite({
+  action: 'OLT_ONU_SET_ENABLED',
+  run: Object.assign((d, o, body, onuId) => vsolWebui.setOnuEnabled(d, onuId, body.onuMac, body.enable !== false, o), { needsOnu: true })
+});
+const oltDeregisterOnu = hubWrite({
+  action: 'OLT_ONU_DEREGISTER',
+  confirmWord: 'RESET',
+  run: Object.assign((d, o, body, onuId) => vsolWebui.deregisterOnu(d, onuId, body.onuMac, o), { needsOnu: true })
+});
+const oltSaveConfig = hubWrite({
+  action: 'OLT_SAVE_CONFIG',
+  run: (d, o) => vsolWebui.saveConfig(d, o)
+});
+const oltRebootOlt = hubWrite({
+  action: 'OLT_REBOOT',
+  confirmWord: 'REBOOT',
+  run: (d, o) => vsolWebui.rebootOlt(d, o)
+});
+
 module.exports = {
   syncTelemetry,
   testOlt,
@@ -1504,6 +1628,15 @@ module.exports = {
   updateOnuSplitter,
   listOutages,
   resolveOutage,
+  oltSystemInfo,
+  oltAlarms,
+  oltPonPorts,
+  oltOnuDetail,
+  oltRebootOnu,
+  oltSetOnuEnabled,
+  oltDeregisterOnu,
+  oltSaveConfig,
+  oltRebootOlt,
   // Exported for testability (no HTTP involved).
   deviceForPoll,
   parseCollectorBody,

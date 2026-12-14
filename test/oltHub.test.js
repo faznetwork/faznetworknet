@@ -1,0 +1,140 @@
+'use strict';
+
+// OLT Management Hub: V-SOL Web UI parsers, write payloads, session
+// logout cleanup, and route/RBAC/confirm wiring.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+
+const vsolWebui = require('../services/olt/vsolWebui');
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+
+test('parseSystemInfo extracts name/serial/HW/FW/MAC/model/uptime/CPU/memory', () => {
+  // Realistic live V1601E04-DP layout: name is a hostname <input>, fields
+  // share rows, Software Created Time follows the model.
+  const html = `<table>
+    <tr><td>System Name</td><td><input name="hostname" value="Rabbi_Atwari"></td><td>Serial Number</td><td>V2510310625</td></tr>
+    <tr><td>Hardware Version</td><td>V1.1.4E</td><td>Firmware Version</td><td>V1.0.2R</td></tr>
+    <tr><td>MAC Address</td><td>4C:46:D1:B8:6A:56</td><td>Device Model</td><td>V1601E04-DP</td></tr>
+    <tr><td>Software Created Time</td><td>30/05/2025</td><td>System Time</td><td>2026-12-15 00:40:00</td></tr>
+    <tr><td>Running Time</td><td>27 Days 04:12:33</td><td>CPU Usage</td><td>0%</td></tr>
+    <tr><td>Memory Usage</td><td>39%</td></tr>
+  </table>`;
+  const info = vsolWebui.parseSystemInfo(html);
+  assert.equal(info.name, 'Rabbi_Atwari');
+  assert.equal(info.serialNumber, 'V2510310625');
+  assert.equal(info.hardwareVersion, 'V1.1.4E');
+  assert.equal(info.firmwareVersion, 'V1.0.2R');
+  assert.equal(info.macAddress, '4c:46:d1:b8:6a:56');
+  assert.equal(info.model, 'V1601E04-DP');
+  assert.match(info.uptime, /27 Days/);
+  assert.equal(info.cpuPercent, 0);
+  assert.equal(info.memoryPercent, 39);
+});
+
+test('parseAlarms and parsePonPorts read header-driven rows', () => {
+  const alarms = vsolWebui.parseAlarms(`<table>
+    <tr><td>Alarm Log</td><td>Alarm Type</td><td>Search</td></tr>
+    <tr><td>Time</td><td>Alarm Type</td><td>Level</td><td>Source</td><td>Description</td></tr>
+    <tr><td>2026-12-15 00:01:02</td><td>ONU LOS</td><td>Major</td><td>EPON0/1:5</td><td>ONU offline</td></tr>
+    <tr><td>No.</td><td>Time</td><td>Type</td><td>Level</td><td>Message</td></tr>
+  </table>`);
+  assert.equal(alarms.length, 1);
+  assert.equal(alarms[0].time, '2026-12-15 00:01:02');
+  assert.equal(alarms[0].type, 'ONU LOS');
+  assert.equal(alarms[0].message, 'ONU offline');
+
+  // Live poninfo: separate optical + link/traffic tables, merged by PON.
+  const ports = vsolWebui.parsePonPorts(`
+  <table>
+    <tr><td>PON Port</td><td>Temperature</td><td>Voltage</td><td>Bias Current</td><td>TX Power</td></tr>
+    <tr><td>EPON0/1</td><td>45.0</td><td>3.30</td><td>12.0</td><td>3.5</td></tr>
+    <tr><td>EPON0/2</td><td>44.0</td><td>3.28</td><td>11.0</td><td>3.2</td></tr>
+  </table>
+  <table>
+    <tr><td>PON Port</td><td>Link Status</td><td>TX Bytes</td><td>RX Bytes</td></tr>
+    <tr><td>EPON0/1</td><td>Up</td><td>123456789</td><td>987654321</td></tr>
+    <tr><td>EPON0/2</td><td>Down</td><td>0</td><td>0</td></tr>
+  </table>`);
+  assert.equal(ports.length, 2);
+  assert.equal(ports[0].ponPort, 'EPON0/1');
+  assert.equal(ports[0].temperatureC, 45);
+  assert.equal(ports[0].voltageV, 3.3);
+  assert.equal(ports[0].biasMa, 12);
+  assert.equal(ports[0].txPowerDbm, 3.5);
+  assert.equal(ports[0].linkStatus, 'Up');
+  assert.equal(ports[1].linkStatus, 'Down');
+});
+
+test('OPM parser now carries distance/temp/voltage/bias for ONU detail', () => {
+  const rows = vsolWebui.parseOpmRows(`<table>
+    <tr><td>ONU ID</td><td>MAC Address</td><td>Description</td><td>Distance(m)</td><td>Temperature</td><td>Supply Voltage</td><td>TX Bias Current</td><td>TX Power(dBm)</td><td>RX Power(dBm)</td></tr>
+    <tr><td>EPON0/1:5</td><td>4C:46:D1:B1:49:91</td><td>10006</td><td>850</td><td>36.5</td><td>3.30</td><td>14.0</td><td>2.55</td><td>-11.97</td></tr>
+  </table>`);
+  assert.equal(rows[0].distanceM, 850);
+  assert.equal(rows[0].temperatureC, 36.5);
+  assert.equal(rows[0].voltageV, 3.3);
+  assert.equal(rows[0].biasMa, 14);
+});
+
+test('write payloads match discovered form fields', () => {
+  assert.equal(vsolWebui.buildOnuRebootPayload('EPON0/1:5'), 'reboot_enable=1&port_id=1&add_onu_id_range=5&who=100');
+  assert.match(vsolWebui.buildOnuEnabledPayload('EPON0/2:3', '4C:46:D1:B1:49:91', false), /port_id=2/);
+  assert.match(vsolWebui.buildOnuEnabledPayload('EPON0/2:3', '4C:46:D1:B1:49:91', false), /auth_mode=disable/);
+  assert.match(vsolWebui.buildDeregisterPayload('EPON0/2:3', '4C:46:D1:B1:49:91'), /auth_mode=delete/);
+  assert.equal(vsolWebui.buildSaveConfigPayload(), 'who=100');
+  assert.equal(vsolWebui.buildRebootOltPayload(), 'who=0');
+  assert.throws(() => vsolWebui.buildOnuRebootPayload('bogus'), /Invalid ONU ID/);
+});
+
+test('hub session always logs out (finally), even on error', async () => {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.method + ' ' + req.url);
+    if (req.url === '/action/main.html') { res.end('<html>main</html>'); return; }
+    if (req.url === '/action/systeminfo.html') { res.end('<table><tr><td>Model</td><td>V1601E04-DP</td></tr></table>'); return; }
+    if (req.url === '/action/login.html') { res.end('<html>login</html>'); return; }
+    res.statusCode = 500; res.end('boom');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const device = {
+    oid_overrides: { webuiUrl: 'http://127.0.0.1:' + port },
+    management_username: 'admin',
+    management_password: 'secret'
+  };
+  try {
+    const info = await vsolWebui.getSystemInfo(device, { timeoutMs: 3000 });
+    assert.equal(info.model, 'V1601E04-DP');
+    await assert.rejects(() => vsolWebui.getAlarms(device, { timeoutMs: 3000 }), /HTTP 500/);
+  } finally {
+    server.close();
+  }
+  assert.equal(hits.filter((h) => h === 'GET /action/login.html').length, 2);
+});
+
+test('hub routes are admin-only; destructive writes need typed confirm + audit', () => {
+  const routes = read('routes/oltRoutes.js');
+  for (const route of ['system-info', 'alarms', 'pon-ports', 'onu-detail', 'onu/reboot', 'onu/enabled', 'onu/deregister', 'save-config', 'reboot']) {
+    assert.match(routes, new RegExp(route.replace('/', '\\/') + "'?, adminOnly|adminOnly, controller"));
+  }
+  const controller = read('controllers/oltController.js');
+  assert.match(controller, /confirmWord: 'REBOOT'/);
+  assert.match(controller, /confirmWord: 'RESET'/);
+  assert.match(controller, /logAuditAction/);
+  assert.match(controller, /getCurrentTenantId/);
+  const ui = read('public/js/admin-app.js');
+  assert.match(ui, /oltOnuDrawer/);
+  assert.match(ui, /typedWord:'REBOOT'/);
+  assert.match(ui, /typedWord:'RESET'/);
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-hub-20261215'));
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  for (const key of ['olt_system_info', 'olt_alarms', 'olt_pon_ports', 'olt_reboot_onu', 'olt_deregister_onu']) {
+    assert.ok(en[key], 'en ' + key);
+    assert.ok(bn[key], 'bn ' + key);
+  }
+});

@@ -41,4 +41,15 @@ router.get('/:id/auto-match', adminOnly, controller.autoMatch);
 router.get('/:id/inventory', adminOnly, controller.oltInventory);
 router.patch('/inventory/:id/splitter', adminOnly, controller.updateOnuSplitter);
 
+// OLT Management Hub (V-SOL Web UI): reads + write actions, admin only.
+router.get('/:id/system-info', adminOnly, controller.oltSystemInfo);
+router.get('/:id/alarms', adminOnly, controller.oltAlarms);
+router.get('/:id/pon-ports', adminOnly, controller.oltPonPorts);
+router.get('/:id/onu-detail', adminOnly, controller.oltOnuDetail);
+router.post('/:id/onu/reboot', adminOnly, controller.oltRebootOnu);
+router.post('/:id/onu/enabled', adminOnly, controller.oltSetOnuEnabled);
+router.post('/:id/onu/deregister', adminOnly, controller.oltDeregisterOnu);
+router.post('/:id/save-config', adminOnly, controller.oltSaveConfig);
+router.post('/:id/reboot', adminOnly, controller.oltRebootOlt);
+
 module.exports = router;
