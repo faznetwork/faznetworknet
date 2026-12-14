@@ -43,7 +43,9 @@
       ? '<span class="badge text-bg-danger">' + esc(tr('fup_throttled_badge', 'Throttled (FUP)')) + '</span>'
       : current.exempt
         ? '<span class="badge text-bg-secondary">' + esc(tr('fup_mode_exempt', 'Exempt (no FUP)')) + '</span>'
-        : current.enabled
+        : current.enabled && current.actionMode === 'warn_only'
+          ? '<span class="badge text-bg-info">' + esc(tr('fup_warn_only_badge', 'Warn only')) + '</span>'
+          : current.enabled
           ? '<span class="badge text-bg-light border">' + esc(tr('fup_on', 'FUP on')) + '</span>'
           : '<span class="badge text-bg-light border">' + esc(tr('fup_off_label', 'FUP off')) + '</span>';
     var html = '<div class="d-flex align-items-center gap-2 flex-wrap">' + badge +
@@ -56,7 +58,7 @@
     }
     body.innerHTML = html;
     var applyBtn = $('fup360ApplyBtn'), restoreBtn = $('fup360RestoreBtn');
-    if (applyBtn) applyBtn.disabled = !current.enabled || current.throttled;
+    if (applyBtn) applyBtn.disabled = !current.enabled || current.throttled || current.actionMode === 'warn_only';
     if (restoreBtn) restoreBtn.disabled = !current.throttled && !current.manualForced;
   }
   function load() {
@@ -71,6 +73,7 @@
     $('fup360Rate').value = o.customRateLimit || '';
     $('fup360Profile').value = o.customThrottleProfile || '';
     $('fup360Reset').value = o.customResetMode || 'cycle';
+    $('fup360ActionMode').value = o.customActionMode === 'warn_only' ? 'warn_only' : 'throttle';
     toggleCustom();
   }
   function toggleCustom() {
@@ -98,6 +101,7 @@
           customRateLimit: $('fup360Rate').value.trim() || null,
           customThrottleProfile: $('fup360Profile').value.trim() || null,
           customResetMode: $('fup360Reset').value,
+          customActionMode: $('fup360ActionMode').value,
         }),
       }).then(function (d) {
         var modal = window.bootstrap && bootstrap.Modal.getInstance($('fup360Modal'));

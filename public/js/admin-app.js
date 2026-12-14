@@ -1556,6 +1556,7 @@
                 '<div class="col-md-4"><label class="form-label" data-key="fup_profile">Throttle profile (blank = auto)</label><input id="planFupThrottleProfile" class="form-control" placeholder="PlanName-FUP"></div>' +
                 '<div class="col-md-4"><label class="form-label" data-key="fup_reset">Reset rule</label><select id="planFupResetMode" class="form-select"><option value="cycle" data-key="fup_reset_cycle">Billing cycle</option><option value="monthly_1st" data-key="fup_reset_monthly">Monthly (1st)</option></select></div>' +
                 '<div class="col-md-4"><label class="form-label" data-key="fup_warn_percent">Warn at (%)</label><input id="planFupWarnPercent" type="number" min="1" max="99" value="80" class="form-control"></div>' +
+                '<div class="col-md-4"><label class="form-label" data-key="fup_action_mode">Action when limit is reached</label><select id="planFupActionMode" class="form-select"><option value="throttle" data-key="fup_action_throttle">Throttle speed</option><option value="warn_only" data-key="fup_action_warn_only">Warn only (polite upgrade request, no throttle)</option></select></div>' +
                 '</div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button id="planSaveBtn" class="btn btn-theme">Save &amp; Sync to MikroTik</button></div>' +
                 '</form></div></div></div>'
             );
@@ -1600,6 +1601,7 @@
             const fupProfileEl=document.getElementById('planFupThrottleProfile'); if(fupProfileEl)fupProfileEl.value=plan?.fup_throttle_profile||plan?.fupThrottleProfile||'';
             const fupResetEl=document.getElementById('planFupResetMode'); if(fupResetEl)fupResetEl.value=plan?.fup_reset_mode||plan?.fupResetMode||'cycle';
             const fupWarnEl=document.getElementById('planFupWarnPercent'); if(fupWarnEl)fupWarnEl.value=plan?.fup_warn_percent??plan?.fupWarnPercent??80;
+            const fupActionEl=document.getElementById('planFupActionMode'); if(fupActionEl)fupActionEl.value=(plan?.fup_action_mode||plan?.fupActionMode)==='warn_only'?'warn_only':'throttle';
             await populatePlanPools(plan?.remote_address||plan?.remoteAddress||plan?.pool_name||'');
             bootstrap.Modal.getOrCreateInstance(el).show();
         }
@@ -1628,7 +1630,8 @@
                     fupRateLimit:document.getElementById('planFupRateLimit')?.value?.trim() || null,
                     fupThrottleProfile:document.getElementById('planFupThrottleProfile')?.value?.trim() || null,
                     fupResetMode:document.getElementById('planFupResetMode')?.value || 'cycle',
-                    fupWarnPercent:document.getElementById('planFupWarnPercent')?.value || 80
+                    fupWarnPercent:document.getElementById('planFupWarnPercent')?.value || 80,
+                    fupActionMode:document.getElementById('planFupActionMode')?.value || 'throttle'
                 };
                 const response=await fetch('/api/packages/save',{
                     method:'POST',
