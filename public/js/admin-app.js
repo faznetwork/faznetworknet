@@ -123,8 +123,10 @@
             purgeStuckBackdrops();
             const target='/admin/customers/'+encodeURIComponent(id);
             if(window.location.pathname===target)return;
-            window.history.pushState({customer360:true,customerId:id},'',target);
-            window.location.replace(target);
+            // Normal navigation (never replace): browser Back must return to
+            // the originating list, with return state saved first.
+            if(window.FazAdminReturn)window.FazAdminReturn.saveCurrent();
+            window.location.href=target;
         };
 
         // Bootstrap should remove these itself; this observer handles orphaned backdrops
@@ -5742,6 +5744,20 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             if (customerSearchDebounceTimer) clearTimeout(customerSearchDebounceTimer);
             customerSearchDebounceTimer = setTimeout(() => filterCustomerRows(query), 180);
         }
+        function syncCustomerListQuery(query, status, pop) {
+            try {
+                if (!/^\/admin\/customers\//.test(window.location.pathname)) return;
+                const params = new URLSearchParams(window.location.search);
+                const page = params.get('page') || '';
+                const next = window.FazAdminReturn
+                    ? window.FazAdminReturn.withListState(window.location.pathname + window.location.search + window.location.hash,
+                        { search: query || '', status: status || 'all', pop: pop || '', page }, window.location.origin)
+                    : window.location.pathname;
+                if (next !== window.location.pathname + window.location.search + window.location.hash) {
+                    window.history.replaceState(window.history.state, '', next);
+                }
+            } catch (_) {}
+        }
         function filterCustomerRows(query) {
             const q = String(query || '').trim().toLowerCase();
             const activeTab = document.querySelector('#customerBillingTabs button[data-billing-filter].active');
@@ -5757,6 +5773,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const matchesPop=!selectedPop||String(row.dataset.popId||'')===selectedPop;
                 row.style.display=matchesStatus&&matchesSearch&&matchesPop?'':'none';
             });
+            syncCustomerListQuery(query, wanted, document.getElementById('customerPopFilter')?.value || '');
         }
 
         async function openCustomerEditModal(customerId, usernameFallback) {
@@ -5979,7 +5996,8 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     // Customer 360 is a dedicated page, not the missing editCustomerModal.
                     // Follow the standard server route so the browser requests /admin/customers/:username.
                     event.preventDefault();
-                    window.location.assign(profileLink.href);
+                    if(window.FazAdminReturn)window.FazAdminReturn.saveCurrent();
+                    window.location.href=profileLink.href;
                     return;
                 }
                 if(paidBtn){
@@ -6332,7 +6350,25 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const params = new URLSearchParams(window.location.search);
                 const hasExplicitSearch = params.has('search');
                 customerSearchInput.value = hasExplicitSearch ? String(params.get('search') || '') : '';
+                const popFilter = document.getElementById('customerPopFilter');
+                if (popFilter && params.has('pop')) popFilter.value = String(params.get('pop') || '');
+                const wantedStatus = String(params.get('status') || 'all').toLowerCase();
+                document.querySelectorAll('#customerBillingTabs button[data-billing-filter]').forEach(function(btn) {
+                    const active = btn.getAttribute('data-billing-filter') === wantedStatus;
+                    btn.classList.toggle('active', active);
+                    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                });
                 filterCustomerRows(customerSearchInput.value);
+                // One-time scroll restore after returning from a standalone
+                // page; consumed here so fresh menu clicks start at the top.
+                if (window.FazAdminReturn) {
+                    const restoreState = window.FazAdminReturn.consumeRestoreState(window.sessionStorage, window.location);
+                    if (restoreState) {
+                        const y = Math.max(0, Number(restoreState.scrollY) || 0);
+                        requestAnimationFrame(() => window.scrollTo(0, y));
+                        setTimeout(() => window.scrollTo(0, y), 250);
+                    }
+                }
 
                 const enableCustomerSearch = () => {
                     if (customerSearchInput.readOnly) {
@@ -6417,7 +6453,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                   '<div class="mc-row mc-foot"><div class="mc-validity"><span>📅 Exp: ' + escapeHtml(validityLabel || '—') + '</span>' + (daysLabel ? '<small class="' + daysClass + '">' + escapeHtml(daysLabel) + '</small>' : '') + '</div><div class="mc-actions">' +
                     '<button type="button" class="btn mc-pay action-paid-btn" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-status="' + escapeHtml(billingStatus) + '" title="' + (billingStatus === 'paid' ? 'Already paid for current cycle' : 'Mark as Paid') + '" aria-label="' + (billingStatus === 'paid' ? 'Already paid' : 'Mark customer as paid') + '"><i class="bi ' + (billingStatus === 'paid' ? 'bi-check2' : 'bi-cash-coin') + '"></i></button>' +
                     '<button type="button" class="btn mc-sync" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-price="' + Number(user.monthly_bill || user.monthlyBill || 0) + '" data-expiry="' + escapeHtml(expiryRaw) + '" title="Renew for 1 Month" aria-label="Renew customer for one month" onclick="event.preventDefault();event.stopPropagation();if(typeof window.handleOpenRenewConfirm===\'function\')window.handleOpenRenewConfirm({id:this.dataset.id,name:this.dataset.name,username:this.dataset.username,price:Number(this.dataset.price||0),expiry:this.dataset.expiry},this);else alert(\'Renewal confirmation is unavailable. Please refresh the page.\')"><i class="bi bi-arrow-repeat"></i></button>' +
-                    '<button type="button" class="btn mc-view action-view-btn" data-username="' + escapeHtml(user.username || '') + '" title="View Customer 360" aria-label="View customer"><i class="bi bi-eye"></i></button>' +
+                    '<button type="button" class="btn mc-view action-view-btn" data-username="' + escapeHtml(user.username || '') + '" title="View Summary" aria-label="View customer summary"><i class="bi bi-eye"></i></button>' +
                     '<button type="button" class="btn mc-edit action-edit-btn" data-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" title="Edit Customer" aria-label="Edit customer" ><i class="bi bi-pencil-square"></i></button>' +
                     '<button type="button" class="btn mc-delete action-delete-btn" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '" title="Delete from MikroTik & DB" aria-label="Delete customer" onclick="window.deleteCustomer(this.dataset.id, this.dataset.username)"><i class="bi bi-trash3"></i></button>' +
                   '</div></div></td>' +
@@ -6529,6 +6565,9 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             const balanceEl=modalEl.querySelector('#cpWalletBalance');if(balanceEl)balanceEl.textContent='৳'+Number(w.balance||0).toFixed(2);const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(headerBadge)headerBadge.textContent='Wallet ৳'+Number(w.balance||0).toFixed(2);
             const body=modalEl.querySelector('#cpWalletBody');if(body)body.innerHTML=Array.isArray(w.history)&&w.history.length?w.history.map(h=>'<tr><td>'+escapeHtml(h.createdAt?FazDate.formatDate(h.createdAt):'—')+'</td><td>'+escapeHtml(h.type||'—')+'</td><td>৳'+Number(h.amount||0).toFixed(2)+'</td><td>'+escapeHtml(h.referenceTrxId||'—')+'</td><td>৳'+Number(h.balanceAfter||0).toFixed(2)+'</td><td>'+escapeHtml(h.note||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr>';
         }
+        // Consistent customer opening: name/profile links open the full
+        // Customer 360 page; eye/edit actions open this in-shell summary/edit
+        // modal with the same customer data. Neither path uses replace().
         async function openCustomerProfile(username,prefetchedData){
             const name=String(username||'').trim();
             const modalEl=document.getElementById('editCustomerModal');
@@ -9515,7 +9554,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                             console.warn('[Admin Routing] Live Server Console requires SuperAdmin access.');
                             return showAdminNotFound('/admin/live-logs');
                         }
-                        window.location.assign('/admin/live-logs');
+                        if(window.FazAdminReturn)window.FazAdminReturn.saveCurrent();
+                        window.location.href='/admin/live-logs';
                         return true;
                     case 'maps': return callIfAvailable('loadGoogleMapTracking');
                     case 'support': return callIfAvailable('loadSupportTickets', [r.category || 'all']);

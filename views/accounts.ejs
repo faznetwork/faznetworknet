@@ -12,7 +12,7 @@
 </head><body>
 <header class="border-bottom py-3"><div class="container wrap d-flex justify-content-between align-items-center">
 <div class="fw-bold fs-5"><%= brandName %> · <span data-key="accounts">Accounts</span></div>
-<a href="/admin" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Admin Panel</a>
+<a href="/admin/dashboard" data-admin-back data-admin-back-fallback="/admin/dashboard" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Admin Panel</a>
 </div></header>
 <main class="container wrap py-4">
 <ul class="nav nav-pills mb-3" id="accTabs">
@@ -26,5 +26,6 @@
 <div id="accMetrics" class="row g-3 mb-3"></div>
 <div id="accContent" class="card"><div class="card-body text-secondary">Loading…</div></div>
 </main>
+<script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
 <script src="/js/accounts.js?v=pr2-gl-20261213"></script>
 </body></html>

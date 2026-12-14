@@ -32,7 +32,7 @@ test('settings submenu click and browser history keep route, panel, and active i
   // Admin EJS owns the canonical URL router for settings navigation
   // (the legacy layout/main.js shell was retired in P0-1).
   assert.match(adminView, /const validTargets = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'automation-call'\]/);
-  assert.match(adminView, /history\.pushState/);
+  assert.match(adminView, /replace \? 'replaceState' : 'pushState'/);
   assert.match(adminView, /addEventListener\('popstate'/);
   assert.match(adminView, /dataset\.settingsNav/);
   assert.doesNotMatch(adminView, /initializeGeneralSettingsRoute/);
