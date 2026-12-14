@@ -55,7 +55,9 @@ test("schema/init/scope/routes/UI wiring", () => {
   assert.match(schema, /vat_amount_cents/);
   assert.match(read("routes/settingsRoutes.js"), /"\/tax"/);
   assert.match(read("routes/reportRoutes.js"), /vat-return/);
-  assert.match(read("views/admin.ejs"), /tax-settings\.js\?v=pr3-vat-20261213/);
+  assert.match(read("views/admin.ejs"), /tax-settings\.js\?v=vat-main-content-20261214/);
+  assert.match(read("views/reports.ejs"), /tax-settings\.js\?v=vat-main-content-20261214/);
+  assert.doesNotMatch(read("views/admin.ejs"), /tax-settings\.js\?v=pr3-vat-20261213/);
   const cc = read("controllers/customerController.js");
   assert.match(cc, /ensurePersistentInvoice/);
   assert.doesNotMatch(cc, /vatPercent = Number\(req\.(query|body)/);

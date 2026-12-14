@@ -1,0 +1,100 @@
+/* VAT settings and VAT Return sections always live inside the standard main
+   content container. This shared layout keeps the cards padded, responsive,
+   dark-mode safe and free of horizontal page overflow. */
+.vat-section-mount {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(.25rem, 1vw, .75rem) 0;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
+  color: inherit;
+}
+
+.vat-section-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  border-radius: 1rem;
+}
+
+.vat-section-card > .card-body {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.vat-section-card .row {
+  width: 100%;
+  max-width: 100%;
+  margin-inline: 0;
+}
+
+.vat-section-card .row > * {
+  min-width: 0;
+}
+
+.vat-section-card .form-label,
+.vat-section-card .form-text,
+.vat-section-card h5,
+.vat-section-card p {
+  overflow-wrap: anywhere;
+}
+
+.vat-section-card .form-control,
+.vat-section-card .form-select,
+.vat-section-card .btn {
+  max-width: 100%;
+}
+
+.vat-section-card .table-responsive {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vat-section-card .table {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.vat-section-card .table th,
+.vat-section-card .table td {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .vat-section-mount {
+    padding-inline: 0;
+  }
+
+  .vat-section-card > .card-body {
+    padding: 1rem;
+  }
+
+  .vat-section-card .btn {
+    white-space: normal;
+  }
+}
+
+[data-theme="dark"] .vat-section-mount,
+[data-bs-theme="dark"] .vat-section-mount {
+  color: var(--faz-text, var(--bs-body-color, #e2e8f0));
+}
+
+[data-theme="dark"] .vat-section-card,
+[data-bs-theme="dark"] .vat-section-card {
+  border-color: var(--faz-border, var(--bs-border-color, #334155));
+  box-shadow: 0 .5rem 1.25rem rgba(0, 0, 0, .22);
+}
+
+[data-theme="dark"] .vat-section-card .table,
+[data-bs-theme="dark"] .vat-section-card .table {
+  color: inherit;
+}
