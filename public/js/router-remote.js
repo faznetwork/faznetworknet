@@ -29,7 +29,12 @@
       { credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" } },
       options || {}));
     var data = await res.json().catch(function () { return {}; });
-    if (!res.ok || data.success === false) throw new Error(data.message || "Request failed");
+    if (!res.ok || data.success === false) {
+      var err = new Error(data.message || "Request failed");
+      err.code = data.code || null;
+      err.liveIp = data.liveIp || null;
+      throw err;
+    }
     return data;
   }
   var base = "/api/customers/" + encodeURIComponent(customerId) + "/router-remote";
@@ -45,6 +50,8 @@
 
   var tempBtn = el("button", "btn btn-outline-warning");
   tempBtn.type = "button";
+  tempBtn.disabled = true;
+  tempBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
   tempBtn.id = "tempLinkBtn";
   tempBtn.appendChild(el("i", "bi bi-link-45deg me-1"));
   tempBtn.appendChild(el("span", null, t("router_remote_temp_link_short", "Temp Link")));
@@ -88,6 +95,9 @@
   createBtn.type = "button";
   ttlWrap.appendChild(ttlInput);
   ttlWrap.appendChild(createBtn);
+  var hintMsg = el("div", "small text-body-secondary mb-3",
+    t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere."));
+  modalBody.appendChild(hintMsg);
   modalBody.appendChild(modalMsg);
   modalBody.appendChild(tempBox);
   modalBody.appendChild(ttlWrap);
@@ -103,14 +113,32 @@
 
   function render(next) {
     state = next;
-    var url = state && state.directUrl;
-    accessBtn.disabled = !url;
-    if (url) {
-      accessBtn.title = url + (state.online ? "" : " · " + t("router_remote_saved_ip", "saved IP (customer offline)"));
+    var online = Boolean(state && state.online && state.liveIp);
+    // Both buttons need a live IP. Access Router stays enabled online even
+    // without a known port: the port is auto-detected on click.
+    accessBtn.disabled = !online;
+    tempBtn.disabled = !online;
+    if (online) {
+      accessBtn.title = (state.directUrl || state.liveIp) + " · " +
+        t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere.");
+      tempBtn.title = t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere.");
     } else {
       accessBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
+      tempBtn.title = accessBtn.title;
     }
     renderModal();
+  }
+
+  function showToast(message, type) {
+    var toastEl = document.getElementById("toast");
+    if (toastEl && window.bootstrap && window.bootstrap.Toast) {
+      toastEl.className = "toast text-bg-" + (type || "danger");
+      var body = toastEl.querySelector(".toast-body");
+      if (body) body.textContent = message;
+      window.bootstrap.Toast.getOrCreateInstance(toastEl, { delay: 6000 }).show();
+    } else {
+      modalMsg.textContent = message;
+    }
   }
 
   function renderModal() {
@@ -171,6 +199,7 @@
       render(await api(base));
     } catch (e) {
       accessBtn.disabled = true;
+      tempBtn.disabled = true;
       accessBtn.title = e.message;
       modalMsg.textContent = e.message;
     }
@@ -178,19 +207,31 @@
 
   accessBtn.addEventListener("click", async function () {
     if (accessBtn.disabled) return;
-    // Open the tab synchronously (popup blockers), then resolve the live IP.
+    // Open the tab synchronously (popup blockers), then resolve live IP +
+    // manual/cached/auto-detected port on the server.
     var win = window.open("about:blank", "_blank");
     if (win) win.opener = null;
+    accessBtn.disabled = true;
+    accessBtn.title = t("router_remote_detecting", "Detecting router port…");
     try {
-      var fresh = await api(base);
-      render(fresh);
-      if (fresh.directUrl) {
-        if (win) win.location.href = fresh.directUrl;
-        else window.open(fresh.directUrl, "_blank", "noopener");
+      var target = await api(base + "/access", { method: "POST", body: "{}" });
+      if (target.directUrl) {
+        if (win) win.location.href = target.directUrl;
+        else window.open(target.directUrl, "_blank", "noopener");
       } else if (win) win.close();
+      await load();
     } catch (e) {
+      // No dead tab: close it and explain clearly (en/bn, with live IP).
       if (win) win.close();
-      accessBtn.title = e.message;
+      var message = e.message;
+      if (e.code === "ROUTER_REMOTE_NO_PORT") {
+        message = t("router_remote_no_port", message).replace("{{ip}}", e.liveIp || "");
+      } else if (e.code === "CUSTOMER_OFFLINE") {
+        message = t("router_remote_offline", message);
+      }
+      showToast(message, "danger");
+      accessBtn.title = message;
+      load();
     }
   });
 
@@ -208,7 +249,12 @@
         body: JSON.stringify({ ttlMinutes: Number(ttlInput.value) || 30 })
       });
       await load();
-    } catch (e) { modalMsg.textContent = e.message; createBtn.disabled = false; }
+    } catch (e) {
+      modalMsg.textContent = e.code === "ROUTER_REMOTE_NO_PORT"
+        ? t("router_remote_no_port", e.message).replace("{{ip}}", e.liveIp || "")
+        : e.message;
+      createBtn.disabled = false;
+    }
   });
 
   if (window.FazI18n && window.FazI18n.ready) window.FazI18n.ready.then(load);
