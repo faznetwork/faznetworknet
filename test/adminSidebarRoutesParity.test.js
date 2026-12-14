@@ -11,6 +11,7 @@ const STANDALONE_ADMIN_PAGES = new Set([
   "/admin/reports/hotspot-revenue",
   "/admin/reports/expenses",
   "/admin/reports/growth-churn",
+  "/admin/reports/vat-return",
   "/admin/expenses/add",
   "/admin/expenses/all",
   "/admin/expenses/report",
