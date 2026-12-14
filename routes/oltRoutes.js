@@ -50,6 +50,10 @@ router.post('/:id/onu/reboot', adminOnly, controller.oltRebootOnu);
 router.post('/:id/onu/enabled', adminOnly, controller.oltSetOnuEnabled);
 router.post('/:id/onu/deregister', adminOnly, controller.oltDeregisterOnu);
 router.post('/:id/onu/setup-pppoe', adminOnly, controller.oltSetupOnuPppoe);
+router.get('/:id/vlans', adminOnly, controller.oltVlans);
+router.post('/:id/vlans', adminOnly, controller.oltCreateVlan);
+router.get('/:id/onu-vlan', adminOnly, controller.oltOnuVlan);
+router.post('/:id/onu/vlan', adminOnly, controller.oltSetOnuVlan);
 router.post('/:id/save-config', adminOnly, controller.oltSaveConfig);
 router.post('/:id/reboot', adminOnly, controller.oltRebootOlt);
 

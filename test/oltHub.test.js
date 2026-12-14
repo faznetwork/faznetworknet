@@ -81,10 +81,9 @@ test('OPM parser now carries distance/temp/voltage/bias for ONU detail', () => {
 });
 
 test('write payloads match discovered form fields', () => {
-  assert.equal(vsolWebui.buildOnuRebootPayload('EPON0/1:5'), 'reboot_enable=1&port_id=1&add_onu_id_range=5&who=100');
-  assert.match(vsolWebui.buildOnuEnabledPayload('EPON0/2:3', '4C:46:D1:B1:49:91', false), /port_id=2/);
-  assert.match(vsolWebui.buildOnuEnabledPayload('EPON0/2:3', '4C:46:D1:B1:49:91', false), /auth_mode=disable/);
-  assert.match(vsolWebui.buildDeregisterPayload('EPON0/2:3', '4C:46:D1:B1:49:91'), /auth_mode=delete/);
+  // Scheduled-reboot form, exact discovered fields, who=0.
+  assert.equal(vsolWebui.buildOnuRebootPayload('EPON0/1:5'),
+    'reboot_enable=1&port_id=1&add_onu_id_range=5&autoSave_enable=0&save_fix_time_day=1&save_fix_time_hour=0&save_fix_time_min=0&who=0');
   assert.equal(vsolWebui.buildSaveConfigPayload(), 'who=100');
   assert.equal(vsolWebui.buildRebootOltPayload(), 'who=0');
   assert.throws(() => vsolWebui.buildOnuRebootPayload('bogus'), /Invalid ONU ID/);
@@ -130,7 +129,7 @@ test('hub routes are admin-only; destructive writes need typed confirm + audit',
   assert.match(ui, /oltOnuDrawer/);
   assert.match(ui, /typedWord:'REBOOT'/);
   assert.match(ui, /typedWord:'RESET'/);
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-drawer-20261215'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-vlan-20261215'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   for (const key of ['olt_system_info', 'olt_alarms', 'olt_pon_ports', 'olt_reboot_onu', 'olt_deregister_onu']) {
@@ -163,14 +162,18 @@ test('srvWan PPPoE payload matches discovered fields; validation enforced', () =
   assert.throws(() => vsolWebui.buildSrvWanPppoePayload('bogus', { pppoeUsername: 'u', pppoePassword: 'p' }), /Invalid ONU ID/);
 });
 
-test('setupOnuPppoe posts srvWan, flags unverified, always logs out', async () => {
+test('setupOnuPppoe posts srvWan, verifies response, always logs out', async () => {
   const hits = [];
   const server = http.createServer((req, res) => {
     hits.push(req.method + ' ' + req.url);
     let data = '';
     req.on('data', (c) => { data += c; });
     req.on('end', () => {
-      if (req.url === '/action/srvWan.html') hits.push('body:' + data);
+      if (req.url === '/action/srvWan.html') {
+        hits.push('body:' + data);
+        res.end('<form action="srvWan.html"><input name="pppoeUsername" value="10006"></form>');
+        return;
+      }
       res.end('<html>ok</html>');
     });
   });
@@ -183,7 +186,7 @@ test('setupOnuPppoe posts srvWan, flags unverified, always logs out', async () =
     const result = await vsolWebui.setupOnuPppoe(device, 'EPON0/1:5',
       { pppoeUsername: '10006', pppoePassword: 'secret', vlanId: 100 }, { timeoutMs: 3000 });
     assert.equal(result.ok, true);
-    assert.equal(result.verified, false);
+    assert.equal(result.verified, true);
   } finally { server.close(); }
   assert.ok(hits.includes('POST /action/srvWan.html'));
   assert.ok(hits.some((h) => h.startsWith('body:') && h.includes('connMode=PPPOE') && h.includes('pppoeUsername=10006')));
@@ -238,5 +241,155 @@ test('ONU drawer overflow wrap + Access ONU error wording en/bn', () => {
   assert.doesNotMatch(en.olt_access_no_port, /customer router/);
   assert.match(bn.olt_access_no_port, /ONU \/ রাউটারে/);
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-drawer-20261215'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-vlan-20261215'));
+});
+
+test('assertVsolSuccess throws on login/alert/failure/missing marker, never blind ok', () => {
+  assert.equal(vsolWebui.assertVsolSuccess('<form action="srvWan.html">ok</form>', 'srvWan.html', { expect: /srvWan/ }), true);
+  assert.throws(() => vsolWebui.assertVsolSuccess('', 'srvWan.html'), /empty response/);
+  assert.throws(
+    () => vsolWebui.assertVsolSuccess('<form name="lgform"><input name="pass" type="password">login_check</form>', 'srvWan.html'),
+    (e) => e.code === 'OLT_SESSION_REJECTED'
+  );
+  assert.throws(
+    () => vsolWebui.assertVsolSuccess('<script>alert("Set failed!")</script><form action="srvWan.html">', 'srvWan.html'),
+    (e) => e.code === 'OLT_ACTION_REJECTED' && /Set failed/.test(e.message)
+  );
+  assert.throws(
+    () => vsolWebui.assertVsolSuccess('<html>Operation failed, invalid VLAN value</html>', 'vlan.html'),
+    (e) => e.code === 'OLT_ACTION_REJECTED'
+  );
+  assert.throws(
+    () => vsolWebui.assertVsolSuccess('<html>some other page</html>', 'srvWan.html', { expect: /srvWan/ }),
+    (e) => e.code === 'OLT_RESPONSE_UNCONFIRMED'
+  );
+});
+
+test('enable/disable/deregister throw OLT_ACTION_UNSUPPORTED (no fake Done)', async () => {
+  const device = { oid_overrides: { webuiUrl: 'http://127.0.0.1:1' }, management_username: 'a', management_password: 'b' };
+  await assert.rejects(() => vsolWebui.setOnuEnabled(device, 'EPON0/1:5', '4C:46:D1:B1:49:91', false),
+    (e) => e.code === 'OLT_ACTION_UNSUPPORTED' && /not supported/.test(e.message));
+  await assert.rejects(() => vsolWebui.setOnuEnabled(device, 'EPON0/1:5', '', true),
+    (e) => e.code === 'OLT_ACTION_UNSUPPORTED');
+  await assert.rejects(() => vsolWebui.deregisterOnu(device, 'EPON0/1:5', ''),
+    (e) => e.code === 'OLT_ACTION_UNSUPPORTED' && /Nothing was changed/.test(e.message));
+  const controller = read('controllers/oltController.js');
+  assert.match(controller, /OLT_ACTION_UNSUPPORTED' \? 501/);
+  const ui = read('public/js/admin-app.js');
+  assert.match(ui, /olt_unsupported_note/);
+  assert.match(ui, /olt_reboot_onu_msg/);
+});
+
+test('rejected V-SOL write response throws instead of returning ok (mock OLT)', async () => {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.method + ' ' + req.url);
+    req.resume();
+    req.on('end', () => {
+      if (req.url === '/action/onuReboot.html') {
+        res.end('<script>alert("Invalid ONU range, set failed!")</script><form action="onuReboot.html">');
+        return;
+      }
+      res.end('<html>ok</html>');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const device = {
+    oid_overrides: { webuiUrl: 'http://127.0.0.1:' + server.address().port },
+    management_username: 'admin', management_password: 'x'
+  };
+  try {
+    await assert.rejects(() => vsolWebui.rebootOnu(device, 'EPON0/1:5', { timeoutMs: 3000 }),
+      (e) => e.code === 'OLT_ACTION_REJECTED');
+  } finally { server.close(); }
+  assert.equal(hits.filter((h) => h === 'GET /action/login.html').length, 1);
+});
+
+test('VLAN parse + payloads + create/set re-read verification (mock OLT)', async () => {
+  const vlans = vsolWebui.parseVlans(`<table>
+    <tr><td>VLAN ID</td><td>Description</td><td>Action</td></tr>
+    <tr><td>1</td><td>default</td><td>Delete</td></tr>
+    <tr><td>400</td><td>PPPoE</td><td>Delete</td></tr>
+    <tr><td>500</td><td>Hotspot</td><td>Delete</td></tr>
+    <tr><td>600</td><td>Management</td><td>Delete</td></tr>
+  </table>`);
+  assert.deepEqual(vlans.map((v) => v.vlanId), [1, 400, 500, 600]);
+  assert.equal(vlans[1].description, 'PPPoE');
+
+  const create = new URLSearchParams(vsolWebui.buildCreateVlanPayload({ vlanId: 700, description: 'Test' }));
+  assert.equal(create.get('addMode'), '0');
+  assert.equal(create.get('add_vlan_id'), '700');
+  assert.equal(create.get('add_vlan_des'), 'Test');
+  assert.equal(create.get('who'), '0');
+  assert.throws(() => vsolWebui.buildCreateVlanPayload({ vlanId: 4095 }), /VLAN ID/);
+
+  const onuVlan = new URLSearchParams(vsolWebui.buildOnuVlanPayload('EPON0/1:5', { vlanId: 400, vlanCos: 5, mode: 'tag', profileId: 2, ethId: 1 }));
+  assert.equal(onuVlan.get('profid'), '2');
+  assert.equal(onuVlan.get('ethid'), '1');
+  assert.equal(onuVlan.get('vlanCheckbox'), '1');
+  assert.equal(onuVlan.get('mode'), 'tag');
+  assert.equal(onuVlan.get('default_vlan'), '400');
+  assert.equal(onuVlan.get('pvid_prio_srv_value'), '5');
+  assert.equal(onuVlan.get('who'), '0');
+  assert.throws(() => vsolWebui.buildOnuVlanPayload('EPON0/1:5', { vlanId: 5000 }), /VLAN ID/);
+
+  let created = false;
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.method + ' ' + req.url);
+    req.resume();
+    req.on('end', () => {
+      if (req.url === '/action/vlan.html' && req.method === 'POST') {
+        created = true;
+        res.end('<form action="vlan.html"><input name="add_vlan_id"></form>');
+      } else if (req.url === '/action/vlan.html') {
+        res.end('<table><tr><td>1</td><td>default</td></tr>' + (created ? '<tr><td>700</td><td>Test</td></tr>' : '') + '</table>');
+      } else if (req.url === '/action/srvVlan.html' && req.method === 'POST') {
+        res.end('<form action="srvVlan.html"><input name="default_vlan" value="400"></form>');
+      } else if (req.url === '/action/srvVlan.html') {
+        res.end('<form><input name="profid" value="1"><input name="ethid" value="1"><input name="default_vlan" value="400"><input name="pvid_prio_srv_value" value="5"></form>');
+      } else {
+        res.end('<html>ok</html>');
+      }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const device = {
+    oid_overrides: { webuiUrl: 'http://127.0.0.1:' + server.address().port },
+    management_username: 'admin', management_password: 'x'
+  };
+  try {
+    const made = await vsolWebui.createVlan(device, { vlanId: 700, description: 'Test' }, { timeoutMs: 3000 });
+    assert.equal(made.verified, true);
+    assert.ok(made.vlans.some((v) => v.vlanId === 700));
+    const set = await vsolWebui.setOnuVlan(device, 'EPON0/1:5', { vlanId: 400, vlanCos: 5 }, { timeoutMs: 3000 });
+    assert.equal(set.verified, true);
+    assert.equal(set.current.defaultVlan, 400);
+    const listed = await vsolWebui.getVlans(device, { timeoutMs: 3000 });
+    assert.ok(listed.some((v) => v.vlanId === 700));
+  } finally { server.close(); }
+  assert.equal(hits.filter((h) => h === 'GET /action/login.html').length, 3);
+});
+
+test('VLAN routes admin-only + audit + UI drawer/PON wiring + i18n parity', () => {
+  const routes = read('routes/oltRoutes.js');
+  assert.match(routes, /\/:id\/vlans', adminOnly, controller\.oltVlans/);
+  assert.match(routes, /\/:id\/vlans', adminOnly, controller\.oltCreateVlan/);
+  assert.match(routes, /\/:id\/onu\/vlan', adminOnly, controller\.oltSetOnuVlan/);
+  const controller = read('controllers/oltController.js');
+  assert.match(controller, /OLT_VLAN_CREATE/);
+  assert.match(controller, /OLT_ONU_VLAN_SET/);
+  const ui = read('public/js/admin-app.js');
+  assert.match(ui, /oltVlanModal/);
+  assert.match(ui, /onu\/vlan/);
+  assert.match(ui, /oltLoadVlans/);
+  assert.match(ui, /oltCreateVlanBtn-/);
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  for (const key of ['olt_vlan_setup', 'olt_vlans', 'olt_create_vlan', 'olt_vlan_mode', 'olt_unsupported_note', 'olt_reboot_onu_msg']) {
+    assert.ok(en[key], 'en ' + key);
+    assert.ok(bn[key], 'bn ' + key);
+  }
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-vlan-20261215'));
 });

@@ -973,9 +973,41 @@
                     oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div>'
                         +(rows.length?'<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>PON</th><th>Temp</th><th>Voltage</th><th>Bias</th><th>TX dBm</th><th>Link</th></tr></thead><tbody>'
                             +rows.map(p=>'<tr><td class="font-monospace">'+escapeHtml(p.ponPort)+'</td><td>'+escapeHtml(p.temperatureC!=null?p.temperatureC+' °C':'—')+'</td><td>'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</td><td>'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</td><td>'+escapeHtml(p.txPowerDbm!=null?p.txPowerDbm:'—')+'</td><td>'+escapeHtml(p.linkStatus||'—')+'</td></tr>').join('')
-                            +'</tbody></table></div>':'<div class="text-muted">—</div>')+'</div>');
+                            +'</tbody></table></div>':'<div class="text-muted">—</div>')
+                        +'<hr><div class="fw-bold mb-2">'+escapeHtml(mt('olt_vlans','VLANs'))+'</div>'
+                        +'<div id="oltVlanList-'+escapeHtml(String(deviceId))+'"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
+                        +'<div class="row g-2 mt-2 align-items-end"><div class="col-4 col-md-2"><label class="form-label small fw-semibold">'+escapeHtml(mt('olt_vlan_id','VLAN ID'))+'</label><input class="form-control" type="number" min="1" max="4094" id="oltNewVlanId-'+escapeHtml(String(deviceId))+'"></div>'
+                        +'<div class="col-8 col-md-4"><label class="form-label small fw-semibold">'+escapeHtml(mt('olt_vlan_description','Description'))+'</label><input class="form-control" maxlength="64" id="oltNewVlanDes-'+escapeHtml(String(deviceId))+'"></div>'
+                        +'<div class="col-auto"><button type="button" class="btn btn-outline-primary" id="oltCreateVlanBtn-'+escapeHtml(String(deviceId))+'">'+escapeHtml(mt('olt_create_vlan','Create VLAN'))+'</button></div></div>'
+                        +'<div id="oltVlanStatus-'+escapeHtml(String(deviceId))+'" class="small mt-2 text-break" role="status"></div></div>');
+                    void oltLoadVlans(deviceId);
                 }
             }catch(error){oltHubSet(deviceId,'<div class="alert alert-danger py-2 mb-0">'+escapeHtml(error.message||'OLT request failed.')+'</div>');}
+        }
+        async function oltLoadVlans(deviceId){
+            const host=document.getElementById('oltVlanList-'+deviceId);
+            const status=document.getElementById('oltVlanStatus-'+deviceId);
+            const setStatus=(html)=>{if(status)status.innerHTML=html;};
+            try{
+                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/vlans',{timeout:20000});
+                if(!d||d.success===false)throw new Error(d?.message||'OLT request failed.');
+                const rows=d.vlans||[];
+                if(host)host.innerHTML=rows.length
+                    ?'<div class="d-flex flex-wrap gap-2">'+rows.map(v=>'<span class="badge text-bg-secondary">'+escapeHtml(String(v.vlanId))+(v.description?' · '+escapeHtml(v.description):'')+'</span>').join('')+'</div>'
+                    :'<div class="text-muted">'+escapeHtml(mt('olt_no_vlans','No VLANs reported.'))+'</div>';
+            }catch(error){if(host)host.innerHTML='<span class="text-danger">'+escapeHtml(error.message||'OLT request failed.')+'</span>';}
+            document.getElementById('oltCreateVlanBtn-'+deviceId)?.addEventListener('click',async()=>{
+                const vlanId=Number(document.getElementById('oltNewVlanId-'+deviceId)?.value||0);
+                const description=document.getElementById('oltNewVlanDes-'+deviceId)?.value?.trim()||'';
+                const confirm=await oltConfirmModal({title:mt('olt_create_vlan','Create VLAN'),message:'VLAN '+vlanId+(description?' · '+description:'')});
+                if(confirm===null||confirm===false)return;
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/vlans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vlanId,description,confirm:true}),timeout:20000});
+                    if(!d||d.success===false)throw new Error(d?.message||'Create VLAN failed.');
+                    setStatus('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+                    void oltLoadVlans(deviceId);
+                }catch(error){setStatus('<span class="text-danger">'+escapeHtml(error.message||'Create VLAN failed.')+'</span>');}
+            });
         }
         function oltConfirmModal({title,message,typedWord}){
             return new Promise(resolve=>{
@@ -1007,7 +1039,7 @@
             try{
                 const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirm:typedWord?confirm:undefined}),timeout:20000});
                 if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
-                oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+                oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
             }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
         }
         // Access ONU / Temp Link reuse the Customer 360 router-remote
@@ -1082,9 +1114,46 @@
                     const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu/setup-pppoe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeout:20000});
                     if(!d||d.success===false)throw new Error(d?.message||'Setup ONU PPPoE failed.');
                     modal?.hide();
-                    status('<span class="text-success">'+escapeHtml(mt('olt_unverified_note','Sent to the OLT. This action is not live-verified yet; check the ONU after a minute.'))+'</span>');
+                    status('<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
                 }catch(error){
                     if(msg){msg.className='small mt-3 text-danger';msg.textContent=error.message||'Setup ONU PPPoE failed.';}
+                }
+            });
+        }
+        function oltVlanModal(deviceId,onuId,onuMac,status){
+            document.getElementById('oltVlanModal')?.remove();
+            const wrap=document.createElement('div');
+            const field=(id,label,input)=>'<div class="col-md-6"><label class="form-label small fw-semibold" for="'+id+'">'+escapeHtml(label)+'</label>'+input+'</div>';
+            wrap.innerHTML='<div class="modal fade" id="oltVlanModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">'
+                +'<div class="modal-header"><h5 class="modal-title">'+escapeHtml(mt('olt_vlan_setup','ONU VLAN Setup'))+' <span class="font-monospace small text-muted">'+escapeHtml(onuId)+'</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+                +'<div class="modal-body"><p class="small text-muted">'+escapeHtml(mt('olt_vlan_setup_msg','Set the service VLAN profile for this ONU. The ONU may reconnect.'))+'</p>'
+                +'<div class="row g-2">'
+                +field('oltVlanId',mt('olt_vlan_id','VLAN ID (0 = none)'),'<input class="form-control" id="oltVlanId" type="number" min="0" max="4094" value="0">')
+                +field('oltVlanCos',mt('olt_vlan_cos','VLAN CoS'),'<input class="form-control" id="oltVlanCos" type="number" min="0" max="7" value="0">')
+                +field('oltVlanMode',mt('olt_vlan_mode','VLAN Mode'),'<select class="form-select" id="oltVlanMode"><option>tag</option><option>Transparent</option><option>Trunk</option><option>Translation</option><option>Aggregation</option></select>')
+                +field('oltVlanProfile',mt('olt_vlan_profile','VLAN Profile ID'),'<input class="form-control" id="oltVlanProfile" type="number" min="1" value="1">')
+                +field('oltVlanEth',mt('olt_eth_port','ETH Port'),'<input class="form-control" id="oltVlanEth" type="number" min="1" value="1">')
+                +'</div><div id="oltVlanModalStatus" class="small mt-3" role="status"></div></div>'
+                +'<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">'+escapeHtml(mt('cancel','Cancel'))+'</button>'
+                +'<button type="button" class="btn btn-primary" id="oltVlanSubmit">'+escapeHtml(mt('olt_vlan_setup','ONU VLAN Setup'))+'</button></div>'
+                +'</div></div></div>';
+            document.body.appendChild(wrap.firstElementChild);
+            const modalEl=document.getElementById('oltVlanModal');
+            const modal=window.bootstrap?new window.bootstrap.Modal(modalEl):null;
+            modalEl.addEventListener('hidden.bs.modal',()=>modalEl.remove());
+            if(modal)modal.show();
+            document.getElementById('oltVlanSubmit')?.addEventListener('click',async()=>{
+                const val=id=>document.getElementById(id)?.value?.trim()||'';
+                const msg=document.getElementById('oltVlanModalStatus');
+                const body={onuId,onuMac,confirm:true,vlanId:Number(val('oltVlanId')||0),vlanCos:Number(val('oltVlanCos')||0),
+                    mode:val('oltVlanMode')||'tag',profileId:Number(val('oltVlanProfile')||1),ethId:Number(val('oltVlanEth')||1)};
+                try{
+                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu/vlan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeout:20000});
+                    if(!d||d.success===false)throw new Error(d?.message||'ONU VLAN setup failed.');
+                    modal?.hide();
+                    status('<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
+                }catch(error){
+                    if(msg){msg.className='small mt-3 text-danger';msg.textContent=error.message||'ONU VLAN setup failed.';}
                 }
             });
         }
@@ -1100,9 +1169,10 @@
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn">'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn">'+escapeHtml(mt('olt_deregister_onu','Reset / Deregister ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-primary" id="oltOnuSetupPppoeBtn">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-info" id="oltOnuVlanBtn">'+escapeHtml(mt('olt_vlan_setup','ONU VLAN Setup'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_access_onu','Access ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_temp_link','ONU Temp Link'))+'</button>'
-                +'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</div>')
+                +'</div><div class="small text-muted mt-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_unsupported_note','Enable / Disable and Reset / Deregister are not supported by this V-SOL OLT Web UI. Reboot ONU saves a scheduled reboot only.'))+'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</div>')
                 +'<div id="oltOnuDrawerStatus" class="small mt-3 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
@@ -1114,14 +1184,15 @@
                 try{
                     const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,onuId,onuMac,confirm:opts.typedWord?confirm:undefined}),timeout:20000});
                     if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
-                    status('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+                    status('<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
                 }catch(error){status('<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
             };
-            document.getElementById('oltOnuRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{},{title:mt('olt_reboot_onu','Reboot ONU'),message:onuId}));
+            document.getElementById('oltOnuRebootBtn')?.addEventListener('click',()=>void write('onu/reboot',{},{title:mt('olt_reboot_onu','Reboot ONU'),message:onuId+' — '+mt('olt_reboot_onu_msg','This V-SOL has no immediate ONU reboot. Save a scheduled reboot for this ONU?')}));
             document.getElementById('oltOnuEnableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:true},{title:mt('olt_enable_onu','Enable ONU'),message:onuId}));
             document.getElementById('oltOnuDisableBtn')?.addEventListener('click',()=>void write('onu/enabled',{enable:false},{title:mt('olt_disable_onu','Disable ONU'),message:onuId}));
             document.getElementById('oltOnuDeregisterBtn')?.addEventListener('click',()=>void write('onu/deregister',{},{title:mt('olt_deregister_onu','Reset / Deregister ONU'),message:onuId,typedWord:'RESET'}));
             document.getElementById('oltOnuSetupPppoeBtn')?.addEventListener('click',()=>void oltSetupPppoeModal(deviceId,onuId,onuMac,customerUsername||'',status));
+            document.getElementById('oltOnuVlanBtn')?.addEventListener('click',()=>void oltVlanModal(deviceId,onuId,onuMac,status));
             document.getElementById('oltOnuAccessBtn')?.addEventListener('click',()=>void oltAccessOnu(customerId,'access',status));
             document.getElementById('oltOnuTempLinkBtn')?.addEventListener('click',()=>void oltAccessOnu(customerId,'temp-link',status));
             try{

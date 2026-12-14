@@ -1592,7 +1592,10 @@ function hubWrite({ action, confirmWord, run, validate, auditDetails }) {
       return res.json({ success: true, result });
     } catch (error) {
       console.error('[OLT hub write]', error?.message || error);
-      return sendError(res, 503, String(error?.message || error).slice(0, 240));
+      // Unsupported V-SOL actions are a clear 501, never a fake success;
+      // OLT-rejected/unconfirmed writes surface the real OLT error.
+      const status = error?.code === 'OLT_ACTION_UNSUPPORTED' ? 501 : 503;
+      return sendError(res, status, String(error?.message || error).slice(0, 300));
     }
   };
 }
@@ -1634,6 +1637,36 @@ const oltSetupOnuPppoe = hubWrite({
     vlanId: body.vlanId === undefined || body.vlanId === '' ? 0 : Number(body.vlanId)
   })
 });
+const oltVlans = hubRead((d, o) => vsolWebui.getVlans(d, o), 'vlans');
+const oltOnuVlan = hubRead((d, o) => vsolWebui.getOnuVlan(d, o), 'onuVlan');
+const oltCreateVlan = hubWrite({
+  action: 'OLT_VLAN_CREATE',
+  run: (d, o, body) => vsolWebui.createVlan(d, { vlanId: body.vlanId, description: body.description }, o),
+  validate: (body) => {
+    if (body.confirm !== true) return 'Confirmation is required to create a VLAN.';
+    try { vsolWebui.buildCreateVlanPayload(body); } catch (e) { return e.message; }
+    return null;
+  },
+  auditDetails: (body) => ({ vlanId: Number(body.vlanId), description: String(body.description || '').trim().slice(0, 64) || null })
+});
+const oltSetOnuVlan = hubWrite({
+  action: 'OLT_ONU_VLAN_SET',
+  run: Object.assign((d, o, body, onuId) => vsolWebui.setOnuVlan(d, onuId, {
+    vlanId: body.vlanId, vlanCos: body.vlanCos, mode: body.mode,
+    profileId: body.profileId, ethId: body.ethId
+  }, o), { needsOnu: true }),
+  validate: (body) => {
+    if (body.confirm !== true) return 'Confirmation is required to set ONU VLAN.';
+    try { vsolWebui.buildOnuVlanPayload(body.onuId, body); } catch (e) { return e.message; }
+    return null;
+  },
+  auditDetails: (body) => ({
+    vlanId: Number(body.vlanId),
+    vlanCos: body.vlanCos === undefined || body.vlanCos === '' ? 0 : Number(body.vlanCos),
+    mode: String(body.mode || 'tag'),
+    profileId: Number(body.profileId) || 1
+  })
+});
 const oltSaveConfig = hubWrite({
   action: 'OLT_SAVE_CONFIG',
   run: (d, o) => vsolWebui.saveConfig(d, o)
@@ -1665,6 +1698,10 @@ module.exports = {
   oltSetOnuEnabled,
   oltDeregisterOnu,
   oltSetupOnuPppoe,
+  oltVlans,
+  oltOnuVlan,
+  oltCreateVlan,
+  oltSetOnuVlan,
   oltSaveConfig,
   oltRebootOlt,
   // Exported for testability (no HTTP involved).

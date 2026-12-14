@@ -857,5 +857,16 @@
   "olt_access_needs_customer": "Access ONU ব্যবহার করতে আগে এই ONU-তে গ্রাহক বাঁধুন।",
   "olt_access_no_port": "কাস্টমার {{ip}} IP-তে অনলাইন আছেন, কিন্তু সাধারণ পোর্টে রিমোট ওয়েব ম্যানেজমেন্ট সাড়া দিচ্ছে না। ONU / রাউটারে রিমোট ম্যানেজমেন্ট চালু করে আবার চেষ্টা করুন।",
   "olt_unverified_note": "OLT-তে পাঠানো হয়েছে। এই কাজটি এখনো লাইভ যাচাই হয়নি; এক মিনিট পর ONU দেখুন।",
-  "olt_onu_count": "ONU"
+  "olt_onu_count": "ONU",
+  "olt_vlan_setup": "ONU VLAN সেটআপ",
+  "olt_vlans": "VLAN সমূহ",
+  "olt_create_vlan": "VLAN তৈরি",
+  "olt_vlan_description": "বিবরণ",
+  "olt_vlan_mode": "VLAN মোড",
+  "olt_vlan_profile": "VLAN প্রোফাইল ID",
+  "olt_eth_port": "ETH পোর্ট",
+  "olt_no_vlans": "কোনো VLAN পাওয়া যায়নি।",
+  "olt_unsupported_note": "এই V-SOL OLT Web UI-তে Enable / Disable ও Reset / Deregister নেই। Reboot ONU শুধু নির্ধারিত রিবুট সেভ করে।",
+  "olt_reboot_onu_msg": "এই V-SOL-এ সাথে সাথে ONU রিবুট নেই। এই ONU-র জন্য নির্ধারিত রিবুট সেভ করবেন?",
+  "olt_vlan_setup_msg": "এই ONU-র সার্ভিস VLAN প্রোফাইল সেট করা হবে। ONU আবার সংযোগ নিতে পারে।"
 }

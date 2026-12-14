@@ -857,5 +857,16 @@
   "olt_access_needs_customer": "Bind a customer to this ONU first to use Access ONU.",
   "olt_access_no_port": "Customer is online at {{ip}}, but Remote Web Management is not responding on common ports. Enable remote management on the ONU / router, then try again.",
   "olt_unverified_note": "Sent to the OLT. This action is not live-verified yet; check the ONU after a minute.",
-  "olt_onu_count": "ONUs"
+  "olt_onu_count": "ONUs",
+  "olt_vlan_setup": "ONU VLAN Setup",
+  "olt_vlans": "VLANs",
+  "olt_create_vlan": "Create VLAN",
+  "olt_vlan_description": "Description",
+  "olt_vlan_mode": "VLAN Mode",
+  "olt_vlan_profile": "VLAN Profile ID",
+  "olt_eth_port": "ETH Port",
+  "olt_no_vlans": "No VLANs reported.",
+  "olt_unsupported_note": "Enable / Disable and Reset / Deregister are not supported by this V-SOL OLT Web UI. Reboot ONU saves a scheduled reboot only.",
+  "olt_reboot_onu_msg": "This V-SOL has no immediate ONU reboot. Save a scheduled reboot for this ONU?",
+  "olt_vlan_setup_msg": "Set the service VLAN profile for this ONU. The ONU may reconnect."
 }

@@ -374,12 +374,55 @@ async function fetchWebuiTelemetry(device, { timeoutMs = 8000, tenantWebuiUrl = 
 /*                    whichfun(2) save config, who=100                 */
 /*   srvWan.html      EXISTS: WAN/PPPoE profile config (Phase 2 note;   */
 /*                    HGU ONU WAN/PPPoE remote management lives there)  */
-/* Honest limits: immediate ONU reboot, ONU enable/disable and ONU     */
-/* deregister endpoints were NOT verified live (discovery was          */
-/* read-only); payloads below are best-effort from the discovered      */
-/* form fields and every such action is audit-logged + typed-confirm   */
-/* gated in the panel.                                                 */
+/* Live menu discovery (2026-12-15) found NO immediate ONU reboot,     */
+/* enable/disable or deregister page. onuReboot.html is a SCHEDULED    */
+/* reboot form only; enable/disable + deregister therefore throw       */
+/* OLT_ACTION_UNSUPPORTED instead of faking success. Every write is    */
+/* response-verified by assertVsolSuccess (login page / alert /        */
+/* failure text / missing page marker throws, never blind ok).         */
+/* VLAN: vlan.html (addMode/add_vlan_id/add_vlan_des/                  */
+/* add_vlan_id_range who=0; edit who=1; delete who=2), srvVlan.html    */
+/* (profid/ethid/vlanCheckbox/mode/default_vlan/                       */
+/* pvid_prio_srv_value/tran/tranto who=0), portvlan.html.           */
 /* ------------------------------------------------------------------ */
+
+function vsolError(message, code) {
+  const error = new Error(message);
+  if (code) error.code = code;
+  return error;
+}
+
+const VSOL_FAILURE_RE = /\b(operation|set|config|save|submit|action|request)?\s*(failed|failure)\b|\berror\s*[:!]|\binvalid\b[^<]{0,60}\b(value|input|parameter|vlan|onu|mac)\b|not allowed|permission denied|access denied|rejected/i;
+
+/**
+ * Strict write verification. V-SOL answers a form POST with HTML, so a
+ * 200 alone proves nothing (the old code returned ok:true blindly and
+ * the panel showed "Done" while the OLT did nothing). Throw when the
+ * response is the login page, carries an alert()/failure message, or
+ * does not contain the expected page marker (opts.expect RegExp).
+ */
+function assertVsolSuccess(html, page, opts = {}) {
+  const body = String(html || '');
+  if (!body.trim()) throw vsolError('OLT returned an empty response for ' + page + '; action not confirmed.', 'OLT_RESPONSE_UNCONFIRMED');
+  if (looksLoggedOut(body) || /please\s+(login|log in)/i.test(body)) {
+    throw vsolError('OLT session was rejected (login page returned) for ' + page + '; action not done.', 'OLT_SESSION_REJECTED');
+  }
+  const alerts = [...body.matchAll(/alert\s*\(\s*['"]([^'"]*)['"]\s*\)/gi)].map((m) => m[1]);
+  for (const alertText of alerts) {
+    if (VSOL_FAILURE_RE.test(alertText)) {
+      throw vsolError('OLT rejected ' + page + ': ' + alertText.slice(0, 160), 'OLT_ACTION_REJECTED');
+    }
+  }
+  const text = cellText(body.replace(/<script[\s\S]*?<\/script>/gi, ' '));
+  const failure = text.match(VSOL_FAILURE_RE);
+  if (failure) {
+    throw vsolError('OLT rejected ' + page + ': ' + text.slice(Math.max(0, failure.index - 40), failure.index + 80).trim(), 'OLT_ACTION_REJECTED');
+  }
+  if (opts.expect && !opts.expect.test(body)) {
+    throw vsolError('OLT response for ' + page + ' did not confirm success; action not confirmed.', 'OLT_RESPONSE_UNCONFIRMED');
+  }
+  return true;
+}
 
 function formEncode(fields) {
   return Object.entries(fields)
@@ -552,45 +595,33 @@ function parsePonPorts(html) {
 
 /* Payload builders (exported for tests). who=100 is the normal form    */
 /* submit code; whichfun(n) on reboot/config pages sets who=n.         */
-function buildOnuRebootPayload(onuId) {
+function buildOnuRebootPayload(onuId, opts = {}) {
   const parts = onuParts(onuId);
   if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
-  // onuReboot.html is the scheduled-reboot form; submitting enable with
-  // a single-ONU range is the best-effort immediate reboot (unverified).
+  // onuReboot.html is the SCHEDULED reboot form (there is no immediate
+  // ONU reboot page in the V-SOL menu). Exact discovered fields;
+  // whichfun(0) sets who=0. Defaults: monthly fix-time schedule.
+  const day = Number.isInteger(Number(opts.day)) && Number(opts.day) >= 1 && Number(opts.day) <= 31 ? Number(opts.day) : 1;
+  const hour = Number.isInteger(Number(opts.hour)) && Number(opts.hour) >= 0 && Number(opts.hour) <= 23 ? Number(opts.hour) : 0;
+  const minute = Number.isInteger(Number(opts.minute)) && Number(opts.minute) >= 0 && Number(opts.minute) <= 59 ? Number(opts.minute) : 0;
   return formEncode({
     reboot_enable: 1,
     port_id: parts.pon,
     add_onu_id_range: String(parts.index),
-    who: 100
+    autoSave_enable: 0,
+    save_fix_time_day: day,
+    save_fix_time_hour: hour,
+    save_fix_time_min: minute,
+    who: 0
   });
 }
 
-function buildOnuEnabledPayload(onuId, mac, enable) {
-  const parts = onuParts(onuId);
-  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
-  // No dedicated enable/disable form was found in read-only discovery;
-  // best-effort via the ONU confirm/auth form (unverified live).
-  return formEncode({
-    port_id: parts.pon,
-    mac: normalizeMac(mac) || '',
-    onu_id: parts.index,
-    auth_mode: enable ? 'enable' : 'disable',
-    who: 100
-  });
-}
-
-function buildDeregisterPayload(onuId, mac) {
-  const parts = onuParts(onuId);
-  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
-  // Deregister endpoint unverified in read-only discovery; best-effort
-  // delete submit on the ONU confirm form (typed RESET gated in UI).
-  return formEncode({
-    port_id: parts.pon,
-    mac: normalizeMac(mac) || '',
-    onu_id: parts.index,
-    auth_mode: 'delete',
-    who: 100
-  });
+function unsupportedAction(action) {
+  return vsolError(
+    action + ' is not supported by this V-SOL OLT Web UI: no such page exists in the OLT menu ' +
+    '(only scheduled ONU reboot, manual ONU confirm and MAC white/black list). Nothing was changed on the OLT.',
+    'OLT_ACTION_UNSUPPORTED'
+  );
 }
 
 /**
@@ -600,8 +631,9 @@ function buildDeregisterPayload(onuId, mac) {
  * connMode (DHCP/Static/PPPOE), ipAddress/ipNetmask/gateway/masterDns/
  * slaveDns, ppoeProxy, pppoeUsername, pppoePassword, pppoeServname,
  * pppoeMode, vlanMode, vlanId, vlanCos, qinqenable, service mode.
- * The submit itself was NOT verified live (no live ONU WAN config was
- * modified during discovery), so callers must flag verified:false.
+ * Submit is response-verified in setupOnuPppoe (strict marker +
+ * username echo); profile-to-ONU binding semantics remain as
+ * discovered from the form, not live-proven on a customer ONU.
  */
 function buildSrvWanPppoePayload(onuId, opts = {}) {
   const parts = onuParts(onuId);
@@ -644,6 +676,89 @@ function buildSrvWanPppoePayload(onuId, opts = {}) {
     serviceMode,
     who: 100
   });
+}
+
+
+/** Parse vlan.html VLAN table rows into [{vlanId, description}]. */
+function parseVlans(html) {
+  const byId = new Map();
+  for (const cells of tableRows(html)) {
+    if (cells.length < 2) continue;
+    const idIdx = cells.findIndex((c) => /^\d{1,4}$/.test(c.trim()));
+    if (idIdx < 0) continue;
+    const vlanId = Number(cells[idIdx]);
+    if (vlanId < 1 || vlanId > 4094) continue;
+    const description = cells.slice(idIdx + 1).find((c) => c && !/^\d+$/.test(c.trim()) && !/^(delete|edit|modify|remove)$/i.test(c.trim())) || null;
+    if (!description && cells.length < 3) continue;
+    if (!byId.has(vlanId)) byId.set(vlanId, { vlanId, description });
+  }
+  return [...byId.values()].sort((a, b) => a.vlanId - b.vlanId);
+}
+
+function validVlanId(value, { allowZero = false } = {}) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < (allowZero ? 0 : 1) || n > 4094) {
+    throw new Error('VLAN ID must be ' + (allowZero ? '0-4094' : '1-4094') + '.');
+  }
+  return n;
+}
+
+/** vlan.html add form (who=0 via whichfun(0)). */
+function buildCreateVlanPayload(opts = {}) {
+  const vlanId = validVlanId(opts.vlanId);
+  const description = String(opts.description || '').trim().slice(0, 64);
+  if (/["'<>]/.test(description)) throw new Error('VLAN description contains invalid characters.');
+  return formEncode({
+    addMode: 0,
+    add_vlan_id: vlanId,
+    add_vlan_des: description,
+    add_vlan_id_range: '',
+    who: 0
+  });
+}
+
+const ONU_VLAN_MODES = ['Transparent', 'tag', 'Translation', 'Aggregation', 'Trunk'];
+
+/** srvVlan.html ONU service VLAN profile form (who=0). */
+function buildOnuVlanPayload(onuId, opts = {}) {
+  const parts = onuParts(onuId);
+  if (!parts) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  const vlanId = validVlanId(opts.vlanId, { allowZero: true });
+  const cos = opts.vlanCos === undefined || opts.vlanCos === '' ? 0 : Number(opts.vlanCos);
+  if (!Number.isInteger(cos) || cos < 0 || cos > 7) throw new Error('VLAN CoS must be 0-7.');
+  const mode = ONU_VLAN_MODES.includes(String(opts.mode || '')) ? String(opts.mode) : 'tag';
+  const profileId = Number.isInteger(Number(opts.profileId)) && Number(opts.profileId) > 0 ? Number(opts.profileId) : 1;
+  const ethId = Number.isInteger(Number(opts.ethId)) && Number(opts.ethId) > 0 ? Number(opts.ethId) : 1;
+  return formEncode({
+    profid: profileId,
+    ethid: ethId,
+    vlanCheckbox: 1,
+    mode,
+    default_vlan: vlanId,
+    pvid_prio_srv_value: cos,
+    tran_vlan_id: '',
+    tranto_vlan_id: '',
+    who: 0
+  });
+}
+
+/** Read srvVlan.html current profile values (input value / selected option). */
+function parseSrvVlan(html) {
+  const body = String(html || '');
+  const inputValue = (name) => {
+    const m = body.match(new RegExp('<input\\b[^>]*name\\s*=\\s*["\']?' + name + '["\']?[^>]*>', 'i'));
+    if (!m) return null;
+    const v = m[0].match(/\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    return v ? (v[1] ?? v[2] ?? v[3] ?? '') : '';
+  };
+  const defaultVlan = inputValue('default_vlan');
+  return {
+    profileId: parseNumber(inputValue('profid')),
+    ethId: parseNumber(inputValue('ethid')),
+    mode: (selectOptions(body, 'mode').find((o) => /selected/i.test(body.slice(Math.max(0, body.indexOf(o.value) - 80), body.indexOf(o.value) + 80))) || {}).label || null,
+    defaultVlan: defaultVlan === null || defaultVlan === '' ? null : parseNumber(defaultVlan),
+    cos: parseNumber(inputValue('pvid_prio_srv_value'))
+  };
 }
 
 function buildSaveConfigPayload() {
@@ -713,48 +828,92 @@ async function getOnuDetails(device, onuId, opts = {}) {
 }
 
 async function rebootOnu(device, onuId, opts = {}) {
-  const payload = buildOnuRebootPayload(onuId);
+  const payload = buildOnuRebootPayload(onuId, opts.schedule || {});
   return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/onuReboot.html', payload);
-    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
+    const html = await call('POST', '/action/onuReboot.html', payload);
+    assertVsolSuccess(html, 'onuReboot.html', { expect: /onuReboot|reboot_enable|add_onu_id_range/i });
+    return {
+      ok: true, onuId: onuParts(onuId).onuId, verified: true, scheduled: true,
+      message: 'Scheduled ONU reboot saved on the OLT. This V-SOL has no immediate ONU reboot page, so the ONU was NOT rebooted now.'
+    };
   });
 }
 
 async function setOnuEnabled(device, onuId, mac, enable, opts = {}) {
-  const payload = buildOnuEnabledPayload(onuId, mac, enable);
-  return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/onuConfirm.html', payload);
-    return { ok: true, onuId: onuParts(onuId).onuId, enabled: Boolean(enable), verified: false };
-  });
+  void device; void mac; void opts;
+  if (!onuParts(onuId)) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  throw unsupportedAction((enable ? 'Enable' : 'Disable') + ' ONU');
 }
 
 async function deregisterOnu(device, onuId, mac, opts = {}) {
-  const payload = buildDeregisterPayload(onuId, mac);
-  return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/onuConfirm.html', payload);
-    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
-  });
+  void device; void mac; void opts;
+  if (!onuParts(onuId)) throw new Error('Invalid ONU ID (expected EPON0/<pon>:<index>).');
+  throw unsupportedAction('Reset / deregister ONU');
 }
 
 async function setupOnuPppoe(device, onuId, wanOpts = {}, opts = {}) {
   const payload = buildSrvWanPppoePayload(onuId, wanOpts);
+  const username = String(wanOpts.pppoeUsername || '').trim();
   return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/srvWan.html', payload);
-    return { ok: true, onuId: onuParts(onuId).onuId, verified: false };
+    const html = await call('POST', '/action/srvWan.html', payload);
+    assertVsolSuccess(html, 'srvWan.html', { expect: /srvWan|pppoeUsername|connMode/i });
+    if (username && !html.includes(username)) {
+      throw vsolError('OLT srvWan response did not echo the PPPoE username; setup not confirmed.', 'OLT_RESPONSE_UNCONFIRMED');
+    }
+    return { ok: true, onuId: onuParts(onuId).onuId, verified: true };
+  });
+}
+
+async function getVlans(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => parseVlans(await call('GET', '/action/vlan.html')));
+}
+
+async function createVlan(device, vlanOpts = {}, opts = {}) {
+  const payload = buildCreateVlanPayload(vlanOpts);
+  const vlanId = validVlanId(vlanOpts.vlanId);
+  return withWebuiSession(device, opts, async (call) => {
+    const html = await call('POST', '/action/vlan.html', payload);
+    assertVsolSuccess(html, 'vlan.html', { expect: /vlan|add_vlan_id/i });
+    // Re-read: only claim success when the VLAN is really in the table.
+    const vlans = parseVlans(await call('GET', '/action/vlan.html'));
+    if (!vlans.some((v) => v.vlanId === vlanId)) {
+      throw vsolError('VLAN ' + vlanId + ' was not found on the OLT after create; not confirmed.', 'OLT_RESPONSE_UNCONFIRMED');
+    }
+    return { ok: true, vlanId, verified: true, vlans };
+  });
+}
+
+async function getOnuVlan(device, opts = {}) {
+  return withWebuiSession(device, opts, async (call) => parseSrvVlan(await call('GET', '/action/srvVlan.html')));
+}
+
+async function setOnuVlan(device, onuId, vlanOpts = {}, opts = {}) {
+  const payload = buildOnuVlanPayload(onuId, vlanOpts);
+  const vlanId = validVlanId(vlanOpts.vlanId, { allowZero: true });
+  return withWebuiSession(device, opts, async (call) => {
+    const html = await call('POST', '/action/srvVlan.html', payload);
+    assertVsolSuccess(html, 'srvVlan.html', { expect: /srvVlan|default_vlan|profid/i });
+    const current = parseSrvVlan(await call('GET', '/action/srvVlan.html'));
+    if (current.defaultVlan === null || Number(current.defaultVlan) !== vlanId) {
+      throw vsolError('OLT srvVlan re-read shows default VLAN ' + (current.defaultVlan ?? 'unknown') + ', expected ' + vlanId + '; not confirmed.', 'OLT_RESPONSE_UNCONFIRMED');
+    }
+    return { ok: true, onuId: onuParts(onuId).onuId, vlanId, verified: true, current };
   });
 }
 
 async function saveConfig(device, opts = {}) {
   return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/configfile.html', buildSaveConfigPayload());
-    return { ok: true };
+    const html = await call('POST', '/action/configfile.html', buildSaveConfigPayload());
+    assertVsolSuccess(html, 'configfile.html', { expect: /configfile|save/i });
+    return { ok: true, verified: true };
   });
 }
 
 async function rebootOlt(device, opts = {}) {
   return withWebuiSession(device, opts, async (call) => {
-    await call('POST', '/action/reboot.html', buildRebootOltPayload());
-    return { ok: true };
+    const html = await call('POST', '/action/reboot.html', buildRebootOltPayload());
+    assertVsolSuccess(html, 'reboot.html', { expect: /reboot|restart|please wait/i });
+    return { ok: true, verified: true };
   });
 }
 
@@ -774,8 +933,12 @@ module.exports = {
   parseAlarms,
   parsePonPorts,
   buildOnuRebootPayload,
-  buildOnuEnabledPayload,
-  buildDeregisterPayload,
+  assertVsolSuccess,
+  unsupportedAction,
+  parseVlans,
+  buildCreateVlanPayload,
+  buildOnuVlanPayload,
+  parseSrvVlan,
   buildSrvWanPppoePayload,
   buildSaveConfigPayload,
   buildRebootOltPayload,
@@ -788,6 +951,10 @@ module.exports = {
   setOnuEnabled,
   deregisterOnu,
   setupOnuPppoe,
+  getVlans,
+  createVlan,
+  getOnuVlan,
+  setOnuVlan,
   saveConfig,
   rebootOlt
 };
