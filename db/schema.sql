@@ -1999,7 +1999,7 @@ ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_rate_limit VARCHAR(100);
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_throttle_profile VARCHAR(120);
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_reset_mode VARCHAR(20) NOT NULL DEFAULT 'cycle';
 ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_reset_mode_check;
-ALTER TABLE packages ADD CONSTRAINT packages_fup_reset_mode_check CHECK (fup_reset_mode IN ('cycle','monthly_1st'));
+ALTER TABLE packages ADD CONSTRAINT packages_fup_reset_mode_check CHECK (fup_reset_mode IN ('cycle','monthly_1st','daily'));
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_warn_percent INTEGER NOT NULL DEFAULT 80;
 ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_warn_percent_check;
 ALTER TABLE packages ADD CONSTRAINT packages_fup_warn_percent_check CHECK (fup_warn_percent BETWEEN 1 AND 99);
@@ -2020,7 +2020,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_rate_limit VARCHAR(100
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_throttle_profile VARCHAR(120);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_reset_mode VARCHAR(20);
 ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_custom_reset_mode_check;
-ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_reset_mode_check CHECK (fup_custom_reset_mode IS NULL OR fup_custom_reset_mode IN ('cycle','monthly_1st'));
+ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_reset_mode_check CHECK (fup_custom_reset_mode IS NULL OR fup_custom_reset_mode IN ('cycle','monthly_1st','daily'));
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- FUP warn-only: polite upgrade request, cap stays internal/hidden.
@@ -2031,6 +2031,9 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_action_mode VARCHAR(20
 ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_fup_custom_action_mode_check;
 ALTER TABLE customers ADD CONSTRAINT customers_fup_custom_action_mode_check CHECK (fup_custom_action_mode IS NULL OR fup_custom_action_mode IN ('throttle','warn_only'));
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ;
+-- Daily FUP anti-spam: last polite upgrade notice. Daily period rollover
+-- never clears this; only renewal/package change does.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_notice_sent_at TIMESTAMPTZ;
 -- Exact RouterOS profile name currently applied by FUP. Stored so every
 -- panel/router sync can preserve an active throttle without recomputing it.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120);
