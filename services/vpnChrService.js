@@ -189,7 +189,8 @@ async function bootstrapChrSstp(config) {
         `=local-address=${localAddr}`,
         `=remote-address=${poolName}`,
         '=use-encryption=yes',
-        '=only-one=yes'
+        '=only-one=yes',
+        '=insert-queue-before=first'
       ]);
       steps.push('Created PPP profile ' + profileName);
     } else {
@@ -197,7 +198,8 @@ async function bootstrapChrSstp(config) {
         `=.id=${existingProfile['.id']}`,
         `=local-address=${localAddr}`,
         `=remote-address=${poolName}`,
-        '=use-encryption=yes'
+        '=use-encryption=yes',
+        '=insert-queue-before=first'
       ]);
       steps.push('Updated PPP profile ' + profileName);
     }

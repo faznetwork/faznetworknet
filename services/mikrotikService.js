@@ -664,6 +664,8 @@ class MikroTikService {
           onlyOne:this._bool(item["only-one"]),
           changeTcpMss,
           "change-tcp-mss":changeTcpMss,
+          insertQueueBefore:this._str(item["insert-queue-before"]),
+          "insert-queue-before":this._str(item["insert-queue-before"]),
           comment:this._str(item.comment),
           raw:item
         };
@@ -2127,6 +2129,21 @@ class MikroTikService {
        return {id:targetId,name:this._str(item.name).trim()};
      }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
    }
+  // RouterOS Simple Queues are first-match: a static aggregate queue
+  // (e.g. subnet target) above dynamic <pppoe-user> queues intercepts
+  // traffic first and bypasses package/FUP rate-limit entirely.
+  // insert-queue-before=first puts each dynamic queue at the top.
+  // Older RouterOS may reject the parameter; retry once without it.
+  async _writePppProfile(connection, command, params) {
+    try {
+      return await connection.write(command, [...params, "=insert-queue-before=first"]);
+    } catch (error) {
+      const message = this._str(error?.message || error).toLowerCase();
+      if (!/insert-queue|unknown|invalid|no such|unsupported|bad parameter/.test(message)) throw error;
+      return connection.write(command, params);
+    }
+  }
+
   async createProfile(data, options) {
     const timeouts = resolveProbeTimeouts(options);
     const name=this._str(data.name).trim();
@@ -2141,7 +2158,7 @@ class MikroTikService {
         "dns-server":data.dnsServer,
         "change-tcp-mss":data.changeTcpMss||"default"
       });
-      await connection.write("/ppp/profile/add",params);
+      await this._writePppProfile(connection,"/ppp/profile/add",params);
       return {name};
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
@@ -2165,7 +2182,7 @@ class MikroTikService {
         "=change-tcp-mss="+(this._str(data.changeTcpMss??data["change-tcp-mss"])||"default"),
         "=rate-limit="+this._str(data.rateLimit??data["rate-limit"])
       ];
-      await connection.write("/ppp/profile/set",params);
+      await this._writePppProfile(connection,"/ppp/profile/set",params);
       return {id:this._str(item[".id"]),name:this._str(data.name).trim()};
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
@@ -2351,7 +2368,7 @@ class MikroTikService {
       await this.createProfile({name,rateLimit:"1k/1k",changeTcpMss:"default"});
       return {name,rateLimit:"1k/1k",created:true};
     }
-    if(String(profile.rateLimit||"").trim()!=="1k/1k"){
+    if(String(profile.rateLimit||"").trim()!=="1k/1k"||String(profile.insertQueueBefore||"").trim()!=="first"){
       await this.updateProfile(profile.id||name,{name,rateLimit:"1k/1k",localAddress:profile.localAddress||"",remoteAddress:profile.remoteAddress||"",dnsServer:profile.dnsServer||"",changeTcpMss:profile.changeTcpMss||"default"});
     }
     return {name,rateLimit:"1k/1k",created:false};
@@ -2386,7 +2403,8 @@ class MikroTikService {
       ||this._str(profile.localAddress).trim()!==localAddress
       ||this._str(profile.remoteAddress).trim()!==remoteAddress
       ||this._str(profile.dnsServer).trim()!==dnsServer
-      ||this._str(profile.changeTcpMss).trim()!==changeTcpMss;
+      ||this._str(profile.changeTcpMss).trim()!==changeTcpMss
+      ||this._str(profile.insertQueueBefore).trim()!=="first";
     if(needsUpdate)await this.updateProfile(profile.id||exactName,desired,options);
     return {name:exactName,rateLimit,created:false,updated:needsUpdate};
   }
