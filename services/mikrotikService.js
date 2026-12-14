@@ -1178,6 +1178,32 @@ class MikroTikService {
     });
   }
 
+  // Cloud fallback probe for customer-router auto-detection: ask the
+  // MikroTik itself to fetch the customer router UI (the panel server in
+  // the cloud cannot route to private PPPoE IPs directly). Resolves true
+  // only when /tool/fetch completes; any trap/timeout means no answer.
+  async probeHttpViaFetch({ ip, port, protocol = "http", timeoutMs = 700 }) {
+    const toPort = Number(port);
+    if (!Number.isInteger(toPort) || toPort < 1 || toPort > 65535) return false;
+    if (ipv4ToInt(ip) === null) return false;
+    const proto = String(protocol).toLowerCase() === "https" ? "https" : "http";
+    const budgetMs = Math.max(1500, Math.min(Number(timeoutMs) || 700, 5000) + 1500);
+    try {
+      return await this._withConnection("customer router fetch probe", async (connection) => {
+        const params = {
+          url: proto + "://" + String(ip).trim() + ":" + toPort + "/",
+          mode: proto,
+          output: "none"
+        };
+        if (proto === "https") params["check-certificate"] = "no";
+        await connection.write("/tool/fetch", this._writeParams(params));
+        return true;
+      }, undefined, budgetMs, CONNECTION_TIMEOUT_MS);
+    } catch (_) {
+      return false;
+    }
+  }
+
   async removeTempDstNat({ ruleId, comment }) {
     if (!String(comment || "").startsWith("faz-temp-forward:")) throw new Error("Temp forward comment tag is required.");
     return this._withConnection("temp dst-nat remove", async (connection) => {

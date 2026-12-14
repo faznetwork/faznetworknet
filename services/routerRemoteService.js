@@ -7,11 +7,20 @@
 // matches our own tag, never foreign NAT rules.
 
 const crypto = require("node:crypto");
+const net = require("node:net");
+const tls = require("node:tls");
 
 const COMMENT_PREFIX = "faz-temp-forward:";
 const MIN_TTL_MINUTES = 15;
 const MAX_TTL_MINUTES = 30;
-const DEFAULT_REMOTE_PORT = 8080;
+const DEFAULT_REMOTE_PORT = 8080; // legacy export only; never assumed anymore
+const CANDIDATE_PORTS = [80, 8080, 8888, 8081, 8000, 443, 8443, 88];
+const SESSION_FRESH_MS = 3 * 60 * 1000;
+const PROBE_TIMEOUT_MS = 700;
+
+function protocolForPort(port) {
+  return [443, 8443].includes(Number(port)) ? "https" : "http";
+}
 
 function fail(message, statusCode = 400, code = "ROUTER_REMOTE_INVALID") {
   return Object.assign(new Error(message), { statusCode, code });
@@ -104,6 +113,117 @@ function pickFreePort(range, usedPorts) {
   return null;
 }
 
+// Random unused port in range (never sequential/predictable). randomInt is
+// injectable for tests; defaults to crypto.randomInt.
+function pickRandomFreePort(range, usedPorts, randomInt) {
+  const used = new Set((usedPorts || []).map(Number));
+  const free = [];
+  for (let port = range.start; port <= range.end; port++) {
+    if (!used.has(port)) free.push(port);
+  }
+  if (!free.length) return null;
+  const pick = typeof randomInt === "function" ? randomInt : crypto.randomInt;
+  const index = Math.abs(Math.floor(pick(free.length))) % free.length;
+  return free[index];
+}
+
+// Single-source live IP: prober /ppp/active snapshot first (same source as
+// the Customer 360 header). When the prober has a session list it is
+// authoritative (not found = offline). Only when it has none do we fall
+// back to pppoe_live_sessions, and only if received_at is <= 3 min old.
+// The saved customers.remote_address is never used.
+function resolveLiveIp({ username, sessionRow, proberSnapshot, now = new Date() }) {
+  const snapshot = proberSnapshot;
+  const sessions = snapshot && snapshot.state === "online" && snapshot.data
+    && Array.isArray(snapshot.data.sessions) ? snapshot.data.sessions : null;
+  if (sessions) {
+    const target = String(username || "").trim().toLowerCase();
+    const session = sessions.find((item) => item
+      && String(item.username || item.name || "").trim().toLowerCase() === target
+      && (!item.service || String(item.service).toLowerCase() === "pppoe"));
+    const ip = session && isValidIpv4(session.address) ? String(session.address).trim() : null;
+    return { liveIp: ip, source: ip ? "prober" : null, online: Boolean(ip) };
+  }
+  const receivedMs = sessionRow?.received_at ? new Date(sessionRow.received_at).getTime() : NaN;
+  const ageMs = now.getTime() - receivedMs;
+  if (sessionRow && isValidIpv4(sessionRow.address)
+      && Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= SESSION_FRESH_MS) {
+    return { liveIp: String(sessionRow.address).trim(), source: "pppoe_live_sessions", online: true };
+  }
+  return { liveIp: null, source: null, online: false };
+}
+
+function defaultProberSnapshot() {
+  try {
+    return require("./routerStatusProber").getRouterStatusSnapshot();
+  } catch (_) {
+    return null;
+  }
+}
+
+// One port probe from this server: HTTP HEAD for http ports, TLS handshake
+// for https ports. Resolves true only when a web UI actually answers.
+function probePort(ip, port, { timeoutMs = PROBE_TIMEOUT_MS, protocol } = {}) {
+  const proto = protocol || protocolForPort(port);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => { if (!done) { done = true; try { socket.destroy(); } catch (_) {} resolve(value); } };
+    const socket = proto === "https"
+      ? tls.connect({ host: ip, port, servername: ip, rejectUnauthorized: false, timeout: timeoutMs })
+      : net.connect({ host: ip, port, timeout: timeoutMs });
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+    if (proto === "https") {
+      socket.once("secureConnect", () => finish(true));
+    } else {
+      socket.once("connect", () => {
+        socket.write(`HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n`);
+      });
+      socket.once("data", (chunk) => finish(/^HTTP\//.test(String(chunk))));
+      socket.once("close", () => finish(false));
+    }
+  });
+}
+
+// Auto-detect: parallel local probe first (fast on LAN/VPN), then serial
+// MikroTik /tool/fetch fallback (cloud, where private IPs are unroutable
+// from Node). Highest-priority candidate that answers wins locally.
+async function detectRemotePort({ ip, ports = CANDIDATE_PORTS, probeFn, mikrotik, timeoutMs = PROBE_TIMEOUT_MS }) {
+  const probe = typeof probeFn === "function" ? probeFn : probePort;
+  const candidates = [...new Set((ports || []).map(Number).filter((p) => p >= 1 && p <= 65535))];
+  const results = await Promise.all(candidates.map(async (port) => {
+    try { return await probe(ip, port, { timeoutMs, protocol: protocolForPort(port) }); }
+    catch (_) { return false; }
+  }));
+  const localIndex = results.findIndex(Boolean);
+  if (localIndex >= 0) {
+    const port = candidates[localIndex];
+    return { port, protocol: protocolForPort(port), method: "local" };
+  }
+  if (mikrotik && typeof mikrotik.probeHttpViaFetch === "function") {
+    for (const port of candidates) {
+      try {
+        const ok = await mikrotik.probeHttpViaFetch({ ip, port, protocol: protocolForPort(port), timeoutMs });
+        if (ok) return { port, protocol: protocolForPort(port), method: "mikrotik-fetch" };
+      } catch (_) { /* try next candidate */ }
+    }
+  }
+  return null;
+}
+
+async function probeOnePort({ ip, port, protocol, probeFn, mikrotik, timeoutMs = PROBE_TIMEOUT_MS }) {
+  const probe = typeof probeFn === "function" ? probeFn : probePort;
+  try {
+    if (await probe(ip, port, { timeoutMs, protocol })) return "local";
+  } catch (_) {}
+  if (mikrotik && typeof mikrotik.probeHttpViaFetch === "function") {
+    try {
+      if (await mikrotik.probeHttpViaFetch({ ip, port, protocol, timeoutMs })) return "mikrotik-fetch";
+    } catch (_) {}
+  }
+  return null;
+}
+
 function commentTag(token) {
   return COMMENT_PREFIX + token;
 }
@@ -114,11 +234,12 @@ function isOwnRuleComment(comment, token) {
   return text.startsWith(COMMENT_PREFIX);
 }
 
-async function getCustomerRemoteState(query, tenantId, customerId) {
+async function getCustomerRemoteState(query, tenantId, customerId, options = {}) {
   // Customer 360 URLs carry the PPPoE username (admin-app links use
   // username), so accept id-or-username exactly like usage-records/FUP.
   const customerRes = await query(
-    `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand, remote_address
+    `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand,
+            router_remote_detected_port, router_remote_detected_protocol, router_remote_detected_at
        FROM customers
       WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1`,
     [String(customerId), tenantId]
@@ -147,29 +268,46 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
       [tenantId, customer.id]
     )
   ]);
-  const liveIp = sessionRes.rows?.[0]?.address || null;
-  // Live PPPoE session IP first; saved static remote_address only as fallback.
-  const savedIp = isValidIpv4(customer.remote_address) ? String(customer.remote_address).trim() : null;
-  const directIp = isValidIpv4(liveIp) ? liveIp : savedIp;
-  const effectivePort = customer.router_remote_port || DEFAULT_REMOTE_PORT;
+  const now = options.now instanceof Date ? options.now : new Date();
+  const proberSnapshot = options.proberSnapshot !== undefined
+    ? options.proberSnapshot : defaultProberSnapshot();
+  const { liveIp, source: liveIpSource, online } = resolveLiveIp({
+    username: customer.username,
+    sessionRow: sessionRes.rows?.[0] || null,
+    proberSnapshot,
+    now
+  });
+  // Manual port always wins; otherwise the cached auto-detected port.
+  // No port is ever assumed (the old silent 8080 default is gone).
+  const manualPort = customer.router_remote_port || null;
+  const detectedPort = customer.router_remote_detected_port || null;
+  const effectivePort = manualPort || detectedPort || null;
+  const portSource = manualPort ? "manual" : detectedPort ? "detected" : null;
+  const protocol = manualPort
+    ? (customer.router_remote_protocol || "http")
+    : (customer.router_remote_detected_protocol || customer.router_remote_protocol || "http");
   const router = routerRes.rows?.[0] || null;
   const forward = forwardRes.rows?.[0] || null;
-  const protocol = customer.router_remote_protocol || "http";
   return {
     customer: {
       id: customer.id,
       username: customer.username,
       status: customer.status,
-      routerRemotePort: customer.router_remote_port,
+      routerRemotePort: manualPort,
+      detectedRemotePort: detectedPort,
+      detectedRemoteProtocol: customer.router_remote_detected_protocol || null,
+      detectedRemoteAt: customer.router_remote_detected_at || null,
       effectiveRemotePort: effectivePort,
+      portSource,
       routerRemoteProtocol: protocol,
       routerBrand: customer.router_brand
     },
-    liveIp: isValidIpv4(liveIp) ? liveIp : null,
-    savedIp,
-    directIp,
-    online: Boolean(liveIp),
-    directUrl: directUrl({ protocol, ip: directIp, port: effectivePort }),
+    liveIp,
+    liveIpSource,
+    directIp: liveIp,
+    online,
+    directUrl: online && effectivePort
+      ? directUrl({ protocol, ip: liveIp, port: effectivePort }) : null,
     router: router
       ? {
           id: router.id,
@@ -192,6 +330,50 @@ async function getCustomerRemoteState(query, tenantId, customerId) {
         }
       : null
   };
+}
+
+// Resolve a reachable management endpoint for Access Router / Temp Link:
+// live IP -> manual or cached port probed first -> auto-detect candidates
+// -> cache detected port/protocol. Throws a clear 409 (with liveIp) when
+// no common port answers, so the UI never opens a dead tab.
+async function resolveAccessTarget({ query, tenantId, customerId, mikrotik, probeFn,
+    timeoutMs = PROBE_TIMEOUT_MS, now, proberSnapshot, state: givenState }) {
+  const state = givenState || await getCustomerRemoteState(query, tenantId, customerId, { now, proberSnapshot });
+  if (!state.online || !state.liveIp) {
+    throw fail("Customer is offline, so there is no live PPPoE IP to open.", 409, "CUSTOMER_OFFLINE");
+  }
+  const ip = state.liveIp;
+  const knownPort = state.customer.effectiveRemotePort;
+  const knownProtocol = state.customer.routerRemoteProtocol;
+  if (knownPort) {
+    const method = await probeOnePort({ ip, port: knownPort, protocol: knownProtocol, probeFn, mikrotik, timeoutMs });
+    if (method) {
+      return { ...state, port: knownPort, protocol: knownProtocol,
+        portSource: state.customer.portSource, method, detected: false,
+        directUrl: directUrl({ protocol: knownProtocol, ip, port: knownPort }) };
+    }
+  }
+  const remaining = CANDIDATE_PORTS.filter((port) => port !== knownPort);
+  const found = await detectRemotePort({ ip, ports: remaining, probeFn, mikrotik, timeoutMs });
+  if (!found) {
+    const error = fail(
+      `Customer is online at ${ip}, but Remote Web Management is not responding on common ports. `
+      + "Enable remote management on the customer router, then try again.",
+      409, "ROUTER_REMOTE_NO_PORT");
+    error.liveIp = ip;
+    throw error;
+  }
+  // Cache in dedicated detected columns; a manual port is never overwritten.
+  await query(
+    `UPDATE customers
+        SET router_remote_detected_port=$1, router_remote_detected_protocol=$2,
+            router_remote_detected_at=NOW(), updated_at=NOW()
+      WHERE id=$3 AND tenant_id=$4`,
+    [found.port, found.protocol, state.customer.id, tenantId]
+  );
+  return { ...state, port: found.port, protocol: found.protocol,
+    portSource: "detected", method: found.method, detected: true,
+    directUrl: directUrl({ protocol: found.protocol, ip, port: found.port }) };
 }
 
 async function updateCustomerRemoteSettings(query, tenantId, customerId, body) {
@@ -222,8 +404,8 @@ async function updateRouterPublicSettings(query, tenantId, routerId, body) {
 
 // deps.mikrotik: service with createTempDstNat/removeTempDstNat (resolved for
 // the tenant's active router by the caller).
-async function createTempForward({ query, tenantId, customerId, ttlMinutes, createdBy, mikrotik, now = new Date() }) {
-  const state = await getCustomerRemoteState(query, tenantId, customerId);
+async function createTempForward({ query, tenantId, customerId, ttlMinutes, createdBy, mikrotik, now = new Date(), probeFn, randomInt, proberSnapshot }) {
+  const state = await getCustomerRemoteState(query, tenantId, customerId, { now, proberSnapshot });
   if (!state.online || !state.liveIp) {
     throw fail("Customer is offline, so there is no live PPPoE IP to forward to.", 409, "CUSTOMER_OFFLINE");
   }
@@ -237,13 +419,17 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
   if (state.tempForward) {
     throw fail("A temporary link is already active for this customer. Close it first.", 409, "TEMP_FORWARD_ACTIVE");
   }
+  // Same live IP + manual/cached/auto-detected port as Access Router.
+  const target = await resolveAccessTarget({
+    query, tenantId, customerId, mikrotik, probeFn, now, proberSnapshot, state
+  });
   const range = parsePortRange(state.router.tempForwardPortRange);
   const usedRes = await query(
     `SELECT public_port FROM router_temp_forwards
       WHERE tenant_id=$1 AND router_device_id=$2 AND status='active' AND expires_at > NOW()`,
     [tenantId, state.router.id]
   );
-  const publicPort = pickFreePort(range, (usedRes.rows || []).map((r) => r.public_port));
+  const publicPort = pickRandomFreePort(range, (usedRes.rows || []).map((r) => r.public_port), randomInt);
   if (!publicPort) throw fail("No free port left in the temp forward range. Try again later.", 409, "TEMP_RANGE_EXHAUSTED");
 
   const ttl = clampTtlMinutes(ttlMinutes);
@@ -256,7 +442,7 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
   const rule = await mikrotik.createTempDstNat({
     publicPort,
     targetIp: state.liveIp,
-    targetPort: state.customer.effectiveRemotePort,
+    targetPort: target.port,
     comment
   });
   try {
@@ -269,18 +455,19 @@ async function createTempForward({ query, tenantId, customerId, ttlMinutes, crea
        RETURNING id, expires_at, created_at`,
       [
         tenantId, state.customer.id, state.router.id, state.router.publicAccessHost, publicPort,
-        state.liveIp, state.customer.effectiveRemotePort, state.customer.routerRemoteProtocol,
+        state.liveIp, target.port, target.protocol,
         rule?.id || null, token, createdBy || null, expiresAt.toISOString()
       ]
     );
     const row = inserted.rows[0];
     return {
       id: row.id,
-      url: tempUrl({ protocol: state.customer.routerRemoteProtocol, publicHost: state.router.publicAccessHost, publicPort }),
+      url: tempUrl({ protocol: target.protocol, publicHost: state.router.publicAccessHost, publicPort }),
       publicHost: state.router.publicAccessHost,
       publicPort,
       targetIp: state.liveIp,
-      targetPort: state.customer.effectiveRemotePort,
+      targetPort: target.port,
+      protocol: target.protocol,
       expiresAt: row.expires_at,
       createdAt: row.created_at,
       ttlMinutes: ttl
@@ -353,6 +540,15 @@ module.exports = {
   directUrl,
   tempUrl,
   pickFreePort,
+  pickRandomFreePort,
+  CANDIDATE_PORTS,
+  SESSION_FRESH_MS,
+  PROBE_TIMEOUT_MS,
+  protocolForPort,
+  resolveLiveIp,
+  probePort,
+  detectRemotePort,
+  resolveAccessTarget,
   commentTag,
   isOwnRuleComment,
   getCustomerRemoteState,
