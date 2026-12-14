@@ -868,5 +868,12 @@
   "olt_no_vlans": "No VLANs reported.",
   "olt_unsupported_note": "Enable / Disable and Reset / Deregister are not supported by this V-SOL OLT Web UI. Reboot ONU saves a scheduled reboot only.",
   "olt_reboot_onu_msg": "This V-SOL has no immediate ONU reboot. Save a scheduled reboot for this ONU?",
-  "olt_vlan_setup_msg": "Set the service VLAN profile for this ONU. The ONU may reconnect."
+  "olt_vlan_setup_msg": "Set the service VLAN profile for this ONU. The ONU may reconnect.",
+  "menu_customers": "Customers",
+  "menu_billing_accounts": "Billing & Accounts",
+  "menu_network_olt": "Network & OLT",
+  "menu_reports": "Reports",
+  "menu_support_operations": "Support & Operations",
+  "menu_resellers": "Resellers",
+  "menu_settings": "Settings"
 }
