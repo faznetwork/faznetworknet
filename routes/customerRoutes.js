@@ -47,6 +47,7 @@ router.post('/:id/wallet/topup-requests/:requestId/approve',requireCustomerOwner
 router.post('/:id/wallet/topup-requests/:requestId/reject',requireCustomerOwnership,requireAdminOnly,controller.rejectTopupRequest);
 router.get('/:id/router-remote',requireCustomerOwnership,requireAdminOnly,routerRemoteController.getState);
 router.put('/:id/router-remote',requireCustomerOwnership,requireAdminOnly,routerRemoteController.updateSettings);
+router.post('/:id/router-remote/access',requireCustomerOwnership,requireAdminOnly,routerRemoteController.accessRouter);
 router.post('/:id/router-remote/temp-link',requireCustomerOwnership,requireAdminOnly,routerRemoteController.createTempLink);
 router.delete('/:id/router-remote/temp-link/:forwardId',requireCustomerOwnership,requireAdminOnly,routerRemoteController.closeTempLink);
 router.get('/:id/live-session',requireCustomerOwnership,controller.getCustomerLiveSession);
