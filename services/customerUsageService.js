@@ -116,6 +116,34 @@ function cycleWindows(expiryDate, cycle, durationDays, count = 12) {
   return windows;
 }
 
+// Actual current-cycle start. Renewal extends expiry from
+// max(old expiry, payment day), so the last recharge date is the real
+// cycle start when it lands inside (or just before, for an early
+// renewal) the expiry-derived window. A payment far before the derived
+// start means stacked/multiple cycles were bought at once — the current
+// cycle then starts at the derived date, not the old payment date, or
+// past cycles would be double-counted. Candidates, in order: latest
+// qualifying payment row (last_payment_date, joined by the caller),
+// customers.last_paid_at, connection_date (activation). No valid
+// candidate -> expiry-derived previousCycleStart (clean fallback).
+function resolveCycleStart({ expiryDate, cycle, durationDays, lastPaymentDate, lastPaidAt, connectionDate, today = dhakaToday() } = {}) {
+  const expiry = usageDate(expiryDate) || today;
+  const derivedStartDate = previousCycleStart(expiry, cycle, durationDays);
+  const cycleDays = Math.max(1, Math.round((Date.parse(expiry + 'T00:00:00Z') - Date.parse(derivedStartDate + 'T00:00:00Z')) / 86400000) || 30);
+  const earliest = shiftUsageDate(derivedStartDate, -Math.floor(cycleDays / 2));
+  const candidates = [
+    [usageDate(lastPaymentDate), 'payment'],
+    [usageDate(lastPaidAt), 'payment'],
+    [usageDate(connectionDate), 'activation'],
+  ];
+  for (const [date, source] of candidates) {
+    if (date && date >= earliest && date <= today && date < expiry) {
+      return { startDate: date, source, derivedStartDate };
+    }
+  }
+  return { startDate: derivedStartDate, source: 'derived', derivedStartDate };
+}
+
 function sumBytes(rows, key) {
   return rows.reduce((total, row) => total + BigInt(row[key] || 0), 0n).toString();
 }
@@ -128,7 +156,12 @@ async function getCustomerUsage(query, customer) {
   const today = dhakaToday();
   const expiry = usageDate(customer.expiration_date) || today;
   const cycle = String(customer.billing_cycle || 'monthly');
-  const cycleStart = previousCycleStart(expiry, cycle, customer.billing_duration_days);
+  const resolvedCycle = resolveCycleStart({
+    expiryDate: expiry, cycle, durationDays: customer.billing_duration_days,
+    lastPaymentDate: customer.last_payment_date, lastPaidAt: customer.last_paid_at,
+    connectionDate: customer.connection_date, today,
+  });
+  const cycleStart = resolvedCycle.startDate;
   const ninetyDaysAgo = shiftUsageDate(today, -90);
   const fromDate = cycleStart < ninetyDaysAgo ? cycleStart : ninetyDaysAgo;
   // One bounded read (400 days) feeds every view: daily detail, monthly
@@ -174,6 +207,9 @@ async function getCustomerUsage(query, customer) {
   // dropped (a customer offline before their first daily row has no
   // history for those cycles); the current cycle is always shown.
   const cycles = cycleWindows(expiry, cycle, customer.billing_duration_days, 12)
+    .map((w, i, all) => i === 0
+      ? { ...w, startDate: cycleStart }
+      : { ...w, endDate: all[i - 1].startDate === cycleStart && i === 1 ? cycleStart : w.endDate })
     .map((w) => {
       const end = w.endDate < today ? w.endDate : today;
       const rows = all.filter((row) => row.date >= w.startDate && row.date <= end);
@@ -233,7 +269,7 @@ async function getCustomerUsage(query, customer) {
   return {
     fup,
     customer: { id: customer.id, username: customer.username },
-    cycle: { type: cycle, durationDays: customer.billing_duration_days || null, startDate: cycleStart, endDate: expiry, throughDate: today },
+    cycle: { type: cycle, durationDays: customer.billing_duration_days || null, startDate: cycleStart, endDate: expiry, throughDate: today, startSource: resolvedCycle.source, derivedStartDate: resolvedCycle.derivedStartDate },
     summary,
     daily,
     monthly,
@@ -241,4 +277,4 @@ async function getCustomerUsage(query, customer) {
   };
 }
 
-module.exports = { usageDate, dhakaToday, dhakaDayStartInstant, shiftUsageDate, shiftUsageMonths, previousCycleStart, cycleWindows, getCustomerUsage };
+module.exports = { usageDate, dhakaToday, dhakaDayStartInstant, shiftUsageDate, shiftUsageMonths, previousCycleStart, resolveCycleStart, cycleWindows, getCustomerUsage };

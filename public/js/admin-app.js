@@ -3976,10 +3976,11 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                 const body = document.getElementById('uaTableBody');
                 const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
                 const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
-                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                const cycleHead = state.type === 'pppoe' ? `<th class="text-end" style="min-width:150px">${esc(tr('usage_billing_cycle', 'Billing Cycle Usage'))}</th>` : '';
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
                 if (body) {
                     if (!rows.length) {
-                        body.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
+                        body.innerHTML = `<tr><td colspan="${state.type === 'pppoe' ? 9 : 8}" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
                     } else {
                         body.innerHTML = rows.map((row, index) => {
                             const name = row.full_name || row.customer_name || row.username || '—';
@@ -3996,6 +3997,8 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                                         ? `<td><span class="badge text-bg-light border">${esc(tr('fup_on', 'FUP on'))} ${esc(String(row.fup_percent ?? 0))}%</span><div class="progress mt-1" style="height:5px"><div class="progress-bar ${Number(row.fup_percent||0)>=Number(row.fup_warn_percent||80)?'bg-warning':'bg-success'}" style="width:${Math.min(100,Number(row.fup_percent||0))}%"></div></div></td>`
                                         : `<td class="text-muted">—</td>`))
                                 : '';
+                            const cycleCell = state.type === 'pppoe'
+                                ? `<td class="text-end"><div class="fw-semibold">${esc(fmtBytes(row.cycle_total_bytes))}</div><div class="small text-muted mt-1">${esc(row.cycle_start_date || '—')} → ${esc(row.cycle_end_date || '—')}</div></td>` : '';
                             const onlineBadge = row.is_online
                                 ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
                                 : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
@@ -4006,7 +4009,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                               <td class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
                               <td class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
                               <td><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
-                              ${quotaCell}${fupCell}
+                              ${quotaCell}${cycleCell}${fupCell}
                               <td>${onlineBadge}</td>
                             </tr>`;
                         }).join('');
@@ -4047,7 +4050,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     if (seq !== requestSeq) return;
                     if (feedback) feedback.innerHTML = '<span class="text-danger">' + esc(error.message || 'Unable to load usage analytics.') + '</span>';
                     const body = document.getElementById('uaTableBody');
-                    if (body) body.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
+                    if (body) body.innerHTML = '<tr><td colspan="' + (state.type === 'pppoe' ? 9 : 8) + '" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
                 }
             };
             document.getElementById('uaTabPppoe')?.addEventListener('click', () => { state.type = 'pppoe'; state.page = 1; void loadData(); });

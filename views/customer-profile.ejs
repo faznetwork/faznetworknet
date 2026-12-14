@@ -588,7 +588,7 @@ async function loadUsageRecords(){
  try{
   const d=await api('/api/customers/'+encodeURIComponent(id)+'/usage-records');
   const cycle=d.cycle||{},summary=d.summary||{},daily=Array.isArray(d.daily)?d.daily:[];
-  $('usagePeriodLabel').textContent='Package cycle: '+date(cycle.startDate)+' – '+date(cycle.endDate)+' · collected through '+date(cycle.throughDate);
+  $('usagePeriodLabel').textContent='Billing cycle: '+date(cycle.startDate)+' – '+date(cycle.endDate)+(cycle.startSource==='payment'?' (from last recharge)':cycle.startSource==='activation'?' (from activation)':'')+' · collected through '+date(cycle.throughDate);
   $('usageDownload').textContent=bytes(summary.downloadBytes);
   $('usageUpload').textContent=bytes(summary.uploadBytes);
   $('usageTotal').textContent=bytes(summary.totalBytes);

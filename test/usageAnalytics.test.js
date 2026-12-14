@@ -85,7 +85,8 @@ test("PPPoE aggregation query is tenant-isolated on every joined table", () => {
   assert.equal(params[0], 9);
   assert.equal(params[3], 5);
   assert.equal(params[4], "%rahim%");
-  assert.deepEqual(params.slice(5), [50, 0]);
+  assert.equal(params[5], opts.today);
+  assert.deepEqual(params.slice(6), [50, 0]);
 });
 
 test("Hotspot aggregation query is tenant-isolated and carries quota + POP binding", () => {
