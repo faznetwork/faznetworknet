@@ -312,7 +312,7 @@ async function savePlan(req,res){
       );
     }else{
       result=await db.query(
-        "INSERT INTO packages(plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent,fup_action_mode) VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(plan_name) DO UPDATE SET pool_name=EXCLUDED.pool_name,profile_name=EXCLUDED.profile_name,rate_limit=EXCLUDED.rate_limit,price=EXCLUDED.price,duration_months=EXCLUDED.duration_months,local_address=EXCLUDED.local_address,remote_address=EXCLUDED.remote_address,dns_server=EXCLUDED.dns_server,change_tcp_mss=EXCLUDED.change_tcp_mss,fup_enabled=EXCLUDED.fup_enabled,fup_cap_bytes=EXCLUDED.fup_cap_bytes,fup_rate_limit=EXCLUDED.fup_rate_limit,fup_throttle_profile=EXCLUDED.fup_throttle_profile,fup_reset_mode=EXCLUDED.fup_reset_mode,fup_warn_percent=EXCLUDED.fup_warn_percent,fup_action_mode=EXCLUDED.fup_action_mode,updated_at=NOW() RETURNING *",
+        "INSERT INTO packages(plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent,fup_action_mode) VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(tenant_id,plan_name) DO UPDATE SET pool_name=EXCLUDED.pool_name,profile_name=EXCLUDED.profile_name,rate_limit=EXCLUDED.rate_limit,price=EXCLUDED.price,duration_months=EXCLUDED.duration_months,local_address=EXCLUDED.local_address,remote_address=EXCLUDED.remote_address,dns_server=EXCLUDED.dns_server,change_tcp_mss=EXCLUDED.change_tcp_mss,fup_enabled=EXCLUDED.fup_enabled,fup_cap_bytes=EXCLUDED.fup_cap_bytes,fup_rate_limit=EXCLUDED.fup_rate_limit,fup_throttle_profile=EXCLUDED.fup_throttle_profile,fup_reset_mode=EXCLUDED.fup_reset_mode,fup_warn_percent=EXCLUDED.fup_warn_percent,fup_action_mode=EXCLUDED.fup_action_mode,updated_at=NOW() RETURNING *",
         values
       );
     }
@@ -490,7 +490,7 @@ async function sync(req,res){
         JOIN unnest($5::text[]) WITH ORDINALITY AS remotes(remote_address,ord) USING(ord)
         JOIN unnest($6::text[]) WITH ORDINALITY AS dns(dns_server,ord) USING(ord)
         JOIN unnest($7::text[]) WITH ORDINALITY AS mss(change_tcp_mss,ord) USING(ord)
-       ON CONFLICT(plan_name) DO UPDATE SET
+       ON CONFLICT(tenant_id,plan_name) DO UPDATE SET
         pool_name=COALESCE(EXCLUDED.pool_name,packages.pool_name),
         profile_name=EXCLUDED.profile_name,
         rate_limit=COALESCE(EXCLUDED.rate_limit,packages.rate_limit),
