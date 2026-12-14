@@ -617,7 +617,7 @@ async function createCustomer(req, res) {
           `INSERT INTO pppoe_users
            (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,caller_id,synced_at,updated_at)
            VALUES ($1,$2,$3,'pppoe',$4,$5,$6,$7,$8,$9,$10,NOW(),NOW())
-           ON CONFLICT (username) DO UPDATE SET
+           ON CONFLICT (tenant_id, username) DO UPDATE SET
              password=EXCLUDED.password, profile=EXCLUDED.profile, disabled=EXCLUDED.disabled,
              comment=EXCLUDED.comment, phone=EXCLUDED.phone, router_id=EXCLUDED.router_id,
              expiry_date=EXCLUDED.expiry_date, status=EXCLUDED.status, caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id), synced_at=NOW(), updated_at=NOW()`,
@@ -762,7 +762,7 @@ async function syncPanelCustomersToMikroTik(req,res){
         await db.query(`INSERT INTO pppoe_users
           (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,caller_id,synced_at,updated_at)
           VALUES ($1,$2,$3,'pppoe',$4,$5,$6,$7,$8::date,$9,$10,NOW(),NOW())
-          ON CONFLICT(username) DO UPDATE SET
+          ON CONFLICT(tenant_id, username) DO UPDATE SET
             password=CASE WHEN EXCLUDED.password IS NULL OR EXCLUDED.password='' THEN pppoe_users.password ELSE EXCLUDED.password END,
             profile=EXCLUDED.profile,service='pppoe',disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,
             phone=COALESCE(NULLIF(EXCLUDED.phone,''),pppoe_users.phone),router_id=EXCLUDED.router_id,
@@ -829,7 +829,7 @@ async function syncSingleCustomerToMikroTik(req,res){
     const routerId=resolveCustomerRouterId(row);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,caller_id,synced_at,updated_at)
       VALUES ($1,$2,$3,'pppoe',$4,$5,$6,$7,$8::date,$9,$10,NOW(),NOW())
-      ON CONFLICT(username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,service='pppoe',disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,phone=COALESCE(NULLIF(EXCLUDED.phone,''),pppoe_users.phone),router_id=EXCLUDED.router_id,expiry_date=EXCLUDED.expiry_date,status=EXCLUDED.status,caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),synced_at=NOW(),updated_at=NOW()`,
+      ON CONFLICT(tenant_id, username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,service='pppoe',disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,phone=COALESCE(NULLIF(EXCLUDED.phone,''),pppoe_users.phone),router_id=EXCLUDED.router_id,expiry_date=EXCLUDED.expiry_date,status=EXCLUDED.status,caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),synced_at=NOW(),updated_at=NOW()`,
       [username,password,profile,disabled,comment,formatBdPhoneNumber(row.phone)==="—"?"":formatBdPhoneNumber(row.phone),routerId,expiry||null,expired?"expired":disabled?"suspended":dateStatus(expiry),callerId||null]);
     await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"CUSTOMER360_SYNC_MIKROTIK",details:{message:"Single customer PPPoE credentials, profile, expiry comment and Caller ID synchronized",username,callerId:callerId||null,expiryDate:expiry||null,result:result.status},ipAddress:getIpAddress(req)});
     return res.json({success:true,message:"Customer synced successfully: PPPoE username, password, profile, expiry comment and Caller ID/MAC were pushed to MikroTik; local PPPoE record was updated.",username,callerId:callerId||"",expiryDate:expiry||"",status:result.status});
@@ -1513,7 +1513,7 @@ async function removeCustomer(req,res){
       await client.query("DELETE FROM customers WHERE LOWER(username)=LOWER($1)",[username]);
 
       await client.query(
-        "INSERT INTO customer_deletion_tombstones(username,customer_id,deleted_at) VALUES(LOWER($1),$2,NOW()) ON CONFLICT(username) DO UPDATE SET customer_id=EXCLUDED.customer_id,deleted_at=NOW()",
+        "INSERT INTO customer_deletion_tombstones(username,customer_id,deleted_at) VALUES(LOWER($1),$2,NOW()) ON CONFLICT(tenant_id, username) DO UPDATE SET customer_id=EXCLUDED.customer_id,deleted_at=NOW()",
         [username,customerId]
       );
     });
@@ -1596,7 +1596,7 @@ async function updateCustomer(req,res){
       const imported=await db.query(`INSERT INTO customers
         (full_name,phone,connection_date,username,password,package_name,profile,monthly_bill,installation_address,area_zone,fiber_box,onu_mac,remarks,expiration_date,provisioning_status,status,created_at,updated_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'provisioned',$15,NOW(),NOW())
-        ON CONFLICT (username) DO NOTHING RETURNING id`,
+        ON CONFLICT (tenant_id, username) DO NOTHING RETURNING id`,
         [fullName,phone,connectionDate,username,clean(body.password||secret.password,255),packageDefinition.name,packageDefinition.profileName||requestedProfile,packageDefinition.price,clean(body.installationAddress||body.address,1000)||null,clean(body.areaZone||body.area_zone,150)||null,clean(body.fiberBox||body.distributionBox,150)||null,null,clean(body.remarks||body.note,1000)||null,expirationDate,dateStatus(expirationDate)]);
       current=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
       if(!current.rows.length)return res.status(409).json({success:false,message:"Could not create the Billing Panel record for this MikroTik customer. Check for a duplicate username or database constraint."});
@@ -1759,7 +1759,7 @@ async function updateCustomer(req,res){
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
       VALUES ($1,$2,$3,'pppoe',$4,$5,$6,$7,$8::date,$9,$10,CASE WHEN $10::text='paid' THEN $8::date ELSE NULL::date END,NULLIF($11,''),NULLIF($12,''),NOW(),NOW())
-      ON CONFLICT(username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,phone=EXCLUDED.phone,expiry_date=EXCLUDED.expiry_date,status=EXCLUDED.status,billing_status=EXCLUDED.billing_status,paid_until=EXCLUDED.paid_until,caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),remote_address=EXCLUDED.remote_address,synced_at=NOW(),updated_at=NOW()`,
+      ON CONFLICT(tenant_id, username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,disabled=EXCLUDED.disabled,comment=EXCLUDED.comment,phone=EXCLUDED.phone,expiry_date=EXCLUDED.expiry_date,status=EXCLUDED.status,billing_status=EXCLUDED.billing_status,paid_until=EXCLUDED.paid_until,caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),remote_address=EXCLUDED.remote_address,synced_at=NOW(),updated_at=NOW()`,
       [username,password,effectiveRouterProfile,effectiveDisabled,comment,phone,String(process.env.ROUTER_HOST||""),expirationDate,nextStatus,nextBillingStatus,routerMac,remoteAddress]);
     // Panel DB is the source of truth and is already saved above. Router
     // sync is best-effort afterwards: a slow/unreachable MikroTik must

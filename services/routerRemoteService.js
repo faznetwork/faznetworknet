@@ -147,7 +147,7 @@ function resolveLiveIp({ username, sessionRow, proberSnapshot, now = new Date() 
   const receivedMs = sessionRow?.received_at ? new Date(sessionRow.received_at).getTime() : NaN;
   const ageMs = now.getTime() - receivedMs;
   if (sessionRow && isValidIpv4(sessionRow.address)
-      && Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= SESSION_FRESH_MS) {
+      && Number.isFinite(ageMs) && ageMs >= -60000 && ageMs <= SESSION_FRESH_MS) {
     return { liveIp: String(sessionRow.address).trim(), source: "pppoe_live_sessions", online: true };
   }
   return { liveIp: null, source: null, online: false };

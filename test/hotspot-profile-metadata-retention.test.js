@@ -23,7 +23,7 @@ test("profile sync resolves the router runtime and scopes profile upserts and me
   );
   assert.match(body, /mikrotikService\.getMikroTikService\(routerId\)/);
   assert.match(body, /runtime\.fetchExistingProfiles\(\),runtime\.getHotspotProfiles\(\)/);
-  assert.match(body, /ON CONFLICT\(router_id,name\) DO UPDATE/);
+  assert.match(body, /ON CONFLICT\(tenant_id,name\) DO UPDATE/);
   assert.match(body, /String\(routerId\)/);
   assert.match(body, /const metadataKey="hotspot_profile_metadata_"\+String\(routerId\)/);
   assert.match(body, /upsertSetting\(metadataKey,JSON\.stringify\(liveMetadata\)\)/);

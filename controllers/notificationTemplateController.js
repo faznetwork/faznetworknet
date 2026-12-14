@@ -30,7 +30,7 @@ async function save(req,res) {
     if(channel==="email"&&isActive&&!emailSubject) throw new Error("Enter an email subject for this template.");
     if(isActive&&!templateBody.trim()) throw new Error("Enter a message template or disable this template.");
     const result=await db.query(
-      "INSERT INTO notification_templates(event_key,channel,template_body,email_subject,email_body,is_active,updated_at) VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(event_key,channel) DO UPDATE SET template_body=EXCLUDED.template_body,email_subject=EXCLUDED.email_subject,email_body=EXCLUDED.email_body,is_active=EXCLUDED.is_active,updated_at=NOW() RETURNING event_key,channel,template_body,email_subject,email_body,is_active,updated_at",
+      "INSERT INTO notification_templates(event_key,channel,template_body,email_subject,email_body,is_active,updated_at) VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,event_key,channel) DO UPDATE SET template_body=EXCLUDED.template_body,email_subject=EXCLUDED.email_subject,email_body=EXCLUDED.email_body,is_active=EXCLUDED.is_active,updated_at=NOW() RETURNING event_key,channel,template_body,email_subject,email_body,is_active,updated_at",
       [eventKey,channel,templateBody,channel==="email"?emailSubject:null,channel==="email"?templateBody:null,isActive]
     );
     return res.set("Cache-Control","no-store").json({success:true,message:"Message template saved.",template:result.rows[0]});

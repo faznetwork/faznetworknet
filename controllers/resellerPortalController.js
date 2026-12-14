@@ -307,7 +307,7 @@ async function renewCustomer(req, res) {
         await client.query(
           `INSERT INTO pppoe_users(username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,caller_id,billing_status,last_paid_at,paid_until,synced_at,updated_at)
            VALUES($1,$2,$3,'pppoe',false,$4,$5,$6,$7,'active',$8,'paid',NOW(),$7,NOW(),NOW())
-           ON CONFLICT(username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,disabled=false,
+           ON CONFLICT(tenant_id, username) DO UPDATE SET password=EXCLUDED.password,profile=EXCLUDED.profile,disabled=false,
              comment=EXCLUDED.comment,phone=EXCLUDED.phone,router_id=EXCLUDED.router_id,expiry_date=EXCLUDED.expiry_date,
              status='active',caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id),billing_status='paid',
              last_paid_at=NOW(),paid_until=EXCLUDED.paid_until,synced_at=NOW(),updated_at=NOW()`,

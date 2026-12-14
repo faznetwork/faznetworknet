@@ -55,7 +55,7 @@ async function runExpiryWarnings(){
         const eventKey="expiry_warning:"+userType+":"+username.toLowerCase()+":"+expiry;
         const claim=await db.query(`INSERT INTO sms_notification_log(event_key,event_type,username,phone,status,attempt_count,next_attempt_at,lease_until,sms_status,whatsapp_status)
           VALUES($1,'expiry_warning',$2,$3,'pending',1,NULL,NOW()+INTERVAL '2 minutes','pending','pending')
-          ON CONFLICT(event_key) DO UPDATE SET status='pending',phone=EXCLUDED.phone,
+          ON CONFLICT(tenant_id,event_key) DO UPDATE SET status='pending',phone=EXCLUDED.phone,
             attempt_count=sms_notification_log.attempt_count+1,next_attempt_at=NULL,
             lease_until=NOW()+INTERVAL '2 minutes'
           WHERE sms_notification_log.status='pending'

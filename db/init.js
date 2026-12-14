@@ -1150,6 +1150,21 @@ async function syncMultiTenantUniqueConstraints() {
               CREATE UNIQUE INDEX IF NOT EXISTS uq_pppoe_users_tenant_username ON pppoe_users (tenant_id, username);`
       },
       {
+        // Profile upserts (pppoeController sync, settingsController sync)
+        // arbitrate on ON CONFLICT (tenant_id, name); the legacy global
+        // name unique must be replaced or same-name profiles collide
+        // across tenants and (router_id,name) had no arbiter at all.
+        tbl: "pppoe_profiles",
+        sql: `ALTER TABLE pppoe_profiles ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+              DELETE FROM pppoe_profiles p USING pppoe_profiles q
+               WHERE p.tenant_id = q.tenant_id AND p.name = q.name
+                 AND (COALESCE(p.updated_at,'epoch'::timestamptz), p.id)
+                   < (COALESCE(q.updated_at,'epoch'::timestamptz), q.id);
+              ALTER TABLE pppoe_profiles DROP CONSTRAINT IF EXISTS pppoe_profiles_name_key;
+              DROP INDEX IF EXISTS pppoe_profiles_name_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pppoe_profiles_tenant_name ON pppoe_profiles (tenant_id, name);`
+      },
+      {
         tbl: "pppoe_live_sessions",
         sql: `DO $$ DECLARE pk_name TEXT; pk_def TEXT;
               BEGIN
@@ -1235,6 +1250,30 @@ async function syncMultiTenantUniqueConstraints() {
                 END IF;
               END $$;
               CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease_tenant ON whatsapp_socket_lease (tenant_id);`
+      },
+      {
+        // Arbiters for upserts whose unique constraints only existed in
+        // manual migrations; ensure them at boot (dedupe first).
+        tbl: "pop_hotspot_bindings",
+        sql: `DELETE FROM pop_hotspot_bindings p USING pop_hotspot_bindings q
+               WHERE p.pop_id = q.pop_id
+                 AND (COALESCE(p.updated_at,'epoch'::timestamptz), p.id)
+                   < (COALESCE(q.updated_at,'epoch'::timestamptz), q.id);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pop_hotspot_bindings_pop ON pop_hotspot_bindings (pop_id);`
+      },
+      {
+        tbl: "reseller_billing_accounts",
+        sql: `DELETE FROM reseller_billing_accounts p USING reseller_billing_accounts q
+               WHERE p.reseller_id = q.reseller_id
+                 AND (COALESCE(p.wallet_balance,0), p.id)
+                   < (COALESCE(q.wallet_balance,0), q.id);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_reseller_billing_accounts_reseller ON reseller_billing_accounts (reseller_id);`
+      },
+      {
+        tbl: "pop_hotspot_packages",
+        sql: `DELETE FROM pop_hotspot_packages p USING pop_hotspot_packages q
+               WHERE p.pop_id = q.pop_id AND p.profile_key = q.profile_key AND p.id < q.id;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pop_hotspot_packages_pop_profile ON pop_hotspot_packages (pop_id, profile_key);`
       },
       {
         tbl: "whatsapp_connection_events",

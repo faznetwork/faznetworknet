@@ -107,7 +107,7 @@ async function syncFromRouter(options = {}) {
         `INSERT INTO pppoe_profiles
           (name, rate_limit, local_address, remote_address, session_timeout, idle_timeout, only_one, change_tcp_mss, comment, router_id, raw_config, synced_at, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,NOW(),NOW())
-         ON CONFLICT (name) DO UPDATE SET
+         ON CONFLICT (tenant_id, name) DO UPDATE SET
            rate_limit=EXCLUDED.rate_limit, local_address=EXCLUDED.local_address, remote_address=EXCLUDED.remote_address,
            session_timeout=EXCLUDED.session_timeout, idle_timeout=EXCLUDED.idle_timeout, only_one=EXCLUDED.only_one,
            change_tcp_mss=EXCLUDED.change_tcp_mss, comment=EXCLUDED.comment, router_id=EXCLUDED.router_id,
@@ -137,7 +137,7 @@ async function syncFromRouter(options = {}) {
           `INSERT INTO pppoe_users
             (username, password, profile, service, caller_id, disabled, comment, phone, local_address, remote_address, router_id, raw_config, expiry_date, status, synced_at, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::date,CASE WHEN $13::date IS NOT NULL AND $13::date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date THEN 'expired' ELSE 'active' END,NOW(),NOW())
-           ON CONFLICT (username) DO UPDATE SET
+           ON CONFLICT (tenant_id, username) DO UPDATE SET
              password=COALESCE(EXCLUDED.password, pppoe_users.password), profile=EXCLUDED.profile, service=EXCLUDED.service,
              caller_id=COALESCE(NULLIF(EXCLUDED.caller_id,''),pppoe_users.caller_id), disabled=EXCLUDED.disabled, comment=EXCLUDED.comment,
              phone=COALESCE(NULLIF(EXCLUDED.phone,''), pppoe_users.phone), local_address=EXCLUDED.local_address,
@@ -195,7 +195,7 @@ async function syncFromRouter(options = {}) {
                  ORDER BY CASE WHEN LOWER(profile_name)=LOWER($5) THEN 0 ELSE 1 END
                  LIMIT 1
                ) p ON TRUE
-               ON CONFLICT (username) DO NOTHING`,
+               ON CONFLICT (tenant_id, username) DO NOTHING`,
               [importedName, importedPhone, username, user.password || "", importedProfile, importedExpiry, routerId]
             );
             if (inserted.rowCount) summary.importedCustomers++;
