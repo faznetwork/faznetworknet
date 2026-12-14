@@ -1596,6 +1596,9 @@ async function syncRouterRemoteAccess() {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_port INTEGER",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_protocol VARCHAR(10) NOT NULL DEFAULT 'http'",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_brand VARCHAR(80)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_detected_port INTEGER",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_detected_protocol VARCHAR(10)",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_detected_at TIMESTAMPTZ",
       "ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS public_access_host VARCHAR(253)",
       "ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS temp_forward_port_range VARCHAR(20)",
       `CREATE TABLE IF NOT EXISTS public.router_temp_forwards (
