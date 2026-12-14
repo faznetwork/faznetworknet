@@ -1071,8 +1071,39 @@ async function syncMultiTenantUniqueConstraints() {
               CREATE UNIQUE INDEX IF NOT EXISTS uq_customers_tenant_phone ON customers (tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';`
       },
       {
+        // The packages upserts (packageController save/sync) arbitrate on
+        // ON CONFLICT (tenant_id, plan_name), so this exact non-partial
+        // unique index must exist. Dedupe exact (tenant_id, plan_name)
+        // duplicates first (keep the most recently updated row, repoint
+        // FK references to it) or index creation fails on a dirty table
+        // and every package save errors with "no unique or exclusion
+        // constraint matching the ON CONFLICT specification".
         tbl: "packages",
-        sql: `ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_plan_name_key;
+        sql: `ALTER TABLE packages ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+              DO $$
+              DECLARE dup RECORD;
+              BEGIN
+                FOR dup IN
+                  SELECT id, keeper_id FROM (
+                    SELECT id,
+                           FIRST_VALUE(id) OVER w AS keeper_id,
+                           ROW_NUMBER() OVER w AS rn
+                      FROM packages
+                    WINDOW w AS (PARTITION BY tenant_id, plan_name
+                                 ORDER BY updated_at DESC NULLS LAST, id DESC)
+                  ) ranked WHERE rn > 1
+                LOOP
+                  IF to_regclass('public.package_change_requests') IS NOT NULL THEN
+                    UPDATE package_change_requests SET current_package_id = dup.keeper_id WHERE current_package_id = dup.id;
+                    UPDATE package_change_requests SET requested_package_id = dup.keeper_id WHERE requested_package_id = dup.id;
+                  END IF;
+                  IF to_regclass('public.connection_requests') IS NOT NULL THEN
+                    UPDATE connection_requests SET package_id = dup.keeper_id WHERE package_id = dup.id;
+                  END IF;
+                  DELETE FROM packages WHERE id = dup.id;
+                END LOOP;
+              END $$;
+              ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_plan_name_key;
               DROP INDEX IF EXISTS packages_plan_name_key;
               CREATE UNIQUE INDEX IF NOT EXISTS uq_packages_tenant_plan_name ON packages (tenant_id, plan_name);`
       },
@@ -1213,10 +1244,19 @@ async function syncMultiTenantUniqueConstraints() {
     ];
 
     for (const op of ops) {
-      const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${op.tbl}`]);
-      if (probe.rows[0]?.t) {
-        await db.query(op.sql);
-        result.updated.push(op.tbl);
+      // Per-table isolation: one table's failure (e.g. legacy duplicates
+      // blocking a unique index) must not skip the remaining tables —
+      // a skipped packages op leaves package upserts without their
+      // ON CONFLICT arbiter index.
+      try {
+        const probe = await db.query("SELECT to_regclass($1) AS t", [`public.${op.tbl}`]);
+        if (probe.rows[0]?.t) {
+          await db.query(op.sql);
+          result.updated.push(op.tbl);
+        }
+      } catch (opError) {
+        console.warn(`[Database] Multi-tenant unique sync failed for ${op.tbl}:`, opError.message);
+        (result.failed ||= []).push(op.tbl);
       }
     }
     return result;
