@@ -648,6 +648,14 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
                 expiration_date = $3::date,
                 paid_until = $3::date,
                 last_paid_at = NOW(),
+                fup_throttled = FALSE,
+                fup_throttled_at = NULL,
+                fup_active_profile = NULL,
+                fup_warned_at = NULL,
+                fup_warn_only_sent_at = NULL,
+                fup_manual_forced = FALSE,
+                fup_cycle_bytes = 0,
+                fup_cycle_start = NULL,
                 updated_at = NOW()
           WHERE id = $1`,
         [customer.id, activeProfile, nextExpiry]

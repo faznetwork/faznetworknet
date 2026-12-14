@@ -515,6 +515,15 @@ async function updateUser(req, res) {
       disabled: normalizeBoolean(req.body.disabled)
     };
     if (!data.profile) return res.status(400).json({ success: false, error: "Profile is required." });
+    // An active FUP-throttled customer must keep the exact throttle profile.
+    // This admin PPPoE edit must not silently restore full speed and fight
+    // the FUP evaluator into another reconnect loop.
+    const tenantId = require("../services/tenantContext").getCurrentTenantId();
+    const fupRow = (await db.query(
+      "SELECT fup_throttled,fup_active_profile,fup_override_mode,fup_custom_throttle_profile,status,expiration_date FROM customers WHERE LOWER(username)=LOWER($1) AND tenant_id=$2 LIMIT 1",
+      [username, tenantId]
+    )).rows[0];
+    if (fupRow) data.profile = require("../services/fupService").resolveRouterProfile(fupRow, data.profile);
     await mikrotikService.updateSecret(username, data);
     await syncFromRouter();
     res.json({ success: true, message: "PPPoE user updated and synchronized." });

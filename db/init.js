@@ -1517,8 +1517,23 @@ async function syncFupColumns() {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_manual_forced BOOLEAN NOT NULL DEFAULT FALSE",
       "ALTER TABLE packages ADD COLUMN IF NOT EXISTS fup_action_mode VARCHAR(20) NOT NULL DEFAULT 'throttle'",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_custom_action_mode VARCHAR(20)",
-      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ"
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120)"
     ]) await db.query(sql);
+    // Backfill legacy throttled rows so panel/router syncs can preserve the
+    // exact FUP profile before the next evaluator transition rewrites it.
+    await db.query(`
+      UPDATE customers c
+         SET fup_active_profile = COALESCE(
+           NULLIF(CASE WHEN c.fup_override_mode = 'custom' THEN c.fup_custom_throttle_profile ELSE NULL END, ''),
+           (SELECT pk.fup_throttle_profile
+              FROM packages pk
+             WHERE pk.tenant_id = c.tenant_id
+               AND (LOWER(pk.plan_name) = LOWER(c.package_name) OR LOWER(pk.profile_name) = LOWER(c.profile))
+             ORDER BY pk.id ASC LIMIT 1)
+         )
+       WHERE c.fup_throttled = TRUE AND c.fup_active_profile IS NULL
+    `);
   } catch (error) {
     result.error = error.message;
     console.warn("[Database] FUP sync failed:", error.message);

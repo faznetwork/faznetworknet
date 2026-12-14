@@ -200,3 +200,23 @@ test("advisory lock held by another instance: whole pass skipped, nothing read",
   assert.equal(calls.countersUpserts.length, 0);
   assert.equal(calls.dailyUpserts.length, 0);
 });
+
+test("FUP reconnect does not oscillate usage: repeated same-session samples add only the delta", async () => {
+  // A normal -> throttled transition kicks the PPPoE session once. The first
+  // sample after reconnect counts the new session's counters; later samples
+  // in that same session must NOT keep re-adding the whole counter (which
+  // would inflate usage and make the cap oscillate around 100%).
+  const state = makeDb({
+    customers: [{ id: 1, username: "user1" }],
+    prevCounters: { 1: { download_bytes: 9000, upload_bytes: 8000, session_id: "s1", interface_name: "<pppoe-user1>" } },
+  });
+  const first = loadCollector(state.db, makeLive({ user1: liveRow({ downloadBytes: 100, uploadBytes: 50, bytesOut: 100, bytesIn: 50, sessionId: "s2" }) }));
+  await first.collectCustomerUsage();
+  assert.equal(state.calls.dailyUpserts.length, 1);
+  assert.deepEqual([state.calls.dailyUpserts[0].download, state.calls.dailyUpserts[0].upload], [100, 50]);
+
+  const second = loadCollector(state.db, makeLive({ user1: liveRow({ downloadBytes: 150, uploadBytes: 80, bytesOut: 150, bytesIn: 80, sessionId: "s2" }) }));
+  await second.collectCustomerUsage();
+  assert.equal(state.calls.dailyUpserts.length, 2);
+  assert.deepEqual([state.calls.dailyUpserts[1].download, state.calls.dailyUpserts[1].upload], [50, 30]);
+});
