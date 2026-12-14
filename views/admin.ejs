@@ -80,10 +80,9 @@
             <li class="menu-item">
                 <a href="/admin/connection-requests" data-view-target="view-connection-requests"><i class="bi bi-person-plus"></i> <span data-key="connection_requests">Connection Requests</span></a>
             </li>
-
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-people"></i> <span data-key="customer">Customer</span>
+                    <i class="bi bi-people"></i> <span data-key="menu_customers">Customers</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
@@ -99,64 +98,54 @@
                     <li><a href="/admin/customers/due"><span data-key="due_collection">Due Collection</span></a></li>
                 </ul>
             </li>
-
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-bar-chart"></i> <span data-key="report">Report</span>
+                    <i class="bi bi-journal-check"></i> <span data-key="menu_billing_accounts">Billing &amp; Accounts</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/reports/usage" data-rbac-roles="super_admin,tenant_admin,admin,staff"><i class="bi bi-graph-up-arrow me-2"></i><span data-key="usage_analytics">Usage Analytics</span></a></li>
-                    <li><a href="/admin/reports/growth-churn"><i class="bi bi-graph-down-arrow me-2"></i><span data-key="growth_churn_report">Growth / Churn</span></a></li>
-                    <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
-                    <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
-                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
-                    <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span data-key="expense_sheet">Expense Sheet</span></a></li>
-                    <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span data-key="ipdr_btrc_reports">IPDR &amp; BTRC Reports</span></a></li>
-                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-credit-card"></i> <span data-key="payments">Payments</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul class="submenu">
+                            <li><a href="/admin/payments/all"><i class="bi bi-list-ul me-2"></i><span data-key="all_payments">All Payments</span></a></li>
+                            <li><a href="/admin/payments/pppoe"><i class="bi bi-person-check me-2"></i><span data-key="pppoe_payments">PPPoE Payments</span></a></li>
+                            <li><a href="/admin/payments/hotspot"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_payments">Hotspot Payments</span></a></li>
+                            <li><a href="/admin/payments/bkash"><span data-key="bkash_payments">bKash Payments</span></a></li>
+                            <li><a href="/admin/payments/nagad"><span data-key="nagad_payments">Nagad Payments</span></a></li>
+                            <li><a href="/admin/payments/rocket"><span data-key="rocket_payments">Rocket Payments</span></a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-journal-check"></i> <span data-key="accounts">Accounts</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul class="submenu">
+                            <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
+                            <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
+                            <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
+                            <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
+                            <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-wallet2"></i> <span data-key="expenses">Expenses</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul class="submenu">
+                            <li><a href="/admin/expenses/add"><span data-key="add_expenses">Add Expenses</span></a></li>
+                            <li><a href="/admin/expenses/all"><span data-key="all_expenses">All Expenses</span></a></li>
+                            <li><a href="/admin/expenses/report"><span data-key="expenses_report">Expenses Report</span></a></li>
+                        </ul>
+                    </li>
+                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-journal-check"></i> <span data-key="accounts">Accounts</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
-                    <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
-                    <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
-                    <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
-                    <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
-                </ul>
-            </li>
-
-            <li class="menu-item">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-credit-card"></i> <span data-key="payments">Payments</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/payments/all"><i class="bi bi-list-ul me-2"></i><span data-key="all_payments">All Payments</span></a></li>
-                    <li><a href="/admin/payments/pppoe"><i class="bi bi-person-check me-2"></i><span data-key="pppoe_payments">PPPoE Payments</span></a></li>
-                    <li><a href="/admin/payments/hotspot"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_payments">Hotspot Payments</span></a></li>
-                    <li><a href="/admin/payments/bkash"><span data-key="bkash_payments">bKash Payments</span></a></li>
-                    <li><a href="/admin/payments/nagad"><span data-key="nagad_payments">Nagad Payments</span></a></li>
-                    <li><a href="/admin/payments/rocket"><span data-key="rocket_payments">Rocket Payments</span></a></li>
-                </ul>
-            </li>
-
-                        <li class="menu-item api-webhooks-menu">
-                <button class="dropdown-toggle" type="button" aria-expanded="false" aria-controls="api-webhooks-submenu" onclick="toggleSubmenu(event, this); return false;">
-                    <i class="bi bi-braces-asterisk"></i> <span data-key="api_webhooks">API &amp; Webhooks</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
-                </button>
-                <ul id="api-webhooks-submenu" class="submenu" aria-label="API and webhook settings">
-                    <li><a href="/admin/settings/payment-webhooks" data-settings-nav="payments"><i class="bi bi-wallet2 me-2"></i><span data-key="payment_webhooks">Payment Webhooks</span></a></li>
-                    <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
-                </ul>
-            </li>
-
-<li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                     <i class="bi bi-wifi"></i> <span data-key="hotspot">Hotspot</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
@@ -172,44 +161,19 @@
                     <li><a href="/admin/hotspot/vouchers/manage"><span data-key="vouchers_cleanup">Vouchers &amp; Cleanup</span></a></li>
                 </ul>
             </li>
-
-            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin">
-                <a href="/admin/audit-logs"><i class="bi bi-journal-text"></i><span data-key="audit_logs">Audit Logs</span></a>
-            </li>
-            <% if (isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %>
-            <li class="menu-item" data-rbac-roles="super_admin">
-                <a href="/admin/live-logs"><i class="bi bi-terminal"></i><span data-key="live_server_console">Live Server Console</span></a>
-            </li>
-            <% } %>
-
-            <li class="menu-item general-settings-menu">
-                <button class="dropdown-toggle general-settings-toggle" type="button" aria-expanded="false" aria-controls="general-settings-submenu" onclick="toggleSubmenu(event, this); return false;">
-                    <i class="bi bi-sliders2-vertical"></i><span data-key="general_settings">General Settings</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
-                </button>
-                <ul id="general-settings-submenu" class="submenu general-settings-submenu" aria-label="General Settings sections">
-                    <li><a href="/admin/settings/brand-identity" data-settings-nav="brand"><i class="bi bi-palette me-2"></i><span data-key="brand_identity">Brand &amp; Identity</span></a></li>
-                    <li><a href="/admin/settings/billing-expiry" data-settings-nav="billing"><i class="bi bi-calendar2-check me-2"></i><span data-key="billing_expiry">Billing &amp; Expiry</span></a></li>
-                    
-                    <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span data-key="sms_alerts">SMS &amp; Alerts</span></a></li>
-                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Hotspot &amp; Captive Portal</span></a></li>
-                    <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
-                    
-                </ul>
-            </li>
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-gear-wide-connected"></i> <span data-key="core_system">Core System</span>
+                    <i class="bi bi-hdd-network"></i> <span data-key="menu_network_olt">Network &amp; OLT</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
                     <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-hdd-network me-2"></i><span data-key="devices">MikroTik Devices</span></a></li>
-                    <li><a href="/admin/packages"><span data-key="plan_packages">Plan & Packages</span></a></li>
                     <li><a href="/admin/network/ip-pools"><span data-key="ip_pools">IP Pools</span></a></li>
+                    <li><a href="/admin/packages"><span data-key="plan_packages">Plan & Packages</span></a></li>
                     <li data-rbac-roles="super_admin,admin">
                         <button class="dropdown-toggle" type="button" onclick="toggleSubmenu(event, this)" aria-expanded="false" aria-controls="olt-management-submenu">
-                            <i class="bi bi-diagram-3 me-2"></i> <span data-key="olt_management">OLT Management</span>
-                            <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                            <i class="bi bi-diagram-3"></i> <span data-key="olt_management">OLT Management</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                         </button>
                         <ul id="olt-management-submenu" class="submenu" aria-label="OLT Management sections">
                             <li><a href="/admin/olt/overview"><i class="bi bi-speedometer2 me-2"></i><span data-key="olt_overview">Overview &amp; System Info</span></a></li>
@@ -230,33 +194,32 @@
                         </ul>
                     </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
-                    <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
-                    <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
-                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
+                    <li><a href="/admin/network/maps"><i class="bi bi-map me-2"></i><span data-key="google_map">Google Maps</span></a></li>
                 </ul>
             </li>
-
-            <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %>
-            <li class="menu-item" data-rbac-roles="super_admin">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-shield-lock"></i> <span data-key="vpn_server">VPN Server</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li>
-                    <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
-                </ul>
-            </li>
-            <% } %>
-
             <li class="menu-item">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-person-gear"></i> <span data-key="account_support">Account & Support</span>
+                    <i class="bi bi-bar-chart"></i> <span data-key="menu_reports">Reports</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/account/dashboard"><span data-key="account_dashboard">Dashboard</span></a></li>
-                    <li><a href="/admin/account/manage"><span data-key="manage">Manage</span></a></li>
+                    <li><a href="/admin/reports/usage" data-rbac-roles="super_admin,tenant_admin,admin,staff"><i class="bi bi-graph-up-arrow me-2"></i><span data-key="usage_analytics">Usage Analytics</span></a></li>
+                    <li><a href="/admin/reports/growth-churn"><i class="bi bi-graph-down-arrow me-2"></i><span data-key="growth_churn_report">Growth / Churn</span></a></li>
+                    <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
+                    <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
+                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
+                    <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span data-key="expense_sheet">Expense Sheet</span></a></li>
+                    <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span data-key="ipdr_btrc_reports">IPDR &amp; BTRC Reports</span></a></li>
+                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
+                    <li><a href="/admin/reports/vat-return" data-rbac-roles="super_admin,admin"><i class="bi bi-receipt me-2"></i><span data-key="vat_return">VAT Return</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item">
+                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-headset"></i> <span data-key="menu_support_operations">Support &amp; Operations</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                </button>
+                <ul class="submenu">
                     <li>
                         <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
                             <i class="bi bi-headset"></i> <span data-key="support">Support</span>
@@ -270,65 +233,68 @@
                             <li><a href="/admin/mac-reset-requests"><span data-key="mac_reset_requests">MAC Reset Requests</span></a></li>
                         </ul>
                     </li>
+                    <li><a href="/admin/operations/stock-inventory"><i class="bi bi-box-seam me-2"></i><span data-key="stock_inventory">Stock Inventory</span></a></li>
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-person-badge"></i> <span data-key="human_resource">Human Resource</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul class="submenu">
+                            <li><a href="/admin/hr/departments"><span data-key="department">Department</span></a></li>
+                            <li><a href="/admin/hr/employees"><span data-key="all_employees">All Employees</span></a></li>
+                            <li><a href="/admin/hr/employees/added"><span data-key="added_employees">Added Employees</span></a></li>
+                        </ul>
+                    </li>
+                    <li><a href="/admin/account/dashboard"><span data-key="account_dashboard">Dashboard</span></a></li>
+                    <li><a href="/admin/account/manage"><span data-key="manage">Manage</span></a></li>
                 </ul>
             </li>
-
-            <li class="menu-item">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-wallet2"></i> <span data-key="expenses">Expenses</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Add Expenses</span></a></li>
-                    <li><a href="/admin/expenses/all"><span data-key="all_expenses">All Expenses</span></a></li>
-                    <li><a href="/admin/expenses/report"><span data-key="expenses_report">Expenses Report</span></a></li>
-                </ul>
-            </li>
-
-            <li class="menu-item">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-person-badge"></i> <span data-key="human_resource">Human Resource</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/hr/departments"><span data-key="department">Department</span></a></li>
-                    <li><a href="/admin/hr/employees"><span data-key="all_employees">All Employees</span></a></li>
-                    <li><a href="/admin/hr/employees/added"><span data-key="added_employees">Added Employees</span></a></li>
-                </ul>
-            </li>
-
-            <li class="menu-item">
-                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-geo-alt"></i> <span data-key="live_tracking">Live Tracking</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/network/maps"><i class="bi bi-map me-2"></i><span data-key="google_map">Google Maps</span></a></li>
-                </ul>
-            </li>
-
             <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
                 <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-person-vcard"></i> <span data-key="user_reseller">User & Reseller</span>
+                    <i class="bi bi-person-vcard"></i> <span data-key="menu_resellers">Resellers</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/resellers/sub-staff"><span data-key="sub_staff">Sub-Staff</span></a></li>
-                </ul>
-            </li>
-
-            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
-                <button class="dropdown-toggle" type="button" onclick="toggleSubmenu(event, this)" aria-expanded="false">
-                    <i class="bi bi-diagram-3"></i> <span data-key="reseller_pop_management">Reseller &amp; POP Management</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span data-key="pop_management">POP Management</span></a></li>
                     <li><a href="/admin/resellers/accounts"><i class="bi bi-people me-2"></i><span data-key="reseller_accounts_access">Reseller Accounts &amp; Access</span></a></li>
+                    <li><a href="/admin/resellers/sub-staff"><span data-key="sub_staff">Sub-Staff</span></a></li>
+                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span data-key="pop_management">POP Management</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item">
+                <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-gear"></i> <span data-key="menu_settings">Settings</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                </button>
+                <ul class="submenu">
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-sliders2-vertical"></i> <span data-key="general_settings">General Settings</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul id="general-settings-submenu" class="submenu">
+                            <li><a href="/admin/settings/brand-identity" data-settings-nav="brand"><i class="bi bi-palette me-2"></i><span data-key="brand_identity">Brand &amp; Identity</span></a></li>
+                            <li><a href="/admin/settings/billing-expiry" data-settings-nav="billing"><i class="bi bi-calendar2-check me-2"></i><span data-key="billing_expiry">Billing &amp; Expiry</span></a></li>
+                            <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span data-key="sms_alerts">SMS &amp; Alerts</span></a></li>
+                            <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Hotspot &amp; Captive Portal</span></a></li>
+                            <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
+                            <i class="bi bi-braces-asterisk"></i> <span data-key="api_webhooks">API &amp; Webhooks</span>
+                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
+                        </button>
+                        <ul id="api-webhooks-submenu" class="submenu">
+                            <li><a href="/admin/settings/payment-webhooks" data-settings-nav="payments"><i class="bi bi-wallet2 me-2"></i><span data-key="payment_webhooks">Payment Webhooks</span></a></li>
+                            <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
+                        </ul>
+                    </li>
+                    <li data-rbac-roles="super_admin,tenant_admin"><a href="/admin/audit-logs"><i class="bi bi-journal-text me-2"></i><span data-key="audit_logs">Audit Logs</span></a></li>
+                    <% if (isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
+                    <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li><li data-rbac-roles="super_admin"><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
                 </ul>
             </li>
         </ul>
-
         <div class="drawer-account">
             <div class="drawer-account-user d-md-none">
                 <i class="bi bi-person-circle"></i>
@@ -1396,7 +1362,7 @@
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/admin-app.js?v=olt-vlan-20261215"></script>
-    <script src="/js/rbac-sidebar.js?v=phase2-shell-20261214" defer></script>
+    <script src="/js/rbac-sidebar.js?v=sidebar-groups-20261215" defer></script>
     
 
     <!-- Dedicated MikroTik router onboarding; does not modify the shared Core connection or customer records. -->

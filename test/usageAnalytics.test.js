@@ -171,7 +171,7 @@ test("usage analytics route, sidebar entry, shortcuts and SPA registration exist
 
   const admin = (fs.readFileSync(path.join(root, "views", "admin.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   // Top item under Report in the sidebar.
-  const reportMenu = admin.indexOf('data-key="report"');
+  const reportMenu = admin.indexOf('data-key="menu_reports"');
   const usageLink = admin.indexOf('href="/admin/reports/usage"');
   const collectionLink = admin.indexOf('href="/admin/reports/collection"');
   assert.ok(reportMenu > 0 && usageLink > reportMenu && usageLink < collectionLink,

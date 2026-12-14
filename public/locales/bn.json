@@ -868,5 +868,12 @@
   "olt_no_vlans": "কোনো VLAN পাওয়া যায়নি।",
   "olt_unsupported_note": "এই V-SOL OLT Web UI-তে Enable / Disable ও Reset / Deregister নেই। Reboot ONU শুধু নির্ধারিত রিবুট সেভ করে।",
   "olt_reboot_onu_msg": "এই V-SOL-এ সাথে সাথে ONU রিবুট নেই। এই ONU-র জন্য নির্ধারিত রিবুট সেভ করবেন?",
-  "olt_vlan_setup_msg": "এই ONU-র সার্ভিস VLAN প্রোফাইল সেট করা হবে। ONU আবার সংযোগ নিতে পারে।"
+  "olt_vlan_setup_msg": "এই ONU-র সার্ভিস VLAN প্রোফাইল সেট করা হবে। ONU আবার সংযোগ নিতে পারে।",
+  "menu_customers": "গ্রাহক",
+  "menu_billing_accounts": "বিলিং ও হিসাব",
+  "menu_network_olt": "নেটওয়ার্ক ও OLT",
+  "menu_reports": "রিপোর্ট",
+  "menu_support_operations": "সাপোর্ট ও অপারেশন",
+  "menu_resellers": "রিসেলার",
+  "menu_settings": "সেটিংস"
 }
