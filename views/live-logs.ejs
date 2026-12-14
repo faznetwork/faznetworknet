@@ -15,7 +15,7 @@
         <h1>Live Server Console</h1>
         <p class="subtitle">Recent in-memory server output and live events. History resets when the process restarts.</p>
       </div>
-      <a class="back-link" href="/admin/dashboard">← Back to Admin</a>
+      <a class="back-link" href="/admin/dashboard" data-admin-back data-admin-back-fallback="/admin/dashboard">← Back to Admin</a>
     </header>
     <section class="console-card" aria-label="Live server logs">
       <div class="deployment-header" aria-label="Deployment status">
@@ -58,6 +58,7 @@
       <p class="footnote">Displayed log lines are redacted for common credential patterns. “Clear” only clears this browser view; it does not alter server logs.</p>
     </section>
   </main>
+  <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
   <script src="/js/live-logs.js" defer></script>
 </body>
 </html>
