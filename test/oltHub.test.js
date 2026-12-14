@@ -130,7 +130,7 @@ test('hub routes are admin-only; destructive writes need typed confirm + audit',
   assert.match(ui, /oltOnuDrawer/);
   assert.match(ui, /typedWord:'REBOOT'/);
   assert.match(ui, /typedWord:'RESET'/);
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-submenu-20261215'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-drawer-20261215'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   for (const key of ['olt_system_info', 'olt_alarms', 'olt_pon_ports', 'olt_reboot_onu', 'olt_deregister_onu']) {
@@ -221,4 +221,22 @@ test('OLT sidebar sub-menus, routes, RBAC guard, setup-pppoe wiring, i18n', () =
     assert.ok(bn[key], 'bn ' + key);
   }
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
+});
+
+test('ONU drawer overflow wrap + Access ONU error wording en/bn', () => {
+  const ui = read('public/js/admin-app.js');
+  assert.match(ui, /id="oltOnuDrawer" style="width:min\(480px,100vw\)/);
+  assert.match(ui, /offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"/);
+  assert.match(ui, /oltOnuDrawerStatus" class="small mt-3 text-break"/);
+  assert.match(ui, /alert alert-danger py-2 mb-0 text-break/);
+  assert.match(ui, /flex-shrink-0.*text-end text-break|text-end text-break/);
+  assert.match(ui, /olt_access_no_port/);
+  assert.match(ui, /ONU \/ router/);
+  const en = JSON.parse(read('public/locales/en.json'));
+  const bn = JSON.parse(read('public/locales/bn.json'));
+  assert.match(en.olt_access_no_port, /ONU \/ router/);
+  assert.doesNotMatch(en.olt_access_no_port, /customer router/);
+  assert.match(bn.olt_access_no_port, /ONU \/ রাউটারে/);
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=olt-drawer-20261215'));
 });

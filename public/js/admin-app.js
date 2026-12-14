@@ -1021,18 +1021,24 @@
                 const d=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/router-remote/'+kind,{
                     method:'POST',headers:{'Content-Type':'application/json'},
                     body:JSON.stringify(kind==='temp-link'?{ttlMinutes:30}:{}),timeout:30000});
-                if(!d||d.success===false)throw new Error(d?.message||'Access ONU failed.');
+                if(!d||d.success===false){
+                    const raw=d?.message||'Access ONU failed.';
+                    const msg=d?.code==='ROUTER_REMOTE_NO_PORT'
+                        ?mt('olt_access_no_port','Customer is online at {{ip}}, but Remote Web Management is not responding on common ports. Enable remote management on the ONU / router, then try again.').replace('{{ip}}',d.liveIp||'')
+                        :raw.replace(/customer router/gi,'ONU / router');
+                    throw new Error(msg);
+                }
                 const url=d.directUrl||d.tempForward?.url||null;
                 if(url){
                     if(win)win.location.href=url;else window.open(url,'_blank','noopener');
-                    status('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span> <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener" class="text-break">'+escapeHtml(url)+'</a>');
+                    status('<div class="alert alert-success py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_action_done','Done.'))+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener" class="text-break">'+escapeHtml(url)+'</a></div>');
                 }else{
                     if(win)win.close();
-                    status('<span class="text-warning">'+escapeHtml(d.message||mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</span>');
+                    status('<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml((d.message||mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.')).replace(/customer router/gi,'ONU / router'))+'</div>');
                 }
             }catch(error){
                 if(win)win.close();
-                status('<span class="text-danger">'+escapeHtml(error.message||'Access ONU failed.')+'</span>');
+                status('<div class="alert alert-danger py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(error.message||'Access ONU failed.')+'</div>');
             }
         }
         function oltSetupPppoeModal(deviceId,onuId,onuMac,customerUsername,status){
@@ -1085,8 +1091,8 @@
         async function oltOnuDrawer(deviceId,onuId,onuMac,customerLabel,customerId,customerUsername){
             document.getElementById('oltOnuDrawer')?.remove();
             const wrap=document.createElement('div');
-            wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(440px,100vw)"><div class="offcanvas-header"><h5 class="offcanvas-title font-monospace">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
-                +'<div class="offcanvas-body"><div class="small text-muted mb-2">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
+            wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(480px,100vw);--bs-offcanvas-width:min(480px,100vw)"><div class="offcanvas-header px-3 px-sm-4"><h5 class="offcanvas-title font-monospace text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
+                +'<div class="offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"><div class="small text-muted mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
                 +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
                 +'<hr><div class="d-flex flex-wrap gap-2">'
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn">'+escapeHtml(mt('olt_reboot_onu','Reboot ONU'))+'</button>'
@@ -1097,7 +1103,7 @@
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_access_onu','Access ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn"'+(customerId?'':' disabled title="'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'"')+'>'+escapeHtml(mt('olt_temp_link','ONU Temp Link'))+'</button>'
                 +'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access ONU.'))+'</div>')
-                +'<div id="oltOnuDrawerStatus" class="small mt-3" role="status"></div></div></div>';
+                +'<div id="oltOnuDrawerStatus" class="small mt-3 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
             if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
@@ -1122,10 +1128,10 @@
                 const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu-detail?onuId='+encodeURIComponent(onuId),{timeout:20000});
                 if(!d||d.success===false)throw new Error(d?.message||'OLT request failed.');
                 const o=d.onu||{};
-                const row=(label,value)=>'<div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">'+escapeHtml(label)+'</span><strong>'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
+                const row=(label,value)=>'<div class="d-flex justify-content-between align-items-start gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">'+escapeHtml(label)+'</span><strong class="text-end text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
                 const body=document.getElementById('oltOnuDrawerBody');
                 if(body)body.innerHTML=o.found===false
-                    ?'<div class="alert alert-warning py-2 mb-0">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
+                    ?'<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
                     :row('PON',o.ponPort)+row('MAC',o.onuMac)+row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
                      +row(mt('olt_tx','TX Power'),o.txPowerDbm!=null?o.txPowerDbm+' dBm':null)
                      +row(mt('olt_distance','Distance'),o.distanceM!=null?o.distanceM+' m':null)
@@ -1134,7 +1140,7 @@
                      +row(mt('olt_bias','TX Bias'),o.biasMa!=null?o.biasMa+' mA':null);
             }catch(error){
                 const body=document.getElementById('oltOnuDrawerBody');
-                if(body)body.innerHTML='<div class="alert alert-danger py-2 mb-0">'+escapeHtml(error.message||'OLT request failed.')+'</div>';
+                if(body)body.innerHTML='<div class="alert alert-danger py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(error.message||'OLT request failed.')+'</div>';
             }
         }
         function oltRxBadgeHtml(rxPowerDbm,status){

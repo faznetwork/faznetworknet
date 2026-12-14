@@ -855,6 +855,7 @@
   "olt_access_onu": "Access ONU",
   "olt_temp_link": "ONU Temp Link",
   "olt_access_needs_customer": "Bind a customer to this ONU first to use Access ONU.",
+  "olt_access_no_port": "Customer is online at {{ip}}, but Remote Web Management is not responding on common ports. Enable remote management on the ONU / router, then try again.",
   "olt_unverified_note": "Sent to the OLT. This action is not live-verified yet; check the ONU after a minute.",
   "olt_onu_count": "ONUs"
 }
