@@ -320,6 +320,22 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     // as Basic and the Netis router answered 400).
     // Race cover: an asset sent as Basic before the challenge was
     // stored gets 400/401 from a Digest router — retry once as Digest.
+    // Browser may send cached Basic before any challenge is stored for
+    // this session (new session / server restart): a Digest router
+    // answers 400, never 401, so the challenge is never learned.
+    // Probe once without credentials to learn it, then retry as Digest.
+    if (Number(out.status) >= 400 && basicCreds
+        && /^Basic\s/i.test(headers.authorization || '')
+        && !svc.getDigestChallenge(session.id)) {
+      const probeHeaders = { ...headers };
+      delete probeHeaders.authorization;
+      delete probeHeaders['content-length'];
+      const probe = await tunnelRequest(session, { method: 'GET', path: '/', headers: probeHeaders, body: null });
+      if (challengeOf(probe)) {
+        svc.storeDigestChallenge(session.id,
+          Object.entries(probe.headers || {}).find(([k]) => String(k).toLowerCase() === 'www-authenticate')?.[1]);
+      }
+    }
     if (Number(out.status) >= 400 && basicCreds
         && /^Basic\s/i.test(headers.authorization || '')
         && svc.getDigestChallenge(session.id) && applyDigest()) {

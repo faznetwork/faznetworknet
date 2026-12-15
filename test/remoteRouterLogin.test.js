@@ -247,6 +247,7 @@ test('digest router: challenge converted to Basic, proxy computes valid Digest f
     seen.push(req);
     const reply = (status, headers, body) => ({ status, headers, body: Buffer.from(body).toString('base64') });
     const auth = req.headers.authorization || '';
+    if (/^Basic\s/i.test(auth)) return reply(400, { 'content-type': 'text/html' }, 'bad request');
     if (!/^Digest\s/i.test(auth)) {
       nonceSeq += 1;
       return reply(401, {
@@ -283,6 +284,11 @@ test('digest router: challenge converted to Basic, proxy computes valid Digest f
     req.on('error', reject); req.end();
   });
   try {
+    // Cached Basic before any challenge stored (new session): router
+    // 400s Basic; proxy must probe, learn Digest challenge, retry.
+    const cached = await call({ authorization: 'Basic ' + Buffer.from('admin:secret').toString('base64') });
+    assert.equal(cached.status, 200, 'cached Basic with no stored challenge still logs in via probe');
+    svc.clearDigestChallenge(71);
     const challenge = await call({});
     assert.equal(challenge.status, 401);
     assert.equal(challenge.headers['www-authenticate'], 'Basic realm="Router Login"',
@@ -292,7 +298,7 @@ test('digest router: challenge converted to Basic, proxy computes valid Digest f
     assert.equal(ok.status, 200);
     assert.match(ok.body.toString(), /digest admin ok/);
     const sent = seen[seen.length - 1].headers.authorization;
-    assert.match(sent, /^Digest username="admin", realm="Router", nonce="nonce1", uri="\/"/,
+    assert.match(sent, /^Digest username="admin", realm="Router", nonce="nonce[0-9]+", uri="\/"/,
       'proxy computed Digest for exact router path /');
     // Stale nonce: router challenges again, proxy retries automatically
     // with the Basic credentials already in hand.
