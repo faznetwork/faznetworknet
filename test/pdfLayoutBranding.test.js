@@ -44,24 +44,36 @@ function isPdf(buf) {
 function hasEmbeddedImage(buf) {
   return buf.includes(Buffer.from("/Subtype /Image"));
 }
-function extractPdfText(buf) {
-  let text = "", pos = 0;
+// Inflated stream bodies, sliced by each stream dictionary's /Length.
+// Slicing up to "endstream" and trimming trailing CR/LF is wrong: the
+// compressed data itself may end in a CR/LF byte, and trimming it makes
+// inflate fail ("unexpected end of file") so the whole page text vanishes.
+function inflatedStreams(buf) {
+  const out = [];
+  let pos = 0;
   while (true) {
-    const sIdx = buf.indexOf(Buffer.from("stream"), pos);
+    const sIdx = buf.indexOf(Buffer.from("\nstream"), pos);
     if (sIdx < 0) break;
-    let start = sIdx + 6;
+    let start = sIdx + 7;
     if (buf[start] === 13) start++;
     if (buf[start] === 10) start++;
+    const dict = buf.slice(Math.max(0, sIdx - 512), sIdx).toString("latin1");
+    const lengths = [...dict.matchAll(/\/Length (\d+)(?!\s+\d+\s+R)/g)];
+    const lenMatch = lengths.length ? lengths[lengths.length - 1] : null;
     const eIdx = buf.indexOf(Buffer.from("endstream"), start);
     if (eIdx < 0) break;
-    let end = eIdx;
-    if (buf[end - 1] === 10) end--;
-    if (buf[end - 1] === 13) end--;
+    const end = lenMatch ? start + Number(lenMatch[1]) : eIdx;
     try {
-      const dec = zlib.inflateSync(buf.slice(start, end)).toString("latin1");
-      for (const m of dec.matchAll(/<([0-9a-fA-F]+)>/g)) text += Buffer.from(m[1], "hex").toString("latin1");
+      out.push(zlib.inflateSync(buf.slice(start, end)).toString("latin1"));
     } catch (_) { /* not a flate stream */ }
     pos = eIdx + 9;
+  }
+  return out;
+}
+function extractPdfText(buf) {
+  let text = "";
+  for (const dec of inflatedStreams(buf)) {
+    for (const m of dec.matchAll(/<([0-9a-fA-F]+)>/g)) text += Buffer.from(m[1], "hex").toString("latin1");
   }
   return text;
 }
@@ -71,20 +83,8 @@ function extractPdfText(buf) {
 // reading order (number above ISSUE DATE above PAYMENT DATE above the badge).
 function textPositions(buf) {
   const out = [];
-  let pos = 0;
-  while (true) {
-    const sIdx = buf.indexOf(Buffer.from("stream"), pos);
-    if (sIdx < 0) break;
-    let start = sIdx + 6;
-    if (buf[start] === 13) start++;
-    if (buf[start] === 10) start++;
-    const eIdx = buf.indexOf(Buffer.from("endstream"), start);
-    if (eIdx < 0) break;
-    let end = eIdx;
-    if (buf[end - 1] === 10) end--;
-    if (buf[end - 1] === 13) end--;
+  for (const dec of inflatedStreams(buf)) {
     try {
-      const dec = zlib.inflateSync(buf.slice(start, end)).toString("latin1");
       let cur = null;
       for (const line of dec.split("\n")) {
         const tm = line.match(/^1 0 0 1 ([-\d.]+) ([-\d.]+) Tm\s*$/);
@@ -104,7 +104,6 @@ function textPositions(buf) {
       }
       if (cur && cur.text) out.push(cur);
     } catch (_) { /* not a flate stream */ }
-    pos = eIdx + 9;
   }
   return out.map((p) => ({ ...p, topY: 841.89 - p.baseline }));
 }
