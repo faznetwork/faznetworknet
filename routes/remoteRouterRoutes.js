@@ -314,7 +314,21 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
         }
       }
     }
-    if (Number(out.status) !== 401) svc.clearDigestChallenge(session.id);
+    // Do NOT clear the challenge on success: the browser keeps sending
+    // Basic for every asset, and each request must be translated to
+    // Digest again (live log: clearing it made parallel assets go out
+    // as Basic and the Netis router answered 400).
+    // Race cover: an asset sent as Basic before the challenge was
+    // stored gets 400/401 from a Digest router — retry once as Digest.
+    if (Number(out.status) >= 400 && basicCreds
+        && /^Basic\s/i.test(headers.authorization || '')
+        && svc.getDigestChallenge(session.id) && applyDigest()) {
+      out = await tunnelRequest(session, { method: req.method, path, headers, body });
+      if (Number(out.status) === 401 && challengeOf(out)) {
+        svc.storeDigestChallenge(session.id,
+          Object.entries(out.headers || {}).find(([k]) => String(k).toLowerCase() === 'www-authenticate')?.[1]);
+      }
+    }
     // TEMP diagnostic (401 login loop): redacted auth evidence only —
     // scheme + digest uri + www-authenticate, never the secret itself.
     // Written to admin_audit_logs so Render traffic is readable from DB.
