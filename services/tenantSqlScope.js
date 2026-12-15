@@ -10,6 +10,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "broadcast_logs",
   "broadcast_recipients",
   "connection_requests",
+  "remote_router_sessions",
   "customer_deletion_tombstones",
   "customer_identity_media",
   "customer_referrals",

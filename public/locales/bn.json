@@ -876,5 +876,12 @@
   "menu_settings": "সেটিংস",
   "menu_accounts_expenses": "হিসাব ও খরচ",
   "menu_network": "নেটওয়ার্ক",
-  "menu_stock_hr": "মালপত্র ও কর্মচারী"
+  "menu_stock_hr": "মালপত্র ও কর্মচারী",
+  "remote_app_code": "রিমোট অ্যাপ কোড",
+  "remote_app_code_hint": "গ্রাহককে অ্যাপে এই কোড দিয়ে Allow চাপতে বলুন। সেশন ৩০ মিনিট থাকবে।",
+  "remote_waiting": "গ্রাহকের জন্য অপেক্ষা করা হচ্ছে...",
+  "remote_connected": "সংযুক্ত",
+  "remote_left": "বাকি",
+  "remote_open_router": "রাউটার খুলুন",
+  "remote_stop_session": "সেশন বন্ধ করুন"
 }

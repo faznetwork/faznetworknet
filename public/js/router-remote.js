@@ -257,6 +257,57 @@
     }
   });
 
+
+  // Remote App Code (customer-assisted tunnel)
+  var codeBtn = el("button", "btn btn-outline-primary");
+  codeBtn.type = "button"; codeBtn.id = "remoteAppCodeBtn";
+  codeBtn.appendChild(el("i", "bi bi-phone me-1"));
+  codeBtn.appendChild(el("span", null, t("remote_app_code", "Remote App Code")));
+  dock.insertBefore(codeBtn, tempBtn.nextSibling);
+  var codeModal = el("div", "modal fade"); codeModal.id = "remoteAppCodeModal"; codeModal.tabIndex = -1;
+  codeModal.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-body text-body border">'
+    + '<div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+    + '<div class="modal-body"><div class="display-6 fw-bold text-center letter-spacing" id="remoteCodeValue">------</div>'
+    + '<div class="small text-body-secondary text-center mb-3" id="remoteCodeHint"></div>'
+    + '<div class="alert alert-info" role="status" id="remoteCodeStatus"></div></div>'
+    + '<div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto" id="remoteStopBtn"></button>'
+    + '<button type="button" class="btn btn-success" id="remoteOpenBtn" disabled></button></div></div></div>';
+  document.body.appendChild(codeModal);
+  codeModal.querySelector(".modal-title").textContent = t("remote_app_code", "Remote App Code");
+  codeModal.querySelector("#remoteCodeHint").textContent = t("remote_app_code_hint", "Ask the customer to enter this code in the app and tap Allow. Session lasts 30 minutes.");
+  codeModal.querySelector("#remoteStopBtn").textContent = t("remote_stop_session", "Stop Session");
+  codeModal.querySelector("#remoteOpenBtn").textContent = t("remote_open_router", "Open Router");
+  var bsCodeModal = window.bootstrap && window.bootstrap.Modal ? new window.bootstrap.Modal(codeModal) : null;
+  var codePoll = null, openPath = null;
+  async function pollCode() {
+    try {
+      var d = await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/status");
+      var s = d.session, box = codeModal.querySelector("#remoteCodeStatus");
+      openPath = d.openPath;
+      codeModal.querySelector("#remoteOpenBtn").disabled = !(s && s.status === "active" && d.connected);
+      if (!s) box.textContent = t("remote_waiting", "Waiting for customer...");
+      else if (s.status === "active") {
+        var left = Math.max(0, Math.floor((new Date(s.expires_at) - Date.now()) / 1000));
+        box.textContent = t("remote_connected", "Connected") + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
+          + " " + t("remote_left", "left") + (s.wifi_ssid ? " · " + s.wifi_ssid : "") + (s.gateway_ip ? " · " + s.gateway_ip : "");
+      } else box.textContent = s.status === "pending" ? t("remote_waiting", "Waiting for customer...") : s.status;
+    } catch (e) { /* keep polling */ }
+  }
+  codeBtn.addEventListener("click", async function () {
+    if (bsCodeModal) bsCodeModal.show();
+    try {
+      var d = await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code", { method: "POST", body: "{}" });
+      codeModal.querySelector("#remoteCodeValue").textContent = d.code;
+    } catch (e) { codeModal.querySelector("#remoteCodeStatus").textContent = e.message; }
+    pollCode(); clearInterval(codePoll); codePoll = setInterval(pollCode, 3000);
+  });
+  codeModal.addEventListener("hidden.bs.modal", function () { clearInterval(codePoll); });
+  codeModal.querySelector("#remoteOpenBtn").addEventListener("click", function () { if (openPath) window.open(openPath, "_blank"); });
+  codeModal.querySelector("#remoteStopBtn").addEventListener("click", async function () {
+    await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/stop", { method: "POST", body: "{}" }).catch(function(){});
+    pollCode();
+  });
+
   if (window.FazI18n && window.FazI18n.ready) window.FazI18n.ready.then(load);
   else load();
 })();

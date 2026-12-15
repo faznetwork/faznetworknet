@@ -2217,3 +2217,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_billing_event_stage
   ON tenant_billing_events (tenant_id, event_type, stage, channel, period_key)
   WHERE stage IS NOT NULL AND period_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tenant_billing_events_tenant ON tenant_billing_events (tenant_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS remote_router_sessions (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  customer_id BIGINT NOT NULL,
+  code_6digit VARCHAR(6) NOT NULL,
+  app_secret_hash VARCHAR(128),
+  session_token VARCHAR(128),
+  gateway_ip VARCHAR(45), wifi_ssid VARCHAR(100), device_name VARCHAR(100),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','stopped','expired')),
+  pair_expires_at TIMESTAMPTZ, expires_at TIMESTAMPTZ,
+  created_by VARCHAR(100), stopped_by VARCHAR(100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), connected_at TIMESTAMPTZ, ended_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_remote_router_code_live ON remote_router_sessions(code_6digit) WHERE status IN ('pending','active');
+CREATE INDEX IF NOT EXISTS idx_remote_router_tenant_customer ON remote_router_sessions(tenant_id,customer_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_remote_router_expiry ON remote_router_sessions(status,expires_at);
