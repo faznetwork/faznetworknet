@@ -1,4 +1,143 @@
 "use strict";
+/* Shared Remote App Code modal: Customer 360 (per-customer) and the global
+   admin entry ([data-remote-router-code] in the sidebar / Customers header).
+   The code is created when the modal opens; if creation fails the error is
+   shown in the modal with a Retry button (never a silent "------"), and
+   polling restores the code from code_6digit so it cannot be overwritten
+   or lost by a status refresh. */
+(function () {
+  function t(key, fallback) {
+    if (window.FazI18n && window.FazI18n.t) {
+      var v = window.FazI18n.t(key);
+      if (v && v !== key) return v;
+    }
+    return fallback;
+  }
+  async function api(url, options) {
+    var res = await fetch(url, Object.assign(
+      { credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" } },
+      options || {}));
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok || data.success === false) throw new Error(data.message || ("Request failed (HTTP " + res.status + ")"));
+    return data;
+  }
+  var modal = null, bsModal = null, cfg = null, sessionId = null, code = "", poll = null, openPath = null;
+  function build() {
+    if (modal) return;
+    modal = document.createElement("div");
+    modal.className = "modal fade"; modal.id = "remoteAppCodeModal"; modal.tabIndex = -1;
+    modal.setAttribute("aria-hidden", "true");
+    modal.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-body text-body border">'
+      + '<div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+      + '<div class="modal-body">'
+      + '<div class="d-flex align-items-center justify-content-center gap-3 flex-wrap mb-2">'
+      + '<div class="fw-bold font-monospace text-center" id="remoteCodeValue" style="font-size:clamp(2.6rem,10vw,3.6rem);letter-spacing:.3em;line-height:1.1">------</div>'
+      + '<button type="button" class="btn btn-outline-primary" id="remoteCopyBtn"><i class="bi bi-clipboard me-1"></i><span></span></button>'
+      + '</div>'
+      + '<div class="alert alert-danger d-none" role="alert" id="remoteCodeError"><span id="remoteCodeErrorText"></span> '
+      + '<button type="button" class="btn btn-sm btn-danger ms-2" id="remoteRetryBtn"></button></div>'
+      + '<div class="small text-body-secondary text-center mb-3" id="remoteCodeHint"></div>'
+      + '<div class="alert alert-info mb-0" role="status" aria-live="polite" id="remoteCodeStatus"></div></div>'
+      + '<div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto" id="remoteStopBtn"></button>'
+      + '<button type="button" class="btn btn-success" id="remoteOpenBtn" disabled></button></div></div></div>';
+    document.body.appendChild(modal);
+    modal.querySelector(".modal-title").textContent = t("remote_app_code", "Remote App Code");
+    modal.querySelector("#remoteCodeHint").textContent = t("remote_app_code_hint", "Ask the customer to enter this code in the app and tap Allow. Session lasts 30 minutes.");
+    modal.querySelector("#remoteStopBtn").textContent = t("remote_stop_session", "Stop Session");
+    modal.querySelector("#remoteOpenBtn").textContent = t("remote_open_router", "Open Router");
+    modal.querySelector("#remoteCopyBtn span").textContent = t("remote_copy_code", "Copy");
+    modal.querySelector("#remoteRetryBtn").textContent = t("remote_retry", "Retry");
+    bsModal = window.bootstrap && window.bootstrap.Modal ? new window.bootstrap.Modal(modal) : null;
+    modal.addEventListener("hidden.bs.modal", function () { clearInterval(poll); poll = null; });
+    modal.querySelector("#remoteOpenBtn").addEventListener("click", function () { if (openPath) window.open(openPath, "_blank"); });
+    modal.querySelector("#remoteRetryBtn").addEventListener("click", create);
+    modal.querySelector("#remoteStopBtn").addEventListener("click", async function () {
+      try { await api(urlOf(cfg.stopUrl), { method: "POST", body: "{}" }); } catch (e) { showError(e); }
+      pollOnce();
+    });
+    modal.querySelector("#remoteCopyBtn").addEventListener("click", async function () {
+      if (!code) return;
+      var btn = modal.querySelector("#remoteCopyBtn span");
+      try { await navigator.clipboard.writeText(code); }
+      catch (e) {
+        var ta = document.createElement("textarea");
+        ta.value = code; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (_) {}
+        ta.remove();
+      }
+      btn.textContent = t("remote_copied", "Copied");
+      setTimeout(function () { btn.textContent = t("remote_copy_code", "Copy"); }, 2000);
+    });
+  }
+  function urlOf(u) { return typeof u === "function" ? u(sessionId) : u; }
+  function setCode(next) {
+    if (!next) return;
+    code = String(next);
+    modal.querySelector("#remoteCodeValue").textContent = code;
+    modal.querySelector("#remoteCopyBtn").disabled = false;
+  }
+  function showError(e) {
+    var box = modal.querySelector("#remoteCodeError");
+    modal.querySelector("#remoteCodeErrorText").textContent =
+      t("remote_code_create_failed", "Could not create the code") + ": " + (e && e.message ? e.message : e);
+    box.classList.remove("d-none");
+  }
+  async function create() {
+    modal.querySelector("#remoteCodeError").classList.add("d-none");
+    modal.querySelector("#remoteCodeStatus").textContent = t("remote_creating_code", "Creating code…");
+    try {
+      var d = await api(cfg.createUrl, { method: "POST", body: "{}" });
+      sessionId = d.sessionId || (d.session && d.session.id) || null;
+      setCode(d.code || d.code_6digit);
+      if (!code) throw new Error("Server returned no code");
+      modal.querySelector("#remoteCodeStatus").textContent = t("remote_waiting", "Waiting for customer...");
+      pollOnce();
+    } catch (e) {
+      modal.querySelector("#remoteCodeStatus").textContent = t("remote_waiting", "Waiting for customer...");
+      showError(e);
+    }
+  }
+  async function pollOnce() {
+    if (!cfg || (typeof cfg.statusUrl === "function" && !sessionId)) return;
+    try {
+      var d = await api(urlOf(cfg.statusUrl));
+      var s = d.session, box = modal.querySelector("#remoteCodeStatus");
+      openPath = d.openPath;
+      // Poll restores the code (status returns code_6digit); it never blanks it.
+      if (s && (s.status === "pending" || s.status === "active")) setCode(s.code_6digit || d.code_6digit || d.code);
+      modal.querySelector("#remoteOpenBtn").disabled = !(s && s.status === "active" && d.connected);
+      if (!s) box.textContent = t("remote_waiting", "Waiting for customer...");
+      else if (s.status === "active") {
+        var left = Math.max(0, Math.floor((new Date(s.expires_at) - Date.now()) / 1000));
+        box.textContent = t("remote_connected", "Connected") + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
+          + " " + t("remote_left", "left") + (s.wifi_ssid ? " · " + s.wifi_ssid : "") + (s.gateway_ip ? " · " + s.gateway_ip : "");
+      } else box.textContent = s.status === "pending" ? t("remote_waiting", "Waiting for customer...") : s.status;
+    } catch (e) { /* keep polling; a create error stays visible above */ }
+  }
+  function open(nextCfg) {
+    build();
+    cfg = nextCfg; sessionId = null; code = ""; openPath = null;
+    modal.querySelector("#remoteCodeValue").textContent = "------";
+    modal.querySelector("#remoteCopyBtn").disabled = true;
+    modal.querySelector("#remoteOpenBtn").disabled = true;
+    if (bsModal) bsModal.show(); else modal.classList.add("show");
+    create();
+    clearInterval(poll); poll = setInterval(pollOnce, 3000);
+  }
+  window.FazRemoteCode = { open: open };
+  // Global entry: sidebar Settings item + Customers header button.
+  document.addEventListener("click", function (ev) {
+    var trigger = ev.target.closest ? ev.target.closest("[data-remote-router-code]") : null;
+    if (!trigger) return;
+    ev.preventDefault();
+    open({
+      createUrl: "/api/remote-router/admin/code",
+      statusUrl: function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/status"; },
+      stopUrl: function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/stop"; }
+    });
+  });
+})();
+
 /* Customer 360 top action bar: Access Router + Temp Link buttons.
    No separate card section. Remote port/protocol are edited in Edit Info.
    Labels from en/bn locale files via FazI18n when present. */
@@ -258,54 +397,18 @@
   });
 
 
-  // Remote App Code (customer-assisted tunnel)
+  // Remote App Code (customer-assisted tunnel): shared modal above.
   var codeBtn = el("button", "btn btn-outline-primary");
   codeBtn.type = "button"; codeBtn.id = "remoteAppCodeBtn";
   codeBtn.appendChild(el("i", "bi bi-phone me-1"));
   codeBtn.appendChild(el("span", null, t("remote_app_code", "Remote App Code")));
   dock.insertBefore(codeBtn, tempBtn.nextSibling);
-  var codeModal = el("div", "modal fade"); codeModal.id = "remoteAppCodeModal"; codeModal.tabIndex = -1;
-  codeModal.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-body text-body border">'
-    + '<div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
-    + '<div class="modal-body"><div class="display-6 fw-bold text-center letter-spacing" id="remoteCodeValue">------</div>'
-    + '<div class="small text-body-secondary text-center mb-3" id="remoteCodeHint"></div>'
-    + '<div class="alert alert-info" role="status" id="remoteCodeStatus"></div></div>'
-    + '<div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto" id="remoteStopBtn"></button>'
-    + '<button type="button" class="btn btn-success" id="remoteOpenBtn" disabled></button></div></div></div>';
-  document.body.appendChild(codeModal);
-  codeModal.querySelector(".modal-title").textContent = t("remote_app_code", "Remote App Code");
-  codeModal.querySelector("#remoteCodeHint").textContent = t("remote_app_code_hint", "Ask the customer to enter this code in the app and tap Allow. Session lasts 30 minutes.");
-  codeModal.querySelector("#remoteStopBtn").textContent = t("remote_stop_session", "Stop Session");
-  codeModal.querySelector("#remoteOpenBtn").textContent = t("remote_open_router", "Open Router");
-  var bsCodeModal = window.bootstrap && window.bootstrap.Modal ? new window.bootstrap.Modal(codeModal) : null;
-  var codePoll = null, openPath = null;
-  async function pollCode() {
-    try {
-      var d = await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/status");
-      var s = d.session, box = codeModal.querySelector("#remoteCodeStatus");
-      openPath = d.openPath;
-      codeModal.querySelector("#remoteOpenBtn").disabled = !(s && s.status === "active" && d.connected);
-      if (!s) box.textContent = t("remote_waiting", "Waiting for customer...");
-      else if (s.status === "active") {
-        var left = Math.max(0, Math.floor((new Date(s.expires_at) - Date.now()) / 1000));
-        box.textContent = t("remote_connected", "Connected") + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
-          + " " + t("remote_left", "left") + (s.wifi_ssid ? " · " + s.wifi_ssid : "") + (s.gateway_ip ? " · " + s.gateway_ip : "");
-      } else box.textContent = s.status === "pending" ? t("remote_waiting", "Waiting for customer...") : s.status;
-    } catch (e) { /* keep polling */ }
-  }
-  codeBtn.addEventListener("click", async function () {
-    if (bsCodeModal) bsCodeModal.show();
-    try {
-      var d = await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code", { method: "POST", body: "{}" });
-      codeModal.querySelector("#remoteCodeValue").textContent = d.code;
-    } catch (e) { codeModal.querySelector("#remoteCodeStatus").textContent = e.message; }
-    pollCode(); clearInterval(codePoll); codePoll = setInterval(pollCode, 3000);
-  });
-  codeModal.addEventListener("hidden.bs.modal", function () { clearInterval(codePoll); });
-  codeModal.querySelector("#remoteOpenBtn").addEventListener("click", function () { if (openPath) window.open(openPath, "_blank"); });
-  codeModal.querySelector("#remoteStopBtn").addEventListener("click", async function () {
-    await api("/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/stop", { method: "POST", body: "{}" }).catch(function(){});
-    pollCode();
+  codeBtn.addEventListener("click", function () {
+    window.FazRemoteCode.open({
+      createUrl: "/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code",
+      statusUrl: "/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/status",
+      stopUrl: "/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/stop"
+    });
   });
 
   if (window.FazI18n && window.FazI18n.ready) window.FazI18n.ready.then(load);
