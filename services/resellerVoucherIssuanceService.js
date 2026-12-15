@@ -201,7 +201,7 @@ async function issueBatch(input) {
   const idempotencyKey = validateIdempotencyKey(input.idempotencyKey);
   const actorUserId = actorUserKey(input.actorUserId, resellerId);
   const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
-  const companyName = String(brand.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
+  const companyName = require("./tenantBrand").fallbackCompanyName(brand.company_name);
 
   return db.withTransaction(async client => {
     const findExisting = async () => client.query(

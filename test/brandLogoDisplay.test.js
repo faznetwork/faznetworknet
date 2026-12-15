@@ -33,7 +33,8 @@ const reports = fs.readFileSync(path.join(__dirname, "..", "views", "reports.ejs
 const index = (fs.readFileSync(path.join(__dirname, "..", "views", "index.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
 const i18nHelper = fs.readFileSync(path.join(__dirname, "..", "public", "js", "i18n.js"), "utf8");
 
-const ONERROR = `onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"`;
+// Prefix only: admin/login/public onerror also reveals the initials fallback.
+const ONERROR = `onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')`;
 function count(haystack, needle) { return haystack.split(needle).length - 1; }
 
 test("sidebar logo is 130x100 via one shared class; topbar has no logo img", () => {
@@ -42,7 +43,7 @@ test("sidebar logo is 130x100 via one shared class; topbar has no logo img", () 
   assert.doesNotMatch(admin, /max-height:30px;max-width:100px/, "old 30px sidebar sizing is gone");
   assert.doesNotMatch(admin, /max-height:24px;max-width:96px/, "old 24px topbar sizing is gone");
   assert.doesNotMatch(admin, /height:64px;width:auto;max-width:220px/, "superseded 64px sizing is gone");
-  assert.equal(count(admin, '<img class="brand-logo-img" src="<%= brandSettings.logo_url %>"'), 1, "only the sidebar img uses the shared class (topbar has no img)");
+  assert.equal(count(admin, '<img class="brand-logo-img" src="<%= brand.logo_url %>"'), 1, "only the sidebar img uses the shared class (topbar has no img)");
   assert.ok(admin.includes('<span class="admin-topbar-brand"><span class="brand-name-text">'), "topbar is plain brand text only, no img slot");
   assert.doesNotMatch(admin, /admin-topbar-brand brand-lockup/, "topbar carries no brand-lockup / brand-has-logo");
   assert.doesNotMatch(admin, /admin-topbar-brand[^<]*<img/, "no logo img inside the topbar brand span");
@@ -54,7 +55,7 @@ test("sidebar header is tall enough for the 100px logo", () => {
 
 test("sidebar logo survives updateLanguage: the brand lockup has no data-key", () => {
   assert.equal(count(admin, 'data-key="brand"'), 0, "no data-key=\"brand\" anywhere in admin.ejs, so updateLanguage can never select the brand lockup");
-  assert.ok(admin.includes('<span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brandSettings && brandSettings.logo_url) { %> brand-has-logo<% } %>">'), "sidebar lockup has no data-key attribute");
+  assert.ok(admin.includes('<span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>">'), "sidebar lockup has no data-key attribute");
   assert.ok(admin.includes("window.FazI18n.setLang"), "admin updateLanguage delegates to the centralized FazI18n engine");
   assert.ok(i18nHelper.includes('document.querySelectorAll("[data-key], [data-placeholder-key], [data-i18n-title]")'), "centralized engine only rewrites [data-key] elements, never the brand lockup");
   assert.doesNotMatch(admin, /<span[^>]*data-key="brand"[^>]*>\s*<% if \(brandSettings && brandSettings\.logo_url\)/, "no data-key on any element wrapping a logo img");
@@ -65,10 +66,11 @@ test("sidebar logo survives updateLanguage: the brand lockup has no data-key", (
 
 test("brand name text hides when the logo is present and returns on img error (admin sidebar)", () => {
   assert.ok(admin.includes(".brand-has-logo .brand-name-text{display:none}"), "hide rule exists");
-  assert.ok(admin.includes('<span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brandSettings && brandSettings.logo_url) { %> brand-has-logo<% } %>">'), "sidebar lockup gets brand-has-logo when a logo URL exists");
-  assert.equal(count(admin, '<span class="brand-name-text"><%= brandSettings.company_name || "FAZ NETWORK" %></span>'), 2, "sidebar + topbar brand text is wrapped in .brand-name-text");
+  assert.ok(admin.includes('<span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>">'), "sidebar lockup gets brand-has-logo when a logo URL exists");
+  assert.equal(count(admin, '<span class="brand-name-text"><%= brandName %></span>'), 2, "sidebar + topbar brand text is wrapped in .brand-name-text");
   assert.equal(count(admin, ONERROR), 1, "only the sidebar img carries the onerror fallback (topbar has no img)");
-  assert.ok(admin.includes('<%= brandSettings.company_name || "FAZ NETWORK" %>'), "fallback text is still rendered, never deleted");
+  assert.ok(admin.includes('brand.company_name||brandFallbackName'), "tenant-aware fallback text is still rendered, never deleted");
+  assert.ok(admin.includes('class="brand-initials"'), "no-logo initials fallback is rendered");
 });
 
 test("logo upload updates only the sidebar img, never a topbar img", () => {

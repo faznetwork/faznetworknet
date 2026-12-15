@@ -33,8 +33,8 @@ async function listTechnicians({ query = db.query.bind(db) } = {}) {
 async function notifyCustomerDispatch({ phone, customerName, kind, ticketLabel, technicianName, dispatchStatus, completionNote }, deps = {}) {
   const cleanPhone = String(phone || "").trim();
   if (!cleanPhone) return { skipped: true, reason: "no_phone" };
-  const settings = deps.settings || await appSettings.getAllSettings().catch(() => ({ company_name: "FAZ NETWORK" }));
-  const company = settings.company_name || "FAZ NETWORK";
+  const settings = deps.settings || await appSettings.getAllSettings().catch(() => ({}));
+  const company = require("./tenantBrand").fallbackCompanyName(settings.company_name);
   const label = kind === "connection" ? "New Connection Request" : `Support Ticket (${ticketLabel || "Service"})`;
   const tech = technicianName || "our field technician";
 

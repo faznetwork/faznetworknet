@@ -1,11 +1,11 @@
 <%
   const safeActivePath = typeof activePath !== 'undefined' ? String(activePath || '') : '';
-  const safeBrandName = typeof brandName !== 'undefined' ? brandName : 'FAZ NETWORK';
+  const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const safeBrandName = typeof brandName !== 'undefined' && brandName ? brandName : brandFallbackName; const brand=(typeof brandSettings!=='undefined'&&brandSettings)?brandSettings:{}; const safeBrandInitials=String(brand.brand_initials||safeBrandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'ISP');
   const safeAccountName = typeof safeResellerName !== 'undefined' ? safeResellerName : 'Reseller';
 %>
 <aside class="reseller-sidebar" id="resellerSidebar" aria-label="Reseller navigation">
   <div class="reseller-sidebar-brand">
-    <span class="reseller-brand-mark"><% if (typeof brandSettings!=='undefined' && brandSettings.logo_url) { %><img src="<%= brandSettings.logo_url %>" alt="" style="width:28px;height:28px;object-fit:contain"><% } else { %><i class="bi bi-diagram-3-fill"></i><% } %></span>
+    <span class="reseller-brand-mark"><% if (typeof brandSettings!=='undefined' && brandSettings.logo_url) { %><img src="<%= brandSettings.logo_url %>" alt="" style="width:28px;height:28px;object-fit:contain"><% } else { %><span class="brand-initials" aria-hidden="true"><%= safeBrandInitials %></span><% } %></span>
     <span><strong><%= safeBrandName %></strong><small data-key="reseller_workspace">Reseller Workspace</small></span>
   </div>
   <nav class="reseller-nav">

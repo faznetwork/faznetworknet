@@ -76,7 +76,7 @@ async function findByCode(code, query) {
     LEFT JOIN tenants t ON t.id=s.tenant_id WHERE s.code_6digit=$1 AND s.status='pending' ORDER BY s.id DESC LIMIT 1`, [String(code || '')]);
   return r.rows[0] || null;
 }
-async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Date.now() }) {
+async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Date.now(), brandLoader }) {
   if (!isPrivateGateway(gatewayIp)) { const e = new Error('Gateway must be a private LAN IP'); e.status = 400; throw e; }
   const s = await findByCode(code, query);
   if (!s || new Date(s.pair_expires_at).getTime() < now) { const e = new Error('Code expired or invalid'); e.status = 410; throw e; }
@@ -87,9 +87,28 @@ async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Dat
   const appSecret = crypto.randomBytes(24).toString('hex');
   await q(query)('UPDATE remote_router_sessions SET gateway_ip=$1,wifi_ssid=$2,device_name=$3,app_secret_hash=$4 WHERE id=$5',
     [gatewayIp, String(wifiSsid || '').slice(0, 100), String(deviceName || '').slice(0, 100), sha(appSecret), s.id]);
+  // Brand shown in the app's consent screen comes from the session
+  // tenant's saved Brand Identity (settings company_name + logo), not the
+  // tenants-table name, and the logo URL is cache-busted by
+  // getBrandSettings. A tenant never receives the root name: if settings
+  // are unavailable or still carry a stale root copy, fall back to the
+  // tenant's own row name / a neutral label, with no logo.
+  let brandName = '';
   let logo = '';
-  try { const { getAppSettings } = require('./appSettings'); const st = await getAppSettings(s.tenant_id); logo = st.logo_url || ''; } catch (_) {}
-  return { tenantName: s.tenant_name || 'ISP', logoUrl: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '', app_secret: appSecret };
+  try {
+    const loadBrand = brandLoader || ((tid) => require('./appSettings').getBrandSettings(tid));
+    const brand = await loadBrand(s.tenant_id) || {};
+    brandName = String(brand.company_name || '').trim();
+    logo = String(brand.logo_url || '').trim();
+    if (Number(s.tenant_id) > 1 && brandName === 'FAZ NETWORK') { brandName = ''; logo = ''; }
+  } catch (_) { brandName = ''; logo = ''; }
+  if (!brandName) {
+    const rowName = String(s.tenant_name || '').trim();
+    brandName = (rowName && !(Number(s.tenant_id) > 1 && rowName === 'FAZ NETWORK'))
+      ? rowName
+      : require('./tenantBrand').fallbackCompanyName('', { tenantId: s.tenant_id });
+  }
+  return { tenantName: brandName, brandName, logoUrl: logo, logo_url: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '', app_secret: appSecret };
 }
 async function allow({ code, appSecret, query, now = Date.now() }) {
   const s = await findByCode(code, query);

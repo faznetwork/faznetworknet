@@ -137,7 +137,7 @@ async function printBatchPage(req, res) {
     const voucherSite = String(brandSettings.public_base_url || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '') || req.get('host') || '';
     const supportPhone = String(brandSettings.support_phone || '').trim();
     return res.render('reseller-voucher-print', {
-      title: 'FAZ NETWORK Reseller Voucher Batch',
+      title: require('../services/tenantBrand').fallbackCompanyName(brandSettings.company_name, { tenantId: req.tenantId, tenantName: req.tenant?.name }) + ' Reseller Voucher Batch',
       resellerName: req.session.auth?.name || req.session.resellerName || 'Reseller',
       brandSettings,
       voucherSite,

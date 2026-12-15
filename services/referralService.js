@@ -87,8 +87,8 @@ async function attachReferralOnCustomerCreate({ referredCustomerId, referralCode
 async function notifyReferrerCredited({ phone, referrerName, bonusAmount, balanceAfter }, deps = {}) {
   const cleanPhone = String(phone || "").trim();
   if (!cleanPhone) return;
-  const settings = deps.settings || await appSettings.getAllSettings().catch(() => ({ company_name: "FAZ NETWORK" }));
-  const company = settings.company_name || "FAZ NETWORK";
+  const settings = deps.settings || await appSettings.getAllSettings().catch(() => ({}));
+  const company = require("./tenantBrand").fallbackCompanyName(settings.company_name);
   const msg = `🎉 Congratulations ${referrerName || "Subscriber"}! You earned a ৳${Number(bonusAmount).toFixed(0)} referral bonus in your ${company} wallet! New wallet balance: ৳${Number(balanceAfter).toFixed(2)}.`;
   try {
     const wa = deps.whatsappService || require("./whatsappService");

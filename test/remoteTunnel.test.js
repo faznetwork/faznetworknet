@@ -151,7 +151,7 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
   assert.match(fs.readFileSync('public/js/admin-app.js', 'utf8'), /data-remote-router-code/);
   const main = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt', 'utf8');
   assert.ok(!main.includes('serverInput'), 'no server input in the app');
-  assert.match(main, /private val server = "https:\/\/faznetwork\.com"/);
+  assert.match(main, /PANEL_BASE_URL/);
   assert.match(main, /TunnelState\.gatewayIp = wifi\.gatewayIp/);
   const tunnel = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/TunnelService.kt', 'utf8');
   assert.ok(!tunnel.includes('192.168.0.1'), 'no hardcoded gateway default');

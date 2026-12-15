@@ -34,7 +34,7 @@ async function sendSecurityNotification(user, action, req) {
   const ipAddress = String(req?.ip || '').split(',')[0].trim().slice(0, 64) || 'Unavailable';
   const userAgent = String(req?.get?.('user-agent') || req?.headers?.['user-agent'] || '').slice(0, 500) || 'Unavailable';
   const normalizedAction = action === 'logout' ? 'logout' : 'login';
-  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+  const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
   const title = companyName + ' staff ' + normalizedAction + ' security alert';
   const text = 'Security event: ' + normalizedAction.toUpperCase() + '\nStaff: ' + username + '\nRole: ' + role + '\nTime (Asia/Dhaka, UTC+06:00): ' + timestamp + '\nISO timestamp: ' + occurredAt.toISOString() + '\nPublic client IP: ' + ipAddress + '\nUser-Agent: ' + userAgent;
   const html = '<h2>' + escapeHtml(companyName) + ' staff security alert</h2><p><b>Event:</b> ' + escapeHtml(normalizedAction.toUpperCase()) + '</p><p><b>Staff:</b> ' + escapeHtml(username) + '</p><p><b>Role:</b> ' + escapeHtml(role) + '</p><p><b>Time (Asia/Dhaka, UTC+06:00):</b> ' + escapeHtml(timestamp) + '</p><p><b>ISO timestamp:</b> ' + escapeHtml(occurredAt.toISOString()) + '</p><p><b>Public client IP:</b> ' + escapeHtml(ipAddress) + '</p><p><b>User-Agent:</b> ' + escapeHtml(userAgent) + '</p>';
@@ -47,7 +47,7 @@ async function sendOtpEmail(user, code, expiresAt, purpose = 'admin_otp', client
   const expiry = new Date(expiresAt || Date.now() + OTP_TTL_MS);
   if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) throw new Error('OTP has expired and will not be queued.');
   const invitationOtp = purpose === 'invitation_otp';
-  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+  const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
   const title = invitationOtp ? companyName + ' invitation verification code' : companyName + ' sign-in verification code';
   const label = invitationOtp ? 'invitation verification code' : 'first-login verification code';
   const username = String(user.username || 'user').slice(0, 60);
@@ -480,7 +480,7 @@ function roleSummaryFor(role) {
 
 async function sendInvitationEmail(invitation, rawToken, req = null) {
   const baseUrl = resolveInviteBaseUrl(req);
-  const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+  const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
   const link = baseUrl + '/invite/' + encodeURIComponent(rawToken);
   const { label: roleLabel, permissions: rolePermissions } = roleSummaryFor(invitation.role);
   const title = 'Invitation to join ' + companyName + ' (' + roleLabel + ')';
@@ -942,7 +942,7 @@ async function forgotPassword(req, res) {
           [activeTenantId, user.id, resetTokenHash(rawToken), expiresAt.toISOString()]
         );
       });
-      const companyName = (await getTenantCompanyName()) || 'FAZ NETWORK';
+      const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
       const resetUrl = resolveResetBaseUrl(req) + '/login/reset-password?token=' + encodeURIComponent(rawToken);
       const title = companyName + ' username and password reset';
       const text = 'Hello ' + user.username + ',\n\nYour ' + companyName + ' sign-in username is: ' + user.username +

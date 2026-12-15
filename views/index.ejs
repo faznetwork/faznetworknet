@@ -1,6 +1,6 @@
 <%
 const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
-const brandName=String(brand.company_name||"FAZ NETWORK");
+const brandName=String(brand.company_name||((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"));
 const brandTagline=String(brand.company_tagline||"").trim();
 const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:""));
 const safeSupportHours=String(brand.support_hours||"");

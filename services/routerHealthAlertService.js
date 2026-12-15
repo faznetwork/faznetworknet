@@ -63,7 +63,7 @@ function extractMetrics(snapshotData = {}) {
 }
 
 async function dispatchRouterAlert({ kind, routerName, metricLabel, valuePct, thresholdPct, detail }, settings, deps = {}) {
-  const company = settings.company_name || "FAZ NETWORK";
+  const company = require("./tenantBrand").fallbackCompanyName(settings.company_name);
   const isRecovery = kind === "recovery";
   const subject = isRecovery
     ? `[RECOVERED] ${company} Router Health Normal — ${routerName} (${metricLabel})`

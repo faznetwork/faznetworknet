@@ -153,7 +153,7 @@ test("a method with no configured number produces no enabled card (fail closed)"
   assert.match(html, /id="walletTopupNagadBtn"/, "Nagad card still renders");
   const none = methodsHtml({ paymentAccounts: {} });
   assert.doesNotMatch(none, /walletTopupBkashBtn|walletTopupNagadBtn/, "no cards when nothing is configured");
-  assert.match(none, /contact FAZ NETWORK support/, "support fallback shown when nothing is configured");
+  assert.match(none, /contact your ISP support/, "neutral support fallback (never root brand) when nothing is configured");
 });
 
 test("old plain top-up form is gone; only the modal path remains", () => {

@@ -13,7 +13,7 @@ const rawSms=require("../services/rawSmsInbox");
 const SLOW_ROUTER_TIMEOUTS=Object.freeze({operationTimeoutMs:30000,handshakeTimeoutMs:30000});
 
 function errorResponse(res,error,code=400){console.error("[Payment API]",error);const message=error?.message||"Payment operation failed.";return res.status(code).json({success:false,users:[],profiles:[],transactions:[],message,error:message});}
-async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:String(brand.company_name||"FAZ NETWORK").trim()||"FAZ NETWORK",supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:"FAZ NETWORK",supportPhone:""};}}
+async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:require("../services/tenantBrand").fallbackCompanyName(brand.company_name),supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:require("../services/tenantBrand").fallbackCompanyName(""),supportPhone:""};}}
 
 async function flagStalePaymentClaims(){
  const stale=await db.query("UPDATE transactions SET needs_reconciliation=true WHERE status='processing' AND used=true AND claimed_at < NOW() - INTERVAL '5 minutes' AND needs_reconciliation=false RETURNING id,claim_flow,claimed_by");

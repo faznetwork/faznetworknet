@@ -36,7 +36,7 @@ async function renderNewConnectionPage(req, res) {
     const brand = await appSettingsService.getBrandSettings().catch(() => ({}));
     const helpline = String(brand.support_phone || '').trim();
     return res.render('new-connection', {
-      title: 'New Connection Request · FAZ NETWORK',
+      title: 'New Connection Request · ' + require('../services/tenantBrand').fallbackCompanyName(brand.company_name, { tenantId: req.tenantId, tenantName: req.tenant?.name }),
       currentPath: req.path,
       packages,
       selectedPackage: String(req.query && req.query.package ? req.query.package : ''),

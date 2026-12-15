@@ -83,7 +83,9 @@ async function resolveBrandLogoBuffer(logoUrl, tenantId) {
     // the document's tenant: the same "/api/brand-media/logo" URL means a
     // different image for every workspace. Never rely on the ambient ALS
     // tenant, which may belong to the request rather than the customer row.
-    const mediaMatch = raw.match(/^\/api\/brand-media\/([a-z0-9_]+)$/i);
+    // Served logo URLs are cache-busted (/api/brand-media/logo?v=...);
+    // accept and ignore the version — bytes are read tenant-bound below.
+    const mediaMatch = raw.match(/^\/api\/brand-media\/([a-z0-9_]+)(?:\?[^#]*)?$/i);
     if (mediaMatch) {
       try {
         const db = require("../db");

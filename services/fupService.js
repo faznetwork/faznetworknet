@@ -33,7 +33,7 @@ function normalizeActionMode(value) {
 // This polite upgrade request is the ONLY wording customers ever receive.
 function politeUpgradeMessage(row, companyName, lang = 'bn') {
   const name = row.full_name || row.username || '';
-  const isp = companyName || 'FAZ NETWORK';
+  const isp = require('./tenantBrand').fallbackCompanyName(companyName);
   return String(lang).toLowerCase() === 'en'
     ? `Dear ${name}, our system has detected high data usage on your connection. To continue enjoying uninterrupted high-speed internet, we kindly request you to upgrade your package. Thank you — ${isp}.`
     : `প্রিয় ${name}, আমাদের সিস্টেমে আপনার অতিরিক্ত ডাটা ব্যবহারের তথ্য পাওয়া গেছে। আরও ভালো ও নিরবচ্ছিন্ন ইন্টারনেট সেবা উপভোগ করতে অনুগ্রহ করে আপনার প্যাকেজটি আপগ্রেড করার জন্য অনুরোধ করা হলো। ধন্যবাদ — ${isp}।`;

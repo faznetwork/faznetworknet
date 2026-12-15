@@ -15,16 +15,19 @@ const STATIC_ICONS = [
   { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
 ];
 
-function buildManifest(brand) {
+function buildManifest(brand, tenantId) {
   const b = brand || {};
-  const brandName = String(b.company_name || "FAZ NETWORK").trim() || "FAZ NETWORK";
+  const tid = Number(tenantId ?? b.tenant_id ?? 1) || 1;
+  const brandName = require("./tenantBrand").fallbackCompanyName(b.company_name, { tenantId: tid });
   const shortName = brandName.length > 14 ? brandName.slice(0, 14) : brandName;
   // P2-31: optional per-tenant theme colour (Brand Identity). Strict hex
   // only; anything unset or invalid falls back to white.
   const themeColor = /^#[0-9a-fA-F]{6}$/.test(String(b.theme_color || "").trim())
     ? String(b.theme_color).trim()
     : "#ffffff";
-  const icons = STATIC_ICONS.map((icon) => ({ ...icon }));
+  // Stock icons are the root brand's artwork: a tenant without its own
+  // PNG logo gets no icon rather than the root logo.
+  const icons = tid > 1 ? [] : STATIC_ICONS.map((icon) => ({ ...icon }));
   // When a custom PNG logo is uploaded, the installed app carries the saved
   // brand instead of the stock icon. Only PNG works as a PWA icon.
   if (b.logo_is_png && b.logo_url) {

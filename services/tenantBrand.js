@@ -1,6 +1,27 @@
 'use strict';
 
 const appSettings = require('./appSettings');
+const tenantContext = require('./tenantContext');
+
+const ROOT_BRAND_NAME = 'FAZ NETWORK';
+const GENERIC_TENANT_NAME = 'ISP Workspace';
+
+// Tenant-safe company-name fallback for copy/subjects/from-names. The root
+// brand is only ever returned for the root workspace (or when no tenant
+// context exists at all); a tenant whose settings are empty — or whose saved
+// name is a stale copy of the root brand — gets its own tenants-row name,
+// else a neutral label. Never the root name/logo identity.
+function fallbackCompanyName(explicitName, opts = {}) {
+  const ctx = tenantContext.getTenantContext();
+  const tenantId = Number(opts.tenantId ?? ctx?.tenantId ?? 1) || 1;
+  const tenantName = String(opts.tenantName ?? (Number(ctx?.tenant?.id) === tenantId ? ctx?.tenant?.name : '') ?? '').trim();
+  const explicit = String(explicitName || '').trim();
+  if (tenantId > 1) {
+    if (explicit && explicit !== ROOT_BRAND_NAME) return explicit;
+    return tenantName && tenantName !== ROOT_BRAND_NAME ? tenantName : GENERIC_TENANT_NAME;
+  }
+  return explicit || ROOT_BRAND_NAME;
+}
 
 // Tenant-aware company name for customer-facing copy. getBrandSettings()
 // already fills company_name from the tenant record/settings for tenant > 1
@@ -30,4 +51,4 @@ function brandFilePrefix(brand, tenantId) {
   return name;
 }
 
-module.exports = { getTenantCompanyName, brandFilePrefix };
+module.exports = { getTenantCompanyName, brandFilePrefix, fallbackCompanyName, brandInitials: appSettings.brandInitials, ROOT_BRAND_NAME, GENERIC_TENANT_NAME };

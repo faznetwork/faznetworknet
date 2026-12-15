@@ -4,7 +4,7 @@ const gateway = require('../services/androidGateway');
 
 function renderPage(req, res) {
   return res.set('Cache-Control', 'no-store').render('admin', {
-    title: 'FAZ NETWORK Enterprise Admin',
+    title: require('../services/tenantBrand').fallbackCompanyName(res.locals?.brandSettings?.company_name, { tenantId: req.tenantId, tenantName: req.tenant?.name }) + ' Enterprise Admin',
     dbConnected: require('../db').getStatus().connected,
     currentRole: req.session.role || 'super_admin',
     currentAdminUser: req.session.adminUser || 'admin',

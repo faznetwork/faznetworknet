@@ -28,9 +28,9 @@ function dedupeRecipients(rows){
  }
  return out;
 }
-function renderBroadcastMessage(template,recipient,companyName="FAZ NETWORK"){
+function renderBroadcastMessage(template,recipient,companyName=""){
  return smsService.renderTemplate(template,{
-  company_name:companyName,
+  company_name:require("../services/tenantBrand").fallbackCompanyName(companyName),
   name:recipient.name||recipient.username||recipient.phone,
   username:recipient.username||"",
   package:recipient.package||"",
@@ -115,7 +115,7 @@ async function runBroadcast(id){
    const recipient=claimed.rows?.[0];
    if(!recipient)break;
    const channels=String((await db.query("SELECT channel FROM broadcast_logs WHERE id=$1",[id])).rows?.[0]?.channel||"").split(",").filter(Boolean);
-   const variables={company_name:settings.company_name||"FAZ NETWORK",name:recipient.recipient_name||recipient.username||recipient.phone,username:recipient.username||"",package:recipient.package_name||"",amount:recipient.amount==null?"":recipient.amount,expiry_date:recipient.expiry_date||""};
+   const variables={company_name:require("../services/tenantBrand").fallbackCompanyName(settings.company_name),name:recipient.recipient_name||recipient.username||recipient.phone,username:recipient.username||"",package:recipient.package_name||"",amount:recipient.amount==null?"":recipient.amount,expiry_date:recipient.expiry_date||""};
    const message=smsService.renderTemplate((await db.query("SELECT message FROM broadcast_logs WHERE id=$1",[id])).rows?.[0]?.message||"",variables);
    const results={};const errors=[];
    for(const channel of channels){

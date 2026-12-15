@@ -150,7 +150,7 @@ async function dispatchOutageNotification(payload, settings, deps = {}) {
 
   const { subject, text, html } = buildAlertMessages({
     ...payload,
-    companyName: settings.company_name || "FAZ NETWORK",
+    companyName: require("./tenantBrand").fallbackCompanyName(settings.company_name),
     timestamp: formatDhakaTime(payload.now || new Date())
   });
 

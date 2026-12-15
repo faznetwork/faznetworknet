@@ -159,7 +159,7 @@ async function sendSms(args={}){
 async function sendNotification({to,phone,message,event,variables={},useMessageDirectly=false,...extra}={}){
  const settings=await settingsService.getAllSettings();const config=EVENT_CONFIG[event];
  if(config&&!settingsService.bool(settings[config.enabled])){return {success:true,skipped:true,reason:"event_disabled"};}
- const resolved={company_name:settings.company_name||"FAZ NETWORK",support_phone:settings.support_phone||"",...extra,...variables};
+ const resolved={support_phone:settings.support_phone||"",...extra,...variables,company_name:require("./tenantBrand").fallbackCompanyName(variables.company_name||extra.company_name||settings.company_name)};
  const rendered=useMessageDirectly?renderTemplate(message,resolved):eventTemplate(settings,event,resolved,message);
  return sendSms({to,phone,message:rendered,event,variables:resolved,settings,userType:extra.userType});
 }

@@ -326,7 +326,7 @@ test("login page renders the uploaded logo and dynamic company name with a text 
   assert.match(login, /brand\.logo_url/);
   assert.match(login, /<img src="<%= brand\.logo_url %>"/);
   assert.match(login, /<%= brandName %>/);
-  assert.match(login, /String\(brand\.company_name \|\| 'FAZ NETWORK'\)/);
+  assert.match(login, /String\(brand\.company_name \|\| brandFallbackName\)/, 'login fallback is tenant-aware, root name only on root');
   assert.doesNotMatch(login, /<div class="text-3xl font-black">FAZ <span/);
   assert.doesNotMatch(login, /Back to FAZ NETWORK website/);
 });

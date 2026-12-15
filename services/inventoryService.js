@@ -27,7 +27,7 @@ async function notifyLowStock(item) {
     const tenantContext = require("./tenantContext");
     const emails = parseList(settings.olt_outage_alert_emails);
     const targetEmails = emails.length ? emails : parseList((tenantContext.isRootTenant() ? process.env.ADMIN_ALERT_EMAIL : "") || settings.email_from_address || "");
-    const company = settings.company_name || "FAZ NETWORK";
+    const company = require("./tenantBrand").fallbackCompanyName(settings.company_name);
     const text = `⚠️ LOW STOCK ALERT — ${company}\nItem: ${item.name} (${item.category})\nRemaining: ${item.quantity_in_stock} ${item.unit} (threshold: ${item.low_stock_threshold})`;
 
     if ((appSettings.bool(settings.whatsapp_enabled) || appSettings.bool(settings.notification_channel_whatsapp_enabled)) && targetPhones.length) {

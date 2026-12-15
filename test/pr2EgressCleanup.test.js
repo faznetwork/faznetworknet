@@ -15,7 +15,7 @@ test("static assets serve before session middleware", () => {
 
 test("brand media cached with ETag and invalidated on save/delete", () => {
   const src = read("controllers/brandMediaController.js");
-  assert.match(src, /Cache-Control', 'public, max-age=300'/);
+  assert.match(src, /max-age=31536000, immutable/); assert.match(src, /public, max-age=300/);
   assert.match(src, /status\(304\)/);
   assert.match(src, /invalidateBrandMediaCache\(tenantId, slot\)/);
 });

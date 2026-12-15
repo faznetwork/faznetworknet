@@ -44,7 +44,7 @@ function dhakaTimestamp(value){
   return field("year")+"-"+field("month")+"-"+field("day")+" "+field("hour")+":"+field("minute")+":"+field("second");
 }
 function makeError(code,statusCode,message){const error=new Error(message);error.code=code;error.statusCode=statusCode;return error;}
-async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:String(brand.company_name||"FAZ NETWORK").trim()||"FAZ NETWORK",supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:"FAZ NETWORK",supportPhone:""};}}
+async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:require("../services/tenantBrand").fallbackCompanyName(brand.company_name),supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:require("../services/tenantBrand").fallbackCompanyName(""),supportPhone:""};}}
 // C1: verify the claim secret for an unbound pending_claim/unused package.
 // TrxID-only: accepts only the payment TrxID (must be THE transaction that
 // staged this voucher). Returns {ok:true} or {ok:false, code, message}.

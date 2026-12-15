@@ -17,6 +17,7 @@
    - admin-return.js stays page-loaded once (back-state PR #378); the shell
      partials deliberately do not load it to avoid duplicate listeners. */ %>
 <% const shellBrand = (typeof brandSettings !== "undefined" && brandSettings) ? brandSettings : {}; %>
+<% const brand=shellBrand; const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName=String(brand.company_name||brandFallbackName); const brandInitials=String(brand.brand_initials||(()=>{const w=brandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0]||"ISP").slice(0,2).toUpperCase();})()); %>
 <% const shellRole = (typeof currentRole !== "undefined" && currentRole) ? currentRole : "staff"; %>
 <% const shellUser = (typeof currentAdminUser !== "undefined" && currentAdminUser) ? currentAdminUser : "admin"; %>
 <% const shellAdminId = (typeof currentAdminId !== "undefined" && currentAdminId) ? currentAdminId : 0; %>
@@ -24,7 +25,7 @@
 <body data-user-role="<%= shellRole %>" data-admin-user="<%= shellUser %>" data-admin-id="<%= shellAdminId %>">
     <div class="sidebar" id="sidebar">
         <div class="sidebar-header">
-            <span class="brand-lockup d-inline-flex align-items-center gap-2<% if (shellBrand && shellBrand.logo_url) { %> brand-has-logo<% } %>"><% if (shellBrand && shellBrand.logo_url) { %><img class="brand-logo-img" src="<%= shellBrand.logo_url %>" alt="" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= shellBrand.company_name || "FAZ NETWORK" %></span></span>
+            <span class="brand-lockup d-inline-flex align-items-center gap-2<% if (shellBrand.logo_url) { %> brand-has-logo<% } %>"><% if (shellBrand.logo_url) { %><img class="brand-logo-img" src="<%= shellBrand.logo_url %>" alt="" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><span class="brand-initials" aria-hidden="true"<% if (shellBrand.logo_url) { %> style="display:none"<% } %>><%= brandInitials %></span><span class="brand-name-text"><%= brandName %></span></span>
             <button class="btn btn-link btn-sidebar-close d-md-none" onclick="toggleSidebar()" aria-label="Close navigation">
                 <i class="bi bi-x"></i>
             </button>
@@ -236,7 +237,7 @@
                         <i class="bi bi-list" aria-hidden="true"></i>
                     </button>
                     <div class="admin-topbar-heading">
-                        <span class="admin-topbar-brand"><span class="brand-name-text"><%= shellBrand.company_name || "FAZ NETWORK" %></span></span>
+                        <span class="admin-topbar-brand"><span class="brand-name-text"><%= brandName %></span></span>
                         <span class="fs-6 fw-semibold text-secondary" id="pageTitle"<% if (typeof pageTitleKey !== "undefined" && pageTitleKey) { %> data-key="<%= pageTitleKey %>"<% } %> title="<%= typeof pageTitle !== "undefined" && pageTitle ? pageTitle : "Admin" %>"><%= typeof pageTitle !== "undefined" && pageTitle ? pageTitle : "Admin" %></span>
                     </div>
                 </div>

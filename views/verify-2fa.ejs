@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
-  <title>Two-factor verification | <%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||"FAZ NETWORK" %></title>
+  <title>Two-factor verification | <%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK") %></title>
   <style>
     :root { color-scheme: light; font-family: Arial, Helvetica, sans-serif; }
     * { box-sizing: border-box; }
@@ -28,7 +28,7 @@
 </head>
 <body>
   <main class="card">
-    <h1 class="brand"><%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||"FAZ NETWORK" %></h1>
+    <h1 class="brand"><%= (typeof brandSettings!=="undefined"&&brandSettings.company_name)||((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK") %></h1>
     <p class="subtitle">Two-factor authentication / দুই ধাপের যাচাই</p>
     <% if (error) { %>
       <div role="alert" aria-live="polite" class="alert"><%= error %></div>

@@ -1,1 +1,3 @@
-<resources><string name="app_name">FAZ Remote Router</string></resources>
+<resources>
+    <string name="app_name">FAZ Care</string>
+</resources>

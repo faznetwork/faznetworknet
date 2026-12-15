@@ -7,6 +7,13 @@
 // from connection_requests. When the database has no areas, the page
 // shows an honest empty state and links to /new-connection.
 const db = require('../db');
+const { fallbackCompanyName } = require('../services/tenantBrand');
+// Page titles carry the requesting workspace's brand, never a hardcoded
+// root name: brandSettings is set by the server brand middleware.
+function brandTitle(req, res, label) {
+  const name = fallbackCompanyName(res?.locals?.brandSettings?.company_name, { tenantId: req?.tenantId, tenantName: req?.tenant?.name });
+  return label ? `${label} · ${name}` : name;
+}
 
 const COVERAGE_AREAS_SQL = "SELECT DISTINCT TRIM(area_zone) AS area FROM customers WHERE area_zone IS NOT NULL AND TRIM(area_zone)<>'' UNION SELECT DISTINCT TRIM(area) AS area FROM connection_requests WHERE area IS NOT NULL AND TRIM(area)<>'' ORDER BY 1";
 
@@ -22,8 +29,8 @@ async function fetchCoverageAreas() {
   }
 }
 
-function renderStaticPage(view, title) {
-  return (req, res) => res.render(view, { title, currentPath: req.path });
+function renderStaticPage(view, label) {
+  return (req, res) => res.render(view, { title: brandTitle(req, res, label), currentPath: req.path });
 }
 
 async function renderCoverage(req, res) {
@@ -35,7 +42,7 @@ async function renderCoverage(req, res) {
     }));
     const areasJson = JSON.stringify(names).replace(/</g, '\\u003c');
     return res.render('coverage', {
-      title: 'Coverage Area · FAZ NETWORK',
+      title: brandTitle(req, res, 'Coverage Area'),
       currentPath: req.path,
       areas,
       areasJson,
@@ -61,7 +68,7 @@ async function renderPackages(req, res) {
     console.warn('[Public Pages] Packages query warning:', error.message);
   }
   return res.render('packages', {
-    title: 'Packages · FAZ NETWORK',
+    title: brandTitle(req, res, 'Packages'),
     packages,
     error: null,
     success: null,
@@ -70,16 +77,16 @@ async function renderPackages(req, res) {
 }
 
 module.exports = {
-  renderAbout: renderStaticPage('about', 'About Us · FAZ NETWORK'),
+  renderAbout: renderStaticPage('about', 'About Us'),
   renderCoverage,
-  renderContact: renderStaticPage('contact', 'Contact & Support · FAZ NETWORK'),
-  renderPrivacy: renderStaticPage('privacy', 'Privacy Policy · FAZ NETWORK'),
-  renderTerms: renderStaticPage('terms', 'Terms & Conditions · FAZ NETWORK'),
-  renderRefund: renderStaticPage('refund', 'Refund & Cancellation Policy · FAZ NETWORK'),
+  renderContact: renderStaticPage('contact', 'Contact & Support'),
+  renderPrivacy: renderStaticPage('privacy', 'Privacy Policy'),
+  renderTerms: renderStaticPage('terms', 'Terms & Conditions'),
+  renderRefund: renderStaticPage('refund', 'Refund & Cancellation Policy'),
   renderPackages,
-  renderSupport: renderStaticPage('support', 'Support · FAZ NETWORK'),
-  renderNetwork: renderStaticPage('network', 'Network · FAZ NETWORK'),
-  renderCompliance: renderStaticPage('compliance', 'Compliance & Acceptable Use Policy · FAZ NETWORK'),
+  renderSupport: renderStaticPage('support', 'Support'),
+  renderNetwork: renderStaticPage('network', 'Network'),
+  renderCompliance: renderStaticPage('compliance', 'Compliance & Acceptable Use Policy'),
   fetchCoverageAreas,
   COVERAGE_AREAS_SQL,
 };

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Panel traffic (faznetwork.com) is strict: HTTPS only, system trust
+  anchors only, no user-installed CAs, no cleartext.
+
+  Cleartext is permitted at base level ONLY because the customer's home
+  router is reached over plain HTTP at a dynamic private gateway IP
+  (detected on the phone's Wi-Fi; the address cannot be listed here).
+  Code restricts those requests to that detected RFC1918 gateway
+  (NetworkHelper.routerClient / TunnelService), with redirects and DNS
+  disabled, so cleartext can never reach the panel or the internet.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">faznetwork.com</domain>
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+        <!--
+          Certificate pinning placeholder — DISABLED, do not uncomment
+          with a guessed value: an invented pin breaks every install.
+          Fill in the real SPKI pin (plus a backup pin) from the live
+          faznetwork.com certificate first; see CERT_PINNING_ENABLED in
+          NetworkHelper.kt for the openssl command.
+          <pin-set expiration="2027-01-01">
+              <pin digest="SHA-256">REPLACE_WITH_REAL_SPKI_PIN</pin>
+              <pin digest="SHA-256">REPLACE_WITH_BACKUP_SPKI_PIN</pin>
+          </pin-set>
+        -->
+    </domain-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

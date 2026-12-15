@@ -1,11 +1,12 @@
 <% const isSuperAdmin = (r) => String(r || '').toLowerCase().replace(/[\s_-]/g, '') === 'superadmin'; %>
+<% const brand=(typeof brandSettings!=="undefined"&&brandSettings)?brandSettings:{}; const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName=String(brand.company_name||brandFallbackName); const brandInitials=String(brand.brand_initials||(()=>{const w=brandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0]||"ISP").slice(0,2).toUpperCase();})()); %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <script>(function(){try{var t=localStorage.getItem('faz-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.setAttribute('data-bs-theme',t);}catch(e){document.documentElement.dataset.theme='light';document.documentElement.setAttribute('data-bs-theme','light');}})();</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><%= (typeof brandSettings!=="undefined" && brandSettings.company_name) || "FAZ NETWORK" %> - Admin Panel</title>
+    <title><%= brandName %> - Admin Panel</title>
     <% if (typeof brandSettings!=="undefined" && brandSettings.favicon_url) { %><link rel="icon" href="<%= brandSettings.favicon_url %>"><% } %>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
@@ -55,11 +56,11 @@
 </script>
 <script src="/js/admin-navigation.js?v=20261122" defer></script>
 </head>
-<body data-db-connected="<%= Boolean(typeof dbConnected!=='undefined'&&dbConnected) %>" data-user-role="<%= typeof currentRole !== 'undefined' ? currentRole : 'super_admin' %>" data-admin-user="<%= typeof currentAdminUser !== 'undefined' ? currentAdminUser : 'admin' %>" data-admin-id="<%= typeof currentAdminId !== 'undefined' ? currentAdminId : 0 %>" data-voucher-brand="<%= brandSettings && brandSettings.company_name || 'FAZ NETWORK' %>" data-voucher-logo="<%= brandSettings && (brandSettings.voucher_logo_url || brandSettings.logo_url) || '' %>" data-voucher-site="<%= brandSettings && brandSettings.public_base_url ? String(brandSettings.public_base_url).replace(/^https?:\/\//,'').replace(/\/.*$/,'') : '' %>" data-voucher-phone="<%= brandSettings && brandSettings.support_phone || '' %>" data-voucher-template="<%= brandSettings && ['basic','standard','pro'].includes(brandSettings.voucher_template) ? brandSettings.voucher_template : 'standard' %>">
+<body data-db-connected="<%= Boolean(typeof dbConnected!=='undefined'&&dbConnected) %>" data-user-role="<%= typeof currentRole !== 'undefined' ? currentRole : 'super_admin' %>" data-admin-user="<%= typeof currentAdminUser !== 'undefined' ? currentAdminUser : 'admin' %>" data-admin-id="<%= typeof currentAdminId !== 'undefined' ? currentAdminId : 0 %>" data-voucher-brand="<%= brandName %>" data-voucher-logo="<%= brandSettings && (brandSettings.voucher_logo_url || brandSettings.logo_url) || '' %>" data-voucher-site="<%= brandSettings && brandSettings.public_base_url ? String(brandSettings.public_base_url).replace(/^https?:\/\//,'').replace(/\/.*$/,'') : '' %>" data-voucher-phone="<%= brandSettings && brandSettings.support_phone || '' %>" data-voucher-template="<%= brandSettings && ['basic','standard','pro'].includes(brandSettings.voucher_template) ? brandSettings.voucher_template : 'standard' %>">
 
     <div class="sidebar" id="sidebar">
         <div class="sidebar-header">
-            <span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brandSettings && brandSettings.logo_url) { %> brand-has-logo<% } %>"><% if (brandSettings && brandSettings.logo_url) { %><img class="brand-logo-img" src="<%= brandSettings.logo_url %>" alt="" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %><span class="brand-name-text"><%= brandSettings.company_name || "FAZ NETWORK" %></span></span>
+            <span class="brand-lockup d-inline-flex align-items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img class="brand-logo-img" src="<%= brand.logo_url %>" alt="" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><span class="brand-initials" aria-hidden="true"<% if (brand.logo_url) { %> style="display:none"<% } %>><%= brandInitials %></span><span class="brand-name-text"><%= brandName %></span></span>
             <button class="btn btn-link btn-sidebar-close d-md-none" onclick="toggleSidebar()" aria-label="Close navigation">
                 <i class="bi bi-x"></i>
             </button>
@@ -271,7 +272,7 @@
                         <i class="bi bi-list" aria-hidden="true"></i>
                     </button>
                     <div class="admin-topbar-heading">
-                        <span class="admin-topbar-brand"><span class="brand-name-text"><%= brandSettings.company_name || "FAZ NETWORK" %></span></span>
+                        <span class="admin-topbar-brand"><span class="brand-name-text"><%= brandName %></span></span>
                         <span class="fs-6 fw-semibold text-secondary" id="pageTitle" data-key="dashboard" title="Dashboard">Dashboard</span>
                     </div>
                 </div>
@@ -304,7 +305,7 @@
             <!-- VIEW 1: DASHBOARD — Enterprise NOC -->
             <section id="view-main-dashboard" class="admin-view dashboard-view">
               <section class="business-overview" aria-labelledby="businessOverviewTitle">
-                <div class="business-overview-heading"><div><div class="business-overview-kicker"><%= brandSettings.company_name || "FAZ NETWORK" %> · Business Snapshot</div><h2 id="businessOverviewTitle" class="business-overview-title">Business &amp; Financial Overview</h2><p class="business-overview-description">Revenue, subscribers, network footprint and service operations</p></div><div id="businessOverviewUpdated" class="small text-muted">Loading business metrics…</div></div>
+                <div class="business-overview-heading"><div><div class="business-overview-kicker"><%= brandName %> · Business Snapshot</div><h2 id="businessOverviewTitle" class="business-overview-title">Business &amp; Financial Overview</h2><p class="business-overview-description">Revenue, subscribers, network footprint and service operations</p></div><div id="businessOverviewUpdated" class="small text-muted">Loading business metrics…</div></div>
                 <div id="businessOverviewGrid" class="business-kpi-grid" aria-live="polite" aria-busy="true">
                   <article class="business-kpi business-kpi-navy"><div class="business-kpi-top"><span class="business-kpi-label">Monthly income</span><span class="business-kpi-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="monthlyIncome">—</strong><span class="business-kpi-badge" data-business-badge="monthlyIncome">Current month</span></article>
                   <article class="business-kpi business-kpi-forest"><div class="business-kpi-top"><span class="business-kpi-label">Yearly income</span><span class="business-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="yearlyIncome">—</strong><span class="business-kpi-badge" data-business-badge="yearlyIncome">Year to date</span></article>
@@ -338,7 +339,7 @@
             <section id="view-hotspot-dashboard" class="admin-view dashboard-view hidden" style="display:none" aria-labelledby="dashboardOverviewTitle">
               <section class="dashboard-overview mb-4" aria-labelledby="dashboardOverviewTitle">
                 <div class="dashboard-overview-heading">
-                  <div><div class="dashboard-overview-eyebrow"><%= brandSettings.company_name || "FAZ NETWORK" %> · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Overview Statistics</h2><p class="small text-muted mb-0">Interactive Hotspot accounts and recharge totals · BDT (৳)</p></div>
+                  <div><div class="dashboard-overview-eyebrow"><%= brandName %> · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Overview Statistics</h2><p class="small text-muted mb-0">Interactive Hotspot accounts and recharge totals · BDT (৳)</p></div>
                   <button type="button" class="btn btn-sm btn-outline-success" id="refreshDashboardOverview"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh</button>
                 </div>
                 <div id="dashboardKpiGrid" class="dashboard-kpi-grid" aria-live="polite" aria-busy="true"></div>

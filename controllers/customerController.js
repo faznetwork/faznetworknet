@@ -2566,7 +2566,7 @@ function normalizeVerificationEmail(value) {
 function verificationCodeMessage(code, companyName) {
   // companyName defaults to the root brand for direct callers (tests, legacy
   // paths); tenant callers pass their own brand explicitly.
-  const brand = String(companyName || "FAZ NETWORK").trim();
+  const brand = require("../services/tenantBrand").fallbackCompanyName(companyName);
   return brand + " verification code: " + code + ". It expires in 10 minutes.";
 }
 

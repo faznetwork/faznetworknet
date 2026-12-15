@@ -9,15 +9,24 @@ android {
         applicationId 'com.faznetwork.remote'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        // FAZ Care v2.0 (was versionCode 3 / versionName 1.2)
+        versionCode 4
+        versionName '2.0'
     }
     buildTypes {
         debug {
             minifyEnabled false
+            shrinkResources false
         }
         release {
-            minifyEnabled false
+            // R8 minify + resource shrinking for the customer build.
+            // Keep rules for OkHttp / socket.io / Kotlin are in
+            // proguard-rules.pro. No signing config in the repo: a
+            // release build here is unsigned until the release keystore
+            // is supplied by whoever publishes the APK.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     compileOptions {

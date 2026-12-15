@@ -1,17 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
-<% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandName = String(brand.company_name || 'FAZ NETWORK'); %>
+<% const brand = typeof brandSettings !== 'undefined' && brandSettings ? brandSettings : {}; const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName = String(brand.company_name || brandFallbackName); const brandInitials=String(brand.brand_initials||(()=>{const w=brandName.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0]||"ISP").slice(0,2).toUpperCase();})()); %>
 <head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>Admin Login | <%= brandName %></title>
+<% if (brand.favicon_url) { %><link rel="icon" href="<%= brand.favicon_url %>"><% } %>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>.brand-logo-img{width:130px;height:100px;object-fit:contain}.brand-has-logo .brand-name-text{display:none}</style>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 flex items-center justify-center p-4">
 <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-8">
   <div class="text-center brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
-    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img mx-auto mb-3" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo')"><% } %>
+    <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img mx-auto mb-3" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><div class="brand-initials mx-auto mb-3" aria-hidden="true" style="width:64px;height:64px;border-radius:18px;background:#ecfdf5;color:#047857;font-size:24px;font-weight:900;display:<%= brand.logo_url ? 'none' : 'flex' %>;align-items:center;justify-content:center"><%= brandInitials %></div>
     <div class="brand-name-text text-3xl font-black"><%= brandName %></div>
     <p class="mt-2 text-sm text-slate-500">ISP Administration Portal</p>
   </div>

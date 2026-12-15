@@ -174,6 +174,30 @@ app.use((req,res,next)=>{
   };
   next();
 });
+// Remote-router referer fallback: a proxied router page requesting
+// root-relative /css, /js, /cgi-bin, /webpages, /luci-static, /api etc.
+// must reach the tunnel, not express.static or the panel API below. Only
+// requests whose Referer is a /remote-router/session/:id/ or
+// /remote-router/:token/ page on this host enter here; they still run the
+// session + tenant resolver + admin/tenant checks inside the fallback.
+// All other requests fall through to static exactly as before.
+const tenantResolver=createTenantResolver();
+const remoteRefererFallback=require("./routes/remoteRouterRoutes").remoteRefererFallback;
+const remoteRawBody=express.raw({type:()=>true,limit:"10mb"});
+app.use((req,res,next)=>{
+  if(!remoteRefererFallback.shouldHandle(req))return next();
+  return sessionMiddleware(req,res,(sessionError)=>{
+    if(sessionError)return next(sessionError);
+    return tenantResolver(req,res,(tenantError)=>{
+      if(tenantError)return next(tenantError);
+      if(res.headersSent)return;
+      return remoteRawBody(req,res,(bodyError)=>{
+        if(bodyError)return next(bodyError);
+        return remoteRefererFallback(req,res,next);
+      });
+    });
+  });
+});
 app.use(express.static(path.join(__dirname,"public"),{
   setHeaders(res,filePath){
     const url=String((res.req&&res.req.originalUrl)||"");
@@ -186,7 +210,7 @@ app.use(express.static(path.join(__dirname,"public"),{
 }));
 app.use(sessionMiddleware);
 app.use(require("./middleware/auditMutations").auditMutations);
-app.use(createTenantResolver());
+app.use(tenantResolver);
 // The RouterOS OLT collector posts JSON with a Content-Type Express does
 // not always recognise as JSON, so capture its raw body here (before the
 // global parsers) and let the OLT route parse it leniently.
@@ -200,18 +224,37 @@ app.use(async(req,res,next)=>{
   catch(_){
     // Failure fallback uses the requesting tenant's own name, never the root
     // brand, so a tenant never sees "FAZ NETWORK" when settings fail to load.
-    const fallbackName=String((req.tenant&&req.tenant.name)||"FAZ NETWORK");
-    res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:fallbackName,logo_url:"",favicon_url:"",support_phone:"",whatsapp_number:"",office_address:"",support_hours:"09:00 AM – 06:00 PM (7 Days a Week / Daily)",footer_copyright:"© {year} "+fallbackName+". All Rights Reserved."}));
+    const fallbackName=require("./services/tenantBrand").fallbackCompanyName("",{tenantId:req.tenantId,tenantName:req.tenant&&req.tenant.name});
+    const isTenant=Number(req.tenantId)>1;
+    res.locals.brandSettings=await appSettingsService.getBrandSettings().catch(()=>({company_name:fallbackName,logo_url:"",favicon_url:"",support_phone:"",whatsapp_number:"",office_address:"",support_hours:isTenant?"":"09:00 AM – 06:00 PM (7 Days a Week / Daily)",footer_copyright:"© {year} "+fallbackName+". All Rights Reserved."}));
   }
   // Canonical public origin for this tenant: the tenant's configured base
   // URL when set, else the request host (trust proxy is on, so protocol is
   // correct behind Render). Used by the admin hotspot snippet and SEO links.
+  // Guarantee a tenant-correct, non-empty brand for every view: a tenant
+  // must never render the root name/logo because settings were empty or
+  // carried a stale root copy, and the no-logo initials fallback is always
+  // available to the admin shell / login / self-care.
+  try{
+    const b=res.locals.brandSettings||(res.locals.brandSettings={});
+    b.company_name=require("./services/tenantBrand").fallbackCompanyName(b.company_name,{tenantId:req.tenantId,tenantName:req.tenant&&req.tenant.name});
+    if(Number(req.tenantId)>1&&String(b.logo_url||"").startsWith("/icons/"))b.logo_url="";
+    b.brand_initials=b.brand_initials||appSettingsService.brandInitials(b.company_name);
+    req.brandSettings=b;
+    res.locals.brandFallbackName=b.company_name;
+  }catch(_){}
   try{
     const b=res.locals.brandSettings||{};
     res.locals.portalBaseUrl=String(b.public_base_url||"").trim().replace(/\/+$/,"")||((req.protocol||"https")+"://"+(req.get?req.get("host"):"")).replace(/\/+$/,"");
   }catch(_){res.locals.portalBaseUrl="";}
   next();
 });
+// Tenant-aware page title: "<Brand> <suffix>" from the requesting
+// workspace's saved brand (root brand only on the root workspace).
+function brandTitle(req,res,suffix){
+  const name=require("./services/tenantBrand").fallbackCompanyName((res&&res.locals&&res.locals.brandSettings&&res.locals.brandSettings.company_name)||(req&&req.brandSettings&&req.brandSettings.company_name),{tenantId:req&&req.tenantId,tenantName:req&&req.tenant&&req.tenant.name});
+  return suffix?name+" "+suffix:name;
+}
 // PWA manifest. Placed AFTER the brandSettings middleware on purpose: the
 // name and icons come from the saved Brand Identity (services/manifestService),
 // and the manifest is served no-store so a brand save shows up immediately
@@ -221,12 +264,12 @@ app.use(async(req,res,next)=>{
 app.get("/manifest.json",(req,res)=>{
   res.setHeader("Content-Type","application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control","no-store");
-  return res.json(require("./services/manifestService").buildManifest(res.locals.brandSettings||{}));
+  return res.json(require("./services/manifestService").buildManifest(res.locals.brandSettings||{},req.tenantId));
 });
 
 app.get("/api/settings/public",settingsController.publicSettings);
 app.get("/api/brand-media/:slot",require("./controllers/brandMediaController").getBrandMedia);
-app.get("/health",(req,res)=>res.json({status:"ok",app:"FAZ NETWORK Server",database:db.getStatus(),timestamp:new Date()}));
+app.get("/health",(req,res)=>res.json({status:"ok",app:brandTitle(req,res,"Server"),database:db.getStatus(),timestamp:new Date()}));
 app.get("/api/health/database",(req,res)=>{const status=db.getStatus();res.status(status.connected?200:503).json({success:status.connected,database:status});});
 app.get("/api/dashboard/stats",requireAdmin,requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,dashboardController.stats);
 app.get("/api/dashboard/business-overview",requireAdmin,requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,dashboardController.businessOverview);
@@ -251,7 +294,7 @@ app.get("/reseller/customers",requireRole(["reseller"]),loadTenantScope,loadRese
 app.get("/reseller/customers/add",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-customers",{title:"Add New Customer · Reseller Workspace",pageMode:"add",resellerName:req.session.auth?.name||req.session.resellerName||"Reseller",activePath:req.path,currentPath:req.path}));
 app.get("/reseller/payments",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-payments",{title:"Reports & Payments · Reseller Workspace",resellerName:req.session.auth?.name||req.session.resellerName||"Reseller",activePath:req.path,currentPath:req.path}));
 app.get("/reseller/hotspot/voucher-batches/:batchKey/print",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,resellerHotspotController.printBatchPage);
-app.get("/reseller/customers/:id",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,requireCustomerOwnership({notFoundStatus:403}),(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-customer-profile",{title:"FAZ NETWORK Reseller Customer Profile",customerId:String(req.params.id||"")}));
+app.get("/reseller/customers/:id",requireRole(["reseller"]),loadTenantScope,loadResellerBillingAccount,requireCustomerOwnership({notFoundStatus:403}),(req,res)=>res.set("Cache-Control","no-store, no-cache, must-revalidate, private").render("reseller-customer-profile",{title:brandTitle(req,res,"Reseller Customer Profile"),customerId:String(req.params.id||"")}));
 app.get("/login/verify-otp",rbacAuthController.showOtp);
 app.post("/login/verify-otp",rbacAuthController.verifyOtp);
 app.get("/login/verify-2fa",rbacAuthController.showTotp);
@@ -273,37 +316,37 @@ app.post("/logout",async(req,res)=>{
     return res.redirect("/");
   });
 });
-app.get("/portal",(_req,res)=>res.render("portal",{title:"FAZ NETWORK Hotspot Portal"}));
+app.get("/portal",(req,res)=>res.render("portal",{title:brandTitle(req,res,"Hotspot Portal")}));
 app.get("/self-care",(req,res)=>res.redirect(302,"/customer/dashboard"));
 
-app.get("/customer/dashboard",(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");res.set("Pragma","no-cache");res.set("Expires","0");return res.render("customer-dashboard",{title:"FAZ NETWORK Customer Self-Care"});});
+app.get("/customer/dashboard",(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");res.set("Pragma","no-cache");res.set("Expires","0");return res.render("customer-dashboard",{title:brandTitle(req,res,"Customer Self-Care")});});
 // Normalize the trailing-slash admin entry point before the SPA router reads window.location.pathname.
 const adminShellLocals=(req,title,extra={})=>({title,dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0,...extra});
-app.get("/admin/live-logs",requireAdmin,requireRole(["super_admin"]),(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");return res.render("live-logs",adminShellLocals(req,"FAZ NETWORK Live Server Console",{deploymentInfo}));});
+app.get("/admin/live-logs",requireAdmin,requireRole(["super_admin"]),(req,res)=>{res.set("Cache-Control","no-store, no-cache, must-revalidate, private");return res.render("live-logs",adminShellLocals(req,brandTitle(req,res,"Live Server Console"),{deploymentInfo}));});
 app.get("/admin/",requireAdmin,(req,res)=>res.redirect(302,"/admin/dashboard"));
-app.get("/admin",requireAdmin,(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get("/admin",requireAdmin,(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 
-app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
-app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
-app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
-app.get("/admin/reports/expenses",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
-app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Reports")));
-app.get("/admin/reports/vat-return",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK VAT Return")));
-app.get("/admin/billing-plan",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("billing-plan",adminShellLocals(req,"FAZ NETWORK Billing & Plan")));
-app.get("/admin/accounts",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("accounts",adminShellLocals(req,"FAZ NETWORK Accounts")));
-app.get("/admin/reports/ipdr",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK IPDR & BTRC Reports",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get("/admin/reports/cash-handovers",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Staff Cash Handover",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get("/admin/operations/stock-inventory",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Stock Inventory",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get("/admin/saas/tenants",requireRole(["super_admin"]),saasTenantController.requireRootTenant,(req,res)=>res.render("admin",{title:"FAZ NETWORK SaaS Tenants",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/expenses",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/vat-return",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"VAT Return"))));
+app.get("/admin/billing-plan",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("billing-plan",adminShellLocals(req,brandTitle(req,res,"Billing & Plan"))));
+app.get("/admin/accounts",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.render("accounts",adminShellLocals(req,brandTitle(req,res,"Accounts"))));
+app.get("/admin/reports/ipdr",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"IPDR & BTRC Reports"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get("/admin/reports/cash-handovers",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Staff Cash Handover"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get("/admin/operations/stock-inventory",requireRole(["super_admin","admin","staff"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Stock Inventory"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get("/admin/saas/tenants",requireRole(["super_admin"]),saasTenantController.requireRootTenant,(req,res)=>res.render("admin",{title:brandTitle(req,res,"SaaS Tenants"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
  // The Expenses submenu reuses the existing authenticated expense CRUD/reporting UI.
  // /add opens the form, /all shows the expense ledger, and /report shows totals.
- app.get(/^\/admin\/expenses\/(add|all|report)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,"FAZ NETWORK Expense Sheet")));
-app.get(/^\/admin\/hr\/.*/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get(/^\/admin\/(?:olt(?:\/(?:overview|pon-ports|onus|alarms|topology))?|network\/olt(?:\/(?:onts|topology))?)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get(/^\/admin\/(staff|resellers\/sub-staff)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get(/^\/admin\/account\/(dashboard|manage)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-app.get(/^\/admin\/vpn(?:\/port-forwarding)?\/?$/,requireRole(["super_admin"]),(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
-const renderAdminSettingsPage=(req,res)=>res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0});
+ app.get(/^\/admin\/expenses\/(add|all|report)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Expense Sheet"))));
+app.get(/^\/admin\/hr\/.*/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get(/^\/admin\/(?:olt(?:\/(?:overview|pon-ports|onus|alarms|topology))?|network\/olt(?:\/(?:onts|topology))?)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get(/^\/admin\/(staff|resellers\/sub-staff)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get(/^\/admin\/account\/(dashboard|manage)\/?$/,requireRole(["super_admin","admin"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+app.get(/^\/admin\/vpn(?:\/port-forwarding)?\/?$/,requireRole(["super_admin"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
+const renderAdminSettingsPage=(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0});
 app.get("/admin/settings",requireRole(["super_admin","tenant_admin"]),(req,res)=>res.redirect(302,"/admin/settings/general"));
 app.get("/admin/settings/automation-call",requireRole(["super_admin","tenant_admin"]),automationCallController.renderPage);
 app.get(/^\/admin\/settings\/(general|brand-identity|billing-expiry|payment-webhooks|sms-alerts|hotspot-portal|webhooks)\/?$/,requireRole(["super_admin","tenant_admin"]),renderAdminSettingsPage);
@@ -312,7 +355,7 @@ app.get(/^\/admin\/.*/,requireAdmin,(req,res,next)=>{
   const customerRoute=adminPath.match(/^\/admin\/customers\/([^/]+)$/);
   const customerSectionSlugs=new Set(["add","all","online","offline","active","expired","expiring-today-yesterday","expiring-next-7-days","new","due"]);
   if(customerRoute&&!customerSectionSlugs.has(decodeURIComponent(customerRoute[1]).toLowerCase())) return next();
-  return res.render("admin",{title:"FAZ NETWORK Enterprise Admin",dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0});
+  return res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0});
 });
 app.get("/admin/customers/:id",requireAdmin,(req,res)=>res.render("customer-profile",{title:"Customer 360",customerId:String(req.params.id||""),currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/dashboard",requireAdmin,(req,res)=>res.redirect("/admin"));
@@ -336,7 +379,7 @@ app.get("/",async (req,res)=>{
     }catch(dbErr){
       console.warn("[Home Route] DB package query warning:",dbErr.message);
     }
-    return res.render("index",{title:res.locals.brandSettings?.company_name||"FAZ NETWORK",officeAddress,helpline,canonicalUrl,packages,error:null,success:null,currentPath:req.path});
+    return res.render("index",{title:brandTitle(req,res),officeAddress,helpline,canonicalUrl,packages,error:null,success:null,currentPath:req.path});
   }catch(err){
     console.error("[CRITICAL] Error rendering public homepage:",err);
     return res.status(500).send("Service is initializing. Please refresh in a moment.");

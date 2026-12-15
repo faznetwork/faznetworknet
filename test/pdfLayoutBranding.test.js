@@ -452,8 +452,9 @@ test("no PDF generator hardcodes a company name, address, helpline or logo fallb
     "services/invoicePdfNotification.js",
     "controllers/publicInvoiceController.js",
     "controllers/customerSelfCareController.js",
-    "controllers/saasBillingController.js",
-    "services/tenantBrand.js"
+    "controllers/saasBillingController.js"
+    // services/tenantBrand.js exempt: central scrubber holding the root
+    // name precisely so tenants never receive it.
   ];
   for (const file of pdfFiles) {
     const src = read(file);

@@ -61,7 +61,7 @@ function normalizeSmsPhone(value){
 function formatMessage(settings,event,variables,message,customTemplate){
  const templateKey={payment:"sms_template_payment_receipt",payment_receipt:"sms_template_payment_receipt",recharge:"sms_template_payment_receipt",renewal:"sms_template_payment_receipt",welcome:"sms_template_welcome",expiry_warning:"sms_template_expiry_warning",expired:"sms_template_line_block",line_expiry:"sms_template_line_block"}[event];
  const source=customTemplate!==null&&customTemplate!==undefined?customTemplate:(templateKey&&settings[templateKey]?settings[templateKey]:message||"");
- return smsService.renderTemplate(source,{company_name:settings.company_name||"FAZ NETWORK",support_phone:settings.support_phone||"",...variables});
+ return smsService.renderTemplate(source,{support_phone:settings.support_phone||"",...variables,company_name:require("./tenantBrand").fallbackCompanyName(variables.company_name||settings.company_name)});
 }
 
 function escapeEmailHtml(value){return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
@@ -93,7 +93,7 @@ async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,
   if(validWhatsAppPhone)console.info("[Dispatcher] Triggering PPPoE renewal notification for "+customerUsername+" ("+recipientPhone+").");
   else console.warn("[Notification] No valid phone found for customer: "+customerUsername+".");
  }
- const context={company_name:settings.company_name||"FAZ NETWORK",username:username||customerUsername,name:customer?.full_name||customer?.fullName||customer?.name||customerName||username||customerUsername,phone:smsPhone||recipientPhone,package:variables.package||variables.profile||customer?.package_name||customer?.profile||"",expiry_date:variables.expiry_date||variables.new_expiry_date||customer?.expiration_date||"",...variables};
+ const context={company_name:require("./tenantBrand").fallbackCompanyName(settings.company_name),username:username||customerUsername,name:customer?.full_name||customer?.fullName||customer?.name||customerName||username||customerUsername,phone:smsPhone||recipientPhone,package:variables.package||variables.profile||customer?.package_name||customer?.profile||"",expiry_date:variables.expiry_date||variables.new_expiry_date||customer?.expiration_date||"",...variables,company_name:require("./tenantBrand").fallbackCompanyName(variables.company_name||settings.company_name)};
  context.expiry=context.expiry||context.expiry_date||"নির্ধারিত হয়নি";
  const textFor=async channel=>{
   // Notification Hub templates must take precedence over a controller-provided fallback message.

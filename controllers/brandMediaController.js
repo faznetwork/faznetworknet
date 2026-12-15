@@ -34,12 +34,18 @@ function invalidateBrandMediaCache(tenantId, slot) {
   else for (const key of brandMediaCache.keys()) if (key.startsWith(tenantId + ':')) brandMediaCache.delete(key);
 }
 
-function brandMediaUrl(slot) {
-  return '/api/brand-media/' + slot;
+function brandMediaUrl(slot, version) {
+  const base = '/api/brand-media/' + slot;
+  return version ? base + '?v=' + encodeURIComponent(String(version)) : base;
 }
 
+// Accepts the stable stored URL and its cache-busted served form
+// (/api/brand-media/logo?v=<updated_at>-<size>), so a settings form echoing
+// the versioned URL back still validates as a brand-media URL.
 function isBrandMediaUrl(value) {
-  return typeof value === 'string' && BRAND_MEDIA_URLS.has(value);
+  if (typeof value !== 'string') return false;
+  const m = value.match(/^(\/api\/brand-media\/[a-z0-9_]+)(?:\?v=[A-Za-z0-9._~-]+)?$/i);
+  return Boolean(m) && BRAND_MEDIA_URLS.has(m[1]);
 }
 
 async function saveBrandAsset(slot, mime, buffer) {
@@ -86,7 +92,12 @@ async function getBrandMedia(req, res) {
       brandMediaCache.set(key, entry);
     }
     res.setHeader('ETag', entry.etag);
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    // A ?v= URL is versioned by the asset row's updated_at+size (see
+    // appSettings.cacheBustBrandMediaUrl): a replaced image is a new URL,
+    // so it may be cached immutably. The bare stable URL keeps the short
+    // TTL so unversioned references still refresh within 5 minutes.
+    const versioned = Boolean(req.query && req.query.v);
+    res.setHeader('Cache-Control', versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
     const ifNoneMatch = String((req.headers && req.headers['if-none-match']) || '');
     if (ifNoneMatch && ifNoneMatch.split(',').map((tag) => tag.trim().replace(/^W\//, '')).includes(entry.etag)) {
       return res.status(304).end();

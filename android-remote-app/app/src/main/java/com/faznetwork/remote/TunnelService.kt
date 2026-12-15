@@ -3,6 +3,7 @@ package com.faznetwork.remote
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -23,10 +24,10 @@ object TunnelState {
     @Volatile var connected = false
     @Volatile var expiresAtMs = 0L
     @Volatile var bytesUsed = 0L
-    // No defaults: MainActivity passes the panel server and the gateway it
-    // detected on the connected Wi-Fi. An empty gateway is an error, never
-    // a guessed 192.168.x.1.
-    @Volatile var server = ""
+    // No defaults and no server field: the panel is the hardcoded
+    // NetworkHelper.PANEL_BASE_URL, and the gateway is the private
+    // address MainActivity detected on the connected Wi-Fi at pairing.
+    // An empty gateway is an error, never a guessed address.
     @Volatile var gatewayIp = ""
     @Volatile var sessionToken = ""
     @Volatile var code = ""
@@ -50,24 +51,33 @@ class TunnelService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
             NotificationChannel("tunnel", "Remote support", NotificationManager.IMPORTANCE_LOW))
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "tunnel")
-            .setContentTitle("FAZ Remote Router")
-            .setContentText("Remote support session active (max 30 minutes)")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).build()
+            .setContentTitle("FAZ Care")
+            .setContentText("Remote support active / রিমোট সাপোর্ট চালু আছে (max 30 min)")
+            .setSmallIcon(R.drawable.ic_stat_faz)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .build()
     }
     private fun connect() {
-        if (TunnelState.server.isEmpty() || TunnelState.sessionToken.isEmpty()) { stopTunnel(); return }
+        if (TunnelState.sessionToken.isEmpty() ||
+            !NetworkHelper.isPrivateIpv4(TunnelState.gatewayIp)) { stopTunnel(); return }
         NetworkHelper.ensureNetworks(this)
         val opts = IO.Options().apply {
             auth = mapOf("sessionToken" to TunnelState.sessionToken)
             transports = arrayOf("websocket")
             reconnection = true
-            // Route socket over internet network (cellular when Wi-Fi offline):
-            // socket.io uses OkHttp via callFactory/webSocketFactory when set.
-            val client = NetworkHelper.internetClient(this@TunnelService)
+            // Route the socket over the upstream network (cellular via
+            // requestNetwork, validated Wi-Fi fallback): socket.io uses
+            // OkHttp via callFactory/webSocketFactory when set, so the
+            // socket factory and DNS of upstreamClient apply.
+            val client = NetworkHelper.upstreamClient(this@TunnelService)
             callFactory = client; webSocketFactory = client
         }
-        val s = IO.socket(URI.create(TunnelState.server.trimEnd('/') + "/ws/remote-router"), opts)
+        val s = IO.socket(URI.create(NetworkHelper.PANEL_BASE_URL + "/ws/remote-router"), opts)
         socket = s
         s.on("ready") { TunnelState.connected = true; TunnelState.notifyChange() }
         s.on(Socket.EVENT_DISCONNECT) { TunnelState.connected = false; TunnelState.notifyChange() }
@@ -90,12 +100,32 @@ class TunnelService : Service() {
     private fun handleRequest(s: Socket, msg: JSONObject) {
         val reqId = msg.optString("reqId")
         try {
-            // Dynamic gateway: the one the server recorded at pairing, else
-            // the one MainActivity detected. Never a hardcoded guess.
-            val gateway = msg.optString("gatewayIp").ifEmpty { TunnelState.gatewayIp }
-            if (gateway.isEmpty()) throw IllegalStateException("Router gateway not detected")
+            // Router requests go ONLY to the private gateway detected on
+            // this phone's Wi-Fi at pairing time. A gateway named by the
+            // server is never trusted over the detected one, and if the
+            // phone has moved to a different Wi-Fi (detected gateway no
+            // longer matches) the request is refused instead of being
+            // sent to some other network's device.
+            val gateway = TunnelState.gatewayIp
+            if (!NetworkHelper.isPrivateIpv4(gateway)) {
+                throw IllegalStateException("Router gateway not detected")
+            }
+            val detectedNow = NetworkHelper.detect(this).gatewayIp
+            if (detectedNow != gateway) {
+                throw IllegalStateException("Wi-Fi changed; router gateway no longer matches")
+            }
+            // Path must be a plain absolute path on that gateway: no
+            // authority injection ("@host"), no protocol-relative
+            // "//host", no backslashes or whitespace tricks.
             val path = msg.optString("path", "/")
+            if (!path.startsWith("/") || path.startsWith("//") ||
+                path.any { it == '\\' || it == ' ' || it.code < 0x20 }) {
+                throw IllegalArgumentException("Invalid router path")
+            }
             val method = msg.optString("method", "GET").uppercase()
+            if (method !in setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")) {
+                throw IllegalArgumentException("Invalid router method")
+            }
             val bodyB64 = msg.optString("body", "")
             val body = if (bodyB64.isEmpty()) null else Base64.decode(bodyB64, Base64.DEFAULT)
             val headers = msg.optJSONObject("headers")
@@ -112,7 +142,7 @@ class TunnelService : Service() {
                     "GET", "HEAD" -> rb.method(method, null)
                     else -> rb.method(method, (body ?: ByteArray(0)).toRequestBody(contentType))
                 }
-                val client = NetworkHelper.routerClient(this, insecureTls = scheme == "https")
+                val client = NetworkHelper.routerClient(this, gateway, insecureTls = scheme == "https")
                 client.newCall(rb.build()).execute().use { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     val outHeaders = JSONObject()
@@ -121,9 +151,11 @@ class TunnelService : Service() {
                 }
             }
 
-            // https first (routers that force https), http fallback when the
-            // https attempt cannot even connect / hand-shake. A response of
-            // any status from https is final; a mid-request failure is not
+            // https first (routers that force https; self-signed cert on
+            // the private gateway is accepted only inside routerClient
+            // for this exact gateway), http fallback when the https
+            // attempt cannot even connect / hand-shake. A response of any
+            // status from https is final; a mid-request failure is not
             // retried, so a form post is never submitted twice.
             val (status, outHeaders, bytes) = try {
                 attempt("https")

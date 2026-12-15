@@ -1,7 +1,7 @@
 <!doctype html>
 <%
 const brand=typeof brandSettings!=='undefined'&&brandSettings?brandSettings:{};
-const brandName=String(brand.company_name||'FAZ NETWORK');
+const brandName=String(brand.company_name||((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"));
 const brandLogo=String(brand.voucher_logo_url||brand.logo_url||'');
 const preferredTemplate=['basic','standard','pro'].includes(brand.voucher_template)?brand.voucher_template:'standard';
 const safeResellerName=String(resellerName||'Reseller');

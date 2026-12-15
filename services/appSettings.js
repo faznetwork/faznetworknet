@@ -58,6 +58,28 @@ function getCacheEntry(tenantId){
  return entry;
 }
 function bool(v){return v===true||String(v||"").toLowerCase()==="true"||String(v||"")==="1";}
+// Two-letter initials for the no-logo fallback (admin shell / login /
+// self-care): first letters of the first two words, else first two letters.
+function brandInitials(name){
+ const words=String(name||"").trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+ if(!words.length)return "ISP";
+ if(words.length===1)return words[0].slice(0,2).toUpperCase();
+ return (words[0][0]+words[1][0]).toUpperCase();
+}
+// Cache-bust a brand-media URL with the asset row's version token
+// (updated_at epoch + size, loaded in load()). The stored setting keeps the
+// stable /api/brand-media/<slot> URL; only the served URL carries ?v=, so a
+// replaced logo/favicon is a new URL for browsers/CDNs while the DB value
+// never goes stale. External/data/upload URLs are returned untouched, as is
+// a brand-media URL whose asset row (hence version) is unknown.
+function cacheBustBrandMediaUrl(url,versions){
+ const raw=String(url||"");
+ const m=raw.match(/^(\/api\/brand-media\/([a-z0-9_]+))(?:\?[^#]*)?(#.*)?$/i);
+ if(!m)return raw;
+ const version=versions&&versions[m[2]];
+ if(!version)return raw;
+ return m[1]+"?v="+encodeURIComponent(String(version))+(m[3]||"");
+}
 function normalize(map){
  const out={...DEFAULTS,...map};
  // Canonical SMS setting keys are kept compatible with the first settings-suite release.
@@ -66,10 +88,12 @@ function normalize(map){
  out.company_name=String(out.company_name||DEFAULTS.company_name).slice(0,160);
  out.company_tagline=String(out.company_tagline||"").slice(0,200);
  out.public_base_url=String(out.public_base_url||"").slice(0,500);
- out.logo_url=String(out.logo_url||"").slice(0,1000);
- out.voucher_logo_url=String(map.portal_logo_url||out.logo_url||"").slice(0,1000);
- out.favicon_url=String(out.favicon_url||"").slice(0,1000);
- out.admin_avatar_url=String(out.admin_avatar_url||"").slice(0,1000);
+ const versions=(map.__brand_media_versions&&typeof map.__brand_media_versions==="object")?map.__brand_media_versions:{};
+ out.brand_media_versions=versions;
+ out.logo_url=cacheBustBrandMediaUrl(String(out.logo_url||"").slice(0,1000),versions);
+ out.voucher_logo_url=cacheBustBrandMediaUrl(String(map.portal_logo_url||out.logo_url||"").slice(0,1000),versions);
+ out.favicon_url=cacheBustBrandMediaUrl(String(out.favicon_url||"").slice(0,1000),versions);
+ out.admin_avatar_url=cacheBustBrandMediaUrl(String(out.admin_avatar_url||"").slice(0,1000),versions);
  out.support_phone=String(out.support_phone||"").slice(0,40);
  out.whatsapp_number=String(out.whatsapp_number||"").replace(/\D/g,"").slice(0,20);
  out.office_address=String(out.office_address||"").slice(0,1000);
@@ -77,6 +101,7 @@ function normalize(map){
  out.btrc_license_number=String(out.btrc_license_number||"").slice(0,200);
  out.footer_copyright=String(out.footer_copyright||DEFAULTS.footer_copyright).slice(0,300);
  out.brand_name=out.company_name;
+ out.brand_initials=brandInitials(out.company_name);
  // Logo mime: the brand_assets row when the logo is a /api/brand-media URL,
  // else the data: URI mime, else the file extension. Only a PNG logo can be
  // used as a PWA icon / apple-touch-icon, so expose that flag directly.
@@ -103,6 +128,9 @@ async function load(force=false,explicitTenantId=null){
    // tenant id (customer.tenant_id in a background PDF job) may differ from
    // the ambient request tenant, so the context name is only used when it
    // actually belongs to THIS tenant.
+   // A tenant row copied from root settings must not resurrect the root
+   // brand: treat the platform name as unset for tenant > 1.
+   if(String(map.company_name||"").trim()===DEFAULTS.company_name)map.company_name="";
    if(!map.company_name){
     const ctxName=Number(ctx?.tenant?.id)===tenantId?ctx?.tenant?.name:null;
     map.company_name=ctxName?String(ctxName):"";
@@ -119,13 +147,25 @@ async function load(force=false,explicitTenantId=null){
    if(!Object.prototype.hasOwnProperty.call(map,"notification_channel_sms_enabled"))map.notification_channel_sms_enabled="false";
    if(!Object.prototype.hasOwnProperty.call(map,"notification_channel_whatsapp_enabled"))map.notification_channel_whatsapp_enabled="false";
    try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE tenant_id=$1 LIMIT 1",[tenantId]),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
-   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE tenant_id=$1 AND slot='logo' LIMIT 1",[tenantId]),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   }else{
    const result=await queryWithTimeout(db.query("SELECT key,value FROM app_settings"),1200);
    map=Object.fromEntries((result.rows||[]).map(r=>[r.key,r.value]));
    try{const portal=await queryWithTimeout(db.query("SELECT portal_logo_url FROM hotspot_portal_settings WHERE id=1"),1200);const row=(portal.rows||[])[0];if(row&&row.portal_logo_url)map.portal_logo_url=row.portal_logo_url;}catch(_){}
-   try{const asset=await queryWithTimeout(db.query("SELECT mime FROM brand_assets WHERE tenant_id=$1 AND slot='logo' LIMIT 1",[tenantId]),1200);const arow=(asset.rows||[])[0];if(arow&&arow.mime)map.logo_mime=String(arow.mime);}catch(_){}
   }
+  // Brand-asset versions for cache-busting, bound to THIS tenant: the same
+  // /api/brand-media/logo URL is a different image per workspace, and its
+  // ?v= must come from that workspace's own asset row, never the root's.
+  try{
+   const assets=await queryWithTimeout(db.query("SELECT slot,mime,updated_at,size_bytes FROM brand_assets WHERE tenant_id=$1",[tenantId]),1200);
+   const versions={};
+   for(const row of assets.rows||[]){
+    if(!row||!row.slot)continue;
+    const ts=row.updated_at?new Date(row.updated_at).getTime():0;
+    versions[String(row.slot)]=(Number.isFinite(ts)&&ts>0?ts:0)+"-"+(Number(row.size_bytes)||0);
+    if(row.slot==="logo"&&row.mime)map.logo_mime=String(row.mime);
+   }
+   map.__brand_media_versions=versions;
+  }catch(_){}
   entry.cached=normalize(map);entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;
  }catch(error){
   if(entry.cached){entry.expiresAt=Date.now()+CACHE_TTL_MS;return entry.cached;}
@@ -150,7 +190,7 @@ function invalidate(explicitTenantId=null){
 // An explicit tenant id lets a PDF (or any background job) read the settings
 // of the record's own tenant, independent of the ambient request context.
 async function getBrandSettings(explicitTenantId=null){const s=await load(false,explicitTenantId);return {
- company_name:s.company_name,company_tagline:s.company_tagline,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,voucher_template:s.voucher_template,
+ company_name:s.company_name,brand_initials:s.brand_initials||brandInitials(s.company_name),company_tagline:s.company_tagline,public_base_url:s.public_base_url,logo_url:s.logo_url,logo_mime:s.logo_mime,logo_is_png:s.logo_is_png,voucher_logo_url:s.voucher_logo_url,favicon_url:s.favicon_url,admin_avatar_url:s.admin_avatar_url,brand_media_versions:s.brand_media_versions||{},voucher_template:s.voucher_template,
  support_phone:s.support_phone,whatsapp_number:s.whatsapp_number,office_address:s.office_address,support_hours:s.support_hours,
  btrc_license_number:s.btrc_license_number,vat_registration_number:s.vat_registration_number||"",footer_copyright:s.footer_copyright
 };}
@@ -184,4 +224,4 @@ async function upsertSetting(key,value,explicitTenantId=null,client=null){
  invalidate(tenantId);
 }
 async function getAllSettings(explicitTenantId=null){return load(false,explicitTenantId);}
-module.exports={DEFAULTS,load,getBrandSettings,getAllSettings,getSetting,getSettingsMap,upsertSetting,invalidate,bool};
+module.exports={DEFAULTS,load,getBrandSettings,getAllSettings,getSetting,getSettingsMap,upsertSetting,invalidate,bool,brandInitials,cacheBustBrandMediaUrl,normalizeSettings:normalize};

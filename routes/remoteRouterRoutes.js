@@ -89,18 +89,80 @@ router.post('/remote-router/admin/code/:sessionId/stop', adminOnly, async (req, 
   } catch (e) { fail(res, e); }
 });
 
+// ---------------------------------------------------------------------------
+// Pairing abuse limit: 5 FAILED preview/allow attempts per IP+code, then a
+// lockout for the rest of the pairing window. In-memory by design (single
+// Render instance serves pairing; a restart clears counters, which is
+// acceptable because codes themselves expire in 15 minutes and a fresh code
+// must be issued by an admin). Success clears the counter for that IP+code.
+// ---------------------------------------------------------------------------
+const PAIR_MAX_FAILURES = 5;
+const PAIR_LOCKOUT_MS = 15 * 60 * 1000;
+function createPairingRateLimiter({ maxFailures = PAIR_MAX_FAILURES, lockoutMs = PAIR_LOCKOUT_MS, now = Date.now } = {}) {
+  const entries = new Map(); // ip|code -> { failures, lockedUntil, lastAt }
+  const keyOf = (ip, code) => String(ip || 'unknown') + '|' + String(code || '').trim();
+  function prune(at) {
+    for (const [k, e] of entries) if (e.lockedUntil <= at && at - e.lastAt > lockoutMs) entries.delete(k);
+  }
+  return {
+    // Returns { locked, retryAfterSeconds } for an attempt about to run.
+    check(ip, code) {
+      const at = now(); prune(at);
+      const e = entries.get(keyOf(ip, code));
+      if (e && e.lockedUntil > at) return { locked: true, retryAfterSeconds: Math.ceil((e.lockedUntil - at) / 1000) };
+      return { locked: false, retryAfterSeconds: 0 };
+    },
+    recordFailure(ip, code) {
+      const at = now(); prune(at);
+      const k = keyOf(ip, code);
+      const e = entries.get(k) || { failures: 0, lockedUntil: 0, lastAt: at };
+      e.failures += 1; e.lastAt = at;
+      if (e.failures >= maxFailures) e.lockedUntil = at + lockoutMs;
+      entries.set(k, e);
+      return { failures: e.failures, locked: e.lockedUntil > at, retryAfterSeconds: e.lockedUntil > at ? Math.ceil((e.lockedUntil - at) / 1000) : 0 };
+    },
+    recordSuccess(ip, code) { entries.delete(keyOf(ip, code)); },
+    _entries: entries,
+  };
+}
+const pairingRateLimiter = createPairingRateLimiter();
+const pairClientIp = (req) => String(req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown');
+// App-integrity attestation (Play Integrity etc.) is accepted and logged
+// when the app sends it, but never required: older app builds without it
+// must keep pairing. Only presence is logged, never the token value.
+function noteIntegrity(req, stage) {
+  const present = Boolean(req.headers?.['x-app-integrity'] || req.headers?.['x-play-integrity'] || req.body?.integrity_token || req.body?.integrityToken);
+  console.info('[RemotePair] ' + stage + ' integrity ' + (present ? 'present' : 'absent (legacy app)'));
+  return present;
+}
+function pairGate(req, res) {
+  const gate = pairingRateLimiter.check(pairClientIp(req), req.body?.code);
+  if (!gate.locked) return true;
+  res.setHeader('Retry-After', String(gate.retryAfterSeconds));
+  res.status(429).json({ success: false, message: 'Too many failed pairing attempts. Try again later.', retryAfterSeconds: gate.retryAfterSeconds });
+  return false;
+}
+
 // Public app pairing (code + app_secret)
 router.post('/remote-router/pair/preview', async (req, res) => {
-  try { res.json({ success: true, ...(await svc.preview({ code: req.body.code, wifiSsid: req.body.wifi_ssid, gatewayIp: req.body.gateway_ip, deviceName: req.body.device_name })) }); }
-  catch (e) { fail(res, e); }
+  noteIntegrity(req, 'preview');
+  if (!pairGate(req, res)) return;
+  try {
+    const out = await svc.preview({ code: req.body.code, wifiSsid: req.body.wifi_ssid, gatewayIp: req.body.gateway_ip, deviceName: req.body.device_name });
+    pairingRateLimiter.recordSuccess(pairClientIp(req), req.body?.code);
+    res.json({ success: true, ...out });
+  } catch (e) { pairingRateLimiter.recordFailure(pairClientIp(req), req.body?.code); fail(res, e); }
 });
 router.post('/remote-router/pair/allow', async (req, res) => {
+  noteIntegrity(req, 'allow');
+  if (!pairGate(req, res)) return;
   try {
     const out = await svc.allow({ code: req.body.code, appSecret: req.body.app_secret });
+    pairingRateLimiter.recordSuccess(pairClientIp(req), req.body?.code);
     await audit({ tenantId: out.session.tenant_id, actorUsername: 'customer-app', actorRole: 'customer' },
       { action: 'REMOTE_ROUTER_ALLOWED', resourceType: 'customer', resourceId: out.session.customer_id, tenantId: out.session.tenant_id, details: { sessionId: out.session.id } });
     res.json({ success: true, sessionToken: out.sessionToken, expiresAt: out.expiresAt, wsNamespace: out.wsNamespace });
-  } catch (e) { fail(res, e); }
+  } catch (e) { pairingRateLimiter.recordFailure(pairClientIp(req), req.body?.code); fail(res, e); }
 });
 router.post('/remote-router/pair/stop', async (req, res) => {
   try {
@@ -113,19 +175,69 @@ router.post('/remote-router/pair/stop', async (req, res) => {
 
 // Admin reverse proxy over the tunnel. Token form per spec, plus session-id
 // form used by Customer 360 (token itself never needs to reach the browser).
-async function proxy(req, res) {
+//
+// Referer fallback: router pages loaded through the proxy sometimes request
+// root-relative assets/XHR that body rewriting cannot catch (JS-built URLs,
+// fetch('/api/...'), <link> injected at runtime). Those requests land on the
+// panel at /css/..., /js/..., /cgi-bin/..., /webpages/..., /luci-static/...,
+// /api/... etc. When the Referer is a proxied router page
+// (/remote-router/session/:id/... or /remote-router/:token/...) the request
+// is proxied through that session's tunnel instead of hitting the panel.
+// Strict gates, all required: same-host Referer (and Origin when present),
+// admin role (adminOnly), session belongs to the request tenant, session
+// active. Anything else is refused, never served from the panel.
+const REFERER_FALLBACK_PREFIXES = ['/css/', '/js/', '/cgi-bin/', '/webpages/', '/luci-static/', '/api/', '/images/', '/img/', '/assets/', '/fonts/', '/static/', '/html/'];
+const REFERER_SESSION_RE = /^\/remote-router\/session\/(\d+)(?:\/|$)/;
+const REFERER_TOKEN_RE = /^\/remote-router\/([^/]+)(?:\/|$)/;
+const REFERER_RESERVED = new Set(['session', 'pair', 'admin']);
+
+function parseRefererSession(req) {
+  const referer = String(req.headers?.referer || req.headers?.referrer || '');
+  if (!referer) return null;
+  let url;
+  try { url = new URL(referer); } catch (_) { return null; }
+  // Same-host only: a foreign page must never be able to aim an admin's
+  // browser (and its session cookie) at a tunnel session.
+  const host = String(req.headers?.host || '').toLowerCase();
+  if (host && url.host.toLowerCase() !== host) return null;
+  const origin = String(req.headers?.origin || '');
+  if (origin) {
+    try { if (new URL(origin).host.toLowerCase() !== host) return null; } catch (_) { return null; }
+  }
+  const byId = url.pathname.match(REFERER_SESSION_RE);
+  if (byId) return { sessionId: Number(byId[1]), prefix: '/remote-router/session/' + byId[1] };
+  const byToken = url.pathname.match(REFERER_TOKEN_RE);
+  if (byToken && !REFERER_RESERVED.has(byToken[1])) return { sessionToken: byToken[1], prefix: '/remote-router/' + byToken[1] };
+  return null;
+}
+
+const REFERER_FALLBACK_EXACT = new Set(['/', '/index.html', '/login.html', '/home.html', '/main.html', '/favicon.ico']);
+function refererFallbackTarget(req) {
+  const pathOnly = String(req.path || String(req.url || '').split('?')[0] || '');
+  if (!REFERER_FALLBACK_EXACT.has(pathOnly)
+      && !REFERER_FALLBACK_PREFIXES.some((prefix) => pathOnly.startsWith(prefix))) return null;
+  return parseRefererSession(req);
+}
+
+async function loadProxySession(ref, req, query) {
+  const run = query || require('../db').query;
+  if (ref.sessionToken) return svc.sessionByToken(ref.sessionToken, query);
+  const r = await run('SELECT * FROM remote_router_sessions WHERE id=$1 AND tenant_id=$2', [Number(ref.sessionId), tenantOf(req)]);
+  return r.rows[0] || null;
+}
+
+// Shared proxy core for the explicit /remote-router/... routes and the
+// referer fallback. `deps` lets tests inject a mock tunnel + session lookup.
+async function proxyThroughTunnel(req, res, ref, deps = {}) {
   try {
-    const db = require('../db');
-    let session = null;
-    if (req.params.sessionToken) session = await svc.sessionByToken(req.params.sessionToken);
-    else {
-      const r = await db.query('SELECT * FROM remote_router_sessions WHERE id=$1 AND tenant_id=$2', [Number(req.params.sessionId), tenantOf(req)]);
-      session = r.rows[0] || null;
-    }
-    if (!session || session.tenant_id !== tenantOf(req)) return res.status(404).send('Session not found');
+    const session = deps.session !== undefined ? deps.session : await loadProxySession(ref, req, deps.query);
+    // Tenant check is strict even for the token form: the session must
+    // belong to the workspace this request resolved to.
+    if (!session || Number(session.tenant_id) !== tenantOf(req)) return res.status(404).send('Session not found');
     if (session.status !== 'active') return res.status(410).send('Session is not active');
-    const prefix = req.params.sessionToken ? `/remote-router/${req.params.sessionToken}` : `/remote-router/session/${session.id}`;
-    const path = '/' + (req.params[0] || '') + (req.url.includes('?') ? '?' + req.url.split('?').slice(1).join('?') : '');
+    const prefix = ref.prefix || (ref.sessionToken ? `/remote-router/${ref.sessionToken}` : `/remote-router/session/${session.id}`);
+    const path = ref.path !== undefined ? ref.path
+      : '/' + (req.params[0] || '') + (req.url.includes('?') ? '?' + req.url.split('?').slice(1).join('?') : '');
     const headers = { ...req.headers };
     delete headers.cookie; delete headers['content-length']; delete headers['accept-encoding'];
     // The router must see itself as Host/Origin/Referer, not the panel:
@@ -137,7 +249,8 @@ async function proxy(req, res) {
     } else delete headers.host;
     const body = ['GET', 'HEAD'].includes(req.method) ? null
       : (Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
-    const out = await svc.tunnelRequest(session, { method: req.method, path, headers, body });
+    const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
+    const out = await tunnelRequest(session, { method: req.method, path, headers, body });
     const outHeaders = out.headers || {};
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
@@ -150,6 +263,45 @@ async function proxy(req, res) {
     res.status(Number(out.status) || 200).send(buf);
   } catch (e) { res.status(e.status || 502).send(e.message); }
 }
+
+async function proxy(req, res) {
+  const ref = req.params.sessionToken
+    ? { sessionToken: req.params.sessionToken }
+    : { sessionId: Number(req.params.sessionId) };
+  return proxyThroughTunnel(req, res, ref);
+}
 router.all('/remote-router/session/:sessionId/*', adminOnly, proxy);
 router.all('/remote-router/:sessionToken/*', adminOnly, proxy);
+
+// Middleware for server.js: mounted BEFORE express.static and the panel API
+// routes so a router's /css or /api request is not answered by the panel.
+// Non-matching requests fall through untouched; matching requests must pass
+// admin auth + tenant check or are refused here.
+function createRemoteRefererFallback(deps = {}) {
+  const auth = deps.adminOnly || adminOnly;
+  const middleware = function remoteRefererFallback(req, res, next) {
+    const target = refererFallbackTarget(req);
+    if (!target) return next();
+    return auth(req, res, (err) => {
+      if (err) return next(err);
+      if (res.headersSent) return;
+      const q = String(req.url || '').includes('?') ? '?' + String(req.url).split('?').slice(1).join('?') : '';
+      const pathOnly = String(req.path || String(req.url || '').split('?')[0] || '');
+      return proxyThroughTunnel(req, res, { ...target, path: pathOnly + q }, deps);
+    });
+  };
+  middleware.shouldHandle = (req) => Boolean(refererFallbackTarget(req));
+  return middleware;
+}
+const remoteRefererFallback = createRemoteRefererFallback();
+
 module.exports = router;
+module.exports.remoteRefererFallback = remoteRefererFallback;
+module.exports.createRemoteRefererFallback = createRemoteRefererFallback;
+module.exports.refererFallbackTarget = refererFallbackTarget;
+module.exports.parseRefererSession = parseRefererSession;
+module.exports.proxyThroughTunnel = proxyThroughTunnel;
+module.exports.createPairingRateLimiter = createPairingRateLimiter;
+module.exports.pairingRateLimiter = pairingRateLimiter;
+module.exports.PAIR_MAX_FAILURES = PAIR_MAX_FAILURES;
+module.exports.PAIR_LOCKOUT_MS = PAIR_LOCKOUT_MS;

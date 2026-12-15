@@ -37,7 +37,7 @@ test('desktop and mobile hotspot banners have a responsive configured fallback',
  const login=fs.readFileSync(path.join(root,'public/login.html'),'utf8');
  const settingsJs=fs.readFileSync(path.join(root,'public/js/hotspot-portal-settings.js'),'utf8');
  assert.match(schema,/ADD COLUMN IF NOT EXISTS mobile_banner_url/);
- assert.match(portalController,/mobileBannerUrl:settings\.mobile_banner_url\|\|null/);
+ assert.match(portalController,/mobileBannerUrl:bust\(settings\.mobile_banner_url\)/);
  assert.match(login,/portal-banner-mobile-source/);
  assert.match(login,/config\.mobileBannerUrl\|\|config\.mobile_banner_url/);
  assert.match(settingsJs,/upload-mobile-banner/);

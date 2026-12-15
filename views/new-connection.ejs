@@ -1,6 +1,6 @@
 <%
 const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
-const brandName=String(brand.company_name||"FAZ NETWORK");
+const brandName=String(brand.company_name||((typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"));
 const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:""));
 const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?helpline:""));
 const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);

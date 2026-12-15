@@ -2,7 +2,7 @@
 // Self-contained: EJS includes do not inherit const declarations from the
 // parent template, so derive branding here from brandSettings locals.
 const brand=typeof brandSettings!=="undefined"&&brandSettings?brandSettings:{};
-const brandName=String(brand.company_name||"FAZ NETWORK");
+const brandFallbackName=(typeof isRootTenant!=="undefined"&&!isRootTenant)?((typeof tenant!=="undefined"&&tenant&&tenant.name)||"ISP Workspace"):"FAZ NETWORK"; const brandName=String(brand.company_name||brandFallbackName);
 const brandTagline=String(brand.company_tagline||"").trim();
 const safeOfficeAddress=String(brand.office_address||(typeof officeAddress!=="undefined"?officeAddress:""));
 const safeSupportHours=String(brand.support_hours||"");
