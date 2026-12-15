@@ -50,6 +50,56 @@ function stripPanelCookies(cookieHeader) {
     .filter((c) => !PANEL_COOKIE_NAMES.has(c.split('=')[0].trim()));
   return kept.length ? kept.join('; ') : undefined;
 }
+// Cookie isolation by namespacing: router Set-Cookie names are stored
+// in the admin browser as rr_<sessionId>_<name>. On the way back only
+// cookies with this session's prefix are forwarded (prefix stripped),
+// so panel/Cloudflare/analytics cookies (connect.sid, cf_*, __cf*,
+// _ga*) can never reach the router, and one session's router cookies
+// can never leak into another session or the panel.
+function routerCookiePrefix(sessionId) { return `rr_${Number(sessionId)}_`; }
+function extractRouterCookies(cookieHeader, sessionId) {
+  if (!cookieHeader || sessionId == null) return undefined;
+  const prefix = routerCookiePrefix(sessionId);
+  const kept = [];
+  for (const part of String(cookieHeader).split(';')) {
+    const c = part.trim();
+    const eq = c.indexOf('=');
+    if (eq <= 0) continue;
+    const name = c.slice(0, eq).trim();
+    if (!name.startsWith(prefix)) continue;
+    const routerName = name.slice(prefix.length);
+    if (!routerName || /[\s;]/.test(routerName)) continue;
+    kept.push(`${routerName}=${c.slice(eq + 1)}`);
+  }
+  return kept.length ? kept.join('; ') : undefined;
+}
+// ONLY this whitelist is sent to the router. Embedded router HTTP
+// servers (TP-Link/Tenda/Mercusys/Netis/Huawei) have small header
+// buffers and answer 400 Bad Request when browser/Cloudflare/Express
+// headers (cf_*, __cf_bm, X-Forwarded-*, CF-Connecting-IP, Sec-Fetch-*,
+// Upgrade-Insecure-Requests, Accept-Encoding: br/zstd, panel cookies)
+// are forwarded. Values are length-capped for the same reason. No
+// Content-Length/Transfer-Encoding/Connection on any method (OkHttp
+// sets what it needs); Accept-Encoding is omitted so OkHttp negotiates
+// gzip itself and decompresses.
+function buildRouterHeaders({ method, headers, gatewayIp, sessionId } = {}) {
+  const src = {};
+  for (const [k, v] of Object.entries(headers || {})) src[String(k).toLowerCase()] = v;
+  const cap = (v, n) => (v == null ? undefined : String(v).slice(0, n));
+  const out = {};
+  if (gatewayIp) out.host = String(gatewayIp);
+  if (src['user-agent']) out['user-agent'] = cap(src['user-agent'], 256);
+  if (src.accept) out.accept = cap(src.accept, 256);
+  if (src['accept-language']) out['accept-language'] = cap(src['accept-language'], 64);
+  if (gatewayIp && src.origin) out.origin = `http://${gatewayIp}`;
+  if (gatewayIp && src.referer) out.referer = `http://${gatewayIp}/`;
+  if (['POST', 'PUT', 'PATCH'].includes(String(method || '').toUpperCase()) && src['content-type']) {
+    out['content-type'] = cap(src['content-type'], 128);
+  }
+  const cookie = extractRouterCookies(src.cookie, sessionId);
+  if (cookie) out.cookie = cookie;
+  return out;
+}
 const tunnels = new Map(); // sessionId -> {socket,pending:Map,bytes,expiresAt,timer}
 
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -287,8 +337,16 @@ function rewriteLocation(value, prefix, gatewayIp) {
   // the current proxied URL, which is already under the prefix.
   return value;
 }
-function rewriteSetCookie(value, prefix) {
-  let s = String(value).replace(/;\s*Domain=[^;]*/i, '');
+function rewriteSetCookie(value, prefix, sessionId) {
+  let s = String(value);
+  if (sessionId != null) {
+    // Namespace the cookie name for this session (see
+    // extractRouterCookies); already-namespaced names stay as-is.
+    const ns = routerCookiePrefix(sessionId);
+    s = s.replace(/^\s*([^=;\s]+)=/, (m, name) =>
+      (name.startsWith(ns) ? m : `${ns}${name}=`));
+  }
+  s = s.replace(/;\s*Domain=[^;]*/i, '');
   // Secure cookies would never be sent back over the http proxy path.
   s = s.replace(/;\s*Secure\b/i, '');
   return /;\s*Path=/i.test(s)
@@ -320,4 +378,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, routerCookiePrefix, extractRouterCookies, buildRouterHeaders, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };

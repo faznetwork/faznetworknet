@@ -27,6 +27,32 @@ test('header normalization: hop-by-hop/gzip stripped, panel cookies only', () =>
     'sid=router123; theme=dark');
   assert.equal(svc.stripPanelCookies('connect.sid=panel'), undefined);
   assert.equal(svc.stripPanelCookies(''), undefined);
+  // Cookie namespacing: only this session's rr_7_ cookies go to the
+  // router (prefix stripped); panel/Cloudflare/analytics never do.
+  assert.equal(
+    svc.extractRouterCookies('connect.sid=p; cf_clearance=c; __cf_bm=b; _ga=g; rr_7_sid=abc; rr_8_sid=other; rr_7_theme=dark', 7),
+    'sid=abc; theme=dark');
+  assert.equal(svc.extractRouterCookies('connect.sid=p; cf_clearance=c', 7), undefined);
+  assert.match(svc.rewriteSetCookie('sid=abc; Path=/; Secure', '/remote-router/session/7', 7),
+    /^rr_7_sid=abc; Path=\/remote-router\/session\/7\/$/);
+  // Header whitelist: nothing but the minimal set reaches the router.
+  const whitelisted = svc.buildRouterHeaders({
+    method: 'GET', gatewayIp: '192.168.0.1', sessionId: 7,
+    headers: {
+      host: 'faznetwork.com', 'user-agent': 'Mozilla/5.0', accept: 'text/html',
+      'accept-language': 'en', 'accept-encoding': 'gzip, br, zstd',
+      cookie: 'connect.sid=p; cf_clearance=c; rr_7_sid=abc',
+      'x-forwarded-for': '1.2.3.4', 'cf-connecting-ip': '1.2.3.4',
+      'sec-fetch-mode': 'navigate', 'upgrade-insecure-requests': '1',
+      origin: 'https://faznetwork.com', referer: 'https://faznetwork.com/remote-router/session/7/',
+      'content-length': '0', 'content-type': 'text/plain',
+    },
+  });
+  assert.deepEqual(whitelisted, {
+    host: '192.168.0.1', 'user-agent': 'Mozilla/5.0', accept: 'text/html',
+    'accept-language': 'en', origin: 'http://192.168.0.1',
+    referer: 'http://192.168.0.1/', cookie: 'sid=abc',
+  });
   assert.equal(svc.REQUEST_TIMEOUT_MS, 30000);
   assert.equal(svc.KEEPALIVE_MS, 15000);
 });
@@ -165,11 +191,14 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
   });
   try {
     const referer = `http://127.0.0.1:${port}/remote-router/session/7/`;
-    const cookie = 'connect.sid=panel-secret; sid=router123';
+    const cookie = 'connect.sid=panel-secret; cf_clearance=cf-secret; rr_7_sid=router123';
+    const junk = { referer, cookie, 'x-forwarded-for': '1.2.3.4',
+      'cf-connecting-ip': '1.2.3.4', 'sec-fetch-mode': 'navigate',
+      'accept-encoding': 'gzip, br, zstd' };
     const [page, css, js] = await Promise.all([
-      call('/', { referer, cookie }),
-      call('/css/main.css', { referer, cookie }),
-      call('/js/app.js', { referer, cookie }),
+      call('/', junk),
+      call('/css/main.css', junk),
+      call('/js/app.js', junk),
     ]);
     for (const res of [page, css, js]) {
       assert.equal(res.status, 200);
@@ -181,14 +210,24 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
     const setCookie = [].concat(page.headers['set-cookie'] || []);
     assert.equal(setCookie.length, 2, 'both router cookies preserved');
     assert.ok(setCookie.every((c) => /Path=\/remote-router\/session\/7\//.test(c) && !/Secure/.test(c)));
-    // Router cookie forwarded to the router; panel cookie never leaves.
+    // Router cookie round-trips (rr_7_ prefix stripped); panel and
+    // Cloudflare cookies/headers never reach the mock router (the
+    // 400 Bad Request cause on embedded router servers).
     assert.ok(seen.every((r) => r.headers.cookie === 'sid=router123'));
+    assert.ok(seen.every((r) => r.headers.host === '192.168.0.1'));
+    for (const name of ['x-forwarded-for', 'cf-connecting-ip', 'sec-fetch-mode', 'accept-encoding', 'content-length']) {
+      assert.ok(seen.every((r) => r.headers[name] === undefined), name + ' stripped');
+    }
+    assert.ok(!JSON.stringify(seen.map((r) => r.headers)).includes('panel-secret'));
+    assert.ok(!JSON.stringify(seen.map((r) => r.headers)).includes('cf-secret'));
+    assert.ok(setCookie.some((c) => c.startsWith('rr_7_sid=router123')));
+    assert.ok(setCookie.some((c) => c.startsWith('rr_7_theme=dark')));
   } finally {
     await new Promise((r) => server.close(r));
   }
 });
 
-test('wiring: 15s keepalive, 16MB socket buffer, Android v2.1 concurrency + logo icon', () => {
+test('wiring: 15s keepalive, 16MB socket buffer, Android v2.2 concurrency + logo icon', () => {
   const root = path.join(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.match(server, /pingInterval:15000/);
@@ -199,6 +238,16 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.1 concurrency + logo
   assert.match(tunnel, /scope\.launch \{ handleRequest/);
   assert.match(tunnel, /reconnectionAttempts = Int\.MAX_VALUE/);
   assert.match(tunnel, /RELAY_DROP_HEADERS/);
+  assert.match(tunnel, /RELAY_ALLOWED_HEADERS/);
+  const main = fs.readFileSync(path.join(root,
+    'android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt'), 'utf8');
+  for (const marker of ['MaterialCardView', 'MaterialButton', '#0A192F', '#103A71',
+    '#F3F6FA', 'Connect Support', 'সংযোগ করুন', 'Disconnect', 'সংযোগ বিচ্ছিন্ন করুন',
+    'Network diagnostics', 'Privacy & trust', 'ic_launcher_foreground']) {
+    assert.ok(main.includes(marker), 'UI marker: ' + marker);
+  }
+  assert.match(fs.readFileSync(path.join(root,
+    'android-remote-app/app/src/main/res/values/themes.xml'), 'utf8'), /Theme\.Material3/);
   assert.match(tunnel, /JSONArray\(cookies\)/);
   const net = fs.readFileSync(path.join(root,
     'android-remote-app/app/src/main/java/com/faznetwork/remote/NetworkHelper.kt'), 'utf8');
@@ -208,8 +257,8 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.1 concurrency + logo
   assert.match(net, /ConnectionPool\(16/);
   assert.match(net, /maxRequestsPerHost = 32/);
   const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionCode 5/);
-  assert.match(gradle, /versionName '2\.1'/);
+  assert.match(gradle, /versionCode 6/);
+  assert.match(gradle, /versionName '2\.2'/);
   assert.match(gradle, /kotlinx-coroutines-android/);
   // FM + Wi-Fi mark cropped from the supplied logo (wordmark removed).
   assert.ok(fs.existsSync(path.join(root,

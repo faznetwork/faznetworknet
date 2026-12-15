@@ -49,6 +49,10 @@ object TunnelState {
 // browser hang or truncate assets (partial rendering on reload). The
 // Express proxy strips the same set again and sets the exact
 // Content-Length of the final body.
+private val RELAY_ALLOWED_HEADERS = setOf(
+    "user-agent", "accept", "accept-language", "content-type",
+    "cookie", "origin", "referer"
+)
 private val RELAY_DROP_HEADERS = setOf(
     "content-encoding", "transfer-encoding", "content-length",
     "connection", "keep-alive", "upgrade", "te", "trailers",
@@ -204,10 +208,17 @@ class TunnelService : Service() {
 
             fun attempt(scheme: String): Triple<Int, JSONObject, ByteArray> {
                 val rb = Request.Builder().url("$scheme://$gateway$path")
+                // Whitelist only: embedded router servers answer 400
+                // Bad Request when browser/Cloudflare header bulk
+                // (cf_*, X-Forwarded-*, Sec-Fetch-*, panel cookies,
+                // br/zstd Accept-Encoding) reaches them. Host is set
+                // by OkHttp from the gateway URL itself; Accept-Encoding
+                // is OkHttp's own gzip negotiation. The server applies
+                // the same whitelist and namespaces router cookies.
                 headers?.keys()?.forEach { k ->
                     val lk = k.lowercase()
-                    if (lk != "host" && lk != "accept-encoding" && lk !in RELAY_DROP_HEADERS)
-                        rb.header(k, headers.optString(k))
+                    if (lk in RELAY_ALLOWED_HEADERS)
+                        rb.header(lk, headers.optString(k))
                 }
                 val contentType = headers?.optString("content-type")?.toMediaTypeOrNull()
                 when (method) {

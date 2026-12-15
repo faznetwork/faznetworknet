@@ -238,21 +238,16 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     const prefix = ref.prefix || (ref.sessionToken ? `/remote-router/${ref.sessionToken}` : `/remote-router/session/${session.id}`);
     const path = ref.path !== undefined ? ref.path
       : '/' + (req.params[0] || '') + (req.url.includes('?') ? '?' + req.url.split('?').slice(1).join('?') : '');
-    // Hop-by-hop/encoding headers are dropped (the phone's OkHttp
-    // decompresses gzip, so they would not describe the relayed body).
-    // Panel session cookies are stripped by name; the router's own
-    // cookies MUST round-trip or its login session dies on reload.
-    const headers = svc.sanitizeRelayHeaders(req.headers);
-    delete headers['accept-encoding'];
-    const cookie = svc.stripPanelCookies(req.headers.cookie);
-    if (cookie) headers.cookie = cookie; else delete headers.cookie;
-    // The router must see itself as Host/Origin/Referer, not the panel:
-    // many router UIs reject form posts whose Origin/Referer is foreign.
-    if (session.gateway_ip) {
-      headers.host = session.gateway_ip;
-      if (headers.origin) headers.origin = `http://${session.gateway_ip}`;
-      if (headers.referer) headers.referer = `http://${session.gateway_ip}/`;
-    } else delete headers.host;
+    // ONLY a clean minimal whitelist goes to the router: embedded
+    // router servers 400 on browser/Cloudflare/Express header bulk
+    // (connect.sid, cf_*, X-Forwarded-*, Sec-Fetch-*, br/zstd...).
+    // Host is strictly the gateway; Origin/Referer are rewritten to
+    // the gateway; router cookies round-trip via the rr_<sessionId>_
+    // namespace so panel cookies never reach the router.
+    const headers = svc.buildRouterHeaders({
+      method: req.method, headers: req.headers,
+      gatewayIp: session.gateway_ip, sessionId: session.id,
+    });
     const body = ['GET', 'HEAD'].includes(req.method) ? null
       : (Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
@@ -261,7 +256,7 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
       if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
-      else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix)));
+      else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix, session.id)));
       else res.setHeader(k, v);
     }
     const buf = svc.rewriteBody(Buffer.from(out.body || '', 'base64'), outHeaders['content-type'] || outHeaders['Content-Type'], prefix, session.gateway_ip);

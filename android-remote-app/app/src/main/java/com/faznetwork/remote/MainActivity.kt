@@ -5,26 +5,41 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.*
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
+/**
+ * FAZ Care — Material 3 branded UI (v2.2). Views are built in code so
+ * the bn/en toggle can rebuild the current screen instantly; the
+ * networking, pairing and consent logic is unchanged from v2.1.
+ * Design: deep navy-to-blue gradient header with the FM+Wi-Fi logo,
+ * soft-slate background, elevated 18dp rounded cards, status pills.
+ */
 class MainActivity : Activity() {
     private var bn = true
     private val pool = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
+    private lateinit var content: LinearLayout
     private var code = ""; private var appSecret = ""
     private var ispName = "ISP"
     private var consentChecked = false
@@ -37,7 +52,27 @@ class MainActivity : Activity() {
     private val server = NetworkHelper.PANEL_BASE_URL
     private var wifi = WifiInfo("", "", false, false, "none", "")
 
+    // Brand palette
+    private val navy = Color.parseColor("#0A192F")
+    private val navyBlue = Color.parseColor("#103A71")
+    private val primaryBlue = Color.parseColor("#0B57D0")
+    private val slateBg = Color.parseColor("#F3F6FA")
+    private val ink = Color.parseColor("#0F1E33")
+    private val muted = Color.parseColor("#5B6B7F")
+    private val green = Color.parseColor("#137333")
+    private val greenBg = Color.parseColor("#E6F4EA")
+    private val amber = Color.parseColor("#B06000")
+    private val amberBg = Color.parseColor("#FEF7E0")
+    private val red = Color.parseColor("#B3261E")
+    private val redBg = Color.parseColor("#FCE8E6")
+
     private fun t(en: String, bnText: String) = if (bn) bnText else en
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun lp(w: Int = -1, h: Int = -2, top: Int = 0, bottom: Int = 0, start: Int = 0) =
+        LinearLayout.LayoutParams(w, h).apply {
+            topMargin = dp(top); bottomMargin = dp(bottom); marginStart = dp(start)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
@@ -49,7 +84,7 @@ class MainActivity : Activity() {
         try {
             val tv = TextView(this).apply {
                 text = "App error / অ্যাপে সমস্যা:\n" + (e.message ?: e.javaClass.simpleName)
-                setPadding(48, 48, 48, 48)
+                setPadding(dp(24), dp(24), dp(24), dp(24))
             }
             setContentView(tv)
             AlertDialog.Builder(this).setTitle("FAZ Care")
@@ -68,17 +103,129 @@ class MainActivity : Activity() {
             catch (_: Exception) {}
         }
         NetworkHelper.ensureNetworks(this)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(56, 56, 56, 56) }
-        setContentView(ScrollView(this).apply { addView(root) })
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(slateBg)
+        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(slateBg); isFillViewport = true; addView(root)
+        })
         TunnelState.onChange = { handler.post { if (TunnelState.running && screen != "active") showActive() } }
         if (TunnelState.running) showActive() else showCodeScreen()
     }
-    private fun clear(title: String) {
+
+    // --- Shared building blocks -------------------------------------------
+    private fun rounded(color: Int, radiusDp: Int, stroke: Int? = null, strokeDp: Int = 1) =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat(); setColor(color)
+            if (stroke != null) setStroke(dp(strokeDp), stroke)
+        }
+    private fun gradient(colors: IntArray, radiusDp: Int = 0) =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    private fun text(s: String, size: Float = 15f, color: Int = ink, bold: Boolean = false) =
+        TextView(this).apply {
+            text = s; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+    private fun card(top: Int = 16): Pair<MaterialCardView, LinearLayout> {
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+        }
+        val card = MaterialCardView(this).apply {
+            radius = dp(18).toFloat(); cardElevation = dp(3).toFloat()
+            setCardBackgroundColor(Color.WHITE)
+            strokeWidth = 0
+            layoutParams = lp(top = top)
+            addView(inner)
+        }
+        return card to inner
+    }
+    private fun pill(label: String, kind: String): TextView {
+        val (bg, fg) = when (kind) {
+            "ready" -> greenBg to green
+            "warn" -> amberBg to amber
+            else -> redBg to red
+        }
+        return TextView(this).apply {
+            text = label; textSize = 12f; setTextColor(fg)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(bg, 999)
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+        }
+    }
+    private fun primaryButton(label: String, top: Int = 20) = MaterialButton(this).apply {
+        text = label; textSize = 17f; isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = gradient(intArrayOf(primaryBlue, navyBlue), 14)
+        backgroundTintList = null
+        cornerRadius = dp(14); insetTop = 0; insetBottom = 0
+        layoutParams = lp(h = dp(56), top = top)
+    }
+    private fun outlinedButton(label: String, color: Int, top: Int = 12) = MaterialButton(this).apply {
+        text = label; textSize = 16f; isAllCaps = false
+        setTextColor(color)
+        backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+        strokeColor = ColorStateList.valueOf(color); strokeWidth = dp(2)
+        cornerRadius = dp(14); insetTop = 0; insetBottom = 0
+        layoutParams = lp(h = dp(52), top = top)
+    }
+    private fun iconBadge(resId: Int, tint: Int, bg: Int): FrameLayout {
+        val box = FrameLayout(this).apply {
+            background = rounded(bg, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        }
+        box.addView(ImageView(this).apply {
+            setImageResource(resId); setColorFilter(tint)
+            layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+        })
+        return box
+    }
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    /** Gradient brand header + slate content area, rebuilt per screen. */
+    private fun scaffold() {
         tickRunnable?.let { handler.removeCallbacks(it) }; tickRunnable = null
+        codeInputRef = null
         root.removeAllViews()
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-        row.addView(Button(this).apply {
-            text = if (bn) "English" else "বাংলা"
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = gradient(intArrayOf(navy, navyBlue))
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+        }
+        val logoBox = FrameLayout(this).apply {
+            background = rounded(Color.parseColor("#16365E"), 14)
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        }
+        logoBox.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)
+        })
+        header.addView(logoBox)
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
+        }
+        titles.addView(text("FAZ Care", 23f, Color.WHITE, bold = true))
+        titles.addView(text(t("ISP Router Support", "ISP রাউটার সাপোর্ট"), 13.5f,
+            Color.parseColor("#BFD3EA")))
+        header.addView(titles)
+        header.addView(MaterialButton(this).apply {
+            text = if (bn) "EN" else "বাংলা"
+            textSize = 13f; isAllCaps = false; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#26FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+            backgroundTintList = null
+            cornerRadius = dp(999); insetTop = 0; insetBottom = 0
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            layoutParams = LinearLayout.LayoutParams(-2, dp(36))
             setOnClickListener {
                 codeInputRef?.let { codeDraft = it.text.toString() }
                 bn = !bn
@@ -89,93 +236,155 @@ class MainActivity : Activity() {
                 }
             }
         })
-        root.addView(row)
-        root.addView(TextView(this).apply {
-            text = title; textSize = 24f; setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.rgb(0, 110, 65))
-        })
+        root.addView(header)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(28))
+        }
+        root.addView(content)
     }
-    private fun label(s: String) = TextView(this).apply { text = s; textSize = 16f; setPadding(0, 14, 0, 4) }
-    private fun bigButton(s: String, color: Int = Color.rgb(0, 140, 75)) = Button(this).apply {
-        text = s; setBackgroundColor(color); setTextColor(Color.WHITE); textSize = 17f
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 24 }
-    }
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    /** The four status lines, shown on the main and active screens. */
-    private fun statusLabels(): List<TextView> {
+    /** Network diagnostics card: router Wi-Fi + internet, with pills. */
+    private fun diagnosticsCard(): MaterialCardView {
         wifi = try { NetworkHelper.detect(this) } catch (_: Exception) { wifi }
-        val wifiText = when {
+        val (cardView, inner) = card()
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(text(t("Network diagnostics", "নেটওয়ার্ক অবস্থা"), 17f, ink, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        titleRow.addView(TextView(this).apply {
+            text = t("Refresh", "আবার দেখুন"); textSize = 13.5f; setTextColor(primaryBlue)
+            setTypeface(typeface, Typeface.BOLD); setPadding(dp(10), dp(6), dp(2), dp(6))
+            setOnClickListener {
+                codeInputRef?.let { codeDraft = it.text.toString() }
+                when (screen) {
+                    "consent" -> showConsent(ispName)
+                    "active" -> showActive()
+                    else -> showCodeScreen()
+                }
+            }
+        })
+        inner.addView(titleRow)
+
+        fun diagRow(icon: Int, label: String, value: String, pillLabel: String, kind: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                layoutParams = lp(top = 16)
+            }
+            row.addView(iconBadge(icon, primaryBlue, Color.parseColor("#E8F0FE")))
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
+            }
+            col.addView(text(label, 15f, ink, bold = true))
+            col.addView(text(value, 13f, muted).apply { layoutParams = lp(top = 2) })
+            row.addView(col)
+            row.addView(pill(pillLabel, kind))
+            inner.addView(row)
+        }
+
+        val wifiName = when {
             wifi.ssid.isNotEmpty() -> wifi.ssid
             wifi.wifiConnected -> t("Connected", "যুক্ত আছে")
             else -> t("Not connected", "যুক্ত নেই")
         }
-        val upstreamText = when (wifi.upstream) {
-            "cellular" -> t("Mobile Data", "মোবাইল ডাটা")
-            "wifi" -> t("Wi-Fi", "ওয়াই-ফাই")
-            else -> t("Not detected", "পাওয়া যাচ্ছে না")
+        val gatewayText = if (wifi.gatewayIp.isNotEmpty())
+            t("Gateway ", "গেটওয়ে ") + wifi.gatewayIp
+        else t("Gateway not detected", "গেটওয়ে পাওয়া যাচ্ছে না")
+        val wifiReady = wifi.wifiConnected && NetworkHelper.isPrivateIpv4(wifi.gatewayIp)
+        diagRow(R.drawable.ic_wifi, t("Router Wi-Fi", "রাউটার ওয়াই-ফাই"),
+            "$wifiName  •  $gatewayText",
+            when {
+                wifiReady -> t("Ready", "প্রস্তুত")
+                wifi.wifiConnected -> t("Action needed", "ব্যবস্থা নিন")
+                else -> t("Offline", "অফলাইন")
+            },
+            when {
+                wifiReady -> "ready"
+                wifi.wifiConnected -> "warn"
+                else -> "off"
+            })
+
+        val (netValue, netReady) = when (wifi.upstream) {
+            "cellular" -> t("4G Mobile Data", "মোবাইল ডাটা") to true
+            "wifi" -> t("Wi-Fi Internet", "ওয়াই-ফাই ইন্টারনেট") to true
+            else -> t("No internet detected — turn on mobile data",
+                "ইন্টারনেট পাওয়া যাচ্ছে না — মোবাইল ডাটা চালু করুন") to false
         }
-        val tunnelText = when {
-            TunnelState.running && TunnelState.connected -> t("Connected", "যুক্ত আছে")
-            TunnelState.running -> t("Connecting…", "যুক্ত হচ্ছে…")
-            else -> t("Off", "বন্ধ")
+        diagRow(R.drawable.ic_signal, t("Internet connection", "ইন্টারনেট সংযোগ"), netValue,
+            if (netReady) t("Ready", "প্রস্তুত") else t("Action needed", "ব্যবস্থা নিন"),
+            if (netReady) "ready" else "warn")
+        return cardView
+    }
+
+    private fun privacyCard(): MaterialCardView {
+        val (cardView, inner) = card()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        return listOf(
-            label(t("Wi-Fi: ", "ওয়াই-ফাই: ") + wifiText),
-            label(t("Router (gateway): ", "রাউটার (গেটওয়ে): ") +
-                (wifi.gatewayIp.ifEmpty { t("Not detected", "পাওয়া যাচ্ছে না") })),
-            label(t("Internet (upstream): ", "ইন্টারনেট (আপস্ট্রিম): ") + upstreamText),
-            label(t("Support tunnel: ", "সাপোর্ট টানেল: ") + tunnelText)
-        )
+        row.addView(iconBadge(R.drawable.ic_shield, green, greenBg))
+        row.addView(text(t("Privacy & trust", "গোপনীয়তা ও আস্থা"), 17f, ink, bold = true).apply {
+            layoutParams = lp(start = 14)
+        })
+        inner.addView(row)
+        inner.addView(text(t(
+            "• Your ISP can open only your router settings page, for at most 30 minutes.\n" +
+            "• No personal data is collected — your phone, photos, messages and other apps are never touched.\n" +
+            "• You can disconnect anytime.\n" +
+            "• Only enter a code your ISP gave you for this session. Never enter a code a stranger sent you.",
+            "• আপনার ISP শুধু আপনার রাউটারের সেটিংস পেজ খুলতে পারবে, সর্বোচ্চ ৩০ মিনিটের জন্য।\n" +
+            "• কোনো ব্যক্তিগত তথ্য নেওয়া হয় না — আপনার ফোন, ছবি, মেসেজ বা অন্য অ্যাপ কখনোই ছোঁয়া হবে না।\n" +
+            "• যেকোনো সময় সংযোগ বিচ্ছিন্ন করতে পারবেন।\n" +
+            "• শুধু এই সেশনের জন্য আপনার ISP-এর দেওয়া কোডই দিন। অপরিচিত কারো পাঠানো কোড কখনোই দেবেন না।"),
+            14f, muted).apply { layoutParams = lp(top = 12); setLineSpacing(0f, 1.25f) })
+        return cardView
     }
 
     private fun showCodeScreen() {
         screen = "code"
-        clear("FAZ Care")
-        root.addView(label(t(
-            "Remote router support from your ISP",
-            "আপনার ISP থেকে রিমোট রাউটার সাপোর্ট")))
-        statusLabels().forEach { root.addView(it) }
-        root.addView(Button(this).apply {
-            text = t("Refresh status", "অবস্থা আবার দেখুন")
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = 12 }
-            setOnClickListener {
-                codeInputRef?.let { codeDraft = it.text.toString() }
-                showCodeScreen()
-            }
+        scaffold()
+        content.addView(diagnosticsCard())
+
+        val (codeCard, inner) = card()
+        inner.addView(text(t("Support code", "সাপোর্ট কোড"), 17f, ink, bold = true))
+        inner.addView(text(t("Enter the 6-digit code from your ISP",
+            "আপনার ISP থেকে পাওয়া ৬ সংখ্যার কোড দিন"), 13.5f, muted).apply {
+            layoutParams = lp(top = 4)
         })
-        // Consent, in plain words, before any code is entered.
-        root.addView(TextView(this).apply {
-            text = t("Before you start — please read", "শুরু করার আগে — অনুগ্রহ করে পড়ুন")
-            textSize = 18f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 28, 0, 4)
-            setTextColor(Color.rgb(0, 110, 65))
-        })
-        root.addView(label(t(
-            "• Your ISP can open only your router settings page, for at most 30 minutes.\n" +
-            "• Your phone, photos, messages and other apps are never touched.\n" +
-            "• You can stop the session anytime with the Stop button.\n" +
-            "• Only enter a code your ISP gave you for this support session. " +
-            "Never enter a code a stranger sent you.",
-            "• আপনার ISP শুধু আপনার রাউটারের সেটিংস পেজ খুলতে পারবে, সর্বোচ্চ ৩০ মিনিটের জন্য।\n" +
-            "• আপনার ফোন, ছবি, মেসেজ বা অন্য অ্যাপ কখনোই ছোঁয়া হবে না।\n" +
-            "• স্টপ বোতাম দিয়ে যেকোনো সময় সেশন বন্ধ করতে পারবেন।\n" +
-            "• শুধু এই সাপোর্ট সেশনের জন্য আপনার ISP-এর দেওয়া কোডই দিন। " +
-            "অপরিচিত কারো পাঠানো কোড কখনোই দেবেন না।")))
-        val consent = CheckBox(this).apply {
-            text = t("I understand and agree", "আমি বুঝেছি এবং সম্মত আছি")
-            textSize = 16f; isChecked = consentChecked; setPadding(0, 20, 0, 4)
-            setOnCheckedChangeListener { _, checked -> consentChecked = checked }
-        }
-        root.addView(consent)
         val codeInput = EditText(this).apply {
-            hint = t("6-digit code from your ISP", "ISP থেকে পাওয়া ৬ সংখ্যার কোড")
-            inputType = InputType.TYPE_CLASS_NUMBER; textSize = 30f; gravity = Gravity.CENTER
-            setPadding(24, 32, 24, 32); setBackgroundColor(Color.rgb(240, 247, 243))
+            hint = "------"
+            setHintTextColor(Color.parseColor("#9FB0C3"))
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            textSize = 34f; gravity = Gravity.CENTER
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.35f
+            setTextColor(ink)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(Color.parseColor("#F8FAFC"), 14,
+                Color.parseColor("#CBD5E1"), 1)
+            layoutParams = lp(top = 16)
             setText(codeDraft)
+            setSelection(text.length)
+            setOnFocusChangeListener { _, focused ->
+                background = if (focused)
+                    rounded(Color.WHITE, 14, primaryBlue, 2)
+                else
+                    rounded(Color.parseColor("#F8FAFC"), 14, Color.parseColor("#CBD5E1"), 1)
+            }
         }
         codeInputRef = codeInput
-        root.addView(label(t("Enter code", "কোড দিন"))); root.addView(codeInput)
-        root.addView(bigButton(t("Continue", "এগিয়ে যান")).apply {
+        inner.addView(codeInput)
+        inner.addView(CheckBox(this).apply {
+            text = t("I understand and agree", "আমি বুঝেছি এবং সম্মত আছি")
+            textSize = 15f; setTextColor(ink); isChecked = consentChecked
+            buttonTintList = ColorStateList.valueOf(primaryBlue)
+            layoutParams = lp(top = 14)
+            setOnCheckedChangeListener { _, checked -> consentChecked = checked }
+        })
+        inner.addView(primaryButton(t("Connect Support", "সংযোগ করুন")).apply {
             setOnClickListener {
                 code = codeInput.text.toString().trim(); codeDraft = code
                 if (!consentChecked) {
@@ -197,7 +406,10 @@ class MainActivity : Activity() {
                 preview()
             }
         })
+        content.addView(codeCard)
+        content.addView(privacyCard())
     }
+
     private fun postJson(path: String, body: JSONObject, cb: (JSONObject?, String?) -> Unit) {
         pool.execute {
             try {
@@ -236,16 +448,30 @@ class MainActivity : Activity() {
     }
     private fun showConsent(isp: String) {
         screen = "consent"; ispName = isp
-        clear(t("Allow remote support?", "রিমোট সাপোর্টের অনুমতি দেবেন?"))
-        root.addView(label(t("Your ISP: ", "আপনার ISP: ") + isp))
-        statusLabels().forEach { root.addView(it) }
-        root.addView(label(t(
-            "Your ISP can only open your router settings page for 30 minutes — never your phone, photos, or messages. You can stop anytime.",
-            "আপনার ISP শুধু ৩০ মিনিট আপনার রাউটারের সেটিংস পেজ খুলতে পারবে — আপনার ফোন, ছবি বা মেসেজ কখনোই নয়। যেকোনো সময় বন্ধ করতে পারবেন।")))
-        root.addView(bigButton(t("Allow for 30 minutes", "৩০ মিনিটের জন্য অনুমতি দিন")).apply {
+        scaffold()
+        content.addView(diagnosticsCard())
+        val (cardView, inner) = card()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(iconBadge(R.drawable.ic_shield, green, greenBg))
+        row.addView(text(t("Allow remote support?", "রিমোট সাপোর্টের অনুমতি দেবেন?"),
+            18f, ink, bold = true).apply { layoutParams = lp(start = 14) })
+        inner.addView(row)
+        inner.addView(text(t("Your ISP: ", "আপনার ISP: ") + isp, 16f, ink, bold = true).apply {
+            layoutParams = lp(top = 16)
+        })
+        inner.addView(text(t(
+            "Your ISP can only open your router settings page for 30 minutes — never your phone, photos, or messages. You can disconnect anytime.",
+            "আপনার ISP শুধু ৩০ মিনিট আপনার রাউটারের সেটিংস পেজ খুলতে পারবে — আপনার ফোন, ছবি বা মেসেজ কখনোই নয়। যেকোনো সময় সংযোগ বিচ্ছিন্ন করতে পারবেন।"),
+            14.5f, muted).apply { layoutParams = lp(top = 8); setLineSpacing(0f, 1.25f) })
+        inner.addView(primaryButton(t("Allow for 30 minutes", "৩০ মিনিটের জন্য অনুমতি দিন")).apply {
             setOnClickListener { allow() }
         })
-        root.addView(bigButton(t("Cancel", "বাতিল"), Color.GRAY).apply { setOnClickListener { showCodeScreen() } })
+        inner.addView(outlinedButton(t("Cancel", "বাতিল"), muted).apply {
+            setOnClickListener { showCodeScreen() }
+        })
+        content.addView(cardView)
     }
     private fun allow() {
         val body = JSONObject().put("code", code).put("app_secret", appSecret)
@@ -261,22 +487,50 @@ class MainActivity : Activity() {
     }
     private fun showActive() {
         screen = "active"
-        clear(t("Remote support active", "রিমোট সাপোর্ট চালু আছে"))
-        val statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(statusBox)
-        val timer = label(""); val data = label("")
-        root.addView(timer); root.addView(data)
-        root.addView(bigButton(t("Stop Now", "এখনই বন্ধ করুন"), Color.rgb(200, 30, 30)).apply {
+        scaffold()
+        val (cardView, inner) = card()
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        headRow.addView(iconBadge(R.drawable.ic_shield, green, greenBg))
+        headRow.addView(text(t("Remote support active", "রিমোট সাপোর্ট চালু আছে"),
+            18f, ink, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
+        })
+        val statusPill = pill(t("Connecting…", "যুক্ত হচ্ছে…"), "warn")
+        headRow.addView(statusPill)
+        inner.addView(headRow)
+
+        val timer = text("30:00", 44f, navy, bold = true).apply {
+            gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
+            layoutParams = lp(top = 20)
+        }
+        inner.addView(timer)
+        inner.addView(text(t("Time remaining", "বাকি সময়"), 13f, muted).apply {
+            gravity = Gravity.CENTER; layoutParams = lp(top = 2)
+        })
+        val data = text("", 13.5f, muted).apply {
+            gravity = Gravity.CENTER; layoutParams = lp(top = 10)
+        }
+        inner.addView(data)
+        inner.addView(outlinedButton(t("Disconnect", "সংযোগ বিচ্ছিন্ন করুন"), red, top = 20).apply {
             setOnClickListener { stopSession() }
         })
+        content.addView(cardView)
+        content.addView(diagnosticsCard())
+
         val tick = object : Runnable {
             override fun run() {
                 if (!TunnelState.running) { showCodeScreen(); return }
                 val left = ((TunnelState.expiresAtMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                statusBox.removeAllViews()
-                statusLabels().forEach { statusBox.addView(it) }
-                timer.text = t("Time left: ", "বাকি সময়: ") + "%02d:%02d".format(left / 60, left % 60)
-                data.text = t("Data used: ", "ডাটা ব্যবহার: ") + "%.1f MB".format(TunnelState.bytesUsed / 1048576.0)
+                timer.text = "%02d:%02d".format(left / 60, left % 60)
+                data.text = t("Data used: ", "ডাটা ব্যবহার: ") +
+                    "%.1f MB".format(TunnelState.bytesUsed / 1048576.0)
+                val connected = TunnelState.connected
+                statusPill.text = if (connected) t("Connected", "যুক্ত আছে")
+                    else t("Connecting…", "যুক্ত হচ্ছে…")
+                statusPill.setTextColor(if (connected) green else amber)
+                statusPill.background = rounded(if (connected) greenBg else amberBg, 999)
                 if (left <= 0) { stopSession(); return }
                 handler.postDelayed(this, 1000)
             }

@@ -1,4 +1,4 @@
-# FAZ Care (Android) — v2.1
+# FAZ Care (Android) — v2.2
 
 Customer app for the remote-router tunnel (Phase 1, PR #390). The customer
 reads the consent text (Bangla/English) on the main screen, ticks
@@ -42,6 +42,16 @@ Status lines (Wi-Fi / gateway / upstream / tunnel) are shown throughout.
   socket.io buffer is 16MB so a large router asset cannot kill the
   socket. Launcher icon is the FM + Wi-Fi mark cropped from the FAZ
   NETWORK logo with the wordmark removed, on deep navy.
+- v2.2: Material 3 branded UI (navy gradient header with FM+Wi-Fi
+  logo, EN/বাংলা pill toggle, slate background, 18dp elevated cards,
+  network diagnostics with Ready/Action-needed/Offline pills, large
+  monospace 6-digit code input, active-session card with live 30:00
+  countdown and red-outlined Disconnect, privacy & trust card).
+  Networking/security logic unchanged. Router-bound headers are a
+  strict whitelist in both the Express proxy and the Android relay
+  (embedded routers 400 on Cloudflare/browser header bulk), and router
+  cookies are namespaced rr_<sessionId>_ in the admin browser so
+  panel/Cloudflare cookies never reach the router.
 - Contract unchanged: POST /api/remote-router/pair/preview|allow|stop,
   socket.io namespace /ws/remote-router, auth {sessionToken},
   tunnel:request/response base64.

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 light theme; the branded navy header/cards are built
+         in MainActivity, this sets the platform chrome to match. -->
+    <style name="Theme.FAZCare" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#0B57D0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D3E3FD</item>
+        <item name="colorSecondary">#103A71</item>
+        <item name="android:statusBarColor">#0A192F</item>
+        <item name="android:navigationBarColor">#F3F6FA</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#F3F6FA</item>
+    </style>
+</resources>
