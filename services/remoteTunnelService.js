@@ -1,0 +1,152 @@
+'use strict';
+/* Customer-assisted remote router tunnel (Phase 1).
+   Transport: existing socket.io server, namespace /ws/remote-router
+   (documented equivalent of a raw WebSocket endpoint; no new dependency).
+   App protocol:
+     connect auth {sessionToken} -> server emits 'ready'
+     server -> app 'tunnel:request' {reqId,method,path,headers,body(base64)}
+     app -> server 'tunnel:response' {reqId,status,headers,body(base64)}
+     app -> server 'tunnel:ping' / server 'tunnel:pong' heartbeat
+   Hard limits: 30 min active session, 50 MB per session. */
+const crypto = require('crypto');
+const PAIR_TTL_MS = 15 * 60 * 1000;
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_BYTES = 50 * 1024 * 1024;
+const tunnels = new Map(); // sessionId -> {socket,pending:Map,bytes,expiresAt,timer}
+
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+function generateCode(rand = crypto.randomInt) { return String(rand(0, 1000000)).padStart(6, '0'); }
+function isPrivateGateway(ip) {
+  const m = String(ip || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (m.slice(1).some((x) => Number(x) > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+function q(query) { return query || require('../db').query; }
+
+async function createSession({ tenantId, customerId, createdBy, query, now = Date.now() }) {
+  const run = q(query);
+  const cust = await run('SELECT id FROM customers WHERE id=$1 AND tenant_id=$2', [customerId, tenantId]);
+  if (!cust.rows.length) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+  await cleanupExpired({ query, now });
+  for (let i = 0; i < 10; i++) {
+    const code = generateCode();
+    const appSecret = crypto.randomBytes(24).toString('hex');
+    try {
+      const r = await run(
+        `INSERT INTO remote_router_sessions(tenant_id,customer_id,code_6digit,app_secret_hash,status,pair_expires_at,created_by)
+         VALUES($1,$2,$3,$4,'pending',$5,$6) RETURNING *`,
+        [tenantId, customerId, code, sha(appSecret), new Date(now + PAIR_TTL_MS), createdBy || null]);
+      return { session: r.rows[0], code, appSecret, pairExpiresAt: new Date(now + PAIR_TTL_MS) };
+    } catch (e) { if (!/unique|duplicate/i.test(e.message)) throw e; }
+  }
+  throw new Error('Could not generate a unique code');
+}
+async function findByCode(code, query) {
+  const r = await q(query)(`SELECT s.*,t.name AS tenant_name FROM remote_router_sessions s
+    LEFT JOIN tenants t ON t.id=s.tenant_id WHERE s.code_6digit=$1 AND s.status='pending' ORDER BY s.id DESC LIMIT 1`, [String(code || '')]);
+  return r.rows[0] || null;
+}
+async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Date.now() }) {
+  if (!isPrivateGateway(gatewayIp)) { const e = new Error('Gateway must be a private LAN IP'); e.status = 400; throw e; }
+  const s = await findByCode(code, query);
+  if (!s || new Date(s.pair_expires_at).getTime() < now) { const e = new Error('Code expired or invalid'); e.status = 410; throw e; }
+  await q(query)('UPDATE remote_router_sessions SET gateway_ip=$1,wifi_ssid=$2,device_name=$3 WHERE id=$4',
+    [gatewayIp, String(wifiSsid || '').slice(0, 100), String(deviceName || '').slice(0, 100), s.id]);
+  let logo = '';
+  try { const { getAppSettings } = require('./appSettings'); const st = await getAppSettings(s.tenant_id); logo = st.logo_url || ''; } catch (_) {}
+  return { tenantName: s.tenant_name || 'ISP', logoUrl: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '' };
+}
+async function allow({ code, appSecret, query, now = Date.now() }) {
+  const s = await findByCode(code, query);
+  if (!s || new Date(s.pair_expires_at).getTime() < now) { const e = new Error('Code expired or invalid'); e.status = 410; throw e; }
+  if (!appSecret || sha(appSecret) !== s.app_secret_hash) { const e = new Error('Invalid app secret'); e.status = 403; throw e; }
+  const token = crypto.randomBytes(32).toString('hex');
+  const expiresAt = new Date(now + SESSION_TTL_MS);
+  const r = await q(query)(`UPDATE remote_router_sessions SET status='active',session_token=$1,expires_at=$2,connected_at=NOW()
+    WHERE id=$3 AND status='pending' RETURNING *`, [sha(token), expiresAt, s.id]);
+  if (!r.rows.length) { const e = new Error('Session already used'); e.status = 409; throw e; }
+  return { session: r.rows[0], sessionToken: token, expiresAt, wsNamespace: '/ws/remote-router' };
+}
+function closeTunnel(sessionId, reason) {
+  const t = tunnels.get(sessionId); if (!t) return;
+  tunnels.delete(sessionId); clearTimeout(t.timer);
+  for (const p of t.pending.values()) p.reject(new Error(reason || 'Tunnel closed'));
+  try { t.socket.emit('tunnel:closed', { reason: reason || 'closed' }); t.socket.disconnect(true); } catch (_) {}
+}
+async function stop({ sessionToken, code, stoppedBy, query }) {
+  const run = q(query);
+  const r = sessionToken
+    ? await run(`UPDATE remote_router_sessions SET status='stopped',stopped_by=$1,ended_at=NOW() WHERE session_token=$2 AND status IN ('pending','active') RETURNING *`, [stoppedBy || 'customer', sha(sessionToken)])
+    : await run(`UPDATE remote_router_sessions SET status='stopped',stopped_by=$1,ended_at=NOW() WHERE code_6digit=$2 AND status IN ('pending','active') RETURNING *`, [stoppedBy || 'customer', String(code || '')]);
+  const s = r.rows[0]; if (s) closeTunnel(s.id, 'stopped');
+  return s || null;
+}
+async function cleanupExpired({ query, now = Date.now() } = {}) {
+  const r = await q(query)(`UPDATE remote_router_sessions SET status='expired',ended_at=NOW()
+    WHERE (status='pending' AND pair_expires_at<$1) OR (status='active' AND expires_at<$1) RETURNING id`, [new Date(now)]);
+  for (const row of r.rows) closeTunnel(row.id, 'expired');
+  return r.rows.length;
+}
+async function sessionByToken(token, query) {
+  const r = await q(query)('SELECT * FROM remote_router_sessions WHERE session_token=$1', [sha(token || '')]);
+  return r.rows[0] || null;
+}
+function attach(io, { query } = {}) {
+  const ns = io.of('/ws/remote-router');
+  ns.on('connection', async (socket) => {
+    const token = socket.handshake.auth?.sessionToken || socket.handshake.query?.sessionToken;
+    const s = await sessionByToken(token, query).catch(() => null);
+    if (!s || s.status !== 'active' || new Date(s.expires_at).getTime() < Date.now()) { socket.emit('tunnel:error', { message: 'Session invalid or expired' }); return socket.disconnect(true); }
+    closeTunnel(s.id, 'replaced');
+    const msLeft = new Date(s.expires_at).getTime() - Date.now();
+    const t = { socket, pending: new Map(), bytes: 0, expiresAt: s.expires_at,
+      timer: setTimeout(async () => { await cleanupExpired({ query }).catch(() => {}); closeTunnel(s.id, 'expired'); }, msLeft) };
+    if (t.timer.unref) t.timer.unref();
+    tunnels.set(s.id, t);
+    socket.emit('ready', { expiresAt: s.expires_at, gatewayIp: s.gateway_ip });
+    socket.on('tunnel:ping', () => socket.emit('tunnel:pong', { at: Date.now() }));
+    socket.on('tunnel:response', (msg) => {
+      const p = t.pending.get(msg?.reqId); if (!p) return;
+      t.pending.delete(msg.reqId);
+      const size = Buffer.byteLength(String(msg.body || ''), 'base64');
+      t.bytes += size;
+      if (t.bytes > MAX_BYTES) { p.reject(new Error('Session data limit reached')); return closeTunnel(s.id, 'data-limit'); }
+      p.resolve(msg);
+    });
+    socket.on('disconnect', () => { if (tunnels.get(s.id) === t) closeTunnel(s.id, 'disconnected'); });
+  });
+  return ns;
+}
+async function tunnelRequest(session, { method, path, headers, body }) {
+  const t = tunnels.get(session.id);
+  if (!t) { const e = new Error('Customer app is not connected'); e.status = 502; throw e; }
+  if (new Date(session.expires_at).getTime() < Date.now()) { closeTunnel(session.id, 'expired'); const e = new Error('Session expired'); e.status = 410; throw e; }
+  const payload = body ? Buffer.from(body).toString('base64') : '';
+  t.bytes += Buffer.byteLength(payload, 'base64');
+  if (t.bytes > MAX_BYTES) { closeTunnel(session.id, 'data-limit'); const e = new Error('Session data limit reached'); e.status = 413; throw e; }
+  const reqId = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { t.pending.delete(reqId); reject(new Error('Router did not respond')); }, 30000);
+    t.pending.set(reqId, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+    t.socket.emit('tunnel:request', { reqId, method, path, headers, body: payload, gatewayIp: session.gateway_ip });
+  });
+}
+function rewriteLocation(value, prefix) {
+  if (!value) return value;
+  try { const u = new URL(value); return prefix + u.pathname + u.search + u.hash; } catch (_) {}
+  return value.startsWith('/') ? prefix + value : value;
+}
+function rewriteSetCookie(value, prefix) {
+  return String(value).replace(/;\s*Path=[^;]*/i, `; Path=${prefix}/`).replace(/;\s*Domain=[^;]*/i, '');
+}
+function rewriteBody(buf, contentType, prefix) {
+  if (!/text\/html|javascript|text\/css/i.test(contentType || '')) return buf;
+  let s = buf.toString('utf8');
+  s = s.replace(/((?:href|src|action)\s*=\s*["'])\/(?!\/)/gi, `$1${prefix}/`);
+  s = s.replace(/url\(\s*\/(?!\/)/gi, `url(${prefix}/`);
+  if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
+  return Buffer.from(s);
+}
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, generateCode, isPrivateGateway, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
