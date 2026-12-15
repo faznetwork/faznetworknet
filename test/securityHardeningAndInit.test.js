@@ -47,7 +47,7 @@ test("db/init.js syncRateLimitsAndIndexes creates rate_limits and high-traffic i
   }
 });
 
-test("server.js configures helmet, explicit CORS allowlist, rate limiters, and has no duplicate monitor route", () => {
+test("server.js configures helmet, explicit CORS allowlist, rate limiters, and has no monitor route", () => {
   const serverSrc = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   assert.match(serverSrc, /require\("helmet"\)/);
   assert.match(serverSrc, /app\.use\(helmet\(/);
@@ -59,7 +59,7 @@ test("server.js configures helmet, explicit CORS allowlist, rate limiters, and h
   assert.match(serverSrc, /app\.post\("\/api\/public\/payment\/confirm",\s*rateLimiter\.publicPayment/);
 
   const monitorMatches = serverSrc.match(/app\.get\(\/\^\\\/admin\\\/monitor\\\/\(usage\|online\)\\\/\?\$\//g) || [];
-  assert.equal(monitorMatches.length, 1, "Monitor route must not be duplicated");
+  assert.equal(monitorMatches.length, 0, "Monitor route must be removed");
 
   const customerRoutes = fs.readFileSync(path.join(__dirname, "..", "routes", "customerSelfCareRoutes.js"), "utf8");
   assert.match(customerRoutes, /rateLimiter\.customerLogin/);
