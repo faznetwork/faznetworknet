@@ -4,14 +4,57 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import okhttp3.OkHttpClient
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 data class WifiInfo(val ssid: String, val gatewayIp: String, val wifiHasInternet: Boolean, val onMobileData: Boolean)
 
 object NetworkHelper {
     private fun cm(ctx: Context) = try { ctx.getSystemService(ConnectivityManager::class.java) } catch (_: Exception) { null }
+
+    // Held network requests: without these Android may drop the no-internet
+    // router Wi-Fi (or keep mobile data off) and one of the two legs of the
+    // tunnel dies. Requesting both keeps Wi-Fi (router) + cellular (panel)
+    // alive at the same time.
+    private val heldCallbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
+    @Synchronized
+    fun ensureNetworks(ctx: Context) {
+        if (heldCallbacks.isNotEmpty()) return
+        val cm = cm(ctx) ?: return
+        val wifiRequest = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        // Router Wi-Fi, explicitly without requiring internet on it.
+        // removeCapability is API 30+; on older Android the request keeps
+        // the default INTERNET capability (previous behaviour).
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            wifiRequest.removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        val requests = listOf(
+            wifiRequest.build(),
+            // Cellular with internet, for reaching the panel.
+            NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+        )
+        for (req in requests) {
+            val cb = object : ConnectivityManager.NetworkCallback() {}
+            try { cm.requestNetwork(req, cb); heldCallbacks += cb } catch (_: Exception) {}
+        }
+    }
+    @Synchronized
+    fun releaseNetworks(ctx: Context) {
+        val cm = cm(ctx)
+        for (cb in heldCallbacks) try { cm?.unregisterNetworkCallback(cb) } catch (_: Exception) {}
+        heldCallbacks.clear()
+    }
     fun wifiNetwork(ctx: Context): Network? {
         val cm = cm(ctx) ?: return null
         return try { cm.allNetworks } catch (_: Exception) { return null }.firstOrNull {
@@ -63,11 +106,28 @@ object NetworkHelper {
         val mobile = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         return WifiInfo(ssid, gateway, wifiInternet, mobile)
     }
-    /** HTTP client bound to Wi-Fi so 192.168.x.1 works with no router internet. */
-    fun routerClient(ctx: Context): OkHttpClient {
-        val b = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
+    /**
+     * HTTP client bound to Wi-Fi so the gateway works with no router internet.
+     * insecureTls is only for the https attempt to the LAN gateway itself:
+     * home routers present self-signed certs for a private IP, so normal
+     * validation can never pass; the plain-http fallback is no safer.
+     */
+    fun routerClient(ctx: Context, insecureTls: Boolean = false): OkHttpClient {
+        val b = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
         wifiNetwork(ctx)?.let { b.socketFactory(it.socketFactory) }
+        if (insecureTls) {
+            val trustAll = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val ssl = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
+            }
+            b.sslSocketFactory(ssl.socketFactory, trustAll)
+            b.hostnameVerifier { _, _ -> true }
+        }
         return b.build()
     }
     /** HTTP client bound to an internet network (cellular if Wi-Fi is offline). */

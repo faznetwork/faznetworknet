@@ -23,7 +23,11 @@ object TunnelState {
     @Volatile var connected = false
     @Volatile var expiresAtMs = 0L
     @Volatile var bytesUsed = 0L
-    @Volatile var server = "https://faznetwork.com"
+    // No defaults: MainActivity passes the panel server and the gateway it
+    // detected on the connected Wi-Fi. An empty gateway is an error, never
+    // a guessed 192.168.x.1.
+    @Volatile var server = ""
+    @Volatile var gatewayIp = ""
     @Volatile var sessionToken = ""
     @Volatile var code = ""
     var onChange: (() -> Unit)? = null
@@ -52,6 +56,8 @@ class TunnelService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).build()
     }
     private fun connect() {
+        if (TunnelState.server.isEmpty() || TunnelState.sessionToken.isEmpty()) { stopTunnel(); return }
+        NetworkHelper.ensureNetworks(this)
         val opts = IO.Options().apply {
             auth = mapOf("sessionToken" to TunnelState.sessionToken)
             transports = arrayOf("websocket")
@@ -84,35 +90,54 @@ class TunnelService : Service() {
     private fun handleRequest(s: Socket, msg: JSONObject) {
         val reqId = msg.optString("reqId")
         try {
-            val gateway = msg.optString("gatewayIp").ifEmpty { "192.168.0.1" }
+            // Dynamic gateway: the one the server recorded at pairing, else
+            // the one MainActivity detected. Never a hardcoded guess.
+            val gateway = msg.optString("gatewayIp").ifEmpty { TunnelState.gatewayIp }
+            if (gateway.isEmpty()) throw IllegalStateException("Router gateway not detected")
             val path = msg.optString("path", "/")
-            val method = msg.optString("method", "GET")
+            val method = msg.optString("method", "GET").uppercase()
             val bodyB64 = msg.optString("body", "")
             val body = if (bodyB64.isEmpty()) null else Base64.decode(bodyB64, Base64.DEFAULT)
-            val rb = Request.Builder().url("http://$gateway$path")
             val headers = msg.optJSONObject("headers")
-            headers?.keys()?.forEach { k ->
-                val lk = k.lowercase()
-                if (lk !in setOf("host", "content-length", "connection", "accept-encoding"))
-                    rb.header(k, headers.optString(k))
+
+            fun attempt(scheme: String): Triple<Int, JSONObject, ByteArray> {
+                val rb = Request.Builder().url("$scheme://$gateway$path")
+                headers?.keys()?.forEach { k ->
+                    val lk = k.lowercase()
+                    if (lk !in setOf("host", "content-length", "connection", "accept-encoding"))
+                        rb.header(k, headers.optString(k))
+                }
+                val contentType = headers?.optString("content-type")?.toMediaTypeOrNull()
+                when (method) {
+                    "GET", "HEAD" -> rb.method(method, null)
+                    else -> rb.method(method, (body ?: ByteArray(0)).toRequestBody(contentType))
+                }
+                val client = NetworkHelper.routerClient(this, insecureTls = scheme == "https")
+                client.newCall(rb.build()).execute().use { resp ->
+                    val bytes = resp.body?.bytes() ?: ByteArray(0)
+                    val outHeaders = JSONObject()
+                    resp.headers.forEach { (k, v) -> outHeaders.put(k.lowercase(), v) }
+                    return Triple(resp.code, outHeaders, bytes)
+                }
             }
-            val contentType = headers?.optString("content-type")?.toMediaTypeOrNull()
-            when (method.uppercase()) {
-                "GET", "HEAD" -> rb.method(method.uppercase(), null)
-                else -> rb.method(method.uppercase(), (body ?: ByteArray(0)).toRequestBody(contentType))
+
+            // https first (routers that force https), http fallback when the
+            // https attempt cannot even connect / hand-shake. A response of
+            // any status from https is final; a mid-request failure is not
+            // retried, so a form post is never submitted twice.
+            val (status, outHeaders, bytes) = try {
+                attempt("https")
+            } catch (e: Exception) {
+                if (e is javax.net.ssl.SSLException || e is java.net.ConnectException ||
+                    e is java.net.UnknownHostException) attempt("http") else throw e
             }
-            NetworkHelper.routerClient(this).newCall(rb.build()).execute().use { resp ->
-                val bytes = resp.body?.bytes() ?: ByteArray(0)
-                TunnelState.bytesUsed += bytes.size + (body?.size ?: 0)
-                val outHeaders = JSONObject()
-                resp.headers.forEach { (k, v) -> outHeaders.put(k.lowercase(), v) }
-                val out = JSONObject()
-                    .put("reqId", reqId).put("status", resp.code)
-                    .put("headers", outHeaders)
-                    .put("body", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                s.emit("tunnel:response", out)
-                TunnelState.notifyChange()
-            }
+            TunnelState.bytesUsed += bytes.size + (body?.size ?: 0)
+            val out = JSONObject()
+                .put("reqId", reqId).put("status", status)
+                .put("headers", outHeaders)
+                .put("body", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            s.emit("tunnel:response", out)
+            TunnelState.notifyChange()
         } catch (e: Exception) {
             val out = JSONObject().put("reqId", reqId).put("status", 502)
                 .put("headers", JSONObject().put("content-type", "text/plain"))
@@ -124,6 +149,7 @@ class TunnelService : Service() {
         TunnelState.running = false; TunnelState.connected = false
         try { socket?.disconnect() } catch (_: Exception) {}
         socket = null
+        NetworkHelper.releaseNetworks(this)
         TunnelState.notifyChange()
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
