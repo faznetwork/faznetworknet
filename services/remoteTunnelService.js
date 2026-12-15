@@ -96,6 +96,71 @@ function rewriteDigestUri(authorization, targetPath) {
   const target = targetPath && String(targetPath).startsWith('/') ? String(targetPath) : '/';
   return v.replace(/uri="[^"]*"/i, `uri="${target}"`);
 }
+
+// --- HTTP Digest translation -------------------------------------------
+// A Digest router's challenge cannot be passed to the admin browser:
+// the browser would compute the response hash over the proxied
+// /remote-router/... URI, and rewriting uri= afterwards invalidates
+// that hash, so login loops on 401 forever. Instead the proxy stores
+// the router's Digest challenge per session, challenges the browser
+// with Basic (over HTTPS), and computes a valid RFC 2617/7616 Digest
+// header itself for the exact router path.
+const digestChallenges = new Map(); // sessionId -> challenge
+function parseDigestChallenge(value) {
+  const v = String(value || '');
+  if (!/^\s*Digest\s/i.test(v)) return null;
+  const params = {};
+  const re = /(\w+)=(?:"([^"]*)"|([^,]*))/g;
+  let m;
+  while ((m = re.exec(v))) params[m[1].toLowerCase()] = (m[2] !== undefined ? m[2] : m[3]).trim();
+  if (!params.nonce) return null;
+  return {
+    realm: params.realm || '', nonce: params.nonce,
+    qop: params.qop || '', opaque: params.opaque || '',
+    algorithm: params.algorithm || 'MD5',
+    stale: /^true$/i.test(params.stale || ''),
+  };
+}
+function storeDigestChallenge(sessionId, value) {
+  const challenge = parseDigestChallenge(value);
+  if (challenge && sessionId != null) digestChallenges.set(Number(sessionId), challenge);
+  return challenge;
+}
+function getDigestChallenge(sessionId) { return digestChallenges.get(Number(sessionId)) || null; }
+function clearDigestChallenge(sessionId) { digestChallenges.delete(Number(sessionId)); }
+function parseBasicCredentials(value) {
+  const m = String(value || '').match(/^\s*Basic\s+([A-Za-z0-9+/=]+)\s*$/i);
+  if (!m) return null;
+  const decoded = Buffer.from(m[1], 'base64').toString('utf8');
+  const idx = decoded.indexOf(':');
+  if (idx < 0) return null;
+  return { username: decoded.slice(0, idx), password: decoded.slice(idx + 1) };
+}
+function buildDigestAuthorization({ challenge, username, password, method, uri, body }) {
+  const algoRaw = String(challenge.algorithm || 'MD5');
+  const sess = /-sess$/i.test(algoRaw);
+  const algo = /sha-?256/i.test(algoRaw) ? 'sha256' : 'md5';
+  const H = (v) => crypto.createHash(algo).update(String(v)).digest('hex');
+  const cnonce = crypto.randomBytes(8).toString('hex');
+  const nc = '00000001';
+  let ha1 = H(`${username}:${challenge.realm}:${password}`);
+  if (sess) ha1 = H(`${ha1}:${challenge.nonce}:${cnonce}`);
+  const qops = String(challenge.qop || '').split(',').map((q) => q.trim()).filter(Boolean);
+  const qop = qops.includes('auth') ? 'auth' : (qops.includes('auth-int') ? 'auth-int' : '');
+  const ha2 = qop === 'auth-int'
+    ? H(`${method}:${uri}:${H(body ? Buffer.from(body).toString('utf8') : '')}`)
+    : H(`${method}:${uri}`);
+  const response = qop
+    ? H(`${ha1}:${challenge.nonce}:${nc}:${cnonce}:${qop}:${ha2}`)
+    : H(`${ha1}:${challenge.nonce}:${ha2}`);
+  const esc = (v) => String(v).replace(/"/g, '');
+  let out = `Digest username="${esc(username)}", realm="${esc(challenge.realm)}", `
+    + `nonce="${esc(challenge.nonce)}", uri="${esc(uri)}", response="${response}", `
+    + `algorithm=${algoRaw}`;
+  if (qop) out += `, qop=${qop}, nc=${nc}, cnonce="${cnonce}"`;
+  if (challenge.opaque) out += `, opaque="${esc(challenge.opaque)}"`;
+  return out;
+}
 function buildRouterHeaders({ method, headers, gatewayIp, sessionId, path: targetPath } = {}) {
   const src = {};
   for (const [k, v] of Object.entries(headers || {})) src[String(k).toLowerCase()] = v;
@@ -426,4 +491,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, forwardableRouterCookies, extractRouterCookies, buildRouterHeaders, rewriteDigestUri, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, publicBranding, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, forwardableRouterCookies, extractRouterCookies, buildRouterHeaders, rewriteDigestUri, parseDigestChallenge, storeDigestChallenge, getDigestChallenge, clearDigestChallenge, parseBasicCredentials, buildDigestAuthorization, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, publicBranding, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
