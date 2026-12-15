@@ -280,6 +280,33 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     }
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
     const out = await tunnelRequest(session, { method: req.method, path, headers, body });
+    // TEMP diagnostic (401 login loop): redacted auth evidence only —
+    // scheme + digest uri + www-authenticate, never the secret itself.
+    // Written to admin_audit_logs so Render traffic is readable from DB.
+    try {
+      const schemeOf = (v) => (v ? String(v).trim().split(/\s+/)[0] : null);
+      const uriOf = (v) => { const m = String(v || '').match(/uri="([^"]*)"/i); return m ? m[1] : null; };
+      const respHeaders = {};
+      for (const [k, v] of Object.entries(out.headers || {})) respHeaders[String(k).toLowerCase()] = v;
+      if (Number(out.status) === 401 || req.headers.authorization || req.method === 'POST') {
+        const diag = {
+          method: req.method, path, status: Number(out.status) || null,
+          req_auth_present: Boolean(req.headers.authorization),
+          req_auth_scheme: schemeOf(req.headers.authorization),
+          req_auth_uri: uriOf(req.headers.authorization),
+          sent_auth_scheme: schemeOf(headers.authorization),
+          sent_auth_uri: uriOf(headers.authorization),
+          www_authenticate: respHeaders['www-authenticate'] || null,
+          set_cookie_names: [].concat(respHeaders['set-cookie'] || []).map((c) => String(c).split('=')[0]),
+          req_cookie_names: String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')[0]).filter(Boolean),
+          content_type: respHeaders['content-type'] || null,
+          location: respHeaders.location || null,
+        };
+        console.log('[REMOTE-DIAG]', JSON.stringify(diag));
+        audit(req, { action: 'REMOTE_ROUTER_DIAG', resourceType: 'remote_router_session',
+          resourceId: session.id, tenantId: session.tenant_id, details: diag }).catch(() => {});
+      }
+    } catch (_) {}
     const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
