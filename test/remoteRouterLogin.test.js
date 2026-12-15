@@ -296,8 +296,11 @@ test('digest router: challenge converted to Basic, proxy computes valid Digest f
       'proxy computed Digest for exact router path /');
     // Stale nonce: router challenges again, proxy retries automatically
     // with the Basic credentials already in hand.
+    const seenBefore = seen.length;
     const again = await call({ authorization: basic });
     assert.equal(again.status, 200, 'stale/new nonce retry succeeds without browser round-trip');
+    assert.equal(seen.length, seenBefore + 1, 'challenge persists: Basic translated to Digest directly, no 401 round-trip');
+    assert.match(seen[seen.length - 1].headers.authorization, /^Digest /);
   } finally {
     svc.clearDigestChallenge(71);
     await new Promise((r) => server.close(r));
