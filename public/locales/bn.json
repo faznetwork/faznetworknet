@@ -873,5 +873,8 @@
   "menu_reports": "রিপোর্ট",
   "menu_support_operations": "সাপোর্ট ও অপারেশন",
   "menu_resellers": "রিসেলার",
-  "menu_settings": "সেটিংস"
+  "menu_settings": "সেটিংস",
+  "menu_accounts_expenses": "হিসাব ও খরচ",
+  "menu_network": "নেটওয়ার্ক",
+  "menu_stock_hr": "মালপত্র ও কর্মচারী"
 }

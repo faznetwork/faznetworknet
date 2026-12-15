@@ -873,5 +873,8 @@
   "menu_reports": "Reports",
   "menu_support_operations": "Support & Operations",
   "menu_resellers": "Resellers",
-  "menu_settings": "Settings"
+  "menu_settings": "Settings",
+  "menu_accounts_expenses": "Accounts & Expenses",
+  "menu_network": "Network",
+  "menu_stock_hr": "Stock & HR"
 }
