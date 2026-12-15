@@ -229,7 +229,7 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
   }
 });
 
-test('wiring: 15s keepalive, 16MB socket buffer, Android v2.3 concurrency + logo icon', () => {
+test('wiring: 15s keepalive, 16MB socket buffer, Android v2.4 concurrency + logo icon', () => {
   const root = path.join(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.match(server, /pingInterval:15000/);
@@ -245,7 +245,7 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.3 concurrency + logo
     'android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt'), 'utf8');
   for (const marker of ['MaterialCardView', 'MaterialButton', '#0A192F', '#103A71',
     '#F3F6FA', 'Connect Support', 'সংযোগ করুন', 'Disconnect', 'সংযোগ বিচ্ছিন্ন করুন',
-    'Network diagnostics', 'Privacy & trust', 'ic_launcher_foreground']) {
+    'Network diagnostics', 'Privacy & trust', 'ic_header_logo']) {
     assert.ok(main.includes(marker), 'UI marker: ' + marker);
   }
   assert.match(fs.readFileSync(path.join(root,
@@ -259,18 +259,26 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.3 concurrency + logo
   assert.match(net, /ConnectionPool\(16/);
   assert.match(net, /maxRequestsPerHost = 32/);
   const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionCode 7/);
-  assert.match(gradle, /versionName '2\.3'/);
+  assert.match(gradle, /versionCode 8/);
+  assert.match(gradle, /versionName '2\.4'/);
   assert.match(gradle, /kotlinx-coroutines-android/);
-  // v2.3: clean typography (no monospace), dynamic helpline dial,
+  // v2.4: clean typography (no monospace), dynamic helpline dial,
   // header logo fitCenter + adjustViewBounds.
   assert.ok(!main.includes('MONOSPACE'), 'no monospace typography');
-  for (const marker of ['#0F172A', '#475569', 'sans-serif-medium', 'adjustViewBounds = true',
+  for (const marker of ['#0F172A', '#475569', 'R.font.inter', 'R.font.hind_siliguri', 'adjustViewBounds = true',
     'Helpline', 'হেল্পলাইন', 'ACTION_DIAL', 'helplineCard']) {
-    assert.ok(main.includes(marker), 'v2.3 marker: ' + marker);
+    assert.ok(main.includes(marker), 'v2.4 marker: ' + marker);
   }
   assert.ok(fs.existsSync(path.join(root,
     'android-remote-app/app/src/main/res/drawable/ic_phone.xml')));
+  for (const font of ['inter.xml', 'inter_regular.ttf', 'hind_siliguri.xml',
+    'hind_siliguri_regular.ttf', 'hind_siliguri_medium.ttf', 'hind_siliguri_semibold.ttf']) {
+    assert.ok(fs.existsSync(path.join(root,
+      'android-remote-app/app/src/main/res/font', font)), 'bundled font: ' + font);
+  }
+  assert.match(fs.readFileSync(path.join(root,
+    'android-remote-app/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml'), 'utf8'),
+    /<inset[^>]*android:inset="12\.5%"/);
   // FM + Wi-Fi mark cropped from the supplied logo (wordmark removed),
   // centered inside the 66dp adaptive-icon safe zone (264px of 432).
   assert.ok(fs.existsSync(path.join(root,

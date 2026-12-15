@@ -153,3 +153,84 @@ test('preview exposes dynamic tenant helpline, never root number for tenant', as
   assert.equal(out2.helpline, '');
   assert.equal(out2.brandName, 'Riding ISP');
 });
+
+test('auth relay: Authorization + X-Requested-With reach router, WWW-Authenticate returns', async () => {
+  const session = { id: 7, tenant_id: 2, status: 'active', gateway_ip: '192.168.0.1',
+    expires_at: new Date(Date.now() + 60000) };
+  const seen = [];
+  const tunnelRequest = async (sess, req) => {
+    seen.push(req);
+    const reply = (status, headers, body) => ({ status, headers, body: Buffer.from(body).toString('base64') });
+    if (!req.headers.authorization) {
+      return reply(401, { 'www-authenticate': 'Basic realm="Router"', 'content-type': 'text/html' }, 'sign in');
+    }
+    return reply(200, { 'content-type': 'text/html' }, '<html>admin ok</html>');
+  };
+  const app = express();
+  app.use('/remote-router', express.raw({ type: () => true, limit: '10mb' }));
+  app.use((req, res, next) => { req.tenantId = 2; req.session = { role: 'tenant_admin', tenantId: 2 }; next(); });
+  app.get('/remote-router/session/:sessionId/', (req, res) =>
+    remoteRoutes.proxyThroughTunnel(req, res,
+      { sessionId: 7, prefix: '/remote-router/session/7', path: '/' },
+      { session, tunnelRequest }));
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const call = (headers) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/remote-router/session/7/', headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject); req.end();
+  });
+  try {
+    const challenge = await call({});
+    assert.equal(challenge.status, 401);
+    assert.equal(challenge.headers['www-authenticate'], 'Basic realm="Router"',
+      'WWW-Authenticate forwarded back to the browser');
+    const basic = 'Basic ' + Buffer.from('admin:secret').toString('base64');
+    const ok = await call({
+      authorization: basic,
+      'x-requested-with': 'XMLHttpRequest',
+      'if-none-match': '"etag-1"',
+      'if-modified-since': 'Wed, 01 Jan 2025 00:00:00 GMT',
+      'cf-ray': 'should-not-pass',
+    });
+    assert.equal(ok.status, 200);
+    assert.match(ok.body.toString(), /admin ok/);
+    assert.equal(seen[1].headers.authorization, basic);
+    assert.equal(seen[1].headers['x-requested-with'], 'XMLHttpRequest');
+    assert.equal(seen[1].headers['if-none-match'], '"etag-1"');
+    assert.equal(seen[1].headers['if-modified-since'], 'Wed, 01 Jan 2025 00:00:00 GMT');
+    assert.equal(seen[1].headers['cf-ray'], undefined, 'Cloudflare headers still stripped');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+  // Digest uri rewritten to the actual router path; Basic untouched.
+  assert.match(
+    svc.rewriteDigestUri('Digest username="admin", uri="/remote-router/session/7/dashboard", response="x"', '/dashboard'),
+    /uri="\/dashboard"/);
+  assert.equal(svc.rewriteDigestUri('Basic abc', '/dashboard'), 'Basic abc');
+  // Android relay whitelist carries the same auth/AJAX headers.
+  const tunnel = fs.readFileSync(path.join(__dirname, '..',
+    'android-remote-app/app/src/main/java/com/faznetwork/remote/TunnelService.kt'), 'utf8');
+  for (const h of ['"authorization"', '"x-requested-with"', '"if-none-match"', '"if-modified-since"']) {
+    assert.ok(tunnel.includes(h), 'Android relay allows ' + h);
+  }
+});
+
+test('public branding: root helpline exposed, tenant never gets root number', async () => {
+  const root = await svc.publicBranding({ tenantId: 1,
+    brandLoader: async () => ({ company_name: 'FAZ NETWORK', logo_url: '', support_phone: '01339932887' }) });
+  assert.equal(root.helpline, '01339932887');
+  const tenant = await svc.publicBranding({ tenantId: 2,
+    brandLoader: async () => ({ company_name: 'FAZ NETWORK', logo_url: 'x', support_phone: '01339932887' }) });
+  assert.equal(tenant.helpline, '');
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'routes/remoteRouterRoutes.js'), 'utf8');
+  assert.match(routes, /router\.get\('\/remote-router\/branding'/);
+  const main = fs.readFileSync(path.join(__dirname, '..',
+    'android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt'), 'utf8');
+  assert.ok(main.includes('/api/remote-router/branding'), 'app fetches startup branding');
+  assert.ok(main.includes('ic_header_logo'), 'cropped header logo used');
+});

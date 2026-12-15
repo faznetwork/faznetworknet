@@ -116,6 +116,7 @@ class MainActivity : Activity() {
         })
         TunnelState.onChange = { handler.post { if (TunnelState.running && screen != "active") showActive() } }
         if (TunnelState.running) showActive() else showCodeScreen()
+        fetchStartupBranding()
     }
 
     // --- Shared building blocks -------------------------------------------
@@ -129,13 +130,21 @@ class MainActivity : Activity() {
         GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
             cornerRadius = dp(radiusDp).toFloat()
         }
-    // Clean natural hierarchy matching the web panel: sans-serif 400
-    // body / 500 headings, no monospace, no letter-spacing tricks.
+    // Web-panel typography: bundled Inter (Latin) + Hind Siliguri
+    // (Bengali), 400 body / 500 headings, no monospace.
+    private fun panelTypeface(bold: Boolean): Typeface {
+        val base = try {
+            resources.getFont(if (bn) R.font.hind_siliguri else R.font.inter)
+        } catch (_: Exception) { Typeface.DEFAULT }
+        return if (bold && Build.VERSION.SDK_INT >= 28)
+            Typeface.create(base, 500, false)
+        else if (bold) Typeface.create(base, Typeface.BOLD)
+        else base
+    }
     private fun text(s: String, size: Float = 15f, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
             text = s; textSize = size; setTextColor(color)
-            typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                       else Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = panelTypeface(bold)
         }
     private fun card(top: Int = 16): Pair<MaterialCardView, LinearLayout> {
         val inner = LinearLayout(this).apply {
@@ -159,13 +168,13 @@ class MainActivity : Activity() {
         }
         return TextView(this).apply {
             text = label; textSize = 12f; setTextColor(fg)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = panelTypeface(true)
             background = rounded(bg, 999)
             setPadding(dp(12), dp(5), dp(12), dp(5))
         }
     }
     private fun primaryButton(label: String, top: Int = 20) = MaterialButton(this).apply {
-        text = label; textSize = 17f; isAllCaps = false
+        text = label; textSize = 17f; isAllCaps = false; typeface = panelTypeface(true)
         setTextColor(Color.WHITE)
         background = gradient(intArrayOf(primaryBlue, navyBlue), 14)
         backgroundTintList = null
@@ -173,7 +182,7 @@ class MainActivity : Activity() {
         layoutParams = lp(h = dp(56), top = top)
     }
     private fun outlinedButton(label: String, color: Int, top: Int = 12) = MaterialButton(this).apply {
-        text = label; textSize = 16f; isAllCaps = false
+        text = label; textSize = 16f; isAllCaps = false; typeface = panelTypeface(true)
         setTextColor(color)
         backgroundTintList = ColorStateList.valueOf(Color.WHITE)
         strokeColor = ColorStateList.valueOf(color); strokeWidth = dp(2)
@@ -208,10 +217,10 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         }
         logoBox.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_launcher_foreground)
+            setImageResource(R.drawable.ic_header_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
             layoutParams = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)
         })
         header.addView(logoBox)
@@ -266,7 +275,7 @@ class MainActivity : Activity() {
         })
         titleRow.addView(TextView(this).apply {
             text = t("Refresh", "আবার দেখুন"); textSize = 13.5f; setTextColor(primaryBlue)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(dp(10), dp(6), dp(2), dp(6))
+            typeface = panelTypeface(true); setPadding(dp(10), dp(6), dp(2), dp(6))
             setOnClickListener {
                 codeInputRef?.let { codeDraft = it.text.toString() }
                 when (screen) {
@@ -407,8 +416,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(InputFilter.LengthFilter(6))
             textSize = 32f; gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            letterSpacing = 0.12f
+            typeface = panelTypeface(true)
             setTextColor(ink)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             background = rounded(Color.parseColor("#F8FAFC"), 14,
@@ -459,6 +467,31 @@ class MainActivity : Activity() {
         content.addView(privacyCard())
     }
 
+    /** Root helpline on the initial screen, before a code is entered;
+     *  preview later replaces it with the session tenant's number. */
+    private fun fetchStartupBranding() {
+        pool.execute {
+            try {
+                NetworkHelper.awaitUpstream(this)
+                val req = Request.Builder().url(server + "/api/remote-router/branding").get().build()
+                NetworkHelper.upstreamClient(this).newCall(req).execute().use { r ->
+                    val json = JSONObject(r.body?.string() ?: "{}")
+                    val number = json.optString("helpline", json.optString("support_phone", ""))
+                    if (r.isSuccessful && number.isNotEmpty()) {
+                        handler.post {
+                            if (helpline != number) {
+                                helpline = number
+                                if (screen == "code") {
+                                    codeInputRef?.let { codeDraft = it.text.toString() }
+                                    showCodeScreen()
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
     private fun postJson(path: String, body: JSONObject, cb: (JSONObject?, String?) -> Unit) {
         pool.execute {
             try {

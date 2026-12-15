@@ -9,9 +9,9 @@ android {
         applicationId 'com.faznetwork.remote'
         minSdk 26
         targetSdk 34
-        // FAZ Care v2.3 (was versionCode 7 / versionName 2.2)
-        versionCode 6
-        versionName '2.3'
+        // FAZ Care v2.4 (was versionCode 6 / versionName 2.3)
+        versionCode 8
+        versionName '2.4'
     }
     buildTypes {
         debug {

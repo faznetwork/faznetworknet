@@ -87,7 +87,16 @@ function extractRouterCookies(cookieHeader) { return forwardableRouterCookies(co
 // Content-Length/Transfer-Encoding/Connection on any method (OkHttp
 // sets what it needs); Accept-Encoding is omitted so OkHttp negotiates
 // gzip itself and decompresses.
-function buildRouterHeaders({ method, headers, gatewayIp, sessionId } = {}) {
+// Digest Auth: the browser computes uri="/remote-router/..." (the
+// proxied URL it requested); routers that compare uri against the
+// request path reject it, so rewrite uri to the actual router path.
+function rewriteDigestUri(authorization, targetPath) {
+  const v = String(authorization || '');
+  if (!/^\s*Digest\s/i.test(v)) return v;
+  const target = targetPath && String(targetPath).startsWith('/') ? String(targetPath) : '/';
+  return v.replace(/uri="[^"]*"/i, `uri="${target}"`);
+}
+function buildRouterHeaders({ method, headers, gatewayIp, sessionId, path: targetPath } = {}) {
   const src = {};
   for (const [k, v] of Object.entries(headers || {})) src[String(k).toLowerCase()] = v;
   const cap = (v, n) => (v == null ? undefined : String(v).slice(0, n));
@@ -103,6 +112,13 @@ function buildRouterHeaders({ method, headers, gatewayIp, sessionId } = {}) {
   }
   const cookie = forwardableRouterCookies(src.cookie);
   if (cookie) out.cookie = cookie;
+  // Router HTTP auth + AJAX/cache validators must pass through or
+  // Basic/Digest routers loop on 401 forever (www-authenticate was
+  // already forwarded back, but the browser's answer was stripped).
+  if (src.authorization) out.authorization = rewriteDigestUri(cap(src.authorization, 2048), targetPath);
+  if (src['x-requested-with']) out['x-requested-with'] = cap(src['x-requested-with'], 64);
+  if (src['if-none-match']) out['if-none-match'] = cap(src['if-none-match'], 256);
+  if (src['if-modified-since']) out['if-modified-since'] = cap(src['if-modified-since'], 128);
   return out;
 }
 const tunnels = new Map(); // sessionId -> {socket,pending:Map,bytes,expiresAt,timer}
@@ -218,6 +234,22 @@ async function allow({ code, appSecret, query, now = Date.now() }) {
     WHERE id=$3 AND status='pending' RETURNING *`, [sha(token), expiresAt, s.id]);
   if (!r.rows.length) { const e = new Error('Session already used'); e.status = 409; throw e; }
   return { session: r.rows[0], sessionToken: token, expiresAt, wsNamespace: '/ws/remote-router' };
+}
+// Public startup branding for the app's initial screen (before a code
+// is entered): root helpline on the root host, the tenant's own on a
+// tenant host. A tenant never receives the root name/number.
+async function publicBranding({ tenantId = 1, brandLoader } = {}) {
+  const tid = Number(tenantId) || 1;
+  let brandName = ''; let logo = ''; let helpline = '';
+  try {
+    const loadBrand = brandLoader || ((t) => require('./appSettings').getBrandSettings(t));
+    const brand = await loadBrand(tid) || {};
+    brandName = String(brand.company_name || '').trim();
+    logo = String(brand.logo_url || '').trim();
+    helpline = String(brand.support_phone || '').trim().slice(0, 40);
+    if (tid > 1 && brandName === 'FAZ NETWORK') { brandName = ''; logo = ''; helpline = ''; }
+  } catch (_) { brandName = ''; logo = ''; helpline = ''; }
+  return { brandName, logoUrl: logo, logo_url: logo, helpline, support_phone: helpline };
 }
 function closeTunnel(sessionId, reason) {
   const t = tunnels.get(sessionId); if (!t) return;
@@ -394,4 +426,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, forwardableRouterCookies, extractRouterCookies, buildRouterHeaders, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, forwardableRouterCookies, extractRouterCookies, buildRouterHeaders, rewriteDigestUri, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, publicBranding, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };

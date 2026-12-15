@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-    <monochrome android:drawable="@drawable/ic_launcher_foreground"/>
+    <!-- 12.5% inset: mark sits comfortably inside the 66dp safe zone,
+         never touching circular/squircle mask edges. -->
+    <foreground>
+        <inset android:drawable="@drawable/ic_launcher_foreground" android:inset="12.5%"/>
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/ic_launcher_foreground" android:inset="12.5%"/>
+    </monochrome>
 </adaptive-icon>

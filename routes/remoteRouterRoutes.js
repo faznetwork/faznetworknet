@@ -143,6 +143,16 @@ function pairGate(req, res) {
   return false;
 }
 
+// Public startup branding: helpline on the app's initial screen,
+// before a code is entered. Tenant comes from the request host.
+router.get('/remote-router/branding', async (req, res) => {
+  try {
+    const out = await svc.publicBranding({ tenantId: tenantOf(req) });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ success: true, ...out });
+  } catch (e) { fail(res, e); }
+});
+
 // Public app pairing (code + app_secret)
 router.post('/remote-router/pair/preview', async (req, res) => {
   noteIntegrity(req, 'preview');
@@ -242,12 +252,12 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     // router servers 400 on browser/Cloudflare/Express header bulk
     // (connect.sid, cf_*, X-Forwarded-*, Sec-Fetch-*, br/zstd...).
     // Host is strictly the gateway; Origin/Referer are rewritten to
-    // the gateway; router cookies round-trip via the rr_<sessionId>_
-    // Path scoping (exact cookie names) so panel cookies never reach
+    // the gateway; router cookies round-trip via Path scoping
+    // (exact cookie names) so panel cookies never reach
     // the router and router JS can read its own session cookie.
     const headers = svc.buildRouterHeaders({
       method: req.method, headers: req.headers,
-      gatewayIp: session.gateway_ip, sessionId: session.id,
+      gatewayIp: session.gateway_ip, sessionId: session.id, path,
     });
     // Exact raw POST/PUT bytes: /remote-router is mounted with
     // express.raw BEFORE the global json/urlencoded parsers (server.js)

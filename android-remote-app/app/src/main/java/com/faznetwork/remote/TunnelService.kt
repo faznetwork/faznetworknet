@@ -51,7 +51,10 @@ object TunnelState {
 // Content-Length of the final body.
 private val RELAY_ALLOWED_HEADERS = setOf(
     "user-agent", "accept", "accept-language", "content-type",
-    "cookie", "origin", "referer"
+    "cookie", "origin", "referer",
+    // Router HTTP auth + AJAX/cache validators: without authorization
+    // Basic/Digest routers loop on 401 forever.
+    "authorization", "x-requested-with", "if-none-match", "if-modified-since"
 )
 private val RELAY_DROP_HEADERS = setOf(
     "content-encoding", "transfer-encoding", "content-length",
