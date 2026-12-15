@@ -279,7 +279,42 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
       headers['content-length'] = String(body.length);
     }
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
-    const out = await tunnelRequest(session, { method: req.method, path, headers, body });
+    // Digest translation: browser answered our Basic challenge over
+    // HTTPS; compute the router's Digest header for the exact path.
+    const basicCreds = svc.parseBasicCredentials(req.headers.authorization);
+    const applyDigest = () => {
+      const challenge = svc.getDigestChallenge(session.id);
+      if (basicCreds && challenge) {
+        headers.authorization = svc.buildDigestAuthorization({
+          challenge, username: basicCreds.username, password: basicCreds.password,
+          method: req.method, uri: path, body,
+        });
+        return true;
+      }
+      return false;
+    };
+    applyDigest();
+    let out = await tunnelRequest(session, { method: req.method, path, headers, body });
+    // Router answered 401 Digest (first challenge, or stale nonce):
+    // store it; with Basic credentials already in hand, retry once
+    // automatically with a fresh Digest response.
+    const challengeOf = (o) => {
+      const h = {};
+      for (const [k, v] of Object.entries(o.headers || {})) h[String(k).toLowerCase()] = v;
+      return svc.parseDigestChallenge(h['www-authenticate']);
+    };
+    if (Number(out.status) === 401 && challengeOf(out)) {
+      svc.storeDigestChallenge(session.id,
+        Object.entries(out.headers || {}).find(([k]) => String(k).toLowerCase() === 'www-authenticate')?.[1]);
+      if (basicCreds && applyDigest()) {
+        out = await tunnelRequest(session, { method: req.method, path, headers, body });
+        if (Number(out.status) === 401 && challengeOf(out)) {
+          svc.storeDigestChallenge(session.id,
+            Object.entries(out.headers || {}).find(([k]) => String(k).toLowerCase() === 'www-authenticate')?.[1]);
+        }
+      }
+    }
+    if (Number(out.status) !== 401) svc.clearDigestChallenge(session.id);
     // TEMP diagnostic (401 login loop): redacted auth evidence only —
     // scheme + digest uri + www-authenticate, never the secret itself.
     // Written to admin_audit_logs so Render traffic is readable from DB.
@@ -310,7 +345,14 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
-      if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
+      if (lk === 'www-authenticate' && svc.parseDigestChallenge(v)) {
+        // Never pass a Digest challenge to the browser (hash would be
+        // computed over the proxied URI); challenge with Basic instead
+        // and translate server-side on the retry.
+        svc.storeDigestChallenge(session.id, v);
+        res.setHeader(k, 'Basic realm="Router Login"');
+      }
+      else if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
       else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix)));
       else res.setHeader(k, v);
     }
