@@ -234,3 +234,72 @@ test('public branding: root helpline exposed, tenant never gets root number', as
   assert.ok(main.includes('/api/remote-router/branding'), 'app fetches startup branding');
   assert.ok(main.includes('ic_header_logo'), 'cropped header logo used');
 });
+
+test('digest router: challenge converted to Basic, proxy computes valid Digest for /', async () => {
+  const crypto = require('node:crypto');
+  const md5 = (v) => crypto.createHash('md5').update(v).digest('hex');
+  const session = { id: 71, tenant_id: 2, status: 'active', gateway_ip: '192.168.0.1',
+    expires_at: new Date(Date.now() + 60000) };
+  svc.clearDigestChallenge(71);
+  const seen = [];
+  let nonceSeq = 0;
+  const tunnelRequest = async (sess, req) => {
+    seen.push(req);
+    const reply = (status, headers, body) => ({ status, headers, body: Buffer.from(body).toString('base64') });
+    const auth = req.headers.authorization || '';
+    if (!/^Digest\s/i.test(auth)) {
+      nonceSeq += 1;
+      return reply(401, {
+        'www-authenticate': `Digest realm="Router", nonce="nonce${nonceSeq}", qop="auth", algorithm=MD5`,
+        'content-type': 'text/html',
+      }, 'sign in');
+    }
+    // Mock Digest router validates the MD5 response for uri="/".
+    const param = (name) => (auth.match(new RegExp(name + '="([^"]*)"')) || [])[1]
+      || (auth.match(new RegExp(name + '=([^,\\s]+)')) || [])[1];
+    const ha1 = md5('admin:Router:secret');
+    const ha2 = md5(`${req.method}:${param('uri')}`);
+    const expected = md5(`${ha1}:${param('nonce')}:${param('nc')}:${param('cnonce')}:${param('qop')}:${ha2}`);
+    return (param('uri') === '/' && param('response') === expected)
+      ? reply(200, { 'content-type': 'text/html' }, '<html>digest admin ok</html>')
+      : reply(401, { 'www-authenticate': 'Digest realm="Router", nonce="nonceX", qop="auth", algorithm=MD5' }, 'bad digest');
+  };
+  const app = express();
+  app.use('/remote-router', express.raw({ type: () => true, limit: '10mb' }));
+  app.use((req, res, next) => { req.tenantId = 2; req.session = { role: 'tenant_admin', tenantId: 2 }; next(); });
+  app.get('/remote-router/session/:sessionId/', (req, res) =>
+    remoteRoutes.proxyThroughTunnel(req, res,
+      { sessionId: 71, prefix: '/remote-router/session/71', path: '/' },
+      { session, tunnelRequest }));
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const call = (headers) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/remote-router/session/71/', headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject); req.end();
+  });
+  try {
+    const challenge = await call({});
+    assert.equal(challenge.status, 401);
+    assert.equal(challenge.headers['www-authenticate'], 'Basic realm="Router Login"',
+      'Digest challenge converted to Basic for the browser');
+    const basic = 'Basic ' + Buffer.from('admin:secret').toString('base64');
+    const ok = await call({ authorization: basic });
+    assert.equal(ok.status, 200);
+    assert.match(ok.body.toString(), /digest admin ok/);
+    const sent = seen[seen.length - 1].headers.authorization;
+    assert.match(sent, /^Digest username="admin", realm="Router", nonce="nonce1", uri="\/"/,
+      'proxy computed Digest for exact router path /');
+    // Stale nonce: router challenges again, proxy retries automatically
+    // with the Basic credentials already in hand.
+    const again = await call({ authorization: basic });
+    assert.equal(again.status, 200, 'stale/new nonce retry succeeds without browser round-trip');
+  } finally {
+    svc.clearDigestChallenge(71);
+    await new Promise((r) => server.close(r));
+  }
+});
