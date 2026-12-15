@@ -239,6 +239,7 @@
                     <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
                     <li><a href="/admin/settings/payment-webhooks" data-settings-nav="payments"><i class="bi bi-wallet2 me-2"></i><span data-key="payment_webhooks">Payment Webhooks</span></a></li>
                     <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
+                    <li><a href="#" data-remote-router-code><i class="bi bi-phone me-2"></i><span data-key="remote_app_code">Remote App Code</span></a></li>
                     <li data-rbac-roles="super_admin,tenant_admin"><a href="/admin/audit-logs"><i class="bi bi-journal-text me-2"></i><span data-key="audit_logs">Audit Logs</span></a></li>
                     <% if (isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
                     <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof currentRole !== "undefined" ? currentRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li><li data-rbac-roles="super_admin"><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li><li data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings me-2"></i><span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
@@ -1311,7 +1312,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-    <script src="/js/admin-app.js?v=data-usage-report-20261215"></script>
+    <script src="/js/admin-app.js?v=remote-code-global-20261215"></script>
+    <script src="/js/router-remote.js?v=remote-code-global-20261215" defer></script>
     <script src="/js/rbac-sidebar.js?v=sidebar-2level-20261215" defer></script>
     
 
