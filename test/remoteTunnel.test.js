@@ -14,7 +14,7 @@ function fakeDb() {
       rows.push(r); return { rows: [r] };
     }
     if (/tenant_name/.test(sql)) { const r = rows.find((x) => x.code_6digit === p[0] && x.status === 'pending'); return { rows: r ? [{ ...r, tenant_name: 'FAZ' }] : [] }; }
-    if (/UPDATE remote_router_sessions SET gateway_ip/.test(sql)) { const r = rows.find((x) => x.id === p[3]); Object.assign(r, { gateway_ip: p[0], wifi_ssid: p[1], device_name: p[2] }); return { rows: [r] }; }
+    if (/UPDATE remote_router_sessions SET gateway_ip/.test(sql)) { const r = rows.find((x) => x.id === p[4]); Object.assign(r, { gateway_ip: p[0], wifi_ssid: p[1], device_name: p[2], app_secret_hash: p[3] }); return { rows: [r] }; }
     if (/SET status='active'/.test(sql)) { const r = rows.find((x) => x.id === p[2] && x.status === 'pending'); if (!r) return { rows: [] }; Object.assign(r, { status: 'active', session_token: p[0], expires_at: p[1] }); return { rows: [r] }; }
     if (/SET status='stopped'/.test(sql)) { const r = rows.find((x) => (p[1] === x.session_token || p[1] === x.code_6digit) && ['pending', 'active'].includes(x.status)); if (!r) return { rows: [] }; r.status = 'stopped'; return { rows: [r] }; }
     if (/SET status='expired'/.test(sql)) { const out = rows.filter((r) => (r.status === 'pending' && r.pair_expires_at < p[0]) || (r.status === 'active' && r.expires_at < p[0])); out.forEach((r) => r.status = 'expired'); return { rows: out.map((r) => ({ id: r.id })) }; }
@@ -31,9 +31,11 @@ test('code gen, tenant isolation, preview/allow/stop lifecycle', async () => {
   assert.match(code, /^\d{6}$/);
   const pv = await svc.preview({ code, wifiSsid: 'Home', gatewayIp: '192.168.0.1', deviceName: 'Pixel', query: db.query });
   assert.equal(pv.disclosureMinutes, 30);
+  assert.ok(pv.app_secret, 'preview issues one-time app_secret');
   await assert.rejects(() => svc.preview({ code, gatewayIp: '8.8.8.8', query: db.query }), /private/);
   await assert.rejects(() => svc.allow({ code, appSecret: 'wrong', query: db.query }), /secret/);
-  const al = await svc.allow({ code, appSecret, query: db.query });
+  await assert.rejects(() => svc.allow({ code, appSecret, query: db.query }), /secret/, 'admin-side secret rotated out by preview');
+  const al = await svc.allow({ code, appSecret: pv.app_secret, query: db.query });
   assert.ok(al.sessionToken); assert.equal(al.wsNamespace, '/ws/remote-router');
   const stopped = await svc.stop({ sessionToken: al.sessionToken, query: db.query });
   assert.equal(stopped.status, 'stopped');

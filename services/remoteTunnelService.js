@@ -52,11 +52,16 @@ async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Dat
   if (!isPrivateGateway(gatewayIp)) { const e = new Error('Gateway must be a private LAN IP'); e.status = 400; throw e; }
   const s = await findByCode(code, query);
   if (!s || new Date(s.pair_expires_at).getTime() < now) { const e = new Error('Code expired or invalid'); e.status = 410; throw e; }
-  await q(query)('UPDATE remote_router_sessions SET gateway_ip=$1,wifi_ssid=$2,device_name=$3 WHERE id=$4',
-    [gatewayIp, String(wifiSsid || '').slice(0, 100), String(deviceName || '').slice(0, 100), s.id]);
+  // One-time app_secret is issued here, bound to this preview: the app
+  // cannot know the secret returned to the admin at code creation, so
+  // preview rotates the stored hash and returns the fresh secret once.
+  // Allow must present code + this secret; any earlier secret is invalid.
+  const appSecret = crypto.randomBytes(24).toString('hex');
+  await q(query)('UPDATE remote_router_sessions SET gateway_ip=$1,wifi_ssid=$2,device_name=$3,app_secret_hash=$4 WHERE id=$5',
+    [gatewayIp, String(wifiSsid || '').slice(0, 100), String(deviceName || '').slice(0, 100), sha(appSecret), s.id]);
   let logo = '';
   try { const { getAppSettings } = require('./appSettings'); const st = await getAppSettings(s.tenant_id); logo = st.logo_url || ''; } catch (_) {}
-  return { tenantName: s.tenant_name || 'ISP', logoUrl: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '' };
+  return { tenantName: s.tenant_name || 'ISP', logoUrl: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '', app_secret: appSecret };
 }
 async function allow({ code, appSecret, query, now = Date.now() }) {
   const s = await findByCode(code, query);
