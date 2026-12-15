@@ -1776,6 +1776,32 @@ async function syncSaasBillingTables() {
   return result;
 }
 
+async function syncRemoteRouterSessions() {
+  // Remote App Code sessions (also in schema.sql). Runs as individual
+  // statements BEFORE the single-transaction schema query, so a schema
+  // rollback cannot leave the table missing (create-code then 500s and the
+  // modal shows no code). customer_id is nullable for global codes.
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS public.remote_router_sessions (
+        id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL DEFAULT 1,
+        customer_id BIGINT, code_6digit VARCHAR(6) NOT NULL,
+        app_secret_hash VARCHAR(128), session_token VARCHAR(128),
+        gateway_ip VARCHAR(45), wifi_ssid VARCHAR(100), device_name VARCHAR(100),
+        status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','stopped','expired')),
+        pair_expires_at TIMESTAMPTZ, expires_at TIMESTAMPTZ,
+        created_by VARCHAR(100), stopped_by VARCHAR(100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), connected_at TIMESTAMPTZ, ended_at TIMESTAMPTZ)`,
+      "ALTER TABLE public.remote_router_sessions ALTER COLUMN customer_id DROP NOT NULL",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_remote_router_code_live ON public.remote_router_sessions(code_6digit) WHERE status IN ('pending','active')",
+      "CREATE INDEX IF NOT EXISTS idx_remote_router_tenant_customer ON public.remote_router_sessions(tenant_id,customer_id,id DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_remote_router_expiry ON public.remote_router_sessions(status,expires_at)"
+    ]) await db.query(sql);
+  } catch (error) { result.error = error.message; console.warn("[Database] Remote router sync failed:", error.message); }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1804,6 +1830,7 @@ async function initializeDatabase() {
   await syncPgwSchema();
   await syncMultiTenantSchema();
   await syncRateLimitsAndIndexes();
+  await syncRemoteRouterSessions();
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await db.query(schema);
   await syncMultiTenantUniqueConstraints();
@@ -1822,4 +1849,4 @@ async function initializeDatabase() {
   console.log("[Database] Schema initialized.");
   return { skipped: false, connected: true };
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, CREATE_INBOX_SQL };
