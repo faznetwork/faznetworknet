@@ -25,15 +25,37 @@ function isPrivateGateway(ip) {
 }
 function q(query) { return query || require('../db').query; }
 
-async function createSession({ tenantId, customerId, createdBy, query, now = Date.now() }) {
+// Customer 360 URLs carry the PPPoE username (e.g. 10006), not
+// customers.id — same id-or-username resolution as resolveCustomer360 /
+// requireCustomerOwnership. Username match wins: the 360 key IS the
+// username, and a numeric username must not resolve to an unrelated
+// customer whose id happens to equal it. Tenant-scoped, except a
+// super-admin (global scope, like the other 360 endpoints) may resolve
+// across tenants; the session then belongs to the customer's tenant.
+async function resolveCustomer({ tenantId, customerKey, allowAnyTenant = false, query }) {
+  const key = String(customerKey ?? '').trim();
+  if (!key) return null;
+  const r = await q(query)(
+    `SELECT id, tenant_id, username FROM customers
+      WHERE (id::text=$1 OR LOWER(username)=LOWER($1))
+        AND ($2::boolean OR tenant_id=$3)
+      ORDER BY CASE WHEN LOWER(username)=LOWER($1) THEN 0 ELSE 1 END, id
+      LIMIT 1`,
+    [key, Boolean(allowAnyTenant), tenantId]);
+  return r.rows[0] || null;
+}
+
+async function createSession({ tenantId, customerId, createdBy, query, now = Date.now(), allowAnyTenant = false }) {
   const run = q(query);
   // customerId is optional: a global code (admin sidebar / Customers header)
   // is not tied to any customer; the gateway comes from the app at pairing.
-  const cid = customerId == null || customerId === '' ? null : Number(customerId);
-  if (cid != null) {
-    if (!Number.isInteger(cid) || cid <= 0) { const e = new Error('Customer not found'); e.status = 404; throw e; }
-    const cust = await run('SELECT id FROM customers WHERE id=$1 AND tenant_id=$2', [cid, tenantId]);
-    if (!cust.rows.length) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+  // When given it may be customers.id OR the PPPoE username (Customer 360).
+  let cid = null;
+  if (customerId != null && customerId !== '') {
+    const cust = await resolveCustomer({ tenantId, customerKey: customerId, allowAnyTenant, query });
+    if (!cust) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+    cid = cust.id;
+    tenantId = cust.tenant_id ?? tenantId;
   }
   await cleanupExpired({ query, now });
   for (let i = 0; i < 10; i++) {
@@ -195,4 +217,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, generateCode, isPrivateGateway, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };

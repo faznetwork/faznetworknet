@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const { requireRole } = require('../middleware/rbac');
+const { requireRole, currentRole } = require('../middleware/rbac');
 const svc = require('../services/remoteTunnelService');
 const { audit } = require('../services/auditService');
 const router = express.Router();
@@ -8,10 +8,18 @@ const adminOnly = requireRole(['super_admin', 'tenant_admin', 'admin']);
 const tenantOf = (req) => Number(req.tenantId || req.session?.tenantId || 1) || 1;
 const fail = (res, e) => res.status(e.status || 500).json({ success: false, message: e.message });
 
+// Customer 360 key is the PPPoE username (e.g. 10006), not customers.id:
+// resolve id-or-username within the tenant; super-admin has global scope
+// like the other Customer 360 endpoints.
+const isSuper = (req) => currentRole(req) === 'super_admin';
+async function resolveReqCustomer(req) {
+  return svc.resolveCustomer({ tenantId: tenantOf(req), customerKey: req.params.id, allowAnyTenant: isSuper(req) });
+}
+
 // Admin: generate code for a customer
 router.post('/customers/:id/remote-app-code', adminOnly, async (req, res) => {
   try {
-    const out = await svc.createSession({ tenantId: tenantOf(req), customerId: Number(req.params.id), createdBy: req.session?.adminUser || 'admin' });
+    const out = await svc.createSession({ tenantId: tenantOf(req), customerId: req.params.id, allowAnyTenant: isSuper(req), createdBy: req.session?.adminUser || 'admin' });
     await audit(req, { action: 'REMOTE_ROUTER_CODE_CREATED', resourceType: 'customer', resourceId: req.params.id, details: { sessionId: out.session.id } });
     res.json({ success: true, code: out.code, code_6digit: out.code, appSecret: out.appSecret, sessionId: out.session.id, pairExpiresAt: out.pairExpiresAt });
   } catch (e) { fail(res, e); }
@@ -19,9 +27,11 @@ router.post('/customers/:id/remote-app-code', adminOnly, async (req, res) => {
 router.get('/customers/:id/remote-app-code/status', adminOnly, async (req, res) => {
   try {
     await svc.cleanupExpired();
+    const cust = await resolveReqCustomer(req);
+    if (!cust) return res.status(404).json({ success: false, message: 'Customer not found' });
     const db = require('../db');
     const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
-      FROM remote_router_sessions WHERE tenant_id=$1 AND customer_id=$2 ORDER BY id DESC LIMIT 1`, [tenantOf(req), Number(req.params.id)]);
+      FROM remote_router_sessions WHERE tenant_id=$1 AND customer_id=$2 ORDER BY id DESC LIMIT 1`, [cust.tenant_id ?? tenantOf(req), cust.id]);
     const s = r.rows[0] || null;
     // sessionToken for Open Router is only exposed via a signed short path:
     // we return the proxy path using the stored hash lookup token the admin
@@ -33,10 +43,12 @@ router.get('/customers/:id/remote-app-code/status', adminOnly, async (req, res) 
 });
 router.post('/customers/:id/remote-app-code/stop', adminOnly, async (req, res) => {
   try {
+    const cust = await resolveReqCustomer(req);
+    if (!cust) return res.status(404).json({ success: false, message: 'Customer not found' });
     const db = require('../db');
     const r = await db.query(`UPDATE remote_router_sessions SET status='stopped',stopped_by=$1,ended_at=NOW()
       WHERE tenant_id=$2 AND customer_id=$3 AND status IN ('pending','active') RETURNING id`,
-      [req.session?.adminUser || 'admin', tenantOf(req), Number(req.params.id)]);
+      [req.session?.adminUser || 'admin', cust.tenant_id ?? tenantOf(req), cust.id]);
     for (const row of r.rows) svc.closeTunnel(row.id, 'admin-stopped');
     await audit(req, { action: 'REMOTE_ROUTER_STOPPED', resourceType: 'customer', resourceId: req.params.id, details: { stopped: r.rows.length } });
     res.json({ success: true, stopped: r.rows.length });

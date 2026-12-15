@@ -81,10 +81,15 @@
     modal.querySelector("#remoteCodeErrorText").textContent =
       t("remote_code_create_failed", "Could not create the code") + ": " + (e && e.message ? e.message : e);
     box.classList.remove("d-none");
+    // Only error + Retry: the blue waiting banner would claim a session
+    // exists when creation just failed.
+    modal.querySelector("#remoteCodeStatus").classList.add("d-none");
   }
   async function create() {
     modal.querySelector("#remoteCodeError").classList.add("d-none");
-    modal.querySelector("#remoteCodeStatus").textContent = t("remote_creating_code", "Creating code…");
+    var status = modal.querySelector("#remoteCodeStatus");
+    status.classList.remove("d-none");
+    status.textContent = t("remote_creating_code", "Creating code…");
     try {
       var d = await api(cfg.createUrl, { method: "POST", body: "{}" });
       sessionId = d.sessionId || (d.session && d.session.id) || null;
@@ -93,12 +98,14 @@
       modal.querySelector("#remoteCodeStatus").textContent = t("remote_waiting", "Waiting for customer...");
       pollOnce();
     } catch (e) {
-      modal.querySelector("#remoteCodeStatus").textContent = t("remote_waiting", "Waiting for customer...");
       showError(e);
     }
   }
   async function pollOnce() {
     if (!cfg || (typeof cfg.statusUrl === "function" && !sessionId)) return;
+    // A create error stays until Retry succeeds; polling must not bring
+    // back the waiting banner or an older session's state.
+    if (!modal.querySelector("#remoteCodeError").classList.contains("d-none")) return;
     try {
       var d = await api(urlOf(cfg.statusUrl));
       var s = d.session, box = modal.querySelector("#remoteCodeStatus");

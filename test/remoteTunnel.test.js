@@ -7,7 +7,15 @@ const svc = require('../services/remoteTunnelService');
 function fakeDb() {
   const rows = []; let id = 0;
   const query = async (sql, p = []) => {
-    if (/FROM customers/.test(sql)) return { rows: p[1] === 1 ? [{ id: p[0] }] : [] };
+    if (/FROM customers/.test(sql)) {
+      // customers: id 34 = username 10006 (Customer 360 key), id 5 = cust5; both tenant 1.
+      const customers = [{ id: 34, tenant_id: 1, username: '10006' }, { id: 5, tenant_id: 1, username: 'cust5' }];
+      const key = String(p[0]);
+      const hits = customers.filter((c) => (String(c.id) === key || c.username.toLowerCase() === key.toLowerCase())
+        && (p[1] === true || c.tenant_id === p[2]));
+      hits.sort((a, b) => (a.username.toLowerCase() === key.toLowerCase() ? 0 : 1) - (b.username.toLowerCase() === key.toLowerCase() ? 0 : 1));
+      return { rows: hits.slice(0, 1) };
+    }
     if (/INSERT INTO remote_router_sessions/.test(sql)) {
       if (rows.some((r) => r.code_6digit === p[2] && ['pending', 'active'].includes(r.status))) throw new Error('duplicate key unique');
       const r = { id: ++id, tenant_id: p[0], customer_id: p[1], code_6digit: p[2], app_secret_hash: p[3], status: 'pending', pair_expires_at: p[4], created_by: p[5] };
@@ -74,7 +82,7 @@ test('wiring: routes, socket namespace, UI, i18n, cache', () => {
   const en = JSON.parse(fs.readFileSync('public/locales/en.json')); const bn = JSON.parse(fs.readFileSync('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.equal(en.remote_app_code, 'Remote App Code');
-  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /remote-code-global-20261215/);
+  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /remote-code-username-20261215/);
   assert.match(fs.readFileSync('db/schema.sql', 'utf8'), /CREATE TABLE IF NOT EXISTS remote_router_sessions/);
 });
 
@@ -155,4 +163,29 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
   assert.match(net, /TRANSPORT_WIFI/);
   assert.match(net, /TRANSPORT_CELLULAR/);
   assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /versionCode 3/);
+});
+
+test('Customer 360 username key resolves to customers.id', async () => {
+  const db = fakeDb();
+  const out = await svc.createSession({ tenantId: 1, customerId: '10006', query: db.query });
+  assert.match(out.code, /^\d{6}$/);
+  assert.equal(db.rows[0].customer_id, 34, 'username 10006 stored as customers.id 34');
+  const byId = await svc.createSession({ tenantId: 1, customerId: 34, query: db.query });
+  assert.equal(db.rows[1].customer_id, 34);
+  await assert.rejects(() => svc.createSession({ tenantId: 2, customerId: '10006', query: db.query }), /not found/, 'tenant isolation');
+  const sup = await svc.createSession({ tenantId: 2, customerId: '10006', allowAnyTenant: true, query: db.query });
+  assert.equal(db.rows[2].customer_id, 34);
+  assert.equal(db.rows[2].tenant_id, 1, 'super-admin session belongs to customer tenant');
+  assert.ok(sup.code);
+});
+
+test('modal error hides waiting banner; routes resolve id-or-username', () => {
+  const ui = fs.readFileSync('public/js/router-remote.js', 'utf8');
+  assert.match(ui, /remoteCodeStatus"\)\.classList\.add\("d-none"\)/);
+  assert.ok(!ui.includes('catch (e) {\n      modal.querySelector("#remoteCodeStatus").textContent = t("remote_waiting"'),
+    'create failure must not restore waiting text');
+  const routes = fs.readFileSync('routes/remoteRouterRoutes.js', 'utf8');
+  assert.match(routes, /customerId: req\.params\.id/);
+  assert.match(routes, /resolveReqCustomer/);
+  assert.ok(!routes.includes('Number(req.params.id)'), 'no numeric cast of the 360 username key');
 });
