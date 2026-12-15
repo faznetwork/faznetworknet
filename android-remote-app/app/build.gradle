@@ -9,9 +9,9 @@ android {
         applicationId 'com.faznetwork.remote'
         minSdk 26
         targetSdk 34
-        // FAZ Care v2.0 (was versionCode 3 / versionName 1.2)
-        versionCode 4
-        versionName '2.0'
+        // FAZ Care v2.1 (was versionCode 4 / versionName 2.0)
+        versionCode 5
+        versionName '2.1'
     }
     buildTypes {
         debug {
@@ -39,6 +39,7 @@ android {
 }
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation('io.socket:socket.io-client:2.1.0') { exclude group: 'org.json', module: 'json' }
 }

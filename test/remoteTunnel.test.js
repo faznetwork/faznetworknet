@@ -138,7 +138,7 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
     assert.ok(routes.includes(s), s);
   }
   const schema = fs.readFileSync('db/schema.sql', 'utf8');
-  assert.match(schema, /customer_id BIGINT,\n  code_6digit/);
+  assert.match(schema, /customer_id BIGINT,\r?\n  code_6digit/);
   assert.match(schema, /ALTER TABLE remote_router_sessions ALTER COLUMN customer_id DROP NOT NULL/);
   const init = fs.readFileSync('db/init.js', 'utf8');
   assert.match(init, /syncRemoteRouterSessions/);
@@ -156,13 +156,14 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
   const tunnel = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/TunnelService.kt', 'utf8');
   assert.ok(!tunnel.includes('192.168.0.1'), 'no hardcoded gateway default');
   assert.ok(!tunnel.includes('https://faznetwork.com'), 'no hardcoded server default in TunnelService');
-  assert.match(tunnel, /attempt\("https"\)/);
-  assert.match(tunnel, /attempt\("http"\)/);
+  // https-first with http fallback, cached per session after first success
+  assert.match(tunnel, /preferredScheme \?: "https"/);
+  assert.match(tunnel, /if \(first == "https"\) "http" else "https"/);
   const net = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/NetworkHelper.kt', 'utf8');
   assert.match(net, /requestNetwork/);
   assert.match(net, /TRANSPORT_WIFI/);
   assert.match(net, /TRANSPORT_CELLULAR/);
-  assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /versionCode 3/);
+  assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /versionCode 5/);
 });
 
 test('Customer 360 username key resolves to customers.id', async () => {

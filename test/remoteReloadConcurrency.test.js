@@ -1,0 +1,219 @@
+'use strict';
+// Remote-router reload fixes: concurrent asset relay, hop-by-hop/gzip
+// header normalization, router-cookie round-trip, reconnect grace.
+// No database: session lookup is stubbed; the proxy runs through a real
+// express app on loopback with a mock tunnel.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const express = require('express');
+
+const svc = require('../services/remoteTunnelService');
+const remoteRoutes = require('../routes/remoteRouterRoutes');
+
+test('header normalization: hop-by-hop/gzip stripped, panel cookies only', () => {
+  const clean = svc.sanitizeRelayHeaders({
+    'content-type': 'text/css', 'content-encoding': 'gzip',
+    'transfer-encoding': 'chunked', 'content-length': '9999',
+    connection: 'keep-alive', 'keep-alive': 'timeout=5', upgrade: 'h2c',
+    te: 'trailers', trailers: 'x', 'set-cookie': ['a=1'],
+  });
+  assert.deepEqual(Object.keys(clean).sort(), ['content-type', 'set-cookie']);
+  // Router login cookie survives; panel session cookies never forward.
+  assert.equal(
+    svc.stripPanelCookies('connect.sid=panel; sid=router123; faz_customer_session=x; theme=dark'),
+    'sid=router123; theme=dark');
+  assert.equal(svc.stripPanelCookies('connect.sid=panel'), undefined);
+  assert.equal(svc.stripPanelCookies(''), undefined);
+  assert.equal(svc.REQUEST_TIMEOUT_MS, 30000);
+  assert.equal(svc.KEEPALIVE_MS, 15000);
+});
+
+// --- Fake socket.io namespace + app socket -------------------------------
+function fakeSocket(token) {
+  const handlers = {};
+  return {
+    handshake: { auth: { sessionToken: token } },
+    handlers,
+    sent: [],
+    on(ev, fn) { handlers[ev] = fn; },
+    emit(ev, msg) { this.sent.push({ ev, msg }); },
+    disconnect() { this.disconnected = true; },
+  };
+}
+function fakeIo() {
+  let onConnection = null;
+  return {
+    io: { of: () => ({ on: (ev, fn) => { if (ev === 'connection') onConnection = fn; } }) },
+    connect: (socket) => onConnection(socket),
+  };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('tunnel: concurrent reload assets resolve in parallel, headers sanitized', async () => {
+  const token = 'tok-concurrent';
+  const session = { id: 501, tenant_id: 1, status: 'active', gateway_ip: '192.168.0.1',
+    session_token: svc.sha(token), expires_at: new Date(Date.now() + 10 * 60000) };
+  const query = async () => ({ rows: [session] });
+  const { io, connect } = fakeIo();
+  svc.attach(io, { query });
+  const app = fakeSocket(token);
+  await connect(app);
+  assert.ok(app.sent.some((m) => m.ev === 'ready'));
+
+  const paths = ['/', '/css/main.css', '/js/app.js', '/js/vendor.js',
+    '/images/logo.png', '/css/theme.css', '/api/status', '/favicon.ico',
+    '/js/i18n.js', '/images/bg.jpg', '/css/print.css', '/api/menu'];
+  const started = Date.now();
+  const promises = paths.map((p) =>
+    svc.tunnelRequest(session, { method: 'GET', path: p, headers: {}, body: null }));
+  await tick();
+  const requests = app.sent.filter((m) => m.ev === 'tunnel:request');
+  assert.equal(requests.length, paths.length, 'all assets dispatched without queueing');
+  // Answer out of order, each after a delay: sequential handling would
+  // take paths.length * delay, parallel takes ~one delay.
+  for (const { msg } of [...requests].reverse()) {
+    setTimeout(() => app.handlers['tunnel:response']({
+      reqId: msg.reqId, status: 200,
+      headers: { 'content-type': 'text/plain', 'content-encoding': 'gzip',
+        'content-length': '9999', 'transfer-encoding': 'chunked', connection: 'keep-alive' },
+      body: Buffer.from('ok:' + msg.path).toString('base64'),
+    }), 60);
+  }
+  const results = await Promise.all(promises);
+  assert.ok(Date.now() - started < 500, 'parallel, not serialized');
+  results.forEach((r, i) => {
+    assert.equal(r.status, 200);
+    assert.equal(Buffer.from(r.body, 'base64').toString(), 'ok:' + paths[i]);
+    assert.deepEqual(Object.keys(r.headers), ['content-type'], 'gzip/length headers stripped');
+  });
+  svc.closeTunnel(session.id);
+});
+
+test('tunnel: reload during brief disconnect reuses session; form post not resent', async () => {
+  const token = 'tok-reconnect';
+  const session = { id: 502, tenant_id: 1, status: 'active', gateway_ip: '192.168.1.1',
+    session_token: svc.sha(token), expires_at: new Date(Date.now() + 10 * 60000) };
+  const query = async () => ({ rows: [session] });
+  const { io, connect } = fakeIo();
+  svc.attach(io, { query });
+  const app1 = fakeSocket(token);
+  await connect(app1);
+
+  // Form post sent, then the app socket drops before answering.
+  const post = svc.tunnelRequest(session, { method: 'POST', path: '/cgi-bin/login', headers: {}, body: Buffer.from('u=a') });
+  const postCheck = assert.rejects(post, /please retry/);
+  app1.handlers.disconnect();
+
+  // Admin reloads while the app is mid-reconnect: the GET queues in the
+  // grace window instead of failing as a dead session.
+  const reload = svc.tunnelRequest(session, { method: 'GET', path: '/', headers: {}, body: null });
+  await tick();
+
+  const app2 = fakeSocket(token);
+  await connect(app2);
+  await postCheck;
+  const resent = app2.sent.filter((m) => m.ev === 'tunnel:request');
+  assert.equal(resent.length, 1, 'only the queued GET is sent on reconnect');
+  assert.equal(resent[0].msg.path, '/');
+  app2.handlers['tunnel:response']({ reqId: resent[0].msg.reqId, status: 200,
+    headers: { 'content-type': 'text/html' }, body: Buffer.from('<html>router</html>').toString('base64') });
+  const out = await reload;
+  assert.equal(out.status, 200);
+  svc.closeTunnel(session.id);
+});
+
+// --- Express proxy: concurrent page + CSS/JS reload ----------------------
+test('proxy: concurrent reload returns 200s with exact length and router cookies', async () => {
+  const session = { id: 7, tenant_id: 2, status: 'active', gateway_ip: '192.168.0.1',
+    expires_at: new Date(Date.now() + 60000) };
+  const seen = [];
+  const tunnelRequest = async (sess, req) => {
+    seen.push(req);
+    await new Promise((r) => setTimeout(r, 40));
+    const reply = (headers, body) => ({ status: 200, headers, body: Buffer.from(body).toString('base64') });
+    // Simulate an older app build still relaying gzip-era headers.
+    const stale = { 'content-encoding': 'gzip', 'content-length': '99999',
+      'transfer-encoding': 'chunked', connection: 'keep-alive' };
+    if (req.path === '/') return reply({ 'content-type': 'text/html', ...stale,
+      'set-cookie': ['sid=router123; Path=/; Secure', 'theme=dark; Path=/'] },
+      '<head></head><link href="/css/main.css"><script src="/js/app.js"></script>');
+    if (req.path.startsWith('/css/')) return reply({ 'content-type': 'text/css', ...stale }, 'body{color:red}');
+    if (req.path.startsWith('/js/')) return reply({ 'content-type': 'application/javascript', ...stale }, 'console.log(1)');
+    return { status: 404, headers: {}, body: '' };
+  };
+  const app = express();
+  app.use(express.raw({ type: () => true, limit: '1mb' }));
+  app.use((req, res, next) => { req.tenantId = 2; req.session = { role: 'tenant_admin', tenantId: 2 }; next(); });
+  app.use(remoteRoutes.createRemoteRefererFallback({
+    adminOnly: (req, res, next) => next(), session, tunnelRequest,
+  }));
+  app.use((req, res) => res.status(418).send('panel'));
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const call = (pathName, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathName, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  try {
+    const referer = `http://127.0.0.1:${port}/remote-router/session/7/`;
+    const cookie = 'connect.sid=panel-secret; sid=router123';
+    const [page, css, js] = await Promise.all([
+      call('/', { referer, cookie }),
+      call('/css/main.css', { referer, cookie }),
+      call('/js/app.js', { referer, cookie }),
+    ]);
+    for (const res of [page, css, js]) {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-encoding'], undefined, 'no stale gzip header');
+      assert.equal(res.headers['transfer-encoding'], undefined);
+      assert.equal(Number(res.headers['content-length']), res.body.length, 'exact final length');
+    }
+    assert.match(page.body.toString(), /\/remote-router\/session\/7\/css\/main\.css/);
+    const setCookie = [].concat(page.headers['set-cookie'] || []);
+    assert.equal(setCookie.length, 2, 'both router cookies preserved');
+    assert.ok(setCookie.every((c) => /Path=\/remote-router\/session\/7\//.test(c) && !/Secure/.test(c)));
+    // Router cookie forwarded to the router; panel cookie never leaves.
+    assert.ok(seen.every((r) => r.headers.cookie === 'sid=router123'));
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('wiring: 15s keepalive, 16MB socket buffer, Android v2.1 concurrency + logo icon', () => {
+  const root = path.join(__dirname, '..');
+  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.match(server, /pingInterval:15000/);
+  assert.match(server, /maxHttpBufferSize:16e6/);
+  const tunnel = fs.readFileSync(path.join(root,
+    'android-remote-app/app/src/main/java/com/faznetwork/remote/TunnelService.kt'), 'utf8');
+  assert.match(tunnel, /CoroutineScope\(SupervisorJob\(\) \+ Dispatchers\.IO\)/);
+  assert.match(tunnel, /scope\.launch \{ handleRequest/);
+  assert.match(tunnel, /reconnectionAttempts = Int\.MAX_VALUE/);
+  assert.match(tunnel, /RELAY_DROP_HEADERS/);
+  assert.match(tunnel, /JSONArray\(cookies\)/);
+  const net = fs.readFileSync(path.join(root,
+    'android-remote-app/app/src/main/java/com/faznetwork/remote/NetworkHelper.kt'), 'utf8');
+  assert.match(net, /\.pingInterval\(15, TimeUnit\.SECONDS\)/);
+  assert.match(net, /\.connectTimeout\(15, TimeUnit\.SECONDS\)/);
+  assert.match(net, /\.readTimeout\(25, TimeUnit\.SECONDS\)/);
+  assert.match(net, /ConnectionPool\(16/);
+  assert.match(net, /maxRequestsPerHost = 32/);
+  const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
+  assert.match(gradle, /versionCode 5/);
+  assert.match(gradle, /versionName '2\.1'/);
+  assert.match(gradle, /kotlinx-coroutines-android/);
+  // FM + Wi-Fi mark cropped from the supplied logo (wordmark removed).
+  assert.ok(fs.existsSync(path.join(root,
+    'android-remote-app/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png')));
+  assert.ok(!fs.existsSync(path.join(root,
+    'android-remote-app/app/src/main/res/drawable/ic_launcher_foreground.xml')));
+});

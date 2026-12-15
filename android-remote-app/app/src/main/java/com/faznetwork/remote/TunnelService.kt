@@ -11,12 +11,20 @@ import android.os.IBinder
 import android.util.Base64
 import io.socket.client.IO
 import io.socket.client.Socket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
-import java.util.concurrent.Executors
 
 /** Shared live state read by MainActivity. */
 object TunnelState {
@@ -35,9 +43,32 @@ object TunnelState {
     fun notifyChange() { onChange?.invoke() }
 }
 
+// Hop-by-hop / encoding headers must never be relayed. OkHttp already
+// decompresses gzip bodies, so forwarding the router's original
+// content-encoding / content-length / transfer-encoding makes the admin
+// browser hang or truncate assets (partial rendering on reload). The
+// Express proxy strips the same set again and sets the exact
+// Content-Length of the final body.
+private val RELAY_DROP_HEADERS = setOf(
+    "content-encoding", "transfer-encoding", "content-length",
+    "connection", "keep-alive", "upgrade", "te", "trailers",
+    "proxy-connection", "proxy-authenticate", "proxy-authorization"
+)
+
 class TunnelService : Service() {
     private var socket: Socket? = null
-    private val pool = Executors.newCachedThreadPool()
+    // Every relay request runs in its own coroutine on Dispatchers.IO:
+    // a page reload fires HTML/CSS/JS/images concurrently over the
+    // WebSocket and none of them may queue behind another asset.
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var heartbeatJob: Job? = null
+    private var reconnectJob: Job? = null
+    @Volatile private var reconnectAttempts = 0
+    // Scheme that last worked for this gateway. Trying https first for
+    // EVERY asset of an http-only router added a failed handshake to
+    // each file; once a scheme succeeds it is reused for the session.
+    @Volatile private var preferredScheme: String? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -65,34 +96,75 @@ class TunnelService : Service() {
     private fun connect() {
         if (TunnelState.sessionToken.isEmpty() ||
             !NetworkHelper.isPrivateIpv4(TunnelState.gatewayIp)) { stopTunnel(); return }
+        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         NetworkHelper.ensureNetworks(this)
         val opts = IO.Options().apply {
             auth = mapOf("sessionToken" to TunnelState.sessionToken)
             transports = arrayOf("websocket")
+            // Brief mobile-data drops must not kill the session: keep
+            // reconnecting with the same sessionToken (1s -> 15s backoff)
+            // for as long as the foreground service is active. The
+            // server keeps the DB session 'active' across reconnects.
             reconnection = true
+            reconnectionAttempts = Int.MAX_VALUE
+            reconnectionDelay = 1000
+            reconnectionDelayMax = 15000
+            randomizationFactor = 0.5
+            timeout = 20000
             // Route the socket over the upstream network (cellular via
             // requestNetwork, validated Wi-Fi fallback): socket.io uses
             // OkHttp via callFactory/webSocketFactory when set, so the
-            // socket factory and DNS of upstreamClient apply.
+            // socket factory, DNS and 15s pingInterval of upstreamClient
+            // apply.
             val client = NetworkHelper.upstreamClient(this@TunnelService)
             callFactory = client; webSocketFactory = client
         }
         val s = IO.socket(URI.create(NetworkHelper.PANEL_BASE_URL + "/ws/remote-router"), opts)
         socket = s
-        s.on("ready") { TunnelState.connected = true; TunnelState.notifyChange() }
+        s.on("ready") {
+            reconnectAttempts = 0
+            TunnelState.connected = true; TunnelState.notifyChange()
+        }
+        s.on(Socket.EVENT_CONNECT) { TunnelState.connected = true; TunnelState.notifyChange() }
         s.on(Socket.EVENT_DISCONNECT) { TunnelState.connected = false; TunnelState.notifyChange() }
         s.on("tunnel:closed") { stopTunnel() }
-        s.on("tunnel:error") { stopTunnel() }
+        s.on("tunnel:error") {
+            // The server sends this when a (re)connect finds the session
+            // not active. If the 30-minute window is still open this is
+            // usually a transient race (server restart, brief drop), so
+            // reconnect with the same sessionToken instead of dying and
+            // leaving the admin with a dead "session timeout" page.
+            // Bounded attempts: a session the admin really stopped
+            // still ends the tunnel within ~2 minutes.
+            TunnelState.connected = false; TunnelState.notifyChange()
+            val expired = TunnelState.expiresAtMs in 1..System.currentTimeMillis()
+            if (!TunnelState.running || expired || reconnectAttempts >= 10) {
+                stopTunnel()
+            } else if (reconnectJob?.isActive != true) {
+                reconnectAttempts++
+                reconnectJob = scope.launch {
+                    delay(2000L * reconnectAttempts)
+                    if (TunnelState.running) {
+                        try { s.disconnect() } catch (_: Exception) {}
+                        connect()
+                    }
+                }
+            }
+        }
         s.on("tunnel:request") { args ->
             val msg = args.firstOrNull() as? JSONObject ?: return@on
-            pool.execute { handleRequest(s, msg) }
+            scope.launch { handleRequest(s, msg) }
         }
-        // heartbeat
-        pool.execute {
-            while (TunnelState.running) {
-                try { Thread.sleep(20000) } catch (_: InterruptedException) { break }
-                if (System.currentTimeMillis() > TunnelState.expiresAtMs && TunnelState.expiresAtMs > 0) { stopTunnel(); break }
-                socket?.emit("tunnel:ping")
+        // Heartbeat every 15s, matching the server ping interval.
+        if (heartbeatJob?.isActive != true) {
+            heartbeatJob = scope.launch {
+                while (isActive && TunnelState.running) {
+                    delay(15000)
+                    if (System.currentTimeMillis() > TunnelState.expiresAtMs && TunnelState.expiresAtMs > 0) {
+                        stopTunnel(); break
+                    }
+                    try { socket?.emit("tunnel:ping") } catch (_: Exception) {}
+                }
             }
         }
         s.connect()
@@ -134,7 +206,7 @@ class TunnelService : Service() {
                 val rb = Request.Builder().url("$scheme://$gateway$path")
                 headers?.keys()?.forEach { k ->
                     val lk = k.lowercase()
-                    if (lk !in setOf("host", "content-length", "connection", "accept-encoding"))
+                    if (lk != "host" && lk != "accept-encoding" && lk !in RELAY_DROP_HEADERS)
                         rb.header(k, headers.optString(k))
                 }
                 val contentType = headers?.optString("content-type")?.toMediaTypeOrNull()
@@ -146,7 +218,18 @@ class TunnelService : Service() {
                 client.newCall(rb.build()).execute().use { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     val outHeaders = JSONObject()
-                    resp.headers.forEach { (k, v) -> outHeaders.put(k.lowercase(), v) }
+                    resp.headers.forEach { (k, v) ->
+                        val lk = k.lowercase()
+                        // Set-Cookie is handled below as a list: collapsing
+                        // multiple cookies into one JSON value dropped the
+                        // router's login session cookie, so a page reload
+                        // landed on the router's "session timeout" screen.
+                        if (lk != "set-cookie" && lk !in RELAY_DROP_HEADERS) {
+                            outHeaders.put(lk, v)
+                        }
+                    }
+                    val cookies = resp.headers.values("Set-Cookie")
+                    if (cookies.isNotEmpty()) outHeaders.put("set-cookie", JSONArray(cookies))
                     return Triple(resp.code, outHeaders, bytes)
                 }
             }
@@ -156,14 +239,19 @@ class TunnelService : Service() {
             // for this exact gateway), http fallback when the https
             // attempt cannot even connect / hand-shake. A response of any
             // status from https is final; a mid-request failure is not
-            // retried, so a form post is never submitted twice.
+            // retried, so a form post is never submitted twice. The
+            // scheme that worked is cached, so reloads go straight to it.
+            val first = preferredScheme ?: "https"
             val (status, outHeaders, bytes) = try {
-                attempt("https")
+                attempt(first).also { preferredScheme = first }
             } catch (e: Exception) {
-                if (e is javax.net.ssl.SSLException || e is java.net.ConnectException ||
-                    e is java.net.UnknownHostException) attempt("http") else throw e
+                val retryable = e is javax.net.ssl.SSLException ||
+                    e is java.net.ConnectException || e is java.net.UnknownHostException
+                if (!retryable) throw e
+                val other = if (first == "https") "http" else "https"
+                attempt(other).also { preferredScheme = other }
             }
-            TunnelState.bytesUsed += bytes.size + (body?.size ?: 0)
+            synchronized(TunnelState) { TunnelState.bytesUsed += bytes.size + (body?.size ?: 0) }
             val out = JSONObject()
                 .put("reqId", reqId).put("status", status)
                 .put("headers", outHeaders)
@@ -179,12 +267,21 @@ class TunnelService : Service() {
     }
     private fun stopTunnel() {
         TunnelState.running = false; TunnelState.connected = false
+        preferredScheme = null
+        reconnectAttempts = 0
+        heartbeatJob?.cancel(); heartbeatJob = null
+        reconnectJob?.cancel(); reconnectJob = null
         try { socket?.disconnect() } catch (_: Exception) {}
         socket = null
         NetworkHelper.releaseNetworks(this)
         TunnelState.notifyChange()
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
-    override fun onDestroy() { TunnelState.running = false; try { socket?.disconnect() } catch (_: Exception) {}; super.onDestroy() }
+    override fun onDestroy() {
+        TunnelState.running = false
+        try { socket?.disconnect() } catch (_: Exception) {}
+        scope.cancel()
+        super.onDestroy()
+    }
     companion object { const val ACTION_STOP = "com.faznetwork.remote.STOP" }
 }

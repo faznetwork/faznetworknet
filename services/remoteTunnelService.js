@@ -12,6 +12,44 @@ const crypto = require('crypto');
 const PAIR_TTL_MS = 15 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const MAX_BYTES = 50 * 1024 * 1024;
+// Per-request ceiling for one proxied router page/asset, including any
+// brief wait for the app to reconnect (see grace handling in attach).
+const REQUEST_TIMEOUT_MS = 30 * 1000;
+// Socket.IO ping interval (server.js) + app heartbeat: 15 seconds.
+const KEEPALIVE_MS = 15 * 1000;
+// How long a tunnel entry survives a brief app disconnect so a page
+// reload during a mobile-data blip reuses the same active session
+// instead of failing as a dead session.
+const RECONNECT_GRACE_MS = 20 * 1000;
+// Hop-by-hop and encoding headers are never relayed in either
+// direction. OkHttp decompresses gzip on the phone, so the router's
+// original content-encoding/content-length/transfer-encoding no longer
+// describe the body the browser receives; forwarding them hangs or
+// truncates assets (partial rendering). Express sets the exact
+// Content-Length of the final body itself.
+const HOP_BY_HOP_HEADERS = new Set([
+  'content-encoding', 'transfer-encoding', 'content-length',
+  'connection', 'keep-alive', 'upgrade', 'te', 'trailers',
+  'proxy-connection', 'proxy-authenticate', 'proxy-authorization',
+]);
+function sanitizeRelayHeaders(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (!HOP_BY_HOP_HEADERS.has(String(k).toLowerCase())) out[k] = v;
+  }
+  return out;
+}
+// Panel session cookies must never reach the customer's router, but the
+// router's OWN cookies must round-trip or its login session dies on
+// every reload ("session timeout" on the router page). Strip only the
+// panel's cookie names, forward the rest.
+const PANEL_COOKIE_NAMES = new Set(['connect.sid', 'faz_customer_session']);
+function stripPanelCookies(cookieHeader) {
+  if (!cookieHeader) return undefined;
+  const kept = String(cookieHeader).split(';').map((c) => c.trim()).filter(Boolean)
+    .filter((c) => !PANEL_COOKIE_NAMES.has(c.split('=')[0].trim()));
+  return kept.length ? kept.join('; ') : undefined;
+}
 const tunnels = new Map(); // sessionId -> {socket,pending:Map,bytes,expiresAt,timer}
 
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -123,7 +161,7 @@ async function allow({ code, appSecret, query, now = Date.now() }) {
 }
 function closeTunnel(sessionId, reason) {
   const t = tunnels.get(sessionId); if (!t) return;
-  tunnels.delete(sessionId); clearTimeout(t.timer);
+  tunnels.delete(sessionId); clearTimeout(t.timer); clearTimeout(t.graceTimer);
   for (const p of t.pending.values()) p.reject(new Error(reason || 'Tunnel closed'));
   try { t.socket.emit('tunnel:closed', { reason: reason || 'closed' }); t.socket.disconnect(true); } catch (_) {}
 }
@@ -151,13 +189,35 @@ function attach(io, { query } = {}) {
     const token = socket.handshake.auth?.sessionToken || socket.handshake.query?.sessionToken;
     const s = await sessionByToken(token, query).catch(() => null);
     if (!s || s.status !== 'active' || new Date(s.expires_at).getTime() < Date.now()) { socket.emit('tunnel:error', { message: 'Session invalid or expired' }); return socket.disconnect(true); }
-    closeTunnel(s.id, 'replaced');
+    // Reconnect of the same active session (mobile-data blip, page
+    // reload): keep the session and its in-flight idempotent requests.
+    // GET/HEAD pending requests are re-sent on the new socket; a
+    // non-idempotent request is rejected instead of resubmitted, so a
+    // router form post is never applied twice.
+    const prev = tunnels.get(s.id);
+    const pending = prev ? prev.pending : new Map();
+    const bytes = prev ? prev.bytes : 0;
+    if (prev) {
+      clearTimeout(prev.timer); clearTimeout(prev.graceTimer);
+      if (prev.socket && prev.socket !== socket) {
+        try { prev.socket.emit('tunnel:closed', { reason: 'replaced' }); prev.socket.disconnect(true); } catch (_) {}
+      }
+    }
     const msLeft = new Date(s.expires_at).getTime() - Date.now();
-    const t = { socket, pending: new Map(), bytes: 0, expiresAt: s.expires_at,
+    const t = { socket, pending, bytes, expiresAt: s.expires_at, graceTimer: null,
       timer: setTimeout(async () => { await cleanupExpired({ query }).catch(() => {}); closeTunnel(s.id, 'expired'); }, msLeft) };
     if (t.timer.unref) t.timer.unref();
     tunnels.set(s.id, t);
     socket.emit('ready', { expiresAt: s.expires_at, gatewayIp: s.gateway_ip });
+    for (const [reqId, p] of [...pending.entries()]) {
+      if (['GET', 'HEAD'].includes(p.request?.method) || !p.sent) {
+        p.sent = true;
+        socket.emit('tunnel:request', { reqId, ...p.request });
+      } else {
+        pending.delete(reqId);
+        p.reject(new Error('Connection to customer app was lost; please retry'));
+      }
+    }
     socket.on('tunnel:ping', () => socket.emit('tunnel:pong', { at: Date.now() }));
     socket.on('tunnel:response', (msg) => {
       const p = t.pending.get(msg?.reqId); if (!p) return;
@@ -165,9 +225,22 @@ function attach(io, { query } = {}) {
       const size = Buffer.byteLength(String(msg.body || ''), 'base64');
       t.bytes += size;
       if (t.bytes > MAX_BYTES) { p.reject(new Error('Session data limit reached')); return closeTunnel(s.id, 'data-limit'); }
-      p.resolve(msg);
+      // Normalize again on the server: an older app build may still
+      // relay the router's gzip/length headers for a decompressed body.
+      p.resolve({ ...msg, headers: sanitizeRelayHeaders(msg.headers) });
     });
-    socket.on('disconnect', () => { if (tunnels.get(s.id) === t) closeTunnel(s.id, 'disconnected'); });
+    socket.on('disconnect', () => {
+      if (tunnels.get(s.id) !== t) return;
+      // Brief disconnect: hold the tunnel for the grace window so the
+      // app's automatic reconnect (same sessionToken) resumes the same
+      // session and any reload in between waits instead of failing.
+      t.socket = null;
+      clearTimeout(t.graceTimer);
+      t.graceTimer = setTimeout(() => {
+        if (tunnels.get(s.id) === t && !t.socket) closeTunnel(s.id, 'disconnected');
+      }, RECONNECT_GRACE_MS);
+      if (t.graceTimer.unref) t.graceTimer.unref();
+    });
   });
   return ns;
 }
@@ -179,13 +252,24 @@ async function tunnelRequest(session, { method, path, headers, body }) {
   t.bytes += Buffer.byteLength(payload, 'base64');
   if (t.bytes > MAX_BYTES) { closeTunnel(session.id, 'data-limit'); const e = new Error('Session data limit reached'); e.status = 413; throw e; }
   const reqId = crypto.randomUUID();
+  // scheme: the app tries https://gateway first, then falls back to
+  // http://gateway on a connect/TLS failure (most home routers are
+  // http-only, some force https with a self-signed cert). The app
+  // caches the scheme that worked, so reloads skip the failed probe.
+  const request = { method, path, headers: sanitizeRelayHeaders(headers), body: payload, gatewayIp: session.gateway_ip, scheme: 'https-first' };
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { t.pending.delete(reqId); reject(new Error('Router did not respond')); }, 30000);
-    t.pending.set(reqId, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
-    // scheme: the app tries https://gateway first, then falls back to
-    // http://gateway on a connect/TLS failure (most home routers are
-    // http-only, some force https with a self-signed cert).
-    t.socket.emit('tunnel:request', { reqId, method, path, headers, body: payload, gatewayIp: session.gateway_ip, scheme: 'https-first' });
+    const timer = setTimeout(() => {
+      t.pending.delete(reqId);
+      const e = new Error('Router did not respond within 30 seconds');
+      e.status = 504;
+      reject(e);
+    }, REQUEST_TIMEOUT_MS);
+    if (timer.unref) timer.unref();
+    t.pending.set(reqId, { request, sent: Boolean(t.socket), resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+    // If the app is mid-reconnect (grace window) the request stays
+    // pending and attach() emits it as soon as the socket returns;
+    // the 30s ceiling above still bounds the total wait.
+    if (t.socket) t.socket.emit('tunnel:request', { reqId, ...request });
   });
 }
 function rewriteLocation(value, prefix, gatewayIp) {
@@ -236,4 +320,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };

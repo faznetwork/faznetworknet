@@ -421,7 +421,13 @@ app.use((err,req,res,next)=>{
 });
 const httpServer=http.createServer(app);
 const { Server: SocketIOServer }=require("socket.io");
-const io=new SocketIOServer(httpServer,{serveClient:true,transports:["websocket","polling"],maxHttpBufferSize:1e6});
+// pingInterval 15s matches the FAZ Care app heartbeat/OkHttp ping so a
+// mobile-data NAT drop is detected and reconnected quickly instead of
+// surfacing as a dead session on page reload. maxHttpBufferSize must
+// fit one tunnel response (router asset as base64 in a single packet):
+// the old 1e6 cap silently killed the socket on assets over ~750KB,
+// which looked like a session timeout / half-loaded router page.
+const io=new SocketIOServer(httpServer,{serveClient:true,transports:["websocket","polling"],pingInterval:15000,pingTimeout:20000,maxHttpBufferSize:16e6});
 androidGateway.attach(io,sessionMiddleware);
 require("./services/remoteTunnelService").attach(io);
 httpServer.listen(PORT,()=>{

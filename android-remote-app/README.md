@@ -1,4 +1,4 @@
-# FAZ Care (Android) — v2.0
+# FAZ Care (Android) — v2.1
 
 Customer app for the remote-router tunnel (Phase 1, PR #390). The customer
 reads the consent text (Bangla/English) on the main screen, ticks
@@ -27,6 +27,21 @@ Status lines (Wi-Fi / gateway / upstream / tunnel) are shown throughout.
 - Permissions are minimal: internet/network-state/Wi-Fi-state,
   change-network-state (requestNetwork), notifications + foreground
   service. No location, no nearby-Wi-Fi (SSID is optional display text).
+- v2.1 reload fixes: relay requests run concurrently in
+  `CoroutineScope(Dispatchers.IO)` with a shared OkHttp connection pool
+  (15s connect / 25s read, dispatcher 64/32 instead of the default
+  5-per-host queue); hop-by-hop/gzip headers are stripped in both
+  directions (OkHttp decompresses, Express sets exact Content-Length);
+  multiple router Set-Cookie headers are preserved and the router's
+  cookies round-trip (only panel cookies are stripped), so reload no
+  longer lands on the router's session-timeout page; the scheme that
+  worked (https/http) is cached per session; WebSocket ping is 15s on
+  both ends, the app auto-reconnects with the same sessionToken, and
+  the server holds the tunnel through a 20s reconnect grace window,
+  re-sending in-flight GET/HEAD requests (never a form post). Server
+  socket.io buffer is 16MB so a large router asset cannot kill the
+  socket. Launcher icon is the FM + Wi-Fi mark cropped from the FAZ
+  NETWORK logo with the wordmark removed, on deep navy.
 - Contract unchanged: POST /api/remote-router/pair/preview|allow|stop,
   socket.io namespace /ws/remote-router, auth {sessionToken},
   tunnel:request/response base64.

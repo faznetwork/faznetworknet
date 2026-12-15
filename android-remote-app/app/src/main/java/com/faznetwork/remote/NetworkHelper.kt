@@ -8,6 +8,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.net.Inet4Address
@@ -283,6 +285,24 @@ object NetworkHelper {
         return WifiInfo(ssid, gateway, wifi != null, wifiInternet, upstream, source)
     }
 
+    // Shared pools + cached clients: a router page reload fires HTML, CSS,
+    // JS and images concurrently, and building a fresh OkHttpClient per
+    // asset threw away connection reuse (new TCP/TLS handshake per file,
+    // the main cause of slow/partial page loads). Clients are cached per
+    // gateway + scheme + Wi-Fi network; the pool keeps up to 16 idle
+    // connections so parallel assets reuse warm sockets.
+    private val routerPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+    private val upstreamPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+    private val routerClients = mutableMapOf<String, OkHttpClient>()
+
+    private fun parallelDispatcher(): Dispatcher = Dispatcher().apply {
+        // OkHttp's default maxRequestsPerHost is 5, which queues the rest
+        // of a page's assets behind each other. A router page easily
+        // requests 20+ files at once on reload.
+        maxRequests = 64
+        maxRequestsPerHost = 32
+    }
+
     /**
      * HTTP client bound to Wi-Fi so the gateway works with no router
      * internet. Requests are restricted to [gatewayIp], which must be a
@@ -299,9 +319,15 @@ object NetworkHelper {
      */
     fun routerClient(ctx: Context, gatewayIp: String, insecureTls: Boolean = false): OkHttpClient {
         require(isPrivateIpv4(gatewayIp)) { "Router gateway is not a private IP" }
+        val wifi = wifiNetwork(ctx)
+        val cacheKey = gatewayIp + "|" + insecureTls + "|" + (wifi?.toString() ?: "default")
+        synchronized(routerClients) { routerClients[cacheKey]?.let { return it } }
         val b = OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .connectionPool(routerPool)
+            .dispatcher(parallelDispatcher())
             .followRedirects(false)
             .followSslRedirects(false)
             // A form post to the router must never be silently resubmitted.
@@ -310,7 +336,7 @@ object NetworkHelper {
                 override fun lookup(hostname: String): List<InetAddress> =
                     throw UnknownHostException("Router requests use the gateway IP only")
             })
-        wifiNetwork(ctx)?.let { b.socketFactory(it.socketFactory) }
+        wifi?.let { b.socketFactory(it.socketFactory) }
         if (insecureTls) {
             val trustAll = object : X509TrustManager {
                 override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
@@ -323,7 +349,12 @@ object NetworkHelper {
             b.sslSocketFactory(ssl.socketFactory, trustAll)
             b.hostnameVerifier { hostname, _ -> hostname == gatewayIp }
         }
-        return b.build()
+        val client = b.build()
+        synchronized(routerClients) {
+            if (routerClients.size > 4) routerClients.clear()
+            routerClients[cacheKey] = client
+        }
+        return client
     }
 
     /**
@@ -337,7 +368,15 @@ object NetworkHelper {
     fun upstreamClient(ctx: Context): OkHttpClient {
         val b = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            // WebSocket keepalive: a ping every 15s (matching the
+            // server's socket.io pingInterval) keeps the tunnel alive
+            // through mobile-data NAT timeouts instead of silently
+            // dying and surfacing as a session timeout on reload.
+            .pingInterval(15, TimeUnit.SECONDS)
+            .connectionPool(upstreamPool)
+            .dispatcher(parallelDispatcher())
             .retryOnConnectionFailure(false)
         upstreamNetwork(ctx)?.let { network ->
             b.socketFactory(network.socketFactory)

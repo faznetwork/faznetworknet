@@ -37,7 +37,7 @@ router.get('/customers/:id/remote-app-code/status', adminOnly, async (req, res) 
     // we return the proxy path using the stored hash lookup token the admin
     // received at creation is not kept, so status returns session id and the
     // UI opens /remote-router/session/:id which resolves server-side.
-    res.json({ success: true, session: s, connected: Boolean(s && svc.tunnels.has(s.id)),
+    res.json({ success: true, session: s, connected: Boolean(s && svc.tunnels.get(s.id)?.socket),
       openPath: s && s.status === 'active' ? `/remote-router/session/${s.id}/` : null });
   } catch (e) { fail(res, e); }
 });
@@ -73,7 +73,7 @@ router.get('/remote-router/admin/code/:sessionId/status', adminOnly, async (req,
     const s = r.rows[0] || null;
     if (!s) return res.status(404).json({ success: false, message: 'Session not found' });
     res.json({ success: true, session: s, code: s.code_6digit, code_6digit: s.code_6digit,
-      connected: Boolean(svc.tunnels.has(s.id)),
+      connected: Boolean(svc.tunnels.get(s.id)?.socket),
       openPath: s.status === 'active' ? `/remote-router/session/${s.id}/` : null });
   } catch (e) { fail(res, e); }
 });
@@ -238,8 +238,14 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     const prefix = ref.prefix || (ref.sessionToken ? `/remote-router/${ref.sessionToken}` : `/remote-router/session/${session.id}`);
     const path = ref.path !== undefined ? ref.path
       : '/' + (req.params[0] || '') + (req.url.includes('?') ? '?' + req.url.split('?').slice(1).join('?') : '');
-    const headers = { ...req.headers };
-    delete headers.cookie; delete headers['content-length']; delete headers['accept-encoding'];
+    // Hop-by-hop/encoding headers are dropped (the phone's OkHttp
+    // decompresses gzip, so they would not describe the relayed body).
+    // Panel session cookies are stripped by name; the router's own
+    // cookies MUST round-trip or its login session dies on reload.
+    const headers = svc.sanitizeRelayHeaders(req.headers);
+    delete headers['accept-encoding'];
+    const cookie = svc.stripPanelCookies(req.headers.cookie);
+    if (cookie) headers.cookie = cookie; else delete headers.cookie;
     // The router must see itself as Host/Origin/Referer, not the panel:
     // many router UIs reject form posts whose Origin/Referer is foreign.
     if (session.gateway_ip) {
@@ -251,15 +257,18 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
       : (Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
     const out = await tunnelRequest(session, { method: req.method, path, headers, body });
-    const outHeaders = out.headers || {};
+    const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
-      if (['content-length', 'transfer-encoding', 'connection'].includes(lk)) continue;
       if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
       else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix)));
       else res.setHeader(k, v);
     }
     const buf = svc.rewriteBody(Buffer.from(out.body || '', 'base64'), outHeaders['content-type'] || outHeaders['Content-Type'], prefix, session.gateway_ip);
+    // Exact length of the final (decompressed, rewritten) body: the
+    // router's original content-length was stripped above, and a
+    // missing/wrong length is what made browsers hang on assets.
+    if (![204, 304].includes(Number(out.status))) res.setHeader('Content-Length', String(buf.length));
     res.status(Number(out.status) || 200).send(buf);
   } catch (e) { res.status(e.status || 502).send(e.message); }
 }
