@@ -27,7 +27,7 @@
         if(menuKey==='menu_customers'||label==='Customers') item.querySelectorAll('.submenu > li').forEach(li=>{
           if(/add customer|due collection/i.test(li.textContent||'')) li.hidden=true;
         });
-        // Staff may open Usage Analytics only; the other Report pages stay admin-only.
+        // Staff may open Data Usage Report only; the other Report pages stay admin-only.
         if(menuKey==='menu_reports'||label==='Reports') item.querySelectorAll('.submenu > li').forEach(li=>{
           const href=li.querySelector('a')?.getAttribute('href')||'';
           if(href!=='/admin/reports/usage') li.hidden=true;

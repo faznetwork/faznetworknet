@@ -3455,105 +3455,6 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         };
 
 
-        window.loadNetworkMonitor = async function(mode = 'online') {
-            mode = String(mode || 'online') === 'usage' ? 'usage' : 'online';
-            const dynamic = document.getElementById('dynamicPageContent');
-            if (!dynamic) return false;
-            if (typeof purgeStuckBackdrops === 'function') purgeStuckBackdrops();
-            if (typeof trafficTimer !== 'undefined' && trafficTimer) { clearInterval(trafficTimer); trafficTimer = null; }
-            let root = document.getElementById('fazDynamicModuleRoot');
-            if (!root) { root = document.createElement('div'); root.id = 'fazDynamicModuleRoot'; root.className = 'admin-view'; dynamic.appendChild(root); }
-            document.querySelectorAll('.admin-view').forEach(view => view.style.display = 'none');
-            root.style.display = 'block';
-            if (window.innerWidth < 768 && typeof window.closeSidebarMobile === 'function') window.closeSidebarMobile();
-            const isUsage = mode === 'usage';
-            const title = isUsage ? 'Monitor — Usage' : 'Monitor — Online';
-            setPageTitleSafe(title);
-            root.innerHTML = '<section class="p-2 p-md-3"><div class="card border-0 shadow-sm rounded-4"><div class="card-body p-3 p-md-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><div class="small text-success fw-bold text-uppercase">' + (document.body.dataset.voucherBrand || 'FAZ NETWORK') + ' · PPPoE Monitor</div><h2 class="h5 fw-bold mb-1">' + escapeHtml(title) + '</h2><p class="small text-muted mb-0">' + (isUsage ? 'Current active-session byte counters only; these are not lifetime billing totals.' : 'Active PPPoE sessions reported by MikroTik or the latest available snapshot.') + '</p></div><button type="button" class="btn btn-outline-success" onclick="window.loadNetworkMonitor(\'' + mode + '\')"><i class="bi bi-arrow-clockwise me-2"></i>Refresh</button></div><div id="pppoeMonitorContent"><div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Loading active sessions…</div></div></div></div></section>';
-            const content = root.querySelector('#pppoeMonitorContent');
-            try {
-                const data = await window.jsonFetch('/api/pppoe/active');
-                if (!data || data.success === false) throw new Error(data?.message || data?.error || 'Unable to load PPPoE status.');
-                const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-                const accountRows = Array.isArray(data.users) ? data.users : sessions.map(session => ({
-                    username: session.username,
-                    online: true,
-                    session
-                }));
-                const normalizeUsername = value => String(value ?? '').trim().toLowerCase();
-                const sessionByUsername = new Map();
-                sessions.forEach(session => {
-                    const username = normalizeUsername(session?.username || session?.name || session?.user);
-                    if (username && !sessionByUsername.has(username)) sessionByUsername.set(username, session);
-                });
-                const displayedUsernames = new Set();
-                const displayUsers = accountRows.map(account => {
-                    const username = normalizeUsername(account?.username);
-                    if (username) displayedUsernames.add(username);
-                    const session = account?.session || sessionByUsername.get(username) || null;
-                    return { ...account, session, online: Boolean(account?.online || session) };
-                });
-                // Keep RouterOS sessions visible even if their username has not yet been imported into the panel.
-                sessions.forEach(session => {
-                    const username = normalizeUsername(session?.username || session?.name || session?.user);
-                    if (!username || displayedUsernames.has(username)) return;
-                    displayedUsernames.add(username);
-                    displayUsers.push({ username: session.username || session.name || session.user, online: true, session, source: 'router-only' });
-                });
-                const toBig = value => { try { const s = String(value ?? '0').trim(); return /^\d+$/.test(s) ? BigInt(s) : 0n; } catch (_) { return 0n; } };
-                const formatBytes = value => {
-                    const n = typeof value === 'bigint' ? value : toBig(value);
-                    const units = ['B','KB','MB','GB','TB','PB'];
-                    let scale = 0, size = Number(n);
-                    while (size >= 1024 && scale < units.length - 1) { size /= 1024; scale++; }
-                    return (scale ? size.toFixed(1) : size.toFixed(0)) + ' ' + units[scale];
-                };
-                const totalIn = sessions.reduce((sum, item) => sum + toBig(item.bytesIn), 0n);
-                const totalOut = sessions.reduce((sum, item) => sum + toBig(item.bytesOut), 0n);
-                const onlineCount = displayUsers.filter(user => user.online).length;
-                const source = data.liveSync === 'ok' || data.source === 'mikrotik-live'
-                    ? 'MikroTik live · ' + Number(data.reachableRouterCount ?? data.routerCount ?? 1) + ' router(s)'
-                    : data.liveSync === 'partial' || data.source === 'mikrotik-partial'
-                        ? 'Partial router data · ' + Number(data.reachableRouterCount || 0) + '/' + Number(data.routerCount || 0) + ' responding'
-                        : data.liveSync === 'unavailable' || data.source === 'mikrotik-unavailable'
-                            ? 'Router data unavailable · database accounts shown Offline'
-                            : data.source === 'recent-router-snapshot' ? 'Recent snapshot · fallback' : 'Source not specified';
-                const sourceClass = data.liveSync === 'ok' || data.source === 'mikrotik-live'
-                    ? 'text-bg-success'
-                    : data.liveSync === 'unavailable' || data.source === 'mikrotik-unavailable'
-                        ? 'text-bg-danger' : 'text-bg-warning';
-                const summary = isUsage
-                    ? '<div class="row g-3 mb-4"><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">Active sessions</div><div class="h3 fw-bold mb-0">' + sessions.length + '</div></div></div><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">RX · Downloaded this session</div><div class="h4 fw-bold mb-0 text-success">' + formatBytes(totalIn) + '</div></div></div><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">TX · Uploaded this session</div><div class="h4 fw-bold mb-0 text-primary">' + formatBytes(totalOut) + '</div></div></div></div>'
-                    : '<div class="row g-3 mb-4"><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">Online accounts</div><div class="h3 fw-bold mb-0">' + onlineCount + '</div></div></div><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">Database accounts</div><div class="h3 fw-bold mb-0">' + displayUsers.length + '</div></div></div><div class="col-12 col-sm-4"><div class="border rounded-4 p-3 h-100"><div class="small text-muted">Data source</div><div class="mt-1"><span class="badge ' + sourceClass + '">' + escapeHtml(source) + '</span></div></div></div></div>';
-                const rows = displayUsers.map(account => {
-                    const session = account.session || null;
-                    const user = escapeHtml(account.username || '—');
-                    const ip = escapeHtml(session?.address || account.session_ip || '—');
-                    const uptime = escapeHtml(session?.uptime || account.session_uptime || '—');
-                    const service = escapeHtml(session?.service || 'PPPoE');
-                    const caller = escapeHtml(session?.callerId || session?.caller_id || account.session_caller_id || '—');
-                    const status = account.online
-                        ? '<span class="badge text-bg-success">Online</span>'
-                        : '<span class="badge text-bg-danger">Offline</span>';
-                    return '<tr><td class="fw-semibold text-break">' + user + '</td><td class="text-nowrap">' + ip + '</td><td class="text-nowrap">' + uptime + '</td><td>' + service + '</td><td class="text-break">' + caller + '</td><td>' + status + '</td>' + (isUsage ? '<td class="text-nowrap">' + (session ? formatBytes(session.bytesIn) : '—') + '</td><td class="text-nowrap">' + (session ? formatBytes(session.bytesOut) : '—') + '</td>' : '') + '</tr>';
-                }).join('');
-                const sourceWarning = data.liveSync === 'partial'
-                    ? '<div class="alert alert-warning small">Some routers could not be reached. Accounts without a session from a reachable router are shown Offline; their actual state may be unknown until those routers reconnect.</div>'
-                    : data.liveSync === 'unavailable' || data.source === 'mikrotik-unavailable'
-                        ? '<div class="alert alert-danger small">Router live status is unavailable. All database accounts remain visible and are shown Offline until RouterOS can be checked.</div>'
-                        : data.source === 'recent-router-snapshot'
-                            ? '<div class="alert alert-warning small">MikroTik live query was unavailable. These rows came from a recent stored snapshot and may not reflect the exact current state.</div>' : '';
-                content.innerHTML = summary + sourceWarning +
-                    '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><h3 class="h6 fw-bold mb-0">' + (isUsage ? 'Session traffic by account' : 'PPPoE account status') + '</h3><span class="small text-muted">Source: ' + escapeHtml(source) + '</span></div>' +
-                    '<div class="table-responsive border rounded-3"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Username</th><th>IP address</th><th>Uptime</th><th>Service</th><th>Caller ID</th><th>Status</th>' + (isUsage ? '<th>RX · Download</th><th>TX · Upload</th>' : '') + '</tr></thead><tbody>' +
-                    (displayUsers.length ? rows : '<tr><td colspan="' + (isUsage ? 8 : 6) + '" class="text-center text-muted py-4">No PPPoE accounts are stored in the database.</td></tr>') +
-                    '</tbody></table></div>';
-                return true;
-            } catch (error) {
-                content.innerHTML = '<div class="alert alert-danger mb-0" role="alert">' + escapeHtml(error.message || 'Unable to load active PPPoE sessions.') + '</div>';
-                return false;
-            }
-        };
 
 
         const currentAdminCanInvitePrivileged = (function(){var r=String(document.body.dataset.userRole||'');return r.toLowerCase().replace(/[\s_-]/g,'')==='superadmin'||r==='tenant_admin';})();
@@ -4179,7 +4080,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             const lang = localStorage.getItem('faz_preferred_lang') || 'en';
             const dict = translations[lang] || translations.en || {};
             const tr = (key, fallback) => dict[key] || fallback;
-            setPageTitleSafe(tr('usage_analytics', 'Usage Analytics'));
+            setPageTitleSafe(tr('usage_analytics', 'Data Usage Report'));
             hideAdminViews();
             removeHotspotView();
             const dynamic = document.getElementById('dynamicPageContent');
@@ -4213,7 +4114,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div>
                   <div class="small text-success fw-bold text-uppercase">${esc(tr('report', 'Report'))}</div>
-                  <h3 class="mb-1">${esc(tr('usage_analytics', 'Usage Analytics'))}</h3>
+                  <h3 class="mb-1">${esc(tr('usage_analytics', 'Data Usage Report'))}</h3>
                   <div class="text-muted small" id="uaRangeLabel"></div>
                 </div>
                 <button type="button" class="btn btn-success btn-sm" id="uaExportBtn"><i class="bi bi-download me-1"></i>${esc(tr('usage_export_csv', 'Export CSV'))}</button>
@@ -9609,7 +9510,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                         ? { view: 'live-logs' }
                         : { view: 'not-found', path: window.location.pathname };
                 }
-                if (route.view === 'monitor') return { view: 'monitor', mode: String(route.mode || 'online') === 'usage' ? 'usage' : 'online' };
                 if (route.view === 'sub-staff') return { view: 'sub-staff' };
                 if (route.view === 'pop-management') return { view: 'pop-management' };
                 if (route.view === 'reseller-accounts') return { view: 'reseller-accounts' };
@@ -9690,8 +9590,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/settings/hotspot-portal': { view: 'settings', section: 'hotspot-portal' },
                     '/admin/settings/webhooks': { view: 'settings', section: 'webhooks' },
                     '/admin/settings/automation-call': { view: 'settings', section: 'automation-call' },
-                    '/admin/monitor/usage': { view: 'monitor', mode: 'usage' },
-                    '/admin/monitor/online': { view: 'monitor', mode: 'online' },
                     '/admin/network/diagram': { view: 'network-diagram' },
                     '/admin/vpn': { view: 'vpn' },
                     '/admin/vpn/port-forwarding': { view: 'vpn-port-forwarding' },
@@ -9800,7 +9698,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'support') return normalized.category === 'software' ? '/admin/support/software' : normalized.category === 'website' ? '/admin/support/website' : '/admin/support/tickets';
                 if (normalized.view === 'hr') return normalized.section === 'departments' ? '/admin/hr/departments' : normalized.section === 'added' ? '/admin/hr/employees/added' : '/admin/hr/employees';
                 if (normalized.view === 'network-diagram') return '/admin/network/diagram';
-                if (normalized.view === 'monitor') return normalized.mode === 'usage' ? '/admin/monitor/usage' : '/admin/monitor/online';
                 if (normalized.view === 'sub-staff') return '/admin/resellers/sub-staff';
                 if (normalized.view === 'pop-management') return '/admin/network/pop-management';
                 if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';
@@ -9815,8 +9712,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'saas-tenants') return '/admin/saas/tenants';
                 if (normalized.view === 'module' && Object.prototype.hasOwnProperty.call(moduleTitles, normalized.module)) {
                     const modulePaths = {
-                        'usage': '/admin/monitor/usage',
-                        'monitor-online': '/admin/monitor/online',
                         'network-diagram': '/admin/network/diagram',
                         'vpn': '/admin/vpn',
                         'vpn-port-forwarding': '/admin/vpn/port-forwarding',
@@ -9909,7 +9804,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'usage-analytics': return callIfAvailable('loadUsageAnalyticsModule', [r.type || 'pppoe']);
                     case 'stock-inventory': return callIfAvailable('loadStockInventoryModule');
                     case 'saas-tenants': return callIfAvailable('loadSaasTenantsModule');
-                    case 'monitor': return callIfAvailable('loadNetworkMonitor', [r.mode || 'online']);
                     case 'settings':
                         if (typeof window.switchView !== 'function' || typeof window.showGeneralSettingsSection !== 'function') return false;
                         window.switchView('general-settings');
@@ -10028,7 +9922,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'loadSupportTickets': return { view: 'support', category: ['all','general','software','website','customer'].includes(String(args[0] || 'all')) ? String(args[0] || 'all') : 'all' };
                     case 'loadHRModule': return { view: 'hr', section: ['departments','employees','added'].includes(String(args[0] || 'employees')) ? String(args[0] || 'employees') : 'employees' };
                     case 'loadNetworkDiagram': return { view: 'network-diagram' };
-                    case 'loadNetworkMonitor': return { view: 'monitor', mode: String(args[0] || 'online') === 'usage' ? 'usage' : 'online' };
                     case 'loadAccountDashboard': return { view: 'account-dashboard' };
                     case 'loadUsageAnalyticsModule': return { view: 'usage-analytics', type: args[0] === 'hotspot' ? 'hotspot' : 'pppoe' };
                     case 'loadVpnModule': return { view: 'vpn' };
@@ -10070,7 +9963,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadHotspotProfiles', 'loadHotspotServerProfiles', 'loadVoucherGeneratorSection', 'loadHotspotVoucherRecords',
                 'loadHotspotVoucherSales', 'loadDevices', 'loadPlanPackages', 'loadIpPools',
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs',
-                'loadGoogleMapTracking', 'loadSupportTickets', 'loadHRModule', 'loadNetworkDiagram', 'loadNetworkMonitor', 'loadAccountDashboard', 'loadVpnModule', 'loadPortForwarding', 'loadUsageAnalyticsModule'
             ].forEach(wrapNavigation);
 
             window.__fazRestoreAdminRoute = function() {
