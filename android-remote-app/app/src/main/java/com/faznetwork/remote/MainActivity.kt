@@ -2,6 +2,7 @@ package com.faznetwork.remote
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -29,9 +30,23 @@ class MainActivity : Activity() {
     private fun t(en: String, bnText: String) = if (bn) bnText else en
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            try { handler.post { showError(e) } } catch (_: Exception) {}
+        }
+        try { start() } catch (e: Exception) { showError(e) }
+    }
+    private fun showError(e: Throwable) {
+        try {
+            val tv = TextView(this).apply { text = "App error / অ্যাপে সমস্যা:\n" + (e.message ?: e.javaClass.simpleName); setPadding(48,48,48,48) }
+            setContentView(tv)
+            AlertDialog.Builder(this).setTitle("FAZ Remote Router").setMessage(e.message ?: e.javaClass.simpleName).setPositiveButton("OK", null).show()
+        } catch (_: Exception) {}
+    }
+    private fun start() {
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) { perms += Manifest.permission.POST_NOTIFICATIONS; perms += Manifest.permission.NEARBY_WIFI_DEVICES }
-        requestPermissions(perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray(), 1)
+        val missing = perms.filter { try { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } catch (_: Exception) { false } }
+        if (missing.isNotEmpty()) try { requestPermissions(missing.toTypedArray(), 1) } catch (_: Exception) {}
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
         setContentView(ScrollView(this).apply { addView(root) })
         TunnelState.onChange = { handler.post { if (TunnelState.running) showActive() } }
@@ -52,7 +67,7 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     private fun showCodeScreen() {
-        wifi = NetworkHelper.detect(this)
+        wifi = try { NetworkHelper.detect(this) } catch (_: Exception) { WifiInfo("", "", false, false) }
         clear(t("FAZ Remote Router", "FAZ রিমোট রাউটার"))
         root.addView(label(t("Wi-Fi: ", "ওয়াই-ফাই: ") + (wifi.ssid.ifEmpty { "—" })))
         root.addView(label(t("Router IP: ", "রাউটার IP: ") + (wifi.gatewayIp.ifEmpty { "—" })))
@@ -73,7 +88,7 @@ class MainActivity : Activity() {
                 code = codeInput.text.toString().trim()
                 server = serverInput.text.toString().trim().trimEnd('/').ifEmpty { "https://faznetwork.com" }
                 if (code.length != 6) { toast(t("Enter the 6-digit code", "৬ সংখ্যার কোড দিন")); return@setOnClickListener }
-                wifi = NetworkHelper.detect(this@MainActivity)
+                wifi = try { NetworkHelper.detect(this@MainActivity) } catch (_: Exception) { WifiInfo("", "", false, false) }
                 if (wifi.gatewayIp.isEmpty()) { toast(t("Connect to your router Wi-Fi first", "আগে রাউটারের ওয়াই-ফাইয়ে যুক্ত হোন")); return@setOnClickListener }
                 preview()
             }
