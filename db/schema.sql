@@ -2220,7 +2220,7 @@ CREATE INDEX IF NOT EXISTS idx_tenant_billing_events_tenant ON tenant_billing_ev
 CREATE TABLE IF NOT EXISTS remote_router_sessions (
   id BIGSERIAL PRIMARY KEY,
   tenant_id INTEGER NOT NULL DEFAULT 1,
-  customer_id BIGINT NOT NULL,
+  customer_id BIGINT,
   code_6digit VARCHAR(6) NOT NULL,
   app_secret_hash VARCHAR(128),
   session_token VARCHAR(128),
@@ -2230,6 +2230,9 @@ CREATE TABLE IF NOT EXISTS remote_router_sessions (
   created_by VARCHAR(100), stopped_by VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), connected_at TIMESTAMPTZ, ended_at TIMESTAMPTZ
 );
+-- Global (no-customer) codes: customer_id is optional. Idempotent on
+-- installs where the table was created with customer_id NOT NULL.
+ALTER TABLE remote_router_sessions ALTER COLUMN customer_id DROP NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_remote_router_code_live ON remote_router_sessions(code_6digit) WHERE status IN ('pending','active');
 CREATE INDEX IF NOT EXISTS idx_remote_router_tenant_customer ON remote_router_sessions(tenant_id,customer_id,id DESC);
 CREATE INDEX IF NOT EXISTS idx_remote_router_expiry ON remote_router_sessions(status,expires_at);

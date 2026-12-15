@@ -6529,6 +6529,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                                 </div>
                                 <div class="customer-toolbar-actions">
                                     <a href="/admin/reports/usage?type=pppoe" class="btn btn-outline-success btn-sm" title="PPPoE data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" data-remote-router-code title="Remote App Code"><i class="bi bi-phone me-1"></i><span data-key="remote_app_code">Remote App Code</span></button>
                                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="openCustomerImportWizard()" title="Import customers from CSV"><i class="bi bi-upload me-1"></i>Import</button>
                                     <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportAllCustomersCsv()" title="Export customer records to CSV"><i class="bi bi-download me-1"></i>Export</button>

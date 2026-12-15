@@ -24,7 +24,9 @@ class MainActivity : Activity() {
     private val pool = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
-    private var code = ""; private var appSecret = ""; private var server = "https://faznetwork.com"
+    private var code = ""; private var appSecret = ""
+    // Fixed panel server: the customer only enters the 6-digit code.
+    private val server = "https://faznetwork.com"
     private var wifi = WifiInfo("", "", false, false)
 
     private fun t(en: String, bnText: String) = if (bn) bnText else en
@@ -47,7 +49,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) { perms += Manifest.permission.POST_NOTIFICATIONS; perms += Manifest.permission.NEARBY_WIFI_DEVICES }
         val missing = perms.filter { try { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } catch (_: Exception) { false } }
         if (missing.isNotEmpty()) try { requestPermissions(missing.toTypedArray(), 1) } catch (_: Exception) {}
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
+        NetworkHelper.ensureNetworks(this)
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(56, 56, 56, 56) }
         setContentView(ScrollView(this).apply { addView(root) })
         TunnelState.onChange = { handler.post { if (TunnelState.running) showActive() } }
         showCodeScreen()
@@ -76,17 +79,15 @@ class MainActivity : Activity() {
             wifi.onMobileData -> t("Internet: Mobile Data (router Wi-Fi has no internet)", "ইন্টারনেট: মোবাইল ডাটা (রাউটারে ইন্টারনেট নেই)")
             else -> t("Internet: not detected", "ইন্টারনেট: পাওয়া যাচ্ছে না")
         }))
-        val serverInput = EditText(this).apply { setText(server); hint = t("ISP server", "ISP সার্ভার") }
-        root.addView(label(t("ISP server", "ISP সার্ভার"))); root.addView(serverInput)
         val codeInput = EditText(this).apply {
             hint = t("6-digit code from your ISP", "ISP থেকে পাওয়া ৬ সংখ্যার কোড")
-            inputType = InputType.TYPE_CLASS_NUMBER; textSize = 24f; gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER; textSize = 30f; gravity = Gravity.CENTER
+            setPadding(24, 32, 24, 32); setBackgroundColor(Color.rgb(240, 247, 243))
         }
         root.addView(label(t("Enter code", "কোড দিন"))); root.addView(codeInput)
         root.addView(bigButton(t("Continue", "এগিয়ে যান")).apply {
             setOnClickListener {
                 code = codeInput.text.toString().trim()
-                server = serverInput.text.toString().trim().trimEnd('/').ifEmpty { "https://faznetwork.com" }
                 if (code.length != 6) { toast(t("Enter the 6-digit code", "৬ সংখ্যার কোড দিন")); return@setOnClickListener }
                 wifi = try { NetworkHelper.detect(this@MainActivity) } catch (_: Exception) { WifiInfo("", "", false, false) }
                 if (wifi.gatewayIp.isEmpty()) { toast(t("Connect to your router Wi-Fi first", "আগে রাউটারের ওয়াই-ফাইয়ে যুক্ত হোন")); return@setOnClickListener }
@@ -131,7 +132,7 @@ class MainActivity : Activity() {
         val body = JSONObject().put("code", code).put("app_secret", appSecret)
         postJson("/api/remote-router/pair/allow", body) { json, err ->
             if (json == null) { toast(err ?: "Error"); return@postJson }
-            TunnelState.server = server; TunnelState.code = code
+            TunnelState.server = server; TunnelState.code = code; TunnelState.gatewayIp = wifi.gatewayIp
             TunnelState.sessionToken = json.optString("sessionToken")
             TunnelState.expiresAtMs = System.currentTimeMillis() + 30 * 60 * 1000
             TunnelState.bytesUsed = 0

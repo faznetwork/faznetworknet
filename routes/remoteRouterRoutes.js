@@ -13,14 +13,14 @@ router.post('/customers/:id/remote-app-code', adminOnly, async (req, res) => {
   try {
     const out = await svc.createSession({ tenantId: tenantOf(req), customerId: Number(req.params.id), createdBy: req.session?.adminUser || 'admin' });
     await audit(req, { action: 'REMOTE_ROUTER_CODE_CREATED', resourceType: 'customer', resourceId: req.params.id, details: { sessionId: out.session.id } });
-    res.json({ success: true, code: out.code, appSecret: out.appSecret, sessionId: out.session.id, pairExpiresAt: out.pairExpiresAt });
+    res.json({ success: true, code: out.code, code_6digit: out.code, appSecret: out.appSecret, sessionId: out.session.id, pairExpiresAt: out.pairExpiresAt });
   } catch (e) { fail(res, e); }
 });
 router.get('/customers/:id/remote-app-code/status', adminOnly, async (req, res) => {
   try {
     await svc.cleanupExpired();
     const db = require('../db');
-    const r = await db.query(`SELECT id,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
+    const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
       FROM remote_router_sessions WHERE tenant_id=$1 AND customer_id=$2 ORDER BY id DESC LIMIT 1`, [tenantOf(req), Number(req.params.id)]);
     const s = r.rows[0] || null;
     // sessionToken for Open Router is only exposed via a signed short path:
@@ -39,6 +39,40 @@ router.post('/customers/:id/remote-app-code/stop', adminOnly, async (req, res) =
       [req.session?.adminUser || 'admin', tenantOf(req), Number(req.params.id)]);
     for (const row of r.rows) svc.closeTunnel(row.id, 'admin-stopped');
     await audit(req, { action: 'REMOTE_ROUTER_STOPPED', resourceType: 'customer', resourceId: req.params.id, details: { stopped: r.rows.length } });
+    res.json({ success: true, stopped: r.rows.length });
+  } catch (e) { fail(res, e); }
+});
+
+// Admin: global code, not tied to a customer (sidebar / Customers header).
+// Status/stop are by session id so the modal polls exactly its own session.
+router.post('/remote-router/admin/code', adminOnly, async (req, res) => {
+  try {
+    const out = await svc.createSession({ tenantId: tenantOf(req), customerId: null, createdBy: req.session?.adminUser || 'admin' });
+    await audit(req, { action: 'REMOTE_ROUTER_CODE_CREATED', resourceType: 'remote_router_session', resourceId: out.session.id, details: { sessionId: out.session.id, global: true } });
+    res.json({ success: true, code: out.code, code_6digit: out.code, sessionId: out.session.id, pairExpiresAt: out.pairExpiresAt });
+  } catch (e) { fail(res, e); }
+});
+router.get('/remote-router/admin/code/:sessionId/status', adminOnly, async (req, res) => {
+  try {
+    await svc.cleanupExpired();
+    const db = require('../db');
+    const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
+      FROM remote_router_sessions WHERE tenant_id=$1 AND id=$2 LIMIT 1`, [tenantOf(req), Number(req.params.sessionId)]);
+    const s = r.rows[0] || null;
+    if (!s) return res.status(404).json({ success: false, message: 'Session not found' });
+    res.json({ success: true, session: s, code: s.code_6digit, code_6digit: s.code_6digit,
+      connected: Boolean(svc.tunnels.has(s.id)),
+      openPath: s.status === 'active' ? `/remote-router/session/${s.id}/` : null });
+  } catch (e) { fail(res, e); }
+});
+router.post('/remote-router/admin/code/:sessionId/stop', adminOnly, async (req, res) => {
+  try {
+    const db = require('../db');
+    const r = await db.query(`UPDATE remote_router_sessions SET status='stopped',stopped_by=$1,ended_at=NOW()
+      WHERE tenant_id=$2 AND id=$3 AND status IN ('pending','active') RETURNING id`,
+      [req.session?.adminUser || 'admin', tenantOf(req), Number(req.params.sessionId)]);
+    for (const row of r.rows) svc.closeTunnel(row.id, 'admin-stopped');
+    await audit(req, { action: 'REMOTE_ROUTER_STOPPED', resourceType: 'remote_router_session', resourceId: req.params.sessionId, details: { stopped: r.rows.length, global: true } });
     res.json({ success: true, stopped: r.rows.length });
   } catch (e) { fail(res, e); }
 });
@@ -80,7 +114,15 @@ async function proxy(req, res) {
     if (session.status !== 'active') return res.status(410).send('Session is not active');
     const prefix = req.params.sessionToken ? `/remote-router/${req.params.sessionToken}` : `/remote-router/session/${session.id}`;
     const path = '/' + (req.params[0] || '') + (req.url.includes('?') ? '?' + req.url.split('?').slice(1).join('?') : '');
-    const headers = { ...req.headers }; delete headers.host; delete headers.cookie; delete headers['content-length'];
+    const headers = { ...req.headers };
+    delete headers.cookie; delete headers['content-length']; delete headers['accept-encoding'];
+    // The router must see itself as Host/Origin/Referer, not the panel:
+    // many router UIs reject form posts whose Origin/Referer is foreign.
+    if (session.gateway_ip) {
+      headers.host = session.gateway_ip;
+      if (headers.origin) headers.origin = `http://${session.gateway_ip}`;
+      if (headers.referer) headers.referer = `http://${session.gateway_ip}/`;
+    } else delete headers.host;
     const body = ['GET', 'HEAD'].includes(req.method) ? null
       : (Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
     const out = await svc.tunnelRequest(session, { method: req.method, path, headers, body });
@@ -88,11 +130,11 @@ async function proxy(req, res) {
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
       if (['content-length', 'transfer-encoding', 'connection'].includes(lk)) continue;
-      if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix));
+      if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
       else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix)));
       else res.setHeader(k, v);
     }
-    const buf = svc.rewriteBody(Buffer.from(out.body || '', 'base64'), outHeaders['content-type'] || outHeaders['Content-Type'], prefix);
+    const buf = svc.rewriteBody(Buffer.from(out.body || '', 'base64'), outHeaders['content-type'] || outHeaders['Content-Type'], prefix, session.gateway_ip);
     res.status(Number(out.status) || 200).send(buf);
   } catch (e) { res.status(e.status || 502).send(e.message); }
 }

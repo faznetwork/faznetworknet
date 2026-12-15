@@ -198,7 +198,7 @@ test("MikroTik section strings have en/bn keys and are wired", () => {
     assert.ok(app.includes(`mt('${k}'`), `${k} wired in admin-app.js`);
   }
   const admin = fs.readFileSync(path.join(ROOT, "views/admin.ejs"), "utf8");
-  assert.match(admin, /admin-app\.js\?v=data-usage-report-20261215/);
+  assert.match(admin, /admin-app\.js\?v=remote-code-global-20261215/);
 });
 
 test("loadDevices esc defined before first use (no TDZ blank page)", () => {

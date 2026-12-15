@@ -883,5 +883,10 @@
   "remote_connected": "সংযুক্ত",
   "remote_left": "বাকি",
   "remote_open_router": "রাউটার খুলুন",
-  "remote_stop_session": "সেশন বন্ধ করুন"
+  "remote_stop_session": "সেশন বন্ধ করুন",
+  "remote_copy_code": "কপি",
+  "remote_copied": "কপি হয়েছে",
+  "remote_retry": "আবার চেষ্টা",
+  "remote_creating_code": "কোড তৈরি হচ্ছে…",
+  "remote_code_create_failed": "কোড তৈরি করা যায়নি"
 }

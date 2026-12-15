@@ -27,8 +27,14 @@ function q(query) { return query || require('../db').query; }
 
 async function createSession({ tenantId, customerId, createdBy, query, now = Date.now() }) {
   const run = q(query);
-  const cust = await run('SELECT id FROM customers WHERE id=$1 AND tenant_id=$2', [customerId, tenantId]);
-  if (!cust.rows.length) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+  // customerId is optional: a global code (admin sidebar / Customers header)
+  // is not tied to any customer; the gateway comes from the app at pairing.
+  const cid = customerId == null || customerId === '' ? null : Number(customerId);
+  if (cid != null) {
+    if (!Number.isInteger(cid) || cid <= 0) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+    const cust = await run('SELECT id FROM customers WHERE id=$1 AND tenant_id=$2', [cid, tenantId]);
+    if (!cust.rows.length) { const e = new Error('Customer not found'); e.status = 404; throw e; }
+  }
   await cleanupExpired({ query, now });
   for (let i = 0; i < 10; i++) {
     const code = generateCode();
@@ -37,7 +43,7 @@ async function createSession({ tenantId, customerId, createdBy, query, now = Dat
       const r = await run(
         `INSERT INTO remote_router_sessions(tenant_id,customer_id,code_6digit,app_secret_hash,status,pair_expires_at,created_by)
          VALUES($1,$2,$3,$4,'pending',$5,$6) RETURNING *`,
-        [tenantId, customerId, code, sha(appSecret), new Date(now + PAIR_TTL_MS), createdBy || null]);
+        [tenantId, cid, code, sha(appSecret), new Date(now + PAIR_TTL_MS), createdBy || null]);
       return { session: r.rows[0], code, appSecret, pairExpiresAt: new Date(now + PAIR_TTL_MS) };
     } catch (e) { if (!/unique|duplicate/i.test(e.message)) throw e; }
   }
@@ -135,22 +141,57 @@ async function tunnelRequest(session, { method, path, headers, body }) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { t.pending.delete(reqId); reject(new Error('Router did not respond')); }, 30000);
     t.pending.set(reqId, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
-    t.socket.emit('tunnel:request', { reqId, method, path, headers, body: payload, gatewayIp: session.gateway_ip });
+    // scheme: the app tries https://gateway first, then falls back to
+    // http://gateway on a connect/TLS failure (most home routers are
+    // http-only, some force https with a self-signed cert).
+    t.socket.emit('tunnel:request', { reqId, method, path, headers, body: payload, gatewayIp: session.gateway_ip, scheme: 'https-first' });
   });
 }
-function rewriteLocation(value, prefix) {
+function rewriteLocation(value, prefix, gatewayIp) {
   if (!value) return value;
-  try { const u = new URL(value); return prefix + u.pathname + u.search + u.hash; } catch (_) {}
-  return value.startsWith('/') ? prefix + value : value;
+  const v = String(value).trim();
+  // Protocol-relative //host/path and absolute URLs: only the gateway's own
+  // redirects stay inside the proxy; a real external Location is untouched.
+  try {
+    const u = new URL(v.startsWith('//') ? 'http:' + v : v);
+    if (gatewayIp && u.hostname !== gatewayIp && !isPrivateGateway(u.hostname)) return value;
+    return prefix + u.pathname + u.search + u.hash;
+  } catch (_) {}
+  if (v.startsWith('/')) return prefix + v;
+  // Plain relative (login.html, ../home): the browser resolves it against
+  // the current proxied URL, which is already under the prefix.
+  return value;
 }
 function rewriteSetCookie(value, prefix) {
-  return String(value).replace(/;\s*Path=[^;]*/i, `; Path=${prefix}/`).replace(/;\s*Domain=[^;]*/i, '');
+  let s = String(value).replace(/;\s*Domain=[^;]*/i, '');
+  // Secure cookies would never be sent back over the http proxy path.
+  s = s.replace(/;\s*Secure\b/i, '');
+  return /;\s*Path=/i.test(s)
+    ? s.replace(/;\s*Path=[^;]*/i, `; Path=${prefix}/`)
+    : `${s}; Path=${prefix}/`;
 }
-function rewriteBody(buf, contentType, prefix) {
+function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (!/text\/html|javascript|text\/css/i.test(contentType || '')) return buf;
   let s = buf.toString('utf8');
-  s = s.replace(/((?:href|src|action)\s*=\s*["'])\/(?!\/)/gi, `$1${prefix}/`);
-  s = s.replace(/url\(\s*\/(?!\/)/gi, `url(${prefix}/`);
+  if (gatewayIp) {
+    // Absolute gateway URLs in links, form actions and JS fetches:
+    // http://192.168.0.1/login -> <prefix>/login (any port, both schemes).
+    const gw = String(gatewayIp).replace(/\./g, '\\.');
+    s = s.replace(new RegExp(`https?://${gw}(?::\\d+)?(?=/|["'\\s)<]|$)`, 'gi'), prefix);
+    s = s.replace(new RegExp(`//${gw}(?::\\d+)?(?=/|["'\\s)<]|$)`, 'gi'), prefix);
+  }
+  // Root-relative href/src/action (quoted and unquoted) and srcset. The
+  // negative lookahead stops a second prefix on URLs the gateway rewrite
+  // above already turned into <prefix>/... .
+  const notPrefix = `(?!\\/|${prefix.replace(/^\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/)`;
+  s = s.replace(new RegExp(`((?:href|src|action|formaction|poster)\\s*=\\s*["'])\\/${notPrefix}`, 'gi'), `$1${prefix}/`);
+  s = s.replace(new RegExp(`((?:href|src|action|formaction|poster)\\s*=\\s*)\\/${notPrefix}([^\\s>"']*)`, 'gi'), `$1${prefix}/$2`);
+  s = s.replace(/srcset\s*=\s*(["'])([^"']*)\1/gi, (m, quote, val) =>
+    `srcset=${quote}${val.replace(new RegExp(`(^|,)\\s*\\/${notPrefix}`, 'g'), `$1 ${prefix}/`)}${quote}`);
+  s = s.replace(new RegExp(`url\\(\\s*(["']?)\\/${notPrefix}`, 'gi'), `url($1${prefix}/`);
+  // A router <base href="/"> or <base href="http://gateway/"> would undo
+  // every relative rewrite; point it at the proxy prefix instead.
+  s = s.replace(/<base\b[^>]*>/i, `<base href="${prefix}/">`);
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }

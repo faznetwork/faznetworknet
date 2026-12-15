@@ -883,5 +883,10 @@
   "remote_connected": "Connected",
   "remote_left": "left",
   "remote_open_router": "Open Router",
-  "remote_stop_session": "Stop Session"
+  "remote_stop_session": "Stop Session",
+  "remote_copy_code": "Copy",
+  "remote_copied": "Copied",
+  "remote_retry": "Retry",
+  "remote_creating_code": "Creating code…",
+  "remote_code_create_failed": "Could not create the code"
 }
