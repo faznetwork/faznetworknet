@@ -74,6 +74,85 @@ test('wiring: routes, socket namespace, UI, i18n, cache', () => {
   const en = JSON.parse(fs.readFileSync('public/locales/en.json')); const bn = JSON.parse(fs.readFileSync('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.equal(en.remote_app_code, 'Remote App Code');
-  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /remote-tunnel-20261215/);
+  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /remote-code-global-20261215/);
   assert.match(fs.readFileSync('db/schema.sql', 'utf8'), /CREATE TABLE IF NOT EXISTS remote_router_sessions/);
+});
+
+test('global code: customerId optional, stored as NULL', async () => {
+  const db = fakeDb();
+  const out = await svc.createSession({ tenantId: 1, customerId: null, query: db.query });
+  assert.match(out.code, /^\d{6}$/);
+  assert.equal(db.rows[0].customer_id, null);
+  const out2 = await svc.createSession({ tenantId: 1, query: db.query });
+  assert.match(out2.code, /^\d{6}$/);
+  await assert.rejects(() => svc.createSession({ tenantId: 1, customerId: 'abc', query: db.query }), /not found/);
+});
+
+test('proxy rewriting: gateway form action, base, location, cookie, srcset', () => {
+  const prefix = '/remote-router/session/7';
+  const html = svc.rewriteBody(Buffer.from(
+    '<head><base href="http://192.168.0.1/"></head><form action="http://192.168.0.1:8080/login" method="post"></form>' +
+    '<form action=/apply></form><img srcset="/a.png 1x, /b.png 2x">' +
+    '<script>fetch("https://192.168.0.1/api/status")</script>'),
+    'text/html', prefix, '192.168.0.1').toString();
+  assert.match(html, new RegExp(`<base href="${prefix}/">`));
+  assert.match(html, new RegExp(`action="${prefix}/login"`));
+  assert.match(html, new RegExp(`action=${prefix}/apply`));
+  assert.match(html, new RegExp(`srcset=" ${prefix}/a\\.png 1x, ${prefix}/b\\.png 2x"`));
+  assert.match(html, new RegExp(`fetch\\("${prefix}/api/status"\\)`));
+  assert.equal(svc.rewriteLocation('http://192.168.0.1/home', prefix, '192.168.0.1'), `${prefix}/home`);
+  assert.equal(svc.rewriteLocation('//192.168.0.1/home', prefix, '192.168.0.1'), `${prefix}/home`);
+  assert.equal(svc.rewriteLocation('https://example.com/x', prefix, '192.168.0.1'), 'https://example.com/x');
+  assert.equal(svc.rewriteLocation('login.html', prefix, '192.168.0.1'), 'login.html');
+  assert.equal(svc.rewriteLocation('../home', prefix, '192.168.0.1'), '../home');
+  assert.match(svc.rewriteSetCookie('sid=1; Secure; Domain=192.168.0.1', prefix),
+    new RegExp(`^sid=1; Path=${prefix}/$`));
+});
+
+test('tunnelRequest payload carries scheme https-first + gateway', async () => {
+  const session = { id: 100, gateway_ip: '10.0.0.1', expires_at: new Date(Date.now() + 60000) };
+  let sent = null;
+  const socket = { emit: (ev, msg) => { if (ev === 'tunnel:request') { sent = msg;
+      const t = svc.tunnels.get(100); const p = t.pending.get(msg.reqId);
+      t.pending.delete(msg.reqId); p.resolve({ status: 200, headers: {}, body: '' }); } },
+    on: () => {}, disconnect: () => {} };
+  svc.tunnels.set(100, { socket, pending: new Map(), bytes: 0, timer: setTimeout(() => {}, 1000) });
+  await svc.tunnelRequest(session, { method: 'GET', path: '/', headers: {}, body: null });
+  assert.equal(sent.scheme, 'https-first');
+  assert.equal(sent.gatewayIp, '10.0.0.1');
+  svc.closeTunnel(100);
+});
+
+test('wiring: global code endpoints, code_6digit status, nullable schema, modal, android', () => {
+  const routes = fs.readFileSync('routes/remoteRouterRoutes.js', 'utf8');
+  for (const s of ["/remote-router/admin/code'", '/remote-router/admin/code/:sessionId/status',
+    '/remote-router/admin/code/:sessionId/stop', 'code_6digit', 'customerId: null']) {
+    assert.ok(routes.includes(s), s);
+  }
+  const schema = fs.readFileSync('db/schema.sql', 'utf8');
+  assert.match(schema, /customer_id BIGINT,\n  code_6digit/);
+  assert.match(schema, /ALTER TABLE remote_router_sessions ALTER COLUMN customer_id DROP NOT NULL/);
+  const init = fs.readFileSync('db/init.js', 'utf8');
+  assert.match(init, /syncRemoteRouterSessions/);
+  assert.ok(init.indexOf('await syncRemoteRouterSessions();') < init.indexOf('await db.query(schema);'),
+    'remote table sync runs before the single-transaction schema');
+  const ui = fs.readFileSync('public/js/router-remote.js', 'utf8');
+  for (const s of ['remoteCopyBtn', 'remoteCodeError', 'remoteRetryBtn', 'data-remote-router-code',
+    '/api/remote-router/admin/code', 's.code_6digit']) assert.ok(ui.includes(s), s);
+  assert.match(fs.readFileSync('views/admin.ejs', 'utf8'), /data-remote-router-code/);
+  assert.match(fs.readFileSync('public/js/admin-app.js', 'utf8'), /data-remote-router-code/);
+  const main = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt', 'utf8');
+  assert.ok(!main.includes('serverInput'), 'no server input in the app');
+  assert.match(main, /private val server = "https:\/\/faznetwork\.com"/);
+  assert.match(main, /TunnelState\.gatewayIp = wifi\.gatewayIp/);
+  const tunnel = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/TunnelService.kt', 'utf8');
+  assert.ok(!tunnel.includes('192.168.0.1'), 'no hardcoded gateway default');
+  assert.ok(!tunnel.includes('https://faznetwork.com'), 'no hardcoded server default in TunnelService');
+  assert.match(tunnel, /attempt\("https"\)/);
+  assert.match(tunnel, /attempt\("http"\)/);
+  const net = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/NetworkHelper.kt', 'utf8');
+  assert.match(net, /requestNetwork/);
+  assert.match(net, /TRANSPORT_WIFI/);
+  assert.match(net, /TRANSPORT_CELLULAR/);
+  assert.match(fs.readFileSync('android-remote-app/app/build.gradle', 'utf8'), /versionCode 3/);
 });

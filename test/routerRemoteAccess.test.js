@@ -187,10 +187,10 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(mt, /createTempDstNat/);
   assert.match(mt, /faz-temp-forward:/);
   const profile = read("views/customer-profile.ejs");
-  assert.match(profile, /router-remote\.js\?v=remote-tunnel-20261215/);
+  assert.match(profile, /router-remote\.js\?v=remote-code-global-20261215/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
-  assert.match(admin, /admin-app\.js\?v=data-usage-report-20261215/);
+  assert.match(admin, /admin-app\.js\?v=remote-code-global-20261215/);
   const en = JSON.parse(read("public/locales/en.json"));
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.equal(Object.keys(en).length, Object.keys(bn).length);
