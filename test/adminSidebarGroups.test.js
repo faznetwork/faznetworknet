@@ -1,21 +1,33 @@
 "use strict";
 const test=require("node:test");const assert=require("node:assert/strict");const fs=require("node:fs");const path=require("node:path");
 const read=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8");
-test("sidebar 9-group reorganization: groups, POP once, VAT, i18n, RBAC keys",()=>{
- const admin=read("views/admin.ejs");
- const sb=admin.slice(admin.indexOf('class="sidebar-menu"'),admin.indexOf("drawer-account"));
- for(const k of ["dashboard","connection_requests","menu_customers","menu_billing_accounts","hotspot","menu_network_olt","menu_reports","menu_support_operations","menu_resellers","menu_settings"])
-   assert.ok(sb.includes('data-key="'+k+'"'),k);
- assert.equal((sb.match(/\/admin\/network\/pop-management/g)||[]).length,1,"POP once");
- assert.ok(sb.indexOf("menu_resellers")<sb.indexOf("/admin/network/pop-management"));
- assert.ok(sb.indexOf("/admin/network/pop-management")<sb.indexOf("menu_settings"));
- assert.ok(sb.includes('href="/admin/reports/vat-return"'));
+const sidebarOf=s=>s.slice(s.indexOf('class="sidebar-menu"'),s.indexOf("drawer-account"));
+test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, VAT, i18n, RBAC",()=>{
+ for(const file of ["views/admin.ejs","views/partials/admin-shell-open.ejs"]){
+  const sb=sidebarOf(read(file));
+  for(const k of ["dashboard","connection_requests","menu_customers","payments","menu_accounts_expenses","hotspot","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"])
+    assert.ok(sb.includes('data-key="'+k+'"'),file+" "+k);
+  // No 3rd level: a submenu <ul> never contains another <ul> or dropdown-toggle button.
+  for(const m of sb.matchAll(/<ul[^>]*class="submenu[^"]*"[^>]*>([\s\S]*?)<\/ul>/g)){
+    assert.ok(!m[1].includes("<ul"),file+" nested ul");
+    assert.ok(!m[1].includes("dropdown-toggle"),file+" nested toggle");
+  }
+  assert.equal((sb.match(/\/admin\/network\/pop-management/g)||[]).length,1,file+" POP once");
+  assert.ok(sb.indexOf("menu_resellers")<sb.indexOf("/admin/network/pop-management"),file+" POP under Resellers");
+  assert.ok(sb.indexOf("/admin/network/pop-management")<sb.indexOf("menu_settings"),file+" POP before Settings");
+  assert.ok(sb.includes('href="/admin/reports/vat-return"'),file+" VAT");
+  assert.ok(sb.includes('id="olt-management-submenu"'),file+" OLT submenu id");
+  assert.ok(sb.includes('id="general-settings-submenu"'),file+" settings submenu id");
+  const hrefs=[...sb.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(hrefs).size,hrefs.length,file+" no duplicate hrefs");
+ }
  const en=JSON.parse(read("public/locales/en.json")),bn=JSON.parse(read("public/locales/bn.json"));
- for(const k of ["menu_customers","menu_billing_accounts","menu_network_olt","menu_reports","menu_support_operations","menu_resellers","menu_settings"]){
+ for(const k of ["menu_customers","payments","menu_accounts_expenses","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"]){
    assert.ok(en[k]&&bn[k],k);
  }
  assert.deepEqual(Object.keys(en).sort(),Object.keys(bn).sort());
  const rbac=read("public/js/rbac-sidebar.js");
- for(const k of ["menu_customers","menu_billing_accounts","menu_reports","menu_support_operations"]) assert.ok(rbac.includes(k),k);
- assert.ok(admin.includes("rbac-sidebar.js?v=sidebar-groups-20261215"));
+ for(const k of ["menu_customers","payments","menu_accounts_expenses","menu_reports","support","menu_stock_hr"]) assert.ok(rbac.includes(k),k);
+ assert.ok(read("views/admin.ejs").includes("rbac-sidebar.js?v=sidebar-2level-20261215"));
+ assert.ok(read("views/partials/admin-shell-close.ejs").includes("rbac-sidebar.js?v=sidebar-2level-20261215"));
 });

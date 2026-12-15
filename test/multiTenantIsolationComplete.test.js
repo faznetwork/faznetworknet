@@ -212,7 +212,7 @@ test("4. Admin UI renders 'ISP Admin' badge for tenant_admin, shows all ISP side
   assert.ok(html.includes('data-rbac-roles="super_admin,tenant_admin"'), "Audit Logs must be visible to tenant_admin");
   assert.ok(html.includes('data-rbac-roles="super_admin,tenant_admin,admin"'), "User & Reseller / POP menus must be visible to tenant_admin");
   // Verify core ISP sidebar sections exist in views/admin.ejs
-  for (const label of ["Report", "Payments", "General Settings", "Core System", "Hotspot", "Customer"]) {
+  for (const label of ["Reports", "Payments", "Settings", "Network", "OLT Management", "Hotspot", "Customers"]) {
     assert.ok(html.includes(label), `Admin sidebar must contain ${label}`);
   }
 });
