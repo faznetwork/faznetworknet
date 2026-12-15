@@ -262,7 +262,7 @@ test('referer fallback proxies css/js/api/cgi-bin/images with header/cookie/bina
     const redir = await call('/cgi-bin/login', { referer });
     assert.equal(redir.status, 302);
     assert.equal(redir.headers.location, '/remote-router/session/7/home', 'redirect stays in proxy');
-    assert.match(String(redir.headers['set-cookie']), /rr_7_sid=abc; Path=\/remote-router\/session\/7\//);
+    assert.match(String(redir.headers['set-cookie']), /^sid=abc; Path=\/remote-router\/session\/7\//);
     assert.ok(!/Domain=|Secure/.test(String(redir.headers['set-cookie'])));
 
     const png = await call('/images/logo.png', { referer });

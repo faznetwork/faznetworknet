@@ -27,21 +27,23 @@ test('header normalization: hop-by-hop/gzip stripped, panel cookies only', () =>
     'sid=router123; theme=dark');
   assert.equal(svc.stripPanelCookies('connect.sid=panel'), undefined);
   assert.equal(svc.stripPanelCookies(''), undefined);
-  // Cookie namespacing: only this session's rr_7_ cookies go to the
-  // router (prefix stripped); panel/Cloudflare/analytics never do.
+  // Cookie isolation by Path scoping: exact router cookie names are
+  // preserved (router JS reads document.cookie); panel/Cloudflare/
+  // analytics cookies are stripped; legacy v2.2 rr_<id>_ names are
+  // un-namespaced on the way through.
   assert.equal(
-    svc.extractRouterCookies('connect.sid=p; cf_clearance=c; __cf_bm=b; _ga=g; rr_7_sid=abc; rr_8_sid=other; rr_7_theme=dark', 7),
+    svc.forwardableRouterCookies('connect.sid=p; cf_clearance=c; __cf_bm=b; _ga=g; sid=abc; rr_7_theme=dark'),
     'sid=abc; theme=dark');
-  assert.equal(svc.extractRouterCookies('connect.sid=p; cf_clearance=c', 7), undefined);
-  assert.match(svc.rewriteSetCookie('sid=abc; Path=/; Secure', '/remote-router/session/7', 7),
-    /^rr_7_sid=abc; Path=\/remote-router\/session\/7\/$/);
+  assert.equal(svc.forwardableRouterCookies('connect.sid=p; cf_clearance=c'), undefined);
+  assert.match(svc.rewriteSetCookie('sid=abc; Path=/; Secure', '/remote-router/session/7'),
+    /^sid=abc; Path=\/remote-router\/session\/7\/$/);
   // Header whitelist: nothing but the minimal set reaches the router.
   const whitelisted = svc.buildRouterHeaders({
     method: 'GET', gatewayIp: '192.168.0.1', sessionId: 7,
     headers: {
       host: 'faznetwork.com', 'user-agent': 'Mozilla/5.0', accept: 'text/html',
       'accept-language': 'en', 'accept-encoding': 'gzip, br, zstd',
-      cookie: 'connect.sid=p; cf_clearance=c; rr_7_sid=abc',
+      cookie: 'connect.sid=p; cf_clearance=c; sid=abc',
       'x-forwarded-for': '1.2.3.4', 'cf-connecting-ip': '1.2.3.4',
       'sec-fetch-mode': 'navigate', 'upgrade-insecure-requests': '1',
       origin: 'https://faznetwork.com', referer: 'https://faznetwork.com/remote-router/session/7/',
@@ -191,7 +193,7 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
   });
   try {
     const referer = `http://127.0.0.1:${port}/remote-router/session/7/`;
-    const cookie = 'connect.sid=panel-secret; cf_clearance=cf-secret; rr_7_sid=router123';
+    const cookie = 'connect.sid=panel-secret; cf_clearance=cf-secret; sid=router123';
     const junk = { referer, cookie, 'x-forwarded-for': '1.2.3.4',
       'cf-connecting-ip': '1.2.3.4', 'sec-fetch-mode': 'navigate',
       'accept-encoding': 'gzip, br, zstd' };
@@ -210,7 +212,7 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
     const setCookie = [].concat(page.headers['set-cookie'] || []);
     assert.equal(setCookie.length, 2, 'both router cookies preserved');
     assert.ok(setCookie.every((c) => /Path=\/remote-router\/session\/7\//.test(c) && !/Secure/.test(c)));
-    // Router cookie round-trips (rr_7_ prefix stripped); panel and
+    // Router cookie round-trips with its exact name; panel and
     // Cloudflare cookies/headers never reach the mock router (the
     // 400 Bad Request cause on embedded router servers).
     assert.ok(seen.every((r) => r.headers.cookie === 'sid=router123'));
@@ -220,14 +222,14 @@ test('proxy: concurrent reload returns 200s with exact length and router cookies
     }
     assert.ok(!JSON.stringify(seen.map((r) => r.headers)).includes('panel-secret'));
     assert.ok(!JSON.stringify(seen.map((r) => r.headers)).includes('cf-secret'));
-    assert.ok(setCookie.some((c) => c.startsWith('rr_7_sid=router123')));
-    assert.ok(setCookie.some((c) => c.startsWith('rr_7_theme=dark')));
+    assert.ok(setCookie.some((c) => c.startsWith('sid=router123; Path=/remote-router/session/7/')));
+    assert.ok(setCookie.some((c) => c.startsWith('theme=dark; Path=/remote-router/session/7/')));
   } finally {
     await new Promise((r) => server.close(r));
   }
 });
 
-test('wiring: 15s keepalive, 16MB socket buffer, Android v2.2 concurrency + logo icon', () => {
+test('wiring: 15s keepalive, 16MB socket buffer, Android v2.3 concurrency + logo icon', () => {
   const root = path.join(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.match(server, /pingInterval:15000/);
@@ -257,10 +259,20 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.2 concurrency + logo
   assert.match(net, /ConnectionPool\(16/);
   assert.match(net, /maxRequestsPerHost = 32/);
   const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionCode 6/);
-  assert.match(gradle, /versionName '2\.2'/);
+  assert.match(gradle, /versionCode 7/);
+  assert.match(gradle, /versionName '2\.3'/);
   assert.match(gradle, /kotlinx-coroutines-android/);
-  // FM + Wi-Fi mark cropped from the supplied logo (wordmark removed).
+  // v2.3: clean typography (no monospace), dynamic helpline dial,
+  // header logo fitCenter + adjustViewBounds.
+  assert.ok(!main.includes('MONOSPACE'), 'no monospace typography');
+  for (const marker of ['#0F172A', '#475569', 'sans-serif-medium', 'adjustViewBounds = true',
+    'Helpline', 'হেল্পলাইন', 'ACTION_DIAL', 'helplineCard']) {
+    assert.ok(main.includes(marker), 'v2.3 marker: ' + marker);
+  }
+  assert.ok(fs.existsSync(path.join(root,
+    'android-remote-app/app/src/main/res/drawable/ic_phone.xml')));
+  // FM + Wi-Fi mark cropped from the supplied logo (wordmark removed),
+  // centered inside the 66dp adaptive-icon safe zone (264px of 432).
   assert.ok(fs.existsSync(path.join(root,
     'android-remote-app/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png')));
   assert.ok(!fs.existsSync(path.join(root,

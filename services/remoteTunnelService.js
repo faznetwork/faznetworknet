@@ -50,29 +50,34 @@ function stripPanelCookies(cookieHeader) {
     .filter((c) => !PANEL_COOKIE_NAMES.has(c.split('=')[0].trim()));
   return kept.length ? kept.join('; ') : undefined;
 }
-// Cookie isolation by namespacing: router Set-Cookie names are stored
-// in the admin browser as rr_<sessionId>_<name>. On the way back only
-// cookies with this session's prefix are forwarded (prefix stripped),
-// so panel/Cloudflare/analytics cookies (connect.sid, cf_*, __cf*,
-// _ga*) can never reach the router, and one session's router cookies
-// can never leak into another session or the panel.
-function routerCookiePrefix(sessionId) { return `rr_${Number(sessionId)}_`; }
-function extractRouterCookies(cookieHeader, sessionId) {
-  if (!cookieHeader || sessionId == null) return undefined;
-  const prefix = routerCookiePrefix(sessionId);
+// Cookie isolation by Path scoping, NOT name renaming: many routers
+// read their own session cookie via client-side JS (document.cookie),
+// so renaming it (the v2.2 rr_<sessionId>_ prefix) broke login — the
+// page never saw its session and looped back to the login screen.
+// Instead the router's EXACT cookie name/value is kept and Set-Cookie
+// Path is rewritten to /remote-router/<prefix>/ (see rewriteSetCookie),
+// so the browser only sends it back under that proxy path and router
+// JS can read it. Panel/Cloudflare/analytics cookies are stripped by
+// name before anything reaches the router. Legacy rr_<id>_ cookies
+// left in browsers by v2.2 are un-namespaced on the way through.
+const FOREIGN_COOKIE_RE = /^(connect\.sid|faz_customer_session|cf_.*|__cf.*|_ga.*|_gid|_gat.*)$/;
+function forwardableRouterCookies(cookieHeader) {
+  if (!cookieHeader) return undefined;
   const kept = [];
   for (const part of String(cookieHeader).split(';')) {
     const c = part.trim();
     const eq = c.indexOf('=');
     if (eq <= 0) continue;
-    const name = c.slice(0, eq).trim();
-    if (!name.startsWith(prefix)) continue;
-    const routerName = name.slice(prefix.length);
-    if (!routerName || /[\s;]/.test(routerName)) continue;
-    kept.push(`${routerName}=${c.slice(eq + 1)}`);
+    let name = c.slice(0, eq).trim();
+    if (!name || /[\s;]/.test(name) || FOREIGN_COOKIE_RE.test(name)) continue;
+    const legacy = name.match(/^rr_\d+_(.+)$/);
+    if (legacy) name = legacy[1];
+    kept.push(`${name}=${c.slice(eq + 1)}`);
   }
   return kept.length ? kept.join('; ') : undefined;
 }
+// Back-compat alias (v2.2 name); sessionId no longer namespaces names.
+function extractRouterCookies(cookieHeader) { return forwardableRouterCookies(cookieHeader); }
 // ONLY this whitelist is sent to the router. Embedded router HTTP
 // servers (TP-Link/Tenda/Mercusys/Netis/Huawei) have small header
 // buffers and answer 400 Bad Request when browser/Cloudflare/Express
@@ -96,7 +101,7 @@ function buildRouterHeaders({ method, headers, gatewayIp, sessionId } = {}) {
   if (['POST', 'PUT', 'PATCH'].includes(String(method || '').toUpperCase()) && src['content-type']) {
     out['content-type'] = cap(src['content-type'], 128);
   }
-  const cookie = extractRouterCookies(src.cookie, sessionId);
+  const cookie = forwardableRouterCookies(src.cookie);
   if (cookie) out.cookie = cookie;
   return out;
 }
@@ -183,20 +188,25 @@ async function preview({ code, wifiSsid, gatewayIp, deviceName, query, now = Dat
   // tenant's own row name / a neutral label, with no logo.
   let brandName = '';
   let logo = '';
+  let helpline = '';
   try {
     const loadBrand = brandLoader || ((tid) => require('./appSettings').getBrandSettings(tid));
     const brand = await loadBrand(s.tenant_id) || {};
     brandName = String(brand.company_name || '').trim();
     logo = String(brand.logo_url || '').trim();
-    if (Number(s.tenant_id) > 1 && brandName === 'FAZ NETWORK') { brandName = ''; logo = ''; }
-  } catch (_) { brandName = ''; logo = ''; }
+    // Dynamic helpline: the session tenant's configured support phone
+    // from Settings (root's own number for root sessions). A tenant
+    // with no number configured gets '' — never the root number.
+    helpline = String(brand.support_phone || '').trim().slice(0, 40);
+    if (Number(s.tenant_id) > 1 && brandName === 'FAZ NETWORK') { brandName = ''; logo = ''; helpline = ''; }
+  } catch (_) { brandName = ''; logo = ''; helpline = ''; }
   if (!brandName) {
     const rowName = String(s.tenant_name || '').trim();
     brandName = (rowName && !(Number(s.tenant_id) > 1 && rowName === 'FAZ NETWORK'))
       ? rowName
       : require('./tenantBrand').fallbackCompanyName('', { tenantId: s.tenant_id });
   }
-  return { tenantName: brandName, brandName, logoUrl: logo, logo_url: logo, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '', app_secret: appSecret };
+  return { tenantName: brandName, brandName, logoUrl: logo, logo_url: logo, helpline, support_phone: helpline, disclosureMinutes: 30, gatewayIp, wifiSsid: wifiSsid || '', app_secret: appSecret };
 }
 async function allow({ code, appSecret, query, now = Date.now() }) {
   const s = await findByCode(code, query);
@@ -337,24 +347,19 @@ function rewriteLocation(value, prefix, gatewayIp) {
   // the current proxied URL, which is already under the prefix.
   return value;
 }
-function rewriteSetCookie(value, prefix, sessionId) {
-  let s = String(value);
-  if (sessionId != null) {
-    // Namespace the cookie name for this session (see
-    // extractRouterCookies); already-namespaced names stay as-is.
-    const ns = routerCookiePrefix(sessionId);
-    s = s.replace(/^\s*([^=;\s]+)=/, (m, name) =>
-      (name.startsWith(ns) ? m : `${ns}${name}=`));
-  }
-  s = s.replace(/;\s*Domain=[^;]*/i, '');
-  // Secure cookies would never be sent back over the http proxy path.
+function rewriteSetCookie(value, prefix) {
+  // Exact router cookie name/value preserved (router JS reads it via
+  // document.cookie); isolation comes from Path scoping to the proxy
+  // prefix, with Domain/Secure stripped so the browser stores and
+  // returns it under /remote-router/... only.
+  let s = String(value).replace(/;\s*Domain=[^;]*/i, '');
   s = s.replace(/;\s*Secure\b/i, '');
   return /;\s*Path=/i.test(s)
     ? s.replace(/;\s*Path=[^;]*/i, `; Path=${prefix}/`)
     : `${s}; Path=${prefix}/`;
 }
 function rewriteBody(buf, contentType, prefix, gatewayIp) {
-  if (!/text\/html|javascript|text\/css/i.test(contentType || '')) return buf;
+  if (!/text\/html|javascript|text\/css|application\/json/i.test(contentType || '')) return buf;
   let s = buf.toString('utf8');
   if (gatewayIp) {
     // Absolute gateway URLs in links, form actions and JS fetches:
@@ -362,6 +367,17 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
     const gw = String(gatewayIp).replace(/\./g, '\\.');
     s = s.replace(new RegExp(`https?://${gw}(?::\\d+)?(?=/|["'\\s)<]|$)`, 'gi'), prefix);
     s = s.replace(new RegExp(`//${gw}(?::\\d+)?(?=/|["'\\s)<]|$)`, 'gi'), prefix);
+  }
+  if (/application\/json/i.test(contentType || '')) {
+    // AJAX login replies carry redirect/session URLs as JSON strings
+    // ("/dashboard", "/cgi-bin/luci/;stok=.../admin"): keep them under
+    // the proxy prefix or the browser leaves the tunnel after login.
+    // Only known router path shapes are rewritten, never arbitrary
+    // strings that happen to start with a slash.
+    const notPrefixJson = `(?!\/|${prefix.replace(/^\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\/?)`;
+    s = s.replace(new RegExp(`"\/${notPrefixJson}((?:cgi-bin|luci-static|webpages|api|dashboard|home|login|index|main)(?:[/?#;][^"]*)?)"`, 'gi'),
+      `"${prefix}/$1"`);
+    return Buffer.from(s);
   }
   // Root-relative href/src/action (quoted and unquoted) and srcset. The
   // negative lookahead stops a second prefix on URLs the gateway rewrite
@@ -378,4 +394,4 @@ function rewriteBody(buf, contentType, prefix, gatewayIp) {
   if (/text\/html/i.test(contentType) && !/<base/i.test(s)) s = s.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
   return Buffer.from(s);
 }
-module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, routerCookiePrefix, extractRouterCookies, buildRouterHeaders, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };
+module.exports = { PAIR_TTL_MS, SESSION_TTL_MS, MAX_BYTES, REQUEST_TIMEOUT_MS, KEEPALIVE_MS, RECONNECT_GRACE_MS, HOP_BY_HOP_HEADERS, sanitizeRelayHeaders, stripPanelCookies, forwardableRouterCookies, extractRouterCookies, buildRouterHeaders, generateCode, isPrivateGateway, resolveCustomer, createSession, preview, allow, stop, cleanupExpired, sessionByToken, attach, tunnelRequest, closeTunnel, tunnels, rewriteLocation, rewriteSetCookie, rewriteBody, sha };

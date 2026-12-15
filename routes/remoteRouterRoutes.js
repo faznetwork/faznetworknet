@@ -186,7 +186,7 @@ router.post('/remote-router/pair/stop', async (req, res) => {
 // Strict gates, all required: same-host Referer (and Origin when present),
 // admin role (adminOnly), session belongs to the request tenant, session
 // active. Anything else is refused, never served from the panel.
-const REFERER_FALLBACK_PREFIXES = ['/css/', '/js/', '/cgi-bin/', '/webpages/', '/luci-static/', '/api/', '/images/', '/img/', '/assets/', '/fonts/', '/static/', '/html/'];
+const REFERER_FALLBACK_PREFIXES = ['/css/', '/js/', '/cgi-bin/', '/webpages/', '/luci-static/', '/api/', '/images/', '/img/', '/assets/', '/fonts/', '/static/', '/html/', '/dashboard', '/home', '/main'];
 const REFERER_SESSION_RE = /^\/remote-router\/session\/(\d+)(?:\/|$)/;
 const REFERER_TOKEN_RE = /^\/remote-router\/([^/]+)(?:\/|$)/;
 const REFERER_RESERVED = new Set(['session', 'pair', 'admin']);
@@ -211,7 +211,7 @@ function parseRefererSession(req) {
   return null;
 }
 
-const REFERER_FALLBACK_EXACT = new Set(['/', '/index.html', '/login.html', '/home.html', '/main.html', '/favicon.ico']);
+const REFERER_FALLBACK_EXACT = new Set(['/', '/index.html', '/login.html', '/home.html', '/main.html', '/dashboard.html', '/login', '/index', '/favicon.ico']);
 function refererFallbackTarget(req) {
   const pathOnly = String(req.path || String(req.url || '').split('?')[0] || '');
   if (!REFERER_FALLBACK_EXACT.has(pathOnly)
@@ -243,20 +243,38 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
     // (connect.sid, cf_*, X-Forwarded-*, Sec-Fetch-*, br/zstd...).
     // Host is strictly the gateway; Origin/Referer are rewritten to
     // the gateway; router cookies round-trip via the rr_<sessionId>_
-    // namespace so panel cookies never reach the router.
+    // Path scoping (exact cookie names) so panel cookies never reach
+    // the router and router JS can read its own session cookie.
     const headers = svc.buildRouterHeaders({
       method: req.method, headers: req.headers,
       gatewayIp: session.gateway_ip, sessionId: session.id,
     });
-    const body = ['GET', 'HEAD'].includes(req.method) ? null
-      : (Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
+    // Exact raw POST/PUT bytes: /remote-router is mounted with
+    // express.raw BEFORE the global json/urlencoded parsers (server.js)
+    // and the referer fallback captures raw too, so a router login form
+    // body arrives here untouched. If a parser ever ran first, rebuild
+    // the exact form encoding instead of JSON-stringifying it (that
+    // silently broke router logins).
+    let body = null;
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      if (Buffer.isBuffer(req.body)) body = req.body;
+      else if (typeof req.body === 'string') body = Buffer.from(req.body);
+      else if (req.body && typeof req.body === 'object' && Object.keys(req.body).length) {
+        body = Buffer.from(/x-www-form-urlencoded/i.test(req.headers['content-type'] || '')
+          ? new URLSearchParams(req.body).toString()
+          : JSON.stringify(req.body));
+      } else body = Buffer.alloc(0);
+      // Exact length of the relayed body (Android/OkHttp sets its own
+      // on the wire; this keeps the tunnel payload self-describing).
+      headers['content-length'] = String(body.length);
+    }
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
     const out = await tunnelRequest(session, { method: req.method, path, headers, body });
     const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();
       if (lk === 'location') res.setHeader(k, svc.rewriteLocation(v, prefix, session.gateway_ip));
-      else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix, session.id)));
+      else if (lk === 'set-cookie') res.setHeader(k, (Array.isArray(v) ? v : [v]).map((c) => svc.rewriteSetCookie(c, prefix)));
       else res.setHeader(k, v);
     }
     const buf = svc.rewriteBody(Buffer.from(out.body || '', 'base64'), outHeaders['content-type'] || outHeaders['Content-Type'], prefix, session.gateway_ip);

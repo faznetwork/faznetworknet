@@ -11,5 +11,19 @@
         <item name="android:navigationBarColor">#F3F6FA</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">#F3F6FA</item>
+        <!-- Clean natural typography matching the web panel -->
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#475569</item>
+    </style>
+    <style name="TextAppearance.FAZCare.Heading" parent="android:TextAppearance">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">#0F172A</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+    <style name="TextAppearance.FAZCare.Body" parent="android:TextAppearance">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">#475569</item>
+        <item name="android:textSize">14sp</item>
     </style>
 </resources>

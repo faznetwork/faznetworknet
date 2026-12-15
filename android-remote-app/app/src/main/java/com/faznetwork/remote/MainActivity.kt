@@ -28,9 +28,11 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * FAZ Care — Material 3 branded UI (v2.2). Views are built in code so
+ * FAZ Care — Material 3 branded UI (v2.3). Views are built in code so
  * the bn/en toggle can rebuild the current screen instantly; the
- * networking, pairing and consent logic is unchanged from v2.1.
+ * networking, pairing and consent logic is unchanged. Clean natural
+ * typography matching the web panel (sans-serif 400/500, #0F172A
+ * headings, #475569 secondary) and a dynamic helpline row.
  * Design: deep navy-to-blue gradient header with the FM+Wi-Fi logo,
  * soft-slate background, elevated 18dp rounded cards, status pills.
  */
@@ -42,6 +44,9 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private var code = ""; private var appSecret = ""
     private var ispName = "ISP"
+    // Dynamic helpline from the pairing API (session tenant's
+    // configured support phone); empty until preview, never hardcoded.
+    private var helpline = ""
     private var consentChecked = false
     private var codeDraft = ""
     private var codeInputRef: EditText? = null
@@ -57,8 +62,8 @@ class MainActivity : Activity() {
     private val navyBlue = Color.parseColor("#103A71")
     private val primaryBlue = Color.parseColor("#0B57D0")
     private val slateBg = Color.parseColor("#F3F6FA")
-    private val ink = Color.parseColor("#0F1E33")
-    private val muted = Color.parseColor("#5B6B7F")
+    private val ink = Color.parseColor("#0F172A")
+    private val muted = Color.parseColor("#475569")
     private val green = Color.parseColor("#137333")
     private val greenBg = Color.parseColor("#E6F4EA")
     private val amber = Color.parseColor("#B06000")
@@ -124,10 +129,13 @@ class MainActivity : Activity() {
         GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
             cornerRadius = dp(radiusDp).toFloat()
         }
+    // Clean natural hierarchy matching the web panel: sans-serif 400
+    // body / 500 headings, no monospace, no letter-spacing tricks.
     private fun text(s: String, size: Float = 15f, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
             text = s; textSize = size; setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+            typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                       else Typeface.create("sans-serif", Typeface.NORMAL)
         }
     private fun card(top: Int = 16): Pair<MaterialCardView, LinearLayout> {
         val inner = LinearLayout(this).apply {
@@ -151,7 +159,7 @@ class MainActivity : Activity() {
         }
         return TextView(this).apply {
             text = label; textSize = 12f; setTextColor(fg)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             background = rounded(bg, 999)
             setPadding(dp(12), dp(5), dp(12), dp(5))
         }
@@ -202,6 +210,8 @@ class MainActivity : Activity() {
         logoBox.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_launcher_foreground)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)
         })
         header.addView(logoBox)
@@ -256,7 +266,7 @@ class MainActivity : Activity() {
         })
         titleRow.addView(TextView(this).apply {
             text = t("Refresh", "আবার দেখুন"); textSize = 13.5f; setTextColor(primaryBlue)
-            setTypeface(typeface, Typeface.BOLD); setPadding(dp(10), dp(6), dp(2), dp(6))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(dp(10), dp(6), dp(2), dp(6))
             setOnClickListener {
                 codeInputRef?.let { codeDraft = it.text.toString() }
                 when (screen) {
@@ -342,6 +352,44 @@ class MainActivity : Activity() {
         return cardView
     }
 
+    /** Dynamic helpline row: shown once preview returns the tenant's
+     *  configured support phone; 1-tap dial, never hardcoded. */
+    private fun helplineCard(): MaterialCardView? {
+        val number = helpline.trim()
+        if (number.isEmpty()) return null
+        val (cardView, inner) = card()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(iconBadge(R.drawable.ic_phone, primaryBlue, Color.parseColor("#E8F0FE")))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
+        }
+        col.addView(text(t("Helpline", "হেল্পলাইন"), 15f, ink, bold = true))
+        col.addView(text(number, 13.5f, muted).apply { layoutParams = lp(top = 2) })
+        row.addView(col)
+        row.addView(MaterialButton(this).apply {
+            text = t("Call", "কল করুন"); textSize = 14f; isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = gradient(intArrayOf(primaryBlue, navyBlue), 999)
+            backgroundTintList = null
+            cornerRadius = dp(999); insetTop = 0; insetBottom = 0
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            layoutParams = LinearLayout.LayoutParams(-2, dp(40))
+            setOnClickListener {
+                val dial = number.filter { it.isDigit() || it == '+' }
+                if (dial.isNotEmpty()) {
+                    try { startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$dial"))) }
+                    catch (_: Exception) {}
+                }
+            }
+        })
+        inner.addView(row)
+        return cardView
+    }
+
     private fun showCodeScreen() {
         screen = "code"
         scaffold()
@@ -358,9 +406,9 @@ class MainActivity : Activity() {
             setHintTextColor(Color.parseColor("#9FB0C3"))
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(InputFilter.LengthFilter(6))
-            textSize = 34f; gravity = Gravity.CENTER
-            typeface = Typeface.MONOSPACE
-            letterSpacing = 0.35f
+            textSize = 32f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = 0.12f
             setTextColor(ink)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             background = rounded(Color.parseColor("#F8FAFC"), 14,
@@ -407,6 +455,7 @@ class MainActivity : Activity() {
             }
         })
         content.addView(codeCard)
+        helplineCard()?.let { content.addView(it) }
         content.addView(privacyCard())
     }
 
@@ -443,6 +492,7 @@ class MainActivity : Activity() {
             if (json == null) { toast(err ?: "Error"); return@postJson }
             appSecret = json.optString("app_secret")
             ispName = json.optString("tenantName", "ISP")
+            helpline = json.optString("helpline", json.optString("support_phone", ""))
             showConsent(ispName)
         }
     }
@@ -472,6 +522,7 @@ class MainActivity : Activity() {
             setOnClickListener { showCodeScreen() }
         })
         content.addView(cardView)
+        helplineCard()?.let { content.addView(it) }
     }
     private fun allow() {
         val body = JSONObject().put("code", code).put("app_secret", appSecret)
@@ -502,7 +553,7 @@ class MainActivity : Activity() {
         inner.addView(headRow)
 
         val timer = text("30:00", 44f, navy, bold = true).apply {
-            gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
             layoutParams = lp(top = 20)
         }
         inner.addView(timer)
@@ -517,6 +568,7 @@ class MainActivity : Activity() {
             setOnClickListener { stopSession() }
         })
         content.addView(cardView)
+        helplineCard()?.let { content.addView(it) }
         content.addView(diagnosticsCard())
 
         val tick = object : Runnable {

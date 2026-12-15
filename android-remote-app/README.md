@@ -1,4 +1,4 @@
-# FAZ Care (Android) — v2.2
+# FAZ Care (Android) — v2.3
 
 Customer app for the remote-router tunnel (Phase 1, PR #390). The customer
 reads the consent text (Bangla/English) on the main screen, ticks
@@ -42,6 +42,10 @@ Status lines (Wi-Fi / gateway / upstream / tunnel) are shown throughout.
   socket.io buffer is 16MB so a large router asset cannot kill the
   socket. Launcher icon is the FM + Wi-Fi mark cropped from the FAZ
   NETWORK logo with the wordmark removed, on deep navy.
+- v2.3: launcher logo inside the 66dp adaptive-icon safe zone,
+  clean sans-serif typography matching the web panel (no monospace),
+  dynamic Helpline row with 1-tap dial from the pairing API (tenant
+  support phone from Settings, never hardcoded).
 - v2.2: Material 3 branded UI (navy gradient header with FM+Wi-Fi
   logo, EN/বাংলা pill toggle, slate background, 18dp elevated cards,
   network diagnostics with Ready/Action-needed/Offline pills, large
