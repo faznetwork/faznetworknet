@@ -183,16 +183,6 @@
                             <li><a href="/admin/olt/topology"><i class="bi bi-bezier2 me-2"></i><span data-key="fiber_topology">Fiber Topology</span></a></li>
                         </ul>
                     </li>
-                    <li>
-                        <button class="dropdown-toggle" onclick="toggleSubmenu(event, this)">
-                            <i class="bi bi-activity"></i> <span data-key="monitor">Monitor</span>
-                            <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
-                        </button>
-                        <ul class="submenu">
-                            <li><a href="/admin/monitor/usage"><span data-key="usage">Usage</span></a></li>
-                            <li><a href="/admin/monitor/online"><span data-key="online">Online</span></a></li>
-                        </ul>
-                    </li>
                     <li><a href="/admin/network/diagram"><span data-key="network_diagram">Network Diagram</span></a></li>
                     <li><a href="/admin/network/maps"><i class="bi bi-map me-2"></i><span data-key="google_map">Google Maps</span></a></li>
                 </ul>
@@ -203,7 +193,7 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/reports/usage" data-rbac-roles="super_admin,tenant_admin,admin,staff"><i class="bi bi-graph-up-arrow me-2"></i><span data-key="usage_analytics">Usage Analytics</span></a></li>
+                    <li><a href="/admin/reports/usage" data-rbac-roles="super_admin,tenant_admin,admin,staff"><i class="bi bi-graph-up-arrow me-2"></i><span data-key="usage_analytics">Data Usage Report</span></a></li>
                     <li><a href="/admin/reports/growth-churn"><i class="bi bi-graph-down-arrow me-2"></i><span data-key="growth_churn_report">Growth / Churn</span></a></li>
                     <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
                     <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
@@ -1361,7 +1351,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-    <script src="/js/admin-app.js?v=olt-vlan-20261215"></script>
+    <script src="/js/admin-app.js?v=data-usage-report-20261215"></script>
     <script src="/js/rbac-sidebar.js?v=sidebar-groups-20261215" defer></script>
     
 
