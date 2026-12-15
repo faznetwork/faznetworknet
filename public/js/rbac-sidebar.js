@@ -7,11 +7,11 @@
   // English label kept as fallback. 'accounts' included for admin: the
   // /admin/accounts route + GL API allow admin, so hiding the menu broke it.
   const allowedTopMenuKeys=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['dashboard','menu_customers','menu_billing_accounts','menu_reports','menu_support_operations','staff_management'])
-    :new Set(['dashboard','menu_customers','menu_reports','menu_support_operations']);
+    ?new Set(['dashboard','menu_customers','payments','menu_accounts_expenses','menu_reports','support','menu_stock_hr','staff_management'])
+    :new Set(['dashboard','menu_customers','menu_reports','support','menu_stock_hr']);
   const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['Dashboard','Customers','Billing & Accounts','Reports','Support & Operations','Staff Management'])
-    :new Set(['Dashboard','Customers','Reports','Support & Operations']);
+    ?new Set(['Dashboard','Customers','Payments','Accounts & Expenses','Reports','Support','Stock & HR','Staff Management'])
+    :new Set(['Dashboard','Customers','Reports','Support','Stock & HR']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function applyRoleNavigation(){
     document.querySelectorAll('#sidebar > .sidebar-menu > .menu-item').forEach(item=>{
