@@ -139,6 +139,7 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 6 clean ISP sub-
   assert.ok(accJs.includes('id="revPrint"'), "accounts.js must include Print button in Income / Revenue");
   assert.ok(accJs.includes('id="accTaxForm"'), "accounts.js must include Manual VAT Rate form in #vat-return");
   assert.ok(accJs.includes('id="accTaxHotspot"'), "accounts.js must include Include Hotspot in VAT toggle");
+  assert.ok(accJs.includes('id="accVatRecalc"'), "accounts.js must render Recalculate from Effective Date button");
   assert.ok(accJs.includes("gl2100NetPayableCents"), "accounts.js must display GL 2100 reconciliation");
   assert.ok(accJs.includes('titleEl.setAttribute("data-key", titleKey)'), "accounts.js must sync data-key on #accSectionTitle so FazI18n.apply never overwrites heading");
   assert.ok(accJs.includes('"vat-return": ["vat_return", "VAT Return"'), "accounts.js must map #vat-return heading to vat_return key");

@@ -509,7 +509,7 @@
               '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxEff">' + esc(t("tax_effective_from", "Effective from")) + '</label><input id="accTaxEff" type="date" class="form-control form-control-sm" value="' + esc(effFrom) + '"></div>' +
               '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxReg">' + esc(t("tax_vat_reg_no", "VAT Reg. No.")) + '</label><input id="accTaxReg" class="form-control form-control-sm" maxlength="60" value="' + esc(vatReg) + '"></div>' +
               '<div class="col-12 col-md-3"><div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="accTaxHotspot"' + (incHs ? " checked" : "") + '><label class="form-check-label small" for="accTaxHotspot">' + esc(t("accounts_include_hotspot_vat", "Include Hotspot in VAT")) + "</label></div></div>" +
-              '<div class="col-12 d-flex align-items-center gap-2"><button type="submit" class="btn btn-success btn-sm" id="accTaxSave"><i class="bi bi-check2-circle me-1"></i>' + esc(t("tax_save", "Save VAT Settings")) + '</button><span id="accTaxMsg" class="small" role="status" aria-live="polite"></span></div>' +
+              '<div class="col-12 d-flex flex-wrap align-items-center gap-2"><button type="submit" class="btn btn-success btn-sm" id="accTaxSave"><i class="bi bi-check2-circle me-1"></i>' + esc(t("tax_save", "Save VAT Settings")) + '</button><button type="button" class="btn btn-outline-primary btn-sm" id="accVatRecalc"><i class="bi bi-arrow-repeat me-1"></i>' + esc(t("vat_recalculate", "Recalculate from Effective Date")) + '</button><span id="accTaxMsg" class="small" role="status" aria-live="polite"></span></div>' +
             "</form>" +
           "</div>";
       } else {
@@ -520,9 +520,22 @@
       if (taxForm) {
         const recalcBtn = document.getElementById("accVatRecalc");
         if (recalcBtn) recalcBtn.onclick = async () => {
+          const msg = document.getElementById("accTaxMsg");
           recalcBtn.disabled = true;
-          try { await api("/api/reports/vat-return/recalculate", { method: "POST", body: "{}" }); taxSettingsCache = null; await load(renderSeq); }
-          catch (e) { alert(e.message); recalcBtn.disabled = false; }
+          if (msg) { msg.className = "small text-secondary"; msg.textContent = "Recalculating…"; }
+          try {
+            const res = await api("/api/reports/vat-return/recalculate", { method: "POST", body: "{}" });
+            taxSettingsCache = null;
+            await load(renderSeq);
+            const msgAfter = document.getElementById("accTaxMsg");
+            if (msgAfter) {
+              msgAfter.className = "small text-success fw-semibold";
+              msgAfter.textContent = "Recalculated " + Number(res.invoicesUpdated || 0) + " invoice(s) & " + Number(res.glUpdated || 0) + " GL entry(s).";
+            }
+          } catch (e) {
+            if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Recalculate failed."; }
+            recalcBtn.disabled = false;
+          }
         };
         taxForm.onsubmit = async (ev) => {
           ev.preventDefault();
