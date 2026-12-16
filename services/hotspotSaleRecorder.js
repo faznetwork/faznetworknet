@@ -41,6 +41,7 @@ async function recordHotspotVoucherSale(query, {
   rawSms = "",
   claimedBy = "",
   complimentary = false,
+  channel,
   tenantId
 } = {}) {
   const id = Number(voucherId);
@@ -95,7 +96,7 @@ async function recordHotspotVoucherSale(query, {
     "UPDATE hotspot_vouchers SET transaction_id=$1::bigint,updated_at=NOW() WHERE id=$2::bigint AND transaction_id IS NULL",
     [transactionId, id]
   );
-  void (()=>{try{const gl=require("./glService");return gl.postSafely(gl.paymentEntry({tenantId:tid,sourceId:"trx:"+trxId,amount,channel:"cash",hotspot:true}));}catch(_){}})();
+  void (()=>{try{const gl=require("./glService");return gl.postSafely(gl.paymentEntry({tenantId:tid,sourceId:"trx:"+trxId,amount,channel:channel||(saleType==="manual"?"cash":"cash"),hotspot:true}));}catch(_){}})();
   return { recorded: true, reason: "recorded", transactionId, trxId };
 }
 
