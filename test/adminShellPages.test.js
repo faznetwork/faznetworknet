@@ -54,7 +54,7 @@ test('accounts tabs sync hash for sidebar active state and browser back', () => 
   const js = read('public/js/accounts.js');
   assert.ok(js.includes('history.pushState(null, "", "#" + tab)'));
   assert.ok(js.includes('addEventListener("hashchange"'));
-  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=accounts-hash-20261216'));
+  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=accounts-5item-20261216'));
 });
 
 test('rbac sidebar: admin role keeps Accounts menu, matched by data-key', () => {

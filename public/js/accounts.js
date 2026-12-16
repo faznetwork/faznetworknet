@@ -1,5 +1,7 @@
 "use strict";
-/* Unified Accounts & Expenses UI. Dark-safe Bootstrap classes; labels via FazI18n/locales. */
+/* Unified 5-item Accounts & Expenses UI.
+   Sections: #dashboard, #revenue, #expenses, #handover, #ledger
+   (with 4 accounting sub-tabs inside #ledger: journal, chart, reports, period). */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let dict = null;
@@ -39,9 +41,14 @@
     if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
     return j;
   };
+
+  const titleEl = document.getElementById("accSectionTitle");
+  const subtitleEl = document.getElementById("accSectionSubtitle");
+  const tabsEl = document.getElementById("accTabs");
   const content = document.getElementById("accContent");
   const metricsEl = document.getElementById("accMetrics");
   const filtersEl = document.getElementById("accFilters");
+
   const table = (head, rows, emptyMsg) =>
     '<div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr>' +
     head.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
@@ -74,21 +81,23 @@
     URL.revokeObjectURL(a.href);
   }
 
+  let renderSeq = 0;
+
   /* 1. Unified Dashboard */
-  async function dashboard() {
+  async function dashboard(seq) {
     filtersEl.innerHTML =
-      '<span class="text-secondary small me-auto">' + esc(t("accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable.")) + "</span>" +
-      '<button type="button" class="btn btn-outline-secondary btn-sm" id="accBackfill">' +
+      '<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" id="accBackfill">' +
       esc(t("accounts_backfill", "Backfill from payments & expenses")) + "</button>";
     document.getElementById("accBackfill").onclick = async (ev) => {
       ev.target.disabled = true;
       try {
         const r = await api("/api/accounts/backfill", { method: "POST", body: "{}" });
         alert(t("accounts_backfill_done", "Backfill done") + ": " + r.payments + " / " + r.expenses);
-        dashboard().catch(fail);
+        dashboard(renderSeq).catch(fail);
       } catch (e) { alert(e.message); ev.target.disabled = false; }
     };
     const { dashboard: d } = await api("/api/accounts/dashboard");
+    if (seq !== renderSeq) return;
     metricsEl.innerHTML =
       metric(t("accounts_month_income", "Month income"), money(d.monthIncomeCents),
         "PPPoE " + money(d.monthPppoeIncomeCents) + " · Hotspot " + money(d.monthHotspotIncomeCents)) +
@@ -115,8 +124,8 @@
       );
   }
 
-  /* 2. Revenue / Income (Combined PPPoE + Hotspot with clean Package Breakdown) */
-  async function revenue() {
+  /* 2. Income / Revenue (Combined PPPoE + Hotspot with clean Package Breakdown) */
+  async function revenue(seq) {
     filtersEl.innerHTML =
       '<input type="date" class="form-control" style="max-width:165px" id="revFrom" aria-label="From date">' +
       '<input type="date" class="form-control" style="max-width:165px" id="revTo" aria-label="To date">' +
@@ -137,13 +146,14 @@
       '<button type="button" class="btn btn-primary" id="revApply">' + esc(t("accounts_apply", "Apply")) + "</button>" +
       '<button type="button" class="btn btn-outline-secondary" id="revCsv"><i class="bi bi-download me-1"></i>CSV</button>';
 
-    const load = async () => {
+    const load = async (mySeq) => {
       const q = new URLSearchParams();
       [["from", "revFrom"], ["to", "revTo"], ["service", "revService"], ["method", "revMethod"], ["category", "revCategory"]].forEach(([k, id]) => {
         const v = document.getElementById(id)?.value;
         if (v && v !== "all") q.set(k, v);
       });
       const d = await api("/api/reports/collection?" + q.toString());
+      if (mySeq !== renderSeq) return;
       const s = d.summary || {};
       const pb = Array.isArray(d.packageBreakdown) ? d.packageBreakdown : [];
       metricsEl.innerHTML =
@@ -171,7 +181,7 @@
           [t("accounts_date", "Date & Time"), t("accounts_customer", "Customer / Username"), t("accounts_package", "Package"), t("accounts_amount", "Amount"), t("accounts_method", "Method"), t("accounts_origin", "Origin"), "TrxID"],
           (d.rows || []).map((r) => [
             esc(fmtDt(r.created_at)),
-            "<strong>" + esc(r.customer_name) + "</strong><br><small class=\"text-secondary\">" + esc(r.matched_username || r.sender_phone || "") + "</small>",
+            "<strong>" + esc(r.customer_name) + '</strong><br><small class="text-secondary">' + esc(r.matched_username || r.sender_phone || "") + "</small>",
             esc(r.purpose),
             "<strong>" + esc(moneyTk(r.amount)) + "</strong>",
             '<span class="badge text-bg-secondary">' + esc(r.channel) + "</span>",
@@ -182,15 +192,15 @@
         );
       content.innerHTML = pbHtml + ledgerHtml;
     };
-    document.getElementById("revApply").onclick = () => load().catch(fail);
-    document.getElementById("revService").onchange = () => load().catch(fail);
-    document.getElementById("revMethod").onchange = () => load().catch(fail);
-    document.getElementById("revCategory").onchange = () => load().catch(fail);
+    document.getElementById("revApply").onclick = () => load(renderSeq).catch(fail);
+    document.getElementById("revService").onchange = () => load(renderSeq).catch(fail);
+    document.getElementById("revMethod").onchange = () => load(renderSeq).catch(fail);
+    document.getElementById("revCategory").onchange = () => load(renderSeq).catch(fail);
     document.getElementById("revCsv").onclick = () => {
       const tables = content.querySelectorAll("table");
-      exportCsv("revenue-income.csv", tables[1] || tables[0]);
+      exportCsv("income-revenue.csv", tables[1] || tables[0]);
     };
-    await load();
+    await load(seq);
   }
 
   /* 3. Expenses (Standalone Expense Sheet with VAT preservation + CSV) */
@@ -243,7 +253,7 @@
         if (window.bootstrap && window.bootstrap.Modal) {
           window.bootstrap.Modal.getInstance(document.getElementById("accExpenseModal"))?.hide();
         }
-        if (typeof reloadExpenses === "function") await reloadExpenses();
+        if (typeof reloadExpenses === "function") await reloadExpenses(renderSeq);
       } catch (e) {
         alert(e.message);
       } finally {
@@ -252,7 +262,7 @@
     });
   }
 
-  async function expenses() {
+  async function expenses(seq) {
     filtersEl.innerHTML =
       '<input type="date" class="form-control" style="max-width:165px" id="expFrom" aria-label="From date">' +
       '<input type="date" class="form-control" style="max-width:165px" id="expTo" aria-label="To date">' +
@@ -270,7 +280,7 @@
       '<button type="button" class="btn btn-success ms-auto" id="expAddBtn"><i class="bi bi-plus-lg me-1"></i>' + esc(t("add_expenses", "Add Expense")) + "</button>" +
       '<button type="button" class="btn btn-outline-secondary" id="expCsv"><i class="bi bi-download me-1"></i>CSV</button>';
 
-    const load = async () => {
+    const load = async (mySeq) => {
       const q = new URLSearchParams();
       const f = document.getElementById("expFrom")?.value;
       const to = document.getElementById("expTo")?.value;
@@ -279,6 +289,7 @@
       if (to) q.set("to", to);
       if (cat && cat !== "all") q.set("category", cat);
       const d = await api("/api/reports/expenses" + (q.toString() ? "?" + q.toString() : ""));
+      if (mySeq !== renderSeq) return;
       const s = d.summary || {};
       metricsEl.innerHTML =
         metric(t("accounts_month_expense", "Expense This Month"), moneyTk(s.month_expense)) +
@@ -307,17 +318,17 @@
       content.querySelectorAll("[data-exp-del]").forEach((b) => {
         b.onclick = async () => {
           if (!confirm(t("accounts_delete_expense_confirm", "Delete this expense record?"))) return;
-          try { await api("/api/reports/expenses/" + encodeURIComponent(b.dataset.expDel), { method: "DELETE" }); await load(); }
+          try { await api("/api/reports/expenses/" + encodeURIComponent(b.dataset.expDel), { method: "DELETE" }); await load(renderSeq); }
           catch (e) { alert(e.message); }
         };
       });
     };
     reloadExpenses = load;
-    document.getElementById("expApply").onclick = () => load().catch(fail);
-    document.getElementById("expCat").onchange = () => load().catch(fail);
+    document.getElementById("expApply").onclick = () => load(renderSeq).catch(fail);
+    document.getElementById("expCat").onchange = () => load(renderSeq).catch(fail);
     document.getElementById("expAddBtn").onclick = () => openExpenseModal(null);
     document.getElementById("expCsv").onclick = () => exportCsv("expense-sheet.csv");
-    await load();
+    await load(seq);
     const qs = new URLSearchParams(location.search);
     if (qs.get("action") === "add") {
       openExpenseModal(null);
@@ -326,12 +337,12 @@
   }
 
   /* 4. Staff Cash Handover */
-  async function handovers() {
+  async function handover(seq) {
     filtersEl.innerHTML =
-      '<span class="text-secondary small me-auto">' + esc(t("accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office.")) + "</span>" +
-      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hoRefresh"><i class="bi bi-arrow-clockwise me-1"></i>' + esc(t("refresh", "Refresh")) + "</button>";
-    const load = async () => {
+      '<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" id="hoRefresh"><i class="bi bi-arrow-clockwise me-1"></i>' + esc(t("refresh", "Refresh")) + "</button>";
+    const load = async (mySeq) => {
       const d = await api("/api/reports/cash-handovers");
+      if (mySeq !== renderSeq) return;
       const tot = d.totals || {};
       metricsEl.innerHTML =
         metric(t("accounts_cash_collected", "Cash Collected"), moneyTk(tot.total_collected),
@@ -401,7 +412,7 @@
                 referenceNote: document.getElementById("hoNote").value
               })
             });
-            await load();
+            await load(renderSeq);
           } catch (e) { alert(e.message); if (btn) btn.disabled = false; }
         };
       }
@@ -409,23 +420,24 @@
         b.onclick = async () => {
           if (!confirm(t("accounts_verify_confirm", "Verify and settle this cash handover?"))) return;
           b.disabled = true;
-          try { await api("/api/reports/cash-handovers/" + encodeURIComponent(b.dataset.hoVerify) + "/verify", { method: "POST", body: "{}" }); await load(); }
+          try { await api("/api/reports/cash-handovers/" + encodeURIComponent(b.dataset.hoVerify) + "/verify", { method: "POST", body: "{}" }); await load(renderSeq); }
           catch (e) { alert(e.message); b.disabled = false; }
         };
       });
     };
-    document.getElementById("hoRefresh").onclick = () => load().catch(fail);
-    await load();
+    document.getElementById("hoRefresh").onclick = () => load(renderSeq).catch(fail);
+    await load(seq);
   }
 
-  /* 5. Journal */
-  async function journal() {
+  /* 5. Accounting Ledger sub-views (Journal / Chart / Financial Reports / Period Close) */
+  async function journal(seq) {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
       '<input class="form-control" style="max-width:220px" id="accSearch" placeholder="' + esc(t("accounts_search", "Search memo / source")) + '">';
-    const load = async () => {
+    const load = async (mySeq) => {
       const s = document.getElementById("accSearch").value;
       const { entries } = await api("/api/accounts/journal?limit=100" + range() + (s ? "&search=" + encodeURIComponent(s) : ""));
+      if (mySeq !== renderSeq) return;
       content.innerHTML = table(
         [t("accounts_date", "Date"), t("accounts_source", "Source"), t("accounts_memo", "Memo"),
          t("accounts_lines", "Lines"), t("accounts_amount", "Amount"), ""],
@@ -440,18 +452,18 @@
         ]));
       content.querySelectorAll("[data-reverse]").forEach((b) => b.onclick = async () => {
         if (!confirm(t("accounts_reverse_confirm", "Post a reversing entry for this journal entry?"))) return;
-        try { await api("/api/accounts/journal/" + b.dataset.reverse + "/reverse", { method: "POST", body: "{}" }); load(); }
+        try { await api("/api/accounts/journal/" + b.dataset.reverse + "/reverse", { method: "POST", body: "{}" }); load(renderSeq); }
         catch (e) { alert(e.message); }
       });
     };
-    document.getElementById("accApply").onclick = () => load().catch(fail);
-    await load();
+    document.getElementById("accApply").onclick = () => load(renderSeq).catch(fail);
+    await load(seq);
   }
 
-  /* 6. Chart of Accounts */
-  async function chart() {
+  async function chart(seq) {
     metricsEl.innerHTML = ""; filtersEl.innerHTML = "";
     const { accounts } = await api("/api/accounts/chart");
+    if (seq !== renderSeq) return;
     const types = ["asset", "liability", "equity", "income", "expense"];
     content.innerHTML = types.map((type) => {
       const rows = accounts.filter((a) => a.type === type);
@@ -462,8 +474,7 @@
     }).join("");
   }
 
-  /* 7. Financial Reports */
-  async function reports() {
+  async function reports(seq) {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
       '<select class="form-select" style="max-width:180px" id="accKind">' +
@@ -472,10 +483,11 @@
       '<select class="form-select" style="max-width:150px" id="accBasis"><option value="cash">' +
       esc(t("accounts_basis_cash", "Cash basis")) + '</option><option value="accrual">' +
       esc(t("accounts_basis_accrual", "Accrual basis")) + "</option></select>";
-    const load = async () => {
+    const load = async (mySeq) => {
       const kind = document.getElementById("accKind").value;
       const basis = document.getElementById("accBasis").value;
       const { report: r } = await api("/api/accounts/reports/" + kind + "?basis=" + basis + range());
+      if (mySeq !== renderSeq) return;
       if (kind === "aging") {
         content.innerHTML = table([t("accounts_bucket", "Due bucket"), t("accounts_customers", "Customers"), t("accounts_amount", "Amount")],
           r.ar.map((b) => [esc(b.bucket), esc(b.customers), esc(money(b.amountCents))])
@@ -497,62 +509,110 @@
           t("accounts_debit", "Debit"), t("accounts_credit", "Credit")], rows);
       }
     };
-    document.getElementById("accApply").onclick = () => load().catch(fail);
-    document.getElementById("accKind").onchange = () => load().catch(fail);
-    document.getElementById("accBasis").onchange = () => load().catch(fail);
-    await load();
+    document.getElementById("accApply").onclick = () => load(renderSeq).catch(fail);
+    document.getElementById("accKind").onchange = () => load(renderSeq).catch(fail);
+    document.getElementById("accBasis").onchange = () => load(renderSeq).catch(fail);
+    await load(seq);
   }
 
-  /* 8. Period Close */
-  async function period() {
+  async function period(seq) {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = '<input type="month" class="form-control" style="max-width:180px" id="accPeriod">' +
       '<button type="button" class="btn btn-danger" id="accClose">' + esc(t("accounts_close_period", "Close period")) + "</button>" +
       '<span class="text-secondary small align-self-center">' +
       esc(t("accounts_close_hint", "Closed periods cannot be edited. Fix mistakes with a reversing entry in an open period.")) + "</span>";
-    const load = async () => {
+    const load = async (mySeq) => {
       const { periods } = await api("/api/accounts/periods");
+      if (mySeq !== renderSeq) return;
       content.innerHTML = table([t("accounts_period", "Period"), t("accounts_closed_by", "Closed by"), t("accounts_closed_at", "Closed at")],
         periods.map((p) => [esc(p.period_key), esc(p.closed_by || ""), esc(String(p.closed_at).slice(0, 19).replace("T", " "))]));
     };
     document.getElementById("accClose").onclick = async () => {
       const v = document.getElementById("accPeriod").value;
       if (!v || !confirm(t("accounts_close_confirm", "Close this period? It cannot be reopened."))) return;
-      try { await api("/api/accounts/periods/close", { method: "POST", body: JSON.stringify({ periodKey: v }) }); load(); }
+      try { await api("/api/accounts/periods/close", { method: "POST", body: JSON.stringify({ periodKey: v }) }); load(renderSeq); }
       catch (e) { alert(e.message); }
     };
-    await load();
+    await load(seq);
   }
 
-  const views = { dashboard, revenue, expenses, handovers, journal, chart, reports, period };
-  let activeTab = null;
-  function normalizeHash(raw) {
-    const h = String(raw || "").replace(/^#/, "").trim().toLowerCase();
-    if (h === "close") return "period";
-    return views[h] ? h : "dashboard";
+  const ledgerViews = { journal, chart, reports, period };
+  const topViews = { dashboard, revenue, expenses, handover };
+  const sectionMeta = {
+    dashboard: () => [t("accounts_dashboard", "Dashboard"), t("accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable.")],
+    revenue: () => [t("accounts_revenue", "Income / Revenue"), t("accounts_revenue_hint", "Verified PPPoE & Hotspot collections grouped by actual purchased package.")],
+    expenses: () => [t("accounts_expenses", "Expenses"), t("accounts_expenses_hint", "Operating expense sheet with VAT preservation, GL posting, and CSV export.")],
+    handover: () => [t("cash_handover", "Staff Cash Handover"), t("accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office.")],
+    ledger: () => [t("accounts_ledger", "Accounting Ledger"), t("accounts_ledger_hint", "Double-entry Journal, Chart of Accounts, Financial Reports, and Period Close.")]
+  };
+
+  let activeLedgerSub = "journal";
+
+  function parseRoute(rawHash) {
+    const h = String(rawHash || "").replace(/^#/, "").trim().toLowerCase();
+    if (h === "revenue") return { section: "revenue" };
+    if (h === "expenses") return { section: "expenses" };
+    if (h === "handover" || h === "handovers") return { section: "handover" };
+    if (h === "ledger") return { section: "ledger", sub: activeLedgerSub || "journal" };
+    if (h === "close") return { section: "ledger", sub: "period" };
+    if (ledgerViews[h]) return { section: "ledger", sub: h };
+    return { section: "dashboard" };
   }
+
   function showTab(tab, push) {
-    const target = normalizeHash(tab);
-    const b = document.querySelector('#accTabs [data-tab="' + target + '"]');
-    if (!b || !views[target]) return false;
-    activeTab = target;
-    document.querySelectorAll("#accTabs .nav-link").forEach((x) => x.classList.toggle("active", x === b));
-    if (push) {
-      const nextHash = target === "dashboard" ? "" : "#" + target;
-      if (location.hash !== nextHash) {
-        if (target === "dashboard") history.pushState(null, "", location.pathname);
-        else history.pushState(null, "", "#" + tab);
-        window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const route = parseRoute(tab);
+    const seq = ++renderSeq;
+    const isLedger = route.section === "ledger";
+    if (isLedger) activeLedgerSub = route.sub || "journal";
+
+    const [heading, sub] = sectionMeta[route.section]();
+    if (titleEl) titleEl.textContent = heading;
+    if (subtitleEl) subtitleEl.textContent = sub;
+    if (tabsEl) {
+      tabsEl.classList.toggle("d-none", !isLedger);
+      if (isLedger) {
+        tabsEl.querySelectorAll(".nav-link").forEach((x) => x.classList.toggle("active", x.dataset.tab === activeLedgerSub));
       }
     }
+
+    if (push && location.hash !== "#" + tab) {
+      history.pushState(null, "", "#" + tab);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
+    if (typeof window.fazRestoreActiveSidebarMenu === "function") {
+      window.fazRestoreActiveSidebarMenu();
+    }
+
+    metricsEl.innerHTML = "";
+    filtersEl.innerHTML = "";
     content.innerHTML = '<div class="card-body text-secondary">Loading…</div>';
-    views[target]().catch(fail);
+
+    if (isLedger) {
+      ledgerViews[activeLedgerSub](seq).catch(fail);
+    } else {
+      topViews[route.section](seq).catch(fail);
+    }
     return true;
   }
-  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => { b.onclick = () => showTab(b.dataset.tab, true); });
-  window.addEventListener("hashchange", () => {
-    const next = normalizeHash(location.hash);
-    if (next !== activeTab) showTab(next, false);
+
+  /* Accounting Ledger 4 sub-tabs */
+  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => {
+    b.onclick = () => showTab(b.dataset.tab, true);
   });
+
+  /* Direct click interception for sidebar /admin/accounts#... links so switching is instant and never gets stuck */
+  document.addEventListener("click", (ev) => {
+    const a = ev.target && ev.target.closest ? ev.target.closest('#sidebar a[href^="/admin/accounts"]') : null;
+    if (!a) return;
+    let url;
+    try { url = new URL(a.getAttribute("href"), location.origin); } catch (_) { return; }
+    if (url.pathname.replace(/\/+$/, "") !== location.pathname.replace(/\/+$/, "")) return;
+    ev.preventDefault();
+    const targetHash = (url.hash || "#dashboard").replace(/^#/, "");
+    showTab(targetHash, true);
+  });
+
+  window.addEventListener("hashchange", () => { showTab(location.hash, false); });
+  window.addEventListener("popstate", () => { showTab(location.hash, false); });
   loadDict().then(() => { showTab(location.hash, false); });
 })();

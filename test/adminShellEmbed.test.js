@@ -16,9 +16,9 @@ test('shell partials: sidebar/topbar contract, RBAC attrs, no SPA router', () =>
   assert.ok(open.includes('id="langSelect"'));
   assert.ok(open.includes('data-rbac-roles'));
   assert.ok(open.includes('href="/admin/customers/all"'));
-  assert.ok(open.includes('href="/admin/accounts"'));
+  assert.ok(open.includes('href="/admin/accounts#dashboard"'));
   assert.ok(open.includes('id="adminShellContent"'));
-  assert.ok(close.includes('/js/admin-shell.js?v=accounts-hash-20261216'));
+  assert.ok(close.includes('/js/admin-shell.js?v=accounts-5item-20261216'));
   assert.ok(close.includes('/js/rbac-sidebar.js'));
   assert.ok(!close.includes('admin-app.js'), 'shell must not load SPA router');
   assert.ok(!close.includes('src="/js/admin-return.js'), 'return state loaded once by page');
@@ -55,7 +55,12 @@ test('admin-shell activeHrefFor: customer detail, accounts hash, exact', () => {
   const { activeHrefFor } = require('../public/js/admin-shell.js');
   assert.equal(activeHrefFor('/admin/customers/10009', ''), '/admin/customers/all');
   assert.equal(activeHrefFor('/admin/customers/expired', ''), '/admin/customers/expired');
-  assert.equal(activeHrefFor('/admin/accounts', '#journal'), '/admin/accounts#journal');
+  assert.equal(activeHrefFor('/admin/accounts', '#journal'), '/admin/accounts#ledger');
+  assert.equal(activeHrefFor('/admin/accounts', '#revenue'), '/admin/accounts#revenue');
+  assert.equal(activeHrefFor('/admin/accounts', '#expenses'), '/admin/accounts#expenses');
+  assert.equal(activeHrefFor('/admin/accounts', '#handover'), '/admin/accounts#handover');
+  assert.equal(activeHrefFor('/admin/accounts', '#ledger'), '/admin/accounts#ledger');
+  assert.equal(activeHrefFor('/admin/accounts', ''), '/admin/accounts#dashboard');
   assert.equal(activeHrefFor('/admin/reports/collection', ''), '/admin/reports/collection');
   delete global.window; delete global.document;
 });

@@ -65,16 +65,13 @@ test("glController & glService enforce strict tenant_id (no || 1 fallback) and A
   assert.match(rptCtrlSrc, /WHERE id=\$1 AND tenant_id=\$3 AND status='pending'/);
 });
 
-test("Accounts & Expenses sidebar & view consolidation: 1 menu, 8 synced sub-items, zero duplicates", () => {
+test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-items, zero duplicates", () => {
   const expectedHrefs = [
-    "/admin/accounts",
+    "/admin/accounts#dashboard",
     "/admin/accounts#revenue",
     "/admin/accounts#expenses",
-    "/admin/accounts#handovers",
-    "/admin/accounts#journal",
-    "/admin/accounts#chart",
-    "/admin/accounts#reports",
-    "/admin/accounts#period"
+    "/admin/accounts#handover",
+    "/admin/accounts#ledger"
   ];
   for (const file of ["views/admin.ejs", "views/partials/admin-shell-open.ejs"]) {
     const src = read(file);
@@ -87,29 +84,41 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 8 synced sub-ite
     for (const href of expectedHrefs) {
       assert.equal((sb.match(new RegExp('href="' + href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"', "g")) || []).length, 1, file + " missing or duplicated " + href);
     }
+    const accMenuStart = sb.indexOf('data-key="menu_accounts"');
+    const accSubmenu = sb.slice(sb.indexOf('<ul class="submenu">', accMenuStart), sb.indexOf('</ul>', accMenuStart));
+    const subLinks = [...accSubmenu.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(subLinks, expectedHrefs, file + " Accounts & Expenses must have exactly the 5 ISP sub-items");
   }
 
+  // accounts.ejs keeps only the 4 ledger sub-tabs (hidden by default outside #ledger)
   const accView = read("views/accounts.ejs");
-  for (const tab of ["dashboard", "revenue", "expenses", "handovers", "journal", "chart", "reports", "period"]) {
-    assert.ok(accView.includes('data-tab="' + tab + '"'), "accounts.ejs missing tab " + tab);
+  assert.ok(accView.includes('id="accTabs"') && accView.includes('d-none'), "accounts.ejs #accTabs must be hidden outside Accounting Ledger");
+  for (const tab of ["journal", "chart", "reports", "period"]) {
+    assert.ok(accView.includes('data-tab="' + tab + '"'), "accounts.ejs missing ledger sub-tab " + tab);
+  }
+  for (const removedTopTab of ["dashboard", "revenue", "expenses", "handover", "handovers"]) {
+    assert.ok(!accView.includes('data-tab="' + removedTopTab + '"'), "accounts.ejs must not show redundant top tab " + removedTopTab);
   }
   assert.ok(accView.includes('id="accExpenseModal"'), "accounts.ejs missing expense modal");
   assert.ok(accView.includes('id="accExpVat"'), "accounts.ejs missing VAT input");
 
-  // Verify admin-shell activeHrefFor syncs all 8 hashes & legacy paths
+  // Verify admin-shell activeHrefFor syncs all 5 hashes, ledger sub-hashes, and legacy paths
   global.window = { __fazAdminShellBound: false, innerWidth: 1200, addEventListener() {} };
   global.document = { readyState: "loading", addEventListener() {} };
   delete require.cache[require.resolve("../public/js/admin-shell.js")];
   const { activeHrefFor } = require("../public/js/admin-shell.js");
-  assert.equal(activeHrefFor("/admin/accounts", ""), "/admin/accounts");
-  assert.equal(activeHrefFor("/admin/accounts", "#dashboard"), "/admin/accounts");
-  for (const h of ["#revenue", "#expenses", "#handovers", "#journal", "#chart", "#reports", "#period"]) {
-    assert.equal(activeHrefFor("/admin/accounts", h), "/admin/accounts" + h);
+  assert.equal(activeHrefFor("/admin/accounts", ""), "/admin/accounts#dashboard");
+  assert.equal(activeHrefFor("/admin/accounts", "#dashboard"), "/admin/accounts#dashboard");
+  assert.equal(activeHrefFor("/admin/accounts", "#revenue"), "/admin/accounts#revenue");
+  assert.equal(activeHrefFor("/admin/accounts", "#expenses"), "/admin/accounts#expenses");
+  assert.equal(activeHrefFor("/admin/accounts", "#handover"), "/admin/accounts#handover");
+  assert.equal(activeHrefFor("/admin/accounts", "#handovers"), "/admin/accounts#handover");
+  for (const h of ["#ledger", "#journal", "#chart", "#reports", "#period", "#close"]) {
+    assert.equal(activeHrefFor("/admin/accounts", h), "/admin/accounts#ledger");
   }
-  assert.equal(activeHrefFor("/admin/accounts", "#close"), "/admin/accounts#period");
   assert.equal(activeHrefFor("/admin/expenses/all", ""), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/reports/expenses", ""), "/admin/accounts#expenses");
-  assert.equal(activeHrefFor("/admin/reports/cash-handovers", ""), "/admin/accounts#handovers");
+  assert.equal(activeHrefFor("/admin/reports/cash-handovers", ""), "/admin/accounts#handover");
   delete global.window; delete global.document;
 
   // i18n parity
@@ -117,4 +126,5 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 8 synced sub-ite
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.equal(en.menu_accounts, "Accounts & Expenses");
+  assert.equal(en.accounts_ledger, "Accounting Ledger");
 });

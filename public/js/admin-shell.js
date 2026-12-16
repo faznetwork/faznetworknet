@@ -56,13 +56,15 @@
       return '/admin/customers/all';
     }
     if (p === '/admin/accounts') {
-      var h = hash === '#close' ? '#period' : hash;
-      var validHashes = { '#revenue': 1, '#expenses': 1, '#handovers': 1, '#journal': 1, '#chart': 1, '#reports': 1, '#period': 1 };
-      return validHashes[h] ? '/admin/accounts' + h : '/admin/accounts';
+      var h = String(hash || '').toLowerCase();
+      if (h === '#handovers') h = '#handover';
+      if (h === '#journal' || h === '#chart' || h === '#reports' || h === '#period' || h === '#close') return '/admin/accounts#ledger';
+      var validHashes = { '#dashboard': 1, '#revenue': 1, '#expenses': 1, '#handover': 1, '#ledger': 1 };
+      return validHashes[h] ? '/admin/accounts' + h : '/admin/accounts#dashboard';
     }
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
     if (p === '/admin/reports/expenses' || /^\/admin\/expenses\//.test(p)) return '/admin/accounts#expenses';
-    if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handovers';
+    if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handover';
     return p;
   }
   function restoreActiveSidebarMenu() {
@@ -135,7 +137,9 @@
       if (window.innerWidth >= 768) window.closeSidebarMobile();
       else syncMobileSidebarState();
     });
+    window.fazRestoreActiveSidebarMenu = restoreActiveSidebarMenu;
     window.addEventListener('hashchange', restoreActiveSidebarMenu);
+    window.addEventListener('popstate', restoreActiveSidebarMenu);
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { activeHrefFor: activeHrefFor };
