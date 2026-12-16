@@ -15,6 +15,7 @@ router.put("/digest-subscription",adminOnly,digest.updateSubscription);
 router.get("/digest-preview",adminOnly,digest.getPreview);
 router.get("/growth-churn",adminOnly,reports.growthChurn);
 router.get("/vat-return",adminOnly,require("../controllers/taxController").vatReturnReport);
+router.post("/vat-return/recalculate",adminOnly,require("../controllers/taxController").recalculateVat);
 router.get("/collection",adminOnly,reports.collection);
 router.get("/due",adminOnly,reports.due);
 router.get("/hotspot-revenue",adminOnly,reports.hotspot);

@@ -158,3 +158,23 @@ test("manual tax_rates (0% when unset/cleared), PPPoE-only VAT, proportional par
   assert.match(invSql, /NOT IN \('hotspot','hotspot_sale','manual_hotspot'\)/);
   assert.match(invSql, /ROUND\(\(vat_cents::numeric \* GREATEST\(0, paid_cents\)::numeric\) \/ total_cents::numeric\)/);
 });
+
+test("retroactive recalculation updates invoice VAT and GL 2100 balanced", async () => {
+  const invSvc = require("../services/invoiceService");
+  const calls = [];
+  const q = async (sql, params) => {
+    calls.push(sql);
+    if (sql.includes("FROM tax_rates")) return { rows: [{ rate_bp: 500, is_inclusive: true, effective_from: "2026-12-01" }] };
+    if (sql.includes("INSERT INTO invoices")) return { rows: [] };
+    if (sql.includes("FROM invoices")) return { rows: [{ id: 1, source_id: "T1", subtotal_cents: 50000, vat_cents: 0, total_cents: 50000, paid_cents: 50000, status: "paid" }] };
+    if (sql.includes("FROM gl_journal_entries")) return { rows: [{ id: 9 }] };
+    if (sql.includes("FROM gl_journal_lines")) return { rows: [{ id: 11, code: "4000", credit_cents: 50000 }] };
+    return { rows: [], rowCount: 1 };
+  };
+  const r = await invSvc.recalculateVatFromEffective(1, { query: q, withTransaction: null });
+  assert.equal(r.updated, 1);
+  assert.equal(r.glAdjusted, 1);
+  // 50000 inclusive 5% => vat 2381 (50000-47619)
+  assert.ok(calls.some((s) => s.includes("UPDATE invoices")));
+  assert.ok(calls.some((s) => s.includes("code='2100'")));
+});

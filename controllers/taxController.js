@@ -88,4 +88,13 @@ async function vatReturnReport(req, res) {
   }
 }
 
-module.exports = { getTaxSettings, saveTaxSettings, vatReturnReport, tenantIdOf };
+async function recalculateVat(req, res) {
+  try {
+    const tid = tenantIdOf(req);
+    const includeHotspotVat = await invoiceService.isHotspotVatEnabled(tid);
+    const result = await invoiceService.recalculateVatFromEffective(tid, { includeHotspotVat });
+    try { require("./glController").clearCache(); } catch (_) {}
+    res.json({ success: true, ...result });
+  } catch (e) { console.error("[Tax:recalculate]", e); res.status(e?.status || 500).json({ success: false, message: e?.status ? e.message : "Unable to recalculate VAT." }); }
+}
+module.exports = { getTaxSettings, saveTaxSettings, vatReturnReport, recalculateVat, tenantIdOf };
