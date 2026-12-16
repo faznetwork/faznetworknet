@@ -903,5 +903,7 @@
   "mcr_generate_code": "Generate Code",
   "remote_management": "Remote Management",
   "faz_care_app": "FAZ Care App",
-  "user_access": "User Access"
+  "user_access": "User Access",
+  "mcr_online_routers": "Online Routers",
+  "mcr_port_settings": "Port Settings"
 }

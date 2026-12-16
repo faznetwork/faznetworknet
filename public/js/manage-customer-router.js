@@ -5,25 +5,13 @@
   var selected = document.getElementById("mcrSelected");
   var sessionsBox = document.getElementById("mcrSessions");
   if (!input) return;
-  var mode = new URLSearchParams(location.search).get("mode");
-  if (mode === "remote" || mode === "app") {
-    document.querySelectorAll('#sidebar a[href="/admin/manage-customer-router?mode=' + mode + '"]')
-      .forEach(function (a) { a.classList.add("active"); a.setAttribute("aria-current", "page");
-        var menu = a.closest(".menu-item"); if (menu) menu.classList.add("open"); });
-    if (mode === "app") {
-      var qc = document.getElementById("mcrQuickCode");
-      if (qc) { qc.classList.replace("btn-outline-primary", "btn-primary"); qc.focus(); }
-    } else input.focus();
-  }
-  function t(k, f) { if (window.FazI18n && window.FazI18n.t) { var v = window.FazI18n.t(k); if (v && v !== k) return v; } return f; }
-  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  async function api(url, opts) {
-    var r = await fetch(url, Object.assign({ credentials: "same-origin",
-      headers: { Accept: "application/json", "Content-Type": "application/json" } }, opts || {}));
-    var d = await r.json().catch(function () { return {}; });
-    if (!r.ok || d.success === false) throw new Error(d.message || "Request failed");
-    return d;
-  }
+  var mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
+  var title = document.getElementById("mcrTitle");
+  if (title) title.textContent = mode === "app"
+    ? t("faz_care_app", "FAZ Care App") : t("remote_management", "Remote Management");
+  document.getElementById("mcrCareRow").classList.toggle("d-none", mode !== "app");
+  document.getElementById("mcrOnlineSection").classList.toggle("d-none", mode !== "remote");
+  if (mode === "remote") input.focus();
   var timer = null, seq = 0;
   input.addEventListener("input", function () {
     clearTimeout(timer);
@@ -95,8 +83,16 @@
         stopUrl: "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/stop"
       });
     });
-    if (mode === "app") { careBtn.classList.replace("btn-outline-primary", "btn-primary"); remoteBtn.classList.replace("btn-success", "btn-outline-success"); }
-    row.appendChild(remoteBtn); row.appendChild(careBtn);
+    if (mode === "app") row.appendChild(careBtn);
+    else {
+      row.appendChild(remoteBtn);
+      var portInfo = el("span", "small text-body-secondary align-self-center",
+        c.liveIp ? c.liveIp + (c.port ? " · " + (c.protocol || "http") + "://" + c.liveIp + ":" + c.port : "") : "");
+      row.appendChild(portInfo);
+      var settings = el("a", "btn btn-outline-secondary btn-sm", t("mcr_port_settings", "Port Settings"));
+      settings.href = "/admin/customers/" + encodeURIComponent(c.username);
+      row.appendChild(settings);
+    }
     card.appendChild(row);
     selected.appendChild(card);
   }
@@ -139,6 +135,27 @@
       });
     } catch (e) { sessionsBox.textContent = e.message; }
   }
-  loadSessions();
-  setInterval(loadSessions, 10000);
+  if (mode === "app") { loadSessions(); setInterval(loadSessions, 10000); }
+  if (mode === "remote") {
+    (async function loadOnline() {
+      var box = document.getElementById("mcrOnline");
+      try {
+        var d = await api("/api/remote-router/admin/online");
+        box.replaceChildren();
+        if (!d.routers.length) { box.textContent = "—"; return; }
+        d.routers.forEach(function (c) {
+          var row = el("div", "d-flex justify-content-between align-items-center gap-2 py-1 border-bottom");
+          var left = el("span");
+          left.appendChild(el("strong", null, (c.name || "") + " · " + c.username + " "));
+          left.appendChild(el("span", "badge text-bg-success", t("mcr_online", "Online")));
+          left.appendChild(el("span", "text-body-secondary small d-block",
+            [c.liveIp, c.port ? (c.protocol || "http") + ":" + c.port : null, c.package, c.mac].filter(Boolean).join(" · ")));
+          var open = el("button", "btn btn-sm btn-success", t("mcr_open_router", "Open Router"));
+          open.type = "button";
+          open.addEventListener("click", function () { select(c); window.scrollTo({ top: 0, behavior: "smooth" }); });
+          row.appendChild(left); row.appendChild(open); box.appendChild(row);
+        });
+      } catch (e) { box.textContent = e.message; }
+    })();
+  }
 })();
