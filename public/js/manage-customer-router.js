@@ -128,9 +128,6 @@
       if (!c.online) open.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
       open.addEventListener("click", function () { openRemote(c, open); });
       card.appendChild(open);
-      var settings = el("a", "btn btn-outline-secondary rounded-pill", t("mcr_port_settings", "Port Settings"));
-      settings.href = "/admin/customers/" + encodeURIComponent(c.username);
-      card.appendChild(settings);
     }
     selected.appendChild(card);
   }

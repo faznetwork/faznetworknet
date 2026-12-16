@@ -2,6 +2,27 @@
 const express = require('express');
 const { requireRole, currentRole } = require('../middleware/rbac');
 const svc = require('../services/remoteTunnelService');
+const { resolveLiveIp } = require('../services/routerRemoteService');
+// Exact Customer 360 live source: routerStatusProber snapshot first
+// (authoritative when present), pppoe_live_sessions <=3min fallback.
+function proberSnapshot() {
+  try { return require('../services/routerStatusProber').getRouterStatusSnapshot(); }
+  catch (_) { return null; }
+}
+function liveFor(c, snapshot) {
+  return resolveLiveIp({ username: c.username, snapshot: undefined,
+    sessionRow: c.live_ip ? { address: c.live_ip, received_at: c.received_at } : null,
+    proberSnapshot: snapshot });
+}
+function customerOut(c, snapshot) {
+  const live = liveFor(c, snapshot);
+  return { id: c.id, username: c.username, name: c.full_name, phone: c.phone || null,
+    package: c.package_name || c.profile || null, mac: c.onu_mac || null,
+    online: live.online, liveIp: live.liveIp, liveIpSource: live.source,
+    port: c.router_remote_port || c.router_remote_detected_port || null,
+    protocol: c.router_remote_port ? (c.router_remote_protocol || 'http')
+      : (c.router_remote_detected_protocol || null) };
+}
 const { audit } = require('../services/auditService');
 const router = express.Router();
 const adminOnly = requireRole(['super_admin', 'tenant_admin', 'admin']);
@@ -79,37 +100,35 @@ router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
               OR COALESCE(c.onu_mac,'') ILIKE $2 OR COALESCE(ls.address,'') ILIKE $2)
         ORDER BY (LOWER(c.username)=LOWER($3)) DESC, c.username ASC
         LIMIT 15`, [tenantOf(req), like, q]);
-    const now = Date.now();
-    res.json({ success: true, customers: r.rows.map((c) => {
-      const fresh = c.received_at && (now - new Date(c.received_at).getTime()) <= 3 * 60 * 1000;
-      return { id: c.id, username: c.username, name: c.full_name, phone: c.phone,
-        package: c.package_name || c.profile || null, mac: c.onu_mac || null,
-        online: Boolean(fresh && c.live_ip), liveIp: fresh ? c.live_ip : null,
-        port: c.router_remote_port || c.router_remote_detected_port || null,
-        protocol: c.router_remote_port ? (c.router_remote_protocol || 'http')
-          : (c.router_remote_detected_protocol || null) };
-    }) });
+    const snapshot = proberSnapshot();
+    res.json({ success: true, customers: r.rows.map((c) => customerOut(c, snapshot)) });
   } catch (e) { fail(res, e); }
 });
 
 router.get('/remote-router/admin/online', adminOnly, async (req, res) => {
   try {
     const db = require('../db');
+    const snapshot = proberSnapshot();
+    const proberUsers = snapshot && snapshot.state === 'online' && snapshot.data
+      && Array.isArray(snapshot.data.sessions)
+      ? snapshot.data.sessions.map((x) => String(x.username || x.name || '').toLowerCase()).filter(Boolean)
+      : [];
     const r = await db.query(
-      `SELECT c.username, c.full_name, c.package_name, c.profile, c.onu_mac,
+      `SELECT c.id, c.username, c.full_name, c.phone, c.package_name, c.profile, c.onu_mac,
               c.router_remote_port, c.router_remote_protocol,
               c.router_remote_detected_port, c.router_remote_detected_protocol,
-              ls.address AS live_ip
-         FROM pppoe_live_sessions ls
-         JOIN customers c ON c.tenant_id=ls.tenant_id AND LOWER(c.username)=LOWER(ls.username)
-        WHERE ls.tenant_id=$1 AND ls.received_at > NOW() - INTERVAL '3 minutes'
-        ORDER BY ls.received_at DESC LIMIT 30`, [tenantOf(req)]);
-    const seen = new Set(); const routers = [];
-    for (const c of r.rows) { if (seen.has(c.username)) continue; seen.add(c.username);
-      routers.push({ username: c.username, name: c.full_name, package: c.package_name || c.profile || null,
-        mac: c.onu_mac || null, online: true, liveIp: c.live_ip,
-        port: c.router_remote_port || c.router_remote_detected_port || null,
-        protocol: c.router_remote_port ? (c.router_remote_protocol || 'http') : (c.router_remote_detected_protocol || null) }); }
+              ls.address AS live_ip, ls.received_at
+         FROM customers c
+         LEFT JOIN LATERAL (
+           SELECT address, received_at FROM pppoe_live_sessions
+            WHERE tenant_id=c.tenant_id AND LOWER(username)=LOWER(c.username)
+            ORDER BY received_at DESC LIMIT 1
+         ) ls ON TRUE
+        WHERE c.tenant_id=$1 AND (
+              LOWER(c.username) = ANY($2::text[])
+              OR ls.received_at > NOW() - INTERVAL '3 minutes')
+        ORDER BY c.username ASC LIMIT 100`, [tenantOf(req), proberUsers]);
+    const routers = r.rows.map((c) => customerOut(c, snapshot)).filter((c) => c.online);
     res.json({ success: true, routers });
   } catch (e) { fail(res, e); }
 });
