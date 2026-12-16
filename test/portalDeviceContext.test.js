@@ -135,7 +135,7 @@ test("portal JS reads and persists the full MikroTik context", () => {
 });
 
 test("portal tab switches do not touch the preserved device context", () => {
-  const fn = portal.slice(portal.indexOf("function switchTab"), portal.indexOf('document.querySelectorAll(".tab-btn")'));
+  const fn = portal.slice(portal.indexOf("function switchTab"), portal.indexOf('document.querySelectorAll(".seg-tab")'));
   assert.equal(fn.includes("deviceMac"), false, "switchTab must not clear deviceMac");
   assert.equal(fn.includes("portalContext"), false, "switchTab must not clear the preserved context");
   assert.equal(fn.includes("sessionStorage"), false, "switchTab must not clear sessionStorage");
