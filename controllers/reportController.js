@@ -11,7 +11,7 @@ async function collection(req,res){try{
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
  const categorySql=transactionCategorySql("t");
- const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')"];
+ const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')","t.matched_username IS NOT NULL"];
  if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
  if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
  if(method!=="all"){params.push(method);where.push("LOWER(t.channel) = $"+params.length);}
