@@ -454,7 +454,7 @@ test('Reseller workspace typography loads Bengali fonts and uses JetBrains Mono 
   const vouchers = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-vouchers.ejs'), 'utf8');
   assert.ok(vouchers.includes("font-family:'JetBrains Mono',ui-monospace"));
   assert.ok(vouchers.includes("font:600 .82rem 'JetBrains Mono'"));
-  assert.ok(vouchers.includes('favicon_url'));
+  assert.ok(vouchers.includes('/favicon.ico'));
   const login = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-login.ejs'), 'utf8');
   assert.ok(login.includes('Noto+Sans+Bengali'));
   assert.ok(login.includes('font-family:"Inter","Noto Sans Bengali","Hind Siliguri"'));
