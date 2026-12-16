@@ -905,5 +905,8 @@
   "faz_care_app": "FAZ Care App",
   "user_access": "User Access",
   "mcr_online_routers": "Online Routers",
-  "mcr_port_settings": "Port Settings"
+  "mcr_port_settings": "Port Settings",
+  "mcr_app_subtitle": "Customer-assisted access with a 6-digit code — works offline or after reset.",
+  "mcr_remote_subtitle": "Direct access to online customer routers via live IP.",
+  "mcr_guest_code": "New / Reset Router Code"
 }
