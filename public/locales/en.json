@@ -913,5 +913,7 @@
   "hotspot_live_online": "Live Online",
   "hotspot_sales_revenue": "Sales & Revenue",
   "hotspot_profiles": "Profiles",
-  "hotspot_server_profiles": "Server Profiles"
+  "hotspot_server_profiles": "Server Profiles",
+  "card_design": "Card Design",
+  "save_preference": "Save Preference"
 }
