@@ -37,12 +37,8 @@ test('placeholder content uses responsive Bootstrap spacing and returns to admin
   assert.ok(adminView.includes('href="/admin/dashboard" class="btn btn-success"'));
 });
 
-test('expense submenu URLs use the existing functional expense ledger and CRUD endpoints', () => {
-  for (const url of ['/admin/expenses/add']) {
-    assert.ok(adminView.includes(`href="${url}"`), `expense menu link missing for ${url}`);
-    assert.ok(serverSource.includes('app.get(/^\\/admin\\/expenses\\/(add|all|report)\\/?$/'), 'authenticated expense page route missing');
-  }
-  assert.ok(reportsView.includes("const routeKind=location.pathname.split('/').pop();const kind=['add','all','report'].includes(routeKind)?'expenses':routeKind;"));
-  assert.ok(reportsView.includes("load().then(()=>{if(routeKind==='add')openExpense()});"));
-  assert.ok(reportsView.includes("api('/api/reports/expenses'+(id?'/'+id:''),{method:id?'PUT':'POST'"));
+test('unified Accounts & Expenses menu links to #expenses and legacy expense routes redirect cleanly', () => {
+  assert.ok(adminView.includes('href="/admin/accounts#expenses"'), 'unified expenses link missing in sidebar');
+  assert.ok(serverSource.includes('app.get(/^\\/admin\\/expenses\\/(add|all|report)\\/?$/'), 'legacy expense redirect route missing');
+  assert.ok(serverSource.includes('/admin/accounts#expenses'), 'legacy expense redirect target missing');
 });

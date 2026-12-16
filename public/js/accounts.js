@@ -1,5 +1,5 @@
 "use strict";
-/* PR2 GL Accounts UI. Dark-safe Bootstrap classes; labels via FazI18n/locales. */
+/* Unified Accounts & Expenses UI. Dark-safe Bootstrap classes; labels via FazI18n/locales. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let dict = null;
@@ -16,9 +16,25 @@
     } catch (_) {}
   }
   const money = (cents) => "৳" + (Number(cents || 0) / 100).toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const moneyTk = (amount) => "৳" + Number(amount || 0).toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dhakaToday = () => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    } catch (_) {
+      return new Date().toISOString().slice(0, 10);
+    }
+  };
+  const fmtDt = (v) => {
+    if (!v) return "—";
+    if (window.FazDate && typeof window.FazDate.formatDateTime === "function") return window.FazDate.formatDateTime(v);
+    return String(v).slice(0, 19).replace("T", " ");
+  };
   const api = async (url, opts = {}) => {
-    const r = await fetch(url, { credentials: "same-origin", ...opts,
-      headers: { "Content-Type": "application/json", Accept: "application/json", ...(opts.headers || {}) } });
+    const r = await fetch(url, {
+      credentials: "same-origin",
+      ...opts,
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...(opts.headers || {}) }
+    });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.success === false) throw new Error(j.message || "Request failed");
     return j;
@@ -26,48 +42,383 @@
   const content = document.getElementById("accContent");
   const metricsEl = document.getElementById("accMetrics");
   const filtersEl = document.getElementById("accFilters");
-  const table = (head, rows) =>
-    '<div class="table-responsive"><table class="table table-hover mb-0"><thead><tr>' +
+  const table = (head, rows, emptyMsg) =>
+    '<div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr>' +
     head.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
     (rows.length ? rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
-      : '<tr><td class="text-secondary text-center py-3" colspan="' + head.length + '">' + esc(t("accounts_no_data", "No accounting data yet. Entries post automatically from payments and expenses.")) + "</td></tr>") +
+      : '<tr><td class="text-secondary text-center py-3" colspan="' + head.length + '">' +
+        esc(emptyMsg || t("accounts_no_data", "No accounting data yet. Entries post automatically from payments and expenses.")) + "</td></tr>") +
     "</tbody></table></div>";
-  const metric = (label, cents) =>
+  const metric = (label, valueText, subText) =>
     '<div class="col-6 col-md-3"><div class="card metric h-100"><div class="card-body"><small class="text-secondary">' +
-    esc(label) + "</small><strong>" + esc(money(cents)) + "</strong></div></div></div>";
+    esc(label) + "</small><strong>" + esc(valueText) + "</strong>" +
+    (subText ? '<div class="small text-secondary mt-1">' + esc(subText) + "</div>" : "") +
+    "</div></div></div>";
   const fail = (e) => { content.innerHTML = '<div class="card-body text-danger">' + esc(e.message) + "</div>"; };
   const dateInputs = () =>
     '<input type="date" class="form-control" style="max-width:170px" id="accFrom">' +
     '<input type="date" class="form-control" style="max-width:170px" id="accTo">' +
-    '<button class="btn btn-primary" id="accApply">' + esc(t("accounts_apply", "Apply")) + "</button>";
+    '<button type="button" class="btn btn-primary" id="accApply">' + esc(t("accounts_apply", "Apply")) + "</button>";
   const range = () => {
     const f = document.getElementById("accFrom")?.value, to = document.getElementById("accTo")?.value;
-    return (f ? "&from=" + f : "") + (to ? "&to=" + to : "");
+    return (f ? "&from=" + encodeURIComponent(f) : "") + (to ? "&to=" + encodeURIComponent(to) : "");
   };
+  function exportCsv(filename, tableEl) {
+    const el = tableEl || content.querySelector("table");
+    if (!el) return;
+    const csv = [...el.rows].map((r) => [...r.cells].map((c) => '"' + c.innerText.replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
 
+  /* 1. Unified Dashboard */
   async function dashboard() {
-    filtersEl.innerHTML = '<button class="btn btn-outline-secondary" id="accBackfill">' +
+    filtersEl.innerHTML =
+      '<span class="text-secondary small me-auto">' + esc(t("accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable.")) + "</span>" +
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="accBackfill">' +
       esc(t("accounts_backfill", "Backfill from payments & expenses")) + "</button>";
     document.getElementById("accBackfill").onclick = async (ev) => {
       ev.target.disabled = true;
-      try { const r = await api("/api/accounts/backfill", { method: "POST", body: "{}" });
-        alert(t("accounts_backfill_done", "Backfill done") + ": " + r.payments + " / " + r.expenses); dashboard();
+      try {
+        const r = await api("/api/accounts/backfill", { method: "POST", body: "{}" });
+        alert(t("accounts_backfill_done", "Backfill done") + ": " + r.payments + " / " + r.expenses);
+        dashboard().catch(fail);
       } catch (e) { alert(e.message); ev.target.disabled = false; }
     };
     const { dashboard: d } = await api("/api/accounts/dashboard");
     metricsEl.innerHTML =
-      metric(t("accounts_cash", "Cash & MFS"), d.cashCents) +
-      metric(t("accounts_receivable", "Receivable (due)"), d.receivableCents) +
-      metric(t("accounts_payable", "Payable + VAT"), d.payableCents) +
-      metric(t("accounts_month_profit", "This month net profit"), d.monthNetProfitCents);
-    content.innerHTML = table(
-      [t("accounts_item", "Item"), t("accounts_amount", "Amount")],
-      [[esc(t("accounts_month_income", "Month income")), esc(money(d.monthIncomeCents))],
-       [esc(t("accounts_month_expense", "Month expense")), esc(money(d.monthExpenseCents))],
-       [esc(t("accounts_wallet_liability", "Customer wallet liability")), esc(money(d.walletLiabilityCents))],
-       [esc(t("accounts_reseller_liability", "Reseller liability")), esc(money(d.resellerLiabilityCents))]]);
+      metric(t("accounts_month_income", "Month income"), money(d.monthIncomeCents),
+        "PPPoE " + money(d.monthPppoeIncomeCents) + " · Hotspot " + money(d.monthHotspotIncomeCents)) +
+      metric(t("accounts_month_expense", "Month expense"), money(d.monthExpenseCents),
+        t("accounts_period", "Period") + ": " + (d.periodMonth || "")) +
+      metric(t("accounts_month_profit", "This month net profit"), money(d.monthNetProfitCents),
+        t("accounts_all_time_net", "All-time net") + ": " + money(d.allTimeNetProfitCents)) +
+      metric(t("accounts_receivable", "Receivable (due)"), money(d.receivableCents),
+        t("accounts_payable", "Payable + VAT") + ": " + money(d.payableCents));
+    content.innerHTML =
+      '<h2 class="h6 p-3 mb-0 border-bottom">' + esc(t("accounts_balances_summary", "Cash, Bank & MFS Balances & Ledger Summary")) + "</h2>" +
+      table(
+        [t("accounts_item", "Item"), t("accounts_amount", "Amount")],
+        [
+          [esc(t("accounts_cash_bank_mfs", "GL Cash / MFS / Bank Total")), "<strong>" + esc(money(d.cashCents)) + "</strong>"],
+          [esc(t("accounts_cash_only", "Cash (1000)")), esc(money(d.cashOnlyCents))],
+          [esc(t("accounts_mfs_clearing", "MFS Clearing (1010)")), esc(money(d.mfsCents))],
+          [esc(t("accounts_bank", "Bank (1020)")), esc(money(d.bankCents))],
+          [esc(t("accounts_all_time_income", "All-Time Verified Revenue")), esc(money(d.allTimeIncomeCents))],
+          [esc(t("accounts_all_time_expense", "All-Time Expenses")), esc(money(d.allTimeExpenseCents))],
+          [esc(t("accounts_wallet_liability", "Customer wallet liability")), esc(money(d.walletLiabilityCents))],
+          [esc(t("accounts_reseller_liability", "Reseller liability")), esc(money(d.resellerLiabilityCents))]
+        ]
+      );
   }
 
+  /* 2. Revenue / Income (Combined PPPoE + Hotspot with clean Package Breakdown) */
+  async function revenue() {
+    filtersEl.innerHTML =
+      '<input type="date" class="form-control" style="max-width:165px" id="revFrom" aria-label="From date">' +
+      '<input type="date" class="form-control" style="max-width:165px" id="revTo" aria-label="To date">' +
+      '<select class="form-select" style="max-width:155px" id="revService">' +
+        '<option value="all">' + esc(t("accounts_all_services", "All services")) + "</option>" +
+        '<option value="pppoe">PPPoE</option>' +
+        '<option value="hotspot">Hotspot</option>' +
+      "</select>" +
+      '<select class="form-select" style="max-width:155px" id="revMethod">' +
+        '<option value="all">' + esc(t("accounts_all_methods", "All methods")) + "</option>" +
+        '<option value="cash">Cash</option><option value="bkash">bKash</option><option value="nagad">Nagad</option>' +
+        '<option value="rocket">Rocket</option><option value="upay">Upay</option><option value="bank">Bank</option>' +
+      "</select>" +
+      '<select class="form-select" style="max-width:165px" id="revCategory">' +
+        '<option value="all">' + esc(t("accounts_all_origins", "All origins")) + "</option>" +
+        '<option value="mfs">Online MFS</option><option value="scratch_voucher">Scratch Card</option><option value="admin_voucher">Admin Manual</option>' +
+      "</select>" +
+      '<button type="button" class="btn btn-primary" id="revApply">' + esc(t("accounts_apply", "Apply")) + "</button>" +
+      '<button type="button" class="btn btn-outline-secondary" id="revCsv"><i class="bi bi-download me-1"></i>CSV</button>';
+
+    const load = async () => {
+      const q = new URLSearchParams();
+      [["from", "revFrom"], ["to", "revTo"], ["service", "revService"], ["method", "revMethod"], ["category", "revCategory"]].forEach(([k, id]) => {
+        const v = document.getElementById(id)?.value;
+        if (v && v !== "all") q.set(k, v);
+      });
+      const d = await api("/api/reports/collection?" + q.toString());
+      const s = d.summary || {};
+      const pb = Array.isArray(d.packageBreakdown) ? d.packageBreakdown : [];
+      metricsEl.innerHTML =
+        metric(t("accounts_total_revenue", "Total Revenue"), moneyTk(s.total), Number(s.count || 0).toLocaleString() + " " + t("accounts_transactions", "transactions")) +
+        metric(t("accounts_pppoe_revenue", "PPPoE Revenue"), moneyTk(s.pppoe_total), Number(s.pppoe_count || 0).toLocaleString() + " " + t("accounts_transactions", "transactions")) +
+        metric(t("accounts_hotspot_revenue", "Hotspot Revenue"), moneyTk(s.hotspot_total), Number(s.hotspot_count || 0).toLocaleString() + " " + t("accounts_transactions", "transactions")) +
+        metric(t("accounts_cash_vs_mfs", "Cash / MFS / Bank"), moneyTk(s.cash), "MFS " + moneyTk(s.mfs) + " · Bank " + moneyTk(s.bank));
+
+      const originLabel = { mfs: "Online MFS", scratch_voucher: "Scratch Card", admin_voucher: "Admin Manual" };
+      const pbHtml =
+        '<h2 class="h6 p-3 mb-0 border-bottom">' + esc(t("accounts_package_breakdown", "Package Breakdown (PPPoE & Hotspot)")) + "</h2>" +
+        table(
+          [t("accounts_service", "Service"), t("accounts_package", "Package"), t("accounts_transactions", "Transactions"), t("accounts_amount", "Amount")],
+          pb.map((p) => [
+            '<span class="badge ' + (p.service_group === "hotspot" ? "text-bg-info" : "text-bg-success") + '">' + esc(p.service_group === "hotspot" ? "Hotspot" : "PPPoE") + "</span>",
+            esc(p.package_name),
+            Number(p.count || 0).toLocaleString(),
+            "<strong>" + esc(moneyTk(p.total)) + "</strong>"
+          ]),
+          t("accounts_no_revenue", "No verified collections for the selected filters.")
+        );
+      const ledgerHtml =
+        '<h2 class="h6 p-3 mb-0 border-top border-bottom">' + esc(t("accounts_revenue_ledger", "Verified Collection Ledger")) + "</h2>" +
+        table(
+          [t("accounts_date", "Date & Time"), t("accounts_customer", "Customer / Username"), t("accounts_package", "Package"), t("accounts_amount", "Amount"), t("accounts_method", "Method"), t("accounts_origin", "Origin"), "TrxID"],
+          (d.rows || []).map((r) => [
+            esc(fmtDt(r.created_at)),
+            "<strong>" + esc(r.customer_name) + "</strong><br><small class=\"text-secondary\">" + esc(r.matched_username || r.sender_phone || "") + "</small>",
+            esc(r.purpose),
+            "<strong>" + esc(moneyTk(r.amount)) + "</strong>",
+            '<span class="badge text-bg-secondary">' + esc(r.channel) + "</span>",
+            esc(originLabel[r.subscriber_type] || "Standard"),
+            esc(r.trx_id || "—")
+          ]),
+          t("accounts_no_revenue", "No verified collections for the selected filters.")
+        );
+      content.innerHTML = pbHtml + ledgerHtml;
+    };
+    document.getElementById("revApply").onclick = () => load().catch(fail);
+    document.getElementById("revService").onchange = () => load().catch(fail);
+    document.getElementById("revMethod").onchange = () => load().catch(fail);
+    document.getElementById("revCategory").onchange = () => load().catch(fail);
+    document.getElementById("revCsv").onclick = () => {
+      const tables = content.querySelectorAll("table");
+      exportCsv("revenue-income.csv", tables[1] || tables[0]);
+    };
+    await load();
+  }
+
+  /* 3. Expenses (Standalone Expense Sheet with VAT preservation + CSV) */
+  let reloadExpenses = null;
+  function openExpenseModal(row) {
+    const form = document.getElementById("accExpenseForm");
+    if (!form) return;
+    form.reset();
+    document.getElementById("accExpId").value = row?.id || "";
+    document.getElementById("accExpTitle").value = row?.title || "";
+    const catEl = document.getElementById("accExpCategory");
+    const catVal = row?.category || "Other";
+    if (![...catEl.options].some((o) => o.value === catVal)) {
+      const opt = document.createElement("option");
+      opt.value = catVal; opt.textContent = catVal;
+      catEl.appendChild(opt);
+    }
+    catEl.value = catVal;
+    document.getElementById("accExpChannel").value = "cash";
+    document.getElementById("accExpAmount").value = row?.amount || "";
+    document.getElementById("accExpVat").value = row && row.vat_amount_cents ? (Number(row.vat_amount_cents) / 100).toFixed(2) : "0";
+    document.getElementById("accExpDate").value = row?.date ? String(row.date).slice(0, 10) : dhakaToday();
+    document.getElementById("accExpNotes").value = row?.notes || "";
+    document.getElementById("accExpenseModalTitle").textContent = row ? t("edit_expense", "Edit Expense") : t("add_expenses", "Add Expense");
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(document.getElementById("accExpenseModal")).show();
+    }
+  }
+  const expForm = document.getElementById("accExpenseForm");
+  if (expForm) {
+    expForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById("accExpSaveBtn");
+      if (btn) btn.disabled = true;
+      try {
+        const id = document.getElementById("accExpId").value;
+        const body = {
+          title: document.getElementById("accExpTitle").value,
+          category: document.getElementById("accExpCategory").value,
+          channel: document.getElementById("accExpChannel").value,
+          amount: document.getElementById("accExpAmount").value,
+          vatAmount: document.getElementById("accExpVat").value || 0,
+          date: document.getElementById("accExpDate").value,
+          notes: document.getElementById("accExpNotes").value
+        };
+        await api("/api/reports/expenses" + (id ? "/" + encodeURIComponent(id) : ""), {
+          method: id ? "PUT" : "POST",
+          body: JSON.stringify(body)
+        });
+        if (window.bootstrap && window.bootstrap.Modal) {
+          window.bootstrap.Modal.getInstance(document.getElementById("accExpenseModal"))?.hide();
+        }
+        if (typeof reloadExpenses === "function") await reloadExpenses();
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  async function expenses() {
+    filtersEl.innerHTML =
+      '<input type="date" class="form-control" style="max-width:165px" id="expFrom" aria-label="From date">' +
+      '<input type="date" class="form-control" style="max-width:165px" id="expTo" aria-label="To date">' +
+      '<select class="form-select" style="max-width:210px" id="expCat">' +
+        '<option value="all">' + esc(t("accounts_all_categories", "All categories")) + "</option>" +
+        '<option value="Upstream bandwidth">Upstream bandwidth</option>' +
+        '<option value="Staff salary">Staff salary</option>' +
+        '<option value="Office rent">Office rent</option>' +
+        '<option value="Electricity">Electricity</option>' +
+        '<option value="Transport">Transport</option>' +
+        '<option value="Fiber / Hardware maintenance">Fiber / Hardware maintenance</option>' +
+        '<option value="Other">Other</option>' +
+      "</select>" +
+      '<button type="button" class="btn btn-primary" id="expApply">' + esc(t("accounts_apply", "Apply")) + "</button>" +
+      '<button type="button" class="btn btn-success ms-auto" id="expAddBtn"><i class="bi bi-plus-lg me-1"></i>' + esc(t("add_expenses", "Add Expense")) + "</button>" +
+      '<button type="button" class="btn btn-outline-secondary" id="expCsv"><i class="bi bi-download me-1"></i>CSV</button>';
+
+    const load = async () => {
+      const q = new URLSearchParams();
+      const f = document.getElementById("expFrom")?.value;
+      const to = document.getElementById("expTo")?.value;
+      const cat = document.getElementById("expCat")?.value;
+      if (f) q.set("from", f);
+      if (to) q.set("to", to);
+      if (cat && cat !== "all") q.set("category", cat);
+      const d = await api("/api/reports/expenses" + (q.toString() ? "?" + q.toString() : ""));
+      const s = d.summary || {};
+      metricsEl.innerHTML =
+        metric(t("accounts_month_expense", "Expense This Month"), moneyTk(s.month_expense)) +
+        metric(t("accounts_month_income", "Collection This Month"), moneyTk(s.month_collection)) +
+        metric(t("accounts_month_profit", "Net Profit This Month"), moneyTk(s.net_profit)) +
+        metric(t("accounts_all_time_expense", "All-Time Expenses"), moneyTk(s.all_expenses));
+      content.innerHTML = table(
+        [t("accounts_date", "Date"), t("accounts_category", "Category"), t("accounts_description", "Description"), t("accounts_amount", "Amount"), t("accounts_vat_bdt", "Input VAT"), t("accounts_added_by", "Added By"), t("accounts_actions", "Actions")],
+        (d.rows || []).map((r) => [
+          esc(String(r.date).slice(0, 10)),
+          esc(r.category),
+          "<strong>" + esc(r.title) + "</strong>" + (r.notes ? '<br><small class="text-secondary">' + esc(r.notes) + "</small>" : ""),
+          "<strong>" + esc(moneyTk(r.amount)) + "</strong>",
+          esc(money(r.vat_amount_cents || 0)),
+          esc(r.created_by || "admin"),
+          '<div class="btn-group btn-group-sm">' +
+            '<button type="button" class="btn btn-outline-secondary" data-exp-edit="' + Number(r.id) + '" title="Edit"><i class="bi bi-pencil"></i></button>' +
+            '<button type="button" class="btn btn-outline-danger" data-exp-del="' + Number(r.id) + '" title="Delete"><i class="bi bi-trash"></i></button>' +
+          "</div>"
+        ]),
+        t("accounts_no_expenses", "No expense records yet.")
+      );
+      content.querySelectorAll("[data-exp-edit]").forEach((b) => {
+        b.onclick = () => openExpenseModal((d.rows || []).find((x) => Number(x.id) === Number(b.dataset.expEdit)));
+      });
+      content.querySelectorAll("[data-exp-del]").forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm(t("accounts_delete_expense_confirm", "Delete this expense record?"))) return;
+          try { await api("/api/reports/expenses/" + encodeURIComponent(b.dataset.expDel), { method: "DELETE" }); await load(); }
+          catch (e) { alert(e.message); }
+        };
+      });
+    };
+    reloadExpenses = load;
+    document.getElementById("expApply").onclick = () => load().catch(fail);
+    document.getElementById("expCat").onchange = () => load().catch(fail);
+    document.getElementById("expAddBtn").onclick = () => openExpenseModal(null);
+    document.getElementById("expCsv").onclick = () => exportCsv("expense-sheet.csv");
+    await load();
+    const qs = new URLSearchParams(location.search);
+    if (qs.get("action") === "add") {
+      openExpenseModal(null);
+      try { history.replaceState(null, "", location.pathname + "#expenses"); } catch (_) {}
+    }
+  }
+
+  /* 4. Staff Cash Handover */
+  async function handovers() {
+    filtersEl.innerHTML =
+      '<span class="text-secondary small me-auto">' + esc(t("accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office.")) + "</span>" +
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hoRefresh"><i class="bi bi-arrow-clockwise me-1"></i>' + esc(t("refresh", "Refresh")) + "</button>";
+    const load = async () => {
+      const d = await api("/api/reports/cash-handovers");
+      const tot = d.totals || {};
+      metricsEl.innerHTML =
+        metric(t("accounts_cash_collected", "Cash Collected"), moneyTk(tot.total_collected),
+          Number(tot.unattributed_cash || 0) > 0 ? "Unattributed: " + moneyTk(tot.unattributed_cash) : "") +
+        metric(t("accounts_verified_handover", "Verified Handed Over"), moneyTk(tot.total_verified)) +
+        metric(t("accounts_pending_verification", "Pending Verification"), moneyTk(tot.total_pending)) +
+        metric(t("accounts_cash_in_hand", "Net Cash in Hand"), moneyTk(tot.total_cash_in_hand));
+      const staffOpts = (d.staffOptions || []).map((u) => '<option value="' + Number(u.id) + '">' + esc(u.name) + " (" + esc(u.role) + ")</option>").join("");
+      const formHtml =
+        '<div class="p-3 border-bottom">' +
+          '<form id="hoForm" class="row g-2 align-items-end">' +
+            '<div class="col-12 col-md-3"><label class="form-label small mb-1">' + esc(t("accounts_staff", "Staff / Collector")) + '</label><select class="form-select form-select-sm" id="hoStaff">' + staffOpts + "</select></div>" +
+            '<div class="col-6 col-md-2"><label class="form-label small mb-1">' + esc(t("accounts_amount_bdt", "Amount (৳)")) + '</label><input type="number" min=".01" step=".01" class="form-control form-control-sm" id="hoAmount" required></div>' +
+            '<div class="col-6 col-md-2"><label class="form-label small mb-1">' + esc(t("accounts_date", "Date")) + '</label><input type="date" class="form-control form-control-sm" id="hoDate" value="' + esc(dhakaToday()) + '" required></div>' +
+            '<div class="col-6 col-md-2"><label class="form-label small mb-1">' + esc(t("accounts_method", "Method")) + '</label><select class="form-select form-select-sm" id="hoMethod"><option value="cash">Cash</option><option value="bank">Bank</option><option value="mfs">MFS</option></select></div>' +
+            '<div class="col-6 col-md-2"><label class="form-label small mb-1">' + esc(t("accounts_notes", "Reference")) + '</label><input type="text" class="form-control form-control-sm" id="hoNote" maxlength="200"></div>' +
+            '<div class="col-12 col-md-1 d-grid"><button type="submit" class="btn btn-success btn-sm" id="hoSubmit">' + esc(t("save", "Save")) + "</button></div>" +
+          "</form>" +
+        "</div>";
+      const staffTable =
+        '<h2 class="h6 p-3 mb-0 border-bottom">' + esc(t("accounts_staff_cash_summary", "Staff Cash Summary")) + "</h2>" +
+        table(
+          [t("accounts_staff", "Staff"), t("accounts_cash_collected", "Collected"), t("accounts_verified_handover", "Verified"), t("accounts_pending_verification", "Pending"), t("accounts_cash_in_hand", "Net in Hand")],
+          (d.staffSummary || []).map((s) => [
+            "<strong>" + esc(s.staff_name) + '</strong> <small class="text-secondary">(' + esc(s.role) + ")</small>",
+            esc(moneyTk(s.cash_collected)),
+            esc(moneyTk(s.verified_handed_over)),
+            esc(moneyTk(s.pending_verification)),
+            "<strong>" + esc(moneyTk(s.net_cash_in_hand)) + "</strong>"
+          ]),
+          t("accounts_no_handovers", "No staff cash activity yet.")
+        );
+      const ledgerTable =
+        '<h2 class="h6 p-3 mb-0 border-top border-bottom">' + esc(t("accounts_handover_ledger", "Handover Ledger")) + "</h2>" +
+        table(
+          [t("accounts_date", "Date"), t("accounts_staff", "Staff"), t("accounts_amount", "Amount"), t("accounts_method", "Method"), t("accounts_notes", "Reference"), t("accounts_status", "Status"), t("accounts_actions", "Actions")],
+          (d.handovers || []).map((h) => [
+            esc(String(h.handover_date || h.created_at || "").slice(0, 10)),
+            esc(h.staff_name),
+            "<strong>" + esc(moneyTk(h.amount)) + "</strong>",
+            esc(h.payment_method || "cash"),
+            esc(h.reference_note || "—"),
+            h.status === "verified"
+              ? '<span class="badge text-bg-success">Verified</span>'
+              : '<span class="badge text-bg-warning">Pending</span>',
+            h.status === "pending"
+              ? '<button type="button" class="btn btn-sm btn-outline-success" data-ho-verify="' + Number(h.id) + '">' + esc(t("accounts_verify", "Verify")) + "</button>"
+              : '<small class="text-secondary">' + esc(h.verified_by || "") + "</small>"
+          ]),
+          t("accounts_no_handovers", "No cash handovers recorded yet.")
+        );
+      content.innerHTML = formHtml + staffTable + ledgerTable;
+      const form = document.getElementById("hoForm");
+      if (form) {
+        form.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const btn = document.getElementById("hoSubmit");
+          if (btn) btn.disabled = true;
+          try {
+            await api("/api/reports/cash-handovers", {
+              method: "POST",
+              body: JSON.stringify({
+                staffUserId: document.getElementById("hoStaff").value,
+                amount: document.getElementById("hoAmount").value,
+                handoverDate: document.getElementById("hoDate").value,
+                paymentMethod: document.getElementById("hoMethod").value,
+                referenceNote: document.getElementById("hoNote").value
+              })
+            });
+            await load();
+          } catch (e) { alert(e.message); if (btn) btn.disabled = false; }
+        };
+      }
+      content.querySelectorAll("[data-ho-verify]").forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm(t("accounts_verify_confirm", "Verify and settle this cash handover?"))) return;
+          b.disabled = true;
+          try { await api("/api/reports/cash-handovers/" + encodeURIComponent(b.dataset.hoVerify) + "/verify", { method: "POST", body: "{}" }); await load(); }
+          catch (e) { alert(e.message); b.disabled = false; }
+        };
+      });
+    };
+    document.getElementById("hoRefresh").onclick = () => load().catch(fail);
+    await load();
+  }
+
+  /* 5. Journal */
   async function journal() {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
@@ -85,7 +436,7 @@
           (e.lines || []).map((l) => esc(l.code + " " + l.name) + " " +
             (Number(l.debitCents) ? "Dr " + esc(money(l.debitCents)) : "Cr " + esc(money(l.creditCents)))).join("<br>"),
           esc(money(e.total_cents)),
-          '<button class="btn btn-sm btn-outline-danger" data-reverse="' + e.id + '">' + esc(t("accounts_reverse", "Reverse")) + "</button>"
+          '<button type="button" class="btn btn-sm btn-outline-danger" data-reverse="' + e.id + '">' + esc(t("accounts_reverse", "Reverse")) + "</button>"
         ]));
       content.querySelectorAll("[data-reverse]").forEach((b) => b.onclick = async () => {
         if (!confirm(t("accounts_reverse_confirm", "Post a reversing entry for this journal entry?"))) return;
@@ -97,6 +448,7 @@
     await load();
   }
 
+  /* 6. Chart of Accounts */
   async function chart() {
     metricsEl.innerHTML = ""; filtersEl.innerHTML = "";
     const { accounts } = await api("/api/accounts/chart");
@@ -104,12 +456,13 @@
     content.innerHTML = types.map((type) => {
       const rows = accounts.filter((a) => a.type === type);
       if (!rows.length) return "";
-      return '<h2 class="h6 p-3 mb-0 text-capitalize">' + esc(t("accounts_type_" + type, type)) + "</h2>" +
+      return '<h2 class="h6 p-3 mb-0 text-capitalize border-bottom">' + esc(t("accounts_type_" + type, type)) + "</h2>" +
         table([t("accounts_code", "Code"), t("accounts_name", "Name"), t("accounts_balance", "Balance")],
           rows.map((a) => [esc(a.code), esc(a.name), esc(money(a.balanceCents))]));
     }).join("");
   }
 
+  /* 7. Financial Reports */
   async function reports() {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
@@ -146,13 +499,15 @@
     };
     document.getElementById("accApply").onclick = () => load().catch(fail);
     document.getElementById("accKind").onchange = () => load().catch(fail);
+    document.getElementById("accBasis").onchange = () => load().catch(fail);
     await load();
   }
 
+  /* 8. Period Close */
   async function period() {
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = '<input type="month" class="form-control" style="max-width:180px" id="accPeriod">' +
-      '<button class="btn btn-danger" id="accClose">' + esc(t("accounts_close_period", "Close period")) + "</button>" +
+      '<button type="button" class="btn btn-danger" id="accClose">' + esc(t("accounts_close_period", "Close period")) + "</button>" +
       '<span class="text-secondary small align-self-center">' +
       esc(t("accounts_close_hint", "Closed periods cannot be edited. Fix mistakes with a reversing entry in an open period.")) + "</span>";
     const load = async () => {
@@ -169,17 +524,35 @@
     await load();
   }
 
-  const views = { dashboard, journal, chart, reports, period };
+  const views = { dashboard, revenue, expenses, handovers, journal, chart, reports, period };
+  let activeTab = null;
+  function normalizeHash(raw) {
+    const h = String(raw || "").replace(/^#/, "").trim().toLowerCase();
+    if (h === "close") return "period";
+    return views[h] ? h : "dashboard";
+  }
   function showTab(tab, push) {
-    const b = document.querySelector('#accTabs [data-tab="' + tab + '"]');
-    if (!b || !views[tab]) return false;
+    const target = normalizeHash(tab);
+    const b = document.querySelector('#accTabs [data-tab="' + target + '"]');
+    if (!b || !views[target]) return false;
+    activeTab = target;
     document.querySelectorAll("#accTabs .nav-link").forEach((x) => x.classList.toggle("active", x === b));
-    if (push && location.hash !== "#" + tab) { history.pushState(null, "", "#" + tab); window.dispatchEvent(new HashChangeEvent("hashchange")); }
+    if (push) {
+      const nextHash = target === "dashboard" ? "" : "#" + target;
+      if (location.hash !== nextHash) {
+        if (target === "dashboard") history.pushState(null, "", location.pathname);
+        else history.pushState(null, "", "#" + tab);
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      }
+    }
     content.innerHTML = '<div class="card-body text-secondary">Loading…</div>';
-    views[tab]().catch(fail);
+    views[target]().catch(fail);
     return true;
   }
-  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab, true));
-  window.addEventListener("hashchange", () => { if (!showTab(location.hash.replace("#", ""), false)) showTab("dashboard", false); });
-  loadDict().then(() => { if (!showTab(location.hash.replace("#", ""), false)) dashboard().catch(fail); });
+  document.querySelectorAll("#accTabs [data-tab]").forEach((b) => { b.onclick = () => showTab(b.dataset.tab, true); });
+  window.addEventListener("hashchange", () => {
+    const next = normalizeHash(location.hash);
+    if (next !== activeTab) showTab(next, false);
+  });
+  loadDict().then(() => { showTab(location.hash, false); });
 })();

@@ -3,7 +3,11 @@ const db = require("../db");
 const gl = require("../services/glService");
 const tenantContext = require("../services/tenantContext");
 
-const tenantId = (req) => Number(req.tenantId || tenantContext.getCurrentTenantId() || 1);
+const tenantId = (req) => {
+  const id = Number(req?.tenantId || req?.tenant?.id || tenantContext.getCurrentTenantId());
+  if (!(id >= 1)) throw Object.assign(new Error("tenant_id is required."), { status: 400, code: "TENANT_REQUIRED" });
+  return id;
+};
 const actor = (req) => String(req.user?.username || req.session?.username || req.adminUser || "admin").slice(0, 120);
 const q = (sql, params) => db.query(sql, params);
 function fail(res, e) {
@@ -26,21 +30,72 @@ async function dashboard(req, res) {
     const tid = tenantId(req);
     const data = await cached(`${tid}:dashboard`, async () => {
       await gl.ensureChart(q, tid);
-      const rows = await gl.accountBalances(q, tid);
+      const todayDhaka = gl.dhakaToday();
+      const monthKey = todayDhaka.slice(0, 7);
+      const [rows, aging, revRes, expRes] = await Promise.all([
+        gl.accountBalances(q, tid),
+        gl.arApAging(q, tid),
+        q(`SELECT
+             COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka'
+               AND t.created_at < (date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka')) + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'), 0)::numeric(14,2) AS month_total,
+             COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka'
+               AND t.created_at < (date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka')) + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'
+               AND (hp.transaction_id IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot')), 0)::numeric(14,2) AS month_hotspot,
+             COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka'
+               AND t.created_at < (date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka')) + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'
+               AND NOT (hp.transaction_id IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot')), 0)::numeric(14,2) AS month_pppoe,
+             COALESCE(SUM(t.amount), 0)::numeric(14,2) AS all_total,
+             COALESCE(SUM(t.amount) FILTER (WHERE LOWER(t.channel) IN ('cash','manual','scratch')), 0)::numeric(14,2) AS all_cash,
+             COALESCE(SUM(t.amount) FILTER (WHERE LOWER(t.channel) ~ 'bank|pgw|card'), 0)::numeric(14,2) AS all_bank,
+             COALESCE(SUM(t.amount) FILTER (WHERE LOWER(t.channel) NOT IN ('cash','manual','scratch') AND NOT (LOWER(t.channel) ~ 'bank|pgw|card')), 0)::numeric(14,2) AS all_mfs
+           FROM transactions t
+           LEFT JOIN LATERAL (SELECT hp.transaction_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id AND hp.tenant_id=t.tenant_id LIMIT 1) hp ON TRUE
+          WHERE t.tenant_id=$1
+            AND t.status IN ('processed','PAID')
+            AND t.matched_username IS NOT NULL
+            AND t.amount > 0
+            AND COALESCE(t.claim_flow,'') <> 'wallet'
+            AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'`, [tid]),
+        q(`SELECT
+             COALESCE(SUM(amount) FILTER (WHERE date >= date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::date
+               AND date < (date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka')) + INTERVAL '1 month')::date), 0)::numeric(14,2) AS month_expense,
+             COALESCE(SUM(amount), 0)::numeric(14,2) AS all_expense
+           FROM expenses
+          WHERE tenant_id=$1`, [tid])
+      ]);
       const byCode = Object.fromEntries(rows.map((r) => [r.code, r.balanceCents]));
-      const now = new Date();
-      const from = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-      const pl = await gl.profitLoss(q, tid, { from, basis: "cash" });
-      const aging = await gl.arApAging(q, tid);
+      const rev = revRes.rows?.[0] || {};
+      const exp = expRes.rows?.[0] || {};
+      const monthIncomeCents = gl.toCents(rev.month_total || 0);
+      const monthPppoeIncomeCents = gl.toCents(rev.month_pppoe || 0);
+      const monthHotspotIncomeCents = gl.toCents(rev.month_hotspot || 0);
+      const monthExpenseCents = gl.toCents(exp.month_expense || 0);
+      const allTimeIncomeCents = gl.toCents(rev.all_total || 0);
+      const allTimeExpenseCents = gl.toCents(exp.all_expense || 0);
+      const cashOnlyCents = byCode["1000"] || 0;
+      const mfsCents = byCode["1010"] || 0;
+      const bankCents = byCode["1020"] || 0;
       return {
-        cashCents: (byCode["1000"] || 0) + (byCode["1010"] || 0),
+        periodMonth: monthKey,
+        cashOnlyCents,
+        mfsCents,
+        bankCents,
+        cashCents: cashOnlyCents + mfsCents + bankCents,
+        collectedCashCents: gl.toCents(rev.all_cash || 0),
+        collectedMfsCents: gl.toCents(rev.all_mfs || 0),
+        collectedBankCents: gl.toCents(rev.all_bank || 0),
         receivableCents: aging.arTotalCents,
         payableCents: aging.apTotalCents + Math.max(0, byCode["2100"] || 0),
         walletLiabilityCents: byCode["2200"] || 0,
         resellerLiabilityCents: byCode["2300"] || 0,
-        monthIncomeCents: pl.totalIncomeCents,
-        monthExpenseCents: pl.totalExpenseCents,
-        monthNetProfitCents: pl.netProfitCents
+        monthIncomeCents,
+        monthPppoeIncomeCents,
+        monthHotspotIncomeCents,
+        monthExpenseCents,
+        monthNetProfitCents: monthIncomeCents - monthExpenseCents,
+        allTimeIncomeCents,
+        allTimeExpenseCents,
+        allTimeNetProfitCents: allTimeIncomeCents - allTimeExpenseCents
       };
     });
     return res.json({ success: true, dashboard: data });

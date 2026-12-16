@@ -3,27 +3,93 @@
 <html lang="en"><head>
 <script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title><%= brandName %> · Accounts</title>
+<title><%= brandName %> · Accounts &amp; Expenses</title>
 <link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213">
 <link rel="stylesheet" href="/css/admin-app.css?v=phase2-shell-20261214">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 <script src="/js/i18n.js"></script>
-<style>.accounts-shell .metric strong{display:block;font-size:1.4rem}</style>
+<script src="/js/date-format.js"></script>
+<style>.accounts-shell .metric strong{display:block;font-size:1.35rem}.accounts-shell .nav-pills .nav-link{border:1px solid var(--faz-border,#dce8e2);margin:0 6px 6px 0}.accounts-shell .nav-pills .nav-link.active{background:var(--faz-primary,#0a3d2e);color:#fff!important;border-color:var(--faz-primary,#0a3d2e)}</style>
 </head>
-<%- include('partials/admin-shell-open', { pageTitle: 'Accounts', pageTitleKey: 'accounts' }) %>
+<%- include('partials/admin-shell-open', { pageTitle: 'Accounts & Expenses', pageTitleKey: 'menu_accounts' }) %>
 <main class="accounts-shell py-2">
 <ul class="nav nav-pills mb-3" id="accTabs">
-<li class="nav-item"><button class="nav-link active" data-tab="dashboard" data-key="accounts_dashboard">Dashboard</button></li>
-<li class="nav-item"><button class="nav-link" data-tab="journal" data-key="accounts_journal">Journal</button></li>
-<li class="nav-item"><button class="nav-link" data-tab="chart" data-key="accounts_chart">Chart of Accounts</button></li>
-<li class="nav-item"><button class="nav-link" data-tab="reports" data-key="accounts_reports">Financial Reports</button></li>
-<li class="nav-item"><button class="nav-link" data-tab="period" data-key="accounts_period_close">Period Close</button></li>
+<li class="nav-item"><button type="button" class="nav-link active" data-tab="dashboard" data-key="accounts_dashboard">Dashboard</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="revenue" data-key="accounts_revenue">Revenue / Income</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="expenses" data-key="accounts_expenses">Expenses</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="handovers" data-key="cash_handover">Staff Cash Handover</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="journal" data-key="accounts_journal">Journal</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="chart" data-key="accounts_chart">Chart of Accounts</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="reports" data-key="accounts_reports">Financial Reports</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="period" data-key="accounts_period_close">Period Close</button></li>
 </ul>
-<div id="accFilters" class="d-flex flex-wrap gap-2 mb-3"></div>
+<div id="accFilters" class="d-flex flex-wrap align-items-end gap-2 mb-3"></div>
 <div id="accMetrics" class="row g-3 mb-3"></div>
 <div id="accContent" class="card"><div class="card-body text-secondary">Loading…</div></div>
 </main>
+<div class="modal fade" id="accExpenseModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" id="accExpenseForm">
+      <div class="modal-header">
+        <h5 class="modal-title" id="accExpenseModalTitle" data-key="add_expenses">Add Expense</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="accExpId">
+        <div class="mb-3">
+          <label class="form-label" for="accExpTitle" data-key="accounts_expense_title">Title</label>
+          <input class="form-control" id="accExpTitle" required maxlength="160">
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-sm-7">
+            <label class="form-label" for="accExpCategory" data-key="accounts_category">Category / Account</label>
+            <select class="form-select" id="accExpCategory" required>
+              <option value="Upstream bandwidth">Upstream bandwidth (5010)</option>
+              <option value="Staff salary">Staff salary (5020)</option>
+              <option value="Office rent">Office rent (5030)</option>
+              <option value="Electricity">Electricity &amp; Utilities (5040)</option>
+              <option value="Transport">Transport (5050)</option>
+              <option value="Fiber / Hardware maintenance">Fiber / Hardware maintenance (5060)</option>
+              <option value="Other">Other / Operating Expense (5000)</option>
+            </select>
+          </div>
+          <div class="col-12 col-sm-5">
+            <label class="form-label" for="accExpChannel" data-key="accounts_paid_from">Paid From</label>
+            <select class="form-select" id="accExpChannel">
+              <option value="cash">Cash (1000)</option>
+              <option value="mfs">MFS (1010)</option>
+              <option value="bank">Bank (1020)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label" for="accExpAmount" data-key="accounts_amount_bdt">Amount (৳)</label>
+            <input type="number" min=".01" step=".01" class="form-control" id="accExpAmount" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label" for="accExpVat" data-key="accounts_vat_bdt">Input VAT (৳)</label>
+            <input type="number" min="0" step=".01" class="form-control" id="accExpVat" value="0">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="accExpDate" data-key="accounts_date">Date</label>
+          <input type="date" class="form-control" id="accExpDate" required>
+        </div>
+        <div class="mb-0">
+          <label class="form-label" for="accExpNotes" data-key="accounts_notes">Note / Receipt No.</label>
+          <textarea class="form-control" id="accExpNotes" rows="2" maxlength="2000"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-key="cancel">Cancel</button>
+        <button class="btn btn-success" type="submit" id="accExpSaveBtn" data-key="save_expense">Save Expense</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
 <script src="/js/accounts.js?v=accounts-hash-20261216"></script>
 <%- include('partials/admin-shell-close') %>

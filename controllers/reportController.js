@@ -1,27 +1,84 @@
 const db = require("../db");
-const glService=require("../services/glService");const glTenantId=(req)=>{const id=Number(req.tenantId||require("../services/tenantContext").getCurrentTenantId());if(!(id>=1))throw new Error("tenant_id is required");return id;};
+const glService=require("../services/glService");
+const glTenantId=(req)=>{const id=Number(req?.tenantId||req?.tenant?.id||require("../services/tenantContext").getCurrentTenantId());if(!(id>=1))throw new Error("tenant_id is required");return id;};
+const clearGlCache=()=>{try{require("./glController").clearCache();}catch(_){}};
 const {ALLOWED_CATEGORIES,normalizeSalesCategory,transactionCategorySql}=require("../services/hotspotSalesCategory");
-const METHODS = new Set(["all","cash","bkash","nagad","rocket","upay"]);
+const METHODS = new Set(["all","cash","bkash","nagad","rocket","upay","bank"]);
+const SERVICES = new Set(["all","pppoe","hotspot"]);
 const clean=(v,max=200)=>String(v??"").trim().slice(0,max);
 const dateOrNull=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||""))?String(v):null;
 const money=v=>Number(v||0);
+const EXPIRED_PROFILE_SENTINELS="('','expired','expired_profile','expired-profile')";
+const IS_HOTSPOT_SQL="(hp.transaction_id IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot')";
+const COLLECTION_JOINS_SQL=
+ "LEFT JOIN LATERAL (SELECT c.full_name,c.package_name FROM customers c WHERE c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username) ORDER BY c.id DESC LIMIT 1) c ON TRUE "+
+ "LEFT JOIN LATERAL (SELECT hp.transaction_id,hp.voucher_id,hp.profile,hp.amount FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id AND hp.tenant_id=t.tenant_id LIMIT 1) hp ON TRUE "+
+ "LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.tenant_id=t.tenant_id AND (v.id=hp.voucher_id OR v.transaction_id=t.id) AND LOWER(TRIM(COALESCE(v.profile,''))) NOT IN "+EXPIRED_PROFILE_SENTINELS+" ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE";
+const RESOLVED_HOTSPOT_PROFILE_SQL=
+ "CASE WHEN NULLIF(TRIM(hp.profile),'') IS NOT NULL AND LOWER(TRIM(hp.profile)) NOT IN "+EXPIRED_PROFILE_SENTINELS+" THEN TRIM(hp.profile) "+
+ "WHEN NULLIF(TRIM(hv.profile),'') IS NOT NULL THEN TRIM(hv.profile) ELSE NULL END";
+const RESOLVED_PURPOSE_SQL=
+ "CASE WHEN "+IS_HOTSPOT_SQL+" THEN CASE WHEN ("+RESOLVED_HOTSPOT_PROFILE_SQL+") IS NOT NULL THEN 'Hotspot: '||("+RESOLVED_HOTSPOT_PROFILE_SQL+") ELSE 'Hotspot' END "+
+ "ELSE COALESCE(NULLIF(TRIM(c.package_name),''),'PPPoE Subscription') END";
+const VERIFIED_REVENUE_WHERE=[
+ "t.tenant_id=$1",
+ "t.status IN ('processed','PAID')",
+ "t.matched_username IS NOT NULL",
+ "t.amount > 0",
+ "COALESCE(t.claim_flow,'') <> 'wallet'",
+ "COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'"
+];
+
+function buildCollectionQueries({tenantId,from=null,to=null,method="all",category="all",service="all"}={}){
+ const tid=Number(tenantId);
+ if(!(tid>=1))throw new Error("tenant_id is required");
+ const categorySql=transactionCategorySql("t");
+ const params=[tid];
+ const where=[...VERIFIED_REVENUE_WHERE];
+ if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
+ if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
+ if(method&&method!=="all"){params.push(method);where.push("LOWER(t.channel) = $"+params.length);}
+ if(category&&category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
+ if(service==="hotspot"){where.push(IS_HOTSPOT_SQL);}
+ else if(service==="pppoe"){where.push("NOT "+IS_HOTSPOT_SQL);}
+ const filter=where.join(" AND ");
+ const fromClause="FROM transactions t "+COLLECTION_JOINS_SQL+" WHERE "+filter;
+ return {
+  params,
+  rowsSql:"SELECT t.id,t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id,("+categorySql+") AS subscriber_type,"+
+   "CASE WHEN "+IS_HOTSPOT_SQL+" THEN 'hotspot' ELSE 'pppoe' END AS service_group,"+
+   "COALESCE(c.full_name,t.matched_username,t.sender_phone,'Hotspot / walk-in') AS customer_name,"+
+   RESOLVED_PURPOSE_SQL+" AS purpose "+fromClause+" ORDER BY t.created_at DESC,t.id DESC",
+  summarySql:"SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) AS total,"+
+   "COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel) IN ('cash','manual','scratch')),0)::numeric(14,2) AS cash,"+
+   "COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel) ~ 'bank|pgw|card'),0)::numeric(14,2) AS bank,"+
+   "COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel) NOT IN ('cash','manual','scratch') AND NOT (LOWER(t.channel) ~ 'bank|pgw|card')),0)::numeric(14,2) AS mfs,"+
+   "COALESCE(SUM(t.amount) FILTER(WHERE NOT "+IS_HOTSPOT_SQL+"),0)::numeric(14,2) AS pppoe_total,"+
+   "COALESCE(SUM(t.amount) FILTER(WHERE "+IS_HOTSPOT_SQL+"),0)::numeric(14,2) AS hotspot_total,"+
+   "COUNT(*)::int AS count,"+
+   "COUNT(*) FILTER(WHERE NOT "+IS_HOTSPOT_SQL+")::int AS pppoe_count,"+
+   "COUNT(*) FILTER(WHERE "+IS_HOTSPOT_SQL+")::int AS hotspot_count "+fromClause,
+  breakdownSql:"SELECT CASE WHEN "+IS_HOTSPOT_SQL+" THEN 'hotspot' ELSE 'pppoe' END AS service_group,"+
+   RESOLVED_PURPOSE_SQL+" AS package_name,"+
+   "COUNT(*)::int AS count,"+
+   "COALESCE(SUM(t.amount),0)::numeric(14,2) AS total "+fromClause+
+   " GROUP BY 1,2 ORDER BY total DESC,count DESC,package_name ASC"
+ };
+}
+
 async function collection(req,res){try{
  const from=dateOrNull(req.query.from),to=dateOrNull(req.query.to);
  const method=METHODS.has(clean(req.query.method).toLowerCase())?clean(req.query.method).toLowerCase():"all";
+ const service=SERVICES.has(clean(req.query.service).toLowerCase())?clean(req.query.service).toLowerCase():"all";
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
- const categorySql=transactionCategorySql("t");
- const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')","t.matched_username IS NOT NULL"];
- if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
- if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
- if(method!=="all"){params.push(method);where.push("LOWER(t.channel) = $"+params.length);}
- if(category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
- const filter=where.join(" AND ");
- const [rows,summary]=await Promise.all([
-  db.query("SELECT t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id,("+categorySql+") AS subscriber_type,COALESCE(c.full_name,t.matched_username,t.sender_phone,'Hotspot / walk-in') customer_name,COALESCE(c.package_name,CASE WHEN v.profile IS NOT NULL THEN 'Hotspot: '||v.profile ELSE 'Payment' END) purpose FROM transactions t LEFT JOIN customers c ON c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username) LEFT JOIN hotspot_vouchers v ON v.tenant_id=t.tenant_id AND LOWER(v.username)=LOWER(t.matched_username) WHERE "+filter+" ORDER BY t.created_at DESC,t.id DESC",params),
-  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) total,COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel)='cash'),0)::numeric(14,2) cash,COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel)<>'cash'),0)::numeric(14,2) mfs,COUNT(*)::int count FROM transactions t WHERE "+filter,params)
+ const q=buildCollectionQueries({tenantId:glTenantId(req),from,to,method,category,service});
+ const [rows,summary,breakdown]=await Promise.all([
+  db.query(q.rowsSql,q.params),
+  db.query(q.summarySql,q.params),
+  db.query(q.breakdownSql,q.params)
  ]);
- res.json({success:true,filters:{from,to,method,category},summary:summary.rows[0],rows:rows.rows});
+ res.json({success:true,filters:{from,to,method,category,service},summary:summary.rows[0],packageBreakdown:breakdown.rows,rows:rows.rows});
  }catch(e){console.error("[Reports:collection]",e);res.status(500).json({success:false,message:"Unable to load collection report."})}}
 async function due(req,res){try{
  const status=["overdue","expired","all"].includes(clean(req.query.status).toLowerCase())?clean(req.query.status).toLowerCase():"all",params=[glTenantId(req)];
@@ -40,44 +97,60 @@ async function hotspot(req,res){try{
  const category=normalizeSalesCategory(req.query.category||req.query.sale_type||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid Hotspot sales category."});
  const categorySql=transactionCategorySql("t");
- const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')","t.matched_username IS NOT NULL"];
+ const params=[glTenantId(req)],where=[...VERIFIED_REVENUE_WHERE];
  if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
  if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
  if(category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
+ where.push(IS_HOTSPOT_SQL);
  const filter=where.join(" AND ");
+ const hotspotJoins=
+  "LEFT JOIN LATERAL (SELECT hp.transaction_id,hp.voucher_id,hp.profile,hp.amount FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id AND hp.tenant_id=t.tenant_id LIMIT 1) hp ON TRUE "+
+  "LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.tenant_id=t.tenant_id AND (v.id=hp.voucher_id OR v.transaction_id=t.id) AND LOWER(TRIM(COALESCE(v.profile,''))) NOT IN "+EXPIRED_PROFILE_SENTINELS+" ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE";
+ const profileExpr="COALESCE("+RESOLVED_HOTSPOT_PROFILE_SQL+",'Hotspot')";
  const [profiles,transactions,summary]=await Promise.all([
-  db.query("SELECT COALESCE(hp.profile,v.profile,'Unknown package') profile_name,COALESCE(MAX(hp.amount),0)::numeric(14,2) price,COUNT(DISTINCT t.id)::int quantity,COALESCE(SUM(t.amount),0)::numeric(14,2) revenue FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot')) GROUP BY COALESCE(hp.profile,v.profile,'Unknown package') ORDER BY revenue DESC,quantity DESC",params),
-  db.query("SELECT t.sender_phone,COALESCE(hp.profile,v.profile,'Hotspot') profile,t.trx_id,t.created_at,t.amount,"+categorySql+" AS subscriber_type,COALESCE(t.sale_type,'other') sale_type,t.channel FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot')) ORDER BY t.created_at DESC,t.id DESC",params),
-  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) earnings,COUNT(*)::int sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int admin_manual_sales FROM transactions t WHERE "+filter+" AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR t.claim_flow IN ('hotspot','manual_hotspot'))",params)
+  db.query("SELECT "+profileExpr+" AS profile_name,COALESCE(MAX(hp.amount),0)::numeric(14,2) AS price,COUNT(DISTINCT t.id)::int AS quantity,COALESCE(SUM(t.amount),0)::numeric(14,2) AS revenue FROM transactions t "+hotspotJoins+" WHERE "+filter+" GROUP BY 1 ORDER BY revenue DESC,quantity DESC",params),
+  db.query("SELECT t.sender_phone,"+profileExpr+" AS profile,t.trx_id,t.created_at,t.amount,"+categorySql+" AS subscriber_type,COALESCE(t.sale_type,'other') AS sale_type,t.channel FROM transactions t "+hotspotJoins+" WHERE "+filter+" ORDER BY t.created_at DESC,t.id DESC",params),
+  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) AS earnings,COUNT(*)::int AS sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int AS users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int AS online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int AS scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int AS admin_manual_sales FROM transactions t "+hotspotJoins+" WHERE "+filter,params)
  ]);
  res.json({success:true,filters:{from,to,category,sale_type:category},summary:summary.rows[0],profiles:profiles.rows,transactions:transactions.rows});
  }catch(e){console.error("[Reports:hotspot]",e);res.status(500).json({success:false,message:"Unable to load hotspot revenue."})}}
 async function expenses(req,res){try{
+ const tid=glTenantId(req);
+ const from=dateOrNull(req.query?.from),to=dateOrNull(req.query?.to),category=clean(req.query?.category,80);
+ const rowParams=[tid],rowWhere=["tenant_id=$1"];
+ if(from){rowParams.push(from);rowWhere.push("date >= $"+rowParams.length+"::date");}
+ if(to){rowParams.push(to);rowWhere.push("date <= $"+rowParams.length+"::date");}
+ if(category&&category.toLowerCase()!=="all"){rowParams.push(category);rowWhere.push("LOWER(category)=LOWER($"+rowParams.length+")");}
  const [rows,summary,collection]=await Promise.all([
- db.query("SELECT id,title,category,amount,date,notes,created_at,created_by FROM expenses WHERE tenant_id=$1 ORDER BY date DESC,id DESC",[glTenantId(req)]),
- db.query("SELECT COALESCE(SUM(amount) FILTER(WHERE date>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::date AND date<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::date),0)::numeric(14,2) month_expense,COALESCE(SUM(amount),0)::numeric(14,2) all_expenses FROM expenses WHERE tenant_id=$1",[glTenantId(req)]),
- db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE tenant_id=$1 AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND created_at>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka'",[glTenantId(req)])]);
- res.json({success:true,rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:money(collection.rows[0].total)-money(summary.rows[0].month_expense)}});
+ db.query("SELECT id,title,category,amount,COALESCE(vat_amount_cents,0)::bigint AS vat_amount_cents,date,notes,created_at,created_by FROM expenses WHERE "+rowWhere.join(" AND ")+" ORDER BY date DESC,id DESC",rowParams),
+ db.query("SELECT COALESCE(SUM(amount) FILTER(WHERE date>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::date AND date<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::date),0)::numeric(14,2) month_expense,COALESCE(SUM(amount),0)::numeric(14,2) all_expenses FROM expenses WHERE tenant_id=$1",[tid]),
+ db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE tenant_id=$1 AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND amount > 0 AND COALESCE(claim_flow,'') <> 'wallet' AND COALESCE(trx_id,'') NOT LIKE 'WALLET-%' AND created_at>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka' AND created_at<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'",[tid])]);
+ res.json({success:true,filters:{from,to,category:category||"all"},rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:Number((money(collection.rows[0].total)-money(summary.rows[0].month_expense)).toFixed(2))}});
  }catch(e){console.error("[Reports:expenses]",e);res.status(500).json({success:false,message:"Unable to load expense sheet."})}}
 async function addExpense(req,res){try{
- const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100),vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));
+ const tid=glTenantId(req);
+ const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100),vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100)),channel=clean(req.body.channel||"cash",20).toLowerCase();
  if(!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Title, category, positive amount and valid date are required."});
- if(await glService.isPeriodClosed(db.query.bind(db),glTenantId(req),glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,glTenantId(req)]);
- void glService.postSafely(glService.expenseEntry({tenantId:glTenantId(req),sourceId:"expense:"+r.rows[0].id,amount,category,entryDate:date,memo:title,postedBy:by,vatCents}));
+ if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
+ const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,tid]);
+ void glService.postSafely(glService.expenseEntry({tenantId:tid,sourceId:"expense:"+r.rows[0].id,amount,category,entryDate:date,memo:title,postedBy:by,vatCents,channel}));
+ clearGlCache();
  res.status(201).json({success:true,expense:r.rows[0]});
  }catch(e){console.error("[Reports:addExpense]",e);res.status(500).json({success:false,message:"Unable to save expense."})}}
 async function updateExpense(req,res){try{
- const id=Number(req.params.id),title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000);
+ const tid=glTenantId(req);
+ const id=Number(req.params.id),title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),channel=clean(req.body.channel||"cash",20).toLowerCase();
  if(!Number.isSafeInteger(id)||id<1||!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Valid expense fields are required."});
- if(await glService.isPeriodClosed(db.query.bind(db),glTenantId(req),glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6 WHERE id=$7 AND tenant_id=$8 RETURNING *",[title,category,amount,date,notes||null,vatCents,id,glTenantId(req)]);
+ if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
+ const vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6 WHERE id=$7 AND tenant_id=$8 RETURNING *",[title,category,amount,date,notes||null,vatCents,id,tid]);
  if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
- void (async()=>{const tid=glTenantId(req);const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-edit"}).catch(()=>{});await glService.postSafely({...glService.expenseEntry({tenantId:tid,sourceId:"expense:"+id+":"+Date.now(),amount,category,entryDate:date,memo:title,postedBy:"expense-edit",vatCents})});})();
+ clearGlCache();
+ void (async()=>{const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-edit"}).catch(()=>{});await glService.postSafely({...glService.expenseEntry({tenantId:tid,sourceId:"expense:"+id+":"+Date.now(),amount,category,entryDate:date,memo:title,postedBy:"expense-edit",vatCents,channel})});clearGlCache();})();
  res.json({success:true,expense:r.rows[0]});
  }catch(e){console.error("[Reports:updateExpense]",e);res.status(500).json({success:false,message:"Unable to update expense."})}}
-async function deleteExpense(req,res){try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const cur=await db.query("SELECT date FROM expenses WHERE id=$1 AND tenant_id=$2",[id,glTenantId(req)]);if(!cur.rowCount)return res.status(404).json({success:false,message:"Expense not found."});if(await glService.isPeriodClosed(db.query.bind(db),glTenantId(req),glService.periodKeyOf(String(cur.rows[0].date).slice(0,10))).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});const r=await db.query("DELETE FROM expenses WHERE id=$1 AND tenant_id=$2 RETURNING id",[id,glTenantId(req)]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
- void (async()=>{const tid=glTenantId(req);const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-delete"}).catch(()=>{});})();
+async function deleteExpense(req,res){try{const tid=glTenantId(req);const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const cur=await db.query("SELECT date FROM expenses WHERE id=$1 AND tenant_id=$2",[id,tid]);if(!cur.rowCount)return res.status(404).json({success:false,message:"Expense not found."});if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(String(cur.rows[0].date).slice(0,10))).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});const r=await db.query("DELETE FROM expenses WHERE id=$1 AND tenant_id=$2 RETURNING id",[id,tid]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
+ clearGlCache();
+ void (async()=>{const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-delete"}).catch(()=>{});clearGlCache();})();
  res.json({success:true,id})}catch(e){console.error("[Reports:deleteExpense]",e);res.status(500).json({success:false,message:"Unable to delete expense."})}}
 
 async function ipdr(req,res){
@@ -271,20 +344,23 @@ function computeCashHandoverSummary({staffUsers=[],cashTxRows=[],auditCashRows=[
 
 async function listCashHandovers(req,res){
  try{
+  const tid=glTenantId(req);
   const [usersRes,cashTxRes,auditRes,handoversRes]=await Promise.all([
-   db.query("SELECT id,username,email,role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY username ASC, id ASC"),
-   db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID')"),
+   db.query("SELECT id,username,email,role FROM admin_users WHERE tenant_id=$1 AND LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY username ASC, id ASC",[tid]),
+   db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE tenant_id=$1 AND LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND amount > 0",[tid]),
    db.query(`SELECT a.admin_id, u.username AS admin_username,
                     NULLIF(a.details->>'amount','')::numeric AS amount,
                     a.details->>'trxId' AS trx_id
                FROM audit_logs a
-               LEFT JOIN admin_users u ON u.id = a.admin_id
-              WHERE a.action IN ('RENEW','PAYMENT','ADD_PAYMENT')
-                AND LOWER(COALESCE(a.details->>'method',''))='cash'`).catch(()=>({rows:[]})),
+               LEFT JOIN admin_users u ON u.id = a.admin_id AND u.tenant_id = a.tenant_id
+              WHERE a.tenant_id=$1
+                AND a.action IN ('RENEW','PAYMENT','ADD_PAYMENT')
+                AND LOWER(COALESCE(a.details->>'method',''))='cash'`,[tid]).catch(()=>({rows:[]})),
    db.query(`SELECT id,staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,verified_by,verified_at,created_by,created_at
                FROM staff_cash_handovers
+              WHERE tenant_id=$1
               ORDER BY created_at DESC, id DESC
-              LIMIT 500`)
+              LIMIT 500`,[tid])
   ]);
   const {staffSummary,totals}=computeCashHandoverSummary({
    staffUsers:usersRes.rows||[],
@@ -304,10 +380,11 @@ async function listCashHandovers(req,res){
 
 async function createCashHandover(req,res){
  try{
+  const tid=glTenantId(req);
   const role=String(req.session?.role||(req.session?.legacySuperAdmin?"super_admin":"staff")).toLowerCase();
   const isStaffOnly=role==="staff";
   const amount=Number(req.body?.amount);
-  const handoverDate=dateOrNull(req.body?.handoverDate||req.body?.handover_date)||new Date().toISOString().slice(0,10);
+  const handoverDate=dateOrNull(req.body?.handoverDate||req.body?.handover_date)||dhakaTodayIso();
   const methodRaw=clean(req.body?.paymentMethod||req.body?.payment_method||"cash",20).toLowerCase();
   const paymentMethod=["cash","bank","mfs"].includes(methodRaw)?methodRaw:"cash";
   const referenceNote=clean(req.body?.referenceNote||req.body?.reference_note||"",500);
@@ -317,17 +394,17 @@ async function createCashHandover(req,res){
   let staffUserId=isStaffOnly?(Number(req.session?.userId)||null):(Number(req.body?.staffUserId||req.body?.staff_user_id)||null);
   let staffName=clean(req.body?.staffName||req.body?.staff_name||"",160);
   if(staffUserId){
-   const u=await db.query("SELECT id,username,email FROM admin_users WHERE id=$1 LIMIT 1",[staffUserId]);
+   const u=await db.query("SELECT id,username,email FROM admin_users WHERE id=$1 AND tenant_id=$2 LIMIT 1",[staffUserId,tid]);
    if(u.rows?.[0])staffName=u.rows[0].username||u.rows[0].email;
    else staffUserId=null;
   }
   if(!staffName)staffName=clean(req.session?.adminUser||"admin",160);
   const createdBy=clean(req.session?.adminUser||"admin",120);
   const ins=await db.query(
-   `INSERT INTO staff_cash_handovers(staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,created_by,created_at)
-    VALUES($1,$2,$3,$4::date,$5,$6,'pending',$7,NOW())
+   `INSERT INTO staff_cash_handovers(tenant_id,staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,created_by,created_at)
+    VALUES($1,$2,$3,$4,$5::date,$6,$7,'pending',$8,NOW())
     RETURNING *`,
-   [staffUserId,staffName,amount,handoverDate,paymentMethod,referenceNote||null,createdBy]
+   [tid,staffUserId,staffName,amount,handoverDate,paymentMethod,referenceNote||null,createdBy]
   );
   return res.status(201).json({success:true,message:"Cash handover recorded (pending verification).",handover:ins.rows[0]});
  }catch(e){console.error("[Reports:createCashHandover]",e);return res.status(500).json({success:false,message:"Unable to record cash handover."});}
@@ -335,18 +412,19 @@ async function createCashHandover(req,res){
 
 async function verifyCashHandover(req,res){
  try{
+  const tid=glTenantId(req);
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid handover ID."});
   const verifiedBy=clean(req.session?.adminUser||"admin",120);
   const upd=await db.query(
    `UPDATE staff_cash_handovers
        SET status='verified', verified_by=$2, verified_at=NOW()
-     WHERE id=$1 AND status='pending'
+     WHERE id=$1 AND tenant_id=$3 AND status='pending'
      RETURNING *`,
-   [id,verifiedBy]
+   [id,verifiedBy,tid]
   );
   if(!upd.rowCount){
-   const exists=await db.query("SELECT id,status FROM staff_cash_handovers WHERE id=$1 LIMIT 1",[id]);
+   const exists=await db.query("SELECT id,status FROM staff_cash_handovers WHERE id=$1 AND tenant_id=$2 LIMIT 1",[id,tid]);
    if(!exists.rowCount)return res.status(404).json({success:false,message:"Cash handover record not found."});
    return res.status(409).json({success:false,message:"This cash handover is already verified."});
   }
@@ -664,11 +742,10 @@ async function usageAnalytics(req,res){
 async function growthChurn(req,res){
  try{
   const churnService=require("../services/churnService");
-  const tenantContext=require("../services/tenantContext");
-  const tenantId=Number(req.tenantId||req.tenant?.id||tenantContext.getCurrentTenantId()||1);
+  const tenantId=glTenantId(req);
   const data=await churnService.getGrowthChurn(db.query.bind(db),tenantId,{months:req.query.months});
   return res.set("Cache-Control","no-store").json({success:true,...data});
  }catch(e){console.error("[Reports:growthChurn]",e);return res.status(500).json({success:false,message:"Unable to load growth / churn report."});}
 }
 
-module.exports={growthChurn,collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline};
+module.exports={growthChurn,collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline,buildCollectionQueries,dhakaTodayIso};

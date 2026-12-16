@@ -81,25 +81,18 @@
             </li>
             <li class="menu-item">
                 <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-journal-check"></i> <span data-key="menu_accounts">Accounts</span>
+                    <i class="bi bi-journal-check"></i> <span data-key="menu_accounts">Accounts &amp; Expenses</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
+                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Dashboard</span></a></li>
+                    <li><a href="/admin/accounts#revenue"><i class="bi bi-cash-coin me-2"></i><span data-key="accounts_revenue">Revenue / Income</span></a></li>
+                    <li><a href="/admin/accounts#expenses"><i class="bi bi-credit-card me-2"></i><span data-key="accounts_expenses">Expenses</span></a></li>
+                    <li><a href="/admin/accounts#handovers"><i class="bi bi-person-check me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
                     <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
                     <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
                     <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
                     <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
-                </ul>
-            </li>
-            <li class="menu-item">
-                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-credit-card"></i> <span data-key="menu_expenses">Expenses</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/expenses/all"><span data-key="all_expenses">All Expenses</span></a></li>
-                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Add Expense</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
@@ -164,9 +157,7 @@
                     <li><a href="/admin/reports/growth-churn"><i class="bi bi-graph-down-arrow me-2"></i><span data-key="growth_churn_report">Growth / Churn</span></a></li>
                     <li><a href="/admin/reports/collection"><i class="bi bi-wallet2 me-2"></i><span data-key="collection_report">Collection Report</span></a></li>
                     <li><a href="/admin/reports/due"><i class="bi bi-file-text me-2"></i><span data-key="due_summary">Due Summary</span></a></li>
-                    <li><a href="/admin/reports/expenses"><i class="bi bi-credit-card me-2"></i><span data-key="expense_sheet">Expense Sheet</span></a></li>
                     <li><a href="/admin/reports/ipdr"><i class="bi bi-shield-check me-2"></i><span data-key="ipdr_btrc_reports">IPDR &amp; BTRC Reports</span></a></li>
-                    <li><a href="/admin/reports/cash-handovers"><i class="bi bi-cash-coin me-2"></i><span data-key="cash_handover">Staff Cash Handover</span></a></li>
                     <li><a href="/admin/reports/vat-return" data-rbac-roles="super_admin,admin"><i class="bi bi-receipt me-2"></i><span data-key="vat_return">VAT Return</span></a></li>
                 </ul>
             </li>

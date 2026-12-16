@@ -59,8 +59,9 @@ function statusPredicate(sql) {
 // fix 6) in the Collection report. When present, only Hotspot-linked rows
 // count; when absent, every verified row counts.
 function linkPredicate(sql) {
-  const gated = /claim_flow IN \('hotspot','manual_hotspot'\)/.test(sql)
-    || /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\)/.test(sql);
+  const wherePart = sql.split(/\bWHERE\b/i).slice(-1)[0] || "";
+  const gated = /claim_flow.*IN \('hotspot','manual_hotspot'\)/.test(wherePart)
+    || /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\)/.test(wherePart);
   return gated ? (r) => r.hotspotLinked === true : () => true;
 }
 
@@ -119,16 +120,17 @@ function installFake(t, rows) {
     if (s.includes("AS active_pops")) return { rows: [{ active_pops: 0, active_resellers: 0, active_staff: 0 }] };
     if (s.includes("AS expiring_soon")) return { rows: [{ expiring_soon: 0, expiring_hotspot: 0, open_tickets: 0 }] };
     // reportController.collection()
-    if (s.includes("::numeric(14,2) total,COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel)='cash')")) {
-      return { rows: [{ total: sum(inScope), cash: sum(inScope.filter((r) => String(r.channel).toLowerCase() === "cash")), mfs: sum(inScope.filter((r) => String(r.channel).toLowerCase() !== "cash")), count: inScope.length }] };
+    if (s.includes("AS pppoe_total") && s.includes("AS hotspot_total")) {
+      return { rows: [{ total: sum(inScope), cash: sum(inScope.filter((r) => String(r.channel).toLowerCase() === "cash")), bank: 0, mfs: sum(inScope.filter((r) => String(r.channel).toLowerCase() !== "cash")), pppoe_total: sum(inScope), hotspot_total: 0, count: inScope.length, pppoe_count: inScope.length, hotspot_count: 0 }] };
     }
-    if (s.includes("SELECT t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id")) return { rows: [] };
+    if (s.includes("AS package_name,COUNT(*)::int AS count")) return { rows: [] };
+    if (s.includes("SELECT t.id,t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id")) return { rows: [] };
     // reportController.hotspot() summary
-    if (s.includes("earnings,COUNT(*)::int sales")) {
+    if (s.includes("AS earnings") && s.includes("online_mfs_sales")) {
       return { rows: [{ earnings: sum(inScope), sales: inScope.length, users: new Set(inScope.map((r) => r.matched_username).filter(Boolean)).size, online_mfs_sales: 0, scratch_card_sales: 0, admin_manual_sales: 0 }] };
     }
-    if (s.includes("profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
-    if (s.includes("SELECT t.sender_phone,COALESCE(hp.profile")) return { rows: [] };
+    if (s.includes("AS profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
+    if (s.includes("SELECT t.sender_phone,")) return { rows: [] };
     throw new Error("Unexpected SQL in unmatchedSmsRevenue fake: " + s.slice(0, 120));
   });
   return calls;
@@ -204,7 +206,7 @@ test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", 
   assert.match(sql, /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/);
   assert.match(sql, /LOWER\(status\) IN \('processed','paid'\)/);
   assert.match(sql, /LOWER\(t\.status\) IN \('processed','paid'\)/);
-  assert.match(sql, /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\)/);
+  assert.match(sql, /hp\.transaction_id IS NOT NULL OR COALESCE\(t\.claim_flow,''\) IN \('hotspot','manual_hotspot'\)/);
   assert.doesNotMatch(sql, /OR used=TRUE/);
   assert.doesNotMatch(sql, /OR t\.used=TRUE/);
   assert.doesNotMatch(sql, /'success'/);

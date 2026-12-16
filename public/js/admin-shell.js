@@ -55,9 +55,14 @@
         !/^\/admin\/customers\/(add|all|online|offline|active|expired|expiring-today-yesterday|expiring-next-7-days|new|due)$/.test(p)) {
       return '/admin/customers/all';
     }
-    if (p === '/admin/accounts') { var h = hash === '#close' ? '#period' : hash; return h && h !== '#dashboard' ? '/admin/accounts' + h : '/admin/accounts'; }
+    if (p === '/admin/accounts') {
+      var h = hash === '#close' ? '#period' : hash;
+      var validHashes = { '#revenue': 1, '#expenses': 1, '#handovers': 1, '#journal': 1, '#chart': 1, '#reports': 1, '#period': 1 };
+      return validHashes[h] ? '/admin/accounts' + h : '/admin/accounts';
+    }
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
-    if (/^\/admin\/expenses\//.test(p)) return p;
+    if (p === '/admin/reports/expenses' || /^\/admin\/expenses\//.test(p)) return '/admin/accounts#expenses';
+    if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handovers';
     return p;
   }
   function restoreActiveSidebarMenu() {

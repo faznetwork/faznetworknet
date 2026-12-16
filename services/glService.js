@@ -204,9 +204,11 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
   const cap = Math.max(1, Math.min(5000, Number(limit) || 1000));
   let payments = 0, expenses = 0;
   const tx = await query(
-    `SELECT t.id, t.trx_id, t.amount, t.channel, t.service_type, t.sale_type, t.created_at::date AS d
+    `SELECT t.id, t.trx_id, t.amount, t.channel, t.service_type, t.sale_type, t.claim_flow,
+            (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS d
        FROM transactions t
-      WHERE t.tenant_id=$1 AND LOWER(t.status) IN ('paid','processed') AND t.amount > 0
+      WHERE t.tenant_id=$1 AND LOWER(t.status) IN ('paid','processed')
+        AND t.matched_username IS NOT NULL AND t.amount > 0
         AND COALESCE(t.claim_flow,'') <> 'wallet'
         AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'
         AND NOT EXISTS (SELECT 1 FROM gl_journal_entries g
@@ -218,13 +220,13 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
   for (const row of tx.rows || []) {
     const r = await postEntry(query, paymentEntry({
       tenantId, sourceId: `trx:${row.trx_id}`, amount: row.amount, channel: row.channel,
-      hotspot: /hotspot/i.test(`${row.service_type || ""} ${row.sale_type || ""}`),
+      hotspot: /hotspot/i.test(`${row.service_type || ""} ${row.sale_type || ""} ${row.claim_flow || ""}`),
       entryDate: row.d, memo: "Payment received (backfill)", postedBy: "gl-backfill"
     }));
     if (r.posted) payments++;
   }
   const ex = await query(
-    `SELECT e.id, e.amount, e.category, e.date AS d, e.title FROM expenses e
+    `SELECT e.id, e.amount, e.category, COALESCE(e.vat_amount_cents,0)::bigint AS vat_amount_cents, e.date AS d, e.title FROM expenses e
       WHERE e.tenant_id=$1 AND e.amount > 0
         AND NOT EXISTS (SELECT 1 FROM gl_journal_entries g
                          WHERE g.tenant_id=e.tenant_id AND g.source_type='expense'
@@ -235,6 +237,7 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
   for (const row of ex.rows || []) {
     const r = await postEntry(query, expenseEntry({
       tenantId, sourceId: `expense:${row.id}`, amount: row.amount, category: row.category,
+      vatCents: Number(row.vat_amount_cents || 0),
       entryDate: row.d, memo: row.title || undefined, postedBy: "gl-backfill"
     }));
     if (r.posted) expenses++;
@@ -324,10 +327,10 @@ async function arApAging(query, tenantId) {
                  WHEN d <= 90 THEN '61-90' ELSE '90+' END AS bucket,
             COUNT(*)::int AS customers, COALESCE(SUM(monthly_bill),0)::numeric AS amount
        FROM (SELECT monthly_bill,
-                    GREATEST(0, CURRENT_DATE - expiration_date::date) AS d
+                    GREATEST(0, (NOW() AT TIME ZONE 'Asia/Dhaka')::date - expiration_date::date) AS d
                FROM customers
               WHERE tenant_id=$1 AND expiration_date IS NOT NULL
-                AND expiration_date::date < CURRENT_DATE
+                AND expiration_date::date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date
                 AND LOWER(COALESCE(status,'')) NOT IN ('left','deleted')
                 AND COALESCE(monthly_bill,0) > 0) s
       GROUP BY bucket`,
@@ -358,7 +361,7 @@ async function closePeriod(query, tenantId, periodKey, closedBy) {
 }
 
 module.exports = {
-  CHART, EXPENSE_CATEGORY_CODES, toCents, periodKeyOf, validateLines,
+  CHART, EXPENSE_CATEGORY_CODES, toCents, dhakaToday, periodKeyOf, validateLines,
   ensureChart, isPeriodClosed, postEntry, postEntryTx, postSafely,
   paymentEntry, expenseEntry, resellerTopupEntry, walletTopupEntry, walletRenewalEntry,
   reverseEntry, backfill, accountBalances, summarizeTrialBalance,

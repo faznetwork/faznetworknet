@@ -166,15 +166,15 @@ test("an unclaimed SMS contributes ৳0 to Hotspot earnings until claimed", asyn
   t.mock.method(db, "query", async (sql) => {
     calls.push(String(sql));
     const s = String(sql);
-    if (s.includes("earnings,COUNT(*)::int sales")) {
+    if (s.includes("earnings") && s.includes("online_mfs_sales")) {
       const strict = (r) => r.status === "processed" || r.status === "PAID";
-      const gated = /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\)/.test(s)
-        || /claim_flow IN \('hotspot','manual_hotspot'\)/.test(s);
+      const gated = /hp\.transaction_id IS NOT NULL|EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\)/.test(s)
+        || /claim_flow.*IN \('hotspot','manual_hotspot'\)/.test(s);
       const inScope = rows.filter((r) => strict(r) && (!gated || r.hotspotLinked));
       return { rows: [{ earnings: inScope.reduce((sum, r) => sum + r.amount, 0), sales: inScope.length, users: new Set(inScope.map((r) => r.matched_username).filter(Boolean)).size, online_mfs_sales: 0, scratch_card_sales: 0, admin_manual_sales: 0 }] };
     }
-    if (s.includes("profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
-    if (s.includes("SELECT t.sender_phone,COALESCE(hp.profile")) return { rows: [] };
+    if (s.includes("AS profile_name,COALESCE(MAX(hp.amount)") || s.includes("profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
+    if (s.includes("SELECT t.sender_phone,")) return { rows: [] };
     throw new Error("Unexpected SQL in hotspot earnings fake: " + s.slice(0, 120));
   });
   const res = responseRecorder();
@@ -185,5 +185,5 @@ test("an unclaimed SMS contributes ৳0 to Hotspot earnings until claimed", asyn
   assert.equal(Number(res.body.summary.earnings), 10);
   assert.equal(Number(res.body.summary.sales), 1);
   assert.equal(Number(res.body.summary.users), 1);
-  assert.match(calls.join("\n"), /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\)\)/);
+  assert.match(calls.join("\n"), /hp\.transaction_id IS NOT NULL OR COALESCE\(t\.claim_flow,''\) IN \('hotspot','manual_hotspot'\)/);
 });
