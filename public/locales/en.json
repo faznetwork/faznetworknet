@@ -888,5 +888,17 @@
   "remote_copied": "Copied",
   "remote_retry": "Retry",
   "remote_creating_code": "Creating code…",
-  "remote_code_create_failed": "Could not create the code"
+  "remote_code_create_failed": "Could not create the code",
+  "manage_customer_router": "Manage Customer Router",
+  "access_via_remote_management": "Access via Remote Management",
+  "access_via_faz_care": "Access via FAZ Care App",
+  "mcr_search_placeholder": "Search User ID, name, phone or MAC",
+  "mcr_quick_code": "Quick Code for New / Reset Router",
+  "mcr_active_sessions": "Active FAZ Care Sessions",
+  "mcr_online": "Online",
+  "mcr_offline": "Offline",
+  "mcr_no_results": "No customer found",
+  "mcr_open_router": "Open Router",
+  "mcr_stop": "Stop",
+  "mcr_generate_code": "Generate Code"
 }
