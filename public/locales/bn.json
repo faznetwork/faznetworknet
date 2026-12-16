@@ -903,5 +903,7 @@
   "mcr_generate_code": "কোড তৈরি করুন",
   "remote_management": "রিমোট ম্যানেজমেন্ট",
   "faz_care_app": "FAZ Care অ্যাপ",
-  "user_access": "ইউজার অ্যাক্সেস"
+  "user_access": "ইউজার অ্যাক্সেস",
+  "mcr_online_routers": "অনলাইন রাউটার",
+  "mcr_port_settings": "পোর্ট সেটিংস"
 }
