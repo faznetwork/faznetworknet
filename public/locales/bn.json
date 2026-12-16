@@ -888,5 +888,17 @@
   "remote_copied": "কপি হয়েছে",
   "remote_retry": "আবার চেষ্টা",
   "remote_creating_code": "কোড তৈরি হচ্ছে…",
-  "remote_code_create_failed": "কোড তৈরি করা যায়নি"
+  "remote_code_create_failed": "কোড তৈরি করা যায়নি",
+  "manage_customer_router": "কাস্টমার রাউটার পরিচালনা",
+  "access_via_remote_management": "রিমোট ম্যানেজমেন্ট দিয়ে খুলুন",
+  "access_via_faz_care": "FAZ Care অ্যাপ দিয়ে খুলুন",
+  "mcr_search_placeholder": "ইউজার আইডি, নাম, ফোন বা MAC খুঁজুন",
+  "mcr_quick_code": "নতুন / রিসেট রাউটারের দ্রুত কোড",
+  "mcr_active_sessions": "চলমান FAZ Care সেশন",
+  "mcr_online": "অনলাইন",
+  "mcr_offline": "অফলাইন",
+  "mcr_no_results": "কোনো কাস্টমার পাওয়া যায়নি",
+  "mcr_open_router": "রাউটার খুলুন",
+  "mcr_stop": "বন্ধ করুন",
+  "mcr_generate_code": "কোড তৈরি করুন"
 }

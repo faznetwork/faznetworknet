@@ -18,6 +18,7 @@ const STANDALONE_ADMIN_PAGES = new Set([
   "/admin/accounts",
   "/admin/billing-plan",
   "/admin/live-logs",
+  "/admin/manage-customer-router",
   "/admin/settings/automation-call"
 ]);
 

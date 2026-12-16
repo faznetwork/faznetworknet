@@ -55,6 +55,54 @@ router.post('/customers/:id/remote-app-code/stop', adminOnly, async (req, res) =
   } catch (e) { fail(res, e); }
 });
 
+
+// Manage Customer Router hub: tenant-scoped live search + active sessions.
+router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (q.length < 2) return res.json({ success: true, customers: [] });
+    const db = require('../db');
+    const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
+    const r = await db.query(
+      `SELECT c.id, c.username, c.full_name, c.phone, c.package_name, c.profile,
+              c.onu_mac, c.status, ls.address AS live_ip, ls.received_at
+         FROM customers c
+         LEFT JOIN LATERAL (
+           SELECT address, received_at FROM pppoe_live_sessions
+            WHERE tenant_id=c.tenant_id AND LOWER(username)=LOWER(c.username)
+            ORDER BY received_at DESC LIMIT 1
+         ) ls ON TRUE
+        WHERE c.tenant_id=$1 AND (
+              c.username ILIKE $2 OR c.full_name ILIKE $2 OR c.phone ILIKE $2
+              OR COALESCE(c.onu_mac,'') ILIKE $2)
+        ORDER BY (LOWER(c.username)=LOWER($3)) DESC, c.username ASC
+        LIMIT 15`, [tenantOf(req), like, q]);
+    const now = Date.now();
+    res.json({ success: true, customers: r.rows.map((c) => {
+      const fresh = c.received_at && (now - new Date(c.received_at).getTime()) <= 3 * 60 * 1000;
+      return { id: c.id, username: c.username, name: c.full_name, phone: c.phone,
+        package: c.package_name || c.profile || null, mac: c.onu_mac || null,
+        online: Boolean(fresh && c.live_ip), liveIp: fresh ? c.live_ip : null };
+    }) });
+  } catch (e) { fail(res, e); }
+});
+router.get('/remote-router/admin/sessions', adminOnly, async (req, res) => {
+  try {
+    await svc.cleanupExpired();
+    const db = require('../db');
+    const r = await db.query(
+      `SELECT s.id, s.customer_id, s.status, s.gateway_ip, s.wifi_ssid, s.device_name,
+              s.expires_at, s.pair_expires_at, c.username, c.full_name
+         FROM remote_router_sessions s
+         LEFT JOIN customers c ON c.id=s.customer_id AND c.tenant_id=s.tenant_id
+        WHERE s.tenant_id=$1 AND s.status IN ('pending','active')
+        ORDER BY s.id DESC LIMIT 30`, [tenantOf(req)]);
+    res.json({ success: true, sessions: r.rows.map((s) => ({ ...s,
+      connected: Boolean(svc.tunnels.get(s.id)?.socket),
+      openPath: s.status === 'active' ? `/remote-router/session/${s.id}/` : null })) });
+  } catch (e) { fail(res, e); }
+});
+
 // Admin: global code, not tied to a customer (sidebar / Customers header).
 // Status/stop are by session id so the modal polls exactly its own session.
 router.post('/remote-router/admin/code', adminOnly, async (req, res) => {
