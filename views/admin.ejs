@@ -116,12 +116,25 @@
             </li>
             <li class="menu-item">
                 <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-journal-check"></i> <span data-key="menu_accounts_expenses">Accounts &amp; Expenses</span>
+                    <i class="bi bi-journal-check"></i> <span data-key="menu_accounts">Accounts</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">GL Accounts</span></a></li>
-                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Expenses</span></a></li>
+                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
+                    <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
+                    <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
+                    <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
+                    <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item">
+                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-credit-card"></i> <span data-key="menu_expenses">Expenses</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                </button>
+                <ul class="submenu">
+                    <li><a href="/admin/expenses/all"><span data-key="all_expenses">All Expenses</span></a></li>
+                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Add Expense</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">

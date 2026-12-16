@@ -5,7 +5,7 @@ const sidebarOf=s=>s.slice(s.indexOf('class="sidebar-menu"'),s.indexOf("drawer-a
 test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, VAT, i18n, RBAC",()=>{
  for(const file of ["views/admin.ejs","views/partials/admin-shell-open.ejs"]){
   const sb=sidebarOf(read(file));
-  for(const k of ["dashboard","connection_requests","menu_customers","payments","menu_accounts_expenses","hotspot","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"])
+  for(const k of ["dashboard","connection_requests","menu_customers","payments","menu_accounts","hotspot","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"])
     assert.ok(sb.includes('data-key="'+k+'"'),file+" "+k);
   // No 3rd level: a submenu <ul> never contains another <ul> or dropdown-toggle button.
   for(const m of sb.matchAll(/<ul[^>]*class="submenu[^"]*"[^>]*>([\s\S]*?)<\/ul>/g)){
@@ -22,12 +22,12 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
   assert.equal(new Set(hrefs).size,hrefs.length,file+" no duplicate hrefs");
  }
  const en=JSON.parse(read("public/locales/en.json")),bn=JSON.parse(read("public/locales/bn.json"));
- for(const k of ["menu_customers","payments","menu_accounts_expenses","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"]){
+ for(const k of ["menu_customers","payments","menu_accounts","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"]){
    assert.ok(en[k]&&bn[k],k);
  }
  assert.deepEqual(Object.keys(en).sort(),Object.keys(bn).sort());
  const rbac=read("public/js/rbac-sidebar.js");
- for(const k of ["menu_customers","payments","menu_accounts_expenses","menu_reports","support","menu_stock_hr"]) assert.ok(rbac.includes(k),k);
+ for(const k of ["menu_customers","payments","menu_accounts","menu_reports","support","menu_stock_hr"]) assert.ok(rbac.includes(k),k);
  assert.ok(read("views/admin.ejs").includes("rbac-sidebar.js?v=sidebar-2level-20261215"));
  assert.ok(read("views/partials/admin-shell-close.ejs").includes("rbac-sidebar.js?v=sidebar-2level-20261215"));
 });

@@ -915,5 +915,7 @@
   "hotspot_profiles": "প্রোফাইল",
   "hotspot_server_profiles": "সার্ভার প্রোফাইল",
   "card_design": "কার্ডের ডিজাইন",
-  "save_preference": "পছন্দ সংরক্ষণ"
+  "save_preference": "পছন্দ সংরক্ষণ",
+  "menu_accounts": "হিসাব",
+  "menu_expenses": "খরচ"
 }
