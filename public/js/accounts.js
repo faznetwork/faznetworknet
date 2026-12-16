@@ -661,12 +661,12 @@
   const ledgerViews = { journal, chart, reports, period };
   const topViews = { dashboard, revenue, expenses, handover, "vat-return": vatReturn };
   const sectionMeta = {
-    dashboard: () => [t("accounts_dashboard", "Dashboard"), t("accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable.")],
-    revenue: () => [t("accounts_revenue", "Income / Revenue"), t("accounts_revenue_hint", "Verified PPPoE & Hotspot collections grouped by actual purchased package.")],
-    expenses: () => [t("accounts_expenses", "Expenses"), t("accounts_expenses_hint", "Operating expense sheet with VAT preservation, GL posting, and CSV export.")],
-    handover: () => [t("cash_handover", "Staff Cash Handover"), t("accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office.")],
-    "vat-return": () => [t("vat_return", "VAT Return"), t("accounts_vat_return_hint", "Monthly Output vs Input VAT reconciled with GL 2100 (VAT Payable) and manual rate settings.")],
-    ledger: () => [t("accounts_ledger", "Accounting Ledger"), t("accounts_ledger_hint", "Double-entry Journal, Chart of Accounts, Financial Reports, and Period Close.")]
+    dashboard: ["accounts_dashboard", "Dashboard", "accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable."],
+    revenue: ["accounts_revenue", "Income / Revenue", "accounts_revenue_hint", "Verified PPPoE & Hotspot collections grouped by actual purchased package."],
+    expenses: ["accounts_expenses", "Expenses", "accounts_expenses_hint", "Operating expense sheet with VAT preservation, GL posting, and CSV export."],
+    handover: ["cash_handover", "Staff Cash Handover", "accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office."],
+    "vat-return": ["vat_return", "VAT Return", "accounts_vat_return_hint", "Monthly Output vs Input VAT reconciled with GL 2100 (VAT Payable) and manual rate settings."],
+    ledger: ["accounts_ledger", "Accounting Ledger", "accounts_ledger_hint", "Double-entry Journal, Chart of Accounts, Financial Reports, and Period Close."]
   };
 
   let activeLedgerSub = "journal";
@@ -689,9 +689,17 @@
     const isLedger = route.section === "ledger";
     if (isLedger) activeLedgerSub = route.sub || "journal";
 
-    const [heading, sub] = sectionMeta[route.section]();
-    if (titleEl) titleEl.textContent = heading;
-    if (subtitleEl) subtitleEl.textContent = sub;
+    const [titleKey, titleFallback, subKey, subFallback] = sectionMeta[route.section] || sectionMeta.dashboard;
+    const heading = t(titleKey, titleFallback);
+    const sub = t(subKey, subFallback);
+    if (titleEl) {
+      titleEl.setAttribute("data-key", titleKey);
+      titleEl.textContent = heading;
+    }
+    if (subtitleEl) {
+      subtitleEl.setAttribute("data-key", subKey);
+      subtitleEl.textContent = sub;
+    }
     if (tabsEl) {
       tabsEl.classList.toggle("d-none", !isLedger);
       if (isLedger) {
