@@ -329,6 +329,7 @@ app.get("/admin/live-logs",requireAdmin,requireRole(["super_admin"]),(req,res)=>
 app.get("/admin/",requireAdmin,(req,res)=>res.redirect(302,"/admin/dashboard"));
 app.get("/admin",requireAdmin,(req,res)=>res.render("admin",{title:brandTitle(req,res,"Enterprise Admin"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 
+app.get("/admin/reports/usage",requireRole(["super_admin","tenant_admin","admin","staff"]),(req,res)=>res.render("admin",{title:brandTitle(req,res,"Data Usage Report"),dbConnected:db.getStatus().connected,currentRole:req.session.role||(req.session.legacySuperAdmin||!req.session.userId?"super_admin":"staff"),currentAdminUser:req.session.adminUser||"admin",currentAdminId:req.session.userId||0}));
 app.get("/admin/reports/collection",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
 app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
 app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
