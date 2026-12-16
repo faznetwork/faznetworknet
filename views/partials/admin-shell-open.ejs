@@ -227,6 +227,17 @@
                     <% if (isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
                 </ul>
             </li>
+            <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li class="menu-item" data-rbac-roles="super_admin">
+                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-shield-lock"></i> <span data-key="vpn_server">VPN Server</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                </button>
+                <ul class="submenu">
+                    <li><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li>
+                    <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item" data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings"></i> <span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
         </ul>
 
         <div class="drawer-account">
@@ -271,14 +282,4 @@
                 </div>
             </div>
         </nav>
-            <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li class="menu-item" data-rbac-roles="super_admin">
-                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
-                    <i class="bi bi-shield-lock"></i> <span data-key="vpn_server">VPN Server</span>
-                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
-                </button>
-                <ul class="submenu">
-                    <li><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li>
-                    <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
-                </ul>
-            </li><% } %>
-        <div id="adminShellContent">
+<div id="adminShellContent">
