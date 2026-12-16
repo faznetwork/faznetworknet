@@ -174,7 +174,7 @@
     const b = document.querySelector('#accTabs [data-tab="' + tab + '"]');
     if (!b || !views[tab]) return false;
     document.querySelectorAll("#accTabs .nav-link").forEach((x) => x.classList.toggle("active", x === b));
-    if (push && location.hash !== "#" + tab) history.pushState(null, "", "#" + tab);
+    if (push && location.hash !== "#" + tab) { history.pushState(null, "", "#" + tab); window.dispatchEvent(new HashChangeEvent("hashchange")); }
     content.innerHTML = '<div class="card-body text-secondary">Loading…</div>';
     views[tab]().catch(fail);
     return true;

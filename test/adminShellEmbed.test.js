@@ -18,7 +18,7 @@ test('shell partials: sidebar/topbar contract, RBAC attrs, no SPA router', () =>
   assert.ok(open.includes('href="/admin/customers/all"'));
   assert.ok(open.includes('href="/admin/accounts"'));
   assert.ok(open.includes('id="adminShellContent"'));
-  assert.ok(close.includes('/js/admin-shell.js?v=mcr-active-20261216'));
+  assert.ok(close.includes('/js/admin-shell.js?v=accounts-hash-20261216'));
   assert.ok(close.includes('/js/rbac-sidebar.js'));
   assert.ok(!close.includes('admin-app.js'), 'shell must not load SPA router');
   assert.ok(!close.includes('src="/js/admin-return.js'), 'return state loaded once by page');
