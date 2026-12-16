@@ -221,7 +221,7 @@ test("VAT UI keeps en/bn parity and centralized i18n wiring", () => {
 test("VAT-related admin views and RBAC/tenant guards stay unchanged", () => {
   const server = read("server.js");
   const taxController = read("controllers/taxController.js");
-  assert.ok(server.includes('app.get("/admin/reports/vat-return",requireRole(["super_admin","admin"])'));
+  assert.ok(server.includes('app.get("/admin/reports/vat-return",requireRole(["super_admin","tenant_admin","admin"])'));
   assert.ok(server.includes('app.use("/api/settings",requireRole(["super_admin","tenant_admin"]),settingsRoutes)'));
   assert.ok(server.includes('app.use("/api/reports",requireRole(["super_admin","admin","staff"]),requireStaffReadOnly,reportRoutes)'));
   assert.match(taxController, /tenantIdOf\(req\)/);

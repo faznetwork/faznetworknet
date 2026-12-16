@@ -15,7 +15,7 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
   assert.equal((sb.match(/\/admin\/network\/pop-management/g)||[]).length,1,file+" POP once");
   assert.ok(sb.indexOf("menu_resellers")<sb.indexOf("/admin/network/pop-management"),file+" POP under Resellers");
   assert.ok(sb.indexOf("/admin/network/pop-management")<sb.indexOf("menu_settings"),file+" POP before Settings");
-  assert.ok(sb.includes('href="/admin/reports/vat-return"'),file+" VAT");
+  assert.ok(sb.includes('href="/admin/accounts#vat-return"'),file+" VAT");
   assert.ok(sb.includes('id="olt-management-submenu"'),file+" OLT submenu id");
   assert.ok(sb.includes('id="general-settings-submenu"'),file+" settings submenu id");
   const hrefs=[...sb.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);

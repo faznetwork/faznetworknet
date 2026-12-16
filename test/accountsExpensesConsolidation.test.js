@@ -65,12 +65,13 @@ test("glController & glService enforce strict tenant_id (no || 1 fallback) and A
   assert.match(rptCtrlSrc, /WHERE id=\$1 AND tenant_id=\$3 AND status='pending'/);
 });
 
-test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-items, zero duplicates", () => {
+test("Accounts & Expenses sidebar & view consolidation: 1 menu, 6 clean ISP sub-items (incl. VAT Return), zero duplicates", () => {
   const expectedHrefs = [
     "/admin/accounts#dashboard",
     "/admin/accounts#revenue",
     "/admin/accounts#expenses",
     "/admin/accounts#handover",
+    "/admin/accounts#vat-return",
     "/admin/accounts#ledger"
   ];
   for (const file of ["views/admin.ejs", "views/partials/admin-shell-open.ejs"]) {
@@ -82,13 +83,14 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-
     assert.ok(!sb.includes('href="/admin/reports/collection"'), file + " must not duplicate Collection Report in Reports");
     assert.ok(!sb.includes('href="/admin/reports/expenses"'), file + " must not duplicate Expense Sheet in Reports");
     assert.ok(!sb.includes('href="/admin/reports/cash-handovers"'), file + " must not duplicate Cash Handover in Reports");
+    assert.ok(!sb.includes('href="/admin/reports/vat-return"'), file + " must not duplicate VAT Return in Reports");
     for (const href of expectedHrefs) {
       assert.equal((sb.match(new RegExp('href="' + href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"', "g")) || []).length, 1, file + " missing or duplicated " + href);
     }
     const accMenuStart = sb.indexOf('data-key="menu_accounts"');
     const accSubmenu = sb.slice(sb.indexOf('<ul class="submenu">', accMenuStart), sb.indexOf('</ul>', accMenuStart));
     const subLinks = [...accSubmenu.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(subLinks, expectedHrefs, file + " Accounts & Expenses must have exactly the 5 ISP sub-items");
+    assert.deepEqual(subLinks, expectedHrefs, file + " Accounts & Expenses must have exactly the 6 ISP sub-items");
   }
 
   // accounts.ejs keeps only the 4 ledger sub-tabs (hidden by default outside #ledger)
@@ -114,21 +116,31 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-
   assert.equal(activeHrefFor("/admin/accounts", "#expenses"), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/accounts", "#handover"), "/admin/accounts#handover");
   assert.equal(activeHrefFor("/admin/accounts", "#handovers"), "/admin/accounts#handover");
+  assert.equal(activeHrefFor("/admin/accounts", "#vat-return"), "/admin/accounts#vat-return");
   for (const h of ["#ledger", "#journal", "#chart", "#reports", "#period", "#close"]) {
     assert.equal(activeHrefFor("/admin/accounts", h), "/admin/accounts#ledger");
   }
   assert.equal(activeHrefFor("/admin/reports/collection", ""), "/admin/accounts#revenue");
   assert.equal(activeHrefFor("/reports/collection", ""), "/admin/accounts#revenue");
+  assert.equal(activeHrefFor("/admin/reports/vat-return", ""), "/admin/accounts#vat-return");
+  assert.equal(activeHrefFor("/reports/vat-return", ""), "/admin/accounts#vat-return");
   assert.equal(activeHrefFor("/admin/expenses/all", ""), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/reports/expenses", ""), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/reports/cash-handovers", ""), "/admin/accounts#handover");
   delete global.window; delete global.document;
 
-  // Verify server redirects legacy collection report routes to /admin/accounts#revenue and Print button is ported
+  // Verify server redirects legacy collection & vat-return routes and accounts.js has Print + Manual VAT Rate UI
   const server = read("server.js");
   assert.match(server, /app\.get\("\/admin\/reports\/collection"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#revenue"\)/);
   assert.match(server, /app\.get\("\/reports\/collection"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#revenue"\)/);
-  assert.ok(read("public/js/accounts.js").includes('id="revPrint"'), "accounts.js must include Print button in Income / Revenue");
+  assert.match(server, /app\.get\("\/admin\/reports\/vat-return"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#vat-return"\)/);
+  assert.match(server, /app\.get\("\/reports\/vat-return"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#vat-return"\)/);
+  const accJs = read("public/js/accounts.js");
+  assert.ok(accJs.includes('id="revPrint"'), "accounts.js must include Print button in Income / Revenue");
+  assert.ok(accJs.includes('id="accTaxForm"'), "accounts.js must include Manual VAT Rate form in #vat-return");
+  assert.ok(accJs.includes('id="accTaxHotspot"'), "accounts.js must include Include Hotspot in VAT toggle");
+  assert.ok(accJs.includes("gl2100NetPayableCents"), "accounts.js must display GL 2100 reconciliation");
+  assert.ok(read("views/reports.ejs").includes(".reports-shell .filter:empty{display:none}"), "reports.ejs must hide empty filter bar");
 
   // i18n parity
   const en = JSON.parse(read("public/locales/en.json"));

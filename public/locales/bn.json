@@ -980,5 +980,16 @@
   "webhook_logs": "ওয়েবহুক লগ",
   "webhook_logs_subtitle": "টেন্যান্ট-ভিত্তিক কোয়ারেন্টাইন ও প্রত্যাখ্যাত ইনকামিং ওয়েবহুক ইভেন্ট।",
   "webhook_rejection_code": "কারণ কোড",
-  "webhook_payload": "পেলোড"
+  "webhook_payload": "পেলোড",
+  "accounts_invoices": "ইনভয়েস",
+  "accounts_gl_2100": "GL 2100 (প্রদেয় ভ্যাট)",
+  "accounts_reconciled": "মিলিত ✓",
+  "accounts_gl_period_balance": "মাসিক GL 2100 ব্যালেন্স",
+  "vat_return_summary": "মাসিক ভ্যাট রিটার্ন ও GL 2100 সমন্বয়",
+  "accounts_subtotal": "ভ্যাটযোগ্য মূল টাকা",
+  "accounts_total_billed": "মোট বিল",
+  "accounts_total_paid": "মোট পরিশোধিত",
+  "accounts_vat_manual_hint": "শুধু ম্যানুয়াল হার — সেট না থাকলে ০%। আলাদাভাবে চালু না করলে শুধু PPPoE আয়ে ভ্যাট হিসাব হবে।",
+  "accounts_include_hotspot_vat": "হটস্পটে ভ্যাট যুক্ত করুন",
+  "accounts_vat_return_hint": "GL 2100 (প্রদেয় ভ্যাট) ও ম্যানুয়াল হারের সাথে মিলিত মাসিক আউটপুট ও ইনপুট ভ্যাট।"
 }

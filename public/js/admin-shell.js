@@ -59,11 +59,12 @@
       var h = String(hash || '').toLowerCase();
       if (h === '#handovers') h = '#handover';
       if (h === '#journal' || h === '#chart' || h === '#reports' || h === '#period' || h === '#close') return '/admin/accounts#ledger';
-      var validHashes = { '#dashboard': 1, '#revenue': 1, '#expenses': 1, '#handover': 1, '#ledger': 1 };
+      var validHashes = { '#dashboard': 1, '#revenue': 1, '#expenses': 1, '#handover': 1, '#vat-return': 1, '#ledger': 1 };
       return validHashes[h] ? '/admin/accounts' + h : '/admin/accounts#dashboard';
     }
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
     if (p === '/admin/reports/collection' || p === '/reports/collection') return '/admin/accounts#revenue';
+    if (p === '/admin/reports/vat-return' || p === '/reports/vat-return') return '/admin/accounts#vat-return';
     if (p === '/admin/reports/expenses' || /^\/admin\/expenses\//.test(p)) return '/admin/accounts#expenses';
     if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handover';
     if (p === '/admin/settings/payment-webhooks') return '/admin/api-webhooks/payment-webhooks';

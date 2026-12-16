@@ -431,6 +431,126 @@
     await load(seq);
   }
 
+  /* 4b. VAT Return & Manual VAT Rate Configuration */
+  async function vatReturn(seq) {
+    const defaultMonth = dhakaToday().slice(0, 7);
+    filtersEl.innerHTML =
+      '<input type="month" class="form-control" style="max-width:175px" id="accVatMonth" value="' + esc(defaultMonth) + '" aria-label="VAT month">' +
+      '<button type="button" class="btn btn-primary" id="accVatLoad">' + esc(t("vat_load", "Load")) + "</button>" +
+      '<a class="btn btn-outline-secondary" id="accVatCsv" href="/api/reports/vat-return?format=csv&month=' + encodeURIComponent(defaultMonth) + '"><i class="bi bi-download me-1"></i>CSV</a>';
+
+    let taxSettingsCache = null;
+    async function loadTaxConfig() {
+      try {
+        const r = await fetch("/api/settings/tax", { credentials: "same-origin", headers: { Accept: "application/json" } });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.success) taxSettingsCache = { allowed: true, data: d };
+        else taxSettingsCache = { allowed: false, message: d.message || "Super Admin / Tenant Admin access required to edit VAT settings." };
+      } catch (_) {
+        taxSettingsCache = { allowed: false, message: "Unable to load tax settings." };
+      }
+    }
+
+    const load = async (mySeq) => {
+      const m = document.getElementById("accVatMonth")?.value || defaultMonth;
+      const csvEl = document.getElementById("accVatCsv");
+      if (csvEl) csvEl.href = "/api/reports/vat-return?format=csv&month=" + encodeURIComponent(m);
+      const [vatRes] = await Promise.all([
+        api("/api/reports/vat-return?month=" + encodeURIComponent(m)),
+        taxSettingsCache ? Promise.resolve() : loadTaxConfig()
+      ]);
+      if (mySeq !== renderSeq) return;
+      const r = vatRes.report || {};
+      const gl2100 = r.gl2100NetPayableCents;
+      const reconciled = gl2100 !== null && gl2100 !== undefined && Number(gl2100) === Number(r.netPayableCents);
+      metricsEl.innerHTML =
+        metric(t("vat_collected", "VAT collected"), money(r.vatCollectedCents),
+          Number(r.invoices || 0).toLocaleString() + " " + t("accounts_invoices", "invoices") + (r.includeHotspotVat ? " · PPPoE + Hotspot" : " · PPPoE only")) +
+        metric(t("vat_paid_expenses", "VAT paid on expenses"), money(r.vatPaidCents)) +
+        metric(t("vat_net_payable", "NET VAT PAYABLE"), money(r.netPayableCents)) +
+        metric(t("accounts_gl_2100", "GL 2100 (VAT Payable)"),
+          gl2100 !== null && gl2100 !== undefined ? money(gl2100) : "—",
+          reconciled ? t("accounts_reconciled", "Reconciled ✓") : t("accounts_gl_period_balance", "Period GL 2100 balance"));
+
+      const summaryHtml =
+        '<h2 class="h6 p-3 mb-0 border-bottom">' + esc(t("vat_return_summary", "Monthly VAT Return & GL 2100 Reconciliation")) + " (" + esc(r.month || m) + ")</h2>" +
+        table(
+          [t("accounts_item", "Item"), t("accounts_amount", "Amount")],
+          [
+            [esc(t("accounts_invoices", "Paid / Partially Paid Invoices")), esc(String(r.invoices || 0))],
+            [esc(t("accounts_subtotal", "Taxable Subtotal")), esc(money(r.subtotalCents))],
+            [esc(t("accounts_total_billed", "Total Billed")), esc(money(r.totalCents))],
+            [esc(t("accounts_total_paid", "Total Paid")), esc(money(r.paidCents))],
+            [esc(t("vat_collected", "Output VAT Collected")), "<strong>" + esc(money(r.vatCollectedCents)) + "</strong>"],
+            [esc(t("vat_paid_expenses", "Input VAT Paid on Expenses")), esc(money(r.vatPaidCents))],
+            [esc(t("vat_net_payable", "Net VAT Payable (Output − Input)")), "<strong>" + esc(money(r.netPayableCents)) + "</strong>"],
+            [esc(t("accounts_gl_2100", "GL 2100 (VAT Payable)")),
+              "<strong>" + esc(gl2100 !== null && gl2100 !== undefined ? money(gl2100) : "—") + "</strong> " +
+              (reconciled ? '<span class="badge text-bg-success ms-1">' + esc(t("accounts_reconciled", "Reconciled ✓")) + "</span>" : "")]
+          ]
+        );
+
+      let configHtml = "";
+      if (taxSettingsCache && taxSettingsCache.allowed) {
+        const d = taxSettingsCache.data || {};
+        const activeRate = (d.rates || []).find((row) => row.is_default);
+        const rateVal = activeRate ? Number(activeRate.rate_bp || 0) / 100 : 0;
+        const isInc = activeRate ? activeRate.is_inclusive !== false : true;
+        const effFrom = activeRate && activeRate.effective_from ? String(activeRate.effective_from).slice(0, 10) : dhakaToday();
+        const vatReg = d.vatRegistrationNumber || "";
+        const incHs = Boolean(d.includeHotspotVat);
+        configHtml =
+          '<div class="p-3 border-top">' +
+            '<h2 class="h6 mb-1">' + esc(t("tax_settings", "Manual VAT Rate Configuration")) + "</h2>" +
+            '<p class="text-secondary small mb-3">' + esc(t("accounts_vat_manual_hint", "Manual rate only — 0% when unset. PPPoE revenue only unless Hotspot VAT is explicitly enabled.")) + "</p>" +
+            '<form id="accTaxForm" class="row g-3 align-items-end">' +
+              '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxRate">' + esc(t("tax_rate_percent", "VAT rate (%)")) + '</label><input id="accTaxRate" type="number" min="0" max="50" step="0.01" class="form-control form-control-sm" value="' + esc(String(rateVal)) + '" required></div>' +
+              '<div class="col-6 col-md-3"><label class="form-label small mb-1" for="accTaxMode">' + esc(t("tax_inclusive", "Calculation Mode")) + '</label><select id="accTaxMode" class="form-select form-select-sm"><option value="true"' + (isInc ? " selected" : "") + ">" + esc(t("tax_inclusive_yes", "Inclusive (Included in price)")) + '</option><option value="false"' + (!isInc ? " selected" : "") + ">" + esc(t("tax_inclusive_no", "Exclusive (Added on top)")) + "</option></select></div>" +
+              '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxEff">' + esc(t("tax_effective_from", "Effective from")) + '</label><input id="accTaxEff" type="date" class="form-control form-control-sm" value="' + esc(effFrom) + '"></div>' +
+              '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxReg">' + esc(t("tax_vat_reg_no", "VAT Reg. No.")) + '</label><input id="accTaxReg" class="form-control form-control-sm" maxlength="60" value="' + esc(vatReg) + '"></div>' +
+              '<div class="col-12 col-md-3"><div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="accTaxHotspot"' + (incHs ? " checked" : "") + '><label class="form-check-label small" for="accTaxHotspot">' + esc(t("accounts_include_hotspot_vat", "Include Hotspot in VAT")) + "</label></div></div>" +
+              '<div class="col-12 d-flex align-items-center gap-2"><button type="submit" class="btn btn-success btn-sm" id="accTaxSave"><i class="bi bi-check2-circle me-1"></i>' + esc(t("tax_save", "Save VAT Settings")) + '</button><span id="accTaxMsg" class="small" role="status" aria-live="polite"></span></div>' +
+            "</form>" +
+          "</div>";
+      } else {
+        configHtml = '<div class="p-3 border-top small text-secondary">' + esc(taxSettingsCache?.message || "") + "</div>";
+      }
+      content.innerHTML = summaryHtml + configHtml;
+      const taxForm = document.getElementById("accTaxForm");
+      if (taxForm) {
+        taxForm.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const btn = document.getElementById("accTaxSave");
+          const msg = document.getElementById("accTaxMsg");
+          if (btn) btn.disabled = true;
+          if (msg) { msg.className = "small text-secondary"; msg.textContent = "Saving…"; }
+          try {
+            const saved = await api("/api/settings/tax", {
+              method: "PUT",
+              body: JSON.stringify({
+                ratePercent: Number(document.getElementById("accTaxRate").value || 0),
+                isInclusive: document.getElementById("accTaxMode").value === "true",
+                effectiveFrom: document.getElementById("accTaxEff").value || "",
+                vatRegistrationNumber: document.getElementById("accTaxReg").value || "",
+                includeHotspotVat: Boolean(document.getElementById("accTaxHotspot").checked)
+              })
+            });
+            taxSettingsCache = { allowed: true, data: saved };
+            await load(renderSeq);
+            const msgAfter = document.getElementById("accTaxMsg");
+            if (msgAfter) { msgAfter.className = "small text-success fw-semibold"; msgAfter.textContent = t("tax_saved", "Saved."); }
+          } catch (e) {
+            if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Save failed."; }
+            if (btn) btn.disabled = false;
+          }
+        };
+      }
+    };
+    document.getElementById("accVatLoad").onclick = () => load(renderSeq).catch(fail);
+    document.getElementById("accVatMonth").onchange = () => load(renderSeq).catch(fail);
+    await load(seq);
+  }
+
   /* 5. Accounting Ledger sub-views (Journal / Chart / Financial Reports / Period Close) */
   async function journal(seq) {
     metricsEl.innerHTML = "";
@@ -539,12 +659,13 @@
   }
 
   const ledgerViews = { journal, chart, reports, period };
-  const topViews = { dashboard, revenue, expenses, handover };
+  const topViews = { dashboard, revenue, expenses, handover, "vat-return": vatReturn };
   const sectionMeta = {
     dashboard: () => [t("accounts_dashboard", "Dashboard"), t("accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable.")],
     revenue: () => [t("accounts_revenue", "Income / Revenue"), t("accounts_revenue_hint", "Verified PPPoE & Hotspot collections grouped by actual purchased package.")],
     expenses: () => [t("accounts_expenses", "Expenses"), t("accounts_expenses_hint", "Operating expense sheet with VAT preservation, GL posting, and CSV export.")],
     handover: () => [t("cash_handover", "Staff Cash Handover"), t("accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office.")],
+    "vat-return": () => [t("vat_return", "VAT Return"), t("accounts_vat_return_hint", "Monthly Output vs Input VAT reconciled with GL 2100 (VAT Payable) and manual rate settings.")],
     ledger: () => [t("accounts_ledger", "Accounting Ledger"), t("accounts_ledger_hint", "Double-entry Journal, Chart of Accounts, Financial Reports, and Period Close.")]
   };
 
@@ -555,6 +676,7 @@
     if (h === "revenue") return { section: "revenue" };
     if (h === "expenses") return { section: "expenses" };
     if (h === "handover" || h === "handovers") return { section: "handover" };
+    if (h === "vat-return" || h === "vat") return { section: "vat-return" };
     if (h === "ledger") return { section: "ledger", sub: activeLedgerSub || "journal" };
     if (h === "close") return { section: "ledger", sub: "period" };
     if (ledgerViews[h]) return { section: "ledger", sub: h };

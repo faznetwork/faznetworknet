@@ -980,5 +980,16 @@
   "webhook_logs": "Webhook Logs",
   "webhook_logs_subtitle": "Tenant-scoped quarantined & rejected incoming webhook events.",
   "webhook_rejection_code": "Reason Code",
-  "webhook_payload": "Payload"
+  "webhook_payload": "Payload",
+  "accounts_invoices": "Invoices",
+  "accounts_gl_2100": "GL 2100 (VAT Payable)",
+  "accounts_reconciled": "Reconciled ✓",
+  "accounts_gl_period_balance": "Period GL 2100 balance",
+  "vat_return_summary": "Monthly VAT Return & GL 2100 Reconciliation",
+  "accounts_subtotal": "Taxable Subtotal",
+  "accounts_total_billed": "Total Billed",
+  "accounts_total_paid": "Total Paid",
+  "accounts_vat_manual_hint": "Manual rate only — 0% when unset. PPPoE revenue only unless Hotspot VAT is explicitly enabled.",
+  "accounts_include_hotspot_vat": "Include Hotspot in VAT",
+  "accounts_vat_return_hint": "Monthly Output vs Input VAT reconciled with GL 2100 (VAT Payable) and manual rate settings."
 }
