@@ -15,7 +15,7 @@ async function downloadPublicInvoicePdf(req, res) {
     if (!verified) {
       return res.status(403).json({ success: false, message: "This invoice link is invalid or has expired." });
     }
-    const requestTenantId = Number(req.tenantId || 1);
+    const requestTenantId = Number(req.tenantId) || 1; // signed public link: root fallback intentional, token carries tenant check
     // A token without a tenant field is a pre-fix (legacy) token: it was
     // minted for the root tenant, so it is only valid there. Any token
     // carrying a tenant is valid on that tenant's host and no other.

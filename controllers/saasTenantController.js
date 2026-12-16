@@ -6,7 +6,7 @@ const saasPlanService = require("../services/saasPlanService");
 const { resolveBaseDomain } = require("../middleware/tenantResolver");
 
 function requireRootTenant(req, res, next) {
-  const isRoot = req.isRootTenant === true || Number(req.tenantId || 1) === 1;
+  const isRoot = req.isRootTenant === true;
   if (!isRoot) {
     return res.status(403).json({
       success: false,
@@ -321,7 +321,7 @@ async function listPayments(req, res) {
 
 async function workspaceStatus(req, res) {
   try {
-    const data = await saasTenantService.getTenantWorkspaceStatus(req.tenantId || 1);
+    const data = await saasTenantService.getTenantWorkspaceStatus(req.tenantId);
     return res.set("Cache-Control", "no-store").json({ success: true, workspace: data });
   } catch (err) {
     return res.status(503).json({ success: false, message: "Unable to load workspace status." });
