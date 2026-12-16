@@ -114,6 +114,7 @@ footer .text-slate-300{color:#cbd5e1!important}
           <a id="ncGoogleLink" href="https://www.google.com/maps" target="_blank" rel="noopener" class="text-sm font-bold text-blue-700">Open in Google Maps</a>
           <span id="ncPinText" class="text-xs text-slate-500"></span>
         </div>
+        <div id="ncGeoError" class="mt-4 hidden rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900" role="alert"></div>
         <div id="ncStep1Error" class="mt-5 hidden rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800" role="alert"></div>
         <button type="button" id="ncToStep2" class="cta-primary mt-6">Choose Package →</button>
       </div>
@@ -176,13 +177,34 @@ footer .text-slate-300{color:#cbd5e1!important}
     map.on('click',function(e){setPin(e.latlng.lat,e.latlng.lng);});
     setTimeout(function(){map.invalidateSize();},300);
   }
-  document.getElementById('ncUseLocation').addEventListener('click',function(){
-    if(!navigator.geolocation)return;
+
+  function geoError(err,box,retry){
+    var bn=(document.documentElement.lang||'').startsWith('bn')||localStorage.getItem('faz-lang')==='bn';
+    var msg=err&&err.code===1
+      ?(bn?'লোকেশন অনুমতি বন্ধ আছে। ব্রাউজার সেটিংসে Location/GPS চালু করে অনুমতি দিন।':'Location permission is blocked. Enable Location/GPS and allow browser permission.')
+      :err&&err.code===3
+      ?(bn?'লোকেশন পেতে সময় শেষ। GPS চালু করে আবার চেষ্টা করুন।':'Location timed out. Turn on GPS and try again.')
+      :(bn?'লোকেশন পাওয়া যাচ্ছে না। GPS চালু করে আবার চেষ্টা করুন।':'Location unavailable. Turn on GPS and try again.');
+    box.innerHTML='';box.classList.remove('hidden');
+    box.appendChild(document.createTextNode(msg+' '));
+    var b=document.createElement('button');b.type='button';b.textContent=bn?'আবার চেষ্টা করুন':'Retry';
+    b.className='font-extrabold underline';b.addEventListener('click',retry);box.appendChild(b);
+  }
+
+  function useLocation(){
+    if(!navigator.geolocation){geoError({code:2},document.getElementById('ncGeoError'),useLocation);return;}
     navigator.geolocation.getCurrentPosition(function(pos){
+      document.getElementById('ncGeoError').classList.add('hidden');
       setPin(pos.coords.latitude,pos.coords.longitude);
       if(map)map.setView([pos.coords.latitude,pos.coords.longitude],16);
-    });
-  });
+    },function(err){geoError(err,document.getElementById('ncGeoError'),useLocation);},
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+  }
+  document.getElementById('ncUseLocation').addEventListener('click',useLocation);
+  try{var q=new URLSearchParams(location.search);
+    var qlat=parseFloat(q.get('lat')),qlng=parseFloat(q.get('lng'));
+    if(Number.isFinite(qlat)&&Number.isFinite(qlng)){setPin(qlat,qlng);if(map)map.setView([qlat,qlng],15);}
+  }catch(_){}
   // BD geo dropdowns with text fallback
   var bases=['https://bdapis.vercel.app/geo/v2.0','https://bdopenapi.vercel.app/api/geo'];
   async function fetchGeo(path){
