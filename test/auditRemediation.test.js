@@ -84,7 +84,7 @@ test("Hotspot clean 8-menu parity, working kick routes, and Accounts Revenue red
     "/admin/hotspot/profiles",
     "/admin/hotspot/server-profiles",
     "/admin/hotspot/vouchers/generate",
-    "/admin/hotspot/vouchers/cleanup",
+    "/admin/hotspot/vouchers/manage",
     "/admin/settings/hotspot-portal"
   ];
   for (const viewPath of ["views/admin.ejs", "views/partials/admin-shell-open.ejs"]) {
