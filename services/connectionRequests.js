@@ -36,6 +36,17 @@ function validateConnectionRequest(input, packages) {
   }
   if (!address) errors.push({ field: 'address', message: 'Address is required.' });
   if (!area) errors.push({ field: 'area', message: 'Area / Zone is required.' });
+  const division = clean(input && input.division, 100) || null;
+  const district = clean(input && input.district, 100) || null;
+  const upazila = clean(input && input.upazila, 100) || null;
+  const unionName = clean(input && (input.union_name || input.union), 100) || null;
+  const latRaw = input && input.latitude; const lngRaw = input && input.longitude;
+  const latitude = latRaw === '' || latRaw == null ? null : Number(latRaw);
+  const longitude = lngRaw === '' || lngRaw == null ? null : Number(lngRaw);
+  if (latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90))
+    errors.push({ field: 'latitude', message: 'Invalid map pin latitude.' });
+  if (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))
+    errors.push({ field: 'longitude', message: 'Invalid map pin longitude.' });
   const pkg = findPackage(packages, input && input.package);
   if (!pkg) errors.push({ field: 'package', message: 'Choose a package from the list.' });
   if (errors.length) return { ok: false, errors, value: null };
@@ -51,6 +62,7 @@ function validateConnectionRequest(input, packages) {
       package_name: String(pkg.plan_name || pkg.profile_name || '').trim(),
       package_speed: pkg.rate_limit == null ? null : String(pkg.rate_limit).trim(),
       package_price: pkg.price == null ? null : Number(pkg.price),
+      division, district, upazila, union_name: unionName, latitude, longitude,
     },
   };
 }
@@ -62,28 +74,28 @@ function validationError(errors) {
   return error;
 }
 
-async function createConnectionRequest(database, input, packages) {
+async function createConnectionRequest(database, input, packages, tenantId) {
   const checked = validateConnectionRequest(input, packages);
   if (!checked.ok) throw validationError(checked.errors);
   const v = checked.value;
   const { normalizeReferralCode } = require('./referralService');
   const referralCodeUsed = normalizeReferralCode(input && (input.referral_code || input.referralCode || input.ref));
   const result = await database.query(
-    'INSERT INTO connection_requests(name,phone,address,area,package_id,package_name,package_speed,package_price,status,referral_code_used) ' +
-    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-    [v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending', referralCodeUsed]
+    'INSERT INTO connection_requests(tenant_id,name,phone,address,area,package_id,package_name,package_speed,package_price,status,referral_code_used,division,district,upazila,union_name,latitude,longitude) ' +
+    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *',
+    [Number(tenantId) || 1, v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending', referralCodeUsed, v.division, v.district, v.upazila, v.union_name, v.latitude, v.longitude]
   );
   return result.rows[0];
 }
 
-async function listConnectionRequests(database, status) {
+async function listConnectionRequests(database, status, tenantId) {
   const filter = String(status || 'all').toLowerCase();
   if (filter !== 'all' && !STATUSES.includes(filter)) {
     throw validationError([{ field: 'status', message: 'Unknown status filter.' }]);
   }
   if (filter === 'all') {
     const result = await database.query(
-      'SELECT * FROM connection_requests ORDER BY created_at DESC LIMIT 500'
+      'SELECT * FROM connection_requests WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500', [Number(tenantId) || 1]
     );
     return result.rows;
   }
