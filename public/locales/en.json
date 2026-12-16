@@ -442,7 +442,7 @@
   "pppoe_interface": "PPPoE Interface",
   "olt_device": "OLT Device",
   "quick_duration": "Quick Duration",
-  "hotspot_vouchers": "Hotspot / Vouchers",
+  "hotspot_vouchers": "Vouchers",
   "offline": "Offline",
   "dashboard_tab_overview": "Overview",
   "dashboard_tab_billing": "Billing & Receipts",
@@ -908,5 +908,10 @@
   "mcr_port_settings": "Port Settings",
   "mcr_app_subtitle": "Customer-assisted access with a 6-digit code — works offline or after reset.",
   "mcr_remote_subtitle": "Direct access to online customer routers via live IP.",
-  "mcr_guest_code": "New / Reset Router Code"
+  "mcr_guest_code": "New / Reset Router Code",
+  "hotspot_subscribers": "Subscribers",
+  "hotspot_live_online": "Live Online",
+  "hotspot_sales_revenue": "Sales & Revenue",
+  "hotspot_profiles": "Profiles",
+  "hotspot_server_profiles": "Server Profiles"
 }

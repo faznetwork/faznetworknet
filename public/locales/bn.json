@@ -442,7 +442,7 @@
   "pppoe_interface": "PPPoE ইন্টারফেস",
   "olt_device": "OLT ডিভাইস",
   "quick_duration": "দ্রুত মেয়াদ",
-  "hotspot_vouchers": "হটস্পট / ভাউচার",
+  "hotspot_vouchers": "ভাউচার",
   "offline": "অফলাইন",
   "dashboard_tab_overview": "সারাংশ",
   "dashboard_tab_billing": "বিল ও রসিদ",
@@ -908,5 +908,10 @@
   "mcr_port_settings": "পোর্ট সেটিংস",
   "mcr_app_subtitle": "৬-ডিজিট কোড দিয়ে কাস্টমার-সহায়তায় অ্যাক্সেস — অফলাইন বা রিসেটের পরেও কাজ করে।",
   "mcr_remote_subtitle": "লাইভ IP দিয়ে অনলাইন কাস্টমার রাউটারে সরাসরি অ্যাক্সেস।",
-  "mcr_guest_code": "নতুন / রিসেট রাউটার কোড"
+  "mcr_guest_code": "নতুন / রিসেট রাউটার কোড",
+  "hotspot_subscribers": "সাবস্ক্রাইবার",
+  "hotspot_live_online": "লাইভ অনলাইন",
+  "hotspot_sales_revenue": "বিক্রি ও আয়",
+  "hotspot_profiles": "প্রোফাইল",
+  "hotspot_server_profiles": "সার্ভার প্রোফাইল"
 }
