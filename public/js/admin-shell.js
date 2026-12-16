@@ -55,7 +55,7 @@
         !/^\/admin\/customers\/(add|all|online|offline|active|expired|expiring-today-yesterday|expiring-next-7-days|new|due)$/.test(p)) {
       return '/admin/customers/all';
     }
-    if (p === '/admin/accounts' && hash) return '/admin/accounts' + hash;
+    if (p === '/admin/accounts') { var h = hash === '#close' ? '#period' : hash; return h && h !== '#dashboard' ? '/admin/accounts' + h : '/admin/accounts'; }
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
     if (/^\/admin\/expenses\//.test(p)) return p;
     return p;
