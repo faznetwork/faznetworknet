@@ -872,6 +872,9 @@ CREATE TABLE IF NOT EXISTS hr_employees (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hr_employees_code ON hr_employees (LOWER(employee_code)) WHERE employee_code IS NOT NULL AND employee_code <> '';
 CREATE INDEX IF NOT EXISTS idx_hr_employees_department_status ON hr_employees(department_id,status);
 CREATE INDEX IF NOT EXISTS idx_hr_employees_created_at ON hr_employees(created_at DESC);
+ALTER TABLE hr_employees ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE hr_employees ADD COLUMN IF NOT EXISTS is_technician BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_hr_employees_tenant_tech ON hr_employees(tenant_id,is_technician);
 
 -- Isolated staff/admin identities for role-based access; does not modify customer or billing tables.
 CREATE TABLE IF NOT EXISTS admin_users (

@@ -9,25 +9,13 @@ function clean(v, max = 500) {
   return String(v ?? "").trim().slice(0, max);
 }
 
-async function listTechnicians({ query = db.query.bind(db) } = {}) {
-  const [usersRes, empRes] = await Promise.all([
-    query("SELECT id, username, email, role FROM admin_users WHERE LOWER(COALESCE(status,'active')) NOT IN ('deleted','inactive') ORDER BY username ASC, id ASC"),
-    query("SELECT id, full_name AS name, phone, designation FROM hr_employees WHERE LOWER(COALESCE(status,'active'))='active' ORDER BY full_name ASC").catch(() => ({ rows: [] }))
-  ]);
-  const list = [];
-  const seen = new Set();
-  for (const u of usersRes.rows || []) {
-    const name = u.username || u.email || `Staff #${u.id}`;
-    seen.add(name.toLowerCase());
-    list.push({ userId: u.id, name, role: u.role, source: "admin_users" });
-  }
-  for (const e of empRes.rows || []) {
-    const name = clean(e.name, 160);
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    list.push({ userId: null, name, role: e.designation || "Technician", phone: e.phone || "", source: "hr_employees" });
-  }
-  return list;
+async function listTechnicians({ query = db.query.bind(db), tenantId = 1 } = {}) {
+  const empRes = await query(
+    "SELECT id, full_name AS name, phone, designation FROM hr_employees WHERE tenant_id=$1 AND LOWER(COALESCE(status,'active'))='active' AND (is_technician=TRUE OR designation ILIKE '%technician%') ORDER BY full_name ASC",
+    [Number(tenantId) || 1]).catch(() => ({ rows: [] }));
+  return (empRes.rows || []).filter((e) => clean(e.name, 160)).map((e) => ({
+    userId: null, employeeId: e.id, name: clean(e.name, 160),
+    role: e.designation || "Technician", phone: e.phone || "", source: "hr_employees" }));
 }
 
 async function notifyCustomerDispatch({ phone, customerName, kind, ticketLabel, technicianName, dispatchStatus, completionNote }, deps = {}) {

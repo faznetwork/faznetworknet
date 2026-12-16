@@ -101,7 +101,8 @@ test("2b. Inventory & Dispatch queries never reference non-existent admin_users.
   await inventoryService.listInventory({ category: "all", query });
   await dispatchService.listTechnicians({ query });
   const adminUserQueries = seenSql.filter((s) => /admin_users/i.test(s));
-  assert.ok(adminUserQueries.length >= 2, "Expected inventory and dispatch queries touching admin_users");
+  assert.ok(adminUserQueries.length >= 1, "inventory touches admin_users; technicians now come from hr_employees");
+  assert.ok(seenSql.some((q) => /hr_employees/i.test(q) && /is_technician/i.test(q)), "dispatch technicians from hr_employees is_technician");
   for (const q of adminUserQueries) {
     assert.ok(!/u\.full_name|SELECT[^\n]*full_name[^\n]*FROM\s+admin_users/i.test(q), `Invalid admin_users full_name reference in: ${q}`);
   }

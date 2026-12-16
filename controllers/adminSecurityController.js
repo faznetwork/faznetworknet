@@ -132,7 +132,7 @@ async function listStaff(req,res){
   catch(error){return res.status(500).json({success:false,message:'Unable to load staff list.'});}
 }
 async function listTechnicians(req,res){
-  try{const technicians=await require('../services/dispatchService').listTechnicians();return res.json({success:true,technicians});}
+  try{const technicians=await require('../services/dispatchService').listTechnicians({tenantId:req.tenantId});return res.json({success:true,technicians});}
   catch(error){return res.status(500).json({success:false,message:'Unable to load technicians.'});}
 }
 async function dispatchTicket(req,res){
