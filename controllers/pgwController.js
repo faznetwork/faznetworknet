@@ -686,6 +686,14 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
 
       postCommitEffects.referredCustomerId = Number(customer.id);
       postCommitEffects.paymentAmount = amountNumber;
+      postCommitEffects.invoice = {
+        tenantId: locked.tenant_id,
+        customer: { ...customer, expiration_date: nextExpiry },
+        amount: amountNumber,
+        paidAmount: amountNumber,
+        sourceType: "transaction",
+        sourceId: txLedgerTrxId
+      };
       postCommitEffects.glEntry = { kind: "payment", sourceId: "trx:" + txLedgerTrxId, amount: amountNumber, channel, tenantId: locked.tenant_id };
       postCommitEffects.pppoeRouterSync = {
         username: customer.username,
@@ -861,6 +869,9 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
     };
   });
 
+  if (!txResult.alreadyFulfilled && postCommitEffects.invoice) {
+    void require("../services/invoiceService").issueInvoiceSafe(postCommitEffects.invoice);
+  }
   if (!txResult.alreadyFulfilled && postCommitEffects.glEntry) {
     const gl = require("../services/glService");
     const g = postCommitEffects.glEntry;

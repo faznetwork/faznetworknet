@@ -219,8 +219,15 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       }
     };
     // Backfill missing PPPoE invoices from matched transactions since effective_from.
-    await safeOptional("sp_vat_backfill", () => q(`INSERT INTO invoices (tenant_id, customer_id, invoice_number, seq, source_type, source_id, subtotal_cents, tax_rate_bp, vat_cents, total_cents, paid_cents, status, issued_at)
-      SELECT $1, c.id, 'INV-BF-' || t.id, 0, 'renewal', t.trx_id,
+    // Acquire per-tenant invoice-seq advisory lock and assign unique sequential seq
+    // values via ROW_NUMBER() so uq_invoices_tenant_seq (tenant_id, seq) never drops
+    // additional rows on conflict.
+    await safeOptional("sp_vat_backfill", async () => {
+      await q("SELECT pg_advisory_xact_lock(hashtext($1))", [`invoice-seq:${tid}`]);
+      await q(`INSERT INTO invoices (tenant_id, customer_id, invoice_number, seq, source_type, source_id, subtotal_cents, tax_rate_bp, vat_cents, total_cents, paid_cents, status, issued_at)
+      SELECT $1, c.id, 'INV-BF-' || t.id,
+             (SELECT COALESCE(MAX(seq), 0) FROM invoices WHERE tenant_id=$1) + ROW_NUMBER() OVER (ORDER BY t.created_at, t.id),
+             'renewal', t.trx_id,
              ROUND(t.amount*100)::bigint, 0, 0, ROUND(t.amount*100)::bigint, ROUND(t.amount*100)::bigint, 'paid', t.created_at
         FROM transactions t JOIN customers c ON c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username)
        WHERE t.tenant_id=$1 AND t.status IN ('processed','PAID') AND t.matched_username IS NOT NULL
@@ -229,9 +236,10 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
          AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'
          AND t.created_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Dhaka'
          AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.tenant_id=$1 AND i.source_id=t.trx_id)
-      ON CONFLICT DO NOTHING`, [tid, eff]));
+      ON CONFLICT DO NOTHING`, [tid, eff]);
+    });
     const invs = await q(
-      `SELECT id, source_id, subtotal_cents, vat_cents, total_cents, paid_cents, status,
+      `SELECT id, source_type, source_id, subtotal_cents, vat_cents, total_cents, paid_cents, status,
               to_char(issued_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS issued_date_dhaka
          FROM invoices
         WHERE tenant_id=$1 AND status IN ('paid','partially_paid')${hotspotClause}
@@ -251,10 +259,13 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       }
       if (!inv.source_id) continue;
       const targetVat = proportionalVatCents(calc.vatCents, inv.paid_cents, calc.totalCents, inv.status);
-      const entry = await q("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='payment' AND source_id=$2 LIMIT 1", [tid, "trx:" + inv.source_id]);
+      const isWalletRenewal = String(inv.source_type || "").toLowerCase() === "wallet_renewal";
+      const entry = isWalletRenewal
+        ? await q("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='wallet_renewal' AND source_id=$2 LIMIT 1", [tid, inv.source_id])
+        : await q("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='payment' AND source_id=$2 LIMIT 1", [tid, "trx:" + inv.source_id]);
       const entryId = entry.rows?.[0]?.id;
       if (!entryId) {
-        if (Number(inv.paid_cents) > 0) {
+        if (!isWalletRenewal && Number(inv.paid_cents) > 0) {
           const txR = await q("SELECT channel, to_char(created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS d FROM transactions WHERE tenant_id=$1 AND trx_id=$2 LIMIT 1", [tid, inv.source_id]);
           const txChannel = txR.rows?.[0]?.channel || "cash";
           const entryDate = txR.rows?.[0]?.d || inv.issued_date_dhaka || eff;

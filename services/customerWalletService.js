@@ -587,7 +587,9 @@ async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
     balanceAfter: charged.balanceAfter,
     ledgerId: charged.ledgerId,
     price: charged.price,
-    planName
+    planName,
+    username: head.username,
+    phone: head.phone || null
   };
 }
 
@@ -674,10 +676,31 @@ function glPostWallet(result, kind, amount) {
     void gl.postSafely(entry);
   } catch (_) { /* GL optional */ }
 }
+function issueWalletRenewalInvoice(args, result) {
+  if (!result || result.replayed || !result.ledgerId || !(Number(result.price) > 0)) return;
+  try {
+    const tenantId = require('./tenantContext').getCurrentTenantId();
+    if (!Number.isSafeInteger(Number(tenantId)) || Number(tenantId) < 1) return;
+    void require('./invoiceService').issueInvoiceSafe({
+      tenantId,
+      customer: {
+        id: args.customerId,
+        username: result.username || null,
+        phone: result.phone || null,
+        package_name: result.planName || null,
+        expiration_date: result.newExpiration || null
+      },
+      amount: Number(result.price),
+      paidAmount: Number(result.price),
+      sourceType: 'wallet_renewal',
+      sourceId: 'wallet-ledger:' + result.ledgerId
+    });
+  } catch (_) { /* Invoice optional */ }
+}
 async function topupWithTrxGl(args) { const r = await topupWithTrx(args); glPostWallet(r, 'topup', args.amount); return r; }
 async function topupWithCashInGl(args) { const r = await topupWithCashIn(args); glPostWallet(r, 'topup', args.amount); return r; }
 async function approveTopupRequestGl(args) { const r = await approveTopupRequest(args); glPostWallet(r, 'topup', r.amount); return r; }
-async function renewWithWalletGl(args) { const r = await renewWithWallet(args); glPostWallet(r, 'renewal', r.price); return r; }
+async function renewWithWalletGl(args) { const r = await renewWithWallet(args); issueWalletRenewalInvoice(args, r); glPostWallet(r, 'renewal', r.price); return r; }
 
 module.exports = {
   MIN_TOPUP,

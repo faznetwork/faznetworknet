@@ -208,3 +208,27 @@ test("retroactive recalculation updates invoice VAT and GL 2100 balanced", async
   assert.ok(calls.some((s) => s.includes("UPDATE invoices")));
   assert.ok(calls.some((s) => s.includes("code='2100'")));
 });
+
+test("recalculateVatFromEffective backfill assigns distinct sequential seq values under advisory lock (never hardcoded 0)", async () => {
+  const invSvc = require("../services/invoiceService");
+  const seenSql = [];
+  const fakeQ = async (sql) => {
+    seenSql.push(String(sql));
+    if (String(sql).includes("FROM tax_rates")) {
+      return { rows: [{ id: 6, rate_bp: 500, is_inclusive: true, is_default: true, effective_from_iso: "2026-12-01" }] };
+    }
+    if (String(sql).includes("FROM invoices")) return { rows: [] };
+    return { rows: [] };
+  };
+  await invSvc.recalculateVatFromEffective(1, {
+    query: fakeQ,
+    withTransaction: (fn) => fn({ query: fakeQ })
+  });
+  const lockSql = seenSql.find((s) => s.includes("pg_advisory_xact_lock"));
+  assert.ok(lockSql, "backfill must acquire invoice-seq advisory lock");
+  const backfillSql = seenSql.find((s) => s.includes("INSERT INTO invoices"));
+  assert.ok(backfillSql, "backfill INSERT INTO invoices must run");
+  assert.match(backfillSql, /COALESCE\(MAX\(seq\),\s*0\)/i, "backfill must base seq on MAX(seq)");
+  assert.match(backfillSql, /ROW_NUMBER\(\)\s+OVER\s*\(/i, "backfill must assign distinct sequential seq values per row");
+  assert.doesNotMatch(backfillSql, /'INV-BF-'\s*\|\|\s*t\.id,\s*0\s*,/, "backfill must never hardcode seq = 0");
+});

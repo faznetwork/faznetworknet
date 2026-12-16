@@ -83,16 +83,18 @@ async function postEntry(query, entry = {}) {
   // VAT split (PPPoE 4000 only by default; Hotspot 4010 excluded unless
   // includeHotspotVat is explicitly enabled): proportional to paid amount on
   // invoices, with a race-free fallback to manual tax_rates (0% if unset).
-  if (sourceType === "payment" && sourceId && sourceId.startsWith("trx:") &&
+  if (((sourceType === "payment" && sourceId && sourceId.startsWith("trx:")) ||
+       (sourceType === "wallet_renewal" && sourceId)) &&
       !lines.some((l) => l.code === "2100")) {
     const allowHotspot = Boolean(entry.includeHotspotVat);
     const income = lines.find((l) => (l.code === "4000" || (allowHotspot && l.code === "4010")) && l.creditCents > 0);
     if (income) {
       try {
         const invService = require("./invoiceService");
+        const lookupSourceId = sourceType === "payment" ? sourceId.slice(4) : sourceId;
         const inv = await query(
           "SELECT vat_cents, paid_cents, total_cents, status FROM invoices WHERE tenant_id=$1 AND source_id=$2 AND vat_cents > 0 ORDER BY id DESC LIMIT 1",
-          [tenantId, sourceId.slice(4)]
+          [tenantId, lookupSourceId]
         );
         let vat = 0;
         if (inv.rows?.[0]) {
