@@ -915,5 +915,7 @@
   "hotspot_profiles": "Profiles",
   "hotspot_server_profiles": "Server Profiles",
   "card_design": "Card Design",
-  "save_preference": "Save Preference"
+  "save_preference": "Save Preference",
+  "menu_accounts": "Accounts",
+  "menu_expenses": "Expenses"
 }
