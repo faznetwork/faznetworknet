@@ -2871,6 +2871,9 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
             if (typeof window.switchDashboardView === 'function') {
                 window.switchDashboardView(target);
             }
+            if (target === 'view-main-dashboard') {
+                document.documentElement.classList.remove('admin-route-initial');
+            }
             const targetElement = document.getElementById(target);
             if (targetElement) {
                 targetElement.classList.remove('hidden');
@@ -9916,6 +9919,15 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
 
             function restoreRoute(route, replace) {
                 const normalized = commitRoute(route, Boolean(replace));
+                if (normalized.view !== 'dashboard') {
+                    const dashEl = document.getElementById('view-main-dashboard');
+                    if (dashEl) {
+                        dashEl.classList.add('hidden');
+                        dashEl.style.display = 'none';
+                    }
+                } else {
+                    document.documentElement.classList.remove('admin-route-initial');
+                }
                 state.restoring = true;
                 try {
                     const result = dispatchRoute(normalized);
@@ -9928,6 +9940,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     return false;
                 } finally {
                     state.restoring = false;
+                    document.documentElement.classList.remove('admin-route-initial', 'admin-route-restoring');
+                    if (typeof restoreActiveSidebarMenu === 'function') restoreActiveSidebarMenu();
                 }
             }
             function routeForCall(name, args) {
@@ -10018,6 +10032,34 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadHotspotVoucherSales', 'loadDevices', 'loadPlanPackages', 'loadIpPools',
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs',
             ].forEach(wrapNavigation);
+
+            // Intercept same-SPA sidebar clicks so submenu navigation switches in-memory
+            // without a full page reload or Dashboard flash. Standalone EJS routes navigate natively.
+            const STANDALONE_SPA_EXCLUDED = new Set([
+                '/admin/accounts', '/admin/billing-plan', '/admin/live-logs',
+                '/admin/manage-customer-router', '/admin/settings/automation-call',
+                '/admin/reports/due', '/admin/reports/growth-churn', '/admin/reports/hotspot-revenue',
+                '/admin/reports/collection', '/admin/reports/expenses', '/admin/reports/vat-return'
+            ]);
+            document.addEventListener('click', function(event) {
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                const link = event.target && event.target.closest ? event.target.closest('#sidebar a[href]') : null;
+                if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+                let url;
+                try { url = new URL(link.getAttribute('href') || '', window.location.origin); } catch (_) { return; }
+                if (url.origin !== window.location.origin) return;
+                const cleanPath = url.pathname.replace(/\/+$/, '') || '/admin';
+                if (STANDALONE_SPA_EXCLUDED.has(cleanPath)) return;
+                const route = routeFromPath(cleanPath);
+                if (!route || route.view === 'not-found' || route.view === 'live-logs') return;
+                event.preventDefault();
+                if (route.view === 'usage-analytics') {
+                    const typeParam = url.searchParams.get('type');
+                    route.type = typeParam === 'hotspot' ? 'hotspot' : 'pppoe';
+                }
+                restoreRoute(route, false);
+                closeDrawerAfterNavigation();
+            });
 
             window.__fazRestoreAdminRoute = function() {
                 restoreRoute(readRoute(), true);

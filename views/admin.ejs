@@ -41,6 +41,7 @@
         }
     } catch (_) {}
 </script>
+<style>html.admin-route-initial #view-main-dashboard{display:none!important}html.admin-route-initial #pageTitle{visibility:hidden}</style>
 <script>
     // Hide the server-rendered dashboard before first paint when the URL targets another route.
     (function () {
@@ -76,7 +77,7 @@
 
         <ul class="sidebar-menu">
             <li class="menu-item">
-                <a href="/admin/dashboard" class="active" data-view-target="view-main-dashboard"><i class="bi bi-speedometer2"></i> <span data-key="dashboard">Dashboard</span></a>
+                <a href="/admin/dashboard" data-view-target="view-main-dashboard"><i class="bi bi-speedometer2"></i> <span data-key="dashboard">Dashboard</span></a>
             </li>
             <li class="menu-item">
                 <a href="/admin/connection-requests" data-view-target="view-connection-requests"><i class="bi bi-person-plus"></i> <span data-key="connection_requests">Connection Requests</span></a>
@@ -1371,7 +1372,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-    <script src="/js/admin-app.js?v=api-webhooks-20261216"></script>
+    <script src="/js/admin-app.js?v=no-dash-flash-20261217"></script>
     <script src="/js/router-remote.js?v=remote-code-username-20261215" defer></script>
     <script src="/js/rbac-sidebar.js?v=sidebar-2level-20261215" defer></script>
     
