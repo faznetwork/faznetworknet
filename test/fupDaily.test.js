@@ -200,7 +200,7 @@ test('daily wiring: validation, schema/init, UI, locales, cache', async () => {
   }
   assert.ok(read('public/js/admin-app.js').includes('value="daily" data-key="fup_reset_daily"'));
   assert.ok(read('views/customer-profile.ejs').includes('value="daily" data-key="fup_reset_daily"'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=hr-form-20261216'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=hr-split-20261216'));
   assert.ok(read('views/customer-profile.ejs').includes('customer-fup.js?v=fup-daily-20261214'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
