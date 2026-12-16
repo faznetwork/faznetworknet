@@ -10033,34 +10033,6 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs',
             ].forEach(wrapNavigation);
 
-            // Intercept same-SPA sidebar clicks so submenu navigation switches in-memory
-            // without a full page reload or Dashboard flash. Standalone EJS routes navigate natively.
-            const STANDALONE_SPA_EXCLUDED = new Set([
-                '/admin/accounts', '/admin/billing-plan', '/admin/live-logs',
-                '/admin/manage-customer-router', '/admin/settings/automation-call',
-                '/admin/reports/due', '/admin/reports/growth-churn', '/admin/reports/hotspot-revenue',
-                '/admin/reports/collection', '/admin/reports/expenses', '/admin/reports/vat-return'
-            ]);
-            document.addEventListener('click', function(event) {
-                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                const link = event.target && event.target.closest ? event.target.closest('#sidebar a[href]') : null;
-                if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
-                let url;
-                try { url = new URL(link.getAttribute('href') || '', window.location.origin); } catch (_) { return; }
-                if (url.origin !== window.location.origin) return;
-                const cleanPath = url.pathname.replace(/\/+$/, '') || '/admin';
-                if (STANDALONE_SPA_EXCLUDED.has(cleanPath)) return;
-                const route = routeFromPath(cleanPath);
-                if (!route || route.view === 'not-found' || route.view === 'live-logs') return;
-                event.preventDefault();
-                if (route.view === 'usage-analytics') {
-                    const typeParam = url.searchParams.get('type');
-                    route.type = typeParam === 'hotspot' ? 'hotspot' : 'pppoe';
-                }
-                restoreRoute(route, false);
-                closeDrawerAfterNavigation();
-            });
-
             window.__fazRestoreAdminRoute = function() {
                 restoreRoute(readRoute(), true);
             };

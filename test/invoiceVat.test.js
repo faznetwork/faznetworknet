@@ -159,6 +159,36 @@ test("manual tax_rates (0% when unset/cleared), PPPoE-only VAT, proportional par
   assert.match(invSql, /ROUND\(\(vat_cents::numeric \* GREATEST\(0, paid_cents\)::numeric\) \/ total_cents::numeric\)/);
 });
 
+test("recalculateVatFromEffective formats pg Date objects as Asia/Dhaka YYYY-MM-DD (never 'Tue Dec 01') and uses SAVEPOINT", async () => {
+  const invSvc = require("../services/invoiceService");
+  const seenDates = [];
+  const seenSql = [];
+  const fakeQ = async (sql, params = []) => {
+    seenSql.push(String(sql));
+    if (String(sql).includes("FROM tax_rates")) {
+      // Simulate pg returning a JS Date object for DATE '2026-12-01' in Asia/Dhaka (UTC+6)
+      return { rows: [{ id: 6, rate_bp: 500, is_inclusive: true, is_default: true, effective_from: new Date("2026-11-30T18:00:00.000Z") }] };
+    }
+    if (params.length >= 2 && typeof params[1] === "string" && String(sql).includes("::date")) {
+      seenDates.push(params[1]);
+    }
+    if (String(sql).includes("FROM invoices")) return { rows: [] };
+    return { rows: [] };
+  };
+  const res = await invSvc.recalculateVatFromEffective(1, {
+    query: fakeQ,
+    withTransaction: (fn) => fn({ query: fakeQ })
+  });
+  assert.equal(res.effectiveFrom, "2026-12-01");
+  assert.equal(res.invoicesUpdated, 0);
+  assert.equal(res.glUpdated, 0);
+  assert.ok(seenDates.length >= 2);
+  for (const d of seenDates) {
+    assert.equal(d, "2026-12-01", "date param must be ISO YYYY-MM-DD, got " + d);
+  }
+  assert.ok(seenSql.some((s) => s.includes("SAVEPOINT sp_vat_backfill")), "optional backfill must use SAVEPOINT inside transaction");
+});
+
 test("retroactive recalculation updates invoice VAT and GL 2100 balanced", async () => {
   const invSvc = require("../services/invoiceService");
   const calls = [];

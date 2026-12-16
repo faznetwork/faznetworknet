@@ -6,7 +6,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 
-test("non-dashboard /admin/* routes prevent pre-paint Dashboard flash and intercept same-SPA sidebar clicks", () => {
+test("non-dashboard /admin/* routes prevent pre-paint Dashboard flash without breaking static sidebar views", () => {
   const adminEjs = read("views/admin.ejs");
   const shellOpen = read("views/partials/admin-shell-open.ejs");
   const adminApp = read("public/js/admin-app.js");
@@ -22,10 +22,8 @@ test("non-dashboard /admin/* routes prevent pre-paint Dashboard flash and interc
   assert.ok(!adminEjs.includes('href="/admin/dashboard" class="active"'), "views/admin.ejs must not hardcode active on Dashboard link");
   assert.ok(!shellOpen.includes('href="/admin/dashboard" class="active"'), "admin-shell-open.ejs must not hardcode active on Dashboard link");
 
-  // 3. admin-app.js hides dashboard before non-dashboard dispatch, clears admin-route-initial, and intercepts same-SPA sidebar clicks
-  assert.ok(adminApp.includes("STANDALONE_SPA_EXCLUDED"), "admin-app.js must exclude standalone EJS pages from SPA click interception");
-  assert.ok(adminApp.includes("event.target.closest('#sidebar a[href]')"), "admin-app.js must intercept same-SPA sidebar clicks");
-  assert.ok(adminApp.includes("event.preventDefault();"), "SPA click handler must call preventDefault()");
+  // 3. admin-app.js clears admin-route-initial and does NOT intercept #sidebar a[href] clicks (which would hit wiped static DOM nodes)
+  assert.ok(!adminApp.includes("STANDALONE_SPA_EXCLUDED"), "admin-app.js must not intercept #sidebar a[href] clicks over wiped dynamicPageContent");
   assert.ok(adminApp.includes("document.documentElement.classList.remove('admin-route-initial'"), "admin-app.js must clear admin-route-initial after routing/switching");
-  assert.ok(adminEjs.includes("/js/admin-app.js?v=no-dash-flash-20261217"), "views/admin.ejs must load bumped admin-app.js?v=no-dash-flash-20261217");
+  assert.ok(adminEjs.includes("/js/admin-app.js?v=fix-nav-vat-20261217"), "views/admin.ejs must load bumped admin-app.js?v=fix-nav-vat-20261217");
 });

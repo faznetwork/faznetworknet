@@ -186,28 +186,50 @@ function vatReturnCsv(r) {
 }
 
 
+function toIsoDateDhaka(val) {
+  if (!val) return dhakaToday();
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? dhakaToday() : dhakaToday(val);
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const parsed = new Date(s);
+  return Number.isNaN(parsed.getTime()) ? dhakaToday() : dhakaToday(parsed);
+}
+
 // Retroactive recalculation from the saved rate's effective_from (explicit
 // user action only). Idempotent: recomputes invoice VAT + GL 4000/2100 split
 // to the same target every run; balanced (4000 credit moves to 2100 credit).
 async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false, query = db.query, withTransaction = db.withTransaction } = {}) {
   const tid = Number(tenantId);
   if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error("tenant_id is required."), { status: 400 });
-  const run = async (q) => {
-    const rateR = await q("SELECT * FROM tax_rates WHERE tenant_id=$1 AND is_default=TRUE ORDER BY effective_from DESC, id DESC LIMIT 1", [tid]);
+  const run = async (q, inTx) => {
+    const rateR = await q("SELECT *, to_char(effective_from, 'YYYY-MM-DD') AS effective_from_iso FROM tax_rates WHERE tenant_id=$1 AND is_default=TRUE ORDER BY effective_from DESC, id DESC LIMIT 1", [tid]);
     const rate = rateR.rows?.[0];
-    if (!rate || !(Number(rate.rate_bp) > 0)) return { updated: 0, glAdjusted: 0, reason: "no_rate" };
-    const eff = String(rate.effective_from).slice(0, 10);
+    if (!rate || !(Number(rate.rate_bp) > 0)) return { updated: 0, glAdjusted: 0, invoicesUpdated: 0, glUpdated: 0, reason: "no_rate" };
+    const eff = (/^\d{4}-\d{2}-\d{2}$/.test(String(rate.effective_from_iso || "")))
+      ? String(rate.effective_from_iso)
+      : toIsoDateDhaka(rate.effective_from);
     const hotspotClause = includeHotspotVat ? "" : " AND LOWER(COALESCE(source_type,'')) NOT IN ('hotspot','hotspot_sale','manual_hotspot')";
+    const safeOptional = async (name, fn) => {
+      if (inTx) await q("SAVEPOINT " + name);
+      try {
+        await fn();
+        if (inTx) await q("RELEASE SAVEPOINT " + name);
+      } catch (_) {
+        if (inTx) await q("ROLLBACK TO SAVEPOINT " + name);
+      }
+    };
     // Backfill missing PPPoE invoices from matched transactions since effective_from.
-    await q(`INSERT INTO invoices (tenant_id, customer_id, invoice_number, seq, source_type, source_id, subtotal_cents, tax_rate_bp, vat_cents, total_cents, paid_cents, status, issued_at)
+    await safeOptional("sp_vat_backfill", () => q(`INSERT INTO invoices (tenant_id, customer_id, invoice_number, seq, source_type, source_id, subtotal_cents, tax_rate_bp, vat_cents, total_cents, paid_cents, status, issued_at)
       SELECT $1, c.id, 'INV-BF-' || t.id, 0, 'renewal', t.trx_id,
              ROUND(t.amount*100)::bigint, 0, 0, ROUND(t.amount*100)::bigint, ROUND(t.amount*100)::bigint, 'paid', t.created_at
         FROM transactions t JOIN customers c ON c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username)
        WHERE t.tenant_id=$1 AND t.status IN ('processed','PAID') AND t.matched_username IS NOT NULL
-         AND COALESCE(t.claim_flow,'pppoe') NOT IN ('hotspot','manual_hotspot')
+         AND t.amount > 0
+         AND COALESCE(t.claim_flow,'pppoe') NOT IN ('hotspot','manual_hotspot','wallet')
+         AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'
          AND t.created_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Dhaka'
          AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.tenant_id=$1 AND i.source_id=t.trx_id)
-      ON CONFLICT DO NOTHING`, [tid, eff]).catch(() => {});
+      ON CONFLICT DO NOTHING`, [tid, eff]));
     const invs = await q(
       `SELECT id, source_id, subtotal_cents, vat_cents, total_cents, paid_cents, status FROM invoices
         WHERE tenant_id=$1 AND status IN ('paid','partially_paid')${hotspotClause}
@@ -220,8 +242,8 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       if (calc.vatCents !== Number(inv.vat_cents) || calc.subtotalCents !== Number(inv.subtotal_cents)) {
         await q("UPDATE invoices SET subtotal_cents=$3, vat_cents=$4, total_cents=$5, tax_rate_bp=$6 WHERE tenant_id=$1 AND id=$2",
           [tid, inv.id, calc.subtotalCents, calc.vatCents, calc.totalCents, calc.rateBp]);
-        await q("UPDATE invoice_lines SET subtotal_cents=$3, vat_cents=$4, total_cents=$5, tax_rate_bp=$6 WHERE tenant_id=$1 AND invoice_id=$2",
-          [tid, inv.id, calc.subtotalCents, calc.vatCents, calc.totalCents, calc.rateBp]).catch(() => {});
+        await safeOptional("sp_vat_line_" + Number(inv.id), () => q("UPDATE invoice_lines SET subtotal_cents=$3, vat_cents=$4, total_cents=$5, tax_rate_bp=$6 WHERE tenant_id=$1 AND invoice_id=$2",
+          [tid, inv.id, calc.subtotalCents, calc.vatCents, calc.totalCents, calc.rateBp]));
         updated++;
       }
       if (!inv.source_id) continue;
@@ -232,7 +254,7 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       const lines = await q(
         `SELECT l.id, a.code, l.credit_cents FROM gl_journal_lines l JOIN gl_accounts a ON a.id=l.account_id AND a.tenant_id=l.tenant_id
           WHERE l.tenant_id=$1 AND l.entry_id=$2 AND a.code IN ('4000','4010','2100')`, [tid, entryId]);
-      const income = (lines.rows || []).find((l) => l.code === "4000" || l.code === "4010");
+      const income = (lines.rows || []).find((l) => l.code === "4000" || (includeHotspotVat && l.code === "4010"));
       const vatLine = (lines.rows || []).find((l) => l.code === "2100");
       const currentVat = vatLine ? Number(vatLine.credit_cents) : 0;
       const delta = targetVat - currentVat;
@@ -246,9 +268,9 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       }
       glAdjusted++;
     }
-    return { updated, glAdjusted, effectiveFrom: eff, rateBp: Number(rate.rate_bp) };
+    return { updated, glAdjusted, invoicesUpdated: updated, glUpdated: glAdjusted, effectiveFrom: eff, rateBp: Number(rate.rate_bp) };
   };
-  return withTransaction ? withTransaction((client) => run(client.query.bind(client))) : run(query);
+  return withTransaction ? withTransaction((client) => run(client.query.bind(client), true)) : run(query, false);
 }
 
 module.exports = { computeVat, recalculateVatFromEffective, proportionalVatCents, toCents, dhakaToday, isHotspotVatEnabled, getDefaultTaxRate, issueInvoice, issueInvoiceSafe, latestInvoiceForCustomer, vatReturn, vatReturnCsv };
