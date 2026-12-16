@@ -20,7 +20,7 @@ const PUBLIC_PACKAGE_SQL = 'SELECT id,plan_name,pool_name,profile_name,rate_limi
 const isExcludedPublicPlan = (value) => /(expired|ex-|disabled|block|default|vpn)/i.test(String(value ?? ''));
 
 async function fetchPublicPackages(tenantId) {
-  const pkgResult = await db.query(PUBLIC_PACKAGE_SQL, [Number(tenantId) || 1]);
+  const pkgResult = await db.query(PUBLIC_PACKAGE_SQL, [Number(tenantId)]);
   return (Array.isArray(pkgResult.rows) ? pkgResult.rows : []).filter((pkg) => {
     const name = String(pkg.plan_name || pkg.profile_name || '').trim();
     return name && !isExcludedPublicPlan(name) && Number(pkg.price) > 0;
