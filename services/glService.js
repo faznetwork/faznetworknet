@@ -6,7 +6,7 @@
 // missed posts are recoverable via backfill() from transactions/expenses.
 
 const CHART = Object.freeze([
-  ["1000", "Cash", "asset"], ["1010", "MFS Clearing", "asset"],
+  ["1000", "Cash", "asset"], ["1010", "MFS Clearing", "asset"], ["1020", "Bank", "asset"],
   ["1100", "Accounts Receivable", "asset"], ["1200", "Inventory", "asset"],
   ["2000", "Accounts Payable", "liability"], ["2100", "VAT Payable", "liability"],
   ["2200", "Customer Wallet Liability", "liability"], ["2300", "Reseller Liability", "liability"],
@@ -25,7 +25,8 @@ const EXPENSE_CATEGORY_CODES = Object.freeze({
 });
 
 const toCents = (amount) => Math.round(Number(amount || 0) * 100);
-const periodKeyOf = (date) => String(date || new Date().toISOString().slice(0, 10)).slice(0, 7);
+const dhakaToday = () => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const periodKeyOf = (date) => String(date || dhakaToday()).slice(0, 7);
 function glError(message, status = 400, code = "GL_ERROR") {
   const e = new Error(message); e.status = status; e.code = code; return e;
 }
@@ -66,9 +67,9 @@ async function isPeriodClosed(query, tenantId, periodKey) {
 // query = (sql, params) => Promise<{rows,rowCount}>. Caller wraps in a
 // transaction for atomicity (postEntryTx below does for the default pool).
 async function postEntry(query, entry = {}) {
-  const tenantId = Number(entry.tenantId) >= 1 ? Number(entry.tenantId) : 1;
+  const tenantId = Number(entry.tenantId); if(!(tenantId>=1)) throw glError("tenant_id is required for GL posting.",400,"GL_TENANT_REQUIRED");
   const lines = validateLines(entry.lines);
-  const entryDate = String(entry.entryDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const entryDate = String(entry.entryDate || dhakaToday()).slice(0, 10);
   const periodKey = periodKeyOf(entryDate);
   const sourceType = String(entry.sourceType || "manual").slice(0, 40);
   const sourceId = entry.sourceId == null ? null : String(entry.sourceId).slice(0, 120);
@@ -141,7 +142,7 @@ function postSafely(entry) {
 }
 
 // ---- Business-event helpers (amounts in taka) ----
-const cashCode = (channel) => (/cash/i.test(String(channel || "")) ? "1000" : "1010");
+const cashCode = (channel) => (/bank|pgw|card/i.test(String(channel||"")) ? "1020" : /cash|manual|scratch/i.test(String(channel||"")) ? "1000" : "1010");
 
 function paymentEntry({ tenantId, sourceId, amount, vatCents = 0, channel, hotspot = false, entryDate, memo, postedBy }) {
   const total = toCents(amount), vat = Math.max(0, Math.min(total, Math.round(Number(vatCents || 0))));
@@ -150,13 +151,13 @@ function paymentEntry({ tenantId, sourceId, amount, vatCents = 0, channel, hotsp
   if (vat > 0) lines.push({ code: "2100", creditCents: vat });
   return { tenantId, entryDate, sourceType: "payment", sourceId, memo: memo || "Payment received", postedBy, lines };
 }
-function expenseEntry({ tenantId, sourceId, amount, category, entryDate, memo, postedBy, vatCents = 0 }) {
+function expenseEntry({ tenantId, sourceId, amount, category, entryDate, memo, postedBy, vatCents = 0 , channel }) {
   const code = EXPENSE_CATEGORY_CODES[String(category || "").trim().toLowerCase()] || "5000";
   const cents = toCents(amount);
   const vat = Math.max(0, Math.min(cents, Math.round(Number(vatCents || 0))));
   const lines = [{ code, debitCents: cents - vat }];
   if (vat > 0) lines.push({ code: "2100", debitCents: vat }); // input VAT credit
-  lines.push({ code: "1000", creditCents: cents });
+  lines.push({ code: cashCode(channel || "cash"), creditCents: cents });
   return { tenantId, entryDate, sourceType: "expense", sourceId, memo: memo || `Expense: ${category || "Other"}`,
     postedBy, lines: lines.filter((l) => l.debitCents > 0 || l.creditCents > 0) };
 }
@@ -250,8 +251,8 @@ async function accountBalances(query, tenantId, { from, to, types } = {}) {
   if (types && types.length) { params.push(types); where += ` AND a.type = ANY($${params.length})`; }
   const r = await query(
     `SELECT a.code, a.name, a.type,
-            COALESCE(SUM(l.debit_cents),0)::bigint AS debit_cents,
-            COALESCE(SUM(l.credit_cents),0)::bigint AS credit_cents
+            COALESCE(SUM(l.debit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS debit_cents,
+            COALESCE(SUM(l.credit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS credit_cents
        FROM gl_accounts a
        LEFT JOIN gl_journal_lines l ON l.account_id=a.id AND l.tenant_id=a.tenant_id
        LEFT JOIN gl_journal_entries e ON e.id=l.entry_id AND ${where}
@@ -300,8 +301,8 @@ async function profitLoss(query, tenantId, { from, to, basis = "cash" } = {}) {
   if (basis !== "accrual") where += " AND e.source_type <> 'invoice'";
   const r = await query(
     `SELECT a.code, a.name, a.type,
-            COALESCE(SUM(l.debit_cents),0)::bigint AS debit_cents,
-            COALESCE(SUM(l.credit_cents),0)::bigint AS credit_cents
+            COALESCE(SUM(l.debit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS debit_cents,
+            COALESCE(SUM(l.credit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS credit_cents
        FROM gl_accounts a
        LEFT JOIN gl_journal_lines l ON l.account_id=a.id AND l.tenant_id=a.tenant_id
        LEFT JOIN gl_journal_entries e ON e.id=l.entry_id AND ${where}

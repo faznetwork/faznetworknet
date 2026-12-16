@@ -85,15 +85,8 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">Accounts Dashboard</span></a></li>
-                    <li><a href="/admin/accounts#journal"><i class="bi bi-journal-text me-2"></i><span data-key="accounts_journal">Journal</span></a></li>
-                    <li><a href="/admin/accounts#chart"><i class="bi bi-diagram-3 me-2"></i><span data-key="accounts_chart">Chart of Accounts</span></a></li>
-                    <li><a href="/admin/accounts#reports"><i class="bi bi-file-earmark-bar-graph me-2"></i><span data-key="accounts_reports">Financial Reports</span></a></li>
-                    <li><a href="/admin/accounts#period"><i class="bi bi-lock me-2"></i><span data-key="accounts_period_close">Period Close</span></a></li>
-                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Add Expenses</span></a></li>
-                    <li><a href="/admin/expenses/all"><span data-key="all_expenses">All Expenses</span></a></li>
-                    <li><a href="/admin/expenses/report"><span data-key="expenses_report">Expenses Report</span></a></li>
-                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
+                    <li><a href="/admin/accounts"><i class="bi bi-speedometer2 me-2"></i><span data-key="accounts_dashboard">GL Accounts</span></a></li>
+                    <li><a href="/admin/expenses/add"><span data-key="add_expenses">Expenses</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
@@ -222,6 +215,7 @@
                     <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
                     <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
                     <li data-rbac-roles="super_admin,tenant_admin"><a href="/admin/audit-logs"><i class="bi bi-journal-text me-2"></i><span data-key="audit_logs">Audit Logs</span></a></li>
+                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
                     <% if (isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
                 </ul>
             </li>
