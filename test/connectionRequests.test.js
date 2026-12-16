@@ -79,7 +79,7 @@ test("submit saves a lead with status pending", async () => {
     async query(sql, params = []) {
       seen.push({ sql: String(sql), params });
       if (String(sql).startsWith("INSERT INTO connection_requests")) {
-        return { rows: [{ id: 42, name: params[0], phone: params[1], address: params[2], area: params[3], package_id: params[4], package_name: params[5], package_speed: params[6], package_price: params[7], status: "pending" }] };
+        return { rows: [{ id: 42, name: params[1], phone: params[2], address: params[3], area: params[4], package_id: params[5], package_name: params[6], package_speed: params[7], package_price: params[8], status: "pending" }] };
       }
       throw new Error("unexpected query: " + sql);
     },

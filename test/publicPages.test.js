@@ -388,7 +388,7 @@ test("home fiber cards use DB tagline/features when present", () => {
   assert.ok(section.includes("High-capacity fiber for heavy users"), "the 80 default tagline must stay when its DB tagline is empty");
   assert.ok(!section.includes("80 Mbps High-Speed Unlimited Fiber"), "DB features must replace the 80 default bullets");
   const server = read("server.js");
-  assert.ok(server.includes("SELECT * FROM packages WHERE price>0 ORDER BY price ASC"), "the home route must select all package columns so optional tagline/features reach the view");
+  assert.ok(server.includes("SELECT * FROM packages WHERE tenant_id=$1 AND price>0 ORDER BY price ASC"), "the home route must select all package columns so optional tagline/features reach the view");
 });
 
 test("home fiber cards fall back to speed-based specs for other speeds", () => {
@@ -644,7 +644,7 @@ test("renderPackages loads packages with the same query as the home route", asyn
   } finally {
     db.query = originalQuery;
   }
-  assert.ok(seenSql.includes("SELECT * FROM packages WHERE price>0 ORDER BY price ASC"), "renderPackages must use the home route's package query");
+  assert.ok(seenSql.includes("SELECT * FROM packages WHERE tenant_id=$1 AND price>0 ORDER BY price ASC"), "renderPackages must use the home route's package query");
   assert.equal(captured.view, "packages");
   assert.deepEqual(captured.locals.packages.map((p) => p.id), [40, 41], "renderPackages must filter excluded plans like the home route");
   assert.equal(captured.locals.error, null);

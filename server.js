@@ -375,7 +375,7 @@ app.get("/",async (req,res)=>{
     let packages=[];
     try{
       // SELECT * picks up optional tagline/features columns when present on packages.
-      const pkgResult=await db.query("SELECT * FROM packages WHERE price>0 ORDER BY price ASC");
+      const pkgResult=await db.query("SELECT * FROM packages WHERE tenant_id=$1 AND price>0 ORDER BY price ASC",[Number(req.tenantId)||1]);
       packages=(Array.isArray(pkgResult.rows)?pkgResult.rows:[]).filter(pkg=>{
         const name=String(pkg.plan_name||pkg.profile_name||"").trim();
         return name&&!isExcludedPublicPlan(name)&&Number(pkg.price)>0;

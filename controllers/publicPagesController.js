@@ -15,11 +15,11 @@ function brandTitle(req, res, label) {
   return label ? `${label} · ${name}` : name;
 }
 
-const COVERAGE_AREAS_SQL = "SELECT DISTINCT TRIM(area_zone) AS area FROM customers WHERE area_zone IS NOT NULL AND TRIM(area_zone)<>'' UNION SELECT DISTINCT TRIM(area) AS area FROM connection_requests WHERE area IS NOT NULL AND TRIM(area)<>'' ORDER BY 1";
+const COVERAGE_AREAS_SQL = "SELECT DISTINCT TRIM(area_zone) AS area FROM customers WHERE tenant_id=$1 AND area_zone IS NOT NULL AND TRIM(area_zone)<>'' UNION SELECT DISTINCT TRIM(area) AS area FROM connection_requests WHERE tenant_id=$1 AND area IS NOT NULL AND TRIM(area)<>'' ORDER BY 1";
 
-async function fetchCoverageAreas() {
+async function fetchCoverageAreas(tenantId) {
   try {
-    const result = await db.query(COVERAGE_AREAS_SQL);
+    const result = await db.query(COVERAGE_AREAS_SQL, [Number(tenantId) || 1]);
     return (Array.isArray(result.rows) ? result.rows : [])
       .map((row) => String(row.area || '').trim())
       .filter(Boolean);
@@ -35,7 +35,7 @@ function renderStaticPage(view, label) {
 
 async function renderCoverage(req, res) {
   try {
-    const names = await fetchCoverageAreas();
+    const names = await fetchCoverageAreas(req.tenantId);
     const areas = names.map((name) => ({
       name,
       href: '/new-connection?area=' + encodeURIComponent(name),
@@ -59,7 +59,7 @@ async function renderPackages(req, res) {
   const isExcludedPublicPlan = (value) => /(expired|ex-|disabled|block|default|vpn)/i.test(String(value ?? ''));
   let packages = [];
   try {
-    const pkgResult = await db.query("SELECT * FROM packages WHERE price>0 ORDER BY price ASC");
+    const pkgResult = await db.query("SELECT * FROM packages WHERE tenant_id=$1 AND price>0 ORDER BY price ASC", [Number(req.tenantId) || 1]);
     packages = (Array.isArray(pkgResult.rows) ? pkgResult.rows : []).filter((pkg) => {
       const name = String(pkg.plan_name || pkg.profile_name || '').trim();
       return name && !isExcludedPublicPlan(name) && Number(pkg.price) > 0;
