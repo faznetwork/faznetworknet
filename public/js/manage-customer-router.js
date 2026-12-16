@@ -5,6 +5,16 @@
   var selected = document.getElementById("mcrSelected");
   var sessionsBox = document.getElementById("mcrSessions");
   if (!input) return;
+  var mode = new URLSearchParams(location.search).get("mode");
+  if (mode === "remote" || mode === "app") {
+    document.querySelectorAll('#sidebar a[href="/admin/manage-customer-router?mode=' + mode + '"]')
+      .forEach(function (a) { a.classList.add("active"); a.setAttribute("aria-current", "page");
+        var menu = a.closest(".menu-item"); if (menu) menu.classList.add("open"); });
+    if (mode === "app") {
+      var qc = document.getElementById("mcrQuickCode");
+      if (qc) { qc.classList.replace("btn-outline-primary", "btn-primary"); qc.focus(); }
+    } else input.focus();
+  }
   function t(k, f) { if (window.FazI18n && window.FazI18n.t) { var v = window.FazI18n.t(k); if (v && v !== k) return v; } return f; }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   async function api(url, opts) {
@@ -85,6 +95,7 @@
         stopUrl: "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/stop"
       });
     });
+    if (mode === "app") { careBtn.classList.replace("btn-outline-primary", "btn-primary"); remoteBtn.classList.replace("btn-success", "btn-outline-success"); }
     row.appendChild(remoteBtn); row.appendChild(careBtn);
     card.appendChild(row);
     selected.appendChild(card);
