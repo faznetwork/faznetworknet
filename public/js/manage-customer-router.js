@@ -5,6 +5,15 @@
   var selected = document.getElementById("mcrSelected");
   var sessionsBox = document.getElementById("mcrSessions");
   if (!input) return;
+  function t(k, f) { if (window.FazI18n && window.FazI18n.t) { var v = window.FazI18n.t(k); if (v && v !== k) return v; } return f; }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  async function api(url, opts) {
+    var r = await fetch(url, Object.assign({ credentials: "same-origin",
+      headers: { Accept: "application/json", "Content-Type": "application/json" } }, opts || {}));
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok || d.success === false) throw new Error(d.message || "Request failed");
+    return d;
+  }
   var mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
   var title = document.getElementById("mcrTitle");
   if (title) title.textContent = mode === "app"
