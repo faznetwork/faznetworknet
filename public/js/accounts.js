@@ -530,7 +530,7 @@
             const msgAfter = document.getElementById("accTaxMsg");
             if (msgAfter) {
               msgAfter.className = "small text-success fw-semibold";
-              msgAfter.textContent = "Recalculated " + Number(res.invoicesUpdated || 0) + " invoice(s) & " + Number(res.glUpdated || 0) + " GL entry(s).";
+              msgAfter.textContent = "Recalculated " + Number(res.invoicesUpdated ?? res.updated ?? 0) + " invoice(s) & " + Number(res.glUpdated ?? res.glAdjusted ?? 0) + " GL entry(s).";
             }
           } catch (e) {
             if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Recalculate failed."; }

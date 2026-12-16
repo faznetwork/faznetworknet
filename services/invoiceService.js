@@ -231,9 +231,12 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
          AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.tenant_id=$1 AND i.source_id=t.trx_id)
       ON CONFLICT DO NOTHING`, [tid, eff]));
     const invs = await q(
-      `SELECT id, source_id, subtotal_cents, vat_cents, total_cents, paid_cents, status FROM invoices
+      `SELECT id, source_id, subtotal_cents, vat_cents, total_cents, paid_cents, status,
+              to_char(issued_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS issued_date_dhaka
+         FROM invoices
         WHERE tenant_id=$1 AND status IN ('paid','partially_paid')${hotspotClause}
           AND issued_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Dhaka' ORDER BY id`, [tid, eff]);
+    const glService = require("./glService");
     let updated = 0, glAdjusted = 0;
     for (const inv of invs.rows || []) {
       const inclusive = rate.is_inclusive !== false;
@@ -250,7 +253,28 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       const targetVat = proportionalVatCents(calc.vatCents, inv.paid_cents, calc.totalCents, inv.status);
       const entry = await q("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='payment' AND source_id=$2 LIMIT 1", [tid, "trx:" + inv.source_id]);
       const entryId = entry.rows?.[0]?.id;
-      if (!entryId) continue;
+      if (!entryId) {
+        if (Number(inv.paid_cents) > 0) {
+          const txR = await q("SELECT channel, to_char(created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS d FROM transactions WHERE tenant_id=$1 AND trx_id=$2 LIMIT 1", [tid, inv.source_id]);
+          const txChannel = txR.rows?.[0]?.channel || "cash";
+          const entryDate = txR.rows?.[0]?.d || inv.issued_date_dhaka || eff;
+          await safeOptional("sp_gl_post_" + Number(inv.id), async () => {
+            const posted = await glService.postEntry(q, glService.paymentEntry({
+              tenantId: tid,
+              sourceId: "trx:" + inv.source_id,
+              amount: Number(inv.paid_cents) / 100,
+              vatCents: targetVat,
+              channel: txChannel,
+              hotspot: false,
+              entryDate,
+              memo: "Payment received (VAT recalculate)",
+              postedBy: "vat-recalculate"
+            }));
+            if (posted && posted.posted) glAdjusted++;
+          });
+        }
+        continue;
+      }
       const lines = await q(
         `SELECT l.id, a.code, l.credit_cents FROM gl_journal_lines l JOIN gl_accounts a ON a.id=l.account_id AND a.tenant_id=l.tenant_id
           WHERE l.tenant_id=$1 AND l.entry_id=$2 AND a.code IN ('4000','4010','2100')`, [tid, entryId]);

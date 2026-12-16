@@ -19,7 +19,7 @@ async function getTaxSettings(req, res) {
     const tid = tenantIdOf(req);
     const appSettings = require("../services/appSettings");
     const [rates, settings] = await Promise.all([
-      db.query("SELECT * FROM tax_rates WHERE tenant_id=$1 ORDER BY is_default DESC, effective_from DESC, id DESC", [tid]).catch(() => ({ rows: [] })),
+      db.query("SELECT id, tenant_id, name, rate_bp, is_inclusive, is_default, to_char(effective_from, 'YYYY-MM-DD') AS effective_from, created_at FROM tax_rates WHERE tenant_id=$1 ORDER BY is_default DESC, effective_from DESC, id DESC", [tid]).catch(() => ({ rows: [] })),
       appSettings.getAllSettings(tid).catch(() => ({}))
     ]);
     res.json({
