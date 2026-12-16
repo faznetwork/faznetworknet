@@ -110,6 +110,7 @@
                     <li><a href="/admin/hotspot/server-profiles"><span data-key="server_profile">Server Profile</span></a></li>
                     <li><a href="/admin/hotspot/vouchers/generate"><span data-key="gen_print_vouchers">Generate &amp; Print Vouchers</span></a></li>
                     <li><a href="/admin/hotspot/vouchers/manage"><span data-key="vouchers_cleanup">Vouchers &amp; Cleanup</span></a></li>
+                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Hotspot &amp; Captive Portal</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
@@ -220,12 +221,10 @@
                     <li><a href="/admin/settings/brand-identity" data-settings-nav="brand"><i class="bi bi-palette me-2"></i><span data-key="brand_identity">Brand &amp; Identity</span></a></li>
                     <li><a href="/admin/settings/billing-expiry" data-settings-nav="billing"><i class="bi bi-calendar2-check me-2"></i><span data-key="billing_expiry">Billing &amp; Expiry</span></a></li>
                     <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span data-key="sms_alerts">SMS &amp; Alerts</span></a></li>
-                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Hotspot &amp; Captive Portal</span></a></li>
                     <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
                     <li><a href="/admin/settings/webhooks" data-settings-nav="webhooks"><i class="bi bi-shield-lock me-2"></i><span data-key="webhooks_api">Webhooks &amp; API</span></a></li>
                     <li data-rbac-roles="super_admin,tenant_admin"><a href="/admin/audit-logs"><i class="bi bi-journal-text me-2"></i><span data-key="audit_logs">Audit Logs</span></a></li>
                     <% if (isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
-                    <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li><li data-rbac-roles="super_admin"><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li><% } %>
                 </ul>
             </li>
         </ul>
@@ -272,4 +271,14 @@
                 </div>
             </div>
         </nav>
+            <% if ((typeof isRootTenant === 'undefined' || isRootTenant) && isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li class="menu-item" data-rbac-roles="super_admin">
+                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-shield-lock"></i> <span data-key="vpn_server">VPN Server</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                </button>
+                <ul class="submenu">
+                    <li><a href="/admin/vpn"><span data-key="vpn">VPN</span></a></li>
+                    <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
+                </ul>
+            </li><% } %>
         <div id="adminShellContent">
