@@ -65,6 +65,8 @@
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
     if (p === '/admin/reports/expenses' || /^\/admin\/expenses\//.test(p)) return '/admin/accounts#expenses';
     if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handover';
+    if (p === '/admin/settings/payment-webhooks') return '/admin/api-webhooks/payment-webhooks';
+    if (p === '/admin/settings/webhooks') return '/admin/api-webhooks/api-keys';
     return p;
   }
   function restoreActiveSidebarMenu() {

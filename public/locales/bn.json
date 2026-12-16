@@ -974,5 +974,11 @@
   "accounts_verify": "যাচাই করুন",
   "accounts_verify_confirm": "এই ক্যাশ হ্যান্ডওভার যাচাই ও নিষ্পত্তি করবেন?",
   "edit_expense": "খরচ সম্পাদনা",
-  "save_expense": "খরচ সংরক্ষণ করুন"
+  "save_expense": "খরচ সংরক্ষণ করুন",
+  "menu_api_webhooks": "API ও ওয়েবহুক",
+  "api_keys_webhooks": "API কী ও ওয়েবহুক",
+  "webhook_logs": "ওয়েবহুক লগ",
+  "webhook_logs_subtitle": "টেন্যান্ট-ভিত্তিক কোয়ারেন্টাইন ও প্রত্যাখ্যাত ইনকামিং ওয়েবহুক ইভেন্ট।",
+  "webhook_rejection_code": "কারণ কোড",
+  "webhook_payload": "পেলোড"
 }

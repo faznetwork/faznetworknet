@@ -2191,8 +2191,34 @@ async function deletePlan(id,name){
             generalWebhookRenderUrl();generalSettingsLoaded=true;
           }catch(error){generalSettingsResult('generalRouterResult',error.message||'Unable to load settings.',false);}
         }
+        async function loadWebhookQuarantineLogs() {
+          const tbody = document.getElementById('webhookLogsBody');
+          const statusEl = document.getElementById('webhookLogsStatus');
+          if (!tbody) return;
+          tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Loading webhook logs…</td></tr>';
+          if (statusEl) statusEl.textContent = '';
+          try {
+            const res = await jsonFetch('/api/admin/webhook-settings/logs?limit=100');
+            const rows = Array.isArray(res.logs) ? res.logs : [];
+            if (statusEl) statusEl.textContent = rows.length ? (rows.length + ' recent quarantined webhook event(s)') : '';
+            tbody.innerHTML = rows.length ? rows.map(row => {
+              const dt = row.received_at ? new Date(row.received_at).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' }) : '—';
+              const payloadStr = typeof row.raw_payload === 'string' ? row.raw_payload : JSON.stringify(row.raw_payload || {});
+              const preview = payloadStr.length > 220 ? payloadStr.slice(0, 220) + '…' : payloadStr;
+              return '<tr>' +
+                '<td class="text-nowrap small">' + escapeHtml(dt) + '</td>' +
+                '<td><span class="badge text-bg-warning">' + escapeHtml(row.status || 'unmatched') + '</span></td>' +
+                '<td><code class="small">' + escapeHtml(row.rejection_code || '—') + '</code></td>' +
+                '<td><code class="small text-break">' + escapeHtml(preview) + '</code></td>' +
+              '</tr>';
+            }).join('') : '<tr><td colspan="4" class="text-center text-muted py-4">No quarantined webhook events recorded for this tenant.</td></tr>';
+          } catch (error) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger py-4">' + escapeHtml(error.message || 'Unable to load webhook logs.') + '</td></tr>';
+          }
+        }
+        document.getElementById('webhookLogsRefreshBtn')?.addEventListener('click', () => { loadWebhookQuarantineLogs(); });
         function showGeneralSettingsSection(target) {
-          const validTargets = ['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'automation-call'];
+          const validTargets = ['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'webhook-logs', 'automation-call'];
           if (!validTargets.includes(target)) return false;
           document.querySelectorAll('.general-settings-panel').forEach(panel => {
             const key = panel.id.replace('general-settings-panel-', '');
@@ -2201,6 +2227,7 @@ async function deletePlan(id,name){
           });
           if (['brand', 'billing', 'sms', 'payments'].includes(target)) loadSystemSettings();
           if (target === 'webhooks') loadWebhookApiSettings();
+          if (target === 'webhook-logs') loadWebhookQuarantineLogs();
           if (target === 'payments') {
             loadHotspotWebhookSettings();
             loadGeneralSettings(true);
@@ -2210,8 +2237,9 @@ async function deletePlan(id,name){
         }
         window.showGeneralSettingsSection = showGeneralSettingsSection;
         function syncGeneralSettingsSidebar(target) {
-          const parent = document.querySelector('#sidebar .general-settings-toggle');
-          const submenu = document.getElementById('general-settings-submenu');
+          const isApiWebhook = ['payments', 'webhooks', 'webhook-logs'].includes(target);
+          const parent = document.querySelector(isApiWebhook ? '#sidebar .api-webhooks-toggle' : '#sidebar .general-settings-toggle');
+          const submenu = document.getElementById(isApiWebhook ? 'api-webhooks-submenu' : 'general-settings-submenu');
           if (parent && submenu) {
             submenu.classList.add('show');
             parent.setAttribute('aria-expanded', 'true');
@@ -2221,7 +2249,7 @@ async function deletePlan(id,name){
               arrow.classList.remove('bi-chevron-down');
             }
           }
-          document.querySelectorAll('#general-settings-submenu [data-settings-nav]').forEach(item => {
+          document.querySelectorAll('#sidebar [data-settings-nav]').forEach(item => {
             const active = item.dataset.settingsNav === target;
             item.classList.toggle('active', active);
             if (active) item.setAttribute('aria-current', 'page');
@@ -4353,7 +4381,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     { ok: Boolean(c.brandConfigured), label: 'Brand Identity', href: '/admin/settings/brand-identity' },
                     { ok: Boolean(c.routerConfigured), label: 'MikroTik Router', href: '/admin/network/mikrotik-devices' },
                     { ok: Boolean(c.packagesConfigured), label: 'Plans & Packages', href: '/admin/network/packages' },
-                    { ok: Boolean(c.pgwConfigured), label: 'Payment Gateway', href: '/admin/settings/payment-webhooks' }
+                    { ok: Boolean(c.pgwConfigured), label: 'Payment Gateway', href: '/admin/api-webhooks/payment-webhooks' }
                 ];
                 const doneCount = steps.filter(s => s.ok).length;
                 host.style.display = 'block';
@@ -9495,7 +9523,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     return { view: 'page', page: route.page, channel: route.channel || '' };
                 }
                 if (route.view === 'settings') {
-                    const sections = ['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'automation-call'];
+                    const sections = ['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'webhook-logs', 'automation-call'];
                     return { view: 'settings', section: sections.includes(String(route.section || '')) ? String(route.section) : 'brand' };
                 }
                 if (route.view === 'customers') {
@@ -9610,6 +9638,10 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/settings/sms-alerts': { view: 'settings', section: 'sms' },
                     '/admin/settings/hotspot-portal': { view: 'settings', section: 'hotspot-portal' },
                     '/admin/settings/webhooks': { view: 'settings', section: 'webhooks' },
+                    '/admin/api-webhooks': { view: 'settings', section: 'payments' },
+                    '/admin/api-webhooks/payment-webhooks': { view: 'settings', section: 'payments' },
+                    '/admin/api-webhooks/api-keys': { view: 'settings', section: 'webhooks' },
+                    '/admin/api-webhooks/logs': { view: 'settings', section: 'webhook-logs' },
                     '/admin/settings/automation-call': { view: 'settings', section: 'automation-call' },
                     '/admin/network/diagram': { view: 'network-diagram' },
                     '/admin/vpn': { view: 'vpn' },
@@ -9669,10 +9701,11 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     const paths = {
                         brand: '/admin/settings/brand-identity',
                         billing: '/admin/settings/billing-expiry',
-                        payments: '/admin/settings/payment-webhooks',
+                        payments: '/admin/api-webhooks/payment-webhooks',
                         sms: '/admin/settings/sms-alerts',
                         'hotspot-portal': '/admin/settings/hotspot-portal',
-                        webhooks: '/admin/settings/webhooks',
+                        webhooks: '/admin/api-webhooks/api-keys',
+                        'webhook-logs': '/admin/api-webhooks/logs',
                         'automation-call': '/admin/settings/automation-call'
                     };
                     return paths[normalized.section] || paths.brand;

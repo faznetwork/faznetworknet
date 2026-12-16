@@ -974,5 +974,11 @@
   "accounts_verify": "Verify",
   "accounts_verify_confirm": "Verify and settle this cash handover?",
   "edit_expense": "Edit Expense",
-  "save_expense": "Save Expense"
+  "save_expense": "Save Expense",
+  "menu_api_webhooks": "API and Webhooks",
+  "api_keys_webhooks": "API Keys & Webhooks",
+  "webhook_logs": "Webhook Logs",
+  "webhook_logs_subtitle": "Tenant-scoped quarantined & rejected incoming webhook events.",
+  "webhook_rejection_code": "Reason Code",
+  "webhook_payload": "Payload"
 }

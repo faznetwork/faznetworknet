@@ -13,10 +13,11 @@ const webhookRoutes = read('routes/webhookSettingsRoutes.js');
 const settingsPaths = [
   ['/admin/settings/brand-identity', 'brand'],
   ['/admin/settings/billing-expiry', 'billing'],
-  ['/admin/settings/payment-webhooks', 'payments'],
+  ['/admin/api-webhooks/payment-webhooks', 'payments'],
   ['/admin/settings/sms-alerts', 'sms'],
   ['/admin/settings/hotspot-portal', 'hotspot-portal'],
-  ['/admin/settings/webhooks', 'webhooks']
+  ['/admin/api-webhooks/api-keys', 'webhooks'],
+  ['/admin/api-webhooks/logs', 'webhook-logs']
 ];
 
 test('every General Settings sidebar link has a client target and an Express page route', () => {
@@ -31,7 +32,7 @@ test('every General Settings sidebar link has a client target and an Express pag
 test('settings submenu click and browser history keep route, panel, and active item synchronized', () => {
   // Admin EJS owns the canonical URL router for settings navigation
   // (the legacy layout/main.js shell was retired in P0-1).
-  assert.match(adminView, /const validTargets = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'automation-call'\]/);
+  assert.match(adminView, /const validTargets = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'webhook-logs', 'automation-call'\]/);
   assert.match(adminView, /replace \? 'replaceState' : 'pushState'/);
   assert.match(adminView, /addEventListener\('popstate'/);
   assert.match(adminView, /dataset\.settingsNav/);
