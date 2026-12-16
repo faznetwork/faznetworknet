@@ -13,11 +13,12 @@ function validateSubscription(input = {}) {
   const sections = {};
   for (const key of SECTION_KEYS) sections[key] = rawSections[key] === undefined ? DEFAULT_SECTIONS[key] : Boolean(rawSections[key]);
   const whatsappNumber = String(input.whatsappNumber || input.whatsapp_number || "").replace(/[^\d+]/g, "").slice(0, 20) || null;
-  if ((channel === "whatsapp" || channel === "both") && input.enabled && whatsappNumber && whatsappNumber.replace(/\D/g, "").length < 10) {
+  if ((channel === "whatsapp" || channel === "both") && input.enabled && (!whatsappNumber || whatsappNumber.replace(/\D/g, "").length < 10)) {
     throw Object.assign(new Error("Enter a valid WhatsApp number."), { statusCode: 400 });
   }
   const email = String(input.email || "").trim().slice(0, 254) || null;
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
+  if (channel === "email" && input.enabled && !email) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
   const language = String(input.language || "bn").toLowerCase() === "en" ? "en" : "bn";
   return { channel, sendTime, sections, whatsappNumber, email, language, enabled: Boolean(input.enabled) };
 }
@@ -56,11 +57,11 @@ function buildDigestMessage(stats = {}, sections = DEFAULT_SECTIONS, language = 
     ? `আজ মেয়াদ শেষ/বকেয়া: ${Number(stats.expiringToday || 0)} জন, বকেয়া ${money(stats.dueAmount)} (${Number(stats.dueCount || 0)} জন)`
     : `Expiring today: ${Number(stats.expiringToday || 0)}, due ${money(stats.dueAmount)} (${Number(stats.dueCount || 0)} customers)`);
   if (sections.offlineOnus) lines.push(bn
-    ? `অফলাইন ONU: ${Number(stats.offlineOnus || 0)}টি`
-    : `Offline ONUs: ${Number(stats.offlineOnus || 0)}`);
+    ? stats.offlineOnus==null?'অফলাইন ONU: তথ্য পাওয়া যায়নি':`অফলাইন ONU: ${Number(stats.offlineOnus || 0)}টি`
+    : stats.offlineOnus==null?'Offline ONUs: data unavailable':`Offline ONUs: ${Number(stats.offlineOnus || 0)}`);
   if (sections.lowStock) lines.push(bn
-    ? `কম স্টক: ${Number(stats.lowStock || 0)}টি আইটেম`
-    : `Low stock: ${Number(stats.lowStock || 0)} items`);
+    ? `কম স্টক: ${stats.lowStock==null?'—':Number(stats.lowStock || 0)}টি আইটেম`
+    : `Low stock: ${stats.lowStock==null?'—':Number(stats.lowStock || 0)} items`);
   return lines.join("\n");
 }
 
@@ -80,7 +81,7 @@ async function collectDigestStats(query, tenantId) {
       `SELECT COUNT(*) FILTER (WHERE expiration_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date)::int expiring_today,
               COUNT(*) FILTER (WHERE expiration_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date
                                   OR LOWER(COALESCE(billing_status,'')) IN ('overdue','expired','unpaid'))::int due_count,
-              COALESCE(SUM(monthly_bill) FILTER (WHERE expiration_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date
+              COALESCE(SUM(GREATEST(0, CEIL(GREATEST(1,((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(expiration_date,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=customers.tenant_id AND LOWER(t.matched_username)=LOWER(customers.username) AND t.status IN ('processed','PAID') AND customers.expiration_date IS NOT NULL AND t.created_at>=customers.expiration_date::timestamp),0))) FILTER (WHERE expiration_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date
                                   OR LOWER(COALESCE(billing_status,'')) IN ('overdue','expired','unpaid')),0)::numeric(14,2) due_amount
          FROM customers
         WHERE tenant_id=$1 AND status NOT IN ('left','inactive')`,
@@ -90,12 +91,12 @@ async function collectDigestStats(query, tenantId) {
       `SELECT COUNT(DISTINCT onu_id)::int offline FROM olt_onu_inventory
         WHERE tenant_id=$1 AND status IN ('offline','los','power_off')`,
       [tenantId]
-    ).catch(() => ({ rows: [{ offline: 0 }] })),
+    ).catch(() => ({ rows: [{ offline: null }] })),
     query(
       `SELECT COUNT(*)::int low FROM inventory_items
         WHERE tenant_id=$1 AND quantity_in_stock <= low_stock_threshold`,
       [tenantId]
-    ).catch(() => ({ rows: [{ low: 0 }] }))
+    ).catch(() => ({ rows: [{ low: null }] }))
   ]);
   return {
     yesterdayCollection: Number(collection.rows[0]?.total || 0),
@@ -103,8 +104,8 @@ async function collectDigestStats(query, tenantId) {
     expiringToday: Number(customers.rows[0]?.expiring_today || 0),
     dueCount: Number(customers.rows[0]?.due_count || 0),
     dueAmount: Number(customers.rows[0]?.due_amount || 0),
-    offlineOnus: Number(onus.rows[0]?.offline || 0),
-    lowStock: Number(stock.rows[0]?.low || 0)
+    offlineOnus: onus.rows[0]?.offline==null?null:Number(onus.rows[0].offline),
+    lowStock: stock.rows[0]?.low==null?null:Number(stock.rows[0].low)
   };
 }
 
