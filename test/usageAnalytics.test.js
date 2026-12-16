@@ -173,8 +173,8 @@ test("usage analytics route, sidebar entry, shortcuts and SPA registration exist
   // Top item under Report in the sidebar.
   const reportMenu = admin.indexOf('data-key="menu_reports"');
   const usageLink = admin.indexOf('href="/admin/reports/usage"');
-  const collectionLink = admin.indexOf('href="/admin/reports/collection"');
-  assert.ok(reportMenu > 0 && usageLink > reportMenu && usageLink < collectionLink,
+  const dueLink = admin.indexOf('href="/admin/reports/due"');
+  assert.ok(reportMenu > 0 && usageLink > reportMenu && usageLink < dueLink,
     "Usage Analytics must be the first Report submenu item");
   // SPA registration in all four router functions + loader.
   assert.ok(admin.includes("'/admin/reports/usage': { view: 'usage-analytics' }"));

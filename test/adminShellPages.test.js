@@ -47,14 +47,14 @@ test('server routes pass shell locals, RBAC guards unchanged', () => {
   assert.match(server, /"\/admin\/accounts",requireRole\(\["super_admin","tenant_admin","admin"\]\)/);
   assert.match(server, /"\/admin\/billing-plan",requireRole\(\["super_admin","tenant_admin","admin"\]\)/);
   assert.match(server, /"\/admin\/live-logs",requireAdmin,requireRole\(\["super_admin"\]\)/);
-  assert.match(server, /"\/admin\/reports\/collection",requireRole\(\["super_admin","admin"\]\)/);
+  assert.match(server, /"\/admin\/reports\/due",requireRole\(\["super_admin","admin"\]\)/);
 });
 
 test('accounts tabs sync hash for sidebar active state and browser back', () => {
   const js = read('public/js/accounts.js');
   assert.ok(js.includes('history.pushState(null, "", "#" + tab)'));
   assert.ok(js.includes('addEventListener("hashchange"'));
-  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=accounts-5item-20261216'));
+  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=accounts-rev-print-20261216'));
 });
 
 test('rbac sidebar: admin role keeps Accounts menu, matched by data-key', () => {

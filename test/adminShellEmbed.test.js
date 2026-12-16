@@ -18,7 +18,7 @@ test('shell partials: sidebar/topbar contract, RBAC attrs, no SPA router', () =>
   assert.ok(open.includes('href="/admin/customers/all"'));
   assert.ok(open.includes('href="/admin/accounts#dashboard"'));
   assert.ok(open.includes('id="adminShellContent"'));
-  assert.ok(close.includes('/js/admin-shell.js?v=api-webhooks-20261216'));
+  assert.ok(close.includes('/js/admin-shell.js?v=reports-dedup-20261216'));
   assert.ok(close.includes('/js/rbac-sidebar.js'));
   assert.ok(!close.includes('admin-app.js'), 'shell must not load SPA router');
   assert.ok(!close.includes('src="/js/admin-return.js'), 'return state loaded once by page');
@@ -61,7 +61,8 @@ test('admin-shell activeHrefFor: customer detail, accounts hash, exact', () => {
   assert.equal(activeHrefFor('/admin/accounts', '#handover'), '/admin/accounts#handover');
   assert.equal(activeHrefFor('/admin/accounts', '#ledger'), '/admin/accounts#ledger');
   assert.equal(activeHrefFor('/admin/accounts', ''), '/admin/accounts#dashboard');
-  assert.equal(activeHrefFor('/admin/reports/collection', ''), '/admin/reports/collection');
+  assert.equal(activeHrefFor('/admin/reports/collection', ''), '/admin/accounts#revenue');
+  assert.equal(activeHrefFor('/admin/reports/due', ''), '/admin/reports/due');
   delete global.window; delete global.document;
 });
 

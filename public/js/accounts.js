@@ -144,6 +144,7 @@
         '<option value="mfs">Online MFS</option><option value="scratch_voucher">Scratch Card</option><option value="admin_voucher">Admin Manual</option>' +
       "</select>" +
       '<button type="button" class="btn btn-primary" id="revApply">' + esc(t("accounts_apply", "Apply")) + "</button>" +
+      '<button type="button" class="btn btn-outline-secondary" id="revPrint" title="Print"><i class="bi bi-printer"></i></button>' +
       '<button type="button" class="btn btn-outline-secondary" id="revCsv"><i class="bi bi-download me-1"></i>CSV</button>';
 
     const load = async (mySeq) => {
@@ -196,6 +197,7 @@
     document.getElementById("revService").onchange = () => load(renderSeq).catch(fail);
     document.getElementById("revMethod").onchange = () => load(renderSeq).catch(fail);
     document.getElementById("revCategory").onchange = () => load(renderSeq).catch(fail);
+    document.getElementById("revPrint").onclick = () => window.print();
     document.getElementById("revCsv").onclick = () => {
       const tables = content.querySelectorAll("table");
       exportCsv("income-revenue.csv", tables[1] || tables[0]);

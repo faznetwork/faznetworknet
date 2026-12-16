@@ -79,6 +79,7 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-
     assert.ok(!sb.includes('data-key="menu_expenses"'), file + " must not have duplicate top-level Expenses menu");
     assert.ok(!sb.includes('href="/admin/expenses/all"'), file + " must not have /admin/expenses/all");
     assert.ok(!sb.includes('href="/admin/expenses/add"'), file + " must not have /admin/expenses/add");
+    assert.ok(!sb.includes('href="/admin/reports/collection"'), file + " must not duplicate Collection Report in Reports");
     assert.ok(!sb.includes('href="/admin/reports/expenses"'), file + " must not duplicate Expense Sheet in Reports");
     assert.ok(!sb.includes('href="/admin/reports/cash-handovers"'), file + " must not duplicate Cash Handover in Reports");
     for (const href of expectedHrefs) {
@@ -116,10 +117,18 @@ test("Accounts & Expenses sidebar & view consolidation: 1 menu, 5 clean ISP sub-
   for (const h of ["#ledger", "#journal", "#chart", "#reports", "#period", "#close"]) {
     assert.equal(activeHrefFor("/admin/accounts", h), "/admin/accounts#ledger");
   }
+  assert.equal(activeHrefFor("/admin/reports/collection", ""), "/admin/accounts#revenue");
+  assert.equal(activeHrefFor("/reports/collection", ""), "/admin/accounts#revenue");
   assert.equal(activeHrefFor("/admin/expenses/all", ""), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/reports/expenses", ""), "/admin/accounts#expenses");
   assert.equal(activeHrefFor("/admin/reports/cash-handovers", ""), "/admin/accounts#handover");
   delete global.window; delete global.document;
+
+  // Verify server redirects legacy collection report routes to /admin/accounts#revenue and Print button is ported
+  const server = read("server.js");
+  assert.match(server, /app\.get\("\/admin\/reports\/collection"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#revenue"\)/);
+  assert.match(server, /app\.get\("\/reports\/collection"[\s\S]*?res\.redirect\(302,"\/admin\/accounts#revenue"\)/);
+  assert.ok(read("public/js/accounts.js").includes('id="revPrint"'), "accounts.js must include Print button in Income / Revenue");
 
   // i18n parity
   const en = JSON.parse(read("public/locales/en.json"));
