@@ -165,6 +165,18 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 .qr-modal-card .btn-primary{background:#16a34a;color:#fff}
 .qr-modal-card .btn-secondary{background:#fff;color:#065f46;border:1.5px solid #a7f3d0}
 .qr-modal-card .btn:disabled{opacity:.6;cursor:wait}
+
+.seg-tabs{display:flex;gap:6px;margin:14px 12px 0;padding:6px;background:#e8edf5;border-radius:999px}
+.seg-tab{flex:1;border:0;background:transparent;border-radius:999px;padding:12px 6px;font:800 14px "Hind Siliguri",system-ui,sans-serif;color:#475569;cursor:pointer;white-space:nowrap}
+.seg-tab.on{background:#1d4ed8;color:#fff;box-shadow:0 4px 14px rgba(29,78,216,.35)}
+.tab-panel .pkgs,.tab-panel .paysec,.tab-panel .login{margin-top:12px}
+body{font-family:"Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.promo{margin:14px 12px 0;border-radius:18px;overflow:hidden}
+.promo .slide{min-height:190px}
+.promo .slide .badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);color:#1e3a8a;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:900;margin-bottom:10px}
+.promo .s2{background-image:linear-gradient(rgba(4,47,46,.72),rgba(6,95,70,.82)),url('/img/portal/photo-gaming-s.jpg')}
+.promo .s3{background-image:linear-gradient(rgba(67,20,7,.68),rgba(124,45,18,.82)),url('/img/portal/photo-football-s.jpg')}
+.dots i{transition:all .3s}.dots i.on{width:22px;border-radius:999px}
 </style></head>
 <body><main class="wrap">
 <div id="banner-area" class="banner hidden"><picture><source id="banner-mobile-src" media="(max-width: 767px)"><img id="banner-img" alt=""></picture></div>
@@ -187,39 +199,14 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 </div>
 </div>
 <div id="notice-bar" class="notice-bar hidden" role="status"></div>
-<div class="ribbon"><span>আপনার ফোন নাম্বারটি দিন</span><span class="tab">তারপর প্রবেশ বাটনে ক্লিক করুন</span></div>
-<div class="login">
-<div id="existing-login-form">
-<div class="pill single"><input id="existing-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
-<div class="pill"><input id="existing-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="মোবাইল নাম্বার"><button type="button" id="existing-login-submit" class="go">প্রবেশ</button></div>
-</div>
-<div id="voucher-login-form" class="hidden">
-<div class="pill single"><input id="voucher-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
-<div class="pill single"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="ফোন নম্বর"></div>
-<div class="pill"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার পিন"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
-<button type="button" id="qr-scan-button" class="qr-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5zM3 13h8v8H3zM5 15v4h4v-4zM13 13h4v4h-4zM19 13h2v2h-2zM13 19h4v2h-4zM19 19h2v2h-2z"/></svg>Scan QR</button>
-</div>
-<div id="claim-code-box" class="hidden"><div class="claim-box"><h2>প্যাকেজ Claim করুন</h2><p class="helper">এই প্যাকেজটি claim করতে পেমেন্টের TrxID দিন। TrxID পাবেন bKash / Nagad পেমেন্টের SMS-এ।<% if(supportPhone){ %> TrxID হারিয়ে গেলে হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।<% } %></p><div class="field"><label for="claim-phone">ফোন নম্বর <span class="opt">(আবশ্যক)</span></label><input id="claim-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678"></div><div class="field"><label for="claim-name">আপনার নাম <span class="opt">(আবশ্যক)</span></label><input id="claim-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div><div class="field"><label for="claim-code">Payment TrxID</label><input id="claim-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D"></div><div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
-<div id="result" aria-live="polite"></div>
-</div>
-<div class="alt">
-<h3>বিকল্প সার্ভিস!</h3>
-<div class="icons">
-<button type="button" class="icobtn tab-btn" data-tab="buy"><span class="c b"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span><small>কিনুন</small></button>
-<button type="button" class="icobtn tab-btn on" data-tab="existing"><span class="c b"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><small>ইউজার</small></button>
-<button type="button" class="icobtn tab-btn" data-tab="voucher"><span class="c o"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 11v2M13 17v2"/></svg></span><small>ভাউচার</small></button>
-<button type="button" class="icobtn tab-btn" data-tab="voucher" data-scan="1"><span class="c g"><svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5zM3 13h8v8H3zM5 15v4h4v-4zM13 13h4v4h-4zM19 13h2v2h-2zM13 19h4v2h-4zM19 19h2v2h-2z"/></svg></span><small>SCAN</small></button>
-</div>
-</div>
-<div class="promo">
-<div class="slide s1 on"><h4>সুপার ফাস্ট ইন্টারনেট<br>পাবজি গেমিং — বাফার ফ্রি</h4><p>Wi-Fi 6 · লো পিং · গেমিং-এর জন্য সেরা</p><span class="tag">GAMING</span></div>
-<div class="slide s2"><h4>পড়ালেখা ঘরে<br>এখন আরও স্বাধীন</h4><p>অনলাইন ক্লাস, ভিডিও লেকচার — নিরবিচ্ছিন্ন</p><span class="tag">STUDY</span></div>
-<div class="slide s3"><h4>হাই-স্পিড ইন্টারনেটে<br>নিরবিচ্ছিন্ন স্ট্রিমিং</h4><p>Quality First — Speed Always</p><span class="tag">STREAMING</span></div>
-<div class="slide s4"><h4>লাইভ ফুটবল বিশ্বকাপ দেখুন<br><%= brandName %>-এর সাথে</h4><p>পরিবারের সাথে বড় পর্দায় — বাফার ফ্রি লাইভ</p><span class="tag">LIVE</span></div>
-<div class="foot"><% if(supportPhone){ %><%= supportPhone %> &nbsp;·&nbsp; <% } %><%= String(typeof portalBaseUrl!=="undefined"?portalBaseUrl:"").replace(/^https?:\/\//,"").replace(/\/.*$/,"") %></div>
-</div>
-<div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
-<div class="pkgs" id="pkgs">
+<div id="portal-error" class="hidden" role="alert" style="margin:12px 12px 0;padding:12px 14px;border-radius:14px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:14px;font-weight:700"></div>
+<nav class="seg-tabs" role="tablist" aria-label="Hotspot">
+<button type="button" class="seg-tab on" data-tab="buy" role="tab">প্যাকেজ কিনুন</button>
+<button type="button" class="seg-tab" data-tab="existing" role="tab">লগইন / রিকানেক্ট</button>
+<button type="button" class="seg-tab" data-tab="voucher" role="tab">ভাউচার / QR</button>
+</nav>
+<div id="result" aria-live="polite" style="margin:0 12px"></div>
+<section id="panel-buy" class="tab-panel"><div class="pkgs" id="pkgs">
 <h3>প্যাকেজ</h3><p class="hint">প্যাকেজে ট্যাপ করুন — তারপর নিচে পেমেন্ট করুন</p>
 <div id="portal-packages"><p style="text-align:center;font-size:13px;color:#64748b">প্যাকেজ লোড হচ্ছে…</p></div>
 <p class="sel-line" id="selLine">প্যাকেজ বেছে নিন</p>
@@ -250,6 +237,31 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 </form>
 <div id="receipt-card" class="hidden" aria-live="polite"><h2>পেমেন্ট রসিদ</h2><div class="receipt-row"><span>প্যাকেজ</span><strong id="receipt-package">—</strong></div><div class="receipt-row"><span>পরিমাণ</span><strong id="receipt-amount">—</strong></div><div class="receipt-row"><span>TrxID</span><strong id="receipt-trxid">—</strong></div><p id="receipt-status" class="receipt-status"></p></div>
 </div>
+</section>
+<section id="panel-existing" class="tab-panel hidden"><div class="ribbon"><span>ইতিমধ্যে প্যাকেজ কেনা থাকলে আপনার নাম ও নম্বর দিন</span></div>
+<div class="login">
+<div id="existing-login-form">
+<div class="pill single"><input id="existing-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
+<div class="pill"><input id="existing-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="মোবাইল নাম্বার"><button type="button" id="existing-login-submit" class="go">প্রবেশ</button></div>
+</div>
+<div id="claim-code-box" class="hidden"><div class="claim-box"><h2>প্যাকেজ Claim করুন</h2><p class="helper">এই প্যাকেজটি claim করতে পেমেন্টের TrxID দিন। TrxID পাবেন bKash / Nagad পেমেন্টের SMS-এ।<% if(supportPhone){ %> TrxID হারিয়ে গেলে হেল্পলাইন <%= supportPhone %>-এ যোগাযোগ করুন।<% } %></p><div class="field"><label for="claim-phone">ফোন নম্বর <span class="opt">(আবশ্যক)</span></label><input id="claim-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="01712345678"></div><div class="field"><label for="claim-name">আপনার নাম <span class="opt">(আবশ্যক)</span></label><input id="claim-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div><div class="field"><label for="claim-code">Payment TrxID</label><input id="claim-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 8A7B6C5D"></div><div class="field"><button type="button" id="claim-code-submit" class="btn">Claim &amp; Login</button></div></div></div>
+</div>
+</section>
+<section id="panel-voucher" class="tab-panel hidden"><div class="login"><h3 style="margin:0 0 12px">ভাউচার / QR দিয়ে লগইন</h3><div id="voucher-login-form" >
+<div class="pill single"><input id="voucher-name" type="text" autocomplete="name" maxlength="120" required placeholder="আপনার নাম"></div>
+<div class="pill single"><input id="voucher-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" required placeholder="ফোন নম্বর"></div>
+<div class="pill"><input id="voucher-pin" type="text" autocomplete="off" autocapitalize="characters" placeholder="ভাউচার পিন"><button type="button" id="voucher-claim-submit" class="go">প্রবেশ</button></div>
+<button type="button" id="qr-scan-button" class="qr-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM5 5v4h4V5zM13 3h8v8h-8zM15 5v4h4V5zM3 13h8v8H3zM5 15v4h4v-4zM13 13h4v4h-4zM19 13h2v2h-2zM13 19h4v2h-4zM19 19h2v2h-2z"/></svg>Scan QR</button>
+</div>
+</div></section>
+<div class="promo">
+<div class="slide s1 on"><span class="badge">⚡ Fast Fiber Wi-Fi</span><h4>সুপার ফাস্ট ইন্টারনেট<br>পাবজি গেমিং — বাফার ফ্রি</h4><p>Wi-Fi 6 · লো পিং · গেমিং-এর জন্য সেরা</p><span class="tag">GAMING</span></div>
+<div class="slide s2"><span class="badge">▶ Buffer-Free Streaming</span><h4>পড়ালেখা ঘরে<br>এখন আরও স্বাধীন</h4><p>অনলাইন ক্লাস, ভিডিও লেকচার — নিরবিচ্ছিন্ন</p><span class="tag">STUDY</span></div>
+<div class="slide s3"><span class="badge">✓ Instant bKash/Nagad Activation</span><h4>হাই-স্পিড ইন্টারনেটে<br>নিরবিচ্ছিন্ন স্ট্রিমিং</h4><p>Quality First — Speed Always</p><span class="tag">STREAMING</span></div>
+<div class="slide s4"><span class="badge">☎ Direct Helpline</span><h4>লাইভ ফুটবল বিশ্বকাপ দেখুন<br><%= brandName %>-এর সাথে</h4><p>পরিবারের সাথে বড় পর্দায় — বাফার ফ্রি লাইভ</p><span class="tag">LIVE</span></div>
+<div class="foot"><% if(supportPhone){ %><%= supportPhone %> &nbsp;·&nbsp; <% } %><%= String(typeof portalBaseUrl!=="undefined"?portalBaseUrl:"").replace(/^https?:\/\//,"").replace(/\/.*$/,"") %></div>
+</div>
+<div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
 <div class="strip">কার্ড সংগ্রহ অথবা ডাউনলোড নিতে<br>উপরের দেওয়া নাম্বারে যোগাযোগ করুন।</div>
 <div class="ficons">
 <% if(waNumber||supportPhone){ %><a class="wa" id="helpline-whatsapp" href="<%= waNumber ? 'https://wa.me/' + waNumber : 'tel:' + supportPhone %>" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.7c0 2.7 1.4 5.1 3.7 6.6L4 21l3.5-1.5c1.4.4 2.9.6 4.5.6 5.5 0 10-3.9 10-8.7S17.5 3 12 3zm5.2 12.1c-.2.6-1.2 1.2-1.7 1.2-.4.1-1 .1-1.6-.1-.4-.1-1-.3-1.7-.6-2.9-1.3-4.8-4.2-5-4.4-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.5.5c-.1.2-.3.4-.1.7.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.7-.1l1-1.1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.4.1.1.1.5-.1 1.1z"/></svg></a><% } %>
@@ -361,18 +373,12 @@ function postMikrotikLogin(mac){
   form.submit();
 }
 function switchTab(name){
-  if(name==="buy"){var pkgs=$("pkgs");if(pkgs)pkgs.scrollIntoView({behavior:"smooth"});return;}
-  document.querySelectorAll(".tab-btn").forEach(function(btn){btn.classList.toggle("on",btn.dataset.tab===name&&!btn.dataset.scan);});
-  var ex=$("existing-login-form"),vo=$("voucher-login-form");
-  if(name==="existing"){if(ex)ex.classList.remove("hidden");if(vo)vo.classList.add("hidden");}
-  else if(name==="voucher"){if(vo)vo.classList.remove("hidden");if(ex)ex.classList.add("hidden");}
+  document.querySelectorAll(".seg-tab").forEach(function(btn){btn.classList.toggle("on",btn.dataset.tab===name);btn.setAttribute("aria-selected",btn.dataset.tab===name?"true":"false");});
+  ["buy","existing","voucher"].forEach(function(k){var p=$("panel-"+k);if(p)p.classList.toggle("hidden",k!==name);});
 }
-document.querySelectorAll(".tab-btn").forEach(function(btn){btn.addEventListener("click",function(){
-  var tab=btn.dataset.tab;
-  if(tab==="buy"){switchTab("buy");return;}
-  if(btn.dataset.scan==="1"){switchTab("voucher");openQrScanner();return;}
-  switchTab(tab);
-});});
+document.querySelectorAll(".seg-tab").forEach(function(btn){btn.addEventListener("click",function(){switchTab(btn.dataset.tab);});});
+try{var portalErr=new URLSearchParams(window.location.search).get("error");
+  if(portalErr){var eb=$("portal-error");eb.textContent=portalErr;eb.classList.remove("hidden");}}catch(_){}
 var promoSlides=document.querySelectorAll(".promo .slide"),promoDots=document.querySelectorAll(".dots i"),promoCur=0;
 function showSlide(i){promoCur=i;promoSlides.forEach(function(s,k){s.classList.toggle("on",k===i);});promoDots.forEach(function(d,k){d.classList.toggle("on",k===i);});}
 setInterval(function(){if(promoSlides.length)showSlide((promoCur+1)%promoSlides.length);},3000);
@@ -385,7 +391,7 @@ async function runDeviceLookup(){
     if(!response.ok||!data.success){setPill("","স্ট্যাটাস জানা যাচ্ছে না — নিচে লগইন করতে পারবেন");return;}
     if(!data.found){setPill("",<%- JSON.stringify("সংযুক্ত নয় — " + brandName + " Wi-Fi-তে যুক্ত হয়ে এই পেজটি খুলুন") %>);return;}
     if(data.requires_claim_secret){setPill("warn","প্যাকেজ কেনা আছে — claim করা বাকি");switchTab("existing");showClaimCodeBox("");return;}
-    if(data.status==="expired"||data.can_recharge){setPill("warn","প্যাকেজের মেয়াদ শেষ — নতুন প্যাকেজ কিনুন");var buyBtn=document.querySelector('[data-tab="buy"]');if(buyBtn&&!buyBtn.classList.contains("hidden"))switchTab("buy");return;}
+    if(data.status==="expired"||data.can_recharge){setPill("warn","প্যাকেজের মেয়াদ শেষ — নতুন প্যাকেজ কিনুন");switchTab("buy");return;}
     setPill("ok","সংযুক্ত — প্যাকেজ সক্রিয় আছে");switchTab("existing");
   }catch(error){setPill("","স্ট্যাটাস জানা যাচ্ছে না — নিচে লগইন করতে পারবেন");}
 }
@@ -495,10 +501,12 @@ function renderPortalConfig(config){
   var buyBtn=document.querySelector('[data-tab="buy"]');
   if(!online){
     if(buyBtn)buyBtn.classList.add("hidden");
+    var buyPanel=$("panel-buy");if(buyPanel)buyPanel.classList.add("hidden");
     var pkgsSec=$("pkgs");if(pkgsSec)pkgsSec.classList.add("hidden");
     var mfsSec=$("portal-mfs");if(mfsSec)mfsSec.classList.add("hidden");
   }
-  if(!voucher){document.querySelectorAll('[data-tab="voucher"]').forEach(function(b){b.classList.add("hidden");});}
+  if(!voucher&&!qr){document.querySelectorAll('[data-tab="voucher"]').forEach(function(b){b.classList.add("hidden");});
+    var vPanel=$("panel-voucher");if(vPanel)vPanel.classList.add("hidden");}
   if(!qr){var scanBtn=document.querySelector('[data-scan="1"]');if(scanBtn)scanBtn.classList.add("hidden");}
   var qrBtn=$("qr-scan-button");
   if(!qr&&qrBtn)qrBtn.classList.add("hidden");
@@ -568,7 +576,7 @@ function renderPortalConfig(config){
     container.querySelectorAll(".tile").forEach(function(node){node.classList.toggle("selected",node===button);});
     $("amount").value="৳"+selected+" · "+selectedProfile;
     $("selLine").textContent="বেছে নেওয়া: "+selectedPackageName+" — ৳"+selected;
-    $("trx").focus();
+    var ps=$("portal-mfs");if(ps)ps.scrollIntoView({behavior:"smooth",block:"start"});
   });});
 }
 $("existing-login-submit").addEventListener("click",function(){submitMacLogin(null,$("existing-phone").value,$("existing-name").value);});
