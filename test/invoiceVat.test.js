@@ -76,3 +76,85 @@ test("PDF renders stored invoice totals", async () => {
   });
   assert.ok(Buffer.isBuffer(buf) && buf.length > 500);
 });
+
+test("manual tax_rates (0% when unset/cleared), PPPoE-only VAT, proportional partial VAT, and GL 2100 reconciliation", async () => {
+  const invSvc = require("../services/invoiceService");
+  const gl = require("../services/glService");
+  const taxCtrl = require("../controllers/taxController");
+
+  // 1. Strict tenant_id (no || 1 fallback) in taxController & vatReturn
+  assert.ok(!read("controllers/taxController.js").includes("|| 1"), "taxController must not have || 1 fallback");
+  assert.throws(() => taxCtrl.tenantIdOf({ tenantId: 0 }), /tenant_id is required/);
+  await assert.rejects(() => invSvc.vatReturn(0, "2026-12", async () => ({ rows: [] })), /tenant_id is required/);
+
+  // 2. getDefaultTaxRate requires is_default=TRUE (clearing to 0% disables VAT)
+  let capturedRateSql = "";
+  const rateNull = await invSvc.getDefaultTaxRate(async (sql) => { capturedRateSql = sql; return { rows: [] }; }, 3, "2026-12-16");
+  assert.equal(rateNull, null);
+  assert.match(capturedRateSql, /is_default=TRUE/);
+
+  // 3. Proportional VAT on partially_paid invoices
+  assert.equal(invSvc.proportionalVatCents(500, 5250, 10500, "partially_paid"), 250);
+  assert.equal(invSvc.proportionalVatCents(500, 0, 10500, "issued"), 0);
+  assert.equal(invSvc.proportionalVatCents(500, 10500, 10500, "paid"), 500);
+
+  // 4. Hotspot invoice is excluded from Output VAT by default (even when tenant has a 10% rate)
+  const hsCalls = [];
+  const hsQ = async (sql, params) => {
+    hsCalls.push(sql);
+    if (sql.includes("FROM tax_rates")) return { rows: [{ rate_bp: 1000, is_inclusive: true, name: "VAT 10%" }] };
+    if (sql.includes("MAX(seq)")) return { rows: [{ next: 1 }] };
+    if (sql.startsWith("INSERT INTO invoices")) {
+      return { rows: [{ id: 1, invoice_number: params[2], seq: params[3], subtotal_cents: params[6], vat_cents: params[8], total_cents: params[9], paid_cents: params[10], status: params[11] }] };
+    }
+    return { rows: [] };
+  };
+  const hsInv = await invSvc.issueInvoice({ tenantId: 2, customer: { id: 9, username: "mac1" }, amount: 110, paidAmount: 110, sourceType: "hotspot", sourceId: "HS1", query: hsQ, withTransaction: null });
+  assert.equal(hsInv.vat_cents, 0, "Hotspot invoice must have 0 VAT by default");
+
+  // 5. GL 2100 posts Output VAT on PPPoE (4000) and excludes Hotspot (4010) by default, matching VAT Return 100%
+  const postedLines = [];
+  const glMock = async (sql, params) => {
+    if (/FROM gl_journal_entries WHERE tenant_id=\$1 AND source_type/.test(sql)) return { rows: [] };
+    if (/FROM gl_closed_periods/.test(sql)) return { rows: [] };
+    if (/FROM invoices WHERE tenant_id=\$1 AND source_id/.test(sql)) return { rows: [] };
+    if (/FROM tax_rates/.test(sql)) return { rows: [{ rate_bp: 1000, is_inclusive: true, is_default: true }] };
+    if (/INSERT INTO gl_journal_entries/.test(sql)) return { rows: [{ id: 50 }], rowCount: 1 };
+    if (/INSERT INTO gl_journal_lines/.test(sql)) {
+      postedLines.push({ code: params[2], debit: params[3], credit: params[4] });
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  };
+  // PPPoE payment ৳110 inclusive @ 10% -> ৳10 (1000 cents) VAT credited to 2100
+  await gl.postEntry(glMock, gl.paymentEntry({ tenantId: 2, sourceId: "trx:P1", amount: 110, channel: "bkash", hotspot: false, entryDate: "2026-12-16" }));
+  assert.ok(postedLines.some((l) => l.code === "2100" && l.credit === 1000), "PPPoE payment must credit 1000 cents to GL 2100");
+  assert.ok(postedLines.some((l) => l.code === "4000" && l.credit === 10000), "PPPoE income reduced by VAT");
+
+  // Hotspot payment ৳110 -> NO credit to 2100 by default
+  postedLines.length = 0;
+  await gl.postEntry(glMock, gl.paymentEntry({ tenantId: 2, sourceId: "trx:H1", amount: 110, channel: "bkash", hotspot: true, entryDate: "2026-12-16" }));
+  assert.ok(!postedLines.some((l) => l.code === "2100"), "Hotspot payment must NOT credit GL 2100 by default");
+  assert.ok(postedLines.some((l) => l.code === "4010" && l.credit === 11000), "Hotspot income keeps full 11000 cents");
+
+  // 6. vatReturn SQL uses Asia/Dhaka boundaries, excludes Hotspot by default, computes proportional partial VAT, and reconciles with GL 2100
+  const vatSqls = [];
+  const report = await invSvc.vatReturn(2, "2026-12", async (sql) => {
+    vatSqls.push(sql);
+    if (sql.includes("FROM invoices")) {
+      return { rows: [{ invoices: 2, subtotal_cents: 20000, vat_collected_cents: 1000, total_cents: 21000, paid_cents: 15750 }] };
+    }
+    if (sql.includes("FROM expenses")) return { rows: [{ vat_paid_cents: 300 }] };
+    if (sql.includes("FROM gl_journal_lines")) return { rows: [{ net_cents: 700 }] };
+    return { rows: [] };
+  });
+  assert.equal(report.vatCollectedCents, 1000);
+  assert.equal(report.vatPaidCents, 300);
+  assert.equal(report.netPayableCents, 700);
+  assert.equal(report.gl2100NetPayableCents, 700);
+  assert.equal(report.netPayableCents, report.gl2100NetPayableCents);
+  const invSql = vatSqls.find((s) => s.includes("FROM invoices"));
+  assert.match(invSql, /AT TIME ZONE 'Asia\/Dhaka'/);
+  assert.match(invSql, /NOT IN \('hotspot','hotspot_sale','manual_hotspot'\)/);
+  assert.match(invSql, /ROUND\(\(vat_cents::numeric \* GREATEST\(0, paid_cents\)::numeric\) \/ total_cents::numeric\)/);
+});

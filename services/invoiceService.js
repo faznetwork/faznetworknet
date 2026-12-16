@@ -6,6 +6,29 @@ const db = require("../db");
 const tenantContext = require("./tenantContext");
 
 const toCents = (v) => Math.round(Math.max(0, Number(v || 0)) * 100);
+const dhakaToday = (now = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+const HOTSPOT_SOURCE_TYPES = new Set(["hotspot", "hotspot_sale", "manual_hotspot"]);
+
+function proportionalVatCents(vatCents, paidCents, totalCents, status = "") {
+  const vat = Math.max(0, Math.round(Number(vatCents || 0)));
+  if (!vat) return 0;
+  const total = Math.max(0, Math.round(Number(totalCents || 0)));
+  const paid = Math.max(0, Math.round(Number(paidCents || 0)));
+  if (String(status || "").toLowerCase() === "paid" || total <= 0 || paid >= total) return vat;
+  if (paid <= 0) return 0;
+  return Math.round((vat * paid) / total);
+}
+
+async function isHotspotVatEnabled(tenantId) {
+  try {
+    const appSettings = require("./appSettings");
+    const val = await appSettings.getSetting("include_hotspot_vat", tenantId);
+    return String(val || "").toLowerCase() === "true";
+  } catch (_) {
+    return false;
+  }
+}
 
 // amountCents is the charged/package amount. Inclusive: VAT is extracted
 // from it (total == charged). Exclusive: VAT is added on top (total due =
@@ -22,35 +45,38 @@ function computeVat(amountCents, rateBp, isInclusive) {
   return { subtotalCents: amount, vatCents, totalCents: amount + vatCents, rateBp: bp };
 }
 
-async function getDefaultTaxRate(query, tenantId, at = new Date()) {
+async function getDefaultTaxRate(query, tenantId, at = null) {
   try {
+    const effDate = at instanceof Date ? dhakaToday(at) : (/^\d{4}-\d{2}-\d{2}$/.test(String(at || "")) ? String(at) : dhakaToday());
     const r = await query(
-      `SELECT * FROM tax_rates WHERE tenant_id=$1 AND effective_from <= $2::date
-        ORDER BY is_default DESC, effective_from DESC, id DESC LIMIT 1`,
-      [tenantId, at.toISOString().slice(0, 10)]);
+      `SELECT * FROM tax_rates WHERE tenant_id=$1 AND is_default=TRUE AND effective_from <= $2::date
+        ORDER BY effective_from DESC, id DESC LIMIT 1`,
+      [tenantId, effDate]);
     return r.rows?.[0] || null;
   } catch (_) { return null; } // table not migrated yet -> 0% default
 }
 
 // Idempotent on (tenant_id, source_type, source_id). Sequential number per
 // tenant via advisory xact lock inside the insert transaction.
-async function issueInvoice({ tenantId, customer, amount, paidAmount, sourceType = "renewal", sourceId = null, description = "", dueAt = null, query = db.query, withTransaction = db.withTransaction } = {}) {
-  const tid = Number(tenantId) || tenantContext.getCurrentTenantId() || 1;
+async function issueInvoice({ tenantId, customer, amount, paidAmount, sourceType = "renewal", sourceId = null, description = "", dueAt = null, includeHotspotVat = false, query = db.query, withTransaction = db.withTransaction } = {}) {
+  const tid = Number(tenantId ?? tenantContext.getCurrentTenantId());
+  if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error("tenant_id is required."), { status: 400 });
   if (!customer?.id || !(Number(amount) > 0)) return null;
+  const isHotspot = HOTSPOT_SOURCE_TYPES.has(String(sourceType || "").toLowerCase());
   const run = async (q) => {
     if (sourceId) {
       const existing = await q("SELECT * FROM invoices WHERE tenant_id=$1 AND source_type=$2 AND source_id=$3 LIMIT 1", [tid, sourceType, String(sourceId)]);
       if (existing.rows?.[0]) return existing.rows[0];
     }
-    const rate = await getDefaultTaxRate(q, tid);
+    const rate = (isHotspot && !includeHotspotVat) ? null : await getDefaultTaxRate(q, tid);
     const calc = computeVat(toCents(amount), rate?.rate_bp || 0, rate ? rate.is_inclusive !== false : true);
     const paidCents = paidAmount == null ? calc.totalCents : Math.min(toCents(paidAmount), calc.totalCents);
     const status = paidCents >= calc.totalCents ? "paid" : paidCents > 0 ? "partially_paid" : "issued";
     await q("SELECT pg_advisory_xact_lock(hashtext($1))", [`invoice-seq:${tid}`]).catch(() => {});
     const seq = await q("SELECT COALESCE(MAX(seq),0)+1 AS next FROM invoices WHERE tenant_id=$1", [tid]);
     const seqNo = Number(seq.rows?.[0]?.next || 1);
-    const now = new Date();
-    const invoiceNumber = `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${String(seqNo).padStart(6, "0")}`;
+    const ym = dhakaToday().slice(0, 7).replace("-", "");
+    const invoiceNumber = `INV-${ym}-${String(seqNo).padStart(6, "0")}`;
     const snapshot = {
       customer: { id: customer.id, username: customer.username || null, full_name: customer.full_name || null, phone: customer.phone || null, email: customer.email || null, address: customer.address || customer.installation_address || null },
       package_name: customer.package_name || customer.profile || null,
@@ -94,32 +120,62 @@ async function latestInvoiceForCustomer(tenantId, customerId, query = db.query) 
   } catch (_) { return null; }
 }
 
-// Monthly VAT return: output VAT collected on paid invoices, input VAT on
-// expenses, net payable. Month = YYYY-MM (Dhaka-naive, issued_at/date based).
-async function vatReturn(tenantId, month, query = db.query) {
-  const m = /^\d{4}-\d{2}$/.test(String(month || "")) ? month : new Date().toISOString().slice(0, 7);
+// Monthly VAT return: proportional output VAT collected on paid/partially_paid
+// PPPoE invoices (excluding Hotspot unless includeHotspotVat=true), input VAT
+// on expenses, and net payable — reconciled 100% with GL 2100 on Asia/Dhaka dates.
+async function vatReturn(tenantId, month, query = db.query, { includeHotspotVat = false } = {}) {
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error("tenant_id is required."), { status: 400 });
+  const m = /^\d{4}-\d{2}$/.test(String(month || "")) ? String(month) : dhakaToday().slice(0, 7);
   const start = `${m}-01`;
+  const hotspotClause = includeHotspotVat
+    ? ""
+    : " AND LOWER(COALESCE(source_type,'')) NOT IN ('hotspot','hotspot_sale','manual_hotspot')";
   const inv = await query(
     `SELECT COUNT(*)::int AS invoices, COALESCE(SUM(subtotal_cents),0)::bigint AS subtotal_cents,
-            COALESCE(SUM(vat_cents),0)::bigint AS vat_collected_cents,
+            COALESCE(SUM(
+              CASE
+                WHEN status = 'paid' OR total_cents <= 0 OR paid_cents >= total_cents THEN vat_cents
+                ELSE ROUND((vat_cents::numeric * GREATEST(0, paid_cents)::numeric) / total_cents::numeric)::bigint
+              END
+            ), 0)::bigint AS vat_collected_cents,
             COALESCE(SUM(total_cents),0)::bigint AS total_cents,
             COALESCE(SUM(paid_cents),0)::bigint AS paid_cents
-       FROM invoices WHERE tenant_id=$1 AND status IN ('paid','partially_paid')
-        AND issued_at >= $2::date AND issued_at < ($2::date + INTERVAL '1 month')`, [tenantId, start]);
+       FROM invoices
+      WHERE tenant_id=$1 AND status IN ('paid','partially_paid')${hotspotClause}
+        AND issued_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Dhaka'
+        AND issued_at < (($2::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+    [tid, start]);
   let inputVat = 0;
   try {
     const exp = await query(
       `SELECT COALESCE(SUM(vat_amount_cents),0)::bigint AS vat_paid_cents FROM expenses
-        WHERE tenant_id=$1 AND date >= $2::date AND date < ($2::date + INTERVAL '1 month')`, [tenantId, start]);
+        WHERE tenant_id=$1 AND date >= $2::date AND date < ($2::date + INTERVAL '1 month')::date`, [tid, start]);
     inputVat = Number(exp.rows?.[0]?.vat_paid_cents || 0);
   } catch (_) { /* expenses.vat_amount_cents pre-migration */ }
+  let gl2100NetPayableCents = null;
+  try {
+    const glr = await query(
+      `SELECT COALESCE(SUM(l.credit_cents - l.debit_cents),0)::bigint AS net_cents
+         FROM gl_journal_lines l
+         JOIN gl_accounts a ON a.id=l.account_id AND a.tenant_id=l.tenant_id
+         JOIN gl_journal_entries e ON e.id=l.entry_id AND e.tenant_id=l.tenant_id
+        WHERE l.tenant_id=$1 AND a.code='2100'
+          AND e.entry_date >= $2::date AND e.entry_date < ($2::date + INTERVAL '1 month')::date`,
+      [tid, start]);
+    if (glr?.rows?.[0] && glr.rows[0].net_cents !== undefined) {
+      gl2100NetPayableCents = Number(glr.rows[0].net_cents);
+    }
+  } catch (_) { /* GL tables optional in unit tests */ }
   const row = inv.rows?.[0] || {};
   const collected = Number(row.vat_collected_cents || 0);
   return {
     month: m, invoices: Number(row.invoices || 0),
     subtotalCents: Number(row.subtotal_cents || 0), vatCollectedCents: collected,
     totalCents: Number(row.total_cents || 0), paidCents: Number(row.paid_cents || 0),
-    vatPaidCents: inputVat, netPayableCents: collected - inputVat
+    vatPaidCents: inputVat, netPayableCents: collected - inputVat,
+    includeHotspotVat: Boolean(includeHotspotVat),
+    gl2100NetPayableCents
   };
 }
 
@@ -129,4 +185,4 @@ function vatReturnCsv(r) {
     [r.month, r.invoices, taka(r.subtotalCents), taka(r.vatCollectedCents), taka(r.totalCents), taka(r.paidCents), taka(r.vatPaidCents), taka(r.netPayableCents)].join(",")].join("\n") + "\n";
 }
 
-module.exports = { computeVat, toCents, getDefaultTaxRate, issueInvoice, issueInvoiceSafe, latestInvoiceForCustomer, vatReturn, vatReturnCsv };
+module.exports = { computeVat, proportionalVatCents, toCents, dhakaToday, isHotspotVatEnabled, getDefaultTaxRate, issueInvoice, issueInvoiceSafe, latestInvoiceForCustomer, vatReturn, vatReturnCsv };

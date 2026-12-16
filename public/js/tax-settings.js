@@ -61,11 +61,13 @@
       .then((d) => {
         const rateInput = $("taxRatePercent");
         if (!rateInput) return;
-        const rate = (d.rates || []).find((row) => row.is_default) || (d.rates || [])[0];
+        const rate = (d.rates || []).find((row) => row.is_default);
         if (rate) {
           rateInput.value = Number(rate.rate_bp || 0) / 100;
           $("taxInclusive").value = String(rate.is_inclusive !== false);
           $("taxEffectiveFrom").value = String(rate.effective_from || "").slice(0, 10);
+        } else {
+          rateInput.value = 0;
         }
         $("taxVatRegNo").value = d.vatRegistrationNumber || "";
       })
@@ -106,7 +108,10 @@
     if (!/^\/admin\/reports\/vat-return\/?$/.test(location.pathname) || $("vatReturnCard")) return;
     const host = hostFor("vatReturnMount");
     if (!host) return;
-    const month = new Date().toISOString().slice(0, 7);
+    const month = (() => {
+      try { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit" }).format(new Date()); }
+      catch (_) { return new Date().toISOString().slice(0, 7); }
+    })();
     const card = document.createElement("section");
     card.id = "vatReturnCard";
     card.className = "card border-0 shadow-sm vat-section-card";

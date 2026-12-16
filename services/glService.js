@@ -80,19 +80,36 @@ async function postEntry(query, entry = {}) {
     );
     if (prior.rows && prior.rows.length) return { posted: false, replayed: true, entryId: prior.rows[0].id };
   }
-  // VAT split: if the invoice worker already issued an invoice for this
-  // payment (source_id = trx), move its VAT out of income into VAT Payable.
+  // VAT split (PPPoE 4000 only by default; Hotspot 4010 excluded unless
+  // includeHotspotVat is explicitly enabled): proportional to paid amount on
+  // invoices, with a race-free fallback to manual tax_rates (0% if unset).
   if (sourceType === "payment" && sourceId && sourceId.startsWith("trx:") &&
       !lines.some((l) => l.code === "2100")) {
-    try {
-      const inv = await query(
-        "SELECT vat_cents FROM invoices WHERE tenant_id=$1 AND source_id=$2 AND vat_cents > 0 ORDER BY id DESC LIMIT 1",
-        [tenantId, sourceId.slice(4)]
-      );
-      const vat = Number(inv.rows?.[0]?.vat_cents || 0);
-      const income = lines.find((l) => (l.code === "4000" || l.code === "4010") && l.creditCents > vat);
-      if (vat > 0 && income) { income.creditCents -= vat; lines.push({ code: "2100", debitCents: 0, creditCents: vat }); }
-    } catch (_) { /* invoices table may not exist yet */ }
+    const allowHotspot = Boolean(entry.includeHotspotVat);
+    const income = lines.find((l) => (l.code === "4000" || (allowHotspot && l.code === "4010")) && l.creditCents > 0);
+    if (income) {
+      try {
+        const invService = require("./invoiceService");
+        const inv = await query(
+          "SELECT vat_cents, paid_cents, total_cents, status FROM invoices WHERE tenant_id=$1 AND source_id=$2 AND vat_cents > 0 ORDER BY id DESC LIMIT 1",
+          [tenantId, sourceId.slice(4)]
+        );
+        let vat = 0;
+        if (inv.rows?.[0]) {
+          const r0 = inv.rows[0];
+          vat = invService.proportionalVatCents(r0.vat_cents, r0.paid_cents, r0.total_cents, r0.status);
+        } else {
+          const rate = await invService.getDefaultTaxRate(query, tenantId, entryDate);
+          if (rate && Number(rate.rate_bp) > 0) {
+            vat = invService.computeVat(income.creditCents, Number(rate.rate_bp), rate.is_inclusive !== false).vatCents;
+          }
+        }
+        if (vat > 0 && income.creditCents > vat) {
+          income.creditCents -= vat;
+          lines.push({ code: "2100", debitCents: 0, creditCents: vat });
+        }
+      } catch (_) { /* invoices / tax_rates tables may not exist yet */ }
+    }
   }
   if (await isPeriodClosed(query, tenantId, periodKey)) {
     throw glError(`Period ${periodKey} is closed. Post a reversing/correcting entry in an open period.`, 409, "GL_PERIOD_CLOSED");
