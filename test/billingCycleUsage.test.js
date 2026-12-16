@@ -132,6 +132,6 @@ test("360/self-care selects join latest payment; UI column + i18n + cache", () =
   assert.ok(en.usage_billing_cycle && bn.usage_billing_cycle);
   assert.notEqual(en.usage_billing_cycle, bn.usage_billing_cycle);
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
-  assert.ok(read("views/admin.ejs").includes("admin-app.js?v=hr-form-20261216"));
+  assert.ok(read("views/admin.ejs").includes("admin-app.js?v=hr-split-20261216"));
   assert.match(read("views/customer-profile.ejs"), /cycle\.startSource==='payment'/);
 });

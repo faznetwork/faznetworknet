@@ -126,7 +126,7 @@ test("UI: left option + reason, broadcast win-back options, report page, cache b
   assert.ok(admin.includes('value="left"') && admin.includes('id="cpLeftReason"'));
   assert.ok(admin.includes('value="left_30"') && admin.includes('id="broadcastCooldown"'));
   assert.ok(admin.includes("/admin/reports/growth-churn"));
-  assert.ok(admin.includes("admin-app.js?v=hr-form-20261216"));
+  assert.ok(admin.includes("admin-app.js?v=hr-split-20261216"));
   const reports = read("views/reports.ejs");
   assert.ok(reports.includes("growth-churn") && reports.includes("churn-report.js?v=area4-churn-20261213"));
   const app = read("public/js/admin-app.js");
