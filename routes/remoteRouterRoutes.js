@@ -238,6 +238,25 @@ async function loadProxySession(ref, req, query) {
 
 // Shared proxy core for the explicit /remote-router/... routes and the
 // referer fallback. `deps` lets tests inject a mock tunnel + session lookup.
+
+// Per-session static asset cache: embedded router TLS serves each
+// css/js/image in seconds (live log: 5-7s gaps between assets), and a
+// reload re-fetches all of them through the tunnel. Cache GET 200
+// static assets per session and serve repeats instantly.
+const assetCache = new Map(); // sessionId -> Map(path -> {status,headers,body})
+const ASSET_RE = /\.(css|js|png|jpe?g|gif|svg|ico|woff2?|ttf)(\?|$)/i;
+function cachedAsset(sessionId, path) {
+  return assetCache.get(Number(sessionId))?.get(path) || null;
+}
+function storeAsset(sessionId, path, out) {
+  if (!ASSET_RE.test(path) || Number(out.status) !== 200) return;
+  const body = Buffer.from(out.body || '', 'base64');
+  if (body.length > 2 * 1024 * 1024) return;
+  let m = assetCache.get(Number(sessionId));
+  if (!m) { m = new Map(); assetCache.set(Number(sessionId), m); }
+  if (m.size >= 100) m.clear();
+  m.set(path, { status: 200, headers: out.headers || {}, body: out.body });
+}
 async function proxyThroughTunnel(req, res, ref, deps = {}) {
   try {
     const session = deps.session !== undefined ? deps.session : await loadProxySession(ref, req, deps.query);
@@ -279,6 +298,19 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
       headers['content-length'] = String(body.length);
     }
     const tunnelRequest = deps.tunnelRequest || svc.tunnelRequest;
+    if (req.method === 'GET' && ASSET_RE.test(path)) {
+      const hit = cachedAsset(session.id, path);
+      if (hit) {
+        const hitHeaders = svc.sanitizeRelayHeaders(hit.headers);
+        for (const [k, v] of Object.entries(hitHeaders)) {
+          if (k.toLowerCase() !== 'set-cookie') res.setHeader(k, v);
+        }
+        const buf = svc.rewriteBody(Buffer.from(hit.body || '', 'base64'),
+          hitHeaders['content-type'] || hitHeaders['Content-Type'], prefix, session.gateway_ip);
+        res.setHeader('Content-Length', String(buf.length));
+        return res.status(200).send(buf);
+      }
+    }
     // Digest translation: browser answered our Basic challenge over
     // HTTPS; compute the router's Digest header for the exact path.
     const basicCreds = svc.parseBasicCredentials(req.headers.authorization);
@@ -372,6 +404,7 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
           resourceId: session.id, tenantId: session.tenant_id, details: diag }).catch(() => {});
       }
     } catch (_) {}
+    if (req.method === 'GET') storeAsset(session.id, path, out);
     const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {
       const lk = k.toLowerCase();

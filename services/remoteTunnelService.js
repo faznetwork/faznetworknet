@@ -20,7 +20,7 @@ const KEEPALIVE_MS = 15 * 1000;
 // How long a tunnel entry survives a brief app disconnect so a page
 // reload during a mobile-data blip reuses the same active session
 // instead of failing as a dead session.
-const RECONNECT_GRACE_MS = 20 * 1000;
+const RECONNECT_GRACE_MS = 90 * 1000;
 // Hop-by-hop and encoding headers are never relayed in either
 // direction. OkHttp decompresses gzip on the phone, so the router's
 // original content-encoding/content-length/transfer-encoding no longer
@@ -392,11 +392,12 @@ function attach(io, { query } = {}) {
       // app's automatic reconnect (same sessionToken) resumes the same
       // session and any reload in between waits instead of failing.
       t.socket = null;
-      clearTimeout(t.graceTimer);
-      t.graceTimer = setTimeout(() => {
-        if (tunnels.get(s.id) === t && !t.socket) closeTunnel(s.id, 'disconnected');
-      }, RECONNECT_GRACE_MS);
-      if (t.graceTimer.unref) t.graceTimer.unref();
+      // Keep the entry until session expiry: the app may be backgrounded
+      // (Chrome switch, Doze) and reconnect minutes later with the same
+      // token. Deleting after a short grace made reloads fail with
+      // "Customer app is not connected" while the app still showed
+      // connected. Requests wait in pending for the reconnect instead.
+      clearTimeout(t.graceTimer); t.graceTimer = null;
     });
   });
   return ns;

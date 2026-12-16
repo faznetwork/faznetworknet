@@ -259,8 +259,8 @@ test('wiring: 15s keepalive, 16MB socket buffer, Android v2.4 concurrency + logo
   assert.match(net, /ConnectionPool\(16/);
   assert.match(net, /maxRequestsPerHost = 32/);
   const gradle = fs.readFileSync(path.join(root, 'android-remote-app/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionCode 8/);
-  assert.match(gradle, /versionName '2\.4'/);
+  assert.match(gradle, /^\s*versionCode 9$/m);
+  assert.match(gradle, /versionName '2\.5'/);
   assert.match(gradle, /kotlinx-coroutines-android/);
   // v2.4: clean typography (no monospace), dynamic helpline dial,
   // header logo fitCenter + adjustViewBounds.

@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
 import android.util.Base64
 import io.socket.client.IO
 import io.socket.client.Socket
@@ -30,6 +32,7 @@ import java.net.URI
 object TunnelState {
     @Volatile var running = false
     @Volatile var connected = false
+    @Volatile var lastPongMs = 0L
     @Volatile var expiresAtMs = 0L
     @Volatile var bytesUsed = 0L
     // No defaults and no server field: the panel is the hardcoded
@@ -69,6 +72,8 @@ class TunnelService : Service() {
     // WebSocket and none of them may queue behind another asset.
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var reconnectJob: Job? = null
     @Volatile private var reconnectAttempts = 0
     // Scheme that last worked for this gateway. Trying https first for
@@ -82,6 +87,7 @@ class TunnelService : Service() {
         if (intent?.action == ACTION_STOP) { stopTunnel(); return START_NOT_STICKY }
         startForeground(1, notification())
         TunnelState.running = true
+        acquireLocks()
         connect()
         return START_STICKY
     }
@@ -130,10 +136,16 @@ class TunnelService : Service() {
         socket = s
         s.on("ready") {
             reconnectAttempts = 0
+            TunnelState.lastPongMs = System.currentTimeMillis()
             TunnelState.connected = true; TunnelState.notifyChange()
         }
         s.on(Socket.EVENT_CONNECT) { TunnelState.connected = true; TunnelState.notifyChange() }
         s.on(Socket.EVENT_DISCONNECT) { TunnelState.connected = false; TunnelState.notifyChange() }
+        s.on(Socket.EVENT_CONNECT_ERROR) { TunnelState.connected = false; TunnelState.notifyChange() }
+        s.on("tunnel:pong") {
+            TunnelState.lastPongMs = System.currentTimeMillis()
+            if (!TunnelState.connected) { TunnelState.connected = true; TunnelState.notifyChange() }
+        }
         s.on("tunnel:closed") { stopTunnel() }
         s.on("tunnel:error") {
             // The server sends this when a (re)connect finds the session
@@ -171,6 +183,16 @@ class TunnelService : Service() {
                         stopTunnel(); break
                     }
                     try { socket?.emit("tunnel:ping") } catch (_: Exception) {}
+                    // Live UI truth: no pong for 40s = not connected,
+                    // even if no disconnect event fired in background.
+                    val stale = TunnelState.lastPongMs > 0 &&
+                        System.currentTimeMillis() - TunnelState.lastPongMs > 40000
+                    if (stale && TunnelState.connected) {
+                        TunnelState.connected = false; TunnelState.notifyChange()
+                    }
+                    if (socket?.connected() != true && TunnelState.running) {
+                        try { socket?.connect() } catch (_: Exception) {}
+                    }
                 }
             }
         }
@@ -279,7 +301,26 @@ class TunnelService : Service() {
             s.emit("tunnel:response", out)
         }
     }
+    private fun acquireLocks() {
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fazcare:tunnel")
+                ?.apply { setReferenceCounted(false); acquire(31 * 60 * 1000L) }
+        } catch (_: Exception) {}
+        try {
+            val wm = applicationContext.getSystemService(WifiManager::class.java)
+            @Suppress("DEPRECATION")
+            wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "fazcare:tunnel")
+                ?.apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {}
+    }
+    private fun releaseLocks() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        wakeLock = null; wifiLock = null
+    }
     private fun stopTunnel() {
+        releaseLocks()
         TunnelState.running = false; TunnelState.connected = false
         preferredScheme = null
         reconnectAttempts = 0
