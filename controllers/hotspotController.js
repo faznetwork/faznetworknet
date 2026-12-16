@@ -854,40 +854,28 @@ async function createUser(req, res) {
 }
 async function dashboardMetrics(req,res){
   try{
-    const [allUsers,activeSessions,voucherRows,salesRows,expiredRows,expiringRows,cleanupRows]=await Promise.all([
-      mikrotikService.getHotspotUsers(),
-      mikrotikService.getActiveHotspotSessions(),
-      db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers"),
-      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.status IN ('processed','PAID') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp) AT TIME ZONE 'Asia/Dhaka')"),
-      db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers WHERE status='expired' AND expired_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka') AND expired_at < ((((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp) AT TIME ZONE 'Asia/Dhaka')"),
-      db.query("SELECT COUNT(*)::int AS count FROM hotspot_vouchers WHERE status='active' AND expires_at > NOW() AND expires_at <= NOW() + INTERVAL '1 hour'"),
-      db.query("SELECT COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending, COUNT(*) FILTER (WHERE status='expired' AND expired_at >= date_trunc('day',NOW()))::int AS evicted_today FROM hotspot_vouchers")
+    const tenantId=Number(require("../services/tenantContext").getCurrentTenantId())||1;
+    const [activeSessions,counts,salesRows]=await Promise.all([
+      mikrotikService.getActiveHotspotSessions().catch(()=>[]),
+      db.query(`SELECT
+        COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers,
+        COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_subscribers,
+        COUNT(*) FILTER (WHERE status='expired')::int AS expired_vouchers,
+        COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending,
+        COUNT(*) FILTER (WHERE status='active' AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '1 hour')::int AS expiring_soon
+        FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`,[tenantId]),
+      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.tenant_id=$1 AND t.status IN ('processed','PAID') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id AND v.tenant_id=$1)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka')",[tenantId])
     ]);
-    const customerUsers=(Array.isArray(allUsers)?allUsers:[]).filter(user=>{
-      const username=String(user?.username||"").trim().toLowerCase();
-      return username&&username!=="default-trial";
-    });
-    const activeRes=Array.isArray(activeSessions)?activeSessions:[];
-    const totalUsers=customerUsers.length;
-    const activeUsers=activeRes.filter(session=>{
-      const username=String(session?.username||"").trim().toLowerCase();
-      return username&&username!=="default-trial";
-    }).length;
-    const voucherCommentCount=customerUsers.filter(user=>String(user?.comment||"").toLowerCase().includes("voucher")).length;
-    const totalVouchers=Math.max(voucherCommentCount,Number(voucherRows?.rows?.[0]?.count||0));
-    const vouchersSoldToday=Number(salesRows?.rows?.[0]?.count||0);
-    const activeRevenue=Number(salesRows?.rows?.[0]?.total_amount||0);
-    const expiredToday=Number(expiredRows?.rows?.[0]?.count||0);
-    const expiringWithinHour=Number(expiringRows?.rows?.[0]?.count||0);
-    const cleanupPending=Number(cleanupRows?.rows?.[0]?.cleanup_pending||0);
-    const evictedToday=Number(cleanupRows?.rows?.[0]?.evicted_today||0);
-    return res.json({success:true,totalUsers,activeUsers,onlineClients:activeUsers,offlineUsers:Math.max(0,totalUsers-activeUsers),totalVouchers,vouchersSoldToday,activeRevenue,todayRevenue:activeRevenue,expiredToday,expiringWithinHour,cleanupPending,evictedToday});
+    const onlineNow=(Array.isArray(activeSessions)?activeSessions:[]).filter(x=>String(x?.username||x?.user||"").trim().toLowerCase()!=="default-trial").length;
+    const c=counts.rows?.[0]||{};
+    return res.json({success:true,onlineNow,activeUsers:onlineNow,activeSubscribers:Number(c.active_subscribers||0),totalUsers:Number(c.active_subscribers||0),unusedVouchers:Number(c.unused_vouchers||0),expiredVouchers:Number(c.expired_vouchers||0),cleanupPending:Number(c.cleanup_pending||0),expiringWithinHour:Number(c.expiring_soon||0),vouchersSoldToday:Number(salesRows.rows?.[0]?.count||0),todayRevenue:Number(salesRows.rows?.[0]?.total_amount||0)});
   }catch(e){return errorResponse(res,e);}
 }
 async function voucherStats(req,res){
  try{
   const result=await db.query(
-   "SELECT COUNT(*)::int AS total_vouchers, COUNT(*) FILTER (WHERE status='unused')::int AS unused_vouchers, COUNT(*) FILTER (WHERE status='active')::int AS active_vouchers, COUNT(*) FILTER (WHERE status='expired')::int AS expired_vouchers, COUNT(*) FILTER (WHERE status IN ('active','expired'))::int AS used_vouchers, COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending FROM hotspot_vouchers"
+   "SELECT COUNT(*)::int AS total_vouchers, COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers, COUNT(*) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_vouchers, COUNT(*) FILTER (WHERE status='expired')::int AS expired_vouchers, COUNT(*) FILTER (WHERE first_login_at IS NOT NULL)::int AS used_vouchers, COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending FROM hotspot_vouchers WHERE tenant_id=$1",
+   [Number(require("../services/tenantContext").getCurrentTenantId())||1]
   );
   const row=result.rows?.[0]||{};
   return res.json({success:true,totalVouchers:Number(row.total_vouchers||0),unusedVouchers:Number(row.unused_vouchers||0),usedVouchers:Number(row.used_vouchers||0),activeVouchers:Number(row.active_vouchers||0),expiredVouchers:Number(row.expired_vouchers||0),cleanupPending:Number(row.cleanup_pending||0)});
@@ -915,11 +903,11 @@ async function voucherBatch(req,res){
 }
 async function voucherRecords(req,res){
  try{
-  const allowed=new Set(["all","unused","active","online","offline","expired","cleanup"]);
+  const allowed=new Set(["all","unused","active","subscribers","online","offline","expired","cleanup"]);
   const filter=String(req.query.status||"all").trim().toLowerCase();
   if(!allowed.has(filter))return res.status(400).json({success:false,message:"Invalid Hotspot user status filter."});
   const [result,sessionRows]=await Promise.all([
-   db.query("SELECT id,username,password,profile,profile_id,validity,price,status,phone,customer_name,mac_address,server,time_limit,data_limit,first_login_at,expires_at,expired_at,cleanup_status,cleanup_attempts,cleanup_error,router_removed_at,subscriber_type,activation_type,batch_id,created_at,updated_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY created_at DESC,id DESC LIMIT 2000"),
+   db.query("SELECT id,username,password,profile,profile_id,validity,price,status,phone,customer_name,mac_address,server,time_limit,data_limit,first_login_at,expires_at,expired_at,cleanup_status,cleanup_attempts,cleanup_error,router_removed_at,subscriber_type,activation_type,batch_id,created_at,updated_at FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY created_at DESC,id DESC",[Number(require("../services/tenantContext").getCurrentTenantId())||1]),
    mikrotikService.getActiveHotspotSessions().catch(error=>{console.warn("[Hotspot users] Live-session enrichment unavailable:",error.message);return [];})
   ]);
   const sessions=(Array.isArray(sessionRows)?sessionRows:[]).map(row=>({...row,username:String(row.user||row.username||"").trim(),macAddress:normalizeHotspotMac(row.macAddress||row.mac_address||row["mac-address"]||"")}));
@@ -941,7 +929,10 @@ async function voucherRecords(req,res){
   else if(filter==="unused")rows=all.filter(row=>row.db_status==="unused");
   else if(filter==="expired")rows=all.filter(row=>row.status==="expired");
   else if(filter==="online")rows=all.filter(row=>row.is_online);
-  else if(filter==="active")rows=all.filter(row=>!row.is_online&&row.db_status==="active"&&(!row.expires_at||new Date(row.expires_at).getTime()>now));
+  else if(filter==="active"||filter==="subscribers"){
+   rows=all.filter(row=>row.db_status==="active"&&(!row.expires_at||new Date(row.expires_at).getTime()>now));
+   const seenMac=new Set();rows=rows.filter(row=>{const mac=normalizeHotspotMac(row.mac_address)||normalizeHotspotMac(row.username);if(!mac)return true;if(seenMac.has(mac))return false;seenMac.add(mac);return true;});
+  }
   else if(filter==="offline")rows=all.filter(row=>!row.is_online);
   return res.json({success:true,filter,count:rows.length,vouchers:rows,users:rows,activeUsers:sessions.map(row=>({id:row.id||row.sessionId||"",user:row.username,username:row.username,address:row.address||row.ip||"",macAddress:row.macAddress||"",uptime:row.uptime||"",bytesIn:Number(row.bytesIn||0),bytesOut:Number(row.bytesOut||0),profile:row.profile||""}))});
  }catch(e){return errorResponse(res,e);}
