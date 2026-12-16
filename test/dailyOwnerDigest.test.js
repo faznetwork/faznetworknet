@@ -158,3 +158,12 @@ test("toggle OFF: claim re-checks enabled, duplicate rows cannot send", async ()
   const job = fs.readFileSync(path.join(__dirname, "..", "jobs/dailyOwnerDigest.js"), "utf8");
   assert.match(job, /AND enabled=TRUE[\s\S]*RETURNING id/);
 });
+
+test("stage3: empty whatsapp validation + unavailable metrics", () => {
+  const { validateSubscription, buildDigestMessage } = require("../services/dailyDigestService");
+  assert.throws(() => validateSubscription({ enabled: true, channel: "whatsapp", whatsappNumber: "" }), /valid WhatsApp/);
+  assert.throws(() => validateSubscription({ enabled: true, channel: "email", email: "" }), /valid email/);
+  assert.match(buildDigestMessage({ offlineOnus: null, lowStock: null }, undefined, "en"), /data unavailable/);
+  const job = require("fs").readFileSync("jobs/dailyOwnerDigest.js", "utf8");
+  assert.match(job, /sentDestinations/);
+});
