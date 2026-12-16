@@ -185,14 +185,14 @@
   }
   var base = "/api/customers/" + encodeURIComponent(customerId) + "/router-remote";
 
-  var accessBtn = el("button", "btn btn-outline-success");
+  var accessBtn = el("button", "dropdown-item");
   accessBtn.type = "button";
   accessBtn.id = "accessRouterBtn";
   accessBtn.disabled = true;
   accessBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
   var accessIcon = el("i", "bi bi-router me-1");
   accessBtn.appendChild(accessIcon);
-  accessBtn.appendChild(el("span", null, t("router_remote_access_router", "Access Router")));
+  accessBtn.appendChild(el("span", null, t("access_via_remote_management", "Access via Remote Management")));
 
   var tempBtn = el("button", "btn btn-outline-warning");
   tempBtn.type = "button";
@@ -203,14 +203,25 @@
   tempBtn.appendChild(el("span", null, t("router_remote_temp_link_short", "Temp Link")));
 
   // Sit beside Edit Info in the top action bar.
+  var manageWrap = el("div", "dropdown d-inline-block");
+  var manageBtn = el("button", "btn btn-outline-success dropdown-toggle");
+  manageBtn.type = "button"; manageBtn.id = "manageCustomerRouterBtn";
+  manageBtn.setAttribute("data-bs-toggle", "dropdown");
+  manageBtn.setAttribute("aria-expanded", "false");
+  manageBtn.appendChild(el("i", "bi bi-router me-1"));
+  manageBtn.appendChild(el("span", null, t("manage_customer_router", "Manage Customer Router")));
+  var manageMenu = el("ul", "dropdown-menu");
+  var liAccess = el("li"); liAccess.appendChild(accessBtn); manageMenu.appendChild(liAccess);
+  var liCare = el("li");
+  var careBtn = el("button", "dropdown-item");
+  careBtn.type = "button"; careBtn.id = "remoteAppCodeBtn";
+  careBtn.appendChild(el("i", "bi bi-phone me-1"));
+  careBtn.appendChild(el("span", null, t("access_via_faz_care", "Access via FAZ Care App")));
+  liCare.appendChild(careBtn); manageMenu.appendChild(liCare);
+  manageWrap.appendChild(manageBtn); manageWrap.appendChild(manageMenu);
   var editBtn = document.getElementById("edit");
-  if (editBtn && editBtn.parentNode === dock) {
-    dock.insertBefore(accessBtn, editBtn.nextSibling);
-    dock.insertBefore(tempBtn, accessBtn.nextSibling);
-  } else {
-    dock.appendChild(accessBtn);
-    dock.appendChild(tempBtn);
-  }
+  if (editBtn && editBtn.parentNode === dock) dock.insertBefore(manageWrap, editBtn.nextSibling);
+  else dock.appendChild(manageWrap);
 
   // Temp Link modal (dark-safe: Bootstrap body tokens, no hard-coded colours).
   var modal = el("div", "modal fade");
@@ -404,13 +415,7 @@
   });
 
 
-  // Remote App Code (customer-assisted tunnel): shared modal above.
-  var codeBtn = el("button", "btn btn-outline-primary");
-  codeBtn.type = "button"; codeBtn.id = "remoteAppCodeBtn";
-  codeBtn.appendChild(el("i", "bi bi-phone me-1"));
-  codeBtn.appendChild(el("span", null, t("remote_app_code", "Remote App Code")));
-  dock.insertBefore(codeBtn, tempBtn.nextSibling);
-  codeBtn.addEventListener("click", function () {
+  careBtn.addEventListener("click", function () {
     window.FazRemoteCode.open({
       createUrl: "/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code",
       statusUrl: "/api/customers/" + encodeURIComponent(customerId) + "/remote-app-code/status",
