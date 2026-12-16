@@ -518,6 +518,12 @@
       content.innerHTML = summaryHtml + configHtml;
       const taxForm = document.getElementById("accTaxForm");
       if (taxForm) {
+        const recalcBtn = document.getElementById("accVatRecalc");
+        if (recalcBtn) recalcBtn.onclick = async () => {
+          recalcBtn.disabled = true;
+          try { await api("/api/reports/vat-return/recalculate", { method: "POST", body: "{}" }); taxSettingsCache = null; await load(renderSeq); }
+          catch (e) { alert(e.message); recalcBtn.disabled = false; }
+        };
         taxForm.onsubmit = async (ev) => {
           ev.preventDefault();
           const btn = document.getElementById("accTaxSave");
