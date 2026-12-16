@@ -80,3 +80,25 @@ test("webhookSettingsController.logs enforces strict tenant_id isolation (no || 
     assert.ok(en[k] && bn[k], "missing i18n key " + k);
   }
 });
+
+test("all 3 /admin/api-webhooks/* routes are registered in admin-app.js SPA router with fresh cache-buster (no 404 fallback)", () => {
+  const adminApp = read("public/js/admin-app.js");
+  const adminEjs = read("views/admin.ejs");
+  assert.ok(adminEjs.includes('/js/admin-app.js?v=api-webhooks-20261216'), "views/admin.ejs must load bumped admin-app.js?v=api-webhooks-20261216");
+
+  const expectedMap = [
+    ["/admin/api-webhooks/payment-webhooks", "payments"],
+    ["/admin/api-webhooks/api-keys", "webhooks"],
+    ["/admin/api-webhooks/logs", "webhook-logs"]
+  ];
+  for (const [routePath, section] of expectedMap) {
+    assert.ok(
+      adminApp.includes(`'${routePath}': { view: 'settings', section: '${section}' }`),
+      `routeFromPath missing ${routePath} -> ${section}`
+    );
+  }
+  assert.match(adminApp, /sections = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'webhook-logs', 'automation-call'\]/);
+  assert.match(adminApp, /validTargets = \['brand', 'billing', 'payments', 'sms', 'hotspot-portal', 'webhooks', 'webhook-logs', 'automation-call'\]/);
+  assert.ok(adminApp.includes("case 'settings':"), "dispatchRoute must handle settings view");
+  assert.ok(adminApp.includes("No admin view is registered for"), "showAdminNotFound fallback exists for truly unknown paths only");
+});
