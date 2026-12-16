@@ -138,14 +138,18 @@ test("bulk delete route is mounted under /api/hotspot for admin roles", () => {
 
 // ------------------------------------------------------------- hub / route parity
 
-test("sidebar has a single Vouchers & Cleanup hub item; cleanup and sales stay as deep links", () => {
+test("sidebar has clean 8-item Hotspot menu with Generate & Print and Vouchers & Cleanup; sales redirects to Accounts Revenue", () => {
   const sbStart = adminEjs.indexOf('id="sidebar"');
   const sbEnd = adminEjs.indexOf("</nav>", sbStart);
   const sidebar = adminEjs.slice(sbStart, sbEnd);
-  assert.match(sidebar, /data-key="hotspot_vouchers">Vouchers</);
-  assert.match(sidebar, /data-key="hotspot_sales_revenue">Sales &amp; Revenue</);
-  assert.equal(sidebar.includes('href="/admin/hotspot/vouchers/cleanup"'), false,
-    "cleanup is a deep link, not a sidebar item");
+  assert.match(sidebar, /data-key="hotspot_generate_print">Generate &amp; Print</);
+  assert.match(sidebar, /data-key="vouchers_cleanup">Vouchers &amp; Cleanup</);
+  assert.equal(sidebar.includes('href="/admin/hotspot/vouchers/cleanup"'), true,
+    "Vouchers & Cleanup is a clean Hotspot sidebar item");
+  assert.equal(sidebar.includes('href="/admin/hotspot/sales"'), false,
+    "Hotspot sales is consolidated under Accounts & Expenses -> Income / Revenue");
+  assert.equal(sidebar.includes('href="/admin/reports/hotspot-revenue"'), false,
+    "Hotspot revenue is consolidated under Accounts & Expenses -> Income / Revenue");
   assert.equal(sidebar.includes('href="/admin/hotspot/add-user"'), false,
     "add user is a button, not a sidebar item");
   const links = [...new Set([...sidebar.matchAll(/href="(\/admin[^"#?]*)"/g)].map((m) => m[1]))];

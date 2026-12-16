@@ -63,7 +63,7 @@
       return validHashes[h] ? '/admin/accounts' + h : '/admin/accounts#dashboard';
     }
     if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
-    if (p === '/admin/reports/collection' || p === '/reports/collection') return '/admin/accounts#revenue';
+    if (p === '/admin/reports/collection' || p === '/reports/collection' || p === '/admin/reports/hotspot-revenue' || p === '/admin/hotspot/sales') return '/admin/accounts#revenue';
     if (p === '/admin/reports/vat-return' || p === '/reports/vat-return') return '/admin/accounts#vat-return';
     if (p === '/admin/reports/expenses' || /^\/admin\/expenses\//.test(p)) return '/admin/accounts#expenses';
     if (p === '/admin/reports/cash-handovers') return '/admin/accounts#handover';

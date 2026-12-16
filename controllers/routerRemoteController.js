@@ -9,7 +9,9 @@ const service = require("../services/routerRemoteService");
 const { audit } = require("../services/auditService");
 
 function tenantIdOf(req) {
-  return Number(req.tenantId || req.session?.tenantId || 1) || 1;
+  const id = Number(req?.tenantId || req?.tenant?.id || req?.session?.tenantId || require("../services/tenantContext").getCurrentTenantId());
+  if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error("tenant_id is required."), { statusCode: 400 });
+  return id;
 }
 
 // requireCustomerOwnership already resolved id-or-username to the row.

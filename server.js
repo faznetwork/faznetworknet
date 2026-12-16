@@ -84,7 +84,6 @@ app.use(cors({
 
 // Render liveness probe intentionally runs before session, PostgreSQL, branding, and other middleware.
 // It only confirms that the Node.js process can answer HTTP requests; database health is checked separately.
-app.get("/favicon.ico",async(req,res)=>{try{const b=await appSettingsService.getBrandSettings().catch(()=>({}));const url=String(b.favicon_url||b.logo_url||"").trim();res.set("Cache-Control","public, max-age=86400");if(url&&!/^data:/i.test(url)&&!/brand-media/.test(url))return res.redirect(302,url);const initials=String(b.brand_initials||appSettingsService.brandInitials(b.company_name||"N")||"N").slice(0,2);const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0a3d2e"/><text x="32" y="42" font-family="Arial,sans-serif" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">'+initials.replace(/[<>&"]/g,"")+'</text></svg>';return res.status(200).type("image/svg+xml").send(svg);}catch(_){return res.status(204).end();}});
 app.get("/healthz",(req,res)=>res.status(200).json({status:"ok",uptime:process.uptime(),timestamp:new Date().toISOString()}));
 const sessionMiddleware=session({
   store:new pgSession({
@@ -212,6 +211,7 @@ app.use(express.static(path.join(__dirname,"public"),{
 app.use(sessionMiddleware);
 app.use(require("./middleware/auditMutations").auditMutations);
 app.use(tenantResolver);
+app.get("/favicon.ico",async(req,res)=>{try{const b=await appSettingsService.getBrandSettings().catch(()=>({}));const url=String(b.favicon_url||b.logo_url||"").trim();res.set("Cache-Control","public, max-age=86400");if(url&&!/^data:/i.test(url)&&!/brand-media/.test(url))return res.redirect(302,url);const initials=String(b.brand_initials||appSettingsService.brandInitials(b.company_name||"N")||"N").slice(0,2);const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0a3d2e"/><text x="32" y="42" font-family="Arial,sans-serif" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">'+initials.replace(/[<>&"]/g,"")+'</text></svg>';return res.status(200).type("image/svg+xml").send(svg);}catch(_){return res.status(204).end();}});
 // The RouterOS OLT collector posts JSON with a Content-Type Express does
 // not always recognise as JSON, so capture its raw body here (before the
 // global parsers) and let the OLT route parse it leniently.
@@ -335,7 +335,8 @@ app.get("/admin/reports/usage",requireRole(["super_admin","tenant_admin","admin"
 app.get("/admin/reports/collection",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#revenue"));
 app.get("/reports/collection",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#revenue"));
 app.get("/admin/reports/due",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
-app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
+app.get("/admin/reports/hotspot-revenue",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#revenue"));
+app.get("/admin/hotspot/sales",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#revenue"));
 app.get("/admin/reports/expenses",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#expenses"));
 app.get("/admin/reports/growth-churn",requireRole(["super_admin","admin"]),(req,res)=>res.render("reports",adminShellLocals(req,brandTitle(req,res,"Reports"))));
 app.get("/admin/reports/vat-return",requireRole(["super_admin","tenant_admin","admin"]),(req,res)=>res.redirect(302,"/admin/accounts#vat-return"));

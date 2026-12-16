@@ -21,7 +21,7 @@ function normalizeFilter(value){const filter=String(value||"all").trim().toLower
 function validityMs(value){const m=String(value||"").trim().match(/^(\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks)$/i);if(!m)return 0;const n=Number(m[1]),u=m[2].toLowerCase();const unit=u.startsWith("s")?1000:u.startsWith("m")?60000:u.startsWith("h")?3600000:u.startsWith("w")?604800000:86400000;return n*unit;}
 function voucherValidUntil(createdAt,validity){const ms=validityMs(validity);return ms?new Date(new Date(createdAt).getTime()+ms):null;}
 function hotspotExpiryComment(validity){const ms=validityMs(validity);if(!ms)return "";return "Exp: "+new Date(Date.now()+ms+6*60*60*1000).toISOString().slice(0,10);}
-async function page(req,res){res.render("hotspot",{title:"Hotspot Vouchers",page:"hotspot"});}
+async function page(req,res){if(String(req.get?.("accept")||req.headers?.accept||"").includes("application/json"))return res.json({success:true,redirect:"/admin/hotspot/dashboard"});return res.redirect(302,"/admin/hotspot/dashboard");}
 async function readProfileMetadata(){const tid=require("../services/tenantContext").getCurrentTenantId();const raw=tid>1?await require("../services/appSettings").getSetting("hotspot_profile_metadata",tid):(await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1")).rows?.[0]?.value;try{const v=JSON.parse(raw||"{}");return v&&typeof v==="object"&&!Array.isArray(v)?v:{};}catch(_){return {};}}
 async function ensureCalendarProfile(profile, routerProfile, profileValidity) {
   const existing = String(routerProfile?.raw?.["on-login"] || "");
@@ -860,11 +860,11 @@ async function dashboardMetrics(req,res){
       db.query(`SELECT
         COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers,
         COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_subscribers,
-        COUNT(*) FILTER (WHERE status='expired')::int AS expired_vouchers,
+        COUNT(*) FILTER (WHERE status='expired' OR (status='active' AND expires_at IS NOT NULL AND expires_at<=NOW()))::int AS expired_vouchers,
         COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending,
         COUNT(*) FILTER (WHERE status='active' AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '1 hour')::int AS expiring_soon
         FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`,[tenantId]),
-      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.tenant_id=$1 AND t.status IN ('processed','PAID') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id AND v.tenant_id=$1)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka')",[tenantId])
+      db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.tenant_id=$1 AND LOWER(t.status) IN ('processed','paid') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id AND v.tenant_id=$1)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka')",[tenantId])
     ]);
     const onlineNow=(Array.isArray(activeSessions)?activeSessions:[]).filter(x=>String(x?.username||x?.user||"").trim().toLowerCase()!=="default-trial").length;
     const c=counts.rows?.[0]||{};
@@ -874,7 +874,7 @@ async function dashboardMetrics(req,res){
 async function voucherStats(req,res){
  try{
   const result=await db.query(
-   "SELECT COUNT(*)::int AS total_vouchers, COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers, COUNT(*) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_vouchers, COUNT(*) FILTER (WHERE status='expired')::int AS expired_vouchers, COUNT(*) FILTER (WHERE first_login_at IS NOT NULL)::int AS used_vouchers, COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending FROM hotspot_vouchers WHERE tenant_id=$1",
+   "SELECT COUNT(*)::int AS total_vouchers, COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers, COUNT(*) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_vouchers, COUNT(*) FILTER (WHERE status='expired' OR (status='active' AND expires_at IS NOT NULL AND expires_at<=NOW()))::int AS expired_vouchers, COUNT(*) FILTER (WHERE first_login_at IS NOT NULL)::int AS used_vouchers, COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')",
    [Number(require("../services/tenantContext").getCurrentTenantId())||1]
   );
   const row=result.rows?.[0]||{};
@@ -955,10 +955,10 @@ async function voucherSales(req,res){
    "SELECT t.id AS transaction_id,t.channel,t.trx_id,t.sender_phone,t.amount,t.status,t.matched_username,t.created_at,"+
    "COALESCE((SELECT COUNT(DISTINCT COALESCE(hp.voucher_id,v.id))::int FROM hotspot_voucher_payments hp LEFT JOIN hotspot_vouchers v ON v.transaction_id=t.id OR v.id=hp.voucher_id WHERE hp.transaction_id=t.id OR v.transaction_id=t.id),0)::int AS voucher_count,true AS voucher_count_known,"+
    transactionCategorySql("t")+" AS subscriber_type "+
-   "FROM transactions t WHERE t.status IN ('processed','PAID') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) "+
+   "FROM transactions t WHERE LOWER(t.status) IN ('processed','paid') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) "+
    "UNION ALL SELECT a.transaction_id,a.channel,a.trx_id,a.sender_phone,a.amount,a.status,a.matched_username,a.created_at,COALESCE(a.voucher_count,0)::int AS voucher_count,(a.voucher_count IS NOT NULL) AS voucher_count_known,"+
    "COALESCE(a.subscriber_type,CASE a.sale_type WHEN 'online_mfs' THEN 'mfs' WHEN 'scratch_card' THEN 'scratch_voucher' WHEN 'manual' THEN 'admin_voucher' ELSE 'other' END) AS subscriber_type "+
-   "FROM hotspot_voucher_sales_archive a WHERE a.status IN ('processed','PAID') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id))";
+   "FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id))";
   const [summary,rows]=await Promise.all([
    db.query(salesCte+" SELECT COALESCE(SUM(voucher_count),0)::int AS total_vouchers_sold,COUNT(*)::int AS matched_transactions,COALESCE(SUM(amount),0)::numeric(12,2) AS total_amount,BOOL_AND(voucher_count_known) AS voucher_count_complete FROM sales WHERE TRUE"+dateFilter+categoryFilter,params),
    db.query(salesCte+" SELECT channel,trx_id,sender_phone,amount,status,matched_username,created_at,subscriber_type FROM sales WHERE TRUE"+dateFilter+categoryFilter+" ORDER BY created_at DESC,transaction_id DESC LIMIT 500",params)

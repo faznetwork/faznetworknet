@@ -33,10 +33,12 @@ function issueConnectionVerification(input, handshake, tenantId) {
   const token = crypto.randomBytes(32).toString('base64url');
   // P2-24: bind the token to the issuing tenant. A token issued in one
   // workspace must never authorize a device save in another.
+  const tid = Number(tenantId || require('../services/tenantContext').getCurrentTenantId());
+  if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error('tenant_id is required.'), { statusCode: 400 });
   connectionVerifications.set(token, {
     fingerprint: connectionFingerprint(input),
     handshake,
-    tenantId: Number(tenantId) || 1,
+    tenantId: tid,
     expiresAt: now + CONNECTION_VERIFICATION_TTL_MS
   });
   while (connectionVerifications.size > 256) {
@@ -50,9 +52,11 @@ function consumeConnectionVerification(input, tokenValue, tenantId) {
   if (!token) return null;
   const verification = connectionVerifications.get(token);
   connectionVerifications.delete(token);
+  const tid = Number(tenantId || require('../services/tenantContext').getCurrentTenantId());
   if (!verification || verification.expiresAt <= Date.now() ||
       verification.fingerprint !== connectionFingerprint(input) ||
-      Number(verification.tenantId || 1) !== (Number(tenantId) || 1)) {
+      !Number.isSafeInteger(tid) || tid < 1 ||
+      Number(verification.tenantId) !== tid) {
     throw Object.assign(
       new Error('The successful connection test expired or the router settings changed. Test the current settings again before saving.'),
       { statusCode: 409, errorCode: 'CONNECTION_TEST_REQUIRED' }
@@ -349,7 +353,8 @@ exports.activateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const activated = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
+      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const target = await client.query(
         "SELECT id,api_type FROM router_devices WHERE id=$1 FOR UPDATE",
         [id]
@@ -406,7 +411,8 @@ exports.deactivateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const result = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
+      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const updated = await client.query(
         "UPDATE router_devices SET is_active=FALSE,updated_at=NOW() " +
         "WHERE id=$1 AND api_type='native_api' RETURNING id,is_active",
@@ -445,7 +451,8 @@ exports.deleteDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const deleted = await db.withTransaction(async client => {
-      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [Number(req.tenantId) || 1]);
+      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const target = await client.query(
         "SELECT id,is_active FROM router_devices WHERE id=$1 FOR UPDATE",
         [id]
@@ -667,7 +674,7 @@ exports.backupSavedDevice = async (req, res) => {
       runtime,
       backupType: 'manual',
       createdBy: actor,
-      tenantId: Number(req.tenantId) || 1,
+      tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()),
       companyName: String(brand.company_name || '').trim()
     });
     return res.status(201).set('Cache-Control', 'no-store').json({
@@ -687,7 +694,7 @@ exports.listSavedDeviceBackups = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const backupService = require('../services/routerBackupService');
-    const backups = await backupService.listBackupsForRouter(id, { limit: 30, tenantId: Number(req.tenantId) || 1 });
+    const backups = await backupService.listBackupsForRouter(id, { limit: 30, tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()) });
     return res.set('Cache-Control', 'no-store').json({ success: true, backups });
   } catch (error) {
     return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
@@ -701,7 +708,7 @@ exports.downloadDeviceBackup = async (req, res) => {
   try {
     const backupId = positiveId(req.params.backupId);
     const backupService = require('../services/routerBackupService');
-    const file = await backupService.getDecryptedBackup(backupId, { tenantId: Number(req.tenantId) || 1 });
+    const file = await backupService.getDecryptedBackup(backupId, { tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()) });
     if (!file) return res.status(404).json({ success: false, message: 'Backup record not found.' });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');

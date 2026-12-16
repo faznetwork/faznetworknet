@@ -51,8 +51,13 @@ const DEFAULTS={
  theme_color:"",totp_policy:"optional",
 };
 const tenantCaches=new Map();
+function resolveSettingsTenantId(explicitTenantId=null){
+ const id=Number(explicitTenantId||tenantContext.getTenantId());
+ if(!Number.isSafeInteger(id)||id<1)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
+ return id;
+}
 function getCacheEntry(tenantId){
- const key=Number(tenantId)||1;
+ const key=resolveSettingsTenantId(tenantId);
  let entry=tenantCaches.get(key);
  if(!entry){entry={cached:null,expiresAt:0,refreshPromise:null};tenantCaches.set(key,entry);}
  return entry;
@@ -113,7 +118,7 @@ function normalize(map){
 }
 async function queryWithTimeout(promise,ms){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Settings lookup timed out.")),ms);})]);}finally{if(timer)clearTimeout(timer);}}
 async function load(force=false,explicitTenantId=null){
- const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const tenantId=resolveSettingsTenantId(explicitTenantId);
  const entry=getCacheEntry(tenantId);
  if(!force&&entry.cached&&Date.now()<entry.expiresAt)return entry.cached;
  if(entry.refreshPromise)return entry.refreshPromise;
@@ -183,7 +188,7 @@ async function load(force=false,explicitTenantId=null){
 }
 function invalidate(explicitTenantId=null){
  if(explicitTenantId==="all"){for(const e of tenantCaches.values())e.expiresAt=0;return;}
- const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const tenantId=resolveSettingsTenantId(explicitTenantId);
  const entry=tenantCaches.get(tenantId);
  if(entry)entry.expiresAt=0;
 }
@@ -195,7 +200,7 @@ async function getBrandSettings(explicitTenantId=null){const s=await load(false,
  btrc_license_number:s.btrc_license_number,vat_registration_number:s.vat_registration_number||"",footer_copyright:s.footer_copyright
 };}
 async function getSetting(key,explicitTenantId=null,client=null){
- const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const tenantId=resolveSettingsTenantId(explicitTenantId);
  const q=client||db;
  if(tenantId>1){
   const r=await q.query("SELECT value FROM tenant_settings WHERE tenant_id=$1 AND key=$2 LIMIT 1",[tenantId,key]);
@@ -205,7 +210,7 @@ async function getSetting(key,explicitTenantId=null,client=null){
  return r.rows?.[0]?.value??null;
 }
 async function getSettingsMap(keys,explicitTenantId=null,client=null){
- const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const tenantId=resolveSettingsTenantId(explicitTenantId);
  const q=client||db;
  const list=Array.isArray(keys)?keys:[keys];
  const r=tenantId>1
@@ -214,7 +219,7 @@ async function getSettingsMap(keys,explicitTenantId=null,client=null){
  return Object.fromEntries((r.rows||[]).map(row=>[row.key,row.value]));
 }
 async function upsertSetting(key,value,explicitTenantId=null,client=null){
- const tenantId=Number(explicitTenantId||tenantContext.getTenantId()||1);
+ const tenantId=resolveSettingsTenantId(explicitTenantId);
  const q=client||db;
  if(tenantId>1){
   await q.query("INSERT INTO tenant_settings(tenant_id,key,value,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(tenant_id,key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[tenantId,key,String(value??"")]);

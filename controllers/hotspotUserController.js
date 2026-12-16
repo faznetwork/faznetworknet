@@ -111,13 +111,19 @@ async function list(req, res) {
     const filter = String(req.query.filter || "all").trim().toLowerCase();
     const allowed = new Set(["all", "online", "active", "offline", "expired"]);
     if (!allowed.has(filter)) return error(res, 400, "Invalid Hotspot subscriber filter.");
+    const seenActiveMac = new Set();
     const filtered = users.filter(user => {
       if (filter === "online") return user.is_online && user.status !== "expired";
       if (filter === "expired") return user.status === "expired";
-      if (filter === "active") return !user.is_online && user.db_status === "active" &&
-        (!user.expires_at || new Date(user.expires_at).getTime() > now);
-      if (filter === "offline") return !user.is_online;
-      return true;
+      if (filter === "active") {
+        if (user.db_status !== "active" || (user.expires_at && new Date(user.expires_at).getTime() <= now)) return false;
+        const key = lower(user.mac_address || user.username);
+        if (key && seenActiveMac.has(key)) return false;
+        if (key) seenActiveMac.add(key);
+        return true;
+      }
+      if (filter === "offline") return !user.is_online && user.db_status !== "unused";
+      return user.db_status !== "unused";
     });
     return res.set("Cache-Control", "no-store").json({
       success: true, filter, count: filtered.length, users: filtered,

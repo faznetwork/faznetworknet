@@ -99,14 +99,13 @@
                 </button>
                 <ul class="submenu">
                     <li><a href="/admin/hotspot/dashboard" data-view-target="view-hotspot-dashboard"><span data-key="hotspot_dashboard">Dashboard</span></a></li>
-                    <li><a href="/admin/hotspot/users/active"><span data-key="hotspot_live_online">Live Online</span></a></li>
-                    <li><a href="/admin/hotspot/users/all"><span data-key="hotspot_subscribers">Subscribers</span></a></li>
-                    <li><a href="/admin/hotspot/vouchers/generate"><span data-key="hotspot_vouchers">Vouchers</span></a></li>
-                    <li><a href="/admin/hotspot/sales"><span data-key="hotspot_sales_revenue">Sales &amp; Revenue</span></a></li>
-                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Captive Portal</span></a></li>
-                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
-                    <li><a href="/admin/hotspot/profiles"><span data-key="hotspot_profiles">Profiles</span></a></li>
+                    <li><a href="/admin/hotspot/users/all"><span data-key="hotspot_all_users_menu">All Hotspot Users</span></a></li>
+                    <li><a href="/admin/hotspot/users/active"><span data-key="hotspot_active_sessions">Active Sessions</span></a></li>
+                    <li><a href="/admin/hotspot/profiles"><span data-key="hotspot_profiles_packages">Profiles &amp; Packages</span></a></li>
                     <li><a href="/admin/hotspot/server-profiles"><span data-key="hotspot_server_profiles">Server Profiles</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/generate"><span data-key="hotspot_generate_print">Generate &amp; Print</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/cleanup"><span data-key="vouchers_cleanup">Vouchers &amp; Cleanup</span></a></li>
+                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal_menu">Hotspot Captive Portal</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
@@ -131,7 +130,7 @@
                     <li><a href="/admin/manage-customer-router?mode=app"><i class="bi bi-phone me-2"></i><span data-key="faz_care_app">FAZ Care App</span></a></li>
                 </ul>
             </li>
-            <li class="menu-item" data-rbac-roles="super_admin,admin">
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
                 <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
                     <i class="bi bi-diagram-3"></i> <span data-key="olt_management">OLT Management</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>

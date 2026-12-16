@@ -160,10 +160,12 @@ router.post('/remote-router/admin/code', adminOnly, async (req, res) => {
 });
 router.get('/remote-router/admin/code/:sessionId/status', adminOnly, async (req, res) => {
   try {
+    const sid = Number(req.params.sessionId);
+    if (!Number.isSafeInteger(sid) || sid < 1) return res.status(400).json({ success: false, message: 'Invalid session ID' });
     await svc.cleanupExpired();
     const db = require('../db');
     const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
-      FROM remote_router_sessions WHERE tenant_id=$1 AND id=$2 LIMIT 1`, [tenantOf(req), Number(req.params.sessionId)]);
+      FROM remote_router_sessions WHERE tenant_id=$1 AND id=$2 LIMIT 1`, [tenantOf(req), sid]);
     const s = r.rows[0] || null;
     if (!s) return res.status(404).json({ success: false, message: 'Session not found' });
     res.json({ success: true, session: s, code: s.code_6digit, code_6digit: s.code_6digit,
@@ -173,12 +175,14 @@ router.get('/remote-router/admin/code/:sessionId/status', adminOnly, async (req,
 });
 router.post('/remote-router/admin/code/:sessionId/stop', adminOnly, async (req, res) => {
   try {
+    const sid = Number(req.params.sessionId);
+    if (!Number.isSafeInteger(sid) || sid < 1) return res.status(400).json({ success: false, message: 'Invalid session ID' });
     const db = require('../db');
     const r = await db.query(`UPDATE remote_router_sessions SET status='stopped',stopped_by=$1,ended_at=NOW()
       WHERE tenant_id=$2 AND id=$3 AND status IN ('pending','active') RETURNING id`,
-      [req.session?.adminUser || 'admin', tenantOf(req), Number(req.params.sessionId)]);
+      [req.session?.adminUser || 'admin', tenantOf(req), sid]);
     for (const row of r.rows) svc.closeTunnel(row.id, 'admin-stopped');
-    await audit(req, { action: 'REMOTE_ROUTER_STOPPED', resourceType: 'remote_router_session', resourceId: req.params.sessionId, details: { stopped: r.rows.length, global: true } });
+    await audit(req, { action: 'REMOTE_ROUTER_STOPPED', resourceType: 'remote_router_session', resourceId: sid, details: { stopped: r.rows.length, global: true } });
     res.json({ success: true, stopped: r.rows.length });
   } catch (e) { fail(res, e); }
 });
@@ -471,33 +475,6 @@ async function proxyThroughTunnel(req, res, ref, deps = {}) {
           Object.entries(out.headers || {}).find(([k]) => String(k).toLowerCase() === 'www-authenticate')?.[1]);
       }
     }
-    // TEMP diagnostic (401 login loop): redacted auth evidence only —
-    // scheme + digest uri + www-authenticate, never the secret itself.
-    // Written to admin_audit_logs so Render traffic is readable from DB.
-    try {
-      const schemeOf = (v) => (v ? String(v).trim().split(/\s+/)[0] : null);
-      const uriOf = (v) => { const m = String(v || '').match(/uri="([^"]*)"/i); return m ? m[1] : null; };
-      const respHeaders = {};
-      for (const [k, v] of Object.entries(out.headers || {})) respHeaders[String(k).toLowerCase()] = v;
-      if (Number(out.status) === 401 || req.headers.authorization || req.method === 'POST') {
-        const diag = {
-          method: req.method, path, status: Number(out.status) || null,
-          req_auth_present: Boolean(req.headers.authorization),
-          req_auth_scheme: schemeOf(req.headers.authorization),
-          req_auth_uri: uriOf(req.headers.authorization),
-          sent_auth_scheme: schemeOf(headers.authorization),
-          sent_auth_uri: uriOf(headers.authorization),
-          www_authenticate: respHeaders['www-authenticate'] || null,
-          set_cookie_names: [].concat(respHeaders['set-cookie'] || []).map((c) => String(c).split('=')[0]),
-          req_cookie_names: String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')[0]).filter(Boolean),
-          content_type: respHeaders['content-type'] || null,
-          location: respHeaders.location || null,
-        };
-        console.log('[REMOTE-DIAG]', JSON.stringify(diag));
-        audit(req, { action: 'REMOTE_ROUTER_DIAG', resourceType: 'remote_router_session',
-          resourceId: session.id, tenantId: session.tenant_id, details: diag }).catch(() => {});
-      }
-    } catch (_) {}
     if (req.method === 'GET') storeAsset(session.id, path, out);
     const outHeaders = svc.sanitizeRelayHeaders(out.headers || {});
     for (const [k, v] of Object.entries(outHeaders)) {

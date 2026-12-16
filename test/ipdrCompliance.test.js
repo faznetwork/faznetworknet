@@ -130,8 +130,8 @@ test("buildSearchWhere handles IP, MAC, username, serviceType, status, and date 
   assert.match(whereSql, /LOWER\(l\.username\) LIKE \$3/);
   assert.match(whereSql, /l\.framed_ip ILIKE \$4/);
   assert.match(whereSql, /l\.calling_station_id = \$5/);
-  assert.match(whereSql, /l\.started_at >= \$6::date/);
-  assert.match(whereSql, /l\.started_at < \(\$7::date \+ INTERVAL '1 day'\)/);
+  assert.match(whereSql, /l\.started_at >= \(\$6::date::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
+  assert.match(whereSql, /l\.started_at < \(\(\$7::date \+ INTERVAL '1 day'\)::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
   assert.deepEqual(params, ["pppoe", "closed", "%rahim%", "103.54.37.%", "AA:BB:CC:DD:EE:FF", "2026-12-01", "2026-12-10"]);
 });
 

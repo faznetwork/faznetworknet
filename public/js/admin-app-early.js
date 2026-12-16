@@ -1124,7 +1124,7 @@
         function renderHotspotTable(data,mode,titleKey){
  const users=Array.isArray(data.users)?data.users:[];
  if(mode==='active'){
-  const rows=users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td><strong>'+escapeHtml(u.user||u.username||'-')+'</strong></td><td>'+escapeHtml(u.address||u.ip||'-')+'</td><td>'+escapeHtml(u.macAddress||u.mac_address||'-')+'</td><td>'+escapeHtml(u.uptime||'-')+'</td><td>'+formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)+'</td><td><button class="btn btn-sm btn-outline-warning" disabled title="RouterOS sessions are intentionally untouched during this rebuild">Kick disabled</button></td></tr>').join('');
+  const rows=users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td><strong>'+escapeHtml(u.user||u.username||'-')+'</strong></td><td>'+escapeHtml(u.address||u.ip||'-')+'</td><td>'+escapeHtml(u.macAddress||u.mac_address||'-')+'</td><td>'+escapeHtml(u.uptime||'-')+'</td><td>'+formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)+'</td><td><button class="btn btn-sm btn-outline-danger" onclick="kickHotspotSession(\''+escapeHtml(u.id||u.sessionId||'')+'\',\''+escapeHtml(u.user||u.username||'')+'\')">Disconnect</button></td></tr>').join('');
   appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+' <span class="badge bg-success">'+users.length+'</span><button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div><div class="table-responsive"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No active Hotspot sessions.</td></tr>')+'</tbody></table></div></div></section>');
   return;
  }
@@ -1132,7 +1132,7 @@
 }
 async function kickHotspotSession(id, username) {
             if(!id && !username) return;
-            if(!confirm('Disconnect is disabled during the safety-scoped Subscriber 360 rebuild. RouterOS sessions remain untouched.')) return;
+            if(!confirm('Disconnect '+(username||'this active Hotspot session')+'?')) return;
             try {
                 await jsonFetch('/api/hotspot/users/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,username:username})});
                 await refreshHotspotCurrent();

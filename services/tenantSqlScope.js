@@ -486,7 +486,24 @@ function scopeSqlForTenant(rawSql, tenantId) {
     scoped = scopeUpdate(masked, tid);
   } else if (/^\s*DELETE\s+FROM\b/i.test(masked)) {
     scoped = scopeDelete(masked, tid);
-  } else if (/^\s*(SELECT|WITH)\b/i.test(masked)) {
+  } else if (/^\s*WITH\b/i.test(masked)) {
+    const topUpdate = findTopLevelKeyword(masked, /^UPDATE\b/i, 4);
+    const topDelete = findTopLevelKeyword(masked, /^DELETE\s+FROM\b/i, 4);
+    const topInsert = findTopLevelKeyword(masked, /^INSERT\s+INTO\b/i, 4);
+    if (topUpdate) {
+      scoped = wrapFromAndJoinTables(masked.slice(0, topUpdate.index), tid) + scopeUpdate(masked.slice(topUpdate.index), tid);
+    } else if (topDelete) {
+      scoped = wrapFromAndJoinTables(masked.slice(0, topDelete.index), tid) + scopeDelete(masked.slice(topDelete.index), tid);
+    } else if (topInsert) {
+      scoped = wrapFromAndJoinTables(masked.slice(0, topInsert.index), tid) + scopeInsert(masked.slice(topInsert.index), tid);
+    } else if (/\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i.test(masked)) {
+      scoped = scopeSelectForUpdate(masked, tid);
+    } else if (findTopLevelKeyword(masked, /^GROUP\s+BY\b/i, 0)) {
+      scoped = scopeSelectWithGroupBy(masked, tid);
+    } else {
+      scoped = wrapFromAndJoinTables(masked, tid);
+    }
+  } else if (/^\s*SELECT\b/i.test(masked)) {
     if (/\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i.test(masked)) {
       scoped = scopeSelectForUpdate(masked, tid);
     } else if (findTopLevelKeyword(masked, /^GROUP\s+BY\b/i, 0)) {

@@ -30,7 +30,7 @@ test("expired subscribers are never reported online and remain available in Expi
   const onlineFilter=await invoke("online");
   assert.deepEqual(onlineFilter.users.map(user=>user.id),[9002]);
   const activeFilter=await invoke("active");
-  assert.deepEqual(activeFilter.users.map(user=>user.id),[]);
+  assert.deepEqual(activeFilter.users.map(user=>user.id),[9002]);
  } finally {
   db.query=originalQuery;
   mikrotik.getActiveHotspotSessions=originalSessions;

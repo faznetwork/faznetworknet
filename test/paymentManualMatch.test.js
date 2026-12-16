@@ -127,7 +127,7 @@ test("manual PPPoE match normalizes Date expiry before renewal validation and Ro
   assert.equal(seen.router,1,"RouterOS secret should be updated after expiry normalization");
   assert.equal(seen.updates.length,2);
   assert.equal(seen.updates[0].params[3],"2030-11-25");
-  assert.equal(seen.updates[1].params[2],"2030-11-25");
+  assert.equal(seen.updates[1].params[1],"2030-11-25");
  }finally{
   db.query=oldQuery;db.withTransaction=oldTransaction;mikrotik.updateSecret=oldUpdate;mikrotik.kickActiveUser=oldKick;notifications.dispatchNow=oldDispatchNow;notifications.dispatchNotification=oldDispatch;
  }

@@ -65,11 +65,12 @@ async function recordHotspotVoucherSale(query, {
     return { recorded: false, reason: "already_recorded", transactionId: existing.rows[0].transaction_id, trxId };
   }
 
+  const normalizedChannel = String(channel || "cash").trim().toLowerCase() || "cash";
   const inserted = await query(
     "INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by,tenant_id) " +
-    "VALUES('cash',$1::text,NULLIF($2::text,''),$3::numeric,'PAID',$4::text,$5::text,TRUE,'manual_hotspot',$6::text,NOW(),$7::text,$8::integer) " +
+    "VALUES($9::text,$1::text,NULLIF($2::text,''),$3::numeric,'PAID',$4::text,$5::text,TRUE,'manual_hotspot',$6::text,NOW(),$7::text,$8::integer) " +
     "ON CONFLICT (trx_id) DO NOTHING RETURNING id,trx_id",
-    [trxId, phone || "", amount, matchedUsername || "", rawSms || "", saleType, claimedBy || (saleType + ":" + id), tid]
+    [trxId, phone || "", amount, matchedUsername || "", rawSms || "", saleType, claimedBy || (saleType + ":" + id), tid, normalizedChannel]
   );
   let transactionId = inserted.rows?.[0]?.id || null;
   if (!transactionId) {

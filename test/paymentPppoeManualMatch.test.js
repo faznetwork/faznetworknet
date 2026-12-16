@@ -56,7 +56,7 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
   assert.ok(!updateCall.options.comment.includes("01712345678"),"no phone in the renewal comment");
   const pppoeUpdate=calls.find(call=>call.transactional&&call.sql.startsWith("UPDATE pppoe_users SET profile="));
   assert.ok(pppoeUpdate,"renewal must persist the PPPoE record");
-  assert.equal(pppoeUpdate.params[3],"EXP: "+res.body.expiration,"the stored PPPoE comment must be EXP-only too");
+  assert.equal(pppoeUpdate.params[2],"EXP: "+res.body.expiration,"the stored PPPoE comment must be EXP-only too");
   assert.ok(calls.some(call=>call.router==="kickActiveUser"&&call.username==="customer-10006"));
   assert.ok(calls.some(call=>call.transactional&&call.sql.startsWith("UPDATE customers SET package_name=")));
   assert.ok(calls.some(call=>call.transactional&&call.sql.startsWith("UPDATE transactions SET status='PAID'")));

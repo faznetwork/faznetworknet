@@ -51,7 +51,7 @@ async function dashboard(req, res) {
            FROM transactions t
            LEFT JOIN LATERAL (SELECT hp.transaction_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id AND hp.tenant_id=t.tenant_id LIMIT 1) hp ON TRUE
           WHERE t.tenant_id=$1
-            AND t.status IN ('processed','PAID')
+            AND LOWER(t.status) IN ('processed','paid')
             AND t.matched_username IS NOT NULL
             AND t.amount > 0
             AND COALESCE(t.claim_flow,'') <> 'wallet'

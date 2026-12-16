@@ -2853,7 +2853,6 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
         }
         function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
         document.getElementById('hotspotProfilesRefreshBtn')?.addEventListener('click',loadHotspotProfileSettings);
-        setInterval(function(){const view=document.getElementById('view-hotspot-webhook');if(view&&view.style.display!=='none'&&!document.hidden)loadHotspotProfileSettings();},15000);
 
         document.getElementById('paymentWebhookSettingsForm')?.addEventListener('submit',async function(event){event.preventDefault();const btn=document.getElementById('paymentWebhookSaveBtn'),result=document.getElementById('paymentWebhookSettingsResult');if(btn)btn.disabled=true;if(result){result.className='small mt-3 text-muted';result.textContent='Saving settings...';}try{const payload={webhookUrl:document.getElementById('paymentWebhookUrl')?.value.trim()||'',webhookSecret:document.getElementById('paymentWebhookSecret')?.value||'',webhookEnabled:Boolean(document.getElementById('paymentWebhookEnabled')?.checked)};const response=await fetch('/api/settings/hotspot-webhook',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload),cache:'no-store'});let data={};try{data=await response.json();}catch(_){}if(!response.ok||data.success===false)throw new Error(data.error||data.message||'Unable to save settings.');if(result){result.className='small mt-3 text-success fw-semibold';result.textContent=data.message||'Webhook settings saved successfully.';}hotspotWebhookSettingsLoaded=true;if(document.getElementById('paymentWebhookSecret'))document.getElementById('paymentWebhookSecret').value='';}catch(error){if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=error.message||'Unable to save settings.';}}finally{if(btn)btn.disabled=false;}});
 
@@ -2895,11 +2894,7 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                     clearInterval(trafficTimer);
                     trafficTimer = null;
                 }
-                if (target === 'all-customer') {
-                    fetchCustomers();
-                } else if (target === 'payments') {
-                    fetchPayments(currentPaymentChannel);
-                } else if (target === 'general-settings') {
+                if (target === 'view-general-settings') {
                     loadGeneralSettings();
                 }
             }
@@ -3602,8 +3597,9 @@ document.getElementById('systemBrandForm')?.addEventListener('submit',async e=>{
                         event.preventDefault();
                         const result = document.getElementById('rbacCreateUserResult');
                         const button = document.getElementById('rbacCreateUserBtn');
+                        const usernameInput = document.getElementById('rbacUsername');
                         const payload = {
-                            username:document.getElementById('rbacUsername')?.value || '',
+                            ...(usernameInput && usernameInput.value ? { username: usernameInput.value } : {}),
                             email:document.getElementById('rbacEmail')?.value || '',
                             role:currentStaffMode === 'sub-staff' || !currentAdminCanInvitePrivileged ? 'staff' : (document.getElementById('rbacRole')?.value || 'staff')
                         };
@@ -7193,6 +7189,12 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                         if (!iso && /^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
                             const parts = raw.split('/'); iso = parts[2] + '-' + parts[1] + '-' + parts[0];
                         }
+                        if (!iso && raw) {
+                            const parsed = new Date(raw);
+                            if (!Number.isNaN(parsed.getTime())) {
+                                iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(parsed);
+                            }
+                        }
                         if (!iso) return false;
                         const days = Math.round((Date.parse(iso + 'T00:00:00+06:00') - todayMs) / 86400000);
                         return filterType === 'expire_today_yesterday' ? days >= -1 && days <= 0 : days >= 0 && days <= 7;
@@ -8985,9 +8987,9 @@ function animateDashboardKpiValue(element,nextValue,formatter){
 function updateDashboardKpiValues(payload){
   const counts=payload.counts||{},totals=payload.rechargeTotals||{};
   const values={
-    'total-users':{value:counts.totalUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
-    'active-users':{value:counts.activeUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
-    'expired-users':{value:counts.expiredUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
+    'total-users':{value:counts.activeSubscribers??counts.totalUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
+    'active-users':{value:counts.onlineNow??counts.activeUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
+    'expired-users':{value:counts.unusedVouchers??0,format:n=>Math.round(n).toLocaleString('en-BD')},
     'recharge-today':{value:totals.today,format:dashboardMoney},
     'recharge-yesterday':{value:totals.yesterday,format:dashboardMoney},
     'recharge-last7days':{value:totals.last7days,format:dashboardMoney},
@@ -9152,7 +9154,7 @@ function bindDashboardBusinessCardActions(){
   });
 }
 
-async function pollBusinessOverview(){const view=document.getElementById('view-main-dashboard');if(document.hidden||!view||view.style.display==='none')return;const grid=document.getElementById('businessOverviewGrid');if(!grid)return;try{const d=await jsonFetch('/api/dashboard/business-overview',{cache:'no-store',timeout:10000});if(!d||d.success===false)throw new Error(d?.message||'Business metrics unavailable');const f=d.financial||{},c=d.customers||{},i=d.infrastructure||{},o=d.operations||{},money=v=>'৳ '+Number(v||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}),count=v=>Number(v||0).toLocaleString('en-BD');const values={monthlyIncome:money(f.monthlyIncome),yearlyIncome:money(f.yearlyIncome),todayCollection:money(f.todayCollection),outstandingDue:money(f.outstandingDue),activeHotspot:count(c.activeHotspot),activePppoe:count(c.activePppoe),activePops:count(i.activePops),activeResellers:count(i.activeResellers),activeStaff:count(i.activeStaff),expiringSoon:count(o.expiringSoon),openTickets:count(o.openTickets)};Object.entries(values).forEach(([key,value])=>{const node=grid.querySelector('[data-business-kpi="'+key+'"]');if(node)node.textContent=value;});const dueBadge=grid.querySelector('[data-business-badge="outstandingDue"]');if(dueBadge)dueBadge.textContent=count(f.dueAccounts)+' unpaid accounts';const hotspotBadge=grid.querySelector('[data-business-badge="activeHotspot"]');if(hotspotBadge)hotspotBadge.textContent=count(c.activeHotspot)+' active · '+count(c.totalHotspot)+' total';const pppoeBadge=grid.querySelector('[data-business-live="activePppoe"]');if(pppoeBadge)pppoeBadge.textContent=count(c.activePppoe)+' active · '+count(c.totalPppoe)+' total';safeSetText('businessOverviewUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());grid.setAttribute('aria-busy','false');}catch(error){safeSetText('businessOverviewUpdated','Metrics temporarily unavailable');console.warn('[Business Overview]',error.message||error);}}
+async function pollBusinessOverview(){const view=document.getElementById('view-main-dashboard');if(document.hidden||!view||view.style.display==='none')return;const grid=document.getElementById('businessOverviewGrid');if(!grid)return;try{const d=await jsonFetch('/api/dashboard/business-overview',{cache:'no-store',timeout:10000});if(!d||d.success===false)throw new Error(d?.message||'Business metrics unavailable');const f=d.financial||{},c=d.customers||{},i=d.infrastructure||{},o=d.operations||{},money=v=>'৳ '+Number(v||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}),count=v=>Number(v||0).toLocaleString('en-BD');const values={monthlyIncome:money(f.monthlyIncome),yearlyIncome:money(f.yearlyIncome),todayCollection:money(f.todayCollection),outstandingDue:money(f.outstandingDue),activeHotspot:count(c.activeHotspot),activePppoe:count(c.activePppoe),activePops:count(i.activePops),activeResellers:count(i.activeResellers),activeStaff:count(i.activeStaff),expiringSoon:count(o.expiringSoon),openTickets:count(o.openTickets)};Object.entries(values).forEach(([key,value])=>{const node=grid.querySelector('[data-business-kpi="'+key+'"]');if(node)node.textContent=value;});const dueBadge=grid.querySelector('[data-business-badge="outstandingDue"]');if(dueBadge)dueBadge.textContent=count(f.dueAccounts)+' unpaid accounts';const hotspotBadge=grid.querySelector('[data-business-badge="activeHotspot"]');if(hotspotBadge)hotspotBadge.textContent=count(c.activeHotspot)+' active · '+count(c.totalHotspot)+' total';const pppoeBadge=grid.querySelector('[data-business-badge="activePppoe"]');if(pppoeBadge)pppoeBadge.textContent=count(c.activePppoe)+' active · '+count(c.totalPppoe)+' total';safeSetText('businessOverviewUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());grid.setAttribute('aria-busy','false');}catch(error){safeSetText('businessOverviewUpdated','Metrics temporarily unavailable');console.warn('[Business Overview]',error.message||error);}}
 
 function oltRelativeTime(value){const ms=Date.parse(String(value||''));if(!Number.isFinite(ms))return '';const diff=Date.now()-ms;if(diff<0)return 'just now';const mins=Math.floor(diff/60000);if(mins<1)return 'just now';const days=Math.floor(mins/1440),hours=Math.floor((mins%1440)/60),rest=mins%60;if(days>0)return days+'d '+hours+'h ago';if(hours>0)return hours+'h '+rest+'m ago';return mins+' min ago';}
 // Live OLT status for the NOC dashboard. Non-blocking: on any failure the

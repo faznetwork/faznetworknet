@@ -2,7 +2,11 @@
 const ipam = require("../services/ipamService");
 const tenantContext = require("../services/tenantContext");
 
-function tenantId(req) { return Number(req.tenantId || tenantContext.getCurrentTenantId() || 1); }
+function tenantId(req) {
+  const id = Number(req?.tenantId || req?.tenant?.id || req?.session?.tenantId || tenantContext.getCurrentTenantId());
+  if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error("tenant_id is required."), { statusCode: 400 });
+  return id;
+}
 function fail(res, e) { return res.status(e.statusCode || 500).json({ success: false, message: e.message || "IPAM operation failed.", overlaps: e.overlaps || undefined }); }
 
 async function listSubnets(req, res) {

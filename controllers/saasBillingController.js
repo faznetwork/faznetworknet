@@ -23,9 +23,15 @@ async function rootSettings() {
   return tenantContext.runWithTenant(1, () => appSettings.getAllSettings());
 }
 
+function requireBillingTenantId(req) {
+  const id = Number(req?.tenantId || req?.tenant?.id || req?.session?.tenantId || tenantContext.getCurrentTenantId());
+  if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error("tenant_id is required."), { statusCode: 400 });
+  return id;
+}
+
 async function billingMe(req, res) {
   try {
-    const tenantId = Number(req.tenantId || 1);
+    const tenantId = requireBillingTenantId(req);
     const isRoot = tenantId === 1;
     const [workspace, plansRes, invoices, settings] = await Promise.all([
       saasTenantService.getTenantWorkspaceStatus(tenantId),
@@ -70,7 +76,7 @@ async function billingMe(req, res) {
 
 async function createInvoice(req, res) {
   try {
-    const tenantId = Number(req.tenantId || 1);
+    const tenantId = requireBillingTenantId(req);
     if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
     const planId = req.body?.planId ? Number(req.body.planId) : null;
     const { invoice, quote } = await billing.createInvoice(tenantId, planId);
@@ -85,7 +91,7 @@ async function createInvoice(req, res) {
 // subject tenant + invoice ride in gateway_payload.initMeta.
 async function checkout(req, res) {
   try {
-    const tenantId = Number(req.tenantId || 1);
+    const tenantId = requireBillingTenantId(req);
     if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
     const planId = req.body?.planId ? Number(req.body.planId) : null;
     const { invoice, quote, tenant } = await billing.createInvoice(tenantId, planId);
@@ -153,7 +159,7 @@ async function checkout(req, res) {
 
 async function claimMfs(req, res) {
   try {
-    const tenantId = Number(req.tenantId || 1);
+    const tenantId = requireBillingTenantId(req);
     if (tenantId === 1) return res.status(400).json({ success: false, message: "Root tenant does not need a subscription." });
     let invoiceId = Number(req.body?.invoiceId || 0);
     if (!invoiceId) {
@@ -170,7 +176,7 @@ async function claimMfs(req, res) {
 
 async function invoicePdf(req, res) {
   try {
-    const tenantId = Number(req.tenantId || 1);
+    const tenantId = requireBillingTenantId(req);
     const invoiceId = Number(req.params.id);
     const found = await tenantContext.runUnscoped(() => db.query(
       `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email, t.owner_phone

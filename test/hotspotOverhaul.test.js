@@ -18,7 +18,9 @@ test("expiry lifecycle + sidebar consolidation",()=>{
   assert.match(job,/status='expired'/);
   for(const f of ["views/admin.ejs","views/partials/admin-shell-open.ejs"]){
     const s=fs.readFileSync(f,"utf8");
-    for(const label of ["Live Online","Subscribers","Sales &amp; Revenue","Captive Portal"])assert.ok(s.includes(label),f+" "+label);
+    for(const label of ["All Hotspot Users","Active Sessions","Profiles &amp; Packages","Server Profiles","Generate &amp; Print","Vouchers &amp; Cleanup","Hotspot Captive Portal"])assert.ok(s.includes(label),f+" "+label);
     assert.ok(!s.includes("/admin/hotspot/add-user"),f);
+    assert.ok(!s.includes("/admin/hotspot/sales"),f);
+    assert.ok(!s.includes("/admin/reports/hotspot-revenue"),f);
   }
 });

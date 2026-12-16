@@ -135,14 +135,13 @@
                 </button>
                 <ul class="submenu">
                     <li><a href="/admin/hotspot/dashboard" data-view-target="view-hotspot-dashboard"><span data-key="hotspot_dashboard">Dashboard</span></a></li>
-                    <li><a href="/admin/hotspot/users/active"><span data-key="hotspot_live_online">Live Online</span></a></li>
-                    <li><a href="/admin/hotspot/users/all"><span data-key="hotspot_subscribers">Subscribers</span></a></li>
-                    <li><a href="/admin/hotspot/vouchers/generate"><span data-key="hotspot_vouchers">Vouchers</span></a></li>
-                    <li><a href="/admin/hotspot/sales"><span data-key="hotspot_sales_revenue">Sales &amp; Revenue</span></a></li>
-                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal">Captive Portal</span></a></li>
-                    <li><a href="/admin/reports/hotspot-revenue"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_revenue">Hotspot Revenue</span></a></li>
-                    <li><a href="/admin/hotspot/profiles"><span data-key="hotspot_profiles">Profiles</span></a></li>
+                    <li><a href="/admin/hotspot/users/all"><span data-key="hotspot_all_users_menu">All Hotspot Users</span></a></li>
+                    <li><a href="/admin/hotspot/users/active"><span data-key="hotspot_active_sessions">Active Sessions</span></a></li>
+                    <li><a href="/admin/hotspot/profiles"><span data-key="hotspot_profiles_packages">Profiles &amp; Packages</span></a></li>
                     <li><a href="/admin/hotspot/server-profiles"><span data-key="hotspot_server_profiles">Server Profiles</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/generate"><span data-key="hotspot_generate_print">Generate &amp; Print</span></a></li>
+                    <li><a href="/admin/hotspot/vouchers/cleanup"><span data-key="vouchers_cleanup">Vouchers &amp; Cleanup</span></a></li>
+                    <li><a href="/admin/settings/hotspot-portal" data-settings-nav="hotspot-portal"><i class="bi bi-wifi me-2"></i><span data-key="hotspot_captive_portal_menu">Hotspot Captive Portal</span></a></li>
                 </ul>
             </li>
             <li class="menu-item">
@@ -167,7 +166,7 @@
                     <li><a href="/admin/manage-customer-router?mode=app"><i class="bi bi-phone me-2"></i><span data-key="faz_care_app">FAZ Care App</span></a></li>
                 </ul>
             </li>
-            <li class="menu-item" data-rbac-roles="super_admin,admin">
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
                 <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
                     <i class="bi bi-diagram-3"></i> <span data-key="olt_management">OLT Management</span>
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
@@ -341,7 +340,7 @@
                   <article class="business-kpi business-kpi-teal"><div class="business-kpi-top"><span class="business-kpi-label">Today's collection</span><span class="business-kpi-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="todayCollection">—</strong><span class="business-kpi-badge" data-business-badge="todayCollection">Collected today</span></article>
                   <article class="business-kpi business-kpi-burgundy"><div class="business-kpi-top"><span class="business-kpi-label">Outstanding due</span><span class="business-kpi-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="outstandingDue">—</strong><span class="business-kpi-badge" data-business-badge="outstandingDue">— unpaid accounts</span></article>
                   <article class="business-kpi business-kpi-indigo"><div class="business-kpi-top"><span class="business-kpi-label">Active Hotspot</span><span class="business-kpi-icon"><i class="bi bi-wifi" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activeHotspot">—</strong><span class="business-kpi-badge" data-business-badge="activeHotspot">Active vouchers</span></article>
-                  <article class="business-kpi business-kpi-navy"><div class="business-kpi-top"><span class="business-kpi-label">Active PPPoE</span><span class="business-kpi-icon"><i class="bi bi-router" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activePppoe">—</strong><span class="business-kpi-badge" id="businessPppoeLive" data-business-live="activePppoe">Online/offline status loading</span><div class="business-kpi-quick-actions"><button type="button" onclick="loadCustomerSection('online','online_customer')">View online</button><button type="button" onclick="loadCustomerSection('offline','offline_customer')">View offline</button></div></article>
+                  <article class="business-kpi business-kpi-navy"><div class="business-kpi-top"><span class="business-kpi-label">Active PPPoE</span><span class="business-kpi-icon"><i class="bi bi-router" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activePppoe">—</strong><span class="business-kpi-badge" data-business-badge="activePppoe">— active · — total</span><span class="business-kpi-badge" id="businessPppoeLive">Online/offline status loading</span><div class="business-kpi-quick-actions"><button type="button" onclick="loadCustomerSection('online','online_customer')">View online</button><button type="button" onclick="loadCustomerSection('offline','offline_customer')">View offline</button></div></article>
                   <article class="business-kpi business-kpi-olive"><div class="business-kpi-top"><span class="business-kpi-label">Active reseller POPs</span><span class="business-kpi-icon"><i class="bi bi-diagram-3" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activePops">—</strong><span class="business-kpi-badge" data-business-badge="activePops">Network locations</span></article>
                   <article class="business-kpi business-kpi-slate"><div class="business-kpi-top"><span class="business-kpi-label">Active resellers</span><span class="business-kpi-icon"><i class="bi bi-people" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activeResellers">—</strong><span class="business-kpi-badge" data-business-badge="activeResellers">Partner accounts</span></article>
                   <article class="business-kpi business-kpi-teal"><div class="business-kpi-top"><span class="business-kpi-label">Staff &amp; employees</span><span class="business-kpi-icon"><i class="bi bi-person-badge" aria-hidden="true"></i></span></div><strong class="business-kpi-value" data-business-kpi="activeStaff">—</strong><span class="business-kpi-badge" data-business-badge="activeStaff">Active team members</span></article>
@@ -1366,15 +1365,15 @@
     </div>
   </div>
 </div>
-<script src="/js/admin-app-early.js?v=voucher-price-20261216"></script>
+<script src="/js/admin-app-early.js?v=audit-fix-20261217"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
-    <script src="/js/admin-app.js?v=fix-nav-vat-20261217"></script>
+    <script src="/js/admin-app.js?v=audit-fix-20261217"></script>
     <script src="/js/router-remote.js?v=remote-code-username-20261215" defer></script>
-    <script src="/js/rbac-sidebar.js?v=sidebar-2level-20261215" defer></script>
+    <script src="/js/rbac-sidebar.js?v=audit-fix-20261217" defer></script>
     
 
     <!-- Dedicated MikroTik router onboarding; does not modify the shared Core connection or customer records. -->

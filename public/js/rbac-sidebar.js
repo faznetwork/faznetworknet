@@ -32,6 +32,11 @@
           const href=li.querySelector('a')?.getAttribute('href')||'';
           if(href!=='/admin/reports/usage') li.hidden=true;
         });
+        // Staff may view Stock Inventory only; HR routes are admin-only (routes/hrRoutes.js).
+        if(menuKey==='menu_stock_hr'||label==='Stock & HR') item.querySelectorAll('.submenu > li').forEach(li=>{
+          const href=li.querySelector('a')?.getAttribute('href')||'';
+          if(href.startsWith('/admin/hr/')) li.hidden=true;
+        });
       }
     });
     document.querySelectorAll('[data-rbac-roles]').forEach(el=>{
@@ -44,7 +49,7 @@
       if(role==='admin'){roleSelect.innerHTML='<option value="staff">Staff</option>';roleSelect.value='staff';}
     }
   }
-  window.loadStaffInvitations=async function(){
+  if(typeof window.loadStaffInvitations!=='function') window.loadStaffInvitations=async function(){
     const tbody=document.getElementById('rbacInvitationsBody');
     if(!tbody)return;
     tbody.innerHTML='<tr><td colspan="5" class="text-center text-muted py-4">Loading invitations…</td></tr>';
@@ -85,7 +90,8 @@
       }));
     }catch(error){tbody.innerHTML='<tr><td colspan="5" class="text-danger text-center py-4">'+esc(error.message)+'</td></tr>';}
   };
-  window.loadStaffManagement=async function(){
+  const hadStaffLoader=typeof window.loadStaffManagement==='function';
+  if(!hadStaffLoader) window.loadStaffManagement=async function(){
     if(!['super_admin','tenant_admin','admin'].includes(role)){window.alert('You do not have permission to view staff management.');return;}
     if(typeof window.switchView==='function') window.switchView('staff-management');
     const tbody=document.getElementById('rbacUsersBody');
@@ -164,7 +170,9 @@
     }
   }
   const form=document.getElementById('rbacCreateUserForm');
-  if(form)form.addEventListener('submit',async event=>{
+  if(!hadStaffLoader&&form&&!form.dataset.rbacSubmitBound){
+    form.dataset.rbacSubmitBound='1';
+    form.addEventListener('submit',async event=>{
     event.preventDefault();
     const result=document.getElementById('rbacCreateUserResult');
     const button=document.getElementById('rbacCreateUserBtn');
@@ -183,7 +191,8 @@
     }catch(error){result.className='small text-danger';result.textContent=error.message;}
     finally{button.disabled=false;}
   });
-  window.loadSupportTickets=async function(){
+  }
+  if(typeof window.loadSupportTickets!=='function') window.loadSupportTickets=async function(){
     if(typeof window.switchView==='function')window.switchView('support-tickets');
     const tbody=document.getElementById('rbacTicketsBody');
     if(!tbody)return;

@@ -86,7 +86,12 @@ async function postEntry(query, entry = {}) {
   if (((sourceType === "payment" && sourceId && sourceId.startsWith("trx:")) ||
        (sourceType === "wallet_renewal" && sourceId)) &&
       !lines.some((l) => l.code === "2100")) {
-    const allowHotspot = Boolean(entry.includeHotspotVat);
+    let allowHotspot = Boolean(entry.includeHotspotVat);
+    if (!allowHotspot && entry.includeHotspotVat !== false && lines.some((l) => l.code === "4010" && l.creditCents > 0)) {
+      try {
+        allowHotspot = await require("./invoiceService").isHotspotVatEnabled(tenantId);
+      } catch (_) { allowHotspot = false; }
+    }
     const income = lines.find((l) => (l.code === "4000" || (allowHotspot && l.code === "4010")) && l.creditCents > 0);
     if (income) {
       try {
@@ -163,12 +168,12 @@ function postSafely(entry) {
 // ---- Business-event helpers (amounts in taka) ----
 const cashCode = (channel) => (/bank|pgw|card/i.test(String(channel||"")) ? "1020" : /cash|manual|scratch/i.test(String(channel||"")) ? "1000" : "1010");
 
-function paymentEntry({ tenantId, sourceId, amount, vatCents = 0, channel, hotspot = false, entryDate, memo, postedBy }) {
+function paymentEntry({ tenantId, sourceId, amount, vatCents = 0, channel, hotspot = false, includeHotspotVat, entryDate, memo, postedBy }) {
   const total = toCents(amount), vat = Math.max(0, Math.min(total, Math.round(Number(vatCents || 0))));
   const lines = [{ code: cashCode(channel), debitCents: total },
     { code: hotspot ? "4010" : "4000", creditCents: total - vat }];
   if (vat > 0) lines.push({ code: "2100", creditCents: vat });
-  return { tenantId, entryDate, sourceType: "payment", sourceId, memo: memo || "Payment received", postedBy, lines };
+  return { tenantId, entryDate, sourceType: "payment", sourceId, memo: memo || "Payment received", postedBy, lines, ...(includeHotspotVat !== undefined ? { includeHotspotVat: Boolean(includeHotspotVat) } : {}) };
 }
 function expenseEntry({ tenantId, sourceId, amount, category, entryDate, memo, postedBy, vatCents = 0 , channel }) {
   const code = EXPENSE_CATEGORY_CODES[String(category || "").trim().toLowerCase()] || "5000";
@@ -267,18 +272,19 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
 // ---- Reports (server-aggregated; controller caches 60s) ----
 async function accountBalances(query, tenantId, { from, to, types } = {}) {
   const params = [tenantId];
-  let where = "e.tenant_id=$1";
-  if (from) { params.push(from); where += ` AND e.entry_date >= $${params.length}::date`; }
-  if (to) { params.push(to); where += ` AND e.entry_date <= $${params.length}::date`; }
-  if (types && types.length) { params.push(types); where += ` AND a.type = ANY($${params.length})`; }
+  let joinWhere = "e.tenant_id=$1";
+  if (from) { params.push(from); joinWhere += ` AND e.entry_date >= $${params.length}::date`; }
+  if (to) { params.push(to); joinWhere += ` AND e.entry_date <= $${params.length}::date`; }
+  let accountWhere = "a.tenant_id=$1";
+  if (types && types.length) { params.push(types); accountWhere += ` AND a.type = ANY($${params.length})`; }
   const r = await query(
     `SELECT a.code, a.name, a.type,
             COALESCE(SUM(l.debit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS debit_cents,
             COALESCE(SUM(l.credit_cents) FILTER (WHERE e.id IS NOT NULL),0)::bigint AS credit_cents
        FROM gl_accounts a
        LEFT JOIN gl_journal_lines l ON l.account_id=a.id AND l.tenant_id=a.tenant_id
-       LEFT JOIN gl_journal_entries e ON e.id=l.entry_id AND ${where}
-      WHERE a.tenant_id=$1
+       LEFT JOIN gl_journal_entries e ON e.id=l.entry_id AND ${joinWhere}
+      WHERE ${accountWhere}
       GROUP BY a.code, a.name, a.type ORDER BY a.code`,
     params
   );
@@ -349,7 +355,7 @@ async function arApAging(query, tenantId) {
                     GREATEST(0, (NOW() AT TIME ZONE 'Asia/Dhaka')::date - expiration_date::date) AS d
                FROM customers
               WHERE tenant_id=$1 AND expiration_date IS NOT NULL
-                AND expiration_date::date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date
+                AND expiration_date::date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date
                 AND LOWER(COALESCE(status,'')) NOT IN ('left','deleted')
                 AND COALESCE(monthly_bill,0) > 0) s
       GROUP BY bucket`,

@@ -1,8 +1,13 @@
 "use strict";
 const historyService = require("../services/routerConfigHistoryService");
 const backupStatusService = require("../services/backupStatusService");
+const tenantContext = require("../services/tenantContext");
 
-const tid = (req) => Number(req.tenantId) || 1;
+const tid = (req) => {
+  const id = Number(req?.tenantId || req?.tenant?.id || req?.session?.tenantId || tenantContext.getCurrentTenantId());
+  if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error("tenant_id is required."), { statusCode: 400 });
+  return id;
+};
 const posId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 
 exports.listConfigHistory = async (req, res) => {

@@ -230,7 +230,7 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
              'renewal', t.trx_id,
              ROUND(t.amount*100)::bigint, 0, 0, ROUND(t.amount*100)::bigint, ROUND(t.amount*100)::bigint, 'paid', t.created_at
         FROM transactions t JOIN customers c ON c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username)
-       WHERE t.tenant_id=$1 AND t.status IN ('processed','PAID') AND t.matched_username IS NOT NULL
+       WHERE t.tenant_id=$1 AND LOWER(t.status) IN ('processed','paid') AND t.matched_username IS NOT NULL
          AND t.amount > 0
          AND COALESCE(t.claim_flow,'pppoe') NOT IN ('hotspot','manual_hotspot','wallet')
          AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'
@@ -266,9 +266,12 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
       const entryId = entry.rows?.[0]?.id;
       if (!entryId) {
         if (!isWalletRenewal && Number(inv.paid_cents) > 0) {
-          const txR = await q("SELECT channel, to_char(created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS d FROM transactions WHERE tenant_id=$1 AND trx_id=$2 LIMIT 1", [tid, inv.source_id]);
+          const txR = await q("SELECT channel, claim_flow, service_type, to_char(created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS d FROM transactions WHERE tenant_id=$1 AND trx_id=$2 LIMIT 1", [tid, inv.source_id]);
           const txChannel = txR.rows?.[0]?.channel || "cash";
           const entryDate = txR.rows?.[0]?.d || inv.issued_date_dhaka || eff;
+          const isHotspotInv = HOTSPOT_SOURCE_TYPES.has(String(inv.source_type || "").toLowerCase()) ||
+            ["hotspot", "manual_hotspot"].includes(String(txR.rows?.[0]?.claim_flow || "").toLowerCase()) ||
+            String(txR.rows?.[0]?.service_type || "").toLowerCase() === "hotspot";
           await safeOptional("sp_gl_post_" + Number(inv.id), async () => {
             const posted = await glService.postEntry(q, glService.paymentEntry({
               tenantId: tid,
@@ -276,7 +279,8 @@ async function recalculateVatFromEffective(tenantId, { includeHotspotVat = false
               amount: Number(inv.paid_cents) / 100,
               vatCents: targetVat,
               channel: txChannel,
-              hotspot: false,
+              hotspot: isHotspotInv,
+              includeHotspotVat: Boolean(includeHotspotVat),
               entryDate,
               memo: "Payment received (VAT recalculate)",
               postedBy: "vat-recalculate"

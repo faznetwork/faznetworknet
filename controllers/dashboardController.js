@@ -8,10 +8,10 @@ async function collectDbPart(){
   // Isolate each source so an unrelated/retired telemetry query cannot zero
   // otherwise healthy subscriber or billing metrics.
   const [customerResult,todayResult,mtdResult,expiringResult,recentResult]=await Promise.all([
-    querySafe("Customer count query","SELECT username FROM customers WHERE status NOT IN ('left','inactive')",[],null),
+    querySafe("Customer count query","SELECT username FROM customers WHERE status NOT IN ('left','inactive','expired','suspended') AND (expiration_date IS NULL OR expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date)",[],null),
     querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0,count:0}]}),
     querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0}]}),
-    querySafe("Expiring customer query","SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,EXTRACT(EPOCH FROM (((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')-clock.now_at))/3600) AS hours_remaining FROM customers c CROSS JOIN (SELECT NOW() AS now_at) clock WHERE c.status NOT IN ('left','inactive') AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')>clock.now_at AND ((c.expiration_date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')<=clock.now_at+INTERVAL '48 hours' ORDER BY c.expiration_date,c.full_name LIMIT 50",[],{rows:[]}),
+    querySafe("Expiring customer query","SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,EXTRACT(EPOCH FROM ((c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')-clock.now_at))/3600) AS hours_remaining FROM customers c CROSS JOIN (SELECT NOW() AS now_at) clock WHERE c.status NOT IN ('left','inactive') AND (c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')>clock.now_at AND (c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')<=clock.now_at+INTERVAL '48 hours' ORDER BY c.expiration_date,c.full_name LIMIT 50",[],{rows:[]}),
     querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 5",[],{rows:[]})
   ]);
   return {customerResult,todayResult,mtdResult,expiringResult,recentResult};
@@ -130,19 +130,19 @@ exports.businessOverview=async(_req,res)=>{
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka' AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS yearly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS today_collection
         FROM transactions t CROSS JOIN clock c WHERE LOWER(t.status) IN ('processed','paid')),
-        due AS (SELECT COALESCE(SUM(cu.monthly_bill),0)::numeric(14,2) AS outstanding_due,COUNT(*)::int AS due_accounts FROM customers cu CROSS JOIN clock c WHERE cu.status='active' AND (COALESCE(cu.billing_status,'unpaid')<>'paid' OR cu.paid_until IS NULL OR cu.paid_until<c.today))
+        due AS (SELECT COALESCE(SUM(cu.monthly_bill),0)::numeric(14,2) AS outstanding_due,COUNT(*)::int AS due_accounts FROM customers cu CROSS JOIN clock c WHERE cu.status NOT IN ('left','inactive') AND (COALESCE(cu.billing_status,'unpaid')<>'paid' OR cu.paid_until IS NULL OR cu.paid_until<=c.today OR cu.expiration_date<=c.today))
         SELECT paid.*,due.* FROM paid CROSS JOIN due`),
       db.query(`SELECT COUNT(*)::int AS total_pppoe,
         COUNT(*) FILTER (WHERE status='active')::int AS active_pppoe,
-        COUNT(*) FILTER (WHERE status='active' AND (expiration_date IS NULL OR expiration_date >= (NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int AS active_pppoe_current
+        COUNT(*) FILTER (WHERE status='active' AND (expiration_date IS NULL OR expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int AS active_pppoe_current
         FROM customers`),
-      db.query(`SELECT COUNT(*) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_hotspot,
-        COUNT(*)::int AS total_hotspot FROM hotspot_vouchers`),
+      db.query(`SELECT COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_hotspot,
+        COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','unused'))::int AS total_hotspot FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`),
       db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops,
         (SELECT COUNT(*)::int FROM resellers WHERE status='active') AS active_resellers,
         (SELECT COUNT(*)::int FROM hr_employees WHERE status='active') AS active_staff`),
       db.query(`WITH clock AS (SELECT NOW() AS now_at, (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today)
-        SELECT (SELECT COUNT(*)::int FROM customers cu CROSS JOIN clock c WHERE cu.status='active' AND cu.expiration_date BETWEEN c.today AND c.today+1) AS expiring_soon,
+        SELECT (SELECT COUNT(*)::int FROM customers cu CROSS JOIN clock c WHERE cu.status='active' AND cu.expiration_date BETWEEN c.today+1 AND c.today+2) AS expiring_soon,
         (SELECT COUNT(*)::int FROM hotspot_vouchers v CROSS JOIN clock c WHERE v.status='active' AND v.expires_at>c.now_at AND v.expires_at<=c.now_at+INTERVAL '48 hours') AS expiring_hotspot,
         (SELECT COUNT(*)::int FROM support_tickets WHERE status IN ('open','in_progress')) AS open_tickets`)
     ]);
@@ -169,36 +169,48 @@ exports.hotspotOverview=async(req,res)=>{
   };
   try{
     const [countsResult,totalsResult,customersResult,rechargesResult,routerUsersResult,activeSessionsResult]=await Promise.all([
-      db.query("SELECT username,status,expires_at FROM hotspot_vouchers WHERE NULLIF(BTRIM(username),'') IS NOT NULL"),
-      db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.amount,t.created_at FROM transactions t INNER JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(t.matched_username) WHERE LOWER(t.status) IN ('processed','paid','success') UNION SELECT a.transaction_id,a.amount,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS today,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < (c.today::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS yesterday,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last7days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('month',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thismonth,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-29)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last30days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thisyear FROM sales s CROSS JOIN clock c"),
-      db.query("SELECT username,phone,profile,status,created_at FROM hotspot_vouchers ORDER BY created_at DESC,id DESC LIMIT 8"),
+      db.query("SELECT username,status,expires_at,mac_address,subscriber_type FROM hotspot_vouchers WHERE NULLIF(BTRIM(username),'') IS NOT NULL AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')"),
+      db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.amount,t.created_at FROM transactions t WHERE LOWER(t.status) IN ('processed','paid','success') AND (COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) UNION SELECT a.transaction_id,a.amount,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS today,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < (c.today::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS yesterday,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last7days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('month',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thismonth,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-29)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last30days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thisyear FROM sales s CROSS JOIN clock c"),
+      db.query("SELECT username,phone,profile,status,created_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','unused') ORDER BY created_at DESC,id DESC LIMIT 8"),
       filter
-        ? db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.matched_username,v.profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t INNER JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(t.matched_username) WHERE LOWER(t.status) IN ('processed','paid','success') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE(v.profile,'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a LEFT JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(a.matched_username) WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT s.matched_username,s.profile,s.amount,s.channel,s.trx_id,s.created_at FROM sales s CROSS JOIN clock c WHERE "+periodSql[filter]+" ORDER BY s.created_at DESC,s.transaction_id DESC LIMIT 200")
-        : db.query("WITH sales AS (SELECT t.id AS transaction_id,t.matched_username,v.profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t INNER JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(t.matched_username) WHERE LOWER(t.status) IN ('processed','paid','success') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE(v.profile,'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a LEFT JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(a.matched_username) WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT matched_username,profile,amount,channel,trx_id,created_at FROM sales ORDER BY created_at DESC,transaction_id DESC LIMIT 8"),
+        ? db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT s.matched_username,s.profile,s.amount,s.channel,s.trx_id,s.created_at FROM sales s CROSS JOIN clock c WHERE "+periodSql[filter]+" ORDER BY s.created_at DESC,s.transaction_id DESC LIMIT 200")
+        : db.query("WITH sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT matched_username,profile,amount,channel,trx_id,created_at FROM sales ORDER BY created_at DESC,transaction_id DESC LIMIT 8"),
       safe(()=>mikrotik.getHotspotUsers(),[]),
       safe(()=>mikrotik.getActiveHotspotSessions(),[])
     ]);
     const totals=totalsResult.rows?.[0]||{};
     const voucherUsers=countsResult.rows||[];
-    const routerUsers=Array.isArray(routerUsersResult)?routerUsersResult:[];
     const activeSessions=Array.isArray(activeSessionsResult)?activeSessionsResult:[];
-    const usernames=new Set();
-    for(const user of [...voucherUsers,...routerUsers]){
+    const now=Date.now();
+    const activeSubscribers=new Set();
+    const expiredNames=new Set();
+    let unusedVouchers=0;
+    for(const user of voucherUsers){
+      const status=String(user.status||'').toLowerCase();
+      if(status==='archived'||status==='deleted')continue;
       const username=String(user?.username||'').trim().toLowerCase();
-      if(username&&username!=='default-trial')usernames.add(username);
+      const mac=String(user?.mac_address||'').trim().toLowerCase();
+      const key=mac||username;
+      if(!key||username==='default-trial')continue;
+      if(status==='unused'){unusedVouchers++;continue;}
+      const expiry=user.expires_at?new Date(user.expires_at).getTime():null;
+      const isExpired=status==='expired'||(status==='active'&&expiry!==null&&Number.isFinite(expiry)&&expiry<=now);
+      if(isExpired){expiredNames.add(key);continue;}
+      if(status==='active')activeSubscribers.add(key);
     }
     const activeNames=new Set(activeSessions.map(session=>String(session?.username||'').trim().toLowerCase()).filter(username=>username&&username!=='default-trial'));
-    const now=Date.now();
-    const expiredNames=new Set(voucherUsers.filter(user=>{
-      const status=String(user.status||'').toLowerCase();
-      const expiry=user.expires_at?new Date(user.expires_at).getTime():null;
-      return status==='expired'||(status==='active'&&expiry!==null&&Number.isFinite(expiry)&&expiry<=now);
-    }).map(user=>String(user.username||'').trim().toLowerCase()).filter(Boolean));
     const recentCustomers=customersResult.rows||[],filteredRecharges=rechargesResult.rows||[];
     return res.json({
       success:true,
       generatedAt:new Date().toISOString(),
-      counts:{totalUsers:usernames.size,activeUsers:activeNames.size,expiredUsers:expiredNames.size},
+      counts:{
+        totalUsers:activeSubscribers.size,
+        activeSubscribers:activeSubscribers.size,
+        activeUsers:activeNames.size,
+        onlineNow:activeNames.size,
+        unusedVouchers,
+        expiredUsers:expiredNames.size
+      },
       rechargeTotals:{today:Number(totals.today||0),yesterday:Number(totals.yesterday||0),last7days:Number(totals.last7days||0),thismonth:Number(totals.thismonth||0),last30days:Number(totals.last30days||0),thisyear:Number(totals.thisyear||0)},
       recentCustomers,
       recentRecharges:filter?[]:filteredRecharges,

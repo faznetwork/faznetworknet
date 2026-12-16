@@ -83,7 +83,8 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
     assert.equal(updateParams[1],"01712345678");
     assert.equal(updateParams[2],"New Customer");
     assert.match(saleSql,/INSERT INTO transactions\(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by,tenant_id\)/);
-    assert.match(saleSql,/VALUES\('cash'.*'PAID'.*'manual_hotspot'/);
+    assert.match(saleSql,/VALUES\(\$9::text,\$1::text.*'PAID'.*'manual_hotspot'/);
+    assert.equal(saleParams[8],"cash");
     assert.equal(saleParams[5],"manual");
     assert.equal(saleParams[0],"ADM-MANUAL-501");
     assert.equal(saleParams[2],10);

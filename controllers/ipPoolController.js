@@ -190,7 +190,9 @@ async function saveOrUpdateIpPool(req,res){
     const result=existing?await mikrotikService.updateIpPool(existing.id,{name,ranges,nextPool:targetNext},SLOW_ROUTER_TIMEOUTS):await mikrotikService.createIpPool({name,ranges,nextPool:targetNext},SLOW_ROUTER_TIMEOUTS);
     try{
       const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
-      await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress||null,subnet||null,device,targetNext,Number(req.tenantId||tenantContext.getCurrentTenantId()||1)]);
+      const poolTenantId=Number(req.tenantId||req.tenant?.id||tenantContext.getCurrentTenantId());
+      if(!Number.isSafeInteger(poolTenantId)||poolTenantId<1)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
+      await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress||null,subnet||null,device,targetNext,poolTenantId]);
       if(existing&&existing.name.toLowerCase()!==name.toLowerCase())await db.query("DELETE FROM ip_pools WHERE device_name=$1 AND name=$2",[device,existing.name]);
     }catch(dbErr){console.warn("[DB ip_pools warning]:",dbErr.message);}
     return res.json({success:true,message:'IP Pool "'+name+'" saved and synced with MikroTik!',pool:result});
@@ -281,7 +283,9 @@ async function savePoolRow({name,ranges,localAddress,subnet,device,nextPool,rena
     updated=await db.query("UPDATE ip_pools SET ranges=$1,local_address=$2,subnet=$3,device_name=$4,next_pool=$5,updated_at=NOW() WHERE lower(name)=lower($6)",[ranges,localAddress,subnet,device,nextPool,name]);
   }
   if(updated&&updated.rowCount>0)return;
-  await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress,subnet,device,nextPool,Number(tenantContext.getCurrentTenantId()||1)]);
+  const syncTenantId=Number(tenantContext.getCurrentTenantId());
+  if(!Number.isSafeInteger(syncTenantId)||syncTenantId<1)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
+  await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress,subnet,device,nextPool,syncTenantId]);
 }
 // One-way import, run only when the admin clicks "Sync from MikroTik".
 // This is the deliberate, user-initiated direction (router -> panel) that

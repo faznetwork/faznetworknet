@@ -97,7 +97,7 @@ function requireRole(allowedRoles) {
     let adminUserId = req.session?.userId || null;
     if (req.session.userId && role !== 'reseller') {
       try {
-        const result = await db.query('SELECT role,status FROM admin_users WHERE id=$1 LIMIT 1', [req.session.userId]);
+        const result = await db.query('SELECT id,role,status FROM admin_users WHERE id=$1 LIMIT 1', [req.session.userId]);
         const account = result.rows?.[0];
         if (!account || account.status !== 'active') {
           return req.session.destroy(() => {

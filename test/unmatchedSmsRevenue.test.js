@@ -202,7 +202,7 @@ test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", 
 
   // The SQL itself must carry the strict filter — no `OR used=TRUE` loophole.
   const sql = calls.join("\n");
-  assert.match(sql, /FROM transactions WHERE created_at::date=CURRENT_DATE AND status IN \('processed','PAID'\)/);
+  assert.match(sql, /FROM transactions WHERE created_at >= \(\(NOW\(\) AT TIME ZONE 'Asia\/Dhaka'\)::date\)::timestamp AT TIME ZONE 'Asia\/Dhaka' AND created_at < \(\(\(NOW\(\) AT TIME ZONE 'Asia\/Dhaka'\)::date \+ 1\)::timestamp AT TIME ZONE 'Asia\/Dhaka'\) AND LOWER\(status\) IN \('processed','paid'\)/);
   assert.match(sql, /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/);
   assert.match(sql, /LOWER\(status\) IN \('processed','paid'\)/);
   assert.match(sql, /LOWER\(t\.status\) IN \('processed','paid'\)/);

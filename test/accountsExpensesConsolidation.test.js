@@ -25,7 +25,7 @@ test("buildCollectionQueries enforces tenant isolation, Asia/Dhaka dates, and pr
 
   for (const sql of [q.rowsSql, q.summarySql, q.breakdownSql]) {
     assert.match(sql, /t\.tenant_id=\$1/);
-    assert.match(sql, /t\.status IN \('processed','PAID'\)/);
+    assert.match(sql, /LOWER\(t\.status\) IN \('processed','paid'\)/);
     assert.match(sql, /t\.matched_username IS NOT NULL/);
     assert.match(sql, /t\.amount > 0/);
     assert.match(sql, /COALESCE\(t\.claim_flow,''\) <> 'wallet'/);

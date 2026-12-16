@@ -187,7 +187,11 @@ test("VAT layout CSS is padded, responsive, dark-safe and overflow-safe", () => 
   for (const file of ["views/admin.ejs", "views/reports.ejs"]) {
     const html = read(file);
     assert.match(html, new RegExp(`/css/vat-sections\\.css\\?v=${VERSION}`), `${file} loads bumped VAT CSS`);
-    assert.match(html, new RegExp(`/js/tax-settings\\.js\\?v=${VERSION}`), `${file} loads bumped VAT JS`);
+    if (file === "views/admin.ejs") {
+      assert.match(html, new RegExp(`/js/tax-settings\\.js\\?v=${VERSION}`), `${file} loads bumped VAT JS`);
+    } else {
+      assert.doesNotMatch(html, /\/js\/tax-settings\.js/, `${file} does not load unused VAT JS`);
+    }
     assert.doesNotMatch(html, /pr3-vat-20261213/, `${file} must not serve the stale VAT JS`);
   }
 });

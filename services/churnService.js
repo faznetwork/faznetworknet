@@ -126,8 +126,8 @@ async function getGrowthChurn(query, tenantId, options = {}) {
                   AND c.connection_date < (m.month_start + INTERVAL '1 month')::date) AS new_customers,
               (SELECT COUNT(*)::int FROM customer_status_history h
                 WHERE h.tenant_id = $1 AND h.new_status = 'left'
-                  AND h.created_at >= m.month_start
-                  AND h.created_at < m.month_start + INTERVAL '1 month') AS left_customers,
+                  AND h.created_at >= (m.month_start::timestamp AT TIME ZONE 'Asia/Dhaka')
+                  AND h.created_at < ((m.month_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')) AS left_customers,
               (SELECT COALESCE(SUM(s.customer_count),0)::int FROM customer_status_daily s
                 WHERE s.tenant_id = $1 AND s.status = 'active'
                   AND s.snapshot_date = (
@@ -217,7 +217,7 @@ async function getGrowthChurn(query, tenantId, options = {}) {
                     WHERE usage_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - 7
                       AND usage_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date - 14) AS prior_bytes
              FROM customer_usage_daily
-            WHERE usage_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date - 14
+            WHERE tenant_id = $1 AND usage_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date - 14
             GROUP BY customer_id
          ) u ON u.customer_id = c.id
          LEFT JOIN (
@@ -231,7 +231,7 @@ async function getGrowthChurn(query, tenantId, options = {}) {
         WHERE c.tenant_id = $1
           AND LOWER(COALESCE(c.status,'active')) IN ('active','expired')
           AND (
-            c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date
+            c.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date
             OR COALESCE(t.open_tickets, 0) > 0
             OR (COALESCE(u.prior_bytes,0) > 0 AND COALESCE(u.recent_bytes,0) < u.prior_bytes * 0.7)
           )

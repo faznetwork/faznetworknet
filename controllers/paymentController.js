@@ -80,13 +80,26 @@ function calculateHotspotExpiryDate(validityConfig){
  }
  return expiry.toISOString().slice(0,10);
 }
-async function renewalExpirationDate(durationMonths,currentExpiryDate=null,now=new Date()){
- // Single fixed billing cycle: same-date monthly (see services/renewalService).
+async function renewalExpirationDate(durationMonths,currentExpiryDate=null,now=new Date(),cycleInfo=null){
+ const cycle=String(cycleInfo?.billing_cycle||cycleInfo?.billingCycle||"monthly").trim().toLowerCase();
+ const fixedDays=cycle==="15_days"?15:cycle==="30_days"?30:null;
+ if(cycle==="custom_days"||fixedDays!==null){
+  const days=fixedDays===null?Number.parseInt(cycleInfo?.billing_duration_days??cycleInfo?.billingDurationDays,10):fixedDays;
+  if(Number.isInteger(days)&&days>=1&&days<=3650){
+   const today=renewalService.dhakaDate(now);
+   const current=renewalService.normalizeDate(currentExpiryDate,now);
+   const base=current&&current>today?current:today;
+   const [y,m,d]=base.split("-").map(Number);
+   const next=new Date(Date.UTC(y,m-1,d+days));
+   return next.toISOString().slice(0,10);
+  }
+ }
+ // Default billing cycle: same-date monthly (see services/renewalService).
  return renewalService.calculateExpiry({durationMonths,currentExpiryDate,now});
 }
 async function getCustomerPackage(username){const r=await db.query("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]);return r.rows[0]||null;}
-async function renewCustomer(c,{persist=true,query=db.query,onRouterMutation=()=>{}}={}){const currentExpiry=renewalService.normalizeDate(c.expiration_date??c.expiry_date);const expiration=await renewalExpirationDate(c.duration_months,currentExpiry),profile=c.profile_name||c.profile,pool=c.pool_name||"",comment="EXP: "+expiration;await renewalService.applyRouterRenewal(mikrotikService,c.username,{password:c.password,profile,comment,disabled:false,onMutation:onRouterMutation});const renewal={expiration,profile,pool,comment};if(persist)await persistCustomerRenewal(query,c,renewal);return renewal;}
-async function persistCustomerRenewal(query,c,renewal){await query("UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,expiration_date=$4,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id]);await query("UPDATE pppoe_users SET profile=$1,remote_address=$2,disabled=false,status='active',expiry_date=$3,comment=$4,updated_at=NOW() WHERE username=$5",[renewal.profile,renewal.pool,renewal.expiration,renewal.comment,c.username]);}
+async function renewCustomer(c,{persist=true,query=db.query,onRouterMutation=()=>{}}={}){const currentExpiry=renewalService.normalizeDate(c.expiration_date??c.expiry_date);const expiration=await renewalExpirationDate(c.duration_months,currentExpiry,new Date(),c),profile=c.profile_name||c.profile,pool=c.pool_name||"",comment="EXP: "+expiration;await renewalService.applyRouterRenewal(mikrotikService,c.username,{password:c.password,profile,comment,disabled:false,onMutation:onRouterMutation});const renewal={expiration,profile,pool,comment};if(persist)await persistCustomerRenewal(query,c,renewal);return renewal;}
+async function persistCustomerRenewal(query,c,renewal){await query("UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,expiration_date=$4,paid_until=$4,billing_status='paid',last_paid_at=NOW(),left_at=NULL,left_reason=NULL,left_note=NULL,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id]);await query("UPDATE pppoe_users SET profile=$1,disabled=false,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$2,expiry_date=$2,comment=$3,updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[renewal.profile,renewal.expiration,renewal.comment,c.username]);}
 const webhookQuarantineBuckets=new Map();
 function allowWebhookQuarantine(req) {
  const key=String(req.ip||req.socket?.remoteAddress||"unknown"),now=Date.now();
@@ -314,7 +327,7 @@ async function dynamicWebhook(req,res,next){
 async function list(req,res){
  try{
   const gateway=String(req.query.gateway||req.query.channel||"all").trim().toLowerCase();
-  const allowedGateways=["all","bkash","nagad","rocket","upay","sslcommerz","aamarpay"];
+  const allowedGateways=["all","cash","bank","bkash","nagad","rocket","upay","sslcommerz","aamarpay"];
   if(!allowedGateways.includes(gateway))return res.status(400).json({success:false,error:"Invalid payment gateway filter."});
   const serviceType=String(req.query.service_type||"all").trim().toLowerCase();
   if(!["all","pppoe","hotspot"].includes(serviceType))return res.status(400).json({success:false,error:"Invalid payment service_type filter."});
@@ -329,7 +342,7 @@ async function list(req,res){
   // is the read-path guard, so a stale row can never surface in
   // /admin/payments/all even if the CHECK has not applied yet.
   conditions.push("t.status IN ('processed','PAID','processing')");
-  if(["bkash","nagad","rocket","upay","sslcommerz","aamarpay"].includes(gateway)){filterParams.push(gateway);conditions.push("t.channel=$"+filterParams.length);}
+  if(["cash","bank","bkash","nagad","rocket","upay","sslcommerz","aamarpay"].includes(gateway)){filterParams.push(gateway);conditions.push("LOWER(t.channel)=$"+filterParams.length);}
   // The hotspot_vouchers EXISTS below must only run when the transaction
   // actually names a user/MAC: without the non-empty guard, a NULL
   // matched_username on an unmatched row COALESCEs to '' on both sides and
@@ -743,7 +756,7 @@ samePayment=Boolean(target&&Number(target.transaction_id)===Number(tx.id))||Bool
  }
 }
 
-async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE status IN ('processed','PAID')) AS processed_today FROM transactions WHERE created_at::date=CURRENT_DATE AND status IN ('processed','PAID')");const recent=await db.query("SELECT * FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:r.rows});}catch(e){return errorResponse(res,e,503);}}
+async function summary(req,res){try{const r=await db.query("SELECT COALESCE(SUM(amount),0) AS today_collection,COUNT(*) FILTER(WHERE LOWER(status) IN ('processed','paid')) AS processed_today FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka' AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')");const recent=await db.query("SELECT * FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 8");res.json({success:true,summary:r.rows[0],recent:recent.rows});}catch(e){return errorResponse(res,e,503);}}
 
 const verifyBuckets=new Map();
 function rateLimit(key){const now=Date.now();const bucket=verifyBuckets.get(key)||{start:now,count:0};if(now-bucket.start>60000){bucket.start=now;bucket.count=0;}bucket.count++;verifyBuckets.set(key,bucket);return bucket.count<=10;}

@@ -227,7 +227,7 @@ function createRenewFakeDb({ balanceCents }) {
         return { rowCount: 1, rows: [] };
       }
       if (sql.includes('UPDATE pppoe_users SET profile=')) {
-        state.persistedPppoeExpiry = values[2];
+        state.persistedPppoeExpiry = values[1];
         return { rowCount: 1, rows: [] };
       }
       if (sql.includes('INSERT INTO transactions (channel, trx_id')) {
