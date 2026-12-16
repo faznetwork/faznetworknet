@@ -127,7 +127,7 @@ function installFake(t, rows) {
     if (s.includes("earnings,COUNT(*)::int sales")) {
       return { rows: [{ earnings: sum(inScope), sales: inScope.length, users: new Set(inScope.map((r) => r.matched_username).filter(Boolean)).size, online_mfs_sales: 0, scratch_card_sales: 0, admin_manual_sales: 0 }] };
     }
-    if (s.includes("profile_name,COALESCE(SUM(hp.amount)")) return { rows: [] };
+    if (s.includes("profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
     if (s.includes("SELECT t.sender_phone,COALESCE(hp.profile")) return { rows: [] };
     throw new Error("Unexpected SQL in unmatchedSmsRevenue fake: " + s.slice(0, 120));
   });
@@ -147,7 +147,7 @@ async function runAllTotals(rows, iface) {
   const collectionRes = res();
   await reportController.collection({ query: {} }, collectionRes);
   const hotspotRes = res();
-  await reportController.hotspot({ query: {} }, hotspotRes);
+  await reportController.hotspot({ query: {}, tenantId: 1 }, hotspotRes);
   return {
     paymentToday: Number(paymentSummary.body.summary.today_collection),
     paymentProcessedToday: Number(paymentSummary.body.summary.processed_today),
@@ -204,7 +204,7 @@ test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", 
   assert.match(sql, /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/);
   assert.match(sql, /LOWER\(status\) IN \('processed','paid'\)/);
   assert.match(sql, /LOWER\(t\.status\) IN \('processed','paid'\)/);
-  assert.match(sql, /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\) OR t\.matched_username IS NULL/);
+  assert.match(sql, /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\)/);
   assert.doesNotMatch(sql, /OR used=TRUE/);
   assert.doesNotMatch(sql, /OR t\.used=TRUE/);
   assert.doesNotMatch(sql, /'success'/);
