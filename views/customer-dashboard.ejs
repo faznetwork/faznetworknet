@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="<%= brandName %>">
 <link rel="manifest" href="/manifest.json">
 <% if (brand.logo_is_png && brand.logo_url) { %><link rel="apple-touch-icon" href="<%= brand.logo_url %>"><% } else if (typeof isRootTenant==="undefined" || isRootTenant) { %><link rel="apple-touch-icon" href="/icons/icon-192.png"><% } %>
-<title>Customer Self-Care | <%= brandName %></title><% if(brand.favicon_url){ %><link rel="icon" href="<%= brand.favicon_url %>"><% } %>
+<title>Customer Self-Care | <%= brandName %></title><link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>

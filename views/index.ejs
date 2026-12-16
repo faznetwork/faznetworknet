@@ -20,7 +20,7 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="description" content="<%= brandName %> — fast fiber internet and smart hotspot services for home and business.">
 <title><%= brandName %> | Fiber Internet & Smart Hotspot</title>
-<% if(brand.favicon_url){ %><link rel="icon" href="<%= esc(brand.favicon_url) %>"><% } %>
+<link rel="icon" href="/favicon.ico">
 <meta property="og:title" content="<%= brandName %> | Fiber Internet & Smart Hotspot">
 <meta property="og:description" content="<%= brandName %> — fast fiber internet and smart hotspot services for home and business.">
 <meta property="og:type" content="website">

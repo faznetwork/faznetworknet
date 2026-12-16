@@ -220,7 +220,7 @@ test("homepage header drops the redundant Self-Care link; footer keeps it", () =
 test("homepage SEO tags are present", () => {
   const index = (read("views/index.ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
   assert.ok(index.includes('rel="icon"'), "favicon link missing");
-  assert.ok(index.includes("brand.favicon_url"), "favicon must come from brand settings");
+  assert.ok(index.includes("/favicon.ico"), "favicon must come from brand settings");
   assert.ok(index.includes('property="og:title"'));
   assert.ok(index.includes('property="og:description"'));
   assert.ok(index.includes('property="og:type" content="website"'));

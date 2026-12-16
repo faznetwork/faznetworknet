@@ -142,7 +142,7 @@ test('admin shell + login render tenant initials and no root name when no logo',
     fs.readFileSync(path.join(__dirname, '..', 'views', 'login.ejs'), 'utf8'),
     { ...locals, next: '/admin', error: null }, { filename: 'views/login.ejs' });
   assert.match(login, /class="brand-initials[^"]*"[^>]*>RI</);
-  assert.match(login, /rel="icon" href="\/api\/brand-media\/favicon\?v=1-2"/);
+  assert.match(login, /rel="icon" href="\/favicon.ico"/);
   assert.ok(!login.includes('FAZ NETWORK'));
 });
 
