@@ -49,18 +49,19 @@
 
   /* Active menu highlighting by pathname (+hash for Accounts tabs).
      Customer 360 detail URLs highlight Customer > All Customer. */
-  function activeHrefFor(pathname, hash) {
+  function activeHrefFor(pathname, hash, search) {
     var p = String(pathname || '/').replace(/\/+$/, '') || '/';
     if (/^\/admin\/customers\/[^/]+$/.test(p) &&
         !/^\/admin\/customers\/(add|all|online|offline|active|expired|expiring-today-yesterday|expiring-next-7-days|new|due)$/.test(p)) {
       return '/admin/customers/all';
     }
     if (p === '/admin/accounts' && hash) return '/admin/accounts' + hash;
+    if (p === '/admin/manage-customer-router') return p + (search || '?mode=remote');
     if (/^\/admin\/expenses\//.test(p)) return p;
     return p;
   }
   function restoreActiveSidebarMenu() {
-    var target = activeHrefFor(window.location.pathname, window.location.hash);
+    var target = activeHrefFor(window.location.pathname, window.location.hash, window.location.search);
     document.querySelectorAll('#sidebar a[href]').forEach(function (link) {
       link.classList.remove('active');
       link.removeAttribute('aria-current');
@@ -68,7 +69,7 @@
       var url;
       try { url = new URL(href, window.location.origin); } catch (_) { return; }
       if (url.origin !== window.location.origin) return;
-      var linkTarget = (url.pathname.replace(/\/+$/, '') || '/') + (url.hash || '');
+      var linkTarget = (url.pathname.replace(/\/+$/, '') || '/') + (url.search || '') + (url.hash || '');
       if (linkTarget !== target) return;
       link.classList.add('active');
       link.setAttribute('aria-current', 'page');
