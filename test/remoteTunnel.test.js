@@ -147,7 +147,7 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
   const ui = fs.readFileSync('public/js/router-remote.js', 'utf8');
   for (const s of ['remoteCopyBtn', 'remoteCodeError', 'remoteRetryBtn', 'data-remote-router-code',
     '/api/remote-router/admin/code', 's.code_6digit']) assert.ok(ui.includes(s), s);
-  assert.match(fs.readFileSync('views/admin.ejs', 'utf8'), /data-remote-router-code/);
+  assert.ok(!fs.readFileSync('views/admin.ejs', 'utf8').includes('data-remote-router-code'), 'Remote App Code removed from Settings');
   assert.match(fs.readFileSync('public/js/admin-app.js', 'utf8'), /data-remote-router-code/);
   const main = fs.readFileSync('android-remote-app/app/src/main/java/com/faznetwork/remote/MainActivity.kt', 'utf8');
   assert.ok(!main.includes('serverInput'), 'no server input in the app');

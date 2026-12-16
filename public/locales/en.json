@@ -900,5 +900,8 @@
   "mcr_no_results": "No customer found",
   "mcr_open_router": "Open Router",
   "mcr_stop": "Stop",
-  "mcr_generate_code": "Generate Code"
+  "mcr_generate_code": "Generate Code",
+  "remote_management": "Remote Management",
+  "faz_care_app": "FAZ Care App",
+  "user_access": "User Access"
 }

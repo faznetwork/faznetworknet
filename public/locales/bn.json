@@ -900,5 +900,8 @@
   "mcr_no_results": "কোনো কাস্টমার পাওয়া যায়নি",
   "mcr_open_router": "রাউটার খুলুন",
   "mcr_stop": "বন্ধ করুন",
-  "mcr_generate_code": "কোড তৈরি করুন"
+  "mcr_generate_code": "কোড তৈরি করুন",
+  "remote_management": "রিমোট ম্যানেজমেন্ট",
+  "faz_care_app": "FAZ Care অ্যাপ",
+  "user_access": "ইউজার অ্যাক্সেস"
 }
