@@ -144,7 +144,7 @@ test("sidebar has clean 8-item Hotspot menu with Generate & Print and Vouchers &
   const sidebar = adminEjs.slice(sbStart, sbEnd);
   assert.match(sidebar, /data-key="hotspot_generate_print">Generate &amp; Print</);
   assert.match(sidebar, /data-key="vouchers_cleanup">Vouchers &amp; Cleanup</);
-  assert.equal(sidebar.includes('href="/admin/hotspot/vouchers/cleanup"'), true,
+  assert.equal(sidebar.includes('href="/admin/hotspot/vouchers/manage"'), true,
     "Vouchers & Cleanup is a clean Hotspot sidebar item");
   assert.equal(sidebar.includes('href="/admin/hotspot/sales"'), false,
     "Hotspot sales is consolidated under Accounts & Expenses -> Income / Revenue");
