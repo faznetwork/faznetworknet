@@ -65,7 +65,9 @@ router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
     const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
     const r = await db.query(
       `SELECT c.id, c.username, c.full_name, c.phone, c.package_name, c.profile,
-              c.onu_mac, c.status, ls.address AS live_ip, ls.received_at
+              c.onu_mac, c.status, c.router_remote_port, c.router_remote_protocol,
+              c.router_remote_detected_port, c.router_remote_detected_protocol,
+              ls.address AS live_ip, ls.received_at
          FROM customers c
          LEFT JOIN LATERAL (
            SELECT address, received_at FROM pppoe_live_sessions
@@ -74,7 +76,7 @@ router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
          ) ls ON TRUE
         WHERE c.tenant_id=$1 AND (
               c.username ILIKE $2 OR c.full_name ILIKE $2 OR c.phone ILIKE $2
-              OR COALESCE(c.onu_mac,'') ILIKE $2)
+              OR COALESCE(c.onu_mac,'') ILIKE $2 OR COALESCE(ls.address,'') ILIKE $2)
         ORDER BY (LOWER(c.username)=LOWER($3)) DESC, c.username ASC
         LIMIT 15`, [tenantOf(req), like, q]);
     const now = Date.now();
@@ -82,8 +84,33 @@ router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
       const fresh = c.received_at && (now - new Date(c.received_at).getTime()) <= 3 * 60 * 1000;
       return { id: c.id, username: c.username, name: c.full_name, phone: c.phone,
         package: c.package_name || c.profile || null, mac: c.onu_mac || null,
-        online: Boolean(fresh && c.live_ip), liveIp: fresh ? c.live_ip : null };
+        online: Boolean(fresh && c.live_ip), liveIp: fresh ? c.live_ip : null,
+        port: c.router_remote_port || c.router_remote_detected_port || null,
+        protocol: c.router_remote_port ? (c.router_remote_protocol || 'http')
+          : (c.router_remote_detected_protocol || null) };
     }) });
+  } catch (e) { fail(res, e); }
+});
+
+router.get('/remote-router/admin/online', adminOnly, async (req, res) => {
+  try {
+    const db = require('../db');
+    const r = await db.query(
+      `SELECT c.username, c.full_name, c.package_name, c.profile, c.onu_mac,
+              c.router_remote_port, c.router_remote_protocol,
+              c.router_remote_detected_port, c.router_remote_detected_protocol,
+              ls.address AS live_ip
+         FROM pppoe_live_sessions ls
+         JOIN customers c ON c.tenant_id=ls.tenant_id AND LOWER(c.username)=LOWER(ls.username)
+        WHERE ls.tenant_id=$1 AND ls.received_at > NOW() - INTERVAL '3 minutes'
+        ORDER BY ls.received_at DESC LIMIT 30`, [tenantOf(req)]);
+    const seen = new Set(); const routers = [];
+    for (const c of r.rows) { if (seen.has(c.username)) continue; seen.add(c.username);
+      routers.push({ username: c.username, name: c.full_name, package: c.package_name || c.profile || null,
+        mac: c.onu_mac || null, online: true, liveIp: c.live_ip,
+        port: c.router_remote_port || c.router_remote_detected_port || null,
+        protocol: c.router_remote_port ? (c.router_remote_protocol || 'http') : (c.router_remote_detected_protocol || null) }); }
+    res.json({ success: true, routers });
   } catch (e) { fail(res, e); }
 });
 router.get('/remote-router/admin/sessions', adminOnly, async (req, res) => {
