@@ -397,7 +397,8 @@ test("UI: top action buttons + temp modal, no bottom card section", () => {
   assert.match(js, /customer360-action-dock/);
   assert.match(js, /accessRouterBtn/);
   assert.match(js, /tempLinkBtn/);
-  assert.match(js, /router_remote_access_router/);
+  assert.match(js, /access_via_remote_management/);
+  assert.match(js, /manage_customer_router/);
   assert.match(js, /tempLinkModal/);
   assert.match(js, /router_remote_close_now/);
   assert.match(js, /router_remote_not_configured/);

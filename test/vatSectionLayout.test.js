@@ -258,8 +258,10 @@ test("Customer 360 removes only redundant top-bar invoice buttons", () => {
   assert.ok(profile.includes('data-receipt-kind="payment"'), "per-payment Receipt modal action stays");
 
   const routerRemote = read("public/js/router-remote.js");
-  assert.ok(routerRemote.includes('id = "accessRouterBtn"') && routerRemote.includes('id = "tempLinkBtn"'));
-  assert.ok(routerRemote.includes("dock.insertBefore(accessBtn, editBtn.nextSibling)"),
-    "Access Router / Temp Link stay beside Edit Info");
+  assert.ok(routerRemote.includes('manageBtn.id = "manageCustomerRouterBtn"'));
+  assert.ok(routerRemote.includes("dock.insertBefore(manageWrap, editBtn.nextSibling)"),
+    "Manage Customer Router dropdown stays beside Edit Info");
+  assert.ok(!routerRemote.includes("dock.insertBefore(tempBtn"),
+    "Temp Link button removed from Customer 360 top bar");
   assert.match(read("routes/customerRoutes.js"), /invoice\/email/, "backend email endpoint stays available");
 });
