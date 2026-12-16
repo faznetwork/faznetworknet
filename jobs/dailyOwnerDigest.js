@@ -22,7 +22,12 @@ async function sendForTenant(tenantId, deps) {
   const stats = await collectDigestStats(query, tenantId);
   const { date } = dhakaParts(now);
   let sent = 0;
+  const sentDestinations = new Set();
   for (const sub of due) {
+    const destinations = [];
+    if ((sub.channel === "whatsapp" || sub.channel === "both") && sub.whatsapp_number) destinations.push("whatsapp:" + String(sub.whatsapp_number).replace(/\D/g, ""));
+    if ((sub.channel === "email" || sub.channel === "both") && sub.email) destinations.push("email:" + String(sub.email).toLowerCase());
+    if (destinations.length && destinations.every((d) => sentDestinations.has(d))) continue;
     // Atomic claim re-checking enabled=TRUE at send time: toggling OFF
     // between the SELECT and the send (or a duplicate enabled row for the
     // same destination) can never produce a message.
@@ -55,6 +60,7 @@ async function sendForTenant(tenantId, deps) {
       } catch (e) { console.warn(`[DIGEST] Email failed tenant=${tenantId}:`, e.message); }
     }
     if (delivered) {
+      destinations.forEach((d) => sentDestinations.add(d));
       sent += 1;
     } else {
       // Release the claim so a transient WhatsApp/email failure retries.
