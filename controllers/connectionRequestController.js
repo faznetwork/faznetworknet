@@ -16,11 +16,11 @@ const {
   STATUSES,
 } = require('../services/connectionRequests');
 
-const PUBLIC_PACKAGE_SQL = 'SELECT id,plan_name,pool_name,profile_name,rate_limit,price,duration_months FROM packages WHERE price>0 ORDER BY price ASC';
+const PUBLIC_PACKAGE_SQL = 'SELECT id,plan_name,pool_name,profile_name,rate_limit,price,duration_months FROM packages WHERE tenant_id=$1 AND price>0 ORDER BY price ASC';
 const isExcludedPublicPlan = (value) => /(expired|ex-|disabled|block|default|vpn)/i.test(String(value ?? ''));
 
-async function fetchPublicPackages() {
-  const pkgResult = await db.query(PUBLIC_PACKAGE_SQL);
+async function fetchPublicPackages(tenantId) {
+  const pkgResult = await db.query(PUBLIC_PACKAGE_SQL, [Number(tenantId) || 1]);
   return (Array.isArray(pkgResult.rows) ? pkgResult.rows : []).filter((pkg) => {
     const name = String(pkg.plan_name || pkg.profile_name || '').trim();
     return name && !isExcludedPublicPlan(name) && Number(pkg.price) > 0;
@@ -29,7 +29,7 @@ async function fetchPublicPackages() {
 
 async function renderNewConnectionPage(req, res) {
   try {
-    const packages = await fetchPublicPackages().catch((error) => {
+    const packages = await fetchPublicPackages(req.tenantId).catch((error) => {
       console.warn('[New Connection] DB package query warning:', error.message);
       return [];
     });
@@ -99,8 +99,8 @@ async function notifyAdminNewRequest(request) {
 
 async function submitConnectionRequest(req, res) {
   try {
-    const packages = await fetchPublicPackages();
-    const saved = await createConnectionRequest(db, req.body || {}, packages);
+    const packages = await fetchPublicPackages(req.tenantId);
+    const saved = await createConnectionRequest(db, req.body || {}, packages, req.tenantId);
     // Notification must never fail the lead save.
     let notification = { channel: 'none', success: false, reason: 'not_attempted' };
     try {
@@ -127,7 +127,7 @@ async function submitConnectionRequest(req, res) {
 
 async function listRequests(req, res) {
   try {
-    const requests = await listConnectionRequests(db, req.query && req.query.status);
+    const requests = await listConnectionRequests(db, req.query && req.query.status, req.tenantId);
     return res.json({ success: true, requests });
   } catch (error) {
     if (error && error.statusCode === 400) {
