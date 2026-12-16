@@ -38,7 +38,10 @@ test('HR schema is separate and department deletion protects employee references
 test('HR and placeholder pages preserve static admin views and use responsive Bootstrap layouts', () => {
   assert.ok(adminView.includes("root.id = 'fazDynamicModuleRoot'"));
   assert.ok(adminView.includes("root.innerHTML = '<section class=\"p-2 p-md-3\""));
-  assert.ok(adminView.includes('class="col-12 col-md-6 col-xl-4"'));
+  assert.ok(adminView.includes('id="hrEmployeeName"'));
+  const order=['hrEmployeeName','hrEmployeeCode','hrEmployeeDepartment','hrEmployeeDesignation','hrEmployeePhone','hrEmployeeEmail','hrEmployeeJoiningDate','hrEmployeeStatus','hrEmployeeNotes','hrEmployeeTechnician','hrEmployeeSave','hrEmployeeCancel'];
+  const pos=order.map(id=>adminView.indexOf('id="'+id+'"'));
+  assert.ok(pos.every((p,i)=>p>0&&(i===0||p>pos[i-1])),'employee form row order');
   assert.ok(adminView.includes('class="table-responsive border rounded-3"'));
   assert.ok(adminView.includes("function showAdminModulePlaceholder(moduleKey)"));
   assert.ok(!adminView.includes("dynamic.innerHTML = `\n                    <section class=\"admin-view p-2 p-md-3\""));
