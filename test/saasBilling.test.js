@@ -198,7 +198,7 @@ test("wiring: schema/init/routes/pgw/resolver/vat-return/i18n", () => {
   assert.ok(server.includes('"/admin/billing-plan"'));
   assert.ok(server.includes("startTenantUsageMetering"));
   const reports = read("views/reports.ejs");
-  assert.ok(reports.includes('data-report="vat-return"'));
+  assert.ok(!reports.includes('nav nav-pills'));
   assert.ok(reports.includes("kind==='vat-return'"));
   assert.ok(read("views/admin.ejs").includes('href="/admin/billing-plan"'));
   // Root tables must NOT be tenantSqlScope-registered (subject-tenant semantics)
