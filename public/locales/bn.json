@@ -905,5 +905,8 @@
   "faz_care_app": "FAZ Care অ্যাপ",
   "user_access": "ইউজার অ্যাক্সেস",
   "mcr_online_routers": "অনলাইন রাউটার",
-  "mcr_port_settings": "পোর্ট সেটিংস"
+  "mcr_port_settings": "পোর্ট সেটিংস",
+  "mcr_app_subtitle": "৬-ডিজিট কোড দিয়ে কাস্টমার-সহায়তায় অ্যাক্সেস — অফলাইন বা রিসেটের পরেও কাজ করে।",
+  "mcr_remote_subtitle": "লাইভ IP দিয়ে অনলাইন কাস্টমার রাউটারে সরাসরি অ্যাক্সেস।",
+  "mcr_guest_code": "নতুন / রিসেট রাউটার কোড"
 }
