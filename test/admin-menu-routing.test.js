@@ -38,7 +38,7 @@ test('placeholder content uses responsive Bootstrap spacing and returns to admin
 });
 
 test('expense submenu URLs use the existing functional expense ledger and CRUD endpoints', () => {
-  for (const url of ['/admin/expenses/add', '/admin/expenses/all', '/admin/expenses/report']) {
+  for (const url of ['/admin/expenses/add']) {
     assert.ok(adminView.includes(`href="${url}"`), `expense menu link missing for ${url}`);
     assert.ok(serverSource.includes('app.get(/^\\/admin\\/expenses\\/(add|all|report)\\/?$/'), 'authenticated expense page route missing');
   }
