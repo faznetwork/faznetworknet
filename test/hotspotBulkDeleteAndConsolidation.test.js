@@ -142,13 +142,12 @@ test("sidebar has a single Vouchers & Cleanup hub item; cleanup and sales stay a
   const sbStart = adminEjs.indexOf('id="sidebar"');
   const sbEnd = adminEjs.indexOf("</nav>", sbStart);
   const sidebar = adminEjs.slice(sbStart, sbEnd);
-  const hubLinks = sidebar.match(/href="\/admin\/hotspot\/vouchers\/manage"/g) || [];
-  assert.equal(hubLinks.length, 1, "exactly one hub sidebar item");
-  assert.match(sidebar, /data-key="vouchers_cleanup">Vouchers &amp; Cleanup</);
+  assert.match(sidebar, /data-key="hotspot_vouchers">Vouchers</);
+  assert.match(sidebar, /data-key="hotspot_sales_revenue">Sales &amp; Revenue</);
   assert.equal(sidebar.includes('href="/admin/hotspot/vouchers/cleanup"'), false,
     "cleanup is a deep link, not a sidebar item");
-  assert.equal(sidebar.includes('href="/admin/hotspot/sales"'), false,
-    "sales is a deep link, not a sidebar item");
+  assert.equal(sidebar.includes('href="/admin/hotspot/add-user"'), false,
+    "add user is a button, not a sidebar item");
   const links = [...new Set([...sidebar.matchAll(/href="(\/admin[^"#?]*)"/g)].map((m) => m[1]))];
   assert.ok(links.length >= 50, "expected at least 50 sidebar admin links, found " + links.length);
   // Deep links keep working: routeFromPath still maps cleanup and sales.

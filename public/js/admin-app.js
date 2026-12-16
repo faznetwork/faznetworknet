@@ -8911,9 +8911,9 @@ function nocExpiring(rows){const b=document.getElementById('nocExpiringBody');if
 /* Read-only Hotspot billing snapshot. It uses PostgreSQL-backed voucher/payment records
    and intentionally does not call RouterOS or mutate subscriber/payment records. */
 const dashboardKpiConfig = [
-  {id:'total-users',title:'Total Users',gradientClass:'kpi-gradient-violet',icon:'bi-people-fill',apiEndpoint:'/api/hotspot/voucher-records?status=all',targetRoute:'/users',subtitle:'Saved Hotspot accounts'},
-  {id:'active-users',title:'Active Users',gradientClass:'kpi-gradient-cyan',icon:'bi-wifi',apiEndpoint:'/api/hotspot/voucher-records?status=active',targetRoute:'/users?status=active',subtitle:'Active billing records'},
-  {id:'expired-users',title:'Expired Users',gradientClass:'kpi-gradient-crimson',icon:'bi-person-x-fill',apiEndpoint:'/api/hotspot/voucher-records?status=expired',targetRoute:'/users?status=expired',subtitle:'Expired accounts'},
+  {id:'total-users',title:'Active Subscribers',gradientClass:'kpi-gradient-violet',icon:'bi-people-fill',apiEndpoint:'/api/hotspot/voucher-records?status=subscribers',targetRoute:'/users',subtitle:'Valid active subscribers'},
+  {id:'active-users',title:'Online Now',gradientClass:'kpi-gradient-cyan',icon:'bi-wifi',apiEndpoint:'/api/hotspot/voucher-records?status=online',targetRoute:'/users?status=online',subtitle:'Live MikroTik sessions'},
+  {id:'expired-users',title:'Unused Vouchers',gradientClass:'kpi-gradient-crimson',icon:'bi-ticket-perforated',apiEndpoint:'/api/hotspot/voucher-records?status=unused',targetRoute:'/vouchers',subtitle:'Unclaimed scratch vouchers'},
   {id:'recharge-today',title:'Today Recharge',gradientClass:'kpi-gradient-amber',icon:'bi-lightning-charge-fill',apiEndpoint:'/api/dashboard/hotspot-overview?filter=today',targetRoute:'/recharges?filter=today',period:'today',subtitle:'Successful Hotspot recharges'},
   {id:'recharge-yesterday',title:'Yesterday Recharge',gradientClass:'kpi-gradient-pink',icon:'bi-calendar-minus-fill',apiEndpoint:'/api/dashboard/hotspot-overview?filter=yesterday',targetRoute:'/recharges?filter=yesterday',period:'yesterday',subtitle:'Successful Hotspot recharges'},
   {id:'recharge-last7days',title:'Last 7 Days Recharge',gradientClass:'kpi-gradient-emerald',icon:'bi-calendar-week-fill',apiEndpoint:'/api/dashboard/hotspot-overview?filter=last7days',targetRoute:'/recharges?filter=last7days',period:'last7days',subtitle:'Rolling 7-day total'},
