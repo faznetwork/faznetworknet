@@ -14,6 +14,17 @@ const safeBtrc=String(brand.btrc_license_number||"");
 const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 %>
+<style>
+@media(max-width:768px){
+  header .brand-logo-img{height:44px!important;max-width:96px}
+  header .brand-name-text{font-size:17px;white-space:nowrap}
+  #landingCtas .online-payment-cta,#landingCtas #customerLoginBtn{display:none!important}
+  #landingCtas select{max-width:92px;padding:6px 8px!important}
+  header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px 16px 14px;background:#fff;border-bottom:1px solid #e2e8f0;z-index:50}
+  header.mobile-nav-open #landingNav a{padding:11px 4px;width:100%}
+}
+@media(min-width:769px){.mobile-drawer-only{display:none!important}}
+</style>
 <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
   <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><span class="brand-initials" aria-hidden="true" style="display:<%= brand.logo_url ? 'none' : 'inline-flex' %>;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:#dbeafe;color:#1d4ed8;font-size:15px;font-weight:900"><%= esc(brandInitials) %></span><span class="brand-name-text"><%= esc(brandName) %></span></a>
@@ -24,6 +35,9 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
       <a href="/network" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/network') ? ' nav-active' : '' %>">Network</a>
       <a href="/support" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/support') ? ' nav-active' : '' %>"<% if(typeof dataKeys!=="undefined"&&dataKeys){ %> data-key="support"<% } %>>Support</a>
       <a href="/compliance" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/compliance') ? ' nav-active' : '' %>">Compliance</a>
+      <a href="/new-connection" class="mobile-drawer-only hover:text-blue-700">Get Connected</a>
+      <a href="/?customerLogin=1" class="mobile-drawer-only hover:text-blue-700">Customer Login</a>
+      <a href="/payment" class="mobile-drawer-only hover:text-blue-700">Online Payment</a>
       <% if (typeof isRootTenant !== "undefined" && isRootTenant) { %><a href="/saas-pricing" class="hover:text-blue-700<%= (typeof saasActive!=="undefined"&&saasActive)?' nav-active':'' %>" data-i18n="saas_pricing_nav">SaaS Pricing</a><% } %>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
