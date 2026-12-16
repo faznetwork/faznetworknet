@@ -11,28 +11,28 @@ async function collection(req,res){try{
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
  const categorySql=transactionCategorySql("t");
- const params=[],where=["t.status IN ('processed','PAID')"];
- if(from){params.push(from);where.push("t.created_at >= $"+params.length+"::date");}
- if(to){params.push(to);where.push("t.created_at < ($"+params.length+"::date + INTERVAL '1 day')");}
+ const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')"];
+ if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
+ if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
  if(method!=="all"){params.push(method);where.push("LOWER(t.channel) = $"+params.length);}
  if(category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
  const filter=where.join(" AND ");
  const [rows,summary]=await Promise.all([
-  db.query("SELECT t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id,("+categorySql+") AS subscriber_type,COALESCE(c.full_name,t.matched_username,t.sender_phone,'Hotspot / walk-in') customer_name,COALESCE(c.package_name,CASE WHEN v.profile IS NOT NULL THEN 'Hotspot: '||v.profile ELSE 'Payment' END) purpose FROM transactions t LEFT JOIN customers c ON LOWER(c.username)=LOWER(t.matched_username) LEFT JOIN hotspot_vouchers v ON LOWER(v.username)=LOWER(t.matched_username) WHERE "+filter+" ORDER BY t.created_at DESC,t.id DESC LIMIT 2000",params),
+  db.query("SELECT t.created_at,t.matched_username,t.sender_phone,t.amount,t.channel,t.trx_id,("+categorySql+") AS subscriber_type,COALESCE(c.full_name,t.matched_username,t.sender_phone,'Hotspot / walk-in') customer_name,COALESCE(c.package_name,CASE WHEN v.profile IS NOT NULL THEN 'Hotspot: '||v.profile ELSE 'Payment' END) purpose FROM transactions t LEFT JOIN customers c ON c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username) LEFT JOIN hotspot_vouchers v ON v.tenant_id=t.tenant_id AND LOWER(v.username)=LOWER(t.matched_username) WHERE "+filter+" ORDER BY t.created_at DESC,t.id DESC",params),
   db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) total,COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel)='cash'),0)::numeric(14,2) cash,COALESCE(SUM(t.amount) FILTER(WHERE LOWER(t.channel)<>'cash'),0)::numeric(14,2) mfs,COUNT(*)::int count FROM transactions t WHERE "+filter,params)
  ]);
  res.json({success:true,filters:{from,to,method,category},summary:summary.rows[0],rows:rows.rows});
  }catch(e){console.error("[Reports:collection]",e);res.status(500).json({success:false,message:"Unable to load collection report."})}}
 async function due(req,res){try{
- const status=["overdue","expired","all"].includes(clean(req.query.status).toLowerCase())?clean(req.query.status).toLowerCase():"all",params=[];
- const where=["c.status NOT IN ('left','inactive')","(c.expiration_date<CURRENT_DATE OR c.expiration_date IS NULL OR LOWER(COALESCE(c.billing_status,'')) IN ('overdue','expired','unpaid'))"];
+ const status=["overdue","expired","all"].includes(clean(req.query.status).toLowerCase())?clean(req.query.status).toLowerCase():"all",params=[glTenantId(req)];
+ const where=["c.tenant_id=$1","c.status NOT IN ('left','inactive')","(c.expiration_date<(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,'')) IN ('overdue','expired','unpaid'))"];
  if(req.query.package){params.push(clean(req.query.package));where.push(`c.package_name=$${params.length}`)}
- if(status==="expired")where.push("(c.expiration_date<CURRENT_DATE OR LOWER(COALESCE(c.billing_status,''))='expired')");
- if(status==="overdue")where.push("(LOWER(COALESCE(c.billing_status,'')) IN ('overdue','unpaid') OR c.expiration_date<CURRENT_DATE)");
+ if(status==="expired")where.push("(c.expiration_date<(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,''))='expired')");
+ if(status==="overdue")where.push("(LOWER(COALESCE(c.billing_status,'')) IN ('overdue','unpaid') OR c.expiration_date<(NOW() AT TIME ZONE 'Asia/Dhaka')::date)");
  const [result,summary,packages]=await Promise.all([
- db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,CURRENT_DATE-COALESCE(c.expiration_date,CURRENT_DATE))::int days_overdue,c.billing_status FROM customers c WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS FIRST,c.full_name ASC LIMIT 3000`,params),
- db.query(`SELECT COALESCE(SUM(c.monthly_bill),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
- db.query("SELECT DISTINCT package_name FROM customers WHERE package_name IS NOT NULL ORDER BY package_name")]);
+ db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('processed','PAID') AND c.expiration_date IS NOT NULL AND t.created_at>=c.expiration_date::timestamp),0))::numeric(14,2) due_amount,c.billing_status FROM customers c WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
+ db.query(`SELECT COALESCE(SUM(GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('processed','PAID') AND c.expiration_date IS NOT NULL AND t.created_at>=c.expiration_date::timestamp),0))),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
+ db.query("SELECT DISTINCT package_name FROM customers WHERE tenant_id=$1 AND package_name IS NOT NULL ORDER BY package_name",[glTenantId(req)])]);
  res.json({success:true,summary:summary.rows[0],packages:packages.rows.map(r=>r.package_name),rows:result.rows});
  }catch(e){console.error("[Reports:due]",e);res.status(500).json({success:false,message:"Unable to load due summary."})}}
 async function hotspot(req,res){try{
@@ -40,23 +40,23 @@ async function hotspot(req,res){try{
  const category=normalizeSalesCategory(req.query.category||req.query.sale_type||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid Hotspot sales category."});
  const categorySql=transactionCategorySql("t");
- const params=[],where=["t.status IN ('processed','PAID')"];
- if(from){params.push(from);where.push("t.created_at >= $"+params.length+"::date");}
- if(to){params.push(to);where.push("t.created_at < ($"+params.length+"::date + INTERVAL '1 day')");}
+ const params=[glTenantId(req)],where=["t.tenant_id=$1","t.status IN ('processed','PAID')","t.matched_username IS NOT NULL"];
+ if(from){params.push(from);where.push("t.created_at >= ($"+params.length+"::date)::timestamp AT TIME ZONE 'Asia/Dhaka'");}
+ if(to){params.push(to);where.push("t.created_at < (($"+params.length+"::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')");}
  if(category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
  const filter=where.join(" AND ");
  const [profiles,transactions,summary]=await Promise.all([
-  db.query("SELECT COALESCE(hp.profile,v.profile,'Unknown package') profile_name,COALESCE(SUM(hp.amount),0)::numeric(14,2) price,COUNT(*)::int quantity,COALESCE(SUM(hp.amount),0)::numeric(14,2) revenue FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL) GROUP BY COALESCE(hp.profile,v.profile,'Unknown package') ORDER BY revenue DESC,quantity DESC",params),
-  db.query("SELECT t.sender_phone,COALESCE(hp.profile,v.profile,'Hotspot') profile,t.trx_id,t.created_at,t.amount,"+categorySql+" AS subscriber_type,COALESCE(t.sale_type,'other') sale_type,t.channel FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL) ORDER BY t.created_at DESC,t.id DESC LIMIT 1000",params),
-  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) earnings,COUNT(*)::int sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int admin_manual_sales FROM transactions t WHERE "+filter+" AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR t.claim_flow IN ('hotspot','manual_hotspot') OR t.matched_username IS NULL)",params)
+  db.query("SELECT COALESCE(hp.profile,v.profile,'Unknown package') profile_name,COALESCE(MAX(hp.amount),0)::numeric(14,2) price,COUNT(DISTINCT t.id)::int quantity,COALESCE(SUM(t.amount),0)::numeric(14,2) revenue FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot')) GROUP BY COALESCE(hp.profile,v.profile,'Unknown package') ORDER BY revenue DESC,quantity DESC",params),
+  db.query("SELECT t.sender_phone,COALESCE(hp.profile,v.profile,'Hotspot') profile,t.trx_id,t.created_at,t.amount,"+categorySql+" AS subscriber_type,COALESCE(t.sale_type,'other') sale_type,t.channel FROM transactions t LEFT JOIN hotspot_voucher_payments hp ON hp.transaction_id=t.id LEFT JOIN hotspot_vouchers v ON v.id=hp.voucher_id WHERE "+filter+" AND (hp.transaction_id IS NOT NULL OR t.claim_flow IN ('hotspot','manual_hotspot')) ORDER BY t.created_at DESC,t.id DESC",params),
+  db.query("SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) earnings,COUNT(*)::int sales,COUNT(DISTINCT t.matched_username) FILTER(WHERE t.matched_username IS NOT NULL)::int users,COUNT(*) FILTER(WHERE ("+categorySql+")='mfs')::int online_mfs_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='scratch_voucher')::int scratch_card_sales,COUNT(*) FILTER(WHERE ("+categorySql+")='admin_voucher')::int admin_manual_sales FROM transactions t WHERE "+filter+" AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR t.claim_flow IN ('hotspot','manual_hotspot'))",params)
  ]);
  res.json({success:true,filters:{from,to,category,sale_type:category},summary:summary.rows[0],profiles:profiles.rows,transactions:transactions.rows});
  }catch(e){console.error("[Reports:hotspot]",e);res.status(500).json({success:false,message:"Unable to load hotspot revenue."})}}
 async function expenses(req,res){try{
  const [rows,summary,collection]=await Promise.all([
- db.query("SELECT id,title,category,amount,date,notes,created_at,created_by FROM expenses ORDER BY date DESC,id DESC LIMIT 3000"),
- db.query("SELECT COALESCE(SUM(amount) FILTER(WHERE date>=date_trunc('month',CURRENT_DATE)::date AND date<(date_trunc('month',CURRENT_DATE)+INTERVAL '1 month')::date),0)::numeric(14,2) month_expense,COALESCE(SUM(amount),0)::numeric(14,2) all_expenses FROM expenses"),
- db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE status IN ('processed','PAID') AND created_at>=date_trunc('month',CURRENT_DATE)")]);
+ db.query("SELECT id,title,category,amount,date,notes,created_at,created_by FROM expenses WHERE tenant_id=$1 ORDER BY date DESC,id DESC",[glTenantId(req)]),
+ db.query("SELECT COALESCE(SUM(amount) FILTER(WHERE date>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::date AND date<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::date),0)::numeric(14,2) month_expense,COALESCE(SUM(amount),0)::numeric(14,2) all_expenses FROM expenses WHERE tenant_id=$1",[glTenantId(req)]),
+ db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE tenant_id=$1 AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND created_at>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka'",[glTenantId(req)])]);
  res.json({success:true,rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:money(collection.rows[0].total)-money(summary.rows[0].month_expense)}});
  }catch(e){console.error("[Reports:expenses]",e);res.status(500).json({success:false,message:"Unable to load expense sheet."})}}
 async function addExpense(req,res){try{

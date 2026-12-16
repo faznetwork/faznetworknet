@@ -173,17 +173,17 @@ test("an unclaimed SMS contributes ৳0 to Hotspot earnings until claimed", asyn
       const inScope = rows.filter((r) => strict(r) && (!gated || r.hotspotLinked));
       return { rows: [{ earnings: inScope.reduce((sum, r) => sum + r.amount, 0), sales: inScope.length, users: new Set(inScope.map((r) => r.matched_username).filter(Boolean)).size, online_mfs_sales: 0, scratch_card_sales: 0, admin_manual_sales: 0 }] };
     }
-    if (s.includes("profile_name,COALESCE(SUM(hp.amount)")) return { rows: [] };
+    if (s.includes("profile_name,COALESCE(MAX(hp.amount)")) return { rows: [] };
     if (s.includes("SELECT t.sender_phone,COALESCE(hp.profile")) return { rows: [] };
     throw new Error("Unexpected SQL in hotspot earnings fake: " + s.slice(0, 120));
   });
   const res = responseRecorder();
-  await reportController.hotspot({ query: {} }, res);
+  await reportController.hotspot({ query: {}, tenantId: 1 }, res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   // Only row 23 (claimed, Hotspot-linked, ৳10) counts. The PPPoE PAID
   // renewal (row 22) contributes ৳0, and the unclaimed SMS has no row.
   assert.equal(Number(res.body.summary.earnings), 10);
   assert.equal(Number(res.body.summary.sales), 1);
   assert.equal(Number(res.body.summary.users), 1);
-  assert.match(calls.join("\n"), /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\) OR t\.matched_username IS NULL/);
+  assert.match(calls.join("\n"), /EXISTS \(SELECT 1 FROM hotspot_voucher_payments hp WHERE hp\.transaction_id=t\.id\) OR t\.claim_flow IN \('hotspot','manual_hotspot'\)\)/);
 });
