@@ -363,6 +363,16 @@ async function resolvePackageDefinition(profile, packageName = "") {
   if(!r.rows.length)return null;const x=r.rows[0];return {id:x.id,name:clean(x.plan_name,100),profileName:clean(x.profile_name,100),price:Number(x.price||0),durationMonths:Math.max(1,Number(x.duration_months||1)),poolName:clean(x.pool_name,100),rateLimit:clean(x.rate_limit,100)};
 }
 async function packages(req,res){try{const r=await db.query("SELECT plan_name AS name,plan_name AS profile,price,pool_name,rate_limit,duration_months,profile_name FROM packages ORDER BY plan_name ASC");let pools=[];try{pools=await mikrotikService.getIpPools();}catch(e){}const map=new Map((Array.isArray(pools)?pools:[]).map(x=>[String(x.name||"").toLowerCase(),x]));return res.json({success:true,packages:r.rows.map(x=>{const pool=map.get(String(x.pool_name||"").toLowerCase());return {name:x.name,profile:x.profile,profileName:x.profile_name,price:Number(x.price||0),poolName:x.pool_name||"",poolRanges:pool?.ranges||"",rateLimit:x.rate_limit||"",durationMonths:Number(x.duration_months||1)};})});}catch(error){return errorResponse(res,error);}}
+
+function nextUnusedIp(ranges,used){const m=String(ranges||"").match(/(\d+\.\d+\.\d+\.)(\d+)\s*-\s*(?:\d+\.\d+\.\d+\.)?(\d+)/);if(!m)return null;for(let i=+m[2];i<=+m[3];i++){const ip=m[1]+i;if(!used.has(ip))return ip;}return null;}
+async function maybeAutoAssignStaticIp(customer){try{const tid=Number(customer.tenantId||customer.tenant_id);if(!tid||customer.remoteAddress)return null;
+const p=await db.query("SELECT ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE LIMIT 1",[tid]);if(!p.rows[0])return null;
+const u=await db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]);
+const ip=nextUnusedIp(p.rows[0].ranges,new Set(u.rows.map(r=>r.remote_address)));if(!ip)return null;
+await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip,tid,customer.username]);
+try{const mt=await getCustomerRouterService();if(mt.updateSecret)await mt.updateSecret(customer.username,{remoteAddress:ip});}catch(_){}
+return ip;}catch(_){return null;}}
+
 async function createCustomer(req, res) {
   const quota = await require("../services/tenantQuotaService").checkTenantQuota("customers", {
     tenantId: req.tenantId
@@ -634,6 +644,7 @@ async function createCustomer(req, res) {
             customer.routerMac || null
           ]
         );
+        await maybeAutoAssignStaticIp(customer);
       }
     } catch (routerError) {
       provisioning = "failed";
@@ -3135,4 +3146,4 @@ async function pinAllStatic(req,res){try{
   return res.json({success:true,pinned,skipped,alreadyStatic,failed});
 }catch(e){return errorResponse(res,e);}}
 
-module.exports = { isIpv4, setStaticIp, pinAllStatic, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

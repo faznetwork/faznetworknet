@@ -11,6 +11,7 @@ router.get("/ipam/free",ipam.freeFinder);
 router.get("/ipam/vlans",ipam.vlanRegistry);
 router.get("/ipam/addresses",ipam.listAddresses);
 router.post("/ipam/addresses",ipam.recordAddress);
+router.post("/:name/auto-assign-static-ip",controller.setAutoAssignStaticIp);
 router.post("/sync-to-mikrotik",controller.syncPanelToMikrotik);
 router.post("/sync",controller.syncFromMikrotik);
 router.post("/",controller.create);

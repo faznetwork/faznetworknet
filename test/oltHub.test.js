@@ -129,7 +129,7 @@ test('hub routes are admin-only; destructive writes need typed confirm + audit',
   assert.match(ui, /oltOnuDrawer/);
   assert.match(ui, /typedWord:'REBOOT'/);
   assert.match(ui, /typedWord:'RESET'/);
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=static-ip-fix-20261217'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=ip-pool-static-20261217'));
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
   for (const key of ['olt_system_info', 'olt_alarms', 'olt_pon_ports', 'olt_reboot_onu', 'olt_deregister_onu']) {
@@ -241,7 +241,7 @@ test('ONU drawer overflow wrap + Access ONU error wording en/bn', () => {
   assert.doesNotMatch(en.olt_access_no_port, /customer router/);
   assert.match(bn.olt_access_no_port, /ONU \/ রাউটারে/);
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=static-ip-fix-20261217'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=ip-pool-static-20261217'));
 });
 
 test('assertVsolSuccess throws on login/alert/failure/missing marker, never blind ok', () => {
@@ -391,5 +391,5 @@ test('VLAN routes admin-only + audit + UI drawer/PON wiring + i18n parity', () =
     assert.ok(bn[key], 'bn ' + key);
   }
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=static-ip-fix-20261217'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=ip-pool-static-20261217'));
 });
