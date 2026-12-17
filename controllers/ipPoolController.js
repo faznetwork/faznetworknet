@@ -360,4 +360,10 @@ async function syncFromMikrotik(req,res){
   }catch(error){return errorResponse(res,error);}
 }
 
-module.exports={list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError};
+
+async function setAutoAssignStaticIp(req,res){try{const tid=Number(req.tenantId);if(!tid)return res.status(400).json({success:false,message:"tenant_id is required."});
+const r=await db.query("UPDATE ip_pools SET auto_assign_static_ip=$1,updated_at=NOW() WHERE tenant_id=$2 AND lower(name)=lower($3) RETURNING name,auto_assign_static_ip",[Boolean(req.body?.enabled),tid,String(req.params.name||req.body?.name||"")]);
+if(!r.rows[0])return res.status(404).json({success:false,message:"IP pool not found."});
+return res.json({success:true,pool:r.rows[0]});}catch(e){return errorResponse(res,e);}}
+
+module.exports={setAutoAssignStaticIp,list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError};
