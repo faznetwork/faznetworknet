@@ -644,6 +644,15 @@ async function createCustomer(req, res) {
       );
     }
 
+    // Initial paid recharge: record transaction + invoice/VAT + GL (idempotent trx).
+    if (String(customer.billingStatus || "").toLowerCase() === "paid" && Number(customer.monthlyBill) > 0) {
+      const tid = Number(req.tenantId || inserted.rows[0].tenant_id);
+      const trxId = "CASH-NEW-" + customerId;
+      const amount = Number(customer.monthlyBill);
+      await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE,'pppoe') ON CONFLICT DO NOTHING", [tid, trxId, amount, customer.username, customer.phone || null]).catch((e) => console.warn("[CUSTOMER CREATE] transaction insert failed:", e.message));
+      void require("../services/invoiceService").issueInvoiceSafe({ tenantId: tid, customer: { ...inserted.rows[0], id: customerId }, amount, paidAmount: amount, sourceType: "transaction", sourceId: trxId });
+      void (() => { const gl = require("../services/glService"); return gl.postSafely(gl.paymentEntry({ tenantId: tid, sourceId: "trx:" + trxId, amount, channel: "cash" })); })();
+    }
     // Trigger recharge / activation notification ONLY for active (non-expired)
     // new customers; never block customer creation if messaging fails.
     const createdAsExpired = dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride;
@@ -1341,7 +1350,7 @@ async function markPaid(req,res){
     const paidPhone=clean(customer?.phone||routerUser?.phone||"",40);
     // Record the payment like renew() does: without this row the renewal
     // never appears in Customer 360's Record of Payment.
-    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[paidTrxId,paidAmount,username,paidPhone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:paidTrxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+paidTrxId,amount:paidAmount,channel:"cash"}));})();
+    await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($5,'cash',$1,$2,'PAID',$3,$4,TRUE,'pppoe')",[paidTrxId,paidAmount,username,paidPhone,Number(customer?.tenant_id||req.tenantId)]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:paidTrxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+paidTrxId,amount:paidAmount,channel:"cash"}));})();
     const paidCustomer=customer||{id:null,package_name:routerUser?.profile||activeProfile};
     if(paidCustomer.id){await recordChurn(req,{customerId:paidCustomer.id,username,oldStatus:customer?.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(paidCustomer.id);} if(paidCustomer.id)await logAuditAction({customerId:paidCustomer.id,adminId:getAdminId(req),action:"RENEW",details:{message:"Bill marked as paid; restored package profile and reset active session",paidUntil,package:paidCustomer.package_name,profile:activeProfile,amount:paidAmount,method:"cash",trxId:paidTrxId},ipAddress:getIpAddress(req)});
     const companyName=await require("../services/tenantBrand").getTenantCompanyName();
@@ -1374,7 +1383,7 @@ async function renew(req,res){
     await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,username]);
     const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
     const trxId="CASH-"+Date.now()+"-"+(customer?.id||username);
-    await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE)",[trxId,paidAmount,username,phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+trxId,amount:paidAmount,channel:"cash"}));})();
+    await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($5,'cash',$1,$2,'PAID',$3,$4,TRUE,'pppoe')",[trxId,paidAmount,username,phone,Number(customer?.tenant_id||req.tenantId)]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+trxId,amount:paidAmount,channel:"cash"}));})();
     if(customer?.id){await recordChurn(req,{customerId:customer.id,username,oldStatus:customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(customer.id);}
     await logAuditAction({customerId:customer?.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${paidAmount.toFixed(2)} via cash (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount:paidAmount,method:"cash",trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
     const companyName=await require("../services/tenantBrand").getTenantCompanyName();
