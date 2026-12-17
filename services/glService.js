@@ -84,7 +84,8 @@ async function postEntry(query, entry = {}) {
   // includeHotspotVat is explicitly enabled): proportional to paid amount on
   // invoices, with a race-free fallback to manual tax_rates (0% if unset).
   if (((sourceType === "payment" && sourceId && sourceId.startsWith("trx:")) ||
-       (sourceType === "wallet_renewal" && sourceId)) &&
+       (sourceType === "wallet_renewal" && sourceId) ||
+       (sourceType === "reseller_issuance" && sourceId)) &&
       !lines.some((l) => l.code === "2100")) {
     let allowHotspot = Boolean(entry.includeHotspotVat);
     if (!allowHotspot && entry.includeHotspotVat !== false && lines.some((l) => l.code === "4010" && l.creditCents > 0)) {
@@ -190,6 +191,20 @@ function resellerTopupEntry({ tenantId, sourceId, amount, channel, entryDate, po
   return { tenantId, entryDate, sourceType: "reseller_topup", sourceId, memo: "Reseller wallet top-up / settlement",
     postedBy, lines: [{ code: cashCode(channel || "cash"), debitCents: cents }, { code: "2300", creditCents: cents }] };
 }
+function resellerIssuanceEntry({ tenantId, sourceId, amount, billingMode = "prepaid", entryDate, memo, postedBy, includeHotspotVat }) {
+  const cents = toCents(amount);
+  const debitCode = String(billingMode || "").trim().toLowerCase() === "postpaid" ? "1100" : "2300";
+  return {
+    tenantId,
+    entryDate,
+    sourceType: "reseller_issuance",
+    sourceId,
+    memo: memo || ("Reseller wholesale voucher issuance (" + (debitCode === "1100" ? "postpaid" : "prepaid") + ")"),
+    postedBy,
+    lines: [{ code: debitCode, debitCents: cents }, { code: "4010", creditCents: cents }],
+    ...(includeHotspotVat !== undefined ? { includeHotspotVat: Boolean(includeHotspotVat) } : {})
+  };
+}
 function walletTopupEntry({ tenantId, sourceId, amount, channel, entryDate, postedBy }) {
   const cents = toCents(amount);
   return { tenantId, entryDate, sourceType: "wallet_topup", sourceId, memo: "Customer wallet top-up",
@@ -235,6 +250,8 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
         AND t.matched_username IS NOT NULL AND t.amount > 0
         AND COALESCE(t.claim_flow,'') <> 'wallet'
         AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'
+        AND COALESCE(t.sale_type,'') <> 'reseller_wholesale'
+        AND COALESCE(t.trx_id,'') NOT LIKE 'RESELLER-BATCH-%'
         AND NOT EXISTS (SELECT 1 FROM gl_journal_entries g
                          WHERE g.tenant_id=t.tenant_id AND g.source_type='payment'
                            AND g.source_id='trx:' || t.trx_id)
@@ -389,7 +406,7 @@ async function closePeriod(query, tenantId, periodKey, closedBy) {
 module.exports = {
   CHART, EXPENSE_CATEGORY_CODES, toCents, dhakaToday, periodKeyOf, validateLines,
   ensureChart, isPeriodClosed, postEntry, postEntryTx, postSafely,
-  paymentEntry, expenseEntry, resellerTopupEntry, walletTopupEntry, walletRenewalEntry,
+  paymentEntry, expenseEntry, resellerTopupEntry, resellerIssuanceEntry, walletTopupEntry, walletRenewalEntry,
   reverseEntry, backfill, accountBalances, summarizeTrialBalance,
   summarizeProfitLoss, summarizeBalanceSheet, profitLoss, arApAging, closePeriod
 };

@@ -243,7 +243,13 @@ async function getCustomerUsage(query, customer) {
     const resetMode = cfg.resetMode;
     const periodStart = resetMode === 'daily' ? today : (resetMode === 'monthly_1st' ? today.slice(0, 8) + '01' : cycleStart);
     const periodRows = all.filter((row) => row.date >= periodStart && row.date <= today);
-    const usedBytes = (BigInt(sumBytes(periodRows, 'downloadBytes')) + BigInt(sumBytes(periodRows, 'uploadBytes'))).toString();
+    const rawPeriodBytes = BigInt(sumBytes(periodRows, 'downloadBytes')) + BigInt(sumBytes(periodRows, 'uploadBytes'));
+    const baselineCycle = usageDate(customer.fup_baseline_cycle_start);
+    const baselineBytes = baselineCycle && baselineCycle === periodStart
+      ? BigInt(Math.max(0, Math.trunc(Number(customer.fup_baseline_bytes || 0))))
+      : 0n;
+    const effectiveBytes = rawPeriodBytes > baselineBytes ? (rawPeriodBytes - baselineBytes) : 0n;
+    const usedBytes = effectiveBytes.toString();
     const capBytes = String(cfg.capBytes);
     fup = {
       enabled: true,

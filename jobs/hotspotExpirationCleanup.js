@@ -303,7 +303,7 @@ function createHotspotExpirationCleanup(deps = {}) {
             "UPDATE hotspot_vouchers SET status='active',first_login_at=COALESCE(first_login_at,$1),expires_at=COALESCE(expires_at,$2),updated_at=NOW() WHERE id=$3 AND status='unused'",
             [firstLogin, expiryAt, voucher.id]
           );
-          if (Number(voucher.price || 0) > 0) {
+          if (Number(voucher.price || 0) > 0 && String(voucher.subscriber_type || "").toLowerCase() !== "reseller_voucher") {
             try {
               const { recordHotspotVoucherSale } = require("../services/hotspotSaleRecorder");
               await recordHotspotVoucherSale(database.query.bind(database), {

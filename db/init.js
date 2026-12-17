@@ -1599,6 +1599,8 @@ async function syncFupColumns() {
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_warn_only_sent_at TIMESTAMPTZ",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120)",
       "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_notice_sent_at TIMESTAMPTZ",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_baseline_bytes BIGINT NOT NULL DEFAULT 0",
+      "ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_baseline_cycle_start DATE",
       // Daily reset mode: refresh CHECK constraints on live DBs whose
       // schema.sql constraints predate 'daily'.
       "ALTER TABLE packages DROP CONSTRAINT IF EXISTS packages_fup_reset_mode_check",

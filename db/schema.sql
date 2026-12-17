@@ -2047,6 +2047,8 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_notice_sent_at TIMESTAMPTZ;
 -- Exact RouterOS profile name currently applied by FUP. Stored so every
 -- panel/router sync can preserve an active throttle without recomputing it.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_active_profile VARCHAR(120);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_baseline_bytes BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS fup_baseline_cycle_start DATE;
 
 -- PR1: Customer 360 router remote access (direct open + temp public forward).
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_port INTEGER

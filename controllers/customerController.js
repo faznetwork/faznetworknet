@@ -1958,7 +1958,7 @@ const customerUsageService=require("../services/customerUsageService");
 async function getCustomerUsageRecords(req,res){
   try{
     const key=clean(req.params.id,100);
-    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_baseline_bytes,c.fup_baseline_cycle_start,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
     // Shared with Customer Self-Care (services/customerUsageService.js):
@@ -3015,7 +3015,7 @@ async function downloadTransactionReceiptPdf(req, res) {
 // un-throttled into active internet from here.
 async function loadCustomerFupRow(req){
   const key=clean(req.params.id,100);
-  const result=await db.query("SELECT c.*,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss FROM customers c LEFT JOIN LATERAL (SELECT pk.* FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+  const result=await db.query("SELECT c.*,pkg.profile_name AS pkg_profile_name,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode,pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss FROM customers c LEFT JOIN LATERAL (SELECT pk.* FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
   return result.rows[0]||null;
 }
 function fupBlocked(row){
@@ -3028,6 +3028,35 @@ async function fupSwapProfile(row,profile){
   await routerService.changeSecretProfile(row.username,profile,SLOW_ROUTER_TIMEOUTS);
   await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);
   await db.query("UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2) AND tenant_id=$3",[profile,row.username,row.tenant_id]).catch(()=>{});
+}
+async function fupRestoreOnRouter(row,fullSpeedProfile,fupProfileCandidates=[]){
+  const routerService=await getCustomerRouterService(row);
+  // 1. Revert /ppp/secret profile back to the verified full-speed package profile.
+  await routerService.changeSecretProfile(row.username,fullSpeedProfile,SLOW_ROUTER_TIMEOUTS);
+  // 2. Remove any leftover FUP simple queue for this customer.
+  let queueCleanup={removed:0};
+  if(typeof routerService.removeFupQueue==="function"){
+    queueCleanup=await routerService.removeFupQueue(row.username,SLOW_ROUTER_TIMEOUTS).catch(err=>{
+      console.warn("[FUP Restore] Queue cleanup warning:",err?.message||err);
+      return {removed:0,warning:err?.message||String(err)};
+    });
+  }
+  // 3. Disconnect active PPPoE session so MikroTik reconnects immediately on the restored full-speed profile.
+  await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);
+  // 4. Delete the FUP PPP profile on MikroTik when no secrets still reference it.
+  const uniqueFupProfiles=[...new Set((fupProfileCandidates||[]).map(p=>clean(p,120)).filter(p=>p&&p.toLowerCase()!==fullSpeedProfile.toLowerCase()))];
+  const removedFupProfiles=[];
+  if(typeof routerService.removeFupProfileIfUnused==="function"){
+    for(const fupProfile of uniqueFupProfiles){
+      const cleanup=await routerService.removeFupProfileIfUnused(fupProfile,{...SLOW_ROUTER_TIMEOUTS,excludeProfile:fullSpeedProfile}).catch(err=>{
+        console.warn("[FUP Restore] Profile cleanup warning for "+fupProfile+":",err?.message||err);
+        return {removed:false,name:fupProfile,error:err?.message||String(err)};
+      });
+      if(cleanup&&cleanup.removed)removedFupProfiles.push(cleanup.name||fupProfile);
+    }
+  }
+  await db.query("UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2) AND tenant_id=$3",[fullSpeedProfile,row.username,row.tenant_id]).catch(()=>{});
+  return {queueRemoved:Number(queueCleanup?.removed||0),removedFupProfiles};
 }
 async function updateCustomerFup(req,res){
   try{
@@ -3067,9 +3096,11 @@ async function updateCustomerFup(req,res){
     let restored=false;
     if((mode==="exempt"||actionMode==="warn_only")&&row.fup_throttled===true&&!fupBlocked(row)){
       try{
-        await fupSwapProfile(row,row.profile);
-        await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
-        await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_RESTORE",details:{message:"FUP exempt/warn-only: restored to package profile",username:row.username,profile:row.profile,reason:mode==="exempt"?"fup_exempt":"fup_warn_only"},ipAddress:getIpAddress(req)});
+        const fupService=require("../services/fupService");
+        const fullSpeedProfile=fupService.resolveFullSpeedProfile(row);
+        await fupRestoreOnRouter(row,fullSpeedProfile,[row.fup_active_profile,row.fup_custom_throttle_profile,row.fup_throttle_profile,clean(row.username,100)+"-FUP"]);
+        await db.query("UPDATE customers SET profile=COALESCE(NULLIF($3,''),profile),fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id,fullSpeedProfile]);
+        await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_RESTORE",details:{message:"FUP exempt/warn-only: restored to package profile",username:row.username,profile:fullSpeedProfile,reason:mode==="exempt"?"fup_exempt":"fup_warn_only"},ipAddress:getIpAddress(req)});
         restored=true;
       }catch(restoreError){console.warn("[FUP] Exempt restore failed (evaluator will retry):",restoreError.message);}
     }
@@ -3112,10 +3143,34 @@ async function restoreCustomerFupSpeed(req,res){
     const row=await loadCustomerFupRow(req);
     if(!row)return res.status(404).json({success:false,message:"Customer not found."});
     if(fupBlocked(row))return res.status(409).json({success:false,message:"Customer is expired/suspended/left and cannot be restored to full speed. Renew or reactivate first."});
-    await fupSwapProfile(row,row.profile);
-    await db.query("UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",[row.id,row.tenant_id]);
-    await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_MANUAL_RESTORE",details:{message:"Full speed restored manually from Customer 360",username:row.username,profile:row.profile},ipAddress:getIpAddress(req)});
-    return res.json({success:true,throttled:false,profile:row.profile,message:"Full speed restored."});
+    const fupService=require("../services/fupService");
+    const {dhakaToday}=require("../services/customerUsageService");
+    const cfg=fupService.getEffectiveFupConfig(row);
+    const fullSpeedProfile=fupService.resolveFullSpeedProfile(row);
+    if(!fullSpeedProfile)return res.status(409).json({success:false,message:"Unable to resolve the customer's original full-speed package profile."});
+    const fupCandidates=[row.fup_active_profile,cfg.throttleProfile,row.fup_custom_throttle_profile,row.fup_throttle_profile,clean(row.username,100)+"-FUP"];
+    const cleanup=await fupRestoreOnRouter(row,fullSpeedProfile,fupCandidates);
+    // Advance FUP usage baseline to current period consumption so full speed
+    // stays active immediately and FUP re-triggers cleanly after another full cap.
+    const today=dhakaToday();
+    const periodStart=fupService.fupPeriodStart(row,today,cfg);
+    let rawPeriodBytes=Number(row.fup_cycle_bytes||0);
+    try{
+      const usageRes=await db.query(
+        "SELECT COALESCE(SUM(COALESCE(download_bytes,0)+COALESCE(upload_bytes,0)),0)::bigint AS total_bytes FROM customer_usage_daily WHERE tenant_id=$1 AND customer_id=$2 AND usage_date>=$3::date AND usage_date<=$4::date",
+        [row.tenant_id,row.id,periodStart,today]
+      );
+      rawPeriodBytes=Math.max(0,Number(usageRes.rows?.[0]?.total_bytes||0));
+    }catch(usageErr){
+      console.warn("[FUP Restore] Could not read raw period usage for baseline:",usageErr?.message||usageErr);
+    }
+    await db.query(
+      "UPDATE customers SET profile=COALESCE(NULLIF($5,''),profile),fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=$3::date,fup_baseline_bytes=$4::bigint,fup_baseline_cycle_start=$3::date,updated_at=NOW() WHERE id=$1 AND tenant_id=$2",
+      [row.id,row.tenant_id,periodStart,rawPeriodBytes,fullSpeedProfile]
+    );
+    await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"FUP_MANUAL_RESTORE",details:{message:"Full speed restored manually from Customer 360 with fresh FUP quota cycle",username:row.username,profile:fullSpeedProfile,queueRemoved:cleanup.queueRemoved,removedFupProfiles:cleanup.removedFupProfiles,baselineBytes:rawPeriodBytes,periodStart},ipAddress:getIpAddress(req)});
+    const removedNote=cleanup.removedFupProfiles.length?(" Removed unused FUP profile: "+cleanup.removedFupProfiles.join(", ")+"."):"";
+    return res.json({success:true,throttled:false,profile:fullSpeedProfile,queueRemoved:cleanup.queueRemoved,removedFupProfiles:cleanup.removedFupProfiles,baselineBytes:rawPeriodBytes,periodStart,message:"Full speed restored to "+fullSpeedProfile+" and FUP quota cycle reset."+removedNote});
   }catch(error){return errorResponse(res,error);}
 }
 
@@ -3126,13 +3181,13 @@ async function setStaticIp(req,res){try{
   const tid=Number(req.tenantId); if(!tid) return res.status(400).json({success:false,message:"tenant_id is required."});
   const ip=String(req.body?.ip||"").trim();
   if(ip&&!isIpv4(ip)) return res.status(400).json({success:false,message:"Invalid IPv4 address."});
-  const c=await db.query("SELECT id,username FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
+  const c=await db.query("SELECT id,username,router_id FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
   if(!c.rows[0]) return res.status(404).json({success:false,message:"Customer not found."});
   if(ip){const dup=await db.query("SELECT username FROM pppoe_users WHERE tenant_id=$1 AND remote_address=$2 AND LOWER(username)<>LOWER($3) LIMIT 1",[tid,ip,c.rows[0].username]);
     if(dup.rows[0]) return res.status(409).json({success:false,message:"IP already assigned to "+dup.rows[0].username});}
   await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip||null,tid,c.rows[0].username]);
   await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND id=$3",[ip||null,tid,c.rows[0].id]);
-  try{const mt=await getCustomerRouterService(); if(mt.updateSecret) await mt.updateSecret(c.rows[0].username,{remoteAddress:ip||""}); if(req.body?.kick&&mt.kickActiveUser) await mt.kickActiveUser(c.rows[0].username);}catch(e){console.warn("[StaticIP] MikroTik sync failed:",e.message);}
+  try{const mt=await getCustomerRouterService(c.rows[0]); if(mt.updateSecret) await mt.updateSecret(c.rows[0].username,{remoteAddress:ip||""}); if(req.body?.kick&&mt.kickActiveUser) await mt.kickActiveUser(c.rows[0].username);}catch(e){console.warn("[StaticIP] MikroTik sync failed:",e.message);}
   return res.json({success:true,username:c.rows[0].username,ip:ip||null});
 }catch(e){return errorResponse(res,e);}}
 

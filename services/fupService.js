@@ -103,6 +103,27 @@ function resolveFupThrottleProfile(row = {}) {
   return cfg.enabled && cfg.actionMode !== 'warn_only' ? cfg.throttleProfile : null;
 }
 
+function resolveFullSpeedProfile(row = {}) {
+  const pkgProfile = String(row.pkg_profile_name || '').trim();
+  const rowProfile = String(row.profile || '').trim();
+  const activeFup = String(row.fup_active_profile || '').trim().toLowerCase();
+  const customFup = String(row.fup_custom_throttle_profile || '').trim().toLowerCase();
+  const pkgFup = String(row.fup_throttle_profile || '').trim().toLowerCase();
+  const fupNames = new Set([activeFup, customFup, pkgFup].filter(Boolean));
+  if (pkgProfile && !fupNames.has(pkgProfile.toLowerCase())) return pkgProfile;
+  if (rowProfile && !fupNames.has(rowProfile.toLowerCase())) return rowProfile;
+  return pkgProfile || rowProfile || '';
+}
+
+function effectiveCycleBytes(row = {}, rawPeriodBytes = 0, periodStart = null) {
+  const raw = Math.max(0, Number(rawPeriodBytes || 0));
+  const baseCycle = usageDate(row && row.fup_baseline_cycle_start);
+  const baseline = baseCycle && periodStart && baseCycle === periodStart
+    ? Math.max(0, Number(row.fup_baseline_bytes || 0))
+    : 0;
+  return Math.max(0, raw - baseline);
+}
+
 // Every panel/router/profile sync must call this instead of blindly using
 // the package profile. Only an active, unexpired throttled customer keeps the
 // exact FUP profile; blocked/expired lines must stay on the quarantine or
@@ -193,7 +214,8 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const cfg = getEffectiveFupConfig(row);
       const enabled = cfg.enabled;
       const periodStart = enabled ? fupPeriodStart(row, today, cfg) : null;
-      const cycleBytes = enabled ? Number(usageByCustomer.get(row.id) || 0) : 0;
+      const rawPeriodBytes = enabled ? Number(usageByCustomer.get(row.id) || 0) : 0;
+      const cycleBytes = enabled ? effectiveCycleBytes(row, rawPeriodBytes, periodStart) : 0;
       const sameCycle = enabled && usageDate(row.fup_cycle_start) === periodStart;
       const blocked = isBlocked(row, today);
       const pct = enabled ? percentUsed(cycleBytes, cfg.capBytes) : 0;
@@ -219,22 +241,30 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       // cap in a fresh period. Blocked lines are NEVER un-throttled.
       if (!alreadyThrottled && row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || ((!cfg.manualForced || (daily && !sameCycle)) && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
-        await router.changeSecretProfile(row.username, row.profile);
+        const fullSpeedProfile = resolveFullSpeedProfile(row);
+        const previousFupProfile = String(row.fup_active_profile || cfg.throttleProfile || '').trim();
+        await router.changeSecretProfile(row.username, fullSpeedProfile);
         if (router.removeFupQueue) await router.removeFupQueue(row.username).catch(() => {});
         await router.kickActiveUser(row.username);
+        if (previousFupProfile && previousFupProfile.toLowerCase() !== fullSpeedProfile.toLowerCase() && router.removeFupProfileIfUnused) {
+          await router.removeFupProfileIfUnused(previousFupProfile, { excludeProfile: fullSpeedProfile }).catch(() => {});
+        }
         await query(
           `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
            fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_manual_forced=FALSE,
-           fup_cycle_bytes=$1,fup_cycle_start=$2::date,updated_at=NOW()
+           fup_cycle_bytes=$1,fup_cycle_start=$2::date,
+           fup_baseline_bytes=CASE WHEN fup_baseline_cycle_start IS DISTINCT FROM $2::date THEN 0 ELSE fup_baseline_bytes END,
+           fup_baseline_cycle_start=CASE WHEN fup_baseline_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_baseline_cycle_start END,
+           updated_at=NOW()
            WHERE id=$3 AND tenant_id=$4`,
           [cycleBytes, periodStart, row.id, tenantId]
         );
         await query(
           `UPDATE pppoe_users SET profile=$1,synced_at=NOW(),updated_at=NOW()
            WHERE LOWER(username)=LOWER($2) AND tenant_id=$3`,
-          [row.profile, row.username, tenantId]
+          [fullSpeedProfile, row.username, tenantId]
         ).catch(() => {});
-        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: row.profile, periodStart, reason: cfg.exempt ? 'fup_exempt' : (cfg.actionMode === 'warn_only' ? 'fup_warn_only' : (enabled ? 'period_reset' : 'fup_disabled')) } });
+        if (deps.audit) await deps.audit({ customerId: row.id, adminId: 'fup-service', action: 'FUP_RESTORE', details: { message: 'FUP throttle restored to package profile', username: row.username, profile: fullSpeedProfile, previousFupProfile: previousFupProfile || null, periodStart, reason: cfg.exempt ? 'fup_exempt' : (cfg.actionMode === 'warn_only' ? 'fup_warn_only' : (enabled ? 'period_reset' : 'fup_disabled')) } });
         result.restored++;
         continue;
       }
@@ -250,6 +280,8 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
          fup_throttled=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN FALSE ELSE fup_throttled END,
          fup_throttled_at=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_throttled_at END,
          fup_active_profile=CASE WHEN fup_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_active_profile END,
+         fup_baseline_bytes=CASE WHEN fup_baseline_cycle_start IS DISTINCT FROM $2::date THEN 0 ELSE fup_baseline_bytes END,
+         fup_baseline_cycle_start=CASE WHEN fup_baseline_cycle_start IS DISTINCT FROM $2::date THEN NULL ELSE fup_baseline_cycle_start END,
          updated_at=NOW() WHERE id=$3 AND tenant_id=$4`,
         [cycleBytes, periodStart, row.id, tenantId]
       );
@@ -353,8 +385,10 @@ const CANDIDATES_SQL = `
   SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.status,c.profile,
          c.package_name,c.expiration_date,c.billing_cycle,c.billing_duration_days,
          c.fup_throttled,c.fup_throttled_at,c.fup_active_profile,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_notice_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
+         c.fup_baseline_bytes,c.fup_baseline_cycle_start,
          c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,
          c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,
+         pkg.profile_name AS pkg_profile_name,
          pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,
          pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode,
          pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,
@@ -416,21 +450,23 @@ async function evaluateFup(deps = {}) {
 // resets panel state so the new cycle can warn/throttle afresh.
 async function clearFupState(query, customerId, tenantId) {
   if (!customerId) return;
-  const tid = Number(tenantId || 1);
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error('tenant_id is required for clearFupState.'), { code: 'INVALID_TENANT_ID', statusCode: 400 });
   await query(
     `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
      fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,
-     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2`,
+     fup_cycle_bytes=0,fup_cycle_start=NULL,fup_baseline_bytes=0,fup_baseline_cycle_start=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2`,
     [customerId, tid]
   );
 }
 async function clearFupStateByUsername(query, username, tenantId) {
   if (!username) return;
-  const tid = Number(tenantId || 1);
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error('tenant_id is required for clearFupStateByUsername.'), { code: 'INVALID_TENANT_ID', statusCode: 400 });
   await query(
     `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,
      fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,
-     fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW()
+     fup_cycle_bytes=0,fup_cycle_start=NULL,fup_baseline_bytes=0,fup_baseline_cycle_start=NULL,updated_at=NOW()
      WHERE LOWER(username)=LOWER($1) AND tenant_id=$2`,
     [username, tid]
   );
@@ -439,7 +475,7 @@ async function clearFupStateByUsername(query, username, tenantId) {
 module.exports = {
   evaluateFup, evaluateRows, fupPeriodStart, isBlocked, percentUsed,
   getEffectiveFupConfig, normalizeActionMode, normalizeResetMode, politeUpgradeMessage, NOTICE_COOLDOWN_DAYS, RESET_MODES,
-  resolveFupThrottleProfile, resolveRouterProfile,
+  resolveFupThrottleProfile, resolveFullSpeedProfile, effectiveCycleBytes, resolveRouterProfile,
   claimPoliteNotice, releasePoliteNotice, sendPoliteUpgradeOnce,
   clearFupState, clearFupStateByUsername, CANDIDATES_SQL
 };

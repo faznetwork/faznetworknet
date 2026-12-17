@@ -2478,6 +2478,30 @@ class MikroTikService {
       return {username:name,removed};
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
+  async removeFupProfileIfUnused(profileName, options = {}) {
+    const timeouts=resolveProbeTimeouts(options);
+    const name=this._str(profileName).trim();
+    const exclude=this._str(options?.excludeProfile).trim().toLowerCase();
+    if(!name) return {removed:false,reason:"empty"};
+    if(exclude && name.toLowerCase()===exclude) return {removed:false,reason:"excluded_package_profile"};
+    if(this._isSystemProfileName(name) || /^expired(-profile)?$/i.test(name)) {
+      return {removed:false,reason:"protected_profile"};
+    }
+    return this._withConnection("FUP profile cleanup", async(connection)=>{
+      const profiles=await connection.write("/ppp/profile/print");
+      const target=(Array.isArray(profiles)?profiles:[]).find(p=>this._str(p.name).trim().toLowerCase()===name.toLowerCase());
+      if(!target || !target[".id"]) return {removed:false,name,reason:"not_found"};
+      const exactName=this._str(target.name).trim();
+      if(this._isSystemProfileName(exactName)) return {removed:false,name:exactName,reason:"protected_profile"};
+      const secrets=await connection.write("/ppp/secret/print");
+      const stillAssigned=(Array.isArray(secrets)?secrets:[]).filter(s=>this._str(s.profile).trim().toLowerCase()===exactName.toLowerCase());
+      if(stillAssigned.length>0) {
+        return {removed:false,name:exactName,reason:"in_use",stillAssignedCount:stillAssigned.length};
+      }
+      await connection.write("/ppp/profile/remove",["=.id="+target[".id"]]);
+      return {removed:true,id:this._str(target[".id"]),name:exactName};
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
   async toggleSecret(username, disabled, options) {
     const timeouts=resolveProbeTimeouts(options);
     const name=this._str(username).trim();

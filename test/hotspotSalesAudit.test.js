@@ -33,7 +33,7 @@ test("Scratch card redemption records a durable scratch_card sale",()=>{
  assert.match(source,/saleType\+":"\+claimed\.id/);
  assert.match(source,/profile:claimed\.profile/);
  assert.match(recorder,/ON CONFLICT \(trx_id\) DO NOTHING/);
- assert.match(source,/claimed\.firstUse&&claimed\.subscriberType!=="admin_voucher"/);
+ assert.match(source,/claimed\.firstUse&&!\["admin_voucher","reseller_voucher"\]\.includes\(claimed\.subscriberType\)/);
  assert.match(source,/claimed\.subscriberType/);
 });
 

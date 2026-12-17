@@ -187,7 +187,7 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(mt, /createTempDstNat/);
   assert.match(mt, /faz-temp-forward:/);
   const profile = read("views/customer-profile.ejs");
-  assert.match(profile, /router-remote\.js\?v=phase2-dirty-20261217/);
+  assert.match(profile, /router-remote\.js\?v=c360-fup-staticip-20261218/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
   assert.match(admin, /admin-app\.js\?v=hotspot-hardening-20261217/);

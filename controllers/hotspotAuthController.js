@@ -330,7 +330,7 @@ async function claimVoucher(req,res){
     const responseProxy={
       status(code){statusCode=code;return this;},
       async json(body){
-        if(body?.success&&statusCode<400&&claimed.firstUse&&claimed.subscriberType!=="admin_voucher"){
+        if(body?.success&&statusCode<400&&claimed.firstUse&&!["admin_voucher","reseller_voucher"].includes(claimed.subscriberType)){
           const saleType=claimed.subscriberType==="admin_voucher"?"manual":"scratch_card";
           const auditLabel=saleType==="manual"?"Admin manual voucher redemption":"Scratch-card redemption";
           // P4: audit phone = the row's stored phone when it has one,

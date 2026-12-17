@@ -155,11 +155,12 @@
     if (applyBtn) applyBtn.addEventListener('click', function () {
       if (!window.confirm(tr('fup_apply_confirm', 'Apply FUP now? The customer will be moved to the throttle profile and reconnected.'))) return;
       var run = async function () {
+        status('Applying FUP…', true);
         try {
           var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup/apply', { method: 'POST', body: '{}' });
-          status(d.message, true);
+          status(d.message || 'FUP applied.', true);
           await load();
-        } catch (e) { status(e.message, false); }
+        } catch (e) { status(e.message || 'Failed to apply FUP.', false); }
       };
       if (window.FazDirtySave && window.FazDirtySave.runAction) {
         return window.FazDirtySave.runAction(applyBtn, run, {
@@ -172,13 +173,14 @@
     });
     var restoreBtn = $('fup360RestoreBtn');
     if (restoreBtn) restoreBtn.addEventListener('click', function () {
-      if (!window.confirm(tr('fup_restore_confirm', 'Restore full speed now? The customer will be reconnected.'))) return;
+      if (!window.confirm(tr('fup_restore_confirm', 'Restore full speed now? The customer will be reconnected and given a fresh FUP quota cycle.'))) return;
       var run = async function () {
+        status('Restoring full speed…', true);
         try {
           var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup/restore', { method: 'POST', body: '{}' });
-          status(d.message, true);
+          status(d.message || 'Full speed restored.', true);
           await load();
-        } catch (e) { status(e.message, false); }
+        } catch (e) { status(e.message || 'Failed to restore full speed.', false); }
       };
       if (window.FazDirtySave && window.FazDirtySave.runAction) {
         return window.FazDirtySave.runAction(restoreBtn, run, {

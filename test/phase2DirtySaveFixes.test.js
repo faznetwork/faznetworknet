@@ -208,9 +208,9 @@ test("Phase 2 Priority 1-3 fixes verified across frontend modules", () => {
 
   // Static IP & FUP
   assert.match(routerRemote, /!r\.ok\s*\|\|\s*d\.success\s*===\s*false/);
-  assert.match(routerRemote, /Customer is offline and no IP address is entered/);
+  assert.match(routerRemote, /makeStaticIpBtn/);
+  assert.match(routerRemote, /removeStaticIpBtn/);
   assert.doesNotMatch(routerRemote, /tempLinkModal|tempLinkBtn/);
-  assert.match(routerRemote, /FazDirtySave\.attach/);
   assert.match(routerRemote, /FazDirtySave\.runAction/);
 
   assert.match(fup, /fup360ModalError/);
@@ -243,6 +243,6 @@ test("Phase 2 Priority 1-3 fixes verified across frontend modules", () => {
   // Views load save-state-helper before dependent scripts
   const profileView = read("views/customer-profile.ejs");
   const mcrView = read("views/manage-customer-router.ejs");
-  assert.ok(profileView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < profileView.indexOf("customer-fup.js?v=phase2-dirty-20261217"));
+  assert.ok(profileView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < profileView.indexOf("customer-fup.js?v=c360-fup-staticip-20261218"));
   assert.ok(mcrView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < mcrView.indexOf("manage-customer-router.js?v=phase2-dirty-20261217"));
 });

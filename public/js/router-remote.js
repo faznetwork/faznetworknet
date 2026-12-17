@@ -162,7 +162,13 @@
   if (!root || !root.dataset.id) return;
   var customerId = root.dataset.id;
   var role = String(root.dataset.userRole || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-  if (["admin", "super_admin", "tenant_admin"].indexOf(role) === -1) return;
+  if (["admin", "super_admin", "tenant_admin"].indexOf(role) === -1) {
+    var nonAdminSipCol = document.getElementById("staticIpCol");
+    var nonAdminFupCol = document.getElementById("fup360Col");
+    if (nonAdminSipCol) nonAdminSipCol.classList.add("d-none");
+    if (nonAdminFupCol) { nonAdminFupCol.classList.remove("col-lg-6"); nonAdminFupCol.classList.add("col-lg-12"); }
+    return;
+  }
   var dock = document.querySelector(".customer360-action-dock");
   if (!dock || document.getElementById("accessRouterBtn")) return;
 
@@ -223,18 +229,128 @@
   var editBtn = document.getElementById("edit");
   if (editBtn && editBtn.parentNode === dock) dock.insertBefore(manageWrap, editBtn.nextSibling);
   else dock.appendChild(manageWrap);
-  var sipCard = el("div", "card mt-3"); sipCard.id = "staticIpCard";
-  sipCard.innerHTML = '<div class="card-body"><h6>Static IP (Remote Address) <span class="badge bg-secondary" id="sipStatus">Dynamic</span></h6><div class="d-flex flex-wrap gap-2"><input id="staticIpInput" class="form-control" style="min-width:180px;flex:1" placeholder="e.g. 10.20.0.245"><button type="button" id="pinLiveIpBtn" class="btn btn-outline-primary" style="white-space:nowrap">Pin Current Live IP</button><button type="button" id="saveStaticIpBtn" class="btn btn-success" style="white-space:nowrap">Save Static IP</button><button type="button" id="clearStaticIpBtn" class="btn btn-outline-secondary" style="white-space:nowrap">Clear (Dynamic)</button></div><div id="sipFeedback" class="small mt-2 d-none" role="alert"></div></div>';
-  dock.parentNode.insertBefore(sipCard, dock.nextSibling);
-
+  // State-driven Static IP card rendered inside the 2-column row below KPIs (never cramped into top header).
+  var sipCard = document.getElementById("staticIpCard");
+  var sipStatusBadge = document.getElementById("sipStatus");
+  var sipStateBody = document.getElementById("sipStateBody");
+  var sipInlineForm = document.getElementById("sipInlineForm");
+  var sipInput = document.getElementById("staticIpInput");
+  var saveSipBtn = document.getElementById("saveStaticIpBtn");
+  var cancelSipBtn = document.getElementById("cancelStaticIpBtn");
   var sipFeedback = document.getElementById("sipFeedback");
+  var IPV4_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+
+  var state = null;
+  var assignedStaticIp = "";
+  var sipEditing = false;
+
   function setSipFeedback(msg, isError) {
     if (!sipFeedback) return;
     if (!msg) { sipFeedback.textContent = ""; sipFeedback.className = "small mt-2 d-none"; return; }
     sipFeedback.textContent = msg;
     sipFeedback.className = "small mt-2 " + (isError ? "text-danger fw-semibold" : "text-success fw-semibold");
   }
-  var sipDirtyApi = null;
+
+  function openInlineEditor(initialValue) {
+    sipEditing = true;
+    setSipFeedback("", false);
+    if (sipInput) sipInput.value = initialValue || "";
+    if (sipInlineForm) sipInlineForm.classList.remove("d-none");
+    if (sipInput) { sipInput.focus(); sipInput.select(); }
+  }
+
+  function closeInlineEditor() {
+    sipEditing = false;
+    if (sipInlineForm) sipInlineForm.classList.add("d-none");
+  }
+
+  function renderStaticIpCard() {
+    if (!sipCard || !sipStateBody) return;
+    var liveIp = (state && state.online && state.liveIp) ? String(state.liveIp).trim() : "";
+    var isStatic = Boolean(assignedStaticIp);
+    if (sipStatusBadge) {
+      sipStatusBadge.textContent = isStatic ? "Static" : "Dynamic";
+      sipStatusBadge.className = "badge " + (isStatic ? "text-bg-success" : "text-bg-secondary");
+    }
+    sipStateBody.innerHTML = "";
+    if (!isStatic) {
+      // Dynamic state: show live IP + Make Static (1-click) + Custom IP (inline toggle).
+      var info = el("div", "small mb-3");
+      if (liveIp) {
+        info.appendChild(document.createTextNode("Live: "));
+        var code = el("code", "fw-semibold", liveIp);
+        code.id = "sipLiveIpText";
+        info.appendChild(code);
+      } else {
+        info.className = "small text-muted mb-3";
+        info.id = "sipLiveIpText";
+        info.textContent = "Customer is offline — no live IP available to pin. Use Custom IP to assign one manually.";
+      }
+      sipStateBody.appendChild(info);
+
+      var actions = el("div", "d-flex flex-wrap gap-2");
+      var makeStaticBtn = el("button", "btn btn-sm btn-primary");
+      makeStaticBtn.type = "button";
+      makeStaticBtn.id = "makeStaticIpBtn";
+      makeStaticBtn.disabled = !liveIp;
+      makeStaticBtn.title = liveIp ? ("Pin " + liveIp + " as static remote-address") : "Customer is offline — no live IP to pin.";
+      makeStaticBtn.appendChild(el("i", "bi bi-pin-angle me-1"));
+      makeStaticBtn.appendChild(el("span", null, "Make Static"));
+      makeStaticBtn.onclick = function () {
+        if (!liveIp) {
+          setSipFeedback("Customer is offline and no live IP is available. Use Custom IP instead.", true);
+          return;
+        }
+        sipAction(liveIp, makeStaticBtn, "Pinning…");
+      };
+
+      var customBtn = el("button", "btn btn-sm btn-outline-secondary");
+      customBtn.type = "button";
+      customBtn.id = "customStaticIpBtn";
+      customBtn.appendChild(el("i", "bi bi-pencil-square me-1"));
+      customBtn.appendChild(el("span", null, "Custom IP"));
+      customBtn.onclick = function () { openInlineEditor(liveIp || ""); };
+
+      actions.appendChild(makeStaticBtn);
+      actions.appendChild(customBtn);
+      sipStateBody.appendChild(actions);
+    } else {
+      // Static state: prominent assigned static IP + Change IP + Remove Static.
+      var ipBox = el("div", "d-flex align-items-baseline gap-2 flex-wrap mb-3");
+      var assignedCode = el("code", "fs-6 fw-bold text-dark", assignedStaticIp);
+      assignedCode.id = "sipAssignedIpText";
+      ipBox.appendChild(assignedCode);
+      if (liveIp) {
+        var liveMeta = el("span", "small text-muted", liveIp === assignedStaticIp ? "(Live match)" : ("Live: " + liveIp));
+        ipBox.appendChild(liveMeta);
+      }
+      sipStateBody.appendChild(ipBox);
+
+      var staticActions = el("div", "d-flex flex-wrap gap-2");
+      var changeBtn = el("button", "btn btn-sm btn-outline-primary");
+      changeBtn.type = "button";
+      changeBtn.id = "changeStaticIpBtn";
+      changeBtn.appendChild(el("i", "bi bi-pencil-square me-1"));
+      changeBtn.appendChild(el("span", null, "Change IP"));
+      changeBtn.onclick = function () { openInlineEditor(assignedStaticIp); };
+
+      var removeBtn = el("button", "btn btn-sm btn-outline-danger");
+      removeBtn.type = "button";
+      removeBtn.id = "removeStaticIpBtn";
+      removeBtn.appendChild(el("i", "bi bi-x-circle me-1"));
+      removeBtn.appendChild(el("span", null, "Remove Static"));
+      removeBtn.onclick = function () {
+        if (!window.confirm("Remove static IP " + assignedStaticIp + " and return this customer to Dynamic pool assignment?")) return;
+        sipAction("", removeBtn, "Removing…");
+      };
+
+      staticActions.appendChild(changeBtn);
+      staticActions.appendChild(removeBtn);
+      sipStateBody.appendChild(staticActions);
+    }
+    if (!sipEditing && sipInlineForm) sipInlineForm.classList.add("d-none");
+  }
+
   async function persistStaticIp(ip) {
     setSipFeedback("", false);
     var r = await fetch("/api/customers/" + encodeURIComponent(customerId) + "/static-ip", {
@@ -245,65 +361,73 @@
     });
     var d = await r.json().catch(function () { return {}; });
     if (!r.ok || d.success === false) throw new Error(d.message || d.error || "Failed to update Static IP");
-    var savedIp = d.ip || "";
-    document.getElementById("staticIpInput").value = savedIp;
-    document.getElementById("sipStatus").textContent = savedIp ? ("Static: " + savedIp) : "Dynamic";
-    if (sipDirtyApi) sipDirtyApi.refreshBaseline();
+    assignedStaticIp = d.ip ? String(d.ip).trim() : "";
+    var remoteEl = document.getElementById("remote");
+    if (remoteEl) remoteEl.textContent = assignedStaticIp || "—";
+    closeInlineEditor();
+    renderStaticIpCard();
     return d;
   }
+
   async function sipAction(ip, btn, busyLabel) {
     var run = async function () {
       try {
         await persistStaticIp(ip);
-        setSipFeedback(ip ? ("Static IP set to " + ip) : "Static IP cleared (Dynamic).", false);
+        setSipFeedback(ip ? ("Static IP set to " + ip + ".") : "Static IP removed (Dynamic).", false);
       } catch (e) {
         setSipFeedback(e.message || "Failed to update Static IP", true);
       }
     };
-    if (window.FazDirtySave && window.FazDirtySave.runAction) {
+    if (window.FazDirtySave && window.FazDirtySave.runAction && btn) {
       return window.FazDirtySave.runAction(btn, run, { busyLabel: busyLabel || "Saving…" });
     }
     return run();
   }
-  var saveSipBtn = document.getElementById("saveStaticIpBtn");
-  if (window.FazDirtySave && saveSipBtn) {
-    sipDirtyApi = window.FazDirtySave.attach({
-      container: sipCard,
-      button: saveSipBtn,
-      mode: "edit",
-      errorElement: sipFeedback,
-      onSave: async function () {
-        var ip = document.getElementById("staticIpInput").value.trim();
-        await persistStaticIp(ip);
-      }
-    });
-  } else if (saveSipBtn) {
-    saveSipBtn.onclick = function () { sipAction(document.getElementById("staticIpInput").value.trim(), this, "Saving…"); };
-  }
-  document.getElementById("pinLiveIpBtn").onclick = function () {
-    var targetIp = (state && state.liveIp) || document.getElementById("staticIpInput").value.trim();
-    if (!targetIp) {
-      setSipFeedback("Customer is offline and no IP address is entered. Wait until online or enter an IP address to pin.", true);
-      return;
-    }
-    sipAction(targetIp, this, "Pinning…");
-  };
-  document.getElementById("clearStaticIpBtn").onclick = function () { sipAction("", this, "Clearing…"); };
 
-  var state = null;
+  if (saveSipBtn) {
+    saveSipBtn.onclick = function () {
+      var ip = sipInput ? sipInput.value.trim() : "";
+      if (!ip) {
+        setSipFeedback("Enter an IPv4 address (e.g. 10.20.0.245), or use Remove Static to switch to Dynamic.", true);
+        if (sipInput) sipInput.focus();
+        return;
+      }
+      if (!IPV4_RE.test(ip)) {
+        setSipFeedback("Enter a valid IPv4 address (e.g. 10.20.0.245).", true);
+        if (sipInput) sipInput.focus();
+        return;
+      }
+      sipAction(ip, saveSipBtn, "Saving…");
+    };
+  }
+  if (cancelSipBtn) {
+    cancelSipBtn.onclick = function () {
+      closeInlineEditor();
+      setSipFeedback("", false);
+    };
+  }
+  if (sipInput) {
+    sipInput.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && saveSipBtn) { ev.preventDefault(); saveSipBtn.click(); }
+      else if (ev.key === "Escape") { closeInlineEditor(); setSipFeedback("", false); }
+    });
+  }
 
   function hydrateStaticIpFromDom() {
-    var input = document.getElementById("staticIpInput");
-    var badge = document.getElementById("sipStatus");
-    if (!input || input.value.trim()) return;
     var remoteEl = document.getElementById("remote");
     var raw = remoteEl ? String(remoteEl.textContent || "").trim() : "";
-    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(raw)) {
-      input.value = raw;
-      if (badge) badge.textContent = "Static: " + raw;
-      if (sipDirtyApi) sipDirtyApi.refreshBaseline();
+    var nextStatic = IPV4_RE.test(raw) ? raw : "";
+    if (nextStatic !== assignedStaticIp) {
+      assignedStaticIp = nextStatic;
     }
+    renderStaticIpCard();
   }
+
+  var remoteNode = document.getElementById("remote");
+  if (remoteNode && typeof MutationObserver === "function") {
+    new MutationObserver(function () { hydrateStaticIpFromDom(); }).observe(remoteNode, { childList: true, characterData: true, subtree: true });
+  }
+  renderStaticIpCard();
 
   function render(next) {
     state = next;

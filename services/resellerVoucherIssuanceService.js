@@ -203,7 +203,7 @@ async function issueBatch(input) {
   const brand = await require("../services/appSettings").getBrandSettings().catch(() => ({}));
   const companyName = require("./tenantBrand").fallbackCompanyName(brand.company_name);
 
-  return db.withTransaction(async client => {
+  const issued = await db.withTransaction(async client => {
     const findExisting = async () => client.query(
       `SELECT id, batch_key, pop_id, package_id, quantity
        FROM public.reseller_voucher_batches
@@ -420,6 +420,16 @@ async function issueBatch(input) {
     return {
       ...detail,
       replayed: false,
+      _wholesaleAccounting: {
+        batchKey,
+        resellerId,
+        popName: eligible.pop_name || '',
+        profileKey: eligible.profile_key || '',
+        quantity,
+        wholesaleTotal,
+        billingMode: eligible.billing_mode,
+        actorUserId
+      },
       account: {
         billingMode: eligible.billing_mode,
         walletBalance: String(accountUpdate.rows[0].wallet_balance),
@@ -429,6 +439,69 @@ async function issueBatch(input) {
       }
     };
   });
+
+  if (issued && issued.replayed === false && issued._wholesaleAccounting) {
+    const meta = issued._wholesaleAccounting;
+    delete issued._wholesaleAccounting;
+    const tenantContext = require('./tenantContext');
+    const tid = tenantContext.parseValidTenantId(input?.tenantId ?? tenantContext.getCurrentTenantId());
+    if (tid) {
+      await recordWholesaleIssuanceAccounting({ ...meta, tenantId: tid }).catch((err) => {
+        console.warn('[Reseller Voucher Issuance] Wholesale accounting post warning:', err?.message || err);
+      });
+    }
+  } else if (issued && issued._wholesaleAccounting) {
+    delete issued._wholesaleAccounting;
+  }
+  return issued;
+}
+
+async function recordWholesaleIssuanceAccounting({
+  tenantId,
+  batchKey,
+  resellerId,
+  popName = '',
+  profileKey = '',
+  quantity = 0,
+  wholesaleTotal,
+  billingMode = 'prepaid',
+  actorUserId = 'reseller',
+  query = db.query.bind(db),
+  glService = null
+} = {}) {
+  const tenantContext = require('./tenantContext');
+  const tid = tenantContext.parseValidTenantId(tenantId);
+  if (!tid) throw serviceError('tenant_id is required for wholesale voucher accounting.', 400, 'INVALID_TENANT_ID');
+  const amount = Number(wholesaleTotal || 0);
+  if (!batchKey || !Number.isFinite(amount) || amount <= 0) return { recorded: false, reason: 'invalid_amount' };
+
+  const trxId = 'RESELLER-BATCH-' + String(batchKey).trim();
+  const matchedUser = 'reseller:' + String(resellerId || '');
+  const memo = 'Reseller wholesale voucher batch ' + batchKey + ' (' + Number(quantity || 0) + 'x ' + (profileKey || 'Hotspot') + (popName ? ' · ' + popName : '') + ')';
+
+  let txRecorded = false;
+  try {
+    const txRes = await query(
+      `INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claim_flow,sale_type,claimed_at,claimed_by,tenant_id)
+       VALUES('cash',$1::text,NULL,$2::numeric,'PAID',$3::text,$4::text,TRUE,'manual_hotspot','reseller_wholesale',NOW(),$5::text,$6::integer)
+       ON CONFLICT (trx_id) DO NOTHING RETURNING id`,
+      [trxId, amount, matchedUser, memo, String(actorUserId || matchedUser), tid]
+    );
+    txRecorded = Boolean(txRes?.rows?.length);
+  } catch (txErr) {
+    console.warn('[Reseller Voucher Issuance] Wholesale transaction record warning for ' + trxId + ':', txErr?.message || txErr);
+  }
+
+  const gl = glService || require('./glService');
+  const glResult = await gl.postSafely(gl.resellerIssuanceEntry({
+    tenantId: tid,
+    sourceId: 'reseller-batch:' + String(batchKey).trim(),
+    amount,
+    billingMode,
+    memo,
+    postedBy: String(actorUserId || matchedUser)
+  }));
+  return { recorded: true, trxId, txRecorded, glPosted: Boolean(glResult?.posted), glReplayed: Boolean(glResult?.replayed) };
 }
 
 async function listBatches(resellerIdValue, limitValue = 50) {
@@ -518,4 +591,4 @@ async function getBatch(resellerIdValue, batchKeyValue) {
   return result;
 }
 
-module.exports = { issueBatch, listBatches, getBatch, validateQuantity, validateIdempotencyKey, validateBatchKey };
+module.exports = { issueBatch, recordWholesaleIssuanceAccounting, listBatches, getBatch, validateQuantity, validateIdempotencyKey, validateBatchKey };
