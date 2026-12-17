@@ -145,7 +145,7 @@
   });
 })();
 
-/* Customer 360 top action bar: Access Router + Temp Link buttons.
+/* Customer 360 top action bar: Access Router + Manage Router buttons.
    No separate card section. Remote port/protocol are edited in Edit Info.
    Labels from en/bn locale files via FazI18n when present. */
 (function () {
@@ -200,7 +200,7 @@
   tempBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
   tempBtn.id = "tempLinkBtn";
   tempBtn.appendChild(el("i", "bi bi-link-45deg me-1"));
-  tempBtn.appendChild(el("span", null, t("router_remote_temp_link_short", "Temp Link")));
+  tempBtn.appendChild(el("span", null, "Manage Router"));
 
   // Sit beside Edit Info in the top action bar.
   var manageWrap = el("div", "dropdown d-inline-block");
@@ -222,8 +222,14 @@
   var editBtn = document.getElementById("edit");
   if (editBtn && editBtn.parentNode === dock) dock.insertBefore(manageWrap, editBtn.nextSibling);
   else dock.appendChild(manageWrap);
+  var sipWrap=el("span","d-inline-flex gap-1 ms-2");
+  var sipInput=el("input","form-control form-control-sm"); sipInput.placeholder="Static IP (Remote Address)"; sipInput.id="staticIpInput"; sipInput.style.width="180px";
+  var sipBtn=el("button","btn btn-outline-primary btn-sm","Pin Current Live IP"); sipBtn.type="button"; sipBtn.id="pinLiveIpBtn";
+  sipBtn.onclick=async function(){sipBtn.disabled=true;sipBtn.textContent="Saving…";try{var ip=sipInput.value.trim()||(state&&state.liveIp)||"";var r=await fetch("/api/customers/"+encodeURIComponent(customerId)+"/static-ip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:ip})});var d=await r.json();if(!r.ok)throw new Error(d.message||"Failed");sipInput.value=d.ip||ip;sipBtn.textContent="Saved ✓";}catch(e){alert(e.message);sipBtn.textContent="Pin Current Live IP";}sipBtn.disabled=false;};
+  sipWrap.appendChild(sipInput); sipWrap.appendChild(sipBtn); dock.appendChild(sipWrap);
 
-  // Temp Link modal (dark-safe: Bootstrap body tokens, no hard-coded colours).
+
+  // Manage Router modal (dark-safe: Bootstrap body tokens, no hard-coded colours).
   var modal = el("div", "modal fade");
   modal.id = "tempLinkModal";
   modal.tabIndex = -1;
@@ -231,7 +237,7 @@
   var dialog = el("div", "modal-dialog modal-dialog-centered");
   var content = el("div", "modal-content bg-body text-body border");
   var header = el("div", "modal-header");
-  header.appendChild(el("h5", "modal-title", t("router_remote_temp_link_short", "Temp Link")));
+  header.appendChild(el("h5", "modal-title", "Manage Router"));
   var closeX = el("button", "btn-close");
   closeX.type = "button";
   closeX.setAttribute("data-bs-dismiss", "modal");
@@ -253,7 +259,7 @@
   ttlWrap.appendChild(ttlInput);
   ttlWrap.appendChild(createBtn);
   var hintMsg = el("div", "small text-body-secondary mb-3",
-    t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere."));
+    t("router_remote_lan_hint", "Manage Router"));
   modalBody.appendChild(hintMsg);
   modalBody.appendChild(modalMsg);
   modalBody.appendChild(tempBox);
@@ -277,8 +283,8 @@
     tempBtn.disabled = !online;
     if (online) {
       accessBtn.title = (state.directUrl || state.liveIp) + " · " +
-        t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere.");
-      tempBtn.title = t("router_remote_lan_hint", "Access Router works from the office LAN/VPN. Temp Link works from anywhere.");
+        t("router_remote_lan_hint", "Manage Router");
+      tempBtn.title = t("router_remote_lan_hint", "Manage Router");
     } else {
       accessBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
       tempBtn.title = accessBtn.title;
