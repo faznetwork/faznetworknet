@@ -1,3 +1,4 @@
+window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving…';try{const r=await fn();btn.innerHTML='Saved ✓';setTimeout(()=>{btn.innerHTML=orig;btn.disabled=false;},1200);return r;}catch(e){btn.innerHTML=orig;btn.disabled=false;alert(e.message||'Save failed');throw e;}};
 "use strict";
 /* Unified 5-item Accounts & Expenses UI.
    Sections: #dashboard, #revenue, #expenses, #handover, #ledger
