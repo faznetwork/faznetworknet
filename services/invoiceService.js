@@ -168,13 +168,34 @@ async function vatReturn(tenantId, month, query = db.query, { includeHotspotVat 
     }
   } catch (_) { /* GL tables optional in unit tests */ }
   const row = inv.rows?.[0] || {};
-  const collected = Number(row.vat_collected_cents || 0);
+  let collected = Number(row.vat_collected_cents || 0);
+  // Separate PPPoE vs Hotspot breakdown. Hotspot sales often have no invoice
+  // row, so when enabled fall back to hotspot transactions at manual rate.
+  const pppoe = { count: Number(row.invoices || 0), subtotalCents: Number(row.subtotal_cents || 0), totalCents: Number(row.total_cents || 0), paidCents: Number(row.paid_cents || 0), vatCents: collected };
+  const hotspot = { count: 0, subtotalCents: 0, totalCents: 0, paidCents: 0, vatCents: 0 };
+  if (includeHotspotVat) {
+    try {
+      const rate = await getDefaultTaxRate(query, tid, start);
+      const hs = await query(
+        `SELECT COUNT(*)::int AS c, COALESCE(SUM(amount),0)::numeric AS total FROM transactions
+          WHERE tenant_id=$1 AND status IN ('PAID','processed') AND COALESCE(claim_flow,'') IN ('hotspot','manual_hotspot')
+            AND created_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Dhaka'
+            AND created_at < (($2::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`, [tid, start]);
+      const totalCents = Math.round(Number(hs.rows?.[0]?.total || 0) * 100);
+      const calc = computeVat(totalCents, rate?.rate_bp || 0, rate ? rate.is_inclusive !== false : true);
+      hotspot.count = Number(hs.rows?.[0]?.c || 0);
+      hotspot.subtotalCents = calc.subtotalCents; hotspot.totalCents = calc.totalCents;
+      hotspot.paidCents = totalCents; hotspot.vatCents = calc.vatCents;
+      collected += hotspot.vatCents;
+    } catch (_) {}
+  }
   return {
-    month: m, invoices: Number(row.invoices || 0),
-    subtotalCents: Number(row.subtotal_cents || 0), vatCollectedCents: collected,
-    totalCents: Number(row.total_cents || 0), paidCents: Number(row.paid_cents || 0),
+    month: m, invoices: Number(row.invoices || 0) + hotspot.count,
+    subtotalCents: Number(row.subtotal_cents || 0) + hotspot.subtotalCents, vatCollectedCents: collected,
+    totalCents: Number(row.total_cents || 0) + hotspot.totalCents, paidCents: Number(row.paid_cents || 0) + hotspot.paidCents,
     vatPaidCents: inputVat, netPayableCents: collected - inputVat,
     includeHotspotVat: Boolean(includeHotspotVat),
+    pppoe, hotspot,
     gl2100NetPayableCents
   };
 }

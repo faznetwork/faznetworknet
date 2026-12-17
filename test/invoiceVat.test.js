@@ -232,3 +232,19 @@ test("recalculateVatFromEffective backfill assigns distinct sequential seq value
   assert.match(backfillSql, /ROW_NUMBER\(\)\s+OVER\s*\(/i, "backfill must assign distinct sequential seq values per row");
   assert.doesNotMatch(backfillSql, /'INV-BF-'\s*\|\|\s*t\.id,\s*0\s*,/, "backfill must never hardcode seq = 0");
 });
+
+test("vatReturn hotspot breakdown when enabled", async () => {
+  const invSvc = require("../services/invoiceService");
+  const q = async (sql) => {
+    if (sql.includes("FROM tax_rates")) return { rows: [{ rate_bp: 500, is_inclusive: true }] };
+    if (sql.includes("FROM transactions")) return { rows: [{ c: 2, total: 105 }] };
+    if (sql.includes("FROM invoices")) return { rows: [{ invoices: 1, subtotal_cents: 47619, vat_collected_cents: 2381, total_cents: 50000, paid_cents: 50000 }] };
+    if (sql.includes("FROM expenses")) return { rows: [{ vat_paid_cents: 0 }] };
+    return { rows: [{ net_cents: 2881 }] };
+  };
+  const r = await invSvc.vatReturn(1, "2026-12", q, { includeHotspotVat: true });
+  assert.equal(r.hotspot.count, 2);
+  assert.equal(r.hotspot.vatCents, 500);
+  assert.equal(r.pppoe.vatCents, 2381);
+  assert.equal(r.vatCollectedCents, 2881);
+});
