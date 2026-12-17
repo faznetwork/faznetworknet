@@ -564,6 +564,45 @@ class MikroTikService {
       };
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
+  // Match a PPPoE customer's dynamic RouterOS interface safely:
+  // 1) Exact match against session.interface, <pppoe-name>, or name.
+  // 2) RouterOS 7 suffixed dynamic interface (<pppoe-name-1>, <pppoe-name-2>,
+  //    etc.) created when a user reconnects before the prior interface finishes
+  //    tearing down. Anchored with `-<digits>>` so username "1001" can NEVER
+  //    match "<pppoe-10010>" or "<pppoe-10010-1>".
+  _findPppoeInterfaceRow(name, sessionInterface, interfaceRows, interfaceByName = null) {
+    const cleanName = this._str(name);
+    if (!cleanName) return null;
+    const candidates = [this._str(sessionInterface), "<pppoe-" + cleanName + ">", cleanName].filter(Boolean);
+    if (interfaceByName) {
+      const exact = candidates.map((c) => interfaceByName.get(c.toLowerCase())).find(Boolean);
+      if (exact) return exact;
+    } else {
+      const exact = candidates.map((c) => interfaceRows.find((row) => this._str(row.name).toLowerCase() === c.toLowerCase())).find(Boolean);
+      if (exact) return exact;
+    }
+    const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const suffixRe = new RegExp("^<pppoe-" + escaped + "-(\\d+)>$", "i");
+    let best = null;
+    let bestRunning = false;
+    let bestNum = -1;
+    for (const row of interfaceRows) {
+      const rowName = this._str(row.name);
+      const m = rowName.match(suffixRe);
+      if (!m) continue;
+      const type = this._str(row.type).toLowerCase();
+      if (type && type !== "pppoe-in") continue;
+      const running = this._bool(row.running);
+      const num = Number(m[1]) || 0;
+      if (!best || (running && !bestRunning) || (running === bestRunning && num > bestNum)) {
+        best = row;
+        bestRunning = running;
+        bestNum = num;
+      }
+    }
+    return best;
+  }
+
   async getPppoeLiveTraffic(username) {
     const name=String(username||"").trim();
     if(!name||name.length>100)throw new Error("A valid PPPoE username is required.");
@@ -573,12 +612,7 @@ class MikroTikService {
       if(!session)return {online:false,username:name,interface:"",download:"0 bps",upload:"0 bps",rxBitsPerSecond:0,txBitsPerSecond:0,bytesIn:0,bytesOut:0,uptime:"",ip:"",mac:"",timestamp:new Date().toISOString()};
       const interfaces=await connection.write("/interface/print");
       const interfaceRows=Array.isArray(interfaces)?interfaces:[];
-      const candidates=[this._str(session.interface),"<pppoe-"+name+">",name].filter(Boolean);
-      // Exact interface match only. /ppp/active/print carries no interface
-      // field and no byte counters, so a substring fallback could match
-      // ANOTHER customer's interface (username "1001" matching
-      // "<pppoe-10010>") and feed its counters into this customer.
-      const iface=candidates.map(candidate=>interfaceRows.find(row=>this._str(row.name).toLowerCase()===candidate.toLowerCase())).find(Boolean);
+      const iface=this._findPppoeInterfaceRow(name,session.interface,interfaceRows);
       let rxBitsPerSecond=0,txBitsPerSecond=0,interfaceName=this._str(iface?.name);
       if(interfaceName){
         try{
@@ -597,16 +631,17 @@ class MikroTikService {
   // Bulk version of getPppoeLiveTraffic for the usage collector: ONE
   // connection, /ppp/active/print once + /interface/print once, instead of
   // both full prints (plus monitor-traffic) per customer every 5 minutes.
-  // Returns a Map keyed by lowercase username. Interface matching is the
-  // exact same rule as getPppoeLiveTraffic: candidates session.interface,
-  // <pppoe-name>, name; exact (case-insensitive) match only; a missing
-  // interface row yields null bytes, never 0.
+  // Returns a Map keyed by lowercase username. Interface matching uses
+  // _findPppoeInterfaceRow (exact match first, then RouterOS suffixed
+  // <pppoe-name-N> pppoe-in fallback); a missing interface row yields null
+  // bytes, never 0.
   async getPppoeUsageSnapshot() {
     return this._withConnection("bulk PPPoE usage snapshot", async (connection) => {
       const sessions = await connection.write("/ppp/active/print");
       const interfaces = await connection.write("/interface/print");
+      const interfaceRows = Array.isArray(interfaces) ? interfaces : [];
       const interfaceByName = new Map();
-      for (const row of Array.isArray(interfaces) ? interfaces : []) {
+      for (const row of interfaceRows) {
         const key = this._str(row.name).toLowerCase();
         if (key && !interfaceByName.has(key)) interfaceByName.set(key, row);
       }
@@ -616,8 +651,7 @@ class MikroTikService {
         const name = this._str(session.name);
         const key = name.toLowerCase();
         if (!key || snapshot.has(key)) continue;
-        const candidates = [this._str(session.interface), "<pppoe-" + name + ">", name].filter(Boolean);
-        const iface = candidates.map(candidate => interfaceByName.get(candidate.toLowerCase())).find(Boolean);
+        const iface = this._findPppoeInterfaceRow(name, session.interface, interfaceRows, interfaceByName);
         snapshot.set(key, {
           online: true,
           username: name,
@@ -928,13 +962,33 @@ class MikroTikService {
   // same connection; missing interface -> empty bytes, never fabricated.
   async _interfaceBytesByUsername(connection) {
     const map = new Map();
+    const suffixed = new Map();
     try {
       const interfaces = await connection.write("/interface/print");
       for (const row of Array.isArray(interfaces) ? interfaces : []) {
         const name = this._str(row.name);
+        const counters = { bytesIn: this._str(row["rx-byte"]), bytesOut: this._str(row["tx-byte"]) };
         const match = name.match(/^<pppoe-(.+)>$/i);
-        if (match) map.set(match[1].toLowerCase(), { bytesIn: this._str(row["rx-byte"]), bytesOut: this._str(row["tx-byte"]) });
-        else if (name) map.set(name.toLowerCase(), { bytesIn: this._str(row["rx-byte"]), bytesOut: this._str(row["tx-byte"]) });
+        if (match) {
+          const inner = match[1].toLowerCase();
+          map.set(inner, counters);
+          const suf = inner.match(/^(.+)-(\d+)$/);
+          const type = this._str(row.type).toLowerCase();
+          if (suf && (!type || type === "pppoe-in")) {
+            const base = suf[1];
+            const num = Number(suf[2]) || 0;
+            const running = this._bool(row.running);
+            const prev = suffixed.get(base);
+            if (!prev || (running && !prev.running) || (running === prev.running && num > prev.num)) {
+              suffixed.set(base, { counters, running, num });
+            }
+          }
+        } else if (name) {
+          map.set(name.toLowerCase(), counters);
+        }
+      }
+      for (const [base, entry] of suffixed.entries()) {
+        if (!map.has(base)) map.set(base, entry.counters);
       }
     } catch (_) { /* counters unavailable; sessions still return */ }
     return map;

@@ -243,6 +243,6 @@ test("Phase 2 Priority 1-3 fixes verified across frontend modules", () => {
   // Views load save-state-helper before dependent scripts
   const profileView = read("views/customer-profile.ejs");
   const mcrView = read("views/manage-customer-router.ejs");
-  assert.ok(profileView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < profileView.indexOf("customer-fup.js?v=c360-fup-staticip-20261218"));
+  assert.ok(profileView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < profileView.indexOf("customer-fup.js?v=auto-fup-fix-20261218"));
   assert.ok(mcrView.indexOf("save-state-helper.js?v=phase2-dirty-20261217") < mcrView.indexOf("manage-customer-router.js?v=phase2-dirty-20261217"));
 });

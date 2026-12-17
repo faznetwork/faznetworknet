@@ -1,6 +1,7 @@
 const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
 const ipdrService=require("../services/ipdrService");
+const { acquireJobLease }=require("../services/jobLeaseService");
 
 let running=false;
 function dhakaDate(){
@@ -9,23 +10,21 @@ function dhakaDate(){
   return get("year")+"-"+get("month")+"-"+get("day");
 }
 const USAGE_COLLECTOR_LOCK_KEY=20261203;
+const USAGE_COLLECTOR_LEASE_TTL_MS=180000;
 async function collectCustomerUsage(){
   if(running)return {skipped:true};
   running=true;
   let sampled=0,failed=0,skippedNoInterface=0;
-  let lockClient=null,lockHeld=false;
+  let lease=null;
   try{
-    // One collector at a time across instances. server.js starts this job
-    // on every instance (local PM2 and Render share one DB + router), and
-    // two concurrent passes could read the same previous counters and add
-    // the same delta twice. The advisory lock is session-level on a
-    // dedicated client held for the whole pass.
+    // One collector at a time across instances (local PM2 + Render share one
+    // DB + router). Uses an atomic TTL lease row in `job_leases` instead of a
+    // session-level pg_try_advisory_lock(), because Supavisor transaction mode
+    // (port 6543) orphans session advisory locks across pooled backends.
     try{
-      lockClient=await db.getPool().connect();
-      const lockResult=await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked",[USAGE_COLLECTOR_LOCK_KEY]);
-      lockHeld=lockResult.rows[0]?.locked===true;
-      if(!lockHeld){console.log("[USAGE RECORD] Skipped: another collector holds the lock.");return {skipped:true,reason:"lock-held"};}
-    }catch(lockError){console.warn("[USAGE RECORD] Advisory lock unavailable ("+lockError.message+"); sampling without it.");}
+      lease=await acquireJobLease(db,USAGE_COLLECTOR_LOCK_KEY,{ttlMs:USAGE_COLLECTOR_LEASE_TTL_MS});
+      if(!lease.acquired){console.log("[USAGE RECORD] Skipped: another collector holds the lease.");return {skipped:true,reason:"lock-held"};}
+    }catch(lockError){console.warn("[USAGE RECORD] Lease unavailable ("+lockError.message+"); sampling without it.");}
     const customers=await db.query("SELECT id,username FROM customers WHERE COALESCE(username,'')<> '' AND LOWER(COALESCE(status,'')) NOT IN ('left') ORDER BY id");
     const date=dhakaDate();
     const ipdrSnapshot=[];
@@ -130,7 +129,7 @@ async function collectCustomerUsage(){
   }catch(error){console.error("[USAGE RECORD] Collector failed:",error.message);return {sampled,failed:failed+1,error:error.message};}
   finally{
     running=false;
-    if(lockClient){try{if(lockHeld)await lockClient.query("SELECT pg_advisory_unlock($1)",[USAGE_COLLECTOR_LOCK_KEY]);}catch(_){} lockClient.release();}
+    if(lease&&typeof lease.release==="function")await lease.release();
   }
 }
 
@@ -140,4 +139,4 @@ function startUsageCollector(){
   runAll().catch(e=>console.error("[USAGE RECORD] Initial sample failed:",e.message));
   return setInterval(()=>runAll().catch(e=>console.error("[USAGE RECORD] Scheduled sample failed:",e.message)),5*60*1000);
 }
-module.exports={collectCustomerUsage,startUsageCollector};
+module.exports={collectCustomerUsage,startUsageCollector,USAGE_COLLECTOR_LOCK_KEY};

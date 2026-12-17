@@ -167,30 +167,76 @@ async function releasePoliteNotice(query, row, tenantId) {
   ).catch(() => {});
 }
 
+function requireValidTenantId(value, contextLabel = 'fupService') {
+  const tenantContext = require('./tenantContext');
+  const candidate = value !== undefined && value !== null
+    ? value
+    : (tenantContext.getTenantContext() && !tenantContext.getTenantContext().unscoped
+        ? tenantContext.getTenantContext().tenantId
+        : null);
+  const tid = tenantContext.parseValidTenantId(candidate);
+  if (!tid) {
+    throw Object.assign(
+      new Error(`Valid tenant_id is required for ${contextLabel}.`),
+      { code: 'INVALID_TENANT_ID', statusCode: 400 }
+    );
+  }
+  return tid;
+}
+
 // Single customer-alert primitive used by the evaluator AND manual apply.
-// Throttle events keep the claim even if WhatsApp is down (no repeated
-// reconnect + no repeated message); warning events release it for retry.
+// Tries WhatsApp first, then optional SMS fallback (when enabled by tenant
+// Notification Hub settings). If WhatsApp returned `skipped: true` (e.g.
+// evaluated on an instance like local PC that does not own the Baileys socket)
+// and SMS fallback also did not deliver, releases the atomic claim so the
+// WhatsApp-owning instance (e.g. Render) delivers the single polite notice on
+// its next pass without spamming or re-kicking.
 async function sendPoliteUpgradeOnce(options = {}) {
-  const { query, sendWhatsApp, row, companyName, lang, event = 'fup_warning',
-    tenantId = 1, periodStart, cycleBytes = 0, audit = null, auditDetails = null,
+  const { query, sendWhatsApp, sendFallbackSms = null, row, companyName, lang, event = 'fup_warning',
+    tenantId: rawTenantId, periodStart, cycleBytes = 0, audit = null, auditDetails = null,
     cooldownDays = 0, now = null } = options;
-  if (!query || !sendWhatsApp || !row || !(row.whatsapp_phone || row.phone)) return false;
+  if (!query || (!sendWhatsApp && !sendFallbackSms) || !row || !(row.whatsapp_phone || row.phone)) return false;
+  const tenantId = requireValidTenantId(rawTenantId, 'sendPoliteUpgradeOnce');
   const claimed = await claimPoliteNotice(query, { row, tenantId, periodStart, cycleBytes, cooldownDays, now });
   if (!claimed) return false;
+  const recipient = row.whatsapp_phone || row.phone;
+  const message = politeUpgradeMessage(row, companyName, lang);
   let sent = false;
-  try {
-    const res = await sendWhatsApp({
-      to: row.whatsapp_phone || row.phone,
-      message: politeUpgradeMessage(row, companyName, lang),
-      event,
-      userType: 'pppoe'
-    });
-    sent = Boolean(res && res.success);
-  } catch (_) {
-    sent = false;
+  let skippedOnly = false;
+  if (sendWhatsApp) {
+    try {
+      const res = await sendWhatsApp({
+        to: recipient,
+        message,
+        event,
+        userType: 'pppoe'
+      });
+      sent = Boolean(res && res.success);
+      if (!sent && res && res.skipped === true) skippedOnly = true;
+    } catch (_) {
+      sent = false;
+    }
+  }
+  if (!sent && typeof sendFallbackSms === 'function') {
+    try {
+      const smsRes = await sendFallbackSms({
+        to: row.phone || row.whatsapp_phone,
+        message,
+        event,
+        userType: 'pppoe'
+      });
+      if (smsRes && smsRes.success) {
+        sent = true;
+        skippedOnly = false;
+      }
+    } catch (_) {
+      // Keep WhatsApp outcome
+    }
   }
   if (!sent) {
-    if (event === 'fup_warning' || event === 'fup_warn_only') await releasePoliteNotice(query, row, tenantId);
+    if (event === 'fup_warning' || event === 'fup_warn_only' || skippedOnly) {
+      await releasePoliteNotice(query, row, tenantId);
+    }
     return false;
   }
   if (audit && auditDetails) await audit(auditDetails);
@@ -200,13 +246,14 @@ async function sendPoliteUpgradeOnce(options = {}) {
 // Core evaluation over already-fetched rows. deps:
 //   query(sql, params), router {ensureFupProfile, changeSecretProfile,
 //   kickActiveUser}, sendWhatsApp({to,message,event,userType}),
+//   sendFallbackSms({to,message,event,userType}),
 //   audit({customerId,adminId,action,details}), today (Dhaka YYYY-MM-DD),
 //   tenantId, companyName, lang
 async function evaluateRows(rows, usageByCustomer, deps = {}) {
   const query = deps.query;
   const router = deps.router;
   const today = deps.today || dhakaToday();
-  const tenantId = Number(deps.tenantId || 1);
+  const tenantId = requireValidTenantId(deps.tenantId, 'evaluateRows');
   const result = { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, skippedThrottled: 0, failed: 0 };
   for (const row of rows || []) {
     result.checked++;
@@ -214,7 +261,8 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const cfg = getEffectiveFupConfig(row);
       const enabled = cfg.enabled;
       const periodStart = enabled ? fupPeriodStart(row, today, cfg) : null;
-      const rawPeriodBytes = enabled ? Number(usageByCustomer.get(row.id) || 0) : 0;
+      const rawLookup = usageByCustomer.get(row.id) ?? usageByCustomer.get(String(row.id)) ?? usageByCustomer.get(Number(row.id)) ?? 0;
+      const rawPeriodBytes = enabled ? Number(rawLookup || 0) : 0;
       const cycleBytes = enabled ? effectiveCycleBytes(row, rawPeriodBytes, periodStart) : 0;
       const sameCycle = enabled && usageDate(row.fup_cycle_start) === periodStart;
       const blocked = isBlocked(row, today);
@@ -296,19 +344,25 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
         && noticeStamp >= (deps.now ? new Date(deps.now) : new Date()).getTime() - NOTICE_COOLDOWN_DAYS * 86400000;
       const noticeAlreadySent = noticeInCooldown
         || (sameCycle && Boolean(row.fup_warned_at || row.fup_warn_only_sent_at));
+      // If another instance (without WhatsApp socket) throttled this row in
+      // this cycle and released the skipped notice claim, deliver the single
+      // polite notice once from the WhatsApp-connected instance (zero kick).
+      const pendingThrottleNotice = alreadyThrottled && !warnOnly && pct >= 100
+        && Boolean(row.fup_throttled_at) && !noticeAlreadySent;
 
       // One polite upgrade notice per cycle, shared by 80% / 100% /
       // warn-only / manual-force paths. Never sent to an already-throttled
-      // row again, so repeated cron passes cannot spam or reconnect.
-      if ((throttleDue || warnDue) && !noticeAlreadySent) {
-        const event = warnOnly ? 'fup_warn_only' : (throttleDue ? 'fup_throttled' : 'fup_warning');
+      // row again once delivered, so repeated cron passes cannot spam or reconnect.
+      if ((throttleDue || warnDue || pendingThrottleNotice) && !noticeAlreadySent) {
+        const event = warnOnly ? 'fup_warn_only' : ((throttleDue || pendingThrottleNotice) ? 'fup_throttled' : 'fup_warning');
         const auditDetails = event === 'fup_throttled' ? null : {
           customerId: row.id, adminId: 'fup-service',
           action: warnOnly ? 'FUP_WARN_ONLY' : 'FUP_WARNING',
           details: { message: warnOnly ? 'FUP warn-only upgrade request sent (no throttle)' : 'FUP threshold warning sent', username: row.username, percent: Math.floor(pct), cycleBytes, capBytes: cfg.capBytes, actionMode: cfg.actionMode, periodStart }
         };
         const sent = await sendPoliteUpgradeOnce({
-          query, sendWhatsApp: deps.sendWhatsApp, row, companyName: deps.companyName, lang: deps.lang,
+          query, sendWhatsApp: deps.sendWhatsApp, sendFallbackSms: deps.sendFallbackSms || null,
+          row, companyName: deps.companyName, lang: deps.lang,
           event, tenantId, periodStart, cycleBytes, audit: deps.audit, auditDetails,
           cooldownDays: daily ? NOTICE_COOLDOWN_DAYS : 0, now: deps.now || null
         });
@@ -407,8 +461,7 @@ const CANDIDATES_SQL = `
 async function evaluateFup(deps = {}) {
   const db = deps.db || require('../db');
   const query = deps.query || db.query.bind(db);
-  const tenantContext = require('./tenantContext');
-  const tenantId = Number(deps.tenantId || tenantContext.getCurrentTenantId() || 1);
+  const tenantId = requireValidTenantId(deps.tenantId, 'evaluateFup');
   const today = deps.today || dhakaToday();
   const candidates = await query(CANDIDATES_SQL, [tenantId]);
   const rows = candidates.rows || [];
@@ -425,24 +478,40 @@ async function evaluateFup(deps = {}) {
         WHERE tenant_id=$1 AND customer_id = ANY($2) AND usage_date >= $3::date AND usage_date <= $4::date`,
       [tenantId, ids, starts[0], today]
     );
-    const startById = new Map(rows.map((r) => [r.id, getEffectiveFupConfig(r).enabled ? fupPeriodStart(r, today, getEffectiveFupConfig(r)) : null]));
+    const startById = new Map(rows.map((r) => [String(r.id), getEffectiveFupConfig(r).enabled ? fupPeriodStart(r, today, getEffectiveFupConfig(r)) : null]));
     for (const u of usage.rows || []) {
-      const start = startById.get(u.customer_id);
+      const uid = String(u.customer_id);
+      const start = startById.get(uid);
       if (!start) continue;
       const date = usageDate(u.usage_date);
       if (date < start || date > today) continue;
-      usageByCustomer.set(u.customer_id, (usageByCustomer.get(u.customer_id) || 0)
+      usageByCustomer.set(uid, (usageByCustomer.get(uid) || 0)
         + Number(u.download_bytes || 0) + Number(u.upload_bytes || 0));
     }
   }
   const router = deps.router || require('./mikrotikService');
   const sendWhatsApp = deps.sendWhatsApp
     || ((payload) => require('./whatsappService').sendMessage(payload));
+  const sendFallbackSms = deps.sendFallbackSms || (async (payload) => {
+    const appSettings = require('./appSettings');
+    const settings = await appSettings.getAllSettings();
+    if (!appSettings.bool(settings.notification_channel_sms_enabled)) return { success: false, skipped: true };
+    const mode = String(settings.sms_provider_mode || settings.sms_gateway_mode || 'disabled').toLowerCase();
+    if (mode === 'disabled') return { success: false, skipped: true };
+    return require('./smsService').sendNotification({
+      to: payload.to,
+      message: payload.message,
+      event: payload.event || 'fup_throttled',
+      settings,
+      useMessageDirectly: true,
+      userType: payload.userType || 'pppoe'
+    });
+  });
   const audit = deps.audit
     || ((entry) => require('../utils/auditLogger').logAuditAction(entry));
   const companyName = deps.companyName
     || await require('./tenantBrand').getTenantCompanyName().catch(() => null);
-  return evaluateRows(rows, usageByCustomer, { query, router, sendWhatsApp, audit, today, tenantId, companyName, lang: deps.lang });
+  return evaluateRows(rows, usageByCustomer, { query, router, sendWhatsApp, sendFallbackSms, audit, today, tenantId, companyName, lang: deps.lang });
 }
 
 // Clear FUP state on renewal / package change. The caller has already

@@ -12,34 +12,35 @@
 // 5 minutes under its OWN advisory lock: exactly one instance evaluates
 // per tick (no duplicate throttle/kick), regardless of who collected.
 const db = require('../db');
+const { acquireJobLease } = require('../services/jobLeaseService');
 
 const FUP_EVALUATOR_LOCK_KEY = 20261222;
+const FUP_EVALUATOR_LEASE_TTL_MS = 180000;
 let running = false;
 
 async function runFupEvaluation(deps = {}) {
   if (running) return { skipped: true, reason: 'already-running' };
   running = true;
   const database = deps.db || db;
+  const acquireLease = deps.acquireJobLease || acquireJobLease;
   const evaluate = deps.evaluateFup
     || ((opts) => require('../services/fupService').evaluateFup(opts));
   const tenantContext = deps.tenantContext || require('../services/tenantContext');
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   try {
+    // Atomic TTL lease row in `job_leases` (never session-level advisory lock,
+    // which permanently orphans on Supavisor transaction pooling port 6543).
     try {
-      lockClient = await database.getPool().connect();
-      const lockResult = await lockClient.query(
-        'SELECT pg_try_advisory_lock($1) AS locked', [FUP_EVALUATOR_LOCK_KEY]);
-      lockHeld = lockResult.rows[0]?.locked === true;
-      if (!lockHeld) {
-        console.log('[FUP] tick skipped: another instance is evaluating.');
+      lease = await acquireLease(database, FUP_EVALUATOR_LOCK_KEY, { ttlMs: FUP_EVALUATOR_LEASE_TTL_MS });
+      if (!lease || !lease.acquired) {
+        console.log('[FUP] tick skipped: another instance holds the lease.');
         return { skipped: true, reason: 'lock-held' };
       }
     } catch (lockError) {
-      console.warn('[FUP] Advisory lock unavailable (' + lockError.message + '); evaluating without it.');
+      console.warn('[FUP] Lease unavailable (' + lockError.message + '); evaluating without it.');
     }
     const totals = { checked: 0, warned: 0, throttled: 0, restored: 0, failed: 0 };
-    const results = await tenantContext.forEachActiveTenant(async () => evaluate({}));
+    const results = await tenantContext.forEachActiveTenant(async (tenantId) => evaluate({ tenantId }));
     for (const r of results || []) {
       if (r && r.ok && r.value) {
         for (const k of Object.keys(totals)) totals[k] += Number(r.value[k] || 0);
@@ -57,11 +58,8 @@ async function runFupEvaluation(deps = {}) {
     return { failed: 1, error: error.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try {
-        if (lockHeld) await lockClient.query('SELECT pg_advisory_unlock($1)', [FUP_EVALUATOR_LOCK_KEY]);
-      } catch (_) { /* session close releases anyway */ }
-      lockClient.release();
+    if (lease && typeof lease.release === 'function') {
+      await lease.release();
     }
   }
 }

@@ -57,8 +57,7 @@
         (current.rateLimit ? ' · ' + esc(current.rateLimit) : '') + '</div>';
     }
     body.innerHTML = html;
-    var applyBtn = $('fup360ApplyBtn'), restoreBtn = $('fup360RestoreBtn');
-    if (applyBtn) applyBtn.disabled = !current.enabled || current.throttled || current.actionMode === 'warn_only';
+    var restoreBtn = $('fup360RestoreBtn');
     if (restoreBtn) restoreBtn.disabled = !current.throttled && !current.manualForced;
   }
   function load() {
@@ -151,26 +150,6 @@
           .finally(function () { saveBtn.disabled = false; });
       });
     }
-    var applyBtn = $('fup360ApplyBtn');
-    if (applyBtn) applyBtn.addEventListener('click', function () {
-      if (!window.confirm(tr('fup_apply_confirm', 'Apply FUP now? The customer will be moved to the throttle profile and reconnected.'))) return;
-      var run = async function () {
-        status('Applying FUP…', true);
-        try {
-          var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup/apply', { method: 'POST', body: '{}' });
-          status(d.message || 'FUP applied.', true);
-          await load();
-        } catch (e) { status(e.message || 'Failed to apply FUP.', false); }
-      };
-      if (window.FazDirtySave && window.FazDirtySave.runAction) {
-        return window.FazDirtySave.runAction(applyBtn, run, {
-          busyLabel: 'Applying…',
-          restoreDisabled: function () { return !current || !current.enabled || current.throttled || current.actionMode === 'warn_only'; }
-        });
-      }
-      applyBtn.disabled = true;
-      run().finally(function () { applyBtn.disabled = !current || !current.enabled || current.throttled || current.actionMode === 'warn_only'; });
-    });
     var restoreBtn = $('fup360RestoreBtn');
     if (restoreBtn) restoreBtn.addEventListener('click', function () {
       if (!window.confirm(tr('fup_restore_confirm', 'Restore full speed now? The customer will be reconnected and given a fresh FUP quota cycle.'))) return;

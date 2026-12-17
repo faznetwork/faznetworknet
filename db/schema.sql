@@ -1375,6 +1375,16 @@ END;
 $faz_wa_lease_pk$;
 CREATE INDEX IF NOT EXISTS idx_whatsapp_socket_lease_tenant ON whatsapp_socket_lease (tenant_id);
 
+-- Supavisor-safe cross-instance background job leases (TTL-backed atomic rows;
+-- never session-level advisory locks which orphan on transaction poolers).
+CREATE TABLE IF NOT EXISTS job_leases (
+  lock_key BIGINT PRIMARY KEY,
+  owner_pid INTEGER NOT NULL,
+  owner_token TEXT NOT NULL,
+  acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 
 -- Custom channel-specific notification templates. Empty/inactive rows do not override defaults.
 CREATE TABLE IF NOT EXISTS notification_templates (

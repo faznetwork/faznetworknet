@@ -12,21 +12,16 @@ function mockDb(locked = true) {
   const queries = [];
   return {
     queries,
-    getPool: () => ({
-      connect: async () => ({
-        query: async (sql, params) => {
-          queries.push({ sql, params });
-          if (/pg_try_advisory_lock/.test(sql)) return { rows: [{ locked }] };
-          return { rows: [] };
-        },
-        release: () => {}
-      })
-    })
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
+      if (/INTO job_leases/.test(sql)) return { rows: locked ? [{ owner_token: params[2] }] : [] };
+      return { rows: [] };
+    }
   };
 }
 const oneTenant = { forEachActiveTenant: async (fn) => [{ tenantId: 1, ok: true, value: await fn(1) }] };
 
-test('evaluator tick runs independent of collector lock, own advisory lock, logs summary', async () => {
+test('evaluator tick runs independent of collector lock, own Supavisor-safe lease, logs summary', async () => {
   const db = mockDb(true);
   let evaluated = 0;
   const totals = await runFupEvaluation({
@@ -35,8 +30,9 @@ test('evaluator tick runs independent of collector lock, own advisory lock, logs
   });
   assert.equal(evaluated, 1);
   assert.equal(totals.throttled, 1);
-  assert.ok(db.queries.some((q) => /pg_try_advisory_lock/.test(q.sql) && q.params[0] === FUP_EVALUATOR_LOCK_KEY));
-  assert.ok(db.queries.some((q) => /pg_advisory_unlock/.test(q.sql)));
+  assert.ok(db.queries.some((q) => /INTO job_leases/.test(q.sql) && q.params[0] === FUP_EVALUATOR_LOCK_KEY));
+  assert.ok(db.queries.some((q) => /DELETE FROM job_leases/.test(q.sql) && q.params[0] === FUP_EVALUATOR_LOCK_KEY));
+  assert.ok(!db.queries.some((q) => /pg_try_advisory_lock|pg_advisory_unlock/.test(q.sql)), 'must not use session advisory locks over Supavisor');
   assert.notEqual(FUP_EVALUATOR_LOCK_KEY, 20261203); // not the collector lock
 });
 

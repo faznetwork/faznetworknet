@@ -306,7 +306,7 @@ test('override wiring: schema, init, API routes, 360 UI, locales', () => {
   assert.ok(ctrl.includes('cannot be restored to full speed'));
   const profile = read('views/customer-profile.ejs');
   assert.ok(profile.includes('id="fup360Card"') && profile.includes('id="fup360Modal"'));
-  assert.ok(profile.includes('customer-fup.js?v=c360-fup-staticip-20261218'));
+  assert.ok(profile.includes('customer-fup.js?v=auto-fup-fix-20261218'));
   const en = JSON.parse(read('public/locales/en.json')), bn = JSON.parse(read('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   for (const k of ['fup_edit_customer', 'fup_apply_now', 'fup_restore_speed', 'fup_mode_exempt']) {

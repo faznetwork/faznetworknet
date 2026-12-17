@@ -42,6 +42,18 @@ function makeDb({ customers, prevCounters, lockHeld = true }) {
   const db = {
     query: async (sql, params) => {
       seenSql.push(sql);
+      if (sql.includes("CREATE TABLE IF NOT EXISTS job_leases")) {
+        lockQueries.push(sql);
+        return { rows: [] };
+      }
+      if (sql.includes("INTO job_leases")) {
+        lockQueries.push(sql);
+        return { rows: lockHeld ? [{ owner_token: params[2] }] : [] };
+      }
+      if (sql.includes("DELETE FROM job_leases")) {
+        lockQueries.push(sql);
+        return { rows: [] };
+      }
       if (sql.includes("FROM customer_usage_counters")) {
         const prev = counters.get(params[0]);
         return { rows: prev ? [{ ...prev }] : [] };
@@ -109,7 +121,7 @@ test("delta accumulation: same session, grown counters add only the diff", async
   assert.equal(calls.dailyUpserts.length, 1);
   assert.deepEqual([calls.dailyUpserts[0].download, calls.dailyUpserts[0].upload], [500, 600]);
   assert.deepEqual([counters.get(1).download_bytes, counters.get(1).upload_bytes], [1500, 2600]);
-  assert.ok(lockQueries.some((sql) => sql.includes("pg_advisory_unlock")), "lock must be released after the pass");
+  assert.ok(lockQueries.some((sql) => sql.includes("DELETE FROM job_leases")), "lease must be released after the pass");
 });
 
 test("session change with counter reset: delta is the new counter, not a giant diff", async () => {
