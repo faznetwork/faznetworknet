@@ -87,7 +87,7 @@ test("markPaid inserts a cash transactions row so the renewal shows in 360", asy
     assert.equal(res.body.success, true);
     const tx = calls.find((c) => c.sql.startsWith("INSERT INTO transactions"));
     assert.ok(tx, "markPaid must insert a transactions row");
-    assert.match(tx.sql, /VALUES\('cash',\$1,\$2,'PAID',\$3,\$4,TRUE\)/);
+    assert.match(tx.sql, /VALUES\(\$5,'cash',\$1,\$2,'PAID',\$3,\$4,TRUE,'pppoe'\)/);
     assert.match(tx.params[0], /^CASH-\d+-7$/);
     assert.equal(tx.params[1], 500);
     assert.equal(tx.params[2], "user1");
