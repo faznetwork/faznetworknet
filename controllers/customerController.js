@@ -366,12 +366,13 @@ async function packages(req,res){try{const r=await db.query("SELECT plan_name AS
 
 function nextUnusedIp(ranges,used){const m=String(ranges||"").match(/(\d+\.\d+\.\d+\.)(\d+)\s*-\s*(?:\d+\.\d+\.\d+\.)?(\d+)/);if(!m)return null;for(let i=+m[2];i<=+m[3];i++){const ip=m[1]+i;if(!used.has(ip))return ip;}return null;}
 async function maybeAutoAssignStaticIp(customer){try{const tid=Number(customer.tenantId||customer.tenant_id);if(!tid||customer.remoteAddress)return null;
-const p=await db.query("SELECT ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE LIMIT 1",[tid]);if(!p.rows[0])return null;
+const poolName=customer.poolName||customer.profile||customer.packageName||customer.effectiveProfile;if(!poolName)return null;
+const p=await db.query("SELECT ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE AND lower(name)=lower($2)",[tid,poolName]);if(!p.rows[0])return null;
 const u=await db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]);
 const ip=nextUnusedIp(p.rows[0].ranges,new Set(u.rows.map(r=>r.remote_address)));if(!ip)return null;
 await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip,tid,customer.username]);
-try{const mt=await getCustomerRouterService();if(mt.updateSecret)await mt.updateSecret(customer.username,{remoteAddress:ip});}catch(_){}
-return ip;}catch(_){return null;}}
+let mikrotikSynced=false,mikrotikError=null;try{const mt=await getCustomerRouterService();if(mt.updateSecret)await mt.updateSecret(customer.username,{remoteAddress:ip});mikrotikSynced=true;}catch(e){mikrotikError=e.message;console.warn('[AUTO STATIC IP] MikroTik sync failed',e.message);}
+return {ip,mikrotikSynced,mikrotikError};}catch(_){return null;}}
 
 async function createCustomer(req, res) {
   const quota = await require("../services/tenantQuotaService").checkTenantQuota("customers", {
@@ -1553,7 +1554,7 @@ async function removeCustomer(req,res){
     return errorResponse(res,error);
   }
 }
-async function updateCustomer(req,res){
+async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenantId:req.tenantId,username:req.body?.username||req.params.id,profile:req.body?.profile||req.body?.packageName});}catch(_){}
   const body=req.body||{},id=clean(req.params.id||body.id||body.username,100);
   const role=req.auth?.role;
   const isReseller=role==='reseller';
@@ -2141,7 +2142,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     });
     notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] Customer 360 notification delivery failed:",JSON.stringify({username:payload.customer.username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] Customer 360 notification result:",JSON.stringify({username:payload.customer.username,results:result?.results||[]}));});
     return res.json({success:true,newExpDate,trxId,amount,method,message:"Payment recorded and customer renewed. Notification delivery is tracked separately."});}catch(error){return errorResponse(res,error);}}
-async function changeCustomerPackage(req,res){
+async function changeCustomerPackage(req,res){ try{await maybeAutoAssignStaticIp({tenantId:req.tenantId,username:req.body?.username||req.params.id,profile:req.body?.profile||req.body?.packageName||req.body?.newPackage});}catch(_){}
   try{
     const payload=await resolveCustomer360(req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
