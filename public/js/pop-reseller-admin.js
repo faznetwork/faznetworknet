@@ -429,11 +429,14 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
           const pName = button.dataset.name || (pop && pop.name) || ('POP #' + id);
           const count = pop ? Number(pop.customer_count || 0) : 0;
           if (!window.confirm('Permanently delete POP "' + pName + '"?\n\n' + count + ' customer(s) will be unassigned (NOT deleted) and preserved. Hotspot bindings and packages for this POP will be removed. This cannot be undone.')) return;
-          button.disabled = true;
-          const resp = await apiRequest('/pops/' + encodeURIComponent(id), { method: 'DELETE' });
-          showToast(resp.message || 'POP deleted.', 'success');
-          await window.loadPopManagement();
-          return;
+          const run = async function () {
+            const resp = await apiRequest('/pops/' + encodeURIComponent(id), { method: 'DELETE' });
+            showToast(resp.message || 'POP deleted.', 'success');
+            await window.loadPopManagement();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Deleting…' })
+            : await run();
         }
         if (action === 'new-reseller') return openResellerModal();
         if (action === 'wallet-topup') return await openWalletTopupModal(id);
@@ -443,17 +446,23 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
         if (action === 'toggle-reseller') return await toggleRecord('reseller', id, button.dataset.status);
         if (action === 'resend-invite') {
           if (!window.confirm('Send a replacement invitation? The previous invitation link will be invalidated.')) return;
-          button.disabled = true;
-          await apiRequest('/resellers/' + encodeURIComponent(id) + '/resend-invite', { method: 'POST', body: {} });
-          await window.loadResellerAccess();
-          return;
+          const run = async function () {
+            await apiRequest('/resellers/' + encodeURIComponent(id) + '/resend-invite', { method: 'POST', body: {} });
+            await window.loadResellerAccess();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' })
+            : await run();
         }
         if (action === 'cancel-invite') {
           if (!window.confirm('Cancel this reseller invitation? Its link will no longer work.')) return;
-          button.disabled = true;
-          await apiRequest('/resellers/' + encodeURIComponent(id) + '/cancel-invite', { method: 'POST', body: {} });
-          await window.loadResellerAccess();
-          return;
+          const run = async function () {
+            await apiRequest('/resellers/' + encodeURIComponent(id) + '/cancel-invite', { method: 'POST', body: {} });
+            await window.loadResellerAccess();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Cancelling…' })
+            : await run();
         }
         if (action === 'reset-reseller-password') {
           const rName = button.dataset.name || ('Reseller #' + id);
@@ -463,24 +472,29 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
             ''
           );
           if (typed === null) return;
-          button.disabled = true;
           const payload = typed.trim() ? { mode: 'direct', password: typed.trim() } : { mode: 'email' };
-          const resp = await apiRequest('/resellers/' + encodeURIComponent(id) + '/reset-password', { method: 'POST', body: payload });
-          showToast(resp.message || 'Reseller password reset completed.', 'success');
-          if (resp.resetUrl) {
-            window.prompt('Email delivery failed. Copy & share this one-time reset link manually:', resp.resetUrl);
-          }
-          button.disabled = false;
-          return;
+          const run = async function () {
+            const resp = await apiRequest('/resellers/' + encodeURIComponent(id) + '/reset-password', { method: 'POST', body: payload });
+            showToast(resp.message || 'Reseller password reset completed.', 'success');
+            if (resp.resetUrl) {
+              window.prompt('Email delivery failed. Copy & share this one-time reset link manually:', resp.resetUrl);
+            }
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Resetting…' })
+            : await run();
         }
         if (action === 'delete-reseller') {
           const rName = button.dataset.name || ('Reseller #' + id);
           if (!window.confirm('Permanently delete reseller "' + rName + '"?\n\nAny assigned POPs will be unassigned (NOT deleted) and all customer records will be preserved. Active sessions for this reseller will be terminated.')) return;
-          button.disabled = true;
-          const resp = await apiRequest('/resellers/' + encodeURIComponent(id), { method: 'DELETE' });
-          showToast(resp.message || 'Reseller deleted.', 'success');
-          await window.loadResellerAccess();
-          return;
+          const run = async function () {
+            const resp = await apiRequest('/resellers/' + encodeURIComponent(id), { method: 'DELETE' });
+            showToast(resp.message || 'Reseller deleted.', 'success');
+            await window.loadResellerAccess();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Deleting…' })
+            : await run();
         }
       } catch (error) {
         const alertHost = section.querySelector('.fpr-heading');
@@ -603,10 +617,11 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
     }
     const endpoint = '/pops' + (popId ? '/' + encodeURIComponent(popId) : '');
     const method = popId ? 'PUT' : 'POST';
+    const helperOwned = Boolean(saveBtn && saveBtn.dataset && saveBtn.dataset.fazDirtySave);
     const originalText = saveBtn ? saveBtn.textContent : 'Save POP';
 
     lockTarget.dataset.submitting = '1';
-    if (saveBtn) {
+    if (saveBtn && !helperOwned) {
       saveBtn.disabled = true;
       saveBtn.setAttribute('aria-busy', 'true');
       saveBtn.textContent = 'Saving...';
@@ -630,6 +645,7 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
       if (refreshed === false) {
         showToast('POP was saved, but the POP table could not be refreshed. Use Refresh to reload the latest records.', 'warning');
       }
+      return true;
     } catch (error) {
       if (error.field) {
         const field = container.querySelector('[name="' + error.field + '"]');
@@ -643,9 +659,11 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
       if (errorHost) errorHost.innerHTML = errorBanner(error.message || 'Unable to save POP. Please try again.');
       showToast(error.message || 'Unable to save POP. Please try again.', 'danger');
       console.error('[POP UI] Save failed:', error);
+      if (helperOwned) throw error;
+      return false;
     } finally {
       delete lockTarget.dataset.submitting;
-      if (saveBtn) {
+      if (saveBtn && !helperOwned) {
         saveBtn.disabled = false;
         saveBtn.removeAttribute('aria-busy');
         saveBtn.textContent = originalText;
@@ -660,7 +678,9 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
     event.preventDefault();
     if (form.id === 'fprPopForm') {
       event.stopImmediatePropagation();
-      savePopForm(form, form.querySelector('#fprPopSave'));
+      const saveBtn = form.querySelector('#fprPopSave');
+      if (saveBtn && saveBtn._fazDirtySaveApi) saveBtn._fazDirtySaveApi.save();
+      else savePopForm(form, saveBtn);
     }
   }, true);
 
@@ -670,6 +690,10 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
     if (!saveBtn) return;
     event.preventDefault();
     event.stopPropagation();
+    if (saveBtn._fazDirtySaveApi) {
+      saveBtn._fazDirtySaveApi.save();
+      return;
+    }
     const form = saveBtn.closest('form')
       || saveBtn.form
       || document.getElementById('fprPopForm')
@@ -791,6 +815,20 @@ console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');
     form.elements.hotspot_enabled.onchange = syncServiceFields;
     syncServiceFields();
     section.querySelector('#fprPopModalTitle').textContent = pop ? 'Edit POP' : 'Create POP';
+    const saveBtn = form.querySelector('#fprPopSave');
+    if (window.FazDirtySave && saveBtn) {
+      const api = window.FazDirtySave.attach({
+        container: form,
+        button: saveBtn,
+        mode: pop ? 'edit' : 'create',
+        createLabel: 'Save POP',
+        onSave: function () { return savePopForm(form, saveBtn, form); }
+      });
+      if (api) {
+        api.setMode(pop ? 'edit' : 'create', 'Save POP');
+        api.refreshBaseline();
+      }
+    }
     modalInstance('fprPopModal').show();
   }
 

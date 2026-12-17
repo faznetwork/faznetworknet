@@ -186,7 +186,7 @@
     if(!user)return;
     if(!window.confirm("Reset the MAC lock for this subscriber? The saved MAC address will remain in the audit/profile record."))return;
     try{
-      const response=await fetch(endpoint(user.id)+"/profile",{method:"PUT",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({customer_name:user.customer_name||user.name||user.username||"",phone:user.phone||"",mac_address:"",note:user.note||"",mac_lock:false}),cache:"no-store"});
+      const response=await fetch(endpoint(user.id)+"/profile",{method:"PUT",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({mac_lock:false}),cache:"no-store"});
       let data={};try{data=await response.json();}catch(_){}
       if(!response.ok||data.success!==true)throw new Error(data.message||data.error||"MAC lock reset failed.");
       toast("MAC lock reset. The saved MAC address was retained.");await loadUsers(user.id);
@@ -348,7 +348,7 @@
     form.elements.phone.value = selected.phone || "";
     form.elements.mac_address.value = selected.mac_address || "";
     form.elements.note.value = selected.note || "";
-    form.elements.mac_lock.checked = selected.mac_lock !== false;
+    form.elements.mac_lock.checked = selected.mac_lock === true;
     $("#freshEditProfileResult").textContent = "";
     const nameBadge = $("#freshProfileUsername");
     if (nameBadge) nameBadge.textContent = selected.username || "—";
@@ -358,6 +358,8 @@
       statusBadge.textContent = online ? "● Online" : "Offline";
       statusBadge.className = "badge " + (online ? "text-bg-success" : "text-bg-secondary");
     }
+    const editBtn = form.querySelector('[type="submit"]');
+    if (editBtn && editBtn._fazDirtySaveApi) editBtn._fazDirtySaveApi.refreshBaseline();
     modalShow("freshEditProfileModal");
     void loadProfileDetails(selected.id);
   }
@@ -411,25 +413,31 @@
     event.preventDefault();
     if (!selected) return;
     const button = $("#freshRenewSubmit"), result = $("#freshRenewResult");
-    button.disabled = true; result.className = "small mt-3 text-muted"; result.textContent = "Saving renewal…";
-    try {
-      const option=$("#freshRenewProfile")?.selectedOptions?.[0];
-      if(!option?.value)throw new Error("Select a Hotspot package first.");
-      const validityUnit=String(option.dataset.unit||"").trim().toLowerCase();
-      const limitBytesTotal=Math.max(0,Number(option.dataset.limitBytesTotal||0));
-      let validityValue=Number(option.dataset.validityValue||0);
-      if(["gb","data","quota"].includes(validityUnit)&&validityValue<=0&&limitBytesTotal>0&&limitBytesTotal%1073741824===0)validityValue=limitBytesTotal/1073741824;
-      const voucherIdRaw=selected.voucher_id??selected.id;
-      const voucherId=String(voucherIdRaw??"").trim();
-      if(!/^\d+$/.test(voucherId))throw new Error("Subscriber voucher ID is missing or invalid.");
-      // The API calculates the canonical expiry from profile metadata; do not send a client-estimated expiry timestamp.
-      const payload={voucherId,id:voucherId,username:selected.username||selected.mac_address||selected.macAddress||"",mac:selected.mac_address||selected.macAddress||"",profile_id:option.value,profile:option.dataset.name||"",validityValue,validityUnit,limitBytesTotal,send_notification:$("#freshRenewNotify").checked};
-      const data = await request("/api/hotspot/manual-renew", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-      result.className = "small mt-3 text-success fw-semibold"; result.textContent = "Renewal saved.";
-      toast("Renewal saved and synchronized with RouterOS.");
-      modalHide("freshRenewModal"); await loadUsers(selected.id);
-    } catch (error) { result.className = "small mt-3 text-danger"; result.textContent = error.message || "Renewal failed."; }
-    finally { button.disabled = false; }
+    const run = async () => {
+      result.className = "small mt-3 text-muted"; result.textContent = "Saving renewal…";
+      try {
+        const option=$("#freshRenewProfile")?.selectedOptions?.[0];
+        if(!option?.value)throw new Error("Select a Hotspot package first.");
+        const validityUnit=String(option.dataset.unit||"").trim().toLowerCase();
+        const limitBytesTotal=Math.max(0,Number(option.dataset.limitBytesTotal||0));
+        let validityValue=Number(option.dataset.validityValue||0);
+        if(["gb","data","quota"].includes(validityUnit)&&validityValue<=0&&limitBytesTotal>0&&limitBytesTotal%1073741824===0)validityValue=limitBytesTotal/1073741824;
+        const voucherIdRaw=selected.voucher_id??selected.id;
+        const voucherId=String(voucherIdRaw??"").trim();
+        if(!/^\d+$/.test(voucherId))throw new Error("Subscriber voucher ID is missing or invalid.");
+        // The API calculates the canonical expiry from profile metadata; do not send a client-estimated expiry timestamp.
+        const payload={voucherId,id:voucherId,username:selected.username||selected.mac_address||selected.macAddress||"",mac:selected.mac_address||selected.macAddress||"",profile_id:option.value,profile:option.dataset.name||"",validityValue,validityUnit,limitBytesTotal,send_notification:$("#freshRenewNotify").checked};
+        const data = await request("/api/hotspot/manual-renew", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+        result.className = "small mt-3 text-success fw-semibold"; result.textContent = "Renewal saved.";
+        toast("Renewal saved and synchronized with RouterOS.");
+        modalHide("freshRenewModal"); await loadUsers(selected.id);
+      } catch (error) { result.className = "small mt-3 text-danger"; result.textContent = error.message || "Renewal failed."; }
+    };
+    if (window.FazDirtySave && window.FazDirtySave.runAction) {
+      return window.FazDirtySave.runAction(button, run, { busyLabel: "Saving…" });
+    }
+    button.disabled = true;
+    try { await run(); } finally { button.disabled = false; }
   }
   async function archiveUser() {
     if (!selected || !window.confirm("Permanently revoke this subscriber's network access? The RouterOS active session, cookie, host and user will be purged. Financial history and the previous MAC audit trail will be retained.")) return;
@@ -507,48 +515,79 @@
     document.addEventListener("keydown",event=>{if(event.key==="Escape"){const open=document.querySelector(".hs-action-menu:not([hidden])");const toggle=open?.closest(".hs-action-cluster")?.querySelector("[data-menu-toggle]");closeActionMenus();toggle?.focus();}});
     window.addEventListener("resize",()=>closeActionMenus());
     window.addEventListener("scroll",()=>closeActionMenus(),true);
-    $("#freshEditProfileForm")?.addEventListener("submit", submitEdit);
+    const editForm = $("#freshEditProfileForm");
+    const editSubmitBtn = editForm?.querySelector('[type="submit"]');
+    if (editForm && editSubmitBtn && window.FazDirtySave) {
+      window.FazDirtySave.attach({
+        container: editForm,
+        button: editSubmitBtn,
+        mode: "edit",
+        excludeIds: [],
+        errorElement: "#freshEditProfileResult",
+        onSave: async () => {
+          const result = $("#freshEditProfileResult");
+          if (result) { result.className = "small mt-3 text-muted"; result.textContent = "Saving profile…"; }
+          const payload = { customer_name: editForm.elements.customer_name.value.trim(), phone: editForm.elements.phone.value.trim(), mac_address: editForm.elements.mac_address.value.trim(), note: editForm.elements.note.value.trim(), mac_lock: editForm.elements.mac_lock.checked };
+          const response = await fetch(endpoint(selected.id) + "/profile", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload), cache: "no-store" });
+          let data = {}; try { data = await response.json(); } catch (_) {}
+          if (!(response.ok && data.success === true)) throw new Error(data.message || data.error || "Profile update failed.");
+          if (result) { result.className = "small mt-3 text-success fw-semibold"; result.textContent = "Profile saved."; }
+          toast(data.message || "Profile updated successfully.");
+          modalHide("freshEditProfileModal");
+          await loadUsers(selected.id);
+        }
+      });
+    } else {
+      editForm?.addEventListener("submit", submitEdit);
+    }
     $("#freshProfileRefreshBtn")?.addEventListener("click", () => { if (selected) void loadProfileDetails(selected.id); });
-    $("#freshProfileKickBtn")?.addEventListener("click", async () => {
+    $("#freshProfileKickBtn")?.addEventListener("click", () => {
       if (!selected) return;
       if (!window.confirm("Disconnect this active Hotspot session?")) return;
       const btn = $("#freshProfileKickBtn");
-      if (btn) btn.disabled = true;
-      try {
-        const res = await request(endpoint(selected.id) + "/disconnect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId: btn?.dataset?.sessionId || "" })
-        });
-        toast(res.message || "Active session disconnected.");
-        await loadProfileDetails(selected.id);
-        await loadUsers(selected.id);
-      } catch (error) {
-        toast(error.message || "Disconnect failed.", false);
-        if (btn) btn.disabled = false;
-      }
+      const run = async () => {
+        try {
+          const res = await request(endpoint(selected.id) + "/disconnect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: btn?.dataset?.sessionId || "" })
+          });
+          toast(res.message || "Active session disconnected.");
+          await loadProfileDetails(selected.id);
+          await loadUsers(selected.id);
+        } catch (error) {
+          toast(error.message || "Disconnect failed.", false);
+        }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: "Disconnecting…" });
+      return run();
     });
-    $("#freshProfileUnlockMacBtn")?.addEventListener("click", async () => {
+    $("#freshProfileUnlockMacBtn")?.addEventListener("click", () => {
       if (!selected) return;
       if (!window.confirm("Unlock MAC lock for this subscriber so they can log in from a new device?")) return;
       const btn = $("#freshProfileUnlockMacBtn");
-      if (btn) btn.disabled = true;
-      try {
-        const res = await request(endpoint(selected.id) + "/unlock-mac", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({})
-        });
-        toast(res.message || "MAC lock unlocked.");
-        const form = $("#freshEditProfileForm");
-        if (form?.elements?.mac_lock) form.elements.mac_lock.checked = false;
-        await loadProfileDetails(selected.id);
-        await loadUsers(selected.id);
-      } catch (error) {
-        toast(error.message || "MAC unlock failed.", false);
-      } finally {
-        if (btn) btn.disabled = false;
-      }
+      const run = async () => {
+        try {
+          const res = await request(endpoint(selected.id) + "/unlock-mac", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({})
+          });
+          toast(res.message || "MAC lock unlocked.");
+          const form = $("#freshEditProfileForm");
+          if (form?.elements?.mac_lock) {
+            form.elements.mac_lock.checked = false;
+            const editBtn = form.querySelector('[type="submit"]');
+            if (editBtn && editBtn._fazDirtySaveApi) editBtn._fazDirtySaveApi.refreshBaseline();
+          }
+          await loadProfileDetails(selected.id);
+          await loadUsers(selected.id);
+        } catch (error) {
+          toast(error.message || "MAC unlock failed.", false);
+        }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: "Unlocking…" });
+      return run();
     });
     $("#freshProfileRenewBtn")?.addEventListener("click", () => {
       if (!selected) return;

@@ -50,10 +50,19 @@
     bsModal = window.bootstrap && window.bootstrap.Modal ? new window.bootstrap.Modal(modal) : null;
     modal.addEventListener("hidden.bs.modal", function () { clearInterval(poll); poll = null; });
     modal.querySelector("#remoteOpenBtn").addEventListener("click", function () { if (openPath) window.open(openPath, "_blank"); });
-    modal.querySelector("#remoteRetryBtn").addEventListener("click", create);
-    modal.querySelector("#remoteStopBtn").addEventListener("click", async function () {
-      try { await api(urlOf(cfg.stopUrl), { method: "POST", body: "{}" }); } catch (e) { showError(e); }
-      pollOnce();
+    modal.querySelector("#remoteRetryBtn").addEventListener("click", function () {
+      var btn = modal.querySelector("#remoteRetryBtn");
+      if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, create, { busyLabel: t("remote_creating_code", "Creating…") });
+      return create();
+    });
+    modal.querySelector("#remoteStopBtn").addEventListener("click", function () {
+      var btn = modal.querySelector("#remoteStopBtn");
+      var run = async function () {
+        try { await api(urlOf(cfg.stopUrl), { method: "POST", body: "{}" }); } catch (e) { showError(e); }
+        pollOnce();
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: t("stopping", "Stopping…") });
+      return run();
     });
     modal.querySelector("#remoteCopyBtn").addEventListener("click", async function () {
       if (!code) return;
@@ -194,14 +203,6 @@
   accessBtn.appendChild(accessIcon);
   accessBtn.appendChild(el("span", null, t("access_via_remote_management", "Access via Remote Management")));
 
-  var tempBtn = el("button", "btn btn-outline-warning");
-  tempBtn.type = "button";
-  tempBtn.disabled = true;
-  tempBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
-  tempBtn.id = "tempLinkBtn";
-  tempBtn.appendChild(el("i", "bi bi-link-45deg me-1"));
-  tempBtn.appendChild(el("span", null, "Manage Router"));
-
   // Sit beside Edit Info in the top action bar.
   var manageWrap = el("div", "dropdown d-inline-block");
   var manageBtn = el("button", "btn btn-outline-success dropdown-toggle");
@@ -222,76 +223,100 @@
   var editBtn = document.getElementById("edit");
   if (editBtn && editBtn.parentNode === dock) dock.insertBefore(manageWrap, editBtn.nextSibling);
   else dock.appendChild(manageWrap);
-  var sipCard=el("div","card mt-3"); sipCard.id="staticIpCard";
-  sipCard.innerHTML='<div class="card-body"><h6>Static IP (Remote Address) <span class="badge bg-secondary" id="sipStatus">Dynamic</span></h6><div class="d-flex flex-wrap gap-2"><input id="staticIpInput" class="form-control" style="min-width:180px;flex:1" placeholder="e.g. 10.20.0.245"><button type="button" id="pinLiveIpBtn" class="btn btn-outline-primary" style="white-space:nowrap">Pin Current Live IP</button><button type="button" id="saveStaticIpBtn" class="btn btn-success" style="white-space:nowrap">Save Static IP</button><button type="button" id="clearStaticIpBtn" class="btn btn-outline-secondary" style="white-space:nowrap">Clear (Dynamic)</button></div></div>';
-  dock.parentNode.insertBefore(sipCard,dock.nextSibling);
-  async function sipSave(ip,btn){var o=btn.textContent;btn.disabled=true;btn.textContent="Saving…";try{var r=await fetch("/api/customers/"+encodeURIComponent(customerId)+"/static-ip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:ip})});var d=await r.json();if(!r.ok)throw new Error(d.message||"Failed");document.getElementById("staticIpInput").value=d.ip||"";document.getElementById("sipStatus").textContent=d.ip?("Static: "+d.ip):"Dynamic";btn.textContent="Saved ✓";}catch(e){alert(e.message);btn.textContent=o;}btn.disabled=false;setTimeout(function(){btn.textContent=o;},1200);}
-  document.getElementById("pinLiveIpBtn").onclick=function(){sipSave((state&&state.liveIp)||document.getElementById("staticIpInput").value.trim(),this);};
-  document.getElementById("saveStaticIpBtn").onclick=function(){sipSave(document.getElementById("staticIpInput").value.trim(),this);};
-  document.getElementById("clearStaticIpBtn").onclick=function(){sipSave("",this);};
+  var sipCard = el("div", "card mt-3"); sipCard.id = "staticIpCard";
+  sipCard.innerHTML = '<div class="card-body"><h6>Static IP (Remote Address) <span class="badge bg-secondary" id="sipStatus">Dynamic</span></h6><div class="d-flex flex-wrap gap-2"><input id="staticIpInput" class="form-control" style="min-width:180px;flex:1" placeholder="e.g. 10.20.0.245"><button type="button" id="pinLiveIpBtn" class="btn btn-outline-primary" style="white-space:nowrap">Pin Current Live IP</button><button type="button" id="saveStaticIpBtn" class="btn btn-success" style="white-space:nowrap">Save Static IP</button><button type="button" id="clearStaticIpBtn" class="btn btn-outline-secondary" style="white-space:nowrap">Clear (Dynamic)</button></div><div id="sipFeedback" class="small mt-2 d-none" role="alert"></div></div>';
+  dock.parentNode.insertBefore(sipCard, dock.nextSibling);
 
-
-  // Manage Router modal (dark-safe: Bootstrap body tokens, no hard-coded colours).
-  var modal = el("div", "modal fade");
-  modal.id = "tempLinkModal";
-  modal.tabIndex = -1;
-  modal.setAttribute("aria-hidden", "true");
-  var dialog = el("div", "modal-dialog modal-dialog-centered");
-  var content = el("div", "modal-content bg-body text-body border");
-  var header = el("div", "modal-header");
-  header.appendChild(el("h5", "modal-title", "Manage Router"));
-  var closeX = el("button", "btn-close");
-  closeX.type = "button";
-  closeX.setAttribute("data-bs-dismiss", "modal");
-  closeX.setAttribute("aria-label", "Close");
-  header.appendChild(closeX);
-  var modalBody = el("div", "modal-body");
-  var modalMsg = el("div", "small mb-3", "…");
-  modalMsg.setAttribute("role", "status");
-  modalMsg.setAttribute("aria-live", "polite");
-  var tempBox = el("div", "alert alert-warning d-none mb-3");
-  var ttlWrap = el("div", "d-flex gap-2 align-items-center flex-wrap");
-  var ttlInput = el("input", "form-control");
-  ttlInput.type = "number"; ttlInput.min = "15"; ttlInput.max = "30"; ttlInput.step = "1"; ttlInput.value = "30";
-  ttlInput.style.width = "90px";
-  ttlInput.title = t("router_remote_temp_minutes", "Minutes (15-30)");
-  ttlInput.setAttribute("aria-label", ttlInput.title);
-  var createBtn = el("button", "btn btn-warning", t("router_remote_temp_link", "Create Temp Public Link"));
-  createBtn.type = "button";
-  ttlWrap.appendChild(ttlInput);
-  ttlWrap.appendChild(createBtn);
-  var hintMsg = el("div", "small text-body-secondary mb-3",
-    t("router_remote_lan_hint", "Manage Router"));
-  modalBody.appendChild(hintMsg);
-  modalBody.appendChild(modalMsg);
-  modalBody.appendChild(tempBox);
-  modalBody.appendChild(ttlWrap);
-  content.appendChild(header);
-  content.appendChild(modalBody);
-  dialog.appendChild(content);
-  modal.appendChild(dialog);
-  document.body.appendChild(modal);
-  var bsModal = window.bootstrap && window.bootstrap.Modal ? new window.bootstrap.Modal(modal) : null;
+  var sipFeedback = document.getElementById("sipFeedback");
+  function setSipFeedback(msg, isError) {
+    if (!sipFeedback) return;
+    if (!msg) { sipFeedback.textContent = ""; sipFeedback.className = "small mt-2 d-none"; return; }
+    sipFeedback.textContent = msg;
+    sipFeedback.className = "small mt-2 " + (isError ? "text-danger fw-semibold" : "text-success fw-semibold");
+  }
+  var sipDirtyApi = null;
+  async function persistStaticIp(ip) {
+    setSipFeedback("", false);
+    var r = await fetch("/api/customers/" + encodeURIComponent(customerId) + "/static-ip", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ ip: ip })
+    });
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok || d.success === false) throw new Error(d.message || d.error || "Failed to update Static IP");
+    var savedIp = d.ip || "";
+    document.getElementById("staticIpInput").value = savedIp;
+    document.getElementById("sipStatus").textContent = savedIp ? ("Static: " + savedIp) : "Dynamic";
+    if (sipDirtyApi) sipDirtyApi.refreshBaseline();
+    return d;
+  }
+  async function sipAction(ip, btn, busyLabel) {
+    var run = async function () {
+      try {
+        await persistStaticIp(ip);
+        setSipFeedback(ip ? ("Static IP set to " + ip) : "Static IP cleared (Dynamic).", false);
+      } catch (e) {
+        setSipFeedback(e.message || "Failed to update Static IP", true);
+      }
+    };
+    if (window.FazDirtySave && window.FazDirtySave.runAction) {
+      return window.FazDirtySave.runAction(btn, run, { busyLabel: busyLabel || "Saving…" });
+    }
+    return run();
+  }
+  var saveSipBtn = document.getElementById("saveStaticIpBtn");
+  if (window.FazDirtySave && saveSipBtn) {
+    sipDirtyApi = window.FazDirtySave.attach({
+      container: sipCard,
+      button: saveSipBtn,
+      mode: "edit",
+      errorElement: sipFeedback,
+      onSave: async function () {
+        var ip = document.getElementById("staticIpInput").value.trim();
+        await persistStaticIp(ip);
+      }
+    });
+  } else if (saveSipBtn) {
+    saveSipBtn.onclick = function () { sipAction(document.getElementById("staticIpInput").value.trim(), this, "Saving…"); };
+  }
+  document.getElementById("pinLiveIpBtn").onclick = function () {
+    var targetIp = (state && state.liveIp) || document.getElementById("staticIpInput").value.trim();
+    if (!targetIp) {
+      setSipFeedback("Customer is offline and no IP address is entered. Wait until online or enter an IP address to pin.", true);
+      return;
+    }
+    sipAction(targetIp, this, "Pinning…");
+  };
+  document.getElementById("clearStaticIpBtn").onclick = function () { sipAction("", this, "Clearing…"); };
 
   var state = null;
-  var countdownTimer = null;
+
+  function hydrateStaticIpFromDom() {
+    var input = document.getElementById("staticIpInput");
+    var badge = document.getElementById("sipStatus");
+    if (!input || input.value.trim()) return;
+    var remoteEl = document.getElementById("remote");
+    var raw = remoteEl ? String(remoteEl.textContent || "").trim() : "";
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(raw)) {
+      input.value = raw;
+      if (badge) badge.textContent = "Static: " + raw;
+      if (sipDirtyApi) sipDirtyApi.refreshBaseline();
+    }
+  }
 
   function render(next) {
     state = next;
     var online = Boolean(state && state.online && state.liveIp);
-    // Both buttons need a live IP. Access Router stays enabled online even
-    // without a known port: the port is auto-detected on click.
+    // Access Router needs a live IP; port is auto-detected on click.
     accessBtn.disabled = !online;
-    tempBtn.disabled = !online;
     if (online) {
       accessBtn.title = (state.directUrl || state.liveIp) + " · " +
         t("router_remote_lan_hint", "Manage Router");
-      tempBtn.title = t("router_remote_lan_hint", "Manage Router");
     } else {
       accessBtn.title = t("router_remote_offline", "Customer is offline. No live IP to open.");
-      tempBtn.title = accessBtn.title;
     }
-    renderModal();
+    hydrateStaticIpFromDom();
   }
 
   function showToast(message, type) {
@@ -301,61 +326,6 @@
       var body = toastEl.querySelector(".toast-body");
       if (body) body.textContent = message;
       window.bootstrap.Toast.getOrCreateInstance(toastEl, { delay: 6000 }).show();
-    } else {
-      modalMsg.textContent = message;
-    }
-  }
-
-  function renderModal() {
-    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
-    tempBox.replaceChildren();
-    tempBox.classList.add("d-none");
-    if (!state) { modalMsg.textContent = "…"; createBtn.disabled = true; ttlInput.disabled = true; return; }
-    var configured = Boolean(state.router && state.router.tempLinkConfigured);
-    if (state.tempForward && state.tempForward.url) {
-      modalMsg.textContent = t("router_remote_direct_hint", "Direct Open works over office LAN/VPN when the customer is online.");
-      tempBox.classList.remove("d-none");
-      var link = el("a", "fw-bold text-break", state.tempForward.url);
-      link.href = state.tempForward.url;
-      link.target = "_blank";
-      link.rel = "noopener";
-      var countdown = el("span", "ms-2 small");
-      var closeBtn = el("button", "btn btn-sm btn-danger ms-3", t("router_remote_close_now", "Close Access Now"));
-      closeBtn.type = "button";
-      closeBtn.addEventListener("click", async function () {
-        closeBtn.disabled = true;
-        try {
-          await api(base + "/temp-link/" + encodeURIComponent(state.tempForward.id), { method: "DELETE" });
-          await load();
-        } catch (e) { modalMsg.textContent = e.message; closeBtn.disabled = false; }
-      });
-      tempBox.appendChild(link);
-      tempBox.appendChild(countdown);
-      tempBox.appendChild(closeBtn);
-      var expiresAt = Date.parse(state.tempForward.expiresAt);
-      var tick = function () {
-        var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
-        countdown.textContent = t("router_remote_expires_in", "Expires in") + " " +
-          Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
-        if (left <= 0) { clearInterval(countdownTimer); countdownTimer = null; load(); }
-      };
-      tick();
-      countdownTimer = setInterval(tick, 1000);
-      createBtn.disabled = true;
-      ttlInput.disabled = true;
-    } else if (!configured) {
-      modalMsg.textContent = t("router_remote_not_configured",
-        "Temp public link needs the router public host and temp port range in Router settings. Direct Open still works over LAN/VPN.");
-      createBtn.disabled = true;
-      ttlInput.disabled = true;
-    } else if (!state.online) {
-      modalMsg.textContent = t("router_remote_offline", "Customer is offline. No live IP to open.");
-      createBtn.disabled = true;
-      ttlInput.disabled = true;
-    } else {
-      modalMsg.textContent = t("router_remote_direct_hint", "Direct Open works over office LAN/VPN when the customer is online.");
-      createBtn.disabled = false;
-      ttlInput.disabled = false;
     }
   }
 
@@ -364,9 +334,7 @@
       render(await api(base));
     } catch (e) {
       accessBtn.disabled = true;
-      tempBtn.disabled = true;
       accessBtn.title = e.message;
-      modalMsg.textContent = e.message;
     }
   }
 
@@ -399,29 +367,6 @@
       load();
     }
   });
-
-  tempBtn.addEventListener("click", function () {
-    renderModal();
-    if (bsModal) bsModal.show();
-    load();
-  });
-
-  createBtn.addEventListener("click", async function () {
-    createBtn.disabled = true;
-    try {
-      await api(base + "/temp-link", {
-        method: "POST",
-        body: JSON.stringify({ ttlMinutes: Number(ttlInput.value) || 30 })
-      });
-      await load();
-    } catch (e) {
-      modalMsg.textContent = e.code === "ROUTER_REMOTE_NO_PORT"
-        ? t("router_remote_no_port", e.message).replace("{{ip}}", e.liveIp || "")
-        : e.message;
-      createBtn.disabled = false;
-    }
-  });
-
 
   careBtn.addEventListener("click", function () {
     window.FazRemoteCode.open({

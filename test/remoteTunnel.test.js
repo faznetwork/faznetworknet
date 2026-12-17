@@ -82,7 +82,7 @@ test('wiring: routes, socket namespace, UI, i18n, cache', () => {
   const en = JSON.parse(fs.readFileSync('public/locales/en.json')); const bn = JSON.parse(fs.readFileSync('public/locales/bn.json'));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.equal(en.remote_app_code, 'Remote App Code');
-  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /manage-router-clean-20261217/);
+  assert.match(fs.readFileSync('views/customer-profile.ejs', 'utf8'), /phase2-dirty-20261217/);
   assert.match(fs.readFileSync('db/schema.sql', 'utf8'), /CREATE TABLE IF NOT EXISTS remote_router_sessions/);
 });
 

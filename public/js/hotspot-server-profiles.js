@@ -58,55 +58,94 @@
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="hsServerProfileSave"><i class="bi bi-cloud-check me-1"></i>' + (editing ? 'Save changes' : 'Create profile') + '</button></div></form></div>';
     document.body.appendChild(modal);
     const form = modal.querySelector('form');
+    const message = modal.querySelector('#hsServerProfileMessage');
+    const saveButton = modal.querySelector('#hsServerProfileSave');
     form.querySelectorAll('input[type="checkbox"]:not([name="loginBy"])').forEach(input => input.addEventListener('change', () => { input.dataset.touched = 'true'; }));
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      const message = modal.querySelector('#hsServerProfileMessage'), button = modal.querySelector('#hsServerProfileSave');
+    const submitServerProfile = async () => {
       const name = form.elements.name.value.trim();
       const loginBy = Array.from(form.querySelectorAll('input[name="loginBy"]:checked')).map(input => input.value);
       if (name.toLowerCase() === 'default' || !loginBy.length) {
+        const msgText = name.toLowerCase() === 'default' ? 'The built-in default profile is protected.' : 'Select at least one Login-By method.';
         message.className = 'small mb-3 text-danger fw-semibold';
-        message.textContent = name.toLowerCase() === 'default' ? 'The built-in default profile is protected.' : 'Select at least one Login-By method.';
-        return;
+        message.textContent = msgText;
+        throw new Error(msgText);
       }
       const payload = { name, loginBy };
-      const addText=(key,value)=>{const normalized=String(value??'').trim();if(normalized)payload[key]=normalized;};
-      for(const [key,control] of Object.entries({hotspotAddress:form.elements.hotspotAddress,dnsName:form.elements.dnsName,htmlDirectory:form.elements.htmlDirectory,htmlDirectoryOverride:form.elements.htmlDirectoryOverride,httpProxy:form.elements.httpProxy,smtpServer:form.elements.smtpServer,httpCookieLifetime:form.elements.httpCookieLifetime,rateLimit:form.elements.rateLimit}))addText(key,control.value);
-      if(loginBy.includes('mac'))addText('macAuthPassword',form.elements.macAuthPassword.value);
-      const certificate=form.elements.sslCertificate.value;if(certificate&&certificate.toLowerCase()!=='none')payload.sslCertificate=certificate;
-      const useRadius=form.elements.useRadius;
-      if(useRadius.checked||useRadius.dataset.touched==='true')payload.useRadius=useRadius.checked;
-      if(useRadius.checked){
-        for(const [key,control] of Object.entries({radiusDefaultDomain:form.elements.radiusDefaultDomain,radiusLocationId:form.elements.radiusLocationId,radiusLocationName:form.elements.radiusLocationName,radiusMacFormat:form.elements.radiusMacFormat,radiusInterimUpdate:form.elements.radiusInterimUpdate,nasPortType:form.elements.nasPortType}))addText(key,control.value);
-        const accounting=form.elements.radiusAccounting;if(accounting.checked||accounting.dataset.touched==='true')payload.radiusAccounting=accounting.checked;
+      const addText = (key, value) => {
+        const normalized = String(value ?? '').trim();
+        if (editing || normalized) payload[key] = normalized;
+      };
+      for (const [key, control] of Object.entries({ hotspotAddress: form.elements.hotspotAddress, dnsName: form.elements.dnsName, htmlDirectory: form.elements.htmlDirectory, htmlDirectoryOverride: form.elements.htmlDirectoryOverride, httpProxy: form.elements.httpProxy, smtpServer: form.elements.smtpServer, httpCookieLifetime: form.elements.httpCookieLifetime, rateLimit: form.elements.rateLimit })) {
+        addText(key, control.value);
       }
-      const splitDomain=form.elements.splitUserDomain;if(splitDomain.checked||splitDomain.dataset.touched==='true')payload.splitUserDomain=splitDomain.checked;
-      if(loginBy.includes('trial')){
-        const trialLimit=form.elements.trialUptimeLimit.value.trim(),trialReset=form.elements.trialUptimeReset.value.trim();
-        if(trialLimit&&trialReset){payload.trialUptimeLimit=trialLimit;payload.trialUptimeReset=trialReset;}
-        addText('trialUserProfile',form.elements.trialUserProfile.value);
+      if (loginBy.includes('mac')) {
+        const macPwd = String(form.elements.macAuthPassword.value ?? '');
+        if (editing || macPwd) payload.macAuthPassword = macPwd;
       }
-      button.disabled = true; message.className = 'small mb-3 text-muted'; message.textContent = 'Synchronizing settings with MikroTik…';
-      try {
-        await api(editing ? '/api/hotspot/server-profiles/' + encodeURIComponent(existing.id) : '/api/hotspot/server-profiles', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) });
-        bootstrap.Modal.getInstance(modal)?.hide(); await window.renderHotspotServerProfiles();
-      } catch (error) { message.className = 'small mb-3 text-danger fw-semibold'; message.textContent = error.message || 'Unable to save profile.'; }
-      finally { button.disabled = false; }
-    });
+      const certificate = form.elements.sslCertificate.value;
+      if (certificate && certificate.toLowerCase() !== 'none') payload.sslCertificate = certificate;
+      else if (editing) payload.sslCertificate = 'none';
+      const useRadius = form.elements.useRadius;
+      if (editing || useRadius.checked || useRadius.dataset.touched === 'true') payload.useRadius = useRadius.checked;
+      if (useRadius.checked) {
+        for (const [key, control] of Object.entries({ radiusDefaultDomain: form.elements.radiusDefaultDomain, radiusLocationId: form.elements.radiusLocationId, radiusLocationName: form.elements.radiusLocationName, radiusMacFormat: form.elements.radiusMacFormat, radiusInterimUpdate: form.elements.radiusInterimUpdate, nasPortType: form.elements.nasPortType })) {
+          addText(key, control.value);
+        }
+        const accounting = form.elements.radiusAccounting;
+        if (editing || accounting.checked || accounting.dataset.touched === 'true') payload.radiusAccounting = accounting.checked;
+      }
+      const splitDomain = form.elements.splitUserDomain;
+      if (editing || splitDomain.checked || splitDomain.dataset.touched === 'true') payload.splitUserDomain = splitDomain.checked;
+      if (loginBy.includes('trial')) {
+        const trialLimit = form.elements.trialUptimeLimit.value.trim(), trialReset = form.elements.trialUptimeReset.value.trim();
+        if (trialLimit && trialReset) { payload.trialUptimeLimit = trialLimit; payload.trialUptimeReset = trialReset; }
+        addText('trialUserProfile', form.elements.trialUserProfile.value);
+      }
+      message.className = 'small mb-3 text-muted'; message.textContent = 'Synchronizing settings with MikroTik…';
+      await api(editing ? '/api/hotspot/server-profiles/' + encodeURIComponent(existing.id) : '/api/hotspot/server-profiles', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+      bootstrap.Modal.getInstance(modal)?.hide();
+      await window.renderHotspotServerProfiles();
+    };
+    let dirtyApi = null;
+    if (window.FazDirtySave && saveButton) {
+      dirtyApi = window.FazDirtySave.attach({
+        container: form,
+        button: saveButton,
+        mode: editing ? 'edit' : 'create',
+        excludeSelector: '.hs-server-directory-picker',
+        errorElement: message,
+        onSave: submitServerProfile
+      });
+    } else {
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        saveButton.disabled = true;
+        try { await submitServerProfile(); }
+        catch (error) { message.className = 'small mb-3 text-danger fw-semibold'; message.textContent = error.message || 'Unable to save profile.'; }
+        finally { saveButton.disabled = false; }
+      });
+    }
     modal.addEventListener('hidden.bs.modal', () => modal.remove(), { once: true });
     bootstrap.Modal.getOrCreateInstance(modal).show();
-    api('/api/hotspot/mikrotik-files').then(result => {
-      modal.querySelectorAll('.hs-server-directory-picker').forEach(select => {
-        const current = modal.querySelector('#' + select.dataset.target)?.value || '';
-        select.innerHTML = '<option value="">Browse folders…</option>' + (result.directories || []).map(path => '<option value="' + esc(path) + '">' + esc(path) + '</option>').join('');
-        select.value = Array.from(select.options).some(option => option.value === current) ? current : '';
-        select.addEventListener('change', () => { if (select.value) modal.querySelector('#' + select.dataset.target).value = select.value; });
-      });
-    }).catch(error => { const msg = modal.querySelector('#hsServerProfileMessage'); if (msg) { msg.className = 'small mb-3 text-warning'; msg.textContent = 'Folder browser unavailable: ' + error.message + '. You can still enter a custom directory path.'; } });
-    api('/api/hotspot/server-profile-options').then(result => {
-      const fill=(name,values,current,noneLabel)=>{const select=form.elements[name];if(!select)return;select.innerHTML='<option value="">'+esc(noneLabel)+'</option>'+values.map(value=>'<option value="'+esc(value)+'">'+esc(value)+'</option>').join('');if(current&&![...select.options].some(option=>option.value===current))select.insertAdjacentHTML('beforeend','<option value="'+esc(current)+'">'+esc(current)+' (current)</option>');select.value=current||'';};
-      fill('sslCertificate',result.certificates||[],existing?.sslCertificate,'none');fill('trialUserProfile',result.userProfiles||[],existing?.trialUserProfile,'Select user profile…');
-    }).catch(error=>{const msg=modal.querySelector('#hsServerProfileMessage');if(msg){msg.className='small mb-3 text-warning';msg.textContent='Certificate/profile options unavailable: '+error.message+'.';}});
+    Promise.allSettled([
+      api('/api/hotspot/mikrotik-files').then(result => {
+        modal.querySelectorAll('.hs-server-directory-picker').forEach(select => {
+          const current = modal.querySelector('#' + select.dataset.target)?.value || '';
+          select.innerHTML = '<option value="">Browse folders…</option>' + (result.directories || []).map(path => '<option value="' + esc(path) + '">' + esc(path) + '</option>').join('');
+          select.value = Array.from(select.options).some(option => option.value === current) ? current : '';
+          select.addEventListener('change', () => {
+            if (select.value) {
+              const target = modal.querySelector('#' + select.dataset.target);
+              if (target) { target.value = select.value; target.dispatchEvent(new Event('input', { bubbles: true })); }
+            }
+          });
+        });
+      }).catch(error => { const msg = modal.querySelector('#hsServerProfileMessage'); if (msg) { msg.className = 'small mb-3 text-warning'; msg.textContent = 'Folder browser unavailable: ' + error.message + '. You can still enter a custom directory path.'; } }),
+      api('/api/hotspot/server-profile-options').then(result => {
+        const fill = (name, values, current, noneLabel) => { const select = form.elements[name]; if (!select) return; select.innerHTML = '<option value="">' + esc(noneLabel) + '</option>' + values.map(value => '<option value="' + esc(value) + '">' + esc(value) + '</option>').join(''); if (current && ![...select.options].some(option => option.value === current)) select.insertAdjacentHTML('beforeend', '<option value="' + esc(current) + '">' + esc(current) + ' (current)</option>'); select.value = current || ''; };
+        fill('sslCertificate', result.certificates || [], existing?.sslCertificate, 'none'); fill('trialUserProfile', result.userProfiles || [], existing?.trialUserProfile, 'Select user profile…');
+      }).catch(error => { const msg = modal.querySelector('#hsServerProfileMessage'); if (msg) { msg.className = 'small mb-3 text-warning'; msg.textContent = 'Certificate/profile options unavailable: ' + error.message + '.'; } })
+    ]).then(() => { if (dirtyApi && editing) dirtyApi.refreshBaseline(); });
   }
 
   window.renderHotspotServerProfiles = async function () {

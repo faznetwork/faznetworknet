@@ -99,6 +99,7 @@
   }
 
   function ensureStyle() {
+    if (typeof document === "undefined" || !document.head) return;
     if (document.getElementById("fazDirtySaveStyle")) return;
     const style = document.createElement("style");
     style.id = "fazDirtySaveStyle";
@@ -109,7 +110,8 @@
       ".faz-dirty-save-btn.is-saving{opacity:.8}" +
       ".faz-dirty-save-btn.is-error{border-color:#dc3545!important;box-shadow:0 0 0 .2rem rgba(220,53,69,.18)}" +
       ".faz-dirty-save-icon{display:inline-flex;align-items:center;justify-content:center;width:1rem;height:1rem;line-height:1}" +
-      ".faz-dirty-save-spinner{width:1rem;height:1rem;border:.16em solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:fazDirtySaveSpin .7s linear infinite}" +
+      ".faz-dirty-save-spinner{width:1rem;height:1rem;border:.16em solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:fazDirtySaveSpin .7s linear infinite;display:inline-block;vertical-align:middle}" +
+      ".faz-action-spinner{width:.9rem;height:.9rem;border:.15em solid currentColor;border-right-color:transparent;border-radius:50%;animation:fazDirtySaveSpin .7s linear infinite;display:inline-block;vertical-align:middle;margin-right:.35rem}" +
       "@keyframes fazDirtySaveSpin{to{transform:rotate(360deg)}}" +
       ".faz-dirty-save-error{color:#dc3545;font-size:.875rem;margin-top:.5rem;text-align:right}";
     document.head.appendChild(style);
@@ -117,8 +119,57 @@
 
   function resolve(value) {
     if (!value) return null;
-    if (typeof value === "string") return document.querySelector(value);
+    if (typeof value === "string") return typeof document !== "undefined" ? document.querySelector(value) : null;
     return value;
+  }
+
+  const activeActions = new WeakSet();
+
+  async function runAction(buttonOrSelector, fn, options) {
+    if (typeof fn !== "function") return undefined;
+    const opts = options || {};
+    const button = resolve(buttonOrSelector);
+    if (!button) return await fn();
+    if (activeActions.has(button) || (button.dataset && button.dataset.fazActionBusy === "1")) {
+      return undefined;
+    }
+    ensureStyle();
+    activeActions.add(button);
+    if (button.dataset) button.dataset.fazActionBusy = "1";
+    const originalHtml = button.innerHTML;
+    const wasDisabled = Boolean(button.disabled);
+    button.disabled = true;
+    if (typeof button.setAttribute === "function") button.setAttribute("aria-busy", "true");
+    if (opts.spinner !== false) {
+      const busyText = opts.busyLabel || opts.label || "";
+      const safeText = String(busyText).replace(/[&<>"']/g, function (c) {
+        return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+      });
+      button.innerHTML = '<span class="faz-action-spinner" aria-hidden="true"></span>' + (safeText || originalHtml);
+    }
+    let succeeded = false;
+    try {
+      const result = await fn();
+      succeeded = true;
+      return result;
+    } finally {
+      activeActions.delete(button);
+      if (button.dataset) delete button.dataset.fazActionBusy;
+      if (typeof button.removeAttribute === "function") button.removeAttribute("aria-busy");
+      const connected = button.isConnected !== false;
+      if (connected) {
+        if (!(succeeded && opts.keepHtmlOnSuccess)) {
+          button.innerHTML = originalHtml;
+        }
+        if (typeof opts.restoreDisabled === "function") {
+          button.disabled = Boolean(opts.restoreDisabled(succeeded));
+        } else if (succeeded && opts.keepDisabledOnSuccess) {
+          button.disabled = true;
+        } else {
+          button.disabled = wasDisabled;
+        }
+      }
+    }
   }
 
   function attach(options) {
@@ -129,12 +180,10 @@
     button.dataset.fazDirtySaveBound = "1";
     button.dataset.fazDirtySave = "1";
     ensureStyle();
-    button.classList.add("faz-dirty-save-btn");
-    button.innerHTML =
-      '<span class="faz-dirty-save-icon" aria-hidden="true"></span>' +
-      '<span class="faz-dirty-save-label"></span>';
-    const icon = button.querySelector(".faz-dirty-save-icon");
-    const text = button.querySelector(".faz-dirty-save-label");
+    const initialButtonHtml = options.createLabel || button.innerHTML;
+    let mode = options.mode === "create" ? "create" : "edit";
+    let createHtml = initialButtonHtml;
+    let createSaving = false;
 
     let errorBox = resolve(options.errorElement);
     if (!errorBox) {
@@ -144,16 +193,54 @@
       button.insertAdjacentElement("afterend", errorBox);
     }
 
+    let icon = null;
+    let text = null;
+    function ensureEditMarkup() {
+      button.classList.add("faz-dirty-save-btn");
+      if (!button.querySelector(".faz-dirty-save-icon") || !button.querySelector(".faz-dirty-save-label")) {
+        button.innerHTML =
+          '<span class="faz-dirty-save-icon" aria-hidden="true"></span>' +
+          '<span class="faz-dirty-save-label"></span>';
+      }
+      icon = button.querySelector(".faz-dirty-save-icon");
+      text = button.querySelector(".faz-dirty-save-label");
+    }
+
     const getSnapshot = typeof options.getSnapshot === "function"
       ? options.getSnapshot
       : function () { return snapshotContainer(container, options.excludeIds, options.excludeSelector); };
 
+    function renderError(message) {
+      if (message) {
+        errorBox.textContent = message;
+        errorBox.classList.remove("d-none");
+      } else {
+        errorBox.textContent = "";
+        errorBox.classList.add("d-none");
+      }
+    }
+
     function render(state) {
+      if (mode === "create") {
+        button.classList.remove("faz-dirty-save-btn", "is-clean", "is-dirty", "is-saving");
+        button.classList.toggle("is-error", Boolean(state.error));
+        const extraDisabled = typeof options.isDisabled === "function" ? Boolean(options.isDisabled(state)) : false;
+        button.disabled = Boolean(createSaving || extraDisabled);
+        if (createSaving) {
+          button.innerHTML = '<span class="faz-action-spinner" aria-hidden="true"></span>' + label("saving", "Saving…");
+        } else {
+          button.innerHTML = createHtml;
+        }
+        renderError(state.error);
+        return;
+      }
+      ensureEditMarkup();
+      const extraDisabled = typeof options.isDisabled === "function" ? Boolean(options.isDisabled(state)) : false;
       button.classList.toggle("is-clean", !state.dirty && !state.saving);
       button.classList.toggle("is-dirty", state.dirty && !state.saving);
       button.classList.toggle("is-saving", state.saving);
       button.classList.toggle("is-error", Boolean(state.error));
-      button.disabled = state.saving || !state.dirty;
+      button.disabled = state.saving || !state.dirty || extraDisabled;
       if (state.saving) {
         icon.innerHTML = '<span class="faz-dirty-save-spinner"></span>';
         text.dataset.key = "saving";
@@ -167,45 +254,80 @@
         text.dataset.key = "saved";
         text.textContent = label("saved", "Saved");
       }
-      if (state.error) {
-        errorBox.textContent = state.error;
-        errorBox.classList.remove("d-none");
-      } else {
-        errorBox.textContent = "";
-        errorBox.classList.add("d-none");
-      }
+      renderError(state.error);
     }
 
     const tracker = createTracker({ getSnapshot: getSnapshot, onState: render });
     render({ dirty: false, saving: false, error: null });
 
-    container.addEventListener("input", function () { tracker.check(); });
-    container.addEventListener("change", function () { tracker.check(); });
+    async function runSave() {
+      if (mode === "create") {
+        if (createSaving) return false;
+        createSaving = true;
+        render({ dirty: true, saving: true, error: null });
+        try {
+          const res = await options.onSave();
+          if (res === false) throw new Error("Save failed");
+          createSaving = false;
+          render({ dirty: false, saving: false, error: null });
+          return true;
+        } catch (e) {
+          createSaving = false;
+          render({ dirty: true, saving: false, error: e && e.message ? e.message : "Save failed" });
+          return false;
+        }
+      }
+      return tracker.save(options.onSave);
+    }
+
+    container.addEventListener("input", function () { if (mode === "edit") tracker.check(); });
+    container.addEventListener("change", function () { if (mode === "edit") tracker.check(); });
     // Buttons inside the form that change values programmatically
     // (steppers, add/remove rows) — re-check after their handlers run.
     container.addEventListener("click", function () {
-      setTimeout(function () { tracker.check(); }, 0);
+      if (mode === "edit") setTimeout(function () { tracker.check(); }, 0);
     });
 
     if (container.tagName === "FORM") {
       container.addEventListener("submit", function (event) {
         event.preventDefault();
-        tracker.save(options.onSave);
+        runSave();
       });
     } else {
-      button.addEventListener("click", function () { tracker.save(options.onSave); });
+      button.addEventListener("click", function () { runSave(); });
     }
 
     const api = {
-      refreshBaseline: tracker.refreshBaseline,
-      check: tracker.check,
-      save: function () { return tracker.save(options.onSave); },
+      refreshBaseline: function () {
+        if (mode === "create") {
+          createSaving = false;
+          render({ dirty: false, saving: false, error: null });
+        } else {
+          tracker.refreshBaseline();
+        }
+      },
+      setMode: function (nextMode, nextCreateHtml) {
+        mode = nextMode === "create" ? "create" : "edit";
+        if (typeof nextCreateHtml === "string" && nextCreateHtml) createHtml = nextCreateHtml;
+        createSaving = false;
+        if (mode === "edit") tracker.refreshBaseline();
+        else render({ dirty: false, saving: false, error: null });
+      },
+      getMode: function () { return mode; },
+      check: function () {
+        if (mode === "create") {
+          render({ dirty: false, saving: createSaving, error: null });
+          return true;
+        }
+        return tracker.check();
+      },
+      save: runSave,
       isDirty: tracker.isDirty,
-      isSaving: tracker.isSaving
+      isSaving: function () { return mode === "create" ? createSaving : tracker.isSaving(); }
     };
     button._fazDirtySaveApi = api;
     return api;
   }
 
-  return { attach: attach, createTracker: createTracker, snapshotContainer: snapshotContainer };
+  return { attach: attach, runAction: runAction, createTracker: createTracker, snapshotContainer: snapshotContainer };
 });

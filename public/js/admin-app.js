@@ -222,12 +222,18 @@
             return '<div class="modal fade ip-pool-modal" id="ipPoolModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content border-0"><div class="modal-header"><div><h5 class="modal-title fw-bold" id="ipPoolModalTitle">Add IP Pool</h5><small class="text-muted">MikroTik /ip/pool configuration</small></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><form id="ipPoolForm"><div class="modal-body"><input id="ipPoolMikrotikId" type="hidden"><div class="row g-3"><div class="col-md-6"><label class="form-label">Pool Name <span class="text-danger">*</span></label><input id="ipPoolName" class="form-control" required maxlength="100" placeholder="100 mbps"></div><div class="col-md-6"><label class="form-label">Subnet (CIDR)</label><input id="ipPoolSubnet" class="form-control font-monospace" maxlength="50" placeholder="10.0.0.1/24"></div><div class="col-md-6"><label class="form-label">Local Address / Gateway <span class="text-danger">*</span></label><input id="ipPoolLocalAddress" class="form-control font-monospace" required placeholder="10.0.0.1"></div><div class="col-md-6"><label class="form-label">Pool Range (Usable Range) <span class="text-danger">*</span></label><input id="ipPoolRanges" class="form-control font-monospace" required maxlength="1000" placeholder="10.0.0.2-10.0.0.254"></div><div class="col-12"><label class="form-label">Next Pool <span class="text-muted fw-normal">(Optional)</span></label><select id="ipPoolNext" class="form-select"><option value="none">None</option></select><div id="ipPoolFormHint" class="form-text mt-2"><i class="bi bi-magic me-1"></i>Enter a CIDR such as <span class="font-monospace">10.0.0.1/24</span> to auto-fill the gateway and usable range.</div></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button><button id="ipPoolSaveBtn" type="submit" class="btn btn-primary px-4 ip-pool-save"><i class="bi bi-check2-circle me-1"></i>Save IP Pool</button></div></form></div></div></div>';
         }
 
+        let ipPoolDirtyApi=null;
         function ensureIpPoolModal() {
             let modal=document.getElementById('ipPoolModal');
             if(!modal){
                 document.body.insertAdjacentHTML('beforeend',ipPoolDefaultModalHtml());
                 modal=document.getElementById('ipPoolModal');
-                document.getElementById('ipPoolForm').addEventListener('submit',saveIpPool);
+                const ipForm=document.getElementById('ipPoolForm'),ipBtn=document.getElementById('ipPoolSaveBtn');
+                if(window.FazDirtySave&&ipForm&&ipBtn){
+                    ipPoolDirtyApi=window.FazDirtySave.attach({container:ipForm,button:ipBtn,mode:'create',createLabel:ipBtn.innerHTML,onSave:()=>saveIpPool()});
+                }else{
+                    ipForm.addEventListener('submit',saveIpPool);
+                }
                 document.getElementById('ipPoolSubnet').addEventListener('input',autoFillIpPoolFromSubnet);
             }
             return modal;
@@ -280,14 +286,19 @@
             await populateIpPoolNextOptions(pool?.name||'');
             document.getElementById('ipPoolNext').value=pool?.nextPool||'none';
             if(!pool?.subnet)autoFillIpPoolFromSubnet();
+            if(ipPoolDirtyApi){
+                ipPoolDirtyApi.setMode(pool?'edit':'create','<i class="bi bi-save me-1"></i>Save IP Pool');
+                ipPoolDirtyApi.refreshBaseline();
+            }
             bootstrap.Modal.getOrCreateInstance(modal).show();
         }
         function openAddIpPoolModal(){openIpPoolModal();}
 
         async function saveIpPool(event){
-            event.preventDefault();
+            if(event)event.preventDefault();
             const button=document.getElementById('ipPoolSaveBtn'); if(!button)return;
-            const oldHtml=button.innerHTML; button.disabled=true; button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+            const helperOwned=Boolean(button.dataset?.fazDirtySave);
+            const oldHtml=button.innerHTML; if(!helperOwned){button.disabled=true; button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving...';}
             try{
                 const payload={
                     originalName:(currentIpPoolEdit?.name||document.getElementById('ipPoolName').value).trim(),
@@ -301,38 +312,49 @@
                 const endpoint=currentIpPoolEdit?'/api/ip-pools/update':'/api/ip-pools/save';
                 const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
                 const data=await res.json().catch(()=>({}));
-                if(!res.ok||!data.success){alert('Operation Failed: '+(data.message||res.statusText||'Server error'));return;}
+                if(!res.ok||!data.success){throw new Error(data.message||res.statusText||'Server error');}
                 alert(data.message||'IP Pool saved and synchronized with MikroTik.');
                 const modal=bootstrap.Modal.getInstance(document.getElementById('ipPoolModal')); if(modal)modal.hide();
                 purgeStuckBackdrops(); currentIpPoolEdit=null; await loadIpPools();
-            }catch(error){alert('Operation Failed: '+(error?.message||'Network error while saving IP Pool'));}finally{button.disabled=false;button.innerHTML=oldHtml;}
+            }catch(error){
+                if(helperOwned)throw error;
+                alert('Operation Failed: '+(error?.message||'Network error while saving IP Pool'));
+            }finally{if(!helperOwned){button.disabled=false;button.innerHTML=oldHtml;}}
         }
 
         async function syncIpPoolsFromMikrotik(){
-            const button=document.getElementById('syncIpPoolBtn'); if(button){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Syncing...';}
-            try{const result=await jsonFetch('/api/ip-pools/sync',{method:'POST',timeout:120000});if(result&&result.message)alert(result.message);await loadIpPools();}
-            catch(error){alert(error.message);}
-            finally{if(button){button.disabled=false;button.innerHTML='<i class="bi bi-arrow-repeat me-1"></i> Sync from MikroTik';}}
+            const button=document.getElementById('syncIpPoolBtn');
+            const run=async()=>{
+                try{const result=await window.jsonFetchStrict('/api/ip-pools/sync',{method:'POST',timeout:120000});if(result&&result.message)alert(result.message);await loadIpPools();}
+                catch(error){alert(error.message||'Failed to sync IP pools from MikroTik.');}
+            };
+            if(window.FazDirtySave&&window.FazDirtySave.runAction&&button)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing…'});
+            return run();
         }
 
         async function syncIpPoolsToMikrotik(){
-            const button=document.getElementById('pushIpPoolBtn');if(button){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Syncing...';}
-            try{const result=await jsonFetch('/api/ip-pools/sync-to-mikrotik',{method:'POST',timeout:120000});alert(result.message||'IP pools synchronized from panel to MikroTik.');await loadIpPools();}
-            catch(error){alert(error.message||'Failed to sync IP pools from panel to MikroTik.');}
-            finally{if(button){button.disabled=false;button.innerHTML='<i class="bi bi-cloud-upload me-1"></i> Sync from Panel';}}
+            const button=document.getElementById('pushIpPoolBtn');
+            const run=async()=>{
+                try{const result=await window.jsonFetchStrict('/api/ip-pools/sync-to-mikrotik',{method:'POST',timeout:120000});alert(result.message||'IP pools synchronized from panel to MikroTik.');await loadIpPools();}
+                catch(error){alert(error.message||'Failed to sync IP pools from panel to MikroTik.');}
+            };
+            if(window.FazDirtySave&&window.FazDirtySave.runAction&&button)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing…'});
+            return run();
         }
 
         async function deleteIpPool(id,name){
             const poolName=String(name||id||'').trim();
             if(!poolName||!confirm('Permanently delete IP Pool "'+poolName+'"? It will be removed from the panel database and from MikroTik if it exists there.'))return;
             const button=Array.from(document.querySelectorAll('.delete-pool-btn')).find(el=>String(el.dataset.name||'')===poolName);
-            if(button){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm"></span>';}
-            try{
-                const result=await jsonFetch('/api/ip-pools/'+encodeURIComponent(poolName),{method:'DELETE',timeout:120000});
-                if(result?.success===false)throw new Error(result.message||'MikroTik did not delete the IP pool.');
-                await loadIpPools();
-                if(typeof showCustomerActionToast==='function')showCustomerActionToast(result.message||'IP pool deleted.');
-            }catch(error){if(button){button.disabled=false;button.innerHTML='<i class="bi bi-trash3"></i> Delete';}alert(error.message||'IP pool deletion failed.');}
+            const run=async()=>{
+                try{
+                    const result=window.assertJsonOk(await jsonFetch('/api/ip-pools/'+encodeURIComponent(poolName),{method:'DELETE',timeout:120000}));
+                    await loadIpPools();
+                    if(typeof showCustomerActionToast==='function')showCustomerActionToast(result.message||'IP pool deleted.');
+                }catch(error){alert(error.message||'IP pool deletion failed.');}
+            };
+            if(window.FazDirtySave&&window.FazDirtySave.runAction&&button)return window.FazDirtySave.runAction(button,run,{busyLabel:''});
+            return run();
         }
 
         function initIpPoolActionHandlers(){
@@ -391,7 +413,7 @@
                         '<td><code class="d-inline-block px-2 py-1 rounded bg-light text-dark">' + esc(router.host) + ':' + esc(router.api_port) + '</code><div class="small text-muted mt-1">' + esc(router.api_type || 'native_api') + '</div></td>' +
                         '<td>' + stateBadge + '</td>' +
                         '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span></td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '"><i class="bi bi-plug me-1"></i>' + esc(mt('mikrotik_test', 'Test')) + '</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>' + esc(mt('mikrotik_edit', 'Edit')) + '</button>' + deleteAction + '</div></td>' +
+                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-1"></i>' + esc(mt('mikrotik_test', 'Test')) + '</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>' + esc(mt('mikrotik_edit', 'Edit')) + '</button>' + deleteAction + '</div></td>' +
                         '</tr>';
                 }).join('');
 
@@ -712,6 +734,11 @@
                         form.querySelectorAll('input').forEach(input => input.dispatchEvent(new Event('input', { bubbles: true })));
                         const title = document.getElementById('mikrotikAddRouterTitle');
                         if (title) title.textContent = 'Edit MikroTik Router';
+                        const routerSaveBtn = document.getElementById('routerDeviceSaveBtn');
+                        if (routerSaveBtn && routerSaveBtn._fazDirtySaveApi) {
+                            routerSaveBtn._fazDirtySaveApi.setMode('edit');
+                            routerSaveBtn._fazDirtySaveApi.refreshBaseline();
+                        }
                         window.bootstrap.Modal.getOrCreateInstance(modal).show();
                         return;
                     }
@@ -723,37 +750,34 @@
                             showFeedback('Router is no longer in this list. Refresh and try again.', 'danger');
                             return;
                         }
-                        const badge = testButton.closest('tr')?.querySelector('[data-router-status]');
-                        const original = testButton.innerHTML;
-                        testButton.disabled = true;
-                        testButton.setAttribute('aria-busy', 'true');
-                        testButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Testing…';
-                        if (badge) { badge.className = 'badge rounded-pill text-bg-warning'; badge.textContent = 'Testing…'; }
-                        showFeedback('Checking ' + (router.router_name || 'MikroTik') + ' connection…', 'secondary');
-                        const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 120000);
-                        try {
-                            const response = await fetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/test-connection', {
-                                method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal
-                            });
-                            const body = await response.json().catch(() => ({ message: 'The server returned an invalid response.' }));
-                            if (response.ok && body.success === true) {
-                                if (badge) { badge.className = 'badge rounded-pill text-bg-success'; badge.textContent = 'Online · just now'; }
-                                showFeedback(body.message || 'Router connection verified successfully.', 'success');
-                            } else {
-                                const authFailure = body.status === 'auth_failed';
-                                if (badge) { badge.className = 'badge rounded-pill ' + (authFailure ? 'text-bg-warning' : 'text-bg-danger'); badge.textContent = authFailure ? 'Auth failed' : 'Unreachable'; }
-                                showFeedback(body.message || 'Router connection could not be verified.', authFailure ? 'danger' : 'danger');
+                        const run = async () => {
+                            const badge = testButton.closest('tr')?.querySelector('[data-router-status]');
+                            if (badge) { badge.className = 'badge rounded-pill text-bg-warning'; badge.textContent = 'Testing…'; }
+                            showFeedback('Checking ' + (router.router_name || 'MikroTik') + ' connection…', 'secondary');
+                            const controller = new AbortController();
+                            const timeoutId = setTimeout(() => controller.abort(), 120000);
+                            try {
+                                const response = await fetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/test-connection', {
+                                    method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal
+                                });
+                                const body = await response.json().catch(() => ({ message: 'The server returned an invalid response.' }));
+                                if (response.ok && body.success === true) {
+                                    if (badge) { badge.className = 'badge rounded-pill text-bg-success'; badge.textContent = 'Online · just now'; }
+                                    showFeedback(body.message || 'Router connection verified successfully.', 'success');
+                                } else {
+                                    const authFailure = body.status === 'auth_failed';
+                                    if (badge) { badge.className = 'badge rounded-pill ' + (authFailure ? 'text-bg-warning' : 'text-bg-danger'); badge.textContent = authFailure ? 'Auth failed' : 'Unreachable'; }
+                                    showFeedback(body.message || 'Router connection could not be verified.', 'danger');
+                                }
+                            } catch (error) {
+                                if (badge) { badge.className = 'badge rounded-pill text-bg-danger'; badge.textContent = 'Unreachable'; }
+                                showFeedback(error?.name === 'AbortError' ? 'Connection test timed out. Retry when the router endpoint is reachable.' : (error?.message || 'Connection test failed.'), 'danger');
+                            } finally {
+                                clearTimeout(timeoutId);
                             }
-                        } catch (error) {
-                            if (badge) { badge.className = 'badge rounded-pill text-bg-danger'; badge.textContent = 'Unreachable'; }
-                            showFeedback(error?.name === 'AbortError' ? 'Connection test timed out. Retry when the router endpoint is reachable.' : (error?.message || 'Connection test failed.'), 'danger');
-                        } finally {
-                            clearTimeout(timeoutId);
-                            testButton.disabled = false;
-                            testButton.removeAttribute('aria-busy');
-                            testButton.innerHTML = original;
-                        }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(testButton, run, { busyLabel: 'Testing…' });
+                        else await run();
                         return;
                     }
 
@@ -763,24 +787,25 @@
                         if (!target) { showFeedback('Router is no longer in this list. Refresh and try again.', 'danger'); return; }
                         if (isActive(target)) { showFeedback('The active gateway cannot be deleted. Activate another router or deactivate this gateway first.', 'danger'); return; }
                         if (!window.confirm('Remove standby router "' + String(target.router_name || 'MikroTik') + '"? The router configuration record will be deleted.')) return;
-                        deleteButton.disabled = true;
-                        deleteButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Removing…';
-                        try {
-                            const response = await fetch('/api/mikrotik/devices/' + encodeURIComponent(target.id), {
-                                method: 'DELETE', credentials: 'same-origin', cache: 'no-store'
-                            });
-                            const body = await response.json().catch(() => ({ message: 'The server returned an invalid response.' }));
-                            if (!response.ok || body.success !== true) throw new Error(body.message || 'Router could not be removed.');
-                            await loadDevices();
-                            const feedbackAfterRefresh = document.getElementById('routerLifecycleFeedback');
-                            if (feedbackAfterRefresh) {
-                                feedbackAfterRefresh.className = 'px-3 pt-3 small text-success';
-                                feedbackAfterRefresh.textContent = body.message || 'Standby router removed.';
+                        const run = async () => {
+                            try {
+                                const response = await fetch('/api/mikrotik/devices/' + encodeURIComponent(target.id), {
+                                    method: 'DELETE', credentials: 'same-origin', cache: 'no-store'
+                                });
+                                const body = await response.json().catch(() => ({ message: 'The server returned an invalid response.' }));
+                                if (!response.ok || body.success !== true) throw new Error(body.message || 'Router could not be removed.');
+                                await loadDevices();
+                                const feedbackAfterRefresh = document.getElementById('routerLifecycleFeedback');
+                                if (feedbackAfterRefresh) {
+                                    feedbackAfterRefresh.className = 'px-3 pt-3 small text-success';
+                                    feedbackAfterRefresh.textContent = body.message || 'Standby router removed.';
+                                }
+                            } catch (error) {
+                                showFeedback(error.message || 'Router could not be removed.', 'danger');
                             }
-                        } catch (error) {
-                            deleteButton.disabled = false;
-                            showFeedback(error.message || 'Router could not be removed.', 'danger');
-                        }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(deleteButton, run, { busyLabel: 'Removing…' });
+                        else await run();
                         return;
                     }
 
@@ -819,24 +844,22 @@
                                     '</tr>').join('') : '<tr><td colspan="7" class="text-center text-muted py-4">' + esc(mt('mikrotik_no_backups', 'No backups stored yet. Click Backup Now to capture an encrypted .rsc snapshot.')) + '</td></tr>') +
                                     '</tbody></table></div></div>';
                                 panel.querySelector('#mkBackupsCloseBtn')?.addEventListener('click', () => panel.classList.add('d-none'));
-                                panel.querySelector('#mkBackupNowBtn')?.addEventListener('click', async (ev) => {
+                                panel.querySelector('#mkBackupNowBtn')?.addEventListener('click', (ev) => {
                                     const btn = ev.currentTarget;
-                                    const msgEl = panel.querySelector('#mkBackupStatusMsg');
-                                    const orig = btn.innerHTML;
-                                    btn.disabled = true;
-                                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>' + esc(mt('mikrotik_backing_up', 'Backing up…'));
-                                    if (msgEl) { msgEl.className = 'px-3 pt-2 small text-muted'; msgEl.textContent = 'Exporting RouterOS .rsc configuration and encrypting…'; }
-                                    try {
-                                        const r = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-                                        if (!r || r.success === false) throw new Error(r?.message || 'Backup failed');
-                                        await loadRouterBackups();
-                                        const m2 = panel.querySelector('#mkBackupStatusMsg');
-                                        if (m2) { m2.className = 'px-3 pt-2 small text-success'; m2.textContent = r.message || mt('mikrotik_backup_created', 'Encrypted .rsc backup created successfully.'); }
-                                    } catch (err) {
-                                        btn.disabled = false;
-                                        btn.innerHTML = orig;
-                                        if (msgEl) { msgEl.className = 'px-3 pt-2 small text-danger'; msgEl.textContent = err.message || mt('mikrotik_backup_failed', 'Backup failed.'); }
-                                    }
+                                    const run = async () => {
+                                        const msgEl = panel.querySelector('#mkBackupStatusMsg');
+                                        if (msgEl) { msgEl.className = 'px-3 pt-2 small text-muted'; msgEl.textContent = 'Exporting RouterOS .rsc configuration and encrypting…'; }
+                                        try {
+                                            const r = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                                            await loadRouterBackups();
+                                            const m2 = panel.querySelector('#mkBackupStatusMsg');
+                                            if (m2) { m2.className = 'px-3 pt-2 small text-success'; m2.textContent = r.message || mt('mikrotik_backup_created', 'Encrypted .rsc backup created successfully.'); }
+                                        } catch (err) {
+                                            if (msgEl) { msgEl.className = 'px-3 pt-2 small text-danger'; msgEl.textContent = err.message || mt('mikrotik_backup_failed', 'Backup failed.'); }
+                                        }
+                                    };
+                                    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: mt('mikrotik_backing_up', 'Backing up…') });
+                                    return run();
                                 });
                             } catch (err) {
                                 panel.innerHTML = '<div class="alert alert-danger small mb-0">' + esc(err.message || 'Unable to load backups (Super Admin required).') + '</div>';
@@ -916,29 +939,35 @@
         // All calls are non-blocking: failures render inline under the card and never break the page.
         function oltDiagEl(deviceId){return document.getElementById('oltDiag-'+deviceId);}
         function oltSetDiag(deviceId,html,cls){const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 '+(cls||'');el.innerHTML=html;}}
-        async function oltTestConnection(deviceId){
-            const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Testing OLT connection…';}
-            try{
-                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/test',{method:'POST',timeout:30000});
-                if(!d||d.success===false)throw new Error(d?.message||d?.error||'OLT test failed.');
-                const rows=[];
-                rows.push('<div><strong>'+(d.reachable?'Reachable':'Unreachable')+'</strong>'+(d.authOk!=null?' · Auth: '+(d.authOk?'OK':'failed'):'')+'</div>');
-                if(d.vendor||d.technology)rows.push('<div>'+escapeHtml([d.vendor,d.technology].filter(Boolean).join(' · '))+'</div>');
-                if(d.ponPortsDetected!=null||d.onuCount!=null)rows.push('<div>PON ports detected: '+(d.ponPortsDetected??'—')+' · ONUs: '+(d.onuCount??'—')+'</div>');
-                if(d.note)rows.push('<div class="text-muted">'+escapeHtml(d.note)+'</div>');
-                if(d.error)rows.push('<div class="text-danger">'+escapeHtml(d.error)+'</div>');
-                if(d.checkedAt)rows.push('<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>');
-                oltSetDiag(deviceId,rows.join(''),d.reachable?'text-success':'text-danger');
-            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT test failed.')+'</span>');}
+        async function oltTestConnection(deviceId,btn){
+            const run=async()=>{
+                const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Testing OLT connection…';}
+                try{
+                    const d=await window.jsonFetchStrict('/api/olt/'+encodeURIComponent(deviceId)+'/test',{method:'POST',timeout:30000});
+                    const rows=[];
+                    rows.push('<div><strong>'+(d.reachable?'Reachable':'Unreachable')+'</strong>'+(d.authOk!=null?' · Auth: '+(d.authOk?'OK':'failed'):'')+'</div>');
+                    if(d.vendor||d.technology)rows.push('<div>'+escapeHtml([d.vendor,d.technology].filter(Boolean).join(' · '))+'</div>');
+                    if(d.ponPortsDetected!=null||d.onuCount!=null)rows.push('<div>PON ports detected: '+(d.ponPortsDetected??'—')+' · ONUs: '+(d.onuCount??'—')+'</div>');
+                    if(d.note)rows.push('<div class="text-muted">'+escapeHtml(d.note)+'</div>');
+                    if(d.error)rows.push('<div class="text-danger">'+escapeHtml(d.error)+'</div>');
+                    if(d.checkedAt)rows.push('<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>');
+                    oltSetDiag(deviceId,rows.join(''),d.reachable?'text-success':'text-danger');
+                }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT test failed.')+'</span>');}
+            };
+            if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Testing…'});
+            return run();
         }
-        async function oltSyncOnus(deviceId){
-            const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Syncing ONUs from OLT…';}
-            try{
-                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/sync',{method:'POST',timeout:60000});
-                if(!d||d.success===false)throw new Error(d?.message||d?.error||'ONU sync failed.');
-                const c=d.counts||{};
-                oltSetDiag(deviceId,'<div>Sync complete: '+Number(d.processed||0)+' processed · '+Number(d.matched||0)+' matched'+(c.unmatched!=null?' · '+Number(c.unmatched)+' unmatched':'')+(d.note?' — '+escapeHtml(d.note):'')+'</div>'+(d.checkedAt?'<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>':''),'text-success');
-            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'ONU sync failed.')+'</span>');}
+        async function oltSyncOnus(deviceId,btn){
+            const run=async()=>{
+                const el=oltDiagEl(deviceId);if(el){el.className='small mt-2 text-muted';el.textContent='Syncing ONUs from OLT…';}
+                try{
+                    const d=await window.jsonFetchStrict('/api/olt/'+encodeURIComponent(deviceId)+'/sync',{method:'POST',timeout:60000});
+                    const c=d.counts||{};
+                    oltSetDiag(deviceId,'<div>Sync complete: '+Number(d.processed||0)+' processed · '+Number(d.matched||0)+' matched'+(c.unmatched!=null?' · '+Number(c.unmatched)+' unmatched':'')+(d.note?' — '+escapeHtml(d.note):'')+'</div>'+(d.checkedAt?'<div class="text-muted">Checked '+escapeHtml(new Date(d.checkedAt).toLocaleString())+'</div>':''),'text-success');
+                }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'ONU sync failed.')+'</span>');}
+            };
+            if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Syncing…'});
+            return run();
         }
         // ---- OLT Management Hub (V-SOL Web UI) ----
         function oltHubHost(deviceId){return document.getElementById('oltHub-'+deviceId);}
@@ -996,18 +1025,25 @@
                     ?'<div class="d-flex flex-wrap gap-2">'+rows.map(v=>'<span class="badge text-bg-secondary">'+escapeHtml(String(v.vlanId))+(v.description?' · '+escapeHtml(v.description):'')+'</span>').join('')+'</div>'
                     :'<div class="text-muted">'+escapeHtml(mt('olt_no_vlans','No VLANs reported.'))+'</div>';
             }catch(error){if(host)host.innerHTML='<span class="text-danger">'+escapeHtml(error.message||'OLT request failed.')+'</span>';}
-            document.getElementById('oltCreateVlanBtn-'+deviceId)?.addEventListener('click',async()=>{
-                const vlanId=Number(document.getElementById('oltNewVlanId-'+deviceId)?.value||0);
-                const description=document.getElementById('oltNewVlanDes-'+deviceId)?.value?.trim()||'';
-                const confirm=await oltConfirmModal({title:mt('olt_create_vlan','Create VLAN'),message:'VLAN '+vlanId+(description?' · '+description:'')});
-                if(confirm===null||confirm===false)return;
-                try{
-                    const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/vlans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vlanId,description,confirm:true}),timeout:20000});
-                    if(!d||d.success===false)throw new Error(d?.message||'Create VLAN failed.');
-                    setStatus('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
-                    void oltLoadVlans(deviceId);
-                }catch(error){setStatus('<span class="text-danger">'+escapeHtml(error.message||'Create VLAN failed.')+'</span>');}
-            });
+            const createVlanBtn=document.getElementById('oltCreateVlanBtn-'+deviceId);
+            if(createVlanBtn&&!createVlanBtn.dataset.vlanBound){
+                createVlanBtn.dataset.vlanBound='1';
+                createVlanBtn.addEventListener('click',async()=>{
+                    const vlanId=Number(document.getElementById('oltNewVlanId-'+deviceId)?.value||0);
+                    const description=document.getElementById('oltNewVlanDes-'+deviceId)?.value?.trim()||'';
+                    const confirmed=await oltConfirmModal({title:mt('olt_create_vlan','Create VLAN'),message:'VLAN '+vlanId+(description?' · '+description:'')});
+                    if(confirmed===null||confirmed===false)return;
+                    const run=async()=>{
+                        try{
+                            await window.jsonFetchStrict('/api/olt/'+encodeURIComponent(deviceId)+'/vlans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vlanId,description,confirm:true}),timeout:20000});
+                            setStatus('<span class="text-success">'+escapeHtml(mt('olt_action_done','Done.'))+'</span>');
+                            void oltLoadVlans(deviceId);
+                        }catch(error){setStatus('<span class="text-danger">'+escapeHtml(error.message||'Create VLAN failed.')+'</span>');}
+                    };
+                    if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(createVlanBtn,run,{busyLabel:'Creating…'});
+                    return run();
+                });
+            }
         }
         function oltConfirmModal({title,message,typedWord}){
             return new Promise(resolve=>{
@@ -1033,14 +1069,17 @@
                 if(modal)modal.show();else finish(window.confirm(message)?(typedWord||true):null);
             });
         }
-        async function oltHubWrite(deviceId,path,body,{title,message,typedWord}={}){
+        async function oltHubWrite(deviceId,path,body,{title,message,typedWord,button}={}){
             const confirm=await oltConfirmModal({title:title||mt('confirm','Confirm'),message:message||'',typedWord});
             if(confirm===null||confirm===false)return;
-            try{
-                const d=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirm:typedWord?confirm:undefined}),timeout:20000});
-                if(!d||d.success===false)throw new Error(d?.message||'OLT action failed.');
-                oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
-            }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
+            const run=async()=>{
+                try{
+                    const d=await window.jsonFetchStrict('/api/olt/'+encodeURIComponent(deviceId)+'/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirm:typedWord?confirm:undefined}),timeout:20000});
+                    oltSetDiag(deviceId,'<span class="text-success">'+escapeHtml(d.result?.message||mt('olt_action_done','Done.'))+'</span>');
+                }catch(error){oltSetDiag(deviceId,'<span class="text-danger">'+escapeHtml(error.message||'OLT action failed.')+'</span>');}
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:path==='reboot'?'Rebooting…':'Saving…'});
+            return run();
         }
         // Access ONU / Temp Link reuse the Customer 360 router-remote
         // endpoints (live PPPoE IP + auto port detection + MikroTik dstnat
@@ -1267,16 +1306,16 @@
             if(actionBtn){
                 const id=actionBtn.dataset.oltId,action=actionBtn.dataset.oltAction;
                 if(!id)return;
-                if(action==='test')return void oltTestConnection(id);
-                if(action==='sync')return void oltSyncOnus(id);
+                if(action==='test')return void oltTestConnection(id,actionBtn);
+                if(action==='sync')return void oltSyncOnus(id,actionBtn);
                 if(action==='automatch')return void oltRunAutoMatch(id);
                 if(action==='edit')return void oltEditDevice(id);
                 if(action==='delete')return void oltDeleteDevice(id);
                 if(action==='hub-system')return void oltHubLoad(id,'system');
                 if(action==='hub-alarms')return void oltHubLoad(id,'alarms');
                 if(action==='hub-pon')return void oltHubLoad(id,'pon');
-                if(action==='hub-save')return void oltHubWrite(id,'save-config',{},{title:mt('olt_save_config','Save Config'),message:mt('olt_save_config_msg','Save the running configuration on the OLT?')});
-                if(action==='hub-reboot')return void oltHubWrite(id,'reboot',{},{title:mt('olt_reboot','Reboot OLT'),message:mt('olt_reboot_msg','All ONUs will disconnect until the OLT restarts.'),typedWord:'REBOOT'});
+                if(action==='hub-save')return void oltHubWrite(id,'save-config',{},{title:mt('olt_save_config','Save Config'),message:mt('olt_save_config_msg','Save the running configuration on the OLT?'),button:actionBtn});
+                if(action==='hub-reboot')return void oltHubWrite(id,'reboot',{},{title:mt('olt_reboot','Reboot OLT'),message:mt('olt_reboot_msg','All ONUs will disconnect until the OLT restarts.'),typedWord:'REBOOT',button:actionBtn});
                 return;
             }
             const detailBtn=target.closest('[data-olt-onu-detail]');
@@ -1348,20 +1387,23 @@
         // every loadOltManagement call, so the cache is always fresh).
         let oltInventoryCache=[];
         let oltEditingId=null;
+        let oltDirtyApi=null;
         function oltSetFormField(id,value){const el=document.getElementById(id);if(el)el.value=value==null?'':String(value);}
         function oltResetForm(){
             oltEditingId=null;
             const title=document.getElementById('oltFormTitle');if(title)title.textContent='Register OLT inventory';
-            const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save OLT inventory';
+            const submit=document.getElementById('oltFormSubmit');
             const form=document.getElementById('oltCreateForm');if(form)form.reset();
             const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
+            if(oltDirtyApi){oltDirtyApi.setMode('create','Save OLT inventory');oltDirtyApi.refreshBaseline();}
+            else if(submit)submit.textContent='Save OLT inventory';
         }
         function oltEditDevice(id){
             const device=oltInventoryCache.find(d=>String(d.id)===String(id));
             if(!device){alert('OLT device not found.');return;}
             oltEditingId=device.id;
             const title=document.getElementById('oltFormTitle');if(title)title.textContent='Edit OLT inventory';
-            const submit=document.getElementById('oltFormSubmit');if(submit)submit.textContent='Save changes';
+            const submit=document.getElementById('oltFormSubmit');
             oltSetFormField('oltName',device.name);
             oltSetFormField('oltVendor',device.vendor||'VSOL');
             oltSetFormField('oltManagementIp',device.managementIp);
@@ -1372,20 +1414,26 @@
             oltSetFormField('oltManagementPassword','');
             oltSetFormField('oltSerialNumber',device.serialNumber);
             oltSetFormField('oltLocation',device.location);
+            if(oltDirtyApi){oltDirtyApi.setMode('edit');oltDirtyApi.refreshBaseline();}
+            else if(submit)submit.textContent='Save changes';
             const drawer=document.getElementById('oltCreateWrap');
             drawer?.classList.remove('d-none');
             document.getElementById('oltName')?.focus();
             drawer?.scrollIntoView({behavior:'smooth',block:'start'});
         }
         async function oltDeleteDevice(id){
+            const btn=document.querySelector('[data-olt-action="delete"][data-id="'+CSS.escape(String(id))+'"]');
             const device=oltInventoryCache.find(d=>String(d.id)===String(id));
             if(!device){alert('OLT device not found.');return;}
             if(!window.confirm('Delete OLT "'+(device.name||id)+'"? This removes the device and its saved ONU inventory.'))return;
-            try{
-                const result=await jsonFetch('/api/devices/'+encodeURIComponent(id),{method:'DELETE'});
-                if(result?.success===false)throw new Error(result.message||'Unable to delete OLT device');
-                await loadOltManagement('overview');
-            }catch(error){alert(error.message||'Unable to delete OLT device');}
+            const run=async()=>{
+                try{
+                    window.assertJsonOk(await jsonFetch('/api/devices/'+encodeURIComponent(id),{method:'DELETE'}));
+                    await loadOltManagement('overview');
+                }catch(error){alert(error.message||'Unable to delete OLT device');}
+            };
+            if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Deleting…'});
+            return run();
         }
         async function fetchAllOltInventories(){
             const status=await jsonFetch('/api/olt/status',{timeout:10000});
@@ -1758,24 +1806,32 @@
                 document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
                 refreshOltLiveCounts();
                 olts.forEach(device=>void oltHubLoad(device.id,'system'));
-                document.getElementById('oltCreateForm')?.addEventListener('submit',async event=>{
-                    event.preventDefault();
-                    const form=event.currentTarget,msg=document.getElementById('oltFormMessage'),button=form.querySelector('button[type="submit"]');
-                    const payload=Object.fromEntries(new FormData(form).entries());
+                const oltForm=document.getElementById('oltCreateForm'),oltSubmitBtn=document.getElementById('oltFormSubmit');
+                const submitOltForm=async()=>{
+                    const msg=document.getElementById('oltFormMessage');
+                    if(!oltForm.reportValidity())throw new Error('Please fill required OLT fields.');
+                    const payload=Object.fromEntries(new FormData(oltForm).entries());
                     payload.deviceType='olt';
-                    button.disabled=true;msg.className='small text-muted';msg.textContent='Saving OLT inventory…';
-                    try{
-                        const url=oltEditingId?'/api/devices/'+encodeURIComponent(oltEditingId):'/api/devices';
-                        const method=oltEditingId?'PUT':'POST';
-                        const result=await jsonFetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-                        if(result?.success===false)throw new Error(result.message||'Unable to save OLT inventory');
-                        oltResetForm();closeDrawer();
-                        await loadOltManagement(activeMode);
-                    }catch(error){
-                        console.error('[OLT inventory] Save failed:',error);
-                        msg.className='small text-danger';msg.textContent=error.message||'Unable to save OLT inventory';
-                    }finally{button.disabled=false;}
-                });
+                    if(oltEditingId&&!String(payload.managementPassword||'').trim())delete payload.managementPassword;
+                    if(msg){msg.className='small text-muted';msg.textContent='Saving OLT inventory…';}
+                    const url=oltEditingId?'/api/devices/'+encodeURIComponent(oltEditingId):'/api/devices';
+                    const method=oltEditingId?'PUT':'POST';
+                    await window.jsonFetchStrict(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+                    oltResetForm();closeDrawer();
+                    await loadOltManagement(activeMode);
+                };
+                if(oltForm&&oltSubmitBtn&&window.FazDirtySave){
+                    oltDirtyApi=window.FazDirtySave.attach({container:oltForm,button:oltSubmitBtn,mode:'create',createLabel:'Save OLT inventory',errorElement:'#oltFormMessage',onSave:submitOltForm});
+                }else if(oltForm){
+                    oltForm.addEventListener('submit',async event=>{
+                        event.preventDefault();
+                        const msg=document.getElementById('oltFormMessage');
+                        if(oltSubmitBtn)oltSubmitBtn.disabled=true;
+                        try{await submitOltForm();}
+                        catch(error){console.error('[OLT inventory] Save failed:',error);if(msg){msg.className='small text-danger';msg.textContent=error.message||'Unable to save OLT inventory';}}
+                        finally{if(oltSubmitBtn)oltSubmitBtn.disabled=false;}
+                    });
+                }
                 if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
             }catch(error){
                 console.error('[OLT inventory] Load failed:',error);
@@ -1887,6 +1943,10 @@
                 '</form></div></div></div>'
             );
             el=document.getElementById('planModal');
+            const pf=document.getElementById('planForm'),pb=document.getElementById('planSaveBtn');
+            if(window.FazDirtySave&&pf&&pb&&!pb.dataset.fazDirtySaveBound){
+                window.FazDirtySave.attach({container:pf,button:pb,mode:'create',createLabel:'Save &amp; Sync to MikroTik',onSave:()=>savePlan()});
+            }
             return el;
         }
 
@@ -1929,15 +1989,20 @@
             const fupWarnEl=document.getElementById('planFupWarnPercent'); if(fupWarnEl)fupWarnEl.value=plan?.fup_warn_percent??plan?.fupWarnPercent??80;
             const fupActionEl=document.getElementById('planFupActionMode'); if(fupActionEl)fupActionEl.value=(plan?.fup_action_mode||plan?.fupActionMode)==='warn_only'?'warn_only':'throttle';
             await populatePlanPools(plan?.remote_address||plan?.remoteAddress||plan?.pool_name||'');
+            const pb=document.getElementById('planSaveBtn');
+            if(pb&&pb._fazDirtySaveApi){
+                pb._fazDirtySaveApi.setMode(plan?'edit':'create','Save &amp; Sync to MikroTik');
+                pb._fazDirtySaveApi.refreshBaseline();
+            }
             bootstrap.Modal.getOrCreateInstance(el).show();
         }
 
         async function savePlan(e){
-            e.preventDefault();
+            if(e)e.preventDefault();
             const button=document.getElementById('planSaveBtn');
-            const old=button.innerHTML;
-            button.disabled=true;
-            button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving & Syncing...';
+            const helperOwned=Boolean(button?.dataset?.fazDirtySave);
+            const old=button?.innerHTML;
+            if(button&&!helperOwned){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving & Syncing...';}
             try{
                 const rawId=document.getElementById('planId')?.value ?? currentPackageEdit?.id ?? null;
                 const cleanId=(rawId && rawId!=='undefined' && rawId!=='null' && String(rawId).trim()!=='') ? String(rawId).trim() : null;
@@ -1973,67 +2038,61 @@
                 alert(data.message||'Plan saved and synchronized with MikroTik.');
             }catch(error){
                 console.error('[PLAN UI] Save & Sync error:',error);
+                if(helperOwned)throw error;
                 alert(error.message||'Failed to save plan.');
             }finally{
-                button.disabled=false;
-                button.innerHTML=old;
+                if(button&&!helperOwned){button.disabled=false;button.innerHTML=old;}
             }
         }
 
-async function deletePlan(id,name){
+async function deletePlan(id,name,btn){
             if(!id&&!name)return;
             if(!confirm('Are you sure you want to delete "'+(name||'')+'"?'))return;
-            try{
-                const res=await fetch('/api/packages/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id||null,name:name||''})});
-                const data=await res.json().catch(()=>({}));
-                if(!res.ok||!data.success){alert('Delete Failed: '+(data.message||res.statusText||'Server error'));return;}
-                alert(data.message||('Plan "'+(name||'')+'" deleted successfully'));
-                if(typeof window.loadPlans==='function')await window.loadPlans();else await loadPlanPackages();
-            }catch(err){alert('Network error while deleting plan: '+(err?.message||'Unknown error'));}
+            const run=async()=>{
+                try{
+                    const res=await fetch('/api/packages/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id||null,name:name||''})});
+                    const data=await res.json().catch(()=>({}));
+                    if(!res.ok||!data.success){alert('Delete Failed: '+(data.message||res.statusText||'Server error'));return;}
+                    alert(data.message||('Plan "'+(name||'')+'" deleted successfully'));
+                    if(typeof window.loadPlans==='function')await window.loadPlans();else await loadPlanPackages();
+                }catch(err){alert('Network error while deleting plan: '+(err?.message||'Unknown error'));}
+            };
+            if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Deleting…'});
+            return run();
         }
 
         async function syncPlansToMikrotik(){
             const button=document.getElementById('syncPlansToMikrotikBtn');
-            if(button){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span> Syncing...';}
-            try{
-                const data=await window.jsonFetch('/api/packages/sync-to-mikrotik',{method:'POST',timeout:120000});
-                if(!data.success)throw new Error(data.message||'Sync failed');
-                const failed=(data.results||[]).filter(item=>item.status==='failed');
-                const details=failed.slice(0,8).map(item=>item.name+': '+item.message).join('\\n');
-                alert((data.message||'Plan sync completed.')+(details?'\\n\\nFailed plans:\\n'+details:''));
-                if(typeof window.loadPlans==='function')await window.loadPlans();
-            }catch(error){alert('Failed to sync plans from panel to MikroTik: '+(error?.message||'Unknown error'));}
-            finally{if(button){button.disabled=false;button.innerHTML='<i class="bi bi-cloud-upload me-1"></i> Sync from Panel';}}
+            const run=async()=>{
+                try{
+                    const data=await window.jsonFetchStrict('/api/packages/sync-to-mikrotik',{method:'POST',timeout:120000});
+                    const failed=(data.results||[]).filter(item=>item.status==='failed');
+                    const details=failed.slice(0,8).map(item=>item.name+': '+item.message).join('\\n');
+                    alert((data.message||'Plan sync completed.')+(details?'\\n\\nFailed plans:\\n'+details:''));
+                    if(typeof window.loadPlans==='function')await window.loadPlans();
+                }catch(error){alert('Failed to sync plans from panel to MikroTik: '+(error?.message||'Unknown error'));}
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing...'});
+            return run();
         }
 
         async function syncPlansFromMikrotik() {
             const syncBtn = document.getElementById('syncPlansBtn') || document.querySelector('.sync-plans-btn');
-            const origHtml = syncBtn ? syncBtn.innerHTML : '';
-            if (syncBtn) {
-                syncBtn.disabled = true;
-                syncBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing...';
-            }
-
-            try {
-                const data = await window.jsonFetch('/api/packages/sync', { method: 'POST', timeout: 120000 });
-                if (!data.success) {
-                    throw new Error(data.message || 'Sync failed');
+            const run = async () => {
+                try {
+                    const data = await window.jsonFetchStrict('/api/packages/sync', { method: 'POST', timeout: 120000 });
+                    alert(data.message || 'Sync completed successfully!');
+                    if (typeof window.loadPlans === 'function') {
+                        await window.loadPlans();
+                    } else {
+                        window.location.reload();
+                    }
+                } catch (err) {
+                    alert('Failed to sync plans from MikroTik: ' + (err?.message || 'Unknown error'));
                 }
-
-                alert(data.message || 'Sync completed successfully!');
-                if (typeof window.loadPlans === 'function') {
-                    await window.loadPlans();
-                } else {
-                    window.location.reload();
-                }
-            } catch (err) {
-                alert('Failed to sync plans from MikroTik: ' + (err?.message || 'Unknown error'));
-            } finally {
-                if (syncBtn) {
-                    syncBtn.disabled = false;
-                    syncBtn.innerHTML = origHtml;
-                }
-            }
+            };
+            if (syncBtn && window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(syncBtn, run, { busyLabel: 'Syncing...' });
+            return run();
         }
 
         window.openCreatePlanModal = function() {
@@ -2188,7 +2247,7 @@ async function deletePlan(id,name){
             document.getElementById('generalWebhookSecretHint').textContent=w.secretConfigured?'Secret is already saved. Leave blank to keep it unchanged.':'No secret configured yet.';
             document.getElementById('generalWebhookBadge').textContent=webhookEnabled?'Enabled':'Disabled';document.getElementById('generalWebhookBadge').className='badge ms-auto '+(webhookEnabled?'bg-success':'bg-secondary');
             document.getElementById('generalMfsBkash').value=String(m.bkash??m.mfs_bkash_number??s.mfs_bkash_number??'');document.getElementById('generalMfsNagad').value=String(m.nagad??m.mfs_nagad_number??s.mfs_nagad_number??'');document.getElementById('generalMfsRocket').value=String(m.rocket??m.mfs_rocket_number??s.mfs_rocket_number??'');document.getElementById('generalMfsUpay').value=String(m.upay??m.mfs_upay_number??s.mfs_upay_number??'');
-            generalWebhookRenderUrl();generalSettingsLoaded=true;
+            generalWebhookRenderUrl();generalSettingsLoaded=true;['router','generalWebhook','mfs'].forEach(k=>fazDirtySaveApis[k]?.refreshBaseline());
           }catch(error){generalSettingsResult('generalRouterResult',error.message||'Unable to load settings.',false);}
         }
         async function loadWebhookQuarantineLogs() {
@@ -2272,12 +2331,12 @@ async function deletePlan(id,name){
           catch(error){generalSettingsResult(resultId,error.message||'Settings request failed.',false);throw error;}
           finally{if(btn&&!helperOwned){btn.disabled=false;btn.innerHTML=original;}}
         }
-        document.getElementById('adminDiagnosticTestBtn')?.addEventListener('click',async()=>{try{const d=await generalSettingsPost('/api/admin/diagnostics/mikrotik-test',{},'adminDiagnosticTestBtn','generalRouterResult','Checking database & router…');const r=d.router&&typeof d.router==='object'?d.router:{};generalSettingsResult('generalRouterResult','Database '+(d.db||'unknown')+' · Router '+(d.routerStatus||'unknown')+' · '+(d.board||r.boardName||r.model||'MikroTik')+' · RouterOS '+(d.version||r.version||'unknown')+' · Uptime '+(d.uptime||r.uptime||'unknown'),Boolean(d.success));}catch(_){}});
-        document.getElementById('generalRouterTestBtn')?.addEventListener('click',async()=>{const badge=document.getElementById('generalRouterBadge');if(badge){badge.textContent='Testing…';badge.className='badge bg-info ms-auto';}try{const d=await generalSettingsPost('/api/settings/mikrotik/test',{host:document.getElementById('generalRouterHost').value.trim(),port:Number(document.getElementById('generalRouterPort').value),user:document.getElementById('generalRouterUser').value.trim(),password:document.getElementById('generalRouterPassword').value},'generalRouterTestBtn','generalRouterResult','Testing connection…');if(badge){badge.textContent='Connected · '+(d.router?.version||'RouterOS');badge.className='badge bg-success ms-auto';}generalSettingsResult('generalRouterResult','Connected to '+(d.router?.routerName||'MikroTik')+' · RouterOS '+(d.router?.version||'unknown')+' · '+(d.router?.model||'RouterOS device'));}catch(_){if(badge){badge.textContent='Connection failed';badge.className='badge bg-danger ms-auto';}}});
-        document.getElementById('generalRouterForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await generalSettingsPost('/api/settings/mikrotik',{host:document.getElementById('generalRouterHost').value.trim(),port:Number(document.getElementById('generalRouterPort').value),user:document.getElementById('generalRouterUser').value.trim(),password:document.getElementById('generalRouterPassword').value},'generalRouterSaveBtn','generalRouterResult','Saving & syncing…');document.getElementById('generalRouterPassword').value='';generalSettingsLoaded=false;await loadGeneralSettings(true);}catch(_){}});
-        document.getElementById('generalRouterSyncBtn')?.addEventListener('click',async()=>{try{const d=await generalSettingsPost('/api/settings/mikrotik/sync',{},'generalRouterSyncBtn','generalRouterResult','Syncing profiles…');const v=d.sync||{};generalSettingsResult('generalRouterResult','Synced '+(v.pppoeProfiles||0)+' PPPoE profiles and '+(v.hotspotProfiles||0)+' Hotspot profiles. Existing customer and price records preserved.');}catch(_){}});
-        document.getElementById('generalWebhookForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await generalSettingsPost('/api/settings/hotspot-webhook',{webhookUrl:document.getElementById('generalWebhookPath').value.trim(),webhookSecret:document.getElementById('generalWebhookSecret').value,webhookEnabled:document.getElementById('generalWebhookEnabled').checked},'generalWebhookSaveBtn','generalWebhookResult','Saving webhook…');document.getElementById('generalWebhookSecret').value='';generalSettingsLoaded=false;await loadGeneralSettings(true);}catch(_){}});
-        document.getElementById('generalMfsForm')?.addEventListener('submit',async e=>{e.preventDefault();try{await generalSettingsPost('/api/settings/general',{mfs:{bkash:document.getElementById('generalMfsBkash').value.trim(),nagad:document.getElementById('generalMfsNagad').value.trim(),rocket:document.getElementById('generalMfsRocket').value.trim(),upay:document.getElementById('generalMfsUpay').value.trim()}},'generalMfsSaveBtn','generalMfsResult','Saving numbers…');generalSettingsLoaded=true;}catch(_){}});
+        document.getElementById('adminDiagnosticTestBtn')?.addEventListener('click',e=>{const btn=e.currentTarget;const run=async()=>{try{const d=await generalSettingsPost('/api/admin/diagnostics/mikrotik-test',{},'adminDiagnosticTestBtn','generalRouterResult','Checking database & router…');const r=d.router&&typeof d.router==='object'?d.router:{};generalSettingsResult('generalRouterResult','Database '+(d.db||'unknown')+' · Router '+(d.routerStatus||'unknown')+' · '+(d.board||r.boardName||r.model||'MikroTik')+' · RouterOS '+(d.version||r.version||'unknown')+' · Uptime '+(d.uptime||r.uptime||'unknown'),Boolean(d.success));}catch(_){}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Testing…'});return run();});
+        document.getElementById('generalRouterTestBtn')?.addEventListener('click',e=>{const btn=e.currentTarget;const run=async()=>{const badge=document.getElementById('generalRouterBadge');if(badge){badge.textContent='Testing…';badge.className='badge bg-info ms-auto';}try{const d=await generalSettingsPost('/api/settings/mikrotik/test',{host:document.getElementById('generalRouterHost').value.trim(),port:Number(document.getElementById('generalRouterPort').value),user:document.getElementById('generalRouterUser').value.trim(),password:document.getElementById('generalRouterPassword').value},'generalRouterTestBtn','generalRouterResult','Testing connection…');if(badge){badge.textContent='Connected · '+(d.router?.version||'RouterOS');badge.className='badge bg-success ms-auto';}generalSettingsResult('generalRouterResult','Connected to '+(d.router?.routerName||'MikroTik')+' · RouterOS '+(d.router?.version||'unknown')+' · '+(d.router?.model||'RouterOS device'));}catch(_){if(badge){badge.textContent='Connection failed';badge.className='badge bg-danger ms-auto';}}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Testing…'});return run();});
+        attachDirtySave('router','generalRouterForm','generalRouterSaveBtn',async()=>{await generalSettingsPost('/api/settings/mikrotik',{host:document.getElementById('generalRouterHost').value.trim(),port:Number(document.getElementById('generalRouterPort').value),user:document.getElementById('generalRouterUser').value.trim(),password:document.getElementById('generalRouterPassword').value},'generalRouterSaveBtn','generalRouterResult','Saving & syncing…');document.getElementById('generalRouterPassword').value='';generalSettingsLoaded=false;await loadGeneralSettings(true);});
+        document.getElementById('generalRouterSyncBtn')?.addEventListener('click',e=>{const btn=e.currentTarget;const run=async()=>{try{const d=await generalSettingsPost('/api/settings/mikrotik/sync',{},'generalRouterSyncBtn','generalRouterResult','Syncing profiles…');const v=d.sync||{};generalSettingsResult('generalRouterResult','Synced '+(v.pppoeProfiles||0)+' PPPoE profiles and '+(v.hotspotProfiles||0)+' Hotspot profiles. Existing customer and price records preserved.');}catch(_){}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Syncing…'});return run();});
+        attachDirtySave('generalWebhook','generalWebhookForm','generalWebhookSaveBtn',async()=>{await generalSettingsPost('/api/settings/hotspot-webhook',{webhookUrl:document.getElementById('generalWebhookPath').value.trim(),webhookSecret:document.getElementById('generalWebhookSecret').value,webhookEnabled:document.getElementById('generalWebhookEnabled').checked},'generalWebhookSaveBtn','generalWebhookResult','Saving webhook…');document.getElementById('generalWebhookSecret').value='';generalSettingsLoaded=false;await loadGeneralSettings(true);});
+        attachDirtySave('mfs','generalMfsForm','generalMfsSaveBtn',async()=>{const saved=await generalSettingsPost('/api/settings/general',{mfs:{bkash:document.getElementById('generalMfsBkash').value.trim(),nagad:document.getElementById('generalMfsNagad').value.trim(),rocket:document.getElementById('generalMfsRocket').value.trim(),upay:document.getElementById('generalMfsUpay').value.trim()}},'generalMfsSaveBtn','generalMfsResult','Saving numbers…');const accounts=saved?.data||saved?.accounts||{};if(accounts&&typeof accounts==='object'){for(const [id,key] of [['generalMfsBkash','bkash'],['generalMfsNagad','nagad'],['generalMfsRocket','rocket'],['generalMfsUpay','upay']]){const el=document.getElementById(id);if(el&&Object.prototype.hasOwnProperty.call(accounts,key))el.value=accounts[key]||'';}}generalSettingsLoaded=true;fazDirtySaveApis.mfs?.refreshBaseline();});
 
 
         let systemSettingsLoaded=false,systemSettingsCache={};
@@ -2535,7 +2594,7 @@ async function deletePlan(id,name){
         let webhookApiSettingsLoaded=false;
         async function loadWebhookApiSettings(force=false){if(webhookApiSettingsLoaded&&!force)return;const st=document.getElementById('webhookApiSaveStatus');try{const r=await fetch('/api/admin/webhook-settings',{credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||'Load failed');const s=d.settings||{};for(const [id,v] of Object.entries({whbKashSenders:s.senders?.bkash,whbKashNumber:s.recipients?.bkash,whNagadSenders:s.senders?.nagad,whNagadNumber:s.recipients?.nagad,whRocketSenders:s.senders?.rocket,whRocketNumber:s.recipients?.rocket,whUpaySenders:s.senders?.upay,whUpayNumber:s.recipients?.upay})){const e=document.getElementById(id);if(e)e.value=v||'';}const secretEl=document.getElementById('whSecret');if(secretEl){secretEl.value=s.secret||'';secretEl.placeholder=s.secretMasked?('Configured ('+s.secretMasked+') — click Regenerate to issue a new key'):'Click Regenerate to issue a secret key';}webhookApiSettingsLoaded=true;fazDirtySaveApis.webhooks?.refreshBaseline();}catch(e){if(st){st.className='small text-danger align-self-center';st.textContent=e.message||'Load failed';}}}
         document.getElementById('whSecretToggle')?.addEventListener('click',()=>{const e=document.getElementById('whSecret'),b=document.getElementById('whSecretToggle');if(!e||!b)return;e.type=e.type==='password'?'text':'password';b.innerHTML=e.type==='password'?'<i class="bi bi-eye"></i>':'<i class="bi bi-eye-slash"></i>';});
-        document.getElementById('whSecretRegenerate')?.addEventListener('click',async()=>{if(!confirm('Regenerate secret? Existing forwarders using the old key will stop working.'))return;const b=document.getElementById('whSecretRegenerate'),st=document.getElementById('webhookApiSaveStatus');b.disabled=true;try{const r=await fetch('/api/admin/webhook-settings/regenerate',{method:'POST',credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||'Regenerate failed');document.getElementById('whSecret').value=d.secret;document.getElementById('whSecret').type='text';webhookApiSettingsLoaded=false;if(st){st.className='small text-success align-self-center';st.textContent='New secret generated. Update your forwarder.';}if(window.showToast)window.showToast('Webhook secret regenerated.');}catch(e){if(st)st.textContent=e.message||'Regenerate failed';}finally{b.disabled=false;}});
+        document.getElementById('whSecretRegenerate')?.addEventListener('click',()=>{if(!confirm('Regenerate secret? Existing forwarders using the old key will stop working.'))return;const b=document.getElementById('whSecretRegenerate'),st=document.getElementById('webhookApiSaveStatus');const run=async()=>{try{const r=await fetch('/api/admin/webhook-settings/regenerate',{method:'POST',credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json'},body:'{}'});const d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw new Error(d.message||'Regenerate failed');document.getElementById('whSecret').value=d.secret;document.getElementById('whSecret').type='text';webhookApiSettingsLoaded=false;if(st){st.className='small text-success align-self-center';st.textContent='New secret generated. Update your forwarder.';}if(window.showToast)window.showToast('Webhook secret regenerated.');}catch(e){if(st){st.className='small text-danger align-self-center';st.textContent=e.message||'Regenerate failed';}}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(b,run,{busyLabel:'Regenerating…'});return run();});
         attachDirtySave('webhooks','webhookApiSettingsForm','webhookApiSave',async()=>{const v=id=>document.getElementById(id)?.value||'';const payload={senders:{bkash:v('whbKashSenders')||v('whbKashSenders'),nagad:v('whNagadSenders'),rocket:v('whRocketSenders'),upay:v('whUpaySenders')},recipients:{bkash:v('whbKashNumber'),nagad:v('whNagadNumber'),rocket:v('whRocketNumber'),upay:v('whUpayNumber')}};payload.senders.bkash=v('whbKashSenders')||v('whBkashSenders');payload.recipients.bkash=v('whBkashNumber')||v('whbKashNumber');const r=await fetch('/api/admin/webhook-settings',{method:'PUT',credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||'Save failed');webhookApiSettingsLoaded=false;await loadWebhookApiSettings(true);},{excludeIds:['whSecret']});
         async function loadSystemSettings(force=false){
           if(systemSettingsLoaded&&!force)return;
@@ -2562,7 +2621,7 @@ async function deletePlan(id,name){
             renderNotificationMapping('smsDeviceMappingRows',parseNotificationMapping(s.sms_device_param_mapping,{to:'{to}',message:'{message}',token:'{token}'}));
             renderNotificationRules(s);
             hydratePgwAdminFields(s);
-            toggleSmsProviderFields();toggleEmailProviderFields();togglePgwProviderFields();systemSettingsLoaded=true;window.updateGracePreview&&window.updateGracePreview();['brand','billing','sms'].forEach(k=>fazDirtySaveApis[k]?.refreshBaseline());
+            toggleSmsProviderFields();toggleEmailProviderFields();togglePgwProviderFields();systemSettingsLoaded=true;window.updateGracePreview&&window.updateGracePreview();['brand','billing','sms','pgw'].forEach(k=>fazDirtySaveApis[k]?.refreshBaseline());
           }catch(e){generalSettingsResult('systemBrandResult',e.message||'Unable to load system settings.',false);}
         }
         async function saveSystemSettings(payload,buttonId,resultId){const d=await generalSettingsPost('/api/settings/update',payload,buttonId,resultId,'Saving settings…');systemSettingsLoaded=false;generalSettingsLoaded=false;await loadSystemSettings(true);return d;}
@@ -2610,8 +2669,7 @@ async function deletePlan(id,name){
           }
         }
         document.getElementById('pgwActiveProvider')?.addEventListener('change',togglePgwProviderFields);
-        document.getElementById('generalPgwForm')?.addEventListener('submit',async e=>{
-          e.preventDefault();
+        attachDirtySave('pgw','generalPgwForm','generalPgwSaveBtn',async()=>{
           const payload={
             pgw_enabled:document.getElementById('pgwEnabled')?.checked??false,
             pgw_active_provider:document.getElementById('pgwActiveProvider')?.value||'none',
@@ -2623,7 +2681,7 @@ async function deletePlan(id,name){
           };
           const secretPairs=[['pgwBkashPassword','pgw_bkash_password'],['pgwBkashAppKey','pgw_bkash_app_key'],['pgwBkashAppSecret','pgw_bkash_app_secret'],['pgwSslStorePasswd','pgw_sslcommerz_store_passwd'],['pgwAamarpaySignatureKey','pgw_aamarpay_signature_key']];
           for(const [inputId,key] of secretPairs){const val=document.getElementById(inputId)?.value||'';if(val)payload[key]=val;}
-          try{await saveSystemSettings(payload,'generalPgwSaveBtn','generalPgwResult');}catch(_){}
+          await saveSystemSettings(payload,'generalPgwSaveBtn','generalPgwResult');
         });
         async function uploadBrandImage(kind,inputId,previewId){const file=document.getElementById(inputId)?.files?.[0];if(!file)return generalSettingsResult('systemBrandResult','Choose an image first.',false);const fd=new FormData();fd.append('image',file);try{const response=await fetch('/api/settings/brand-assets/'+kind,{method:'POST',body:fd,credentials:'same-origin'});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||'Upload failed.');const field=document.getElementById(kind==='logo'?'setLogoUrl':kind==='favicon'?'setFaviconUrl':kind==='avatar'?'setAvatarUrl':null);if(field){field.value=data.url;field.dispatchEvent(new Event('input',{bubbles:true}));}const preview=document.getElementById(previewId);if(preview){preview.src=data.url+'?v='+Date.now();preview.style.display='';}if(kind==='logo'){const brandSpan=document.querySelector('.sidebar-header .brand-lockup');if(brandSpan){brandSpan.classList.add('brand-has-logo');let img=brandSpan.querySelector('img');if(!img){img=document.createElement('img');img.alt='';brandSpan.prepend(img);}img.className='brand-logo-img';img.style.cssText='';img.onerror=function(){this.style.display='none';brandSpan.classList.remove('brand-has-logo');};img.src=data.url;const tn=[...brandSpan.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(tn){const s=document.createElement('span');s.className='brand-name-text';s.textContent=tn.textContent;tn.replaceWith(s);}}}if(kind==='avatar'){const user=document.querySelector('.admin-topbar-user');if(user){const old=user.querySelector('img');if(old)old.src=data.url;else{const img=document.createElement('img');img.src=data.url;img.alt='Admin profile';img.className='rounded-circle';img.style.cssText='width:30px;height:30px;object-fit:cover';user.querySelector('.small')?.prepend(img);}}}generalSettingsResult('systemBrandResult','Image uploaded. Save brand settings to apply it throughout the website.',true);}catch(error){generalSettingsResult('systemBrandResult',error.message||'Image upload failed.',false);}}
 document.getElementById('setLogoUpload')?.addEventListener('click',()=>uploadBrandImage('logo','setLogoFile','setLogoPreview'));document.getElementById('setAvatarUpload')?.addEventListener('click',()=>uploadBrandImage('avatar','setAvatarFile','setAvatarPreview'));
@@ -2677,14 +2735,17 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
           const to=document.getElementById("emailTestRecipient").value.trim(),subject=document.getElementById("emailTestSubject").value.trim();
           if(!to||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)){result.className="alert alert-warning py-2 small mb-0";result.textContent="Enter a valid recipient email address.";return;}
           if(!subject){result.className="alert alert-warning py-2 small mb-0";result.textContent="Enter a test email subject.";return;}
-          if(button)button.disabled=true;result.className="alert alert-info py-2 small mb-0";result.textContent="Sending test email via active provider…";
-          try{
-            const response=await fetch("/api/settings/notifications/email/test",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({to,subject}),cache:"no-store"});
-            const data=await response.json().catch(()=>({message:"Invalid server response"}));
-            if(!response.ok||!data.success)throw new Error(data.message||data.error||data.details?.error||"Email provider test failed.");
-            result.className="alert alert-success py-2 small mb-0";result.textContent=data.message||"Test email sent successfully.";
-          }catch(error){result.className="alert alert-danger py-2 small mb-0";result.textContent=error.message||"Email provider test failed.";}
-          finally{if(button)button.disabled=false;}
+          const run=async()=>{
+            result.className="alert alert-info py-2 small mb-0";result.textContent="Sending test email via active provider…";
+            try{
+              const response=await fetch("/api/settings/notifications/email/test",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({to,subject}),cache:"no-store"});
+              const data=await response.json().catch(()=>({message:"Invalid server response"}));
+              if(!response.ok||!data.success)throw new Error(data.message||data.error||data.details?.error||"Email provider test failed.");
+              result.className="alert alert-success py-2 small mb-0";result.textContent=data.message||"Test email sent successfully.";
+            }catch(error){result.className="alert alert-danger py-2 small mb-0";result.textContent=error.message||"Email provider test failed.";}
+          };
+          if(window.FazDirtySave&&window.FazDirtySave.runAction&&button)return window.FazDirtySave.runAction(button,run,{busyLabel:"Sending…"});
+          return run();
         }
         document.getElementById("resendApiKeyToggle")?.addEventListener("click",()=>{
           const input=document.getElementById("resendApiKey"),button=document.getElementById("resendApiKeyToggle"),show=input.type==="password";
@@ -2704,16 +2765,18 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
         async function runNotificationTest(channel,extra={}){
           const button=document.getElementById('notifySmsTestBtn');
           const resultEl=document.getElementById('systemSmsResult');
-          if(button)button.disabled=true;
-          try{
-            await saveNotificationHub();
-            const to=channel==='sms'?document.getElementById('notifySmsTestTo').value:channel==='whatsapp'?document.getElementById('notifySmsTestTo').value:'';
-            const message=channel==='sms'?document.getElementById('notifySmsTestMessage').value:((document.body.dataset.voucherBrand||'')+' test notification').trim()||'Test notification';
-            const response=await fetch('/api/settings/notifications/test',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({channel,to,message,...extra}),cache:'no-store'});
-            const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||data.error||'Test notification failed.');
-            if(resultEl)resultEl.textContent='Test request completed.';await showNotificationTestLog(channel.toUpperCase()+' test response',data);
-          }catch(error){if(resultEl)resultEl.textContent=error.message||'Test notification failed.';await showNotificationTestLog(channel.toUpperCase()+' test error',{success:false,error:error.message||String(error)});}
-          finally{if(button)button.disabled=false;}
+          const run=async()=>{
+            try{
+              await saveNotificationHub();
+              const to=channel==='sms'?document.getElementById('notifySmsTestTo').value:channel==='whatsapp'?document.getElementById('notifySmsTestTo').value:'';
+              const message=channel==='sms'?document.getElementById('notifySmsTestMessage').value:((document.body.dataset.voucherBrand||'')+' test notification').trim()||'Test notification';
+              const response=await fetch('/api/settings/notifications/test',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({channel,to,message,...extra}),cache:'no-store'});
+              const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'Test notification failed.');
+              if(resultEl)resultEl.textContent='Test request completed.';await showNotificationTestLog(channel.toUpperCase()+' test response',data);
+            }catch(error){if(resultEl)resultEl.textContent=error.message||'Test notification failed.';await showNotificationTestLog(channel.toUpperCase()+' test error',{success:false,error:error.message||String(error)});}
+          };
+          if(window.FazDirtySave&&window.FazDirtySave.runAction&&button)return window.FazDirtySave.runAction(button,run,{busyLabel:'Testing…'});
+          return run();
         }
         let whatsappStatusPollTimer=null;
         let whatsappPairingPending=false;
@@ -2861,8 +2924,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
         function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
         document.getElementById('hotspotProfilesRefreshBtn')?.addEventListener('click',loadHotspotProfileSettings);
 
-        document.getElementById('paymentWebhookSettingsForm')?.addEventListener('submit',async function(event){event.preventDefault();const btn=document.getElementById('paymentWebhookSaveBtn'),result=document.getElementById('paymentWebhookSettingsResult');if(btn)btn.disabled=true;if(result){result.className='small mt-3 text-muted';result.textContent='Saving settings...';}try{const payload={webhookUrl:document.getElementById('paymentWebhookUrl')?.value.trim()||'',webhookSecret:document.getElementById('paymentWebhookSecret')?.value||'',webhookEnabled:Boolean(document.getElementById('paymentWebhookEnabled')?.checked)};const response=await fetch('/api/settings/hotspot-webhook',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload),cache:'no-store'});let data={};try{data=await response.json();}catch(_){}if(!response.ok||data.success===false)throw new Error(data.error||data.message||'Unable to save settings.');if(result){result.className='small mt-3 text-success fw-semibold';result.textContent=data.message||'Webhook settings saved successfully.';}hotspotWebhookSettingsLoaded=true;if(document.getElementById('paymentWebhookSecret'))document.getElementById('paymentWebhookSecret').value='';}catch(error){if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=error.message||'Unable to save settings.';}}finally{if(btn)btn.disabled=false;}});
-
         function switchView(viewName, channel = '') {
             purgeStuckBackdrops();
             currentCustomerTitleKey = '';
@@ -2986,7 +3047,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         const assignee = body.querySelector('[data-ticket-assignee="' + id + '"]')?.value || null;
                         sel.disabled = true;
                         try {
-                            await window.jsonFetch('/api/admin/security/tickets/' + id + '/dispatch', {
+                            await window.jsonFetchStrict('/api/admin/security/tickets/' + id + '/dispatch', {
                                 method: 'PATCH', body: JSON.stringify({ assignedToUserId: assignee, dispatchStatus: sel.value })
                             });
                             await window.loadSupportTickets(currentSupportCategory);
@@ -2997,26 +3058,28 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     });
                 });
                 body.querySelectorAll('[data-ticket-save]').forEach(button => {
-                    button.addEventListener('click', async () => {
+                    button.addEventListener('click', () => {
                         const id = Number(button.dataset.ticketSave);
                         const status = body.querySelector('[data-ticket-status="' + id + '"]')?.value || 'open';
                         const assignee = body.querySelector('[data-ticket-assignee="' + id + '"]')?.value || null;
                         const adminNote = body.querySelector('[data-ticket-note="' + id + '"]')?.value || '';
-                        button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/admin/security/tickets/' + id, {
-                                method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee, admin_note: adminNote})
-                            });
-                            await window.loadSupportTickets(currentSupportCategory);
-                        } catch (error) {
-                            window.alert(error.message || 'Unable to update ticket.');
-                            button.disabled = false;
-                        }
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/admin/security/tickets/' + id, {
+                                    method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee, admin_note: adminNote})
+                                });
+                                await window.loadSupportTickets(currentSupportCategory);
+                            } catch (error) {
+                                window.alert(error.message || 'Unable to update ticket.');
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Saving…' });
+                        return run();
                     });
                 });
                 if (form && !form.dataset.supportSubmitBound) {
                     form.dataset.supportSubmitBound = '1';
-                    form.addEventListener('submit', async event => {
+                    form.addEventListener('submit', event => {
                         event.preventDefault();
                         const submit = document.getElementById('rbacTicketSubmit');
                         const result = document.getElementById('rbacTicketResult');
@@ -3029,18 +3092,19 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 ? currentSupportCategory : (document.getElementById('ticketCategory')?.value || 'general'),
                             assigned_to_user_id: document.getElementById('ticketAssignee')?.value || null
                         };
-                        if (submit) { submit.disabled = true; submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving…'; }
-                        if (result) { result.className = 'small text-muted'; result.textContent = ''; }
-                        try {
-                            await window.jsonFetch('/api/admin/security/tickets', {method:'POST',body:JSON.stringify(payload)});
-                            form.reset();
-                            if (result) { result.className = 'small text-success'; result.textContent = 'Ticket created successfully.'; }
-                            await window.loadSupportTickets(currentSupportCategory);
-                        } catch (error) {
-                            if (result) { result.className = 'small text-danger'; result.textContent = error.message || 'Unable to create ticket.'; }
-                        } finally {
-                            if (submit) { submit.disabled = false; submit.innerHTML = 'Create ticket'; }
-                        }
+                        const run = async () => {
+                            if (result) { result.className = 'small text-muted'; result.textContent = ''; }
+                            try {
+                                window.assertJsonOk(await window.jsonFetch('/api/admin/security/tickets', {method:'POST',body:JSON.stringify(payload)}));
+                                form.reset();
+                                if (result) { result.className = 'small text-success'; result.textContent = 'Ticket created successfully.'; }
+                                await window.loadSupportTickets(currentSupportCategory);
+                            } catch (error) {
+                                if (result) { result.className = 'small text-danger'; result.textContent = error.message || 'Unable to create ticket.'; }
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction && submit) return window.FazDirtySave.runAction(submit, run, { busyLabel: 'Saving…' });
+                        return run();
                     });
                 }
                 return true;
@@ -3078,38 +3142,42 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         ? '<div class="d-flex flex-wrap gap-1"><button type="button" class="btn btn-sm btn-success text-nowrap" data-package-change-approve="' + id + '"><i class="bi bi-check2 me-1"></i>Approve</button><button type="button" class="btn btn-sm btn-outline-danger text-nowrap" data-package-change-reject="' + id + '"><i class="bi bi-x-lg me-1"></i>Reject</button></div>'
                         : '<span class="small text-muted">Reviewed' + (request.reviewed_by ? ' by ' + escapeHtml(request.reviewed_by) : '') + '</span>';
                     return '<tr><td><strong>' + escapeHtml(request.customer_username || '—') + '</strong><div class="small text-muted">ID ' + escapeHtml(String(request.customer_id || '—')) + '</div></td>' +
-                        '<td>' + escapeHtml(request.current_plan_name || '—') + (request.current_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(v || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + '</div>' : '') + '</td>' +
-                        '<td><strong>' + escapeHtml(request.requested_plan_name || '—') + '</strong>' + (request.requested_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(v || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + (request.requested_rate_limit ? ' · ' + escapeHtml(request.requested_rate_limit) : '') + '</div>' : '') + '</td>' +
+                        '<td>' + escapeHtml(request.current_plan_name || '—') + (request.current_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(request.current_price || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + '</div>' : '') + '</td>' +
+                        '<td><strong>' + escapeHtml(request.requested_plan_name || '—') + '</strong>' + (request.requested_price ? '<div class="small text-muted">' + escapeHtml('৳' + Number(request.requested_price || 0).toLocaleString('en-BD', {maximumFractionDigits: 2})) + (request.requested_rate_limit ? ' · ' + escapeHtml(request.requested_rate_limit) : '') + '</div>' : '') + '</td>' +
                         '<td class="small">' + escapeHtml(request.note || '—') + '</td>' +
                         '<td class="text-nowrap">' + escapeHtml(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(request.created_at) : request.created_at || '—') + '</td>' +
                         '<td>' + statusBadge + (request.admin_note ? '<div class="small mt-1"><strong>Admin note:</strong> ' + escapeHtml(request.admin_note) + '</div>' : '') + '</td>' +
                         '<td>' + actionCell + '</td></tr>';
                 }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No package change requests with this status.</td></tr>';
                 body.querySelectorAll('[data-package-change-approve]').forEach(button => {
-                    button.addEventListener('click', async () => {
-                        button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
-                            await window.loadPackageChangeRequests(currentPackageChangeStatus);
-                        } catch (error) {
-                            window.alert(error.message || 'Unable to approve the request.');
-                            button.disabled = false;
-                        }
+                    button.addEventListener('click', () => {
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
+                                await window.loadPackageChangeRequests(currentPackageChangeStatus);
+                            } catch (error) {
+                                window.alert(error.message || 'Unable to approve the request.');
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Approving…' });
+                        return run();
                     });
                 });
                 body.querySelectorAll('[data-package-change-reject]').forEach(button => {
-                    button.addEventListener('click', async () => {
+                    button.addEventListener('click', () => {
                         const reason = window.prompt('Reason for rejecting this package change request (shown to the customer):');
                         if (reason === null) return;
                         if (!String(reason).trim()) { window.alert('A reason is required to reject a request.'); return; }
-                        button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
-                            await window.loadPackageChangeRequests(currentPackageChangeStatus);
-                        } catch (error) {
-                            window.alert(error.message || 'Unable to reject the request.');
-                            button.disabled = false;
-                        }
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/customers/package-change-requests/' + Number(button.dataset.packageChangeReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
+                                await window.loadPackageChangeRequests(currentPackageChangeStatus);
+                            } catch (error) {
+                                window.alert(error.message || 'Unable to reject the request.');
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Rejecting…' });
+                        return run();
                     });
                 });
                 return true;
@@ -3152,30 +3220,34 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         '<td>' + actionCell + '</td></tr>';
                 }).join('') : '<tr><td colspan="5" class="text-center text-muted py-4">No MAC reset requests with this status.</td></tr>';
                 body.querySelectorAll('[data-mac-reset-approve]').forEach(button => {
-                    button.addEventListener('click', async () => {
-                        button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
-                            await window.loadMacResetRequests(currentMacResetStatus);
-                        } catch (error) {
-                            window.alert(error.message || 'Unable to approve the request.');
-                            button.disabled = false;
-                        }
+                    button.addEventListener('click', () => {
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetApprove) + '/approve', {method:'POST', body: JSON.stringify({})});
+                                await window.loadMacResetRequests(currentMacResetStatus);
+                            } catch (error) {
+                                window.alert(error.message || 'Unable to approve the request.');
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Approving…' });
+                        return run();
                     });
                 });
                 body.querySelectorAll('[data-mac-reset-reject]').forEach(button => {
-                    button.addEventListener('click', async () => {
+                    button.addEventListener('click', () => {
                         const reason = window.prompt('Reason for rejecting this MAC reset request (shown to the customer):');
                         if (reason === null) return;
                         if (!String(reason).trim()) { window.alert('A reason is required to reject a request.'); return; }
-                        button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
-                            await window.loadMacResetRequests(currentMacResetStatus);
-                        } catch (error) {
-                            window.alert(error.message || 'Unable to reject the request.');
-                            button.disabled = false;
-                        }
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/customers/mac-reset-requests/' + Number(button.dataset.macResetReject) + '/reject', {method:'POST', body: JSON.stringify({reason})});
+                                await window.loadMacResetRequests(currentMacResetStatus);
+                            } catch (error) {
+                                window.alert(error.message || 'Unable to reject the request.');
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Rejecting…' });
+                        return run();
                     });
                 });
                 return true;
@@ -3245,7 +3317,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     if (techEl) techEl.disabled = true;
                     if (statusEl) statusEl.disabled = true;
                     try {
-                        await window.jsonFetch('/api/admin/connection-requests/' + id + '/dispatch', { method: 'PATCH', body: JSON.stringify({ assignedToUserId, assignedStaffName, dispatchStatus }) });
+                        await window.jsonFetchStrict('/api/admin/connection-requests/' + id + '/dispatch', { method: 'PATCH', body: JSON.stringify({ assignedToUserId, assignedStaffName, dispatchStatus }) });
                         await window.loadConnectionRequests(filter);
                     } catch (err) {
                         window.alert(err.message || 'Unable to update technician dispatch.');
@@ -3274,7 +3346,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         const nextStatus = select.value;
                         select.disabled = true;
                         try {
-                            await window.jsonFetch('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({status: nextStatus})});
+                            await window.jsonFetchStrict('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({status: nextStatus})});
                             await window.loadConnectionRequests(filter);
                         } catch (error) {
                             window.alert(error.message || 'Unable to update request.');
@@ -3286,7 +3358,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     button.addEventListener('click', async () => {
                         const id = Number(button.dataset.requestView);
                         try {
-                            const data = await window.jsonFetch('/api/admin/connection-requests/' + id);
+                            const data = await window.jsonFetchStrict('/api/admin/connection-requests/' + id);
                             const request = data.request || {};
                             const card = document.getElementById('connectionRequestDetailsCard');
                             const details = document.getElementById('connectionRequestDetails');
@@ -3304,16 +3376,19 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 + '<div class="mt-3"><label class="form-label" for="connectionRequestNotes">Notes</label><textarea id="connectionRequestNotes" class="form-control" rows="2" maxlength="2000">' + escapeHtml(request.notes || '') + '</textarea></div>'
                                 + '<div class="mt-3 d-flex gap-2"><button type="button" class="btn btn-success btn-sm" id="connectionRequestSaveNotes">Save notes</button><span class="small align-self-center" id="connectionRequestNotesResult" role="status"></span></div>';
                             card.style.display = 'block';
-                            document.getElementById('connectionRequestSaveNotes').addEventListener('click', async (event) => {
+                            document.getElementById('connectionRequestSaveNotes').addEventListener('click', (event) => {
                                 const saveButton = event.currentTarget;
                                 const result = document.getElementById('connectionRequestNotesResult');
-                                saveButton.disabled = true;
-                                try {
-                                    await window.jsonFetch('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({notes: document.getElementById('connectionRequestNotes').value})});
-                                    if (result) { result.className = 'small text-success align-self-center'; result.textContent = 'Notes saved.'; }
-                                } catch (error) {
-                                    if (result) { result.className = 'small text-danger align-self-center'; result.textContent = error.message || 'Unable to save notes.'; }
-                                } finally { saveButton.disabled = false; }
+                                const run = async () => {
+                                    try {
+                                        await window.jsonFetchStrict('/api/admin/connection-requests/' + id, {method: 'PATCH', body: JSON.stringify({notes: document.getElementById('connectionRequestNotes').value})});
+                                        if (result) { result.className = 'small text-success align-self-center'; result.textContent = 'Notes saved.'; }
+                                    } catch (error) {
+                                        if (result) { result.className = 'small text-danger align-self-center'; result.textContent = error.message || 'Unable to save notes.'; }
+                                    }
+                                };
+                                if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(saveButton, run, { busyLabel: 'Saving…' });
+                                return run();
                             });
                             card.scrollIntoView({behavior: 'smooth', block: 'nearest'});
                         } catch (error) {
@@ -3356,30 +3431,43 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         '</tbody></table></div>';
                     const form = document.getElementById('hrDepartmentForm');
                     const result = document.getElementById('hrDepartmentResult');
-                    const clearForm = () => { form.reset(); document.getElementById('hrDepartmentId').value = ''; document.getElementById('hrDepartmentSave').textContent = 'Save'; result.textContent = ''; result.className = 'col-12 small'; };
-                    document.getElementById('hrDepartmentCancel').addEventListener('click', clearForm);
-                    form.addEventListener('submit', async event => {
-                        event.preventDefault();
+                    const deptSaveBtn = document.getElementById('hrDepartmentSave');
+                    let deptDirtyApi = null;
+                    const saveDept = async () => {
+                        if (!form.reportValidity()) throw new Error('Enter department name.');
                         const id = document.getElementById('hrDepartmentId').value;
                         const payload = {name:document.getElementById('hrDepartmentName').value,description:document.getElementById('hrDepartmentDescription').value,status:document.getElementById('hrDepartmentStatus').value};
-                        const button = document.getElementById('hrDepartmentSave'); button.disabled = true;
-                        try {
-                            await window.jsonFetch('/api/hr/departments' + (id ? '/' + id : ''), {method:id ? 'PUT' : 'POST',body:JSON.stringify(payload)});
-                            await window.loadHRModule('departments');
-                        } catch(error) { result.textContent = error.message || 'Unable to save department.'; result.className = 'col-12 small text-danger'; }
-                        finally { button.disabled = false; }
-                    });
+                        await window.jsonFetchStrict('/api/hr/departments' + (id ? '/' + id : ''), {method:id ? 'PUT' : 'POST',body:JSON.stringify(payload)});
+                        await window.loadHRModule('departments');
+                    };
+                    if (window.FazDirtySave && deptSaveBtn) {
+                        deptDirtyApi = window.FazDirtySave.attach({ container: form, button: deptSaveBtn, mode: 'create', createLabel: 'Save', errorElement: result, onSave: saveDept });
+                    } else {
+                        form.addEventListener('submit', async event => {
+                            event.preventDefault();
+                            deptSaveBtn.disabled = true;
+                            try { await saveDept(); }
+                            catch(error) { result.textContent = error.message || 'Unable to save department.'; result.className = 'col-12 small text-danger'; }
+                            finally { deptSaveBtn.disabled = false; }
+                        });
+                    }
+                    const clearForm = () => { form.reset(); document.getElementById('hrDepartmentId').value = ''; result.textContent = ''; result.className = 'col-12 small'; if (deptDirtyApi) { deptDirtyApi.setMode('create', 'Save'); deptDirtyApi.refreshBaseline(); } else deptSaveBtn.textContent = 'Save'; };
+                    document.getElementById('hrDepartmentCancel').addEventListener('click', clearForm);
                     content.querySelectorAll('[data-hr-dept-edit]').forEach(button => button.addEventListener('click', () => {
                         const d = departments.find(item => Number(item.id) === Number(button.dataset.hrDeptEdit)); if (!d) return;
                         document.getElementById('hrDepartmentId').value = d.id; document.getElementById('hrDepartmentName').value = d.name || '';
                         document.getElementById('hrDepartmentDescription').value = d.description || ''; document.getElementById('hrDepartmentStatus').value = d.status || 'active';
-                        document.getElementById('hrDepartmentSave').textContent = 'Update'; document.getElementById('hrDepartmentName').focus();
+                        if (deptDirtyApi) { deptDirtyApi.setMode('edit'); deptDirtyApi.refreshBaseline(); } else deptSaveBtn.textContent = 'Update';
+                        document.getElementById('hrDepartmentName').focus();
                     }));
-                    content.querySelectorAll('[data-hr-dept-delete]').forEach(button => button.addEventListener('click', async () => {
+                    content.querySelectorAll('[data-hr-dept-delete]').forEach(button => button.addEventListener('click', () => {
                         if (!window.confirm('Delete this department?')) return;
-                        button.disabled = true;
-                        try { await window.jsonFetch('/api/hr/departments/' + button.dataset.hrDeptDelete, {method:'DELETE'}); await window.loadHRModule('departments'); }
-                        catch(error) { window.alert(error.message || 'Unable to delete department.'); button.disabled = false; }
+                        const run = async () => {
+                            try { await window.jsonFetchStrict('/api/hr/departments/' + button.dataset.hrDeptDelete, {method:'DELETE'}); await window.loadHRModule('departments'); }
+                            catch(error) { window.alert(error.message || 'Unable to delete department.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Deleting…' });
+                        return run();
                     }));
                     return true;
                 }
@@ -3409,20 +3497,23 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     };
                     ['hrEmployeeSearch','hrEmployeeTechFilter','hrEmployeeStatusFilter'].forEach(id => document.getElementById(id).addEventListener('input', applyFilter));
                     content.querySelectorAll('[data-hr-employee-edit]').forEach(button => button.addEventListener('click', () => window.loadHRModule('added', Number(button.dataset.hrEmployeeEdit))));
-                    content.querySelectorAll('[data-hr-employee-delete]').forEach(button => button.addEventListener('click', async () => {
+                    content.querySelectorAll('[data-hr-employee-delete]').forEach(button => button.addEventListener('click', () => {
                         if (!window.confirm('Delete this employee record?')) return;
-                        button.disabled = true;
-                        try { await window.jsonFetch('/api/hr/employees/' + button.dataset.hrEmployeeDelete, {method:'DELETE'}); await window.loadHRModule('employees'); }
-                        catch(error) { window.alert(error.message || 'Unable to delete employee.'); button.disabled = false; }
+                        const run = async () => {
+                            try { await window.jsonFetchStrict('/api/hr/employees/' + button.dataset.hrEmployeeDelete, {method:'DELETE'}); await window.loadHRModule('employees'); }
+                            catch(error) { window.alert(error.message || 'Unable to delete employee.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Deleting…' });
+                        return run();
                     }));
                     return true;
                 }
                 const form = document.getElementById('hrEmployeeForm');
                 const result = document.getElementById('hrEmployeeResult');
-                const clearForm = () => { form.reset(); document.getElementById('hrEmployeeId').value = ''; document.getElementById('hrEmployeeSave').textContent = 'Save'; result.textContent = ''; result.className = 'col-12 small'; };
-                document.getElementById('hrEmployeeCancel').addEventListener('click', clearForm);
-                form.addEventListener('submit', async event => {
-                    event.preventDefault();
+                const empSaveBtn = document.getElementById('hrEmployeeSave');
+                let empDirtyApi = null;
+                const saveEmp = async () => {
+                    if (!form.reportValidity()) throw new Error('Enter required employee fields.');
                     const id = document.getElementById('hrEmployeeId').value;
                     const payload = {
                         full_name:document.getElementById('hrEmployeeName').value,
@@ -3435,13 +3526,22 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         status:document.getElementById('hrEmployeeStatus').value,
                         notes:document.getElementById('hrEmployeeNotes').value
                     };
-                    const button = document.getElementById('hrEmployeeSave'); button.disabled = true;
-                    try {
-                        await window.jsonFetch('/api/hr/employees' + (id ? '/' + id : ''), {method:id ? 'PUT' : 'POST',body:JSON.stringify(payload)});
-                        await window.loadHRModule('employees');
-                    } catch(error) { result.textContent = error.message || 'Unable to save employee.'; result.className = 'col-12 small text-danger'; }
-                    finally { button.disabled = false; }
-                });
+                    await window.jsonFetchStrict('/api/hr/employees' + (id ? '/' + id : ''), {method:id ? 'PUT' : 'POST',body:JSON.stringify(payload)});
+                    await window.loadHRModule('employees');
+                };
+                if (window.FazDirtySave && empSaveBtn) {
+                    empDirtyApi = window.FazDirtySave.attach({ container: form, button: empSaveBtn, mode: 'create', createLabel: 'Save', errorElement: result, onSave: saveEmp });
+                } else {
+                    form.addEventListener('submit', async event => {
+                        event.preventDefault();
+                        empSaveBtn.disabled = true;
+                        try { await saveEmp(); }
+                        catch(error) { result.textContent = error.message || 'Unable to save employee.'; result.className = 'col-12 small text-danger'; }
+                        finally { empSaveBtn.disabled = false; }
+                    });
+                }
+                const clearForm = () => { form.reset(); document.getElementById('hrEmployeeId').value = ''; result.textContent = ''; result.className = 'col-12 small'; if (empDirtyApi) { empDirtyApi.setMode('create', 'Save'); empDirtyApi.refreshBaseline(); } else empSaveBtn.textContent = 'Save'; };
+                document.getElementById('hrEmployeeCancel').addEventListener('click', clearForm);
                 if (editEmployeeId) {
                     const e = employees.find(item => Number(item.id) === Number(editEmployeeId));
                     if (e) {
@@ -3450,7 +3550,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('hrEmployeeDesignation').value = e.designation || ''; document.getElementById('hrEmployeeTechnician').checked = Boolean(e.is_technician); document.getElementById('hrEmployeePhone').value = e.phone || '';
                     document.getElementById('hrEmployeeEmail').value = e.email || ''; document.getElementById('hrEmployeeJoiningDate').value = e.joining_date ? String(e.joining_date).slice(0,10) : '';
                     document.getElementById('hrEmployeeStatus').value = e.status || 'active'; document.getElementById('hrEmployeeNotes').value = e.notes || '';
-                    document.getElementById('hrEmployeeSave').textContent = 'Update'; document.getElementById('hrEmployeeName').focus();
+                    if (empDirtyApi) { empDirtyApi.setMode('edit'); empDirtyApi.refreshBaseline(); } else empSaveBtn.textContent = 'Update';
+                    document.getElementById('hrEmployeeName').focus();
                     }
                 }
                 return true;
@@ -3528,11 +3629,14 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const action = item.status === 'pending' ? '<button type="button" class="btn btn-sm btn-outline-danger" data-invitation-cancel="' + Number(item.id) + '">Cancel</button>' : '<span class="badge text-bg-warning">Needs attention</span>';
                     return '<tr><td class="text-break fw-semibold">' + escapeHtml(item.email) + '</td><td>' + escapeHtml(item.role) + '</td><td class="text-nowrap">' + escapeHtml(created) + '</td><td class="text-nowrap">' + escapeHtml(expires) + '</td><td>' + action + '</td></tr>';
                 }).join('') : '<tr><td colspan="5" class="text-center text-muted py-4">No pending invitations.</td></tr>';
-                body.querySelectorAll('[data-invitation-cancel]').forEach(button => button.addEventListener('click', async () => {
+                body.querySelectorAll('[data-invitation-cancel]').forEach(button => button.addEventListener('click', () => {
                     if (!window.confirm('Cancel this invitation? Its link will no longer work.')) return;
-                    button.disabled = true;
-                    try { await window.jsonFetch('/api/admin/users/invitations/' + button.dataset.invitationCancel, {method:'DELETE'}); await window.loadStaffInvitations(currentStaffMode); }
-                    catch(error) { window.alert(error.message || 'Unable to cancel invitation.'); button.disabled = false; }
+                    const run = async () => {
+                        try { await window.jsonFetchStrict('/api/admin/users/invitations/' + button.dataset.invitationCancel, {method:'DELETE'}); await window.loadStaffInvitations(currentStaffMode); }
+                        catch(error) { window.alert(error.message || 'Unable to cancel invitation.'); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Cancelling…' });
+                    return run();
                 }));
                 return true;
             } catch(error) {
@@ -3580,27 +3684,36 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const resend = user.is_first_login ? '<button type="button" class="btn btn-sm btn-outline-primary" data-user-resend="' + Number(user.id) + '">Resend invite</button>' : '';
                     return '<tr><td class="fw-semibold">' + escapeHtml(user.username) + '</td><td class="text-break">' + escapeHtml(user.email) + '</td><td><span class="badge text-bg-light border">' + escapeHtml(user.role) + '</span></td><td>' + firstLogin + '</td><td>' + status + '</td><td class="text-nowrap">' + escapeHtml(created) + '</td><td><div class="d-flex flex-wrap gap-1">' + resend + '<button type="button" class="btn btn-sm btn-outline-success" data-user-status="' + Number(user.id) + '" data-next-status="' + nextStatus + '">' + statusLabel + '</button><button type="button" class="btn btn-sm btn-outline-danger" data-user-delete="' + Number(user.id) + '">Delete</button></div></td></tr>';
                 }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No accounts found for this view.</td></tr>';
-                usersBody.querySelectorAll('[data-user-status]').forEach(button => button.addEventListener('click', async () => {
-                    button.disabled = true;
-                    try { await window.jsonFetch('/api/admin/users/' + button.dataset.userStatus + '/status', {method:'PATCH',body:JSON.stringify({status:button.dataset.nextStatus})}); await window.loadStaffManagement(currentStaffMode); }
-                    catch(error) { window.alert(error.message || 'Unable to update account status.'); button.disabled = false; }
+                usersBody.querySelectorAll('[data-user-status]').forEach(button => button.addEventListener('click', () => {
+                    const run = async () => {
+                        try { await window.jsonFetchStrict('/api/admin/users/' + button.dataset.userStatus + '/status', {method:'PATCH',body:JSON.stringify({status:button.dataset.nextStatus})}); await window.loadStaffManagement(currentStaffMode); }
+                        catch(error) { window.alert(error.message || 'Unable to update account status.'); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Updating…' });
+                    return run();
                 }));
-                usersBody.querySelectorAll('[data-user-delete]').forEach(button => button.addEventListener('click', async () => {
+                usersBody.querySelectorAll('[data-user-delete]').forEach(button => button.addEventListener('click', () => {
                     if (!window.confirm('Delete this account? This action cannot be undone.')) return;
-                    button.disabled = true;
-                    try { await window.jsonFetch('/api/admin/users/' + button.dataset.userDelete, {method:'DELETE'}); await window.loadStaffManagement(currentStaffMode); }
-                    catch(error) { window.alert(error.message || 'Unable to delete account.'); button.disabled = false; }
+                    const run = async () => {
+                        try { await window.jsonFetchStrict('/api/admin/users/' + button.dataset.userDelete, {method:'DELETE'}); await window.loadStaffManagement(currentStaffMode); }
+                        catch(error) { window.alert(error.message || 'Unable to delete account.'); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Deleting…' });
+                    return run();
                 }));
-                usersBody.querySelectorAll('[data-user-resend]').forEach(button => button.addEventListener('click', async () => {
-                    button.disabled = true;
-                    try { await window.jsonFetch('/api/admin/users/' + button.dataset.userResend + '/resend-invitation', {method:'POST',body:JSON.stringify({})}); window.alert('Invitation resent.'); await window.loadStaffInvitations(currentStaffMode); }
-                    catch(error) { window.alert(error.message || 'Unable to resend invitation.'); button.disabled = false; }
+                usersBody.querySelectorAll('[data-user-resend]').forEach(button => button.addEventListener('click', () => {
+                    const run = async () => {
+                        try { await window.jsonFetchStrict('/api/admin/users/' + button.dataset.userResend + '/resend-invitation', {method:'POST',body:JSON.stringify({})}); window.alert('Invitation resent.'); await window.loadStaffInvitations(currentStaffMode); }
+                        catch(error) { window.alert(error.message || 'Unable to resend invitation.'); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' });
+                    return run();
                 }));
                 await window.loadStaffInvitations(currentStaffMode);
                 const form = document.getElementById('rbacCreateUserForm');
                 if (form && !form.dataset.rbacSubmitBound) {
                     form.dataset.rbacSubmitBound = '1';
-                    form.addEventListener('submit', async event => {
+                    form.addEventListener('submit', event => {
                         event.preventDefault();
                         const result = document.getElementById('rbacCreateUserResult');
                         const button = document.getElementById('rbacCreateUserBtn');
@@ -3610,19 +3723,20 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             email:document.getElementById('rbacEmail')?.value || '',
                             role:currentStaffMode === 'sub-staff' || !currentAdminCanInvitePrivileged ? 'staff' : (document.getElementById('rbacRole')?.value || 'staff')
                         };
-                        if (button) { button.disabled = true; button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending…'; }
-                        if (result) { result.className = 'small'; result.textContent = ''; }
-                        try {
-                            await window.jsonFetch('/api/admin/users', {method:'POST',body:JSON.stringify(payload)});
-                            if (result) { result.className = 'small text-success'; result.textContent = 'Invitation sent successfully. The account activates after email verification.'; }
-                            form.reset();
-                            if (roleSelect) roleSelect.value = 'staff';
-                            await window.loadStaffManagement(currentStaffMode);
-                        } catch(error) {
-                            if (result) { result.className = 'small text-danger'; result.textContent = error.message || 'Unable to send invitation.'; }
-                        } finally {
-                            if (button) { button.disabled = false; button.innerHTML = '<i class="bi bi-envelope-paper me-1"></i>Send invitation'; }
-                        }
+                        const run = async () => {
+                            if (result) { result.className = 'small'; result.textContent = ''; }
+                            try {
+                                await window.jsonFetchStrict('/api/admin/users', {method:'POST',body:JSON.stringify(payload)});
+                                if (result) { result.className = 'small text-success'; result.textContent = 'Invitation sent successfully. The account activates after email verification.'; }
+                                form.reset();
+                                if (roleSelect) roleSelect.value = 'staff';
+                                await window.loadStaffManagement(currentStaffMode);
+                            } catch(error) {
+                                if (result) { result.className = 'small text-danger'; result.textContent = error.message || 'Unable to send invitation.'; }
+                            }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction && button) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' });
+                        return run();
                     });
                 }
                 return true;
@@ -4533,6 +4647,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 }).join('');
             }
 
+            let saasTenantDirtyApi = null;
+            let saasPlanDirtyApi = null;
+
             function resetTenantForm() {
                 editingTenantId = null;
                 document.getElementById('saasCreateForm')?.reset();
@@ -4542,6 +4659,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 document.getElementById('saasEmail').disabled = false;
                 document.getElementById('saasValidityDays').disabled = false;
                 populatePlanDropdown('');
+                if (saasTenantDirtyApi) saasTenantDirtyApi.setMode('create', '<i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite');
             }
 
             async function loadPlans() {
@@ -4682,44 +4800,65 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             });
             document.getElementById('saasRefreshBtn')?.addEventListener('click', refreshAll);
 
-            document.getElementById('saasCreateForm')?.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const btn = document.getElementById('saasSubmitCreateBtn');
-                if (btn) btn.disabled = true;
-                try {
-                    const selectedPlanId = document.getElementById('saasPlanSelect').value;
-                    const payload = {
-                        plan_id: selectedPlanId ? Number(selectedPlanId) : null,
-                        name: document.getElementById('saasName').value.trim(),
-                        slug: document.getElementById('saasSlug').value.trim(),
-                        owner_email: document.getElementById('saasEmail').value.trim(),
-                        plan_name: document.getElementById('saasPlan').value.trim(),
-                        monthly_fee: Number(document.getElementById('saasFee').value || 0),
-                        max_customers: Number(document.getElementById('saasMaxCustomers').value || 500),
-                        max_routers: Number(document.getElementById('saasMaxRouters').value || 5),
-                        validity_days: Number(document.getElementById('saasValidityDays').value || 30),
-                        custom_domain: document.getElementById('saasCustomDomain').value.trim()
-                    };
-                    const isEdit = Boolean(editingTenantId);
-                    const url = isEdit ? ('/api/saas/tenants/' + encodeURIComponent(editingTenantId)) : '/api/saas/tenants';
-                    const resp = await fetch(url, {
-                        method: isEdit ? 'PUT' : 'POST',
-                        credentials: 'same-origin',
-                        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    const d = await resp.json().catch(() => ({}));
-                    if (!resp.ok || !d.success) throw new Error(d.message || 'Failed to save tenant.');
-                    resetTenantForm();
-                    document.getElementById('saasCreateCard')?.classList.add('d-none');
-                    setFb((d.message || 'Tenant saved.') + (d.inviteUrl ? (' Activation link: ' + d.inviteUrl) : ''), true);
-                    await loadTenants();
-                } catch (err) {
-                    setFb(err.message || 'Failed to save tenant.', false);
-                } finally {
-                    if (btn) btn.disabled = false;
-                }
-            });
+            const saveSaasTenant = async () => {
+                const selectedPlanId = document.getElementById('saasPlanSelect').value;
+                const payload = {
+                    plan_id: selectedPlanId ? Number(selectedPlanId) : null,
+                    name: document.getElementById('saasName').value.trim(),
+                    slug: document.getElementById('saasSlug').value.trim(),
+                    owner_email: document.getElementById('saasEmail').value.trim(),
+                    plan_name: document.getElementById('saasPlan').value.trim(),
+                    monthly_fee: Number(document.getElementById('saasFee').value || 0),
+                    max_customers: Number(document.getElementById('saasMaxCustomers').value || 500),
+                    max_routers: Number(document.getElementById('saasMaxRouters').value || 5),
+                    validity_days: Number(document.getElementById('saasValidityDays').value || 30),
+                    custom_domain: document.getElementById('saasCustomDomain').value.trim()
+                };
+                const isEdit = Boolean(editingTenantId);
+                const url = isEdit ? ('/api/saas/tenants/' + encodeURIComponent(editingTenantId)) : '/api/saas/tenants';
+                const resp = await fetch(url, {
+                    method: isEdit ? 'PUT' : 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await resp.json().catch(() => ({}));
+                if (!resp.ok || !d.success) throw new Error(d.message || 'Failed to save tenant.');
+                resetTenantForm();
+                document.getElementById('saasCreateCard')?.classList.add('d-none');
+                setFb((d.message || 'Tenant saved.') + (d.inviteUrl ? (' Activation link: ' + d.inviteUrl) : ''), true);
+                await loadTenants();
+            };
+
+            if (window.FazDirtySave && window.FazDirtySave.attach && document.getElementById('saasCreateForm') && document.getElementById('saasSubmitCreateBtn')) {
+                saasTenantDirtyApi = window.FazDirtySave.attach({
+                    container: '#saasCreateForm',
+                    button: '#saasSubmitCreateBtn',
+                    mode: 'create',
+                    createLabel: '<i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite',
+                    onSave: async () => {
+                        try {
+                            await saveSaasTenant();
+                        } catch (err) {
+                            setFb(err.message || 'Failed to save tenant.', false);
+                            throw err;
+                        }
+                    }
+                });
+            } else {
+                document.getElementById('saasCreateForm')?.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const btn = document.getElementById('saasSubmitCreateBtn');
+                    if (btn) btn.disabled = true;
+                    try {
+                        await saveSaasTenant();
+                    } catch (err) {
+                        setFb(err.message || 'Failed to save tenant.', false);
+                    } finally {
+                        if (btn) btn.disabled = false;
+                    }
+                });
+            }
 
             document.getElementById('saasTenantsBody')?.addEventListener('click', async (e) => {
                 const editBtn = e.target.closest('.saas-edit-btn');
@@ -4727,6 +4866,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const t = cachedTenants.find((x) => String(x.id) === String(editBtn.dataset.id));
                     if (!t) return;
                     editingTenantId = t.id;
+                    const matchedPlan = cachedPlans.find((p) => Number(p.id) === Number(t.plan_id));
+                    const hydratedValidityDays = Number(t.validity_days ?? t.days_remaining ?? matchedPlan?.validity_days ?? 30);
                     document.getElementById('saasTenantFormTitle').textContent = 'Edit / Upgrade Tenant: ' + t.name;
                     document.getElementById('saasSubmitCreateBtn').innerHTML = '<i class="bi bi-check2 me-1"></i>Save Tenant Changes';
                     document.getElementById('saasName').value = t.name || '';
@@ -4738,61 +4879,72 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('saasFee').value = Number(t.monthly_fee || 0);
                     document.getElementById('saasMaxCustomers').value = Number(t.max_customers || 500);
                     document.getElementById('saasMaxRouters').value = Number(t.max_routers || 5);
+                    document.getElementById('saasValidityDays').value = Number.isFinite(hydratedValidityDays) && hydratedValidityDays > 0 ? hydratedValidityDays : 30;
                     document.getElementById('saasValidityDays').disabled = true;
                     document.getElementById('saasCustomDomain').value = t.custom_domain || '';
                     populatePlanDropdown(t.plan_id || '');
                     document.getElementById('saasCreateCard')?.classList.remove('d-none');
+                    if (saasTenantDirtyApi) {
+                        saasTenantDirtyApi.setMode('edit');
+                        saasTenantDirtyApi.refreshBaseline();
+                    }
                     return;
                 }
                 const resendBtn = e.target.closest('.saas-resend-btn');
                 if (resendBtn) {
-                    resendBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(resendBtn.dataset.id) + '/resend-invite', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Resend failed.');
-                        setFb((d.message || 'Invitation resent.') + (d.inviteUrl ? (' Link: ' + d.inviteUrl) : ''), true);
-                    } catch (err) { setFb(err.message || 'Resend failed.', false); }
-                    finally { resendBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/tenants/' + encodeURIComponent(resendBtn.dataset.id) + '/resend-invite', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Resend failed.');
+                            setFb((d.message || 'Invitation resent.') + (d.inviteUrl ? (' Link: ' + d.inviteUrl) : ''), true);
+                        } catch (err) { setFb(err.message || 'Resend failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(resendBtn, run, { busyLabel: 'Sending…' });
+                    else await run();
                     return;
                 }
                 const renewBtn = e.target.closest('.saas-renew-btn');
                 if (renewBtn) {
                     if (!window.confirm('Extend this tenant subscription by +30 days?')) return;
-                    renewBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(renewBtn.dataset.id) + '/renew', {
-                            method: 'POST',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                            body: JSON.stringify({ days: 30, amount: Number(renewBtn.dataset.fee || 0), note: '30-day renewal' })
-                        });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Renewal failed.');
-                        setFb(d.message || 'Tenant renewed by +30 days.', true);
-                        await loadTenants();
-                    } catch (err) { setFb(err.message || 'Renewal failed.', false); }
-                    finally { renewBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/tenants/' + encodeURIComponent(renewBtn.dataset.id) + '/renew', {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                body: JSON.stringify({ days: 30, amount: Number(renewBtn.dataset.fee || 0), note: '30-day renewal' })
+                            });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Renewal failed.');
+                            setFb(d.message || 'Tenant renewed by +30 days.', true);
+                            await loadTenants();
+                        } catch (err) { setFb(err.message || 'Renewal failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(renewBtn, run, { busyLabel: 'Renewing…' });
+                    else await run();
                     return;
                 }
                 const statusBtn = e.target.closest('.saas-status-btn');
                 if (statusBtn) {
                     const nextStatus = statusBtn.dataset.next;
                     if (!window.confirm('Set tenant status to "' + nextStatus + '"?')) return;
-                    statusBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(statusBtn.dataset.id) + '/status', {
-                            method: 'PATCH',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                            body: JSON.stringify({ status: nextStatus })
-                        });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Status update failed.');
-                        setFb(d.message || 'Status updated.', true);
-                        await loadTenants();
-                    } catch (err) { setFb(err.message || 'Status update failed.', false); }
-                    finally { statusBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/tenants/' + encodeURIComponent(statusBtn.dataset.id) + '/status', {
+                                method: 'PATCH',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                body: JSON.stringify({ status: nextStatus })
+                            });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Status update failed.');
+                            setFb(d.message || 'Status updated.', true);
+                            await loadTenants();
+                        } catch (err) { setFb(err.message || 'Status update failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(statusBtn, run, { busyLabel: 'Updating…' });
+                    else await run();
                     return;
                 }
                 const deleteBtn = e.target.closest('.saas-delete-btn');
@@ -4801,20 +4953,22 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const typed = window.prompt('PERMANENTLY delete tenant "' + (deleteBtn.dataset.name || slug) + '" (' + slug + ')?\n\nThis deletes the subdomain, all tenant users, customers and ALL tenant data. This cannot be undone.\n\nType the tenant slug "' + slug + '" to confirm:');
                     if (typed === null) return;
                     if (typed.trim().toLowerCase() !== slug.toLowerCase()) { setFb('Slug did not match. Tenant was not deleted.', false); return; }
-                    deleteBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/tenants/' + encodeURIComponent(deleteBtn.dataset.id), {
-                            method: 'DELETE',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                            body: JSON.stringify({ confirmSlug: typed.trim() })
-                        });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Tenant delete failed.');
-                        setFb(d.message || 'Tenant deleted.', true);
-                        await loadTenants();
-                    } catch (err) { setFb(err.message || 'Tenant delete failed.', false); }
-                    finally { deleteBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/tenants/' + encodeURIComponent(deleteBtn.dataset.id), {
+                                method: 'DELETE',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                body: JSON.stringify({ confirmSlug: typed.trim() })
+                            });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Tenant delete failed.');
+                            setFb(d.message || 'Tenant deleted.', true);
+                            await loadTenants();
+                        } catch (err) { setFb(err.message || 'Tenant delete failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(deleteBtn, run, { busyLabel: 'Deleting…' });
+                    else await run();
                 }
             });
 
@@ -4825,51 +4979,73 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 document.getElementById('spIsActive').checked = true;
                 document.getElementById('saasPlanFormTitle').textContent = 'Create SaaS Plan';
                 document.getElementById('saasPlanFormCard')?.classList.toggle('d-none');
+                if (saasPlanDirtyApi) saasPlanDirtyApi.setMode('create');
             });
             document.getElementById('spCancelBtn')?.addEventListener('click', () => {
                 editingPlanId = null;
                 document.getElementById('saasPlanFormCard')?.classList.add('d-none');
+                if (saasPlanDirtyApi) saasPlanDirtyApi.setMode('create');
             });
-            document.getElementById('saasPlanForm')?.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const btn = document.getElementById('spSubmitBtn');
-                if (btn) btn.disabled = true;
-                try {
-                    const payload = {
-                        name: document.getElementById('spName').value.trim(),
-                        name_bn: document.getElementById('spNameBn').value.trim(),
-                        slug: document.getElementById('spSlug').value.trim(),
-                        monthly_price: Number(document.getElementById('spPrice').value || 0),
-                        validity_days: Number(document.getElementById('spValidity').value || 30),
-                        min_customers: Number(document.getElementById('spMinCust').value || 0),
-                        max_customers: document.getElementById('spMaxCust').value === '' ? null : Number(document.getElementById('spMaxCust').value),
-                        max_routers: Number(document.getElementById('spMaxRouters').value || 5),
-                        sort_order: Number(document.getElementById('spSort').value || 0),
-                        is_trial: document.getElementById('spIsTrial').checked,
-                        is_custom: document.getElementById('spIsCustom').checked,
-                        is_active: document.getElementById('spIsActive').checked,
-                        features_json: document.getElementById('spFeatures').value
-                    };
-                    const isEdit = Boolean(editingPlanId);
-                    const resp = await fetch(isEdit ? ('/api/saas/plans/' + encodeURIComponent(editingPlanId)) : '/api/saas/plans', {
-                        method: isEdit ? 'PUT' : 'POST',
-                        credentials: 'same-origin',
-                        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    const d = await resp.json().catch(() => ({}));
-                    if (!resp.ok || !d.success) throw new Error(d.message || 'Could not save SaaS plan.');
-                    editingPlanId = null;
-                    document.getElementById('saasPlanForm')?.reset();
-                    document.getElementById('saasPlanFormCard')?.classList.add('d-none');
-                    setFb(d.message || 'SaaS plan saved.', true);
-                    await loadPlans();
-                } catch (err) {
-                    setFb(err.message || 'Could not save SaaS plan.', false);
-                } finally {
-                    if (btn) btn.disabled = false;
-                }
-            });
+            const saveSaasPlan = async () => {
+                const payload = {
+                    name: document.getElementById('spName').value.trim(),
+                    name_bn: document.getElementById('spNameBn').value.trim(),
+                    slug: document.getElementById('spSlug').value.trim(),
+                    monthly_price: Number(document.getElementById('spPrice').value || 0),
+                    validity_days: Number(document.getElementById('spValidity').value || 30),
+                    min_customers: Number(document.getElementById('spMinCust').value || 0),
+                    max_customers: document.getElementById('spMaxCust').value === '' ? null : Number(document.getElementById('spMaxCust').value),
+                    max_routers: Number(document.getElementById('spMaxRouters').value || 5),
+                    sort_order: Number(document.getElementById('spSort').value || 0),
+                    is_trial: document.getElementById('spIsTrial').checked,
+                    is_custom: document.getElementById('spIsCustom').checked,
+                    is_active: document.getElementById('spIsActive').checked,
+                    features_json: document.getElementById('spFeatures').value
+                };
+                const isEdit = Boolean(editingPlanId);
+                const resp = await fetch(isEdit ? ('/api/saas/plans/' + encodeURIComponent(editingPlanId)) : '/api/saas/plans', {
+                    method: isEdit ? 'PUT' : 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await resp.json().catch(() => ({}));
+                if (!resp.ok || !d.success) throw new Error(d.message || 'Could not save SaaS plan.');
+                editingPlanId = null;
+                document.getElementById('saasPlanForm')?.reset();
+                document.getElementById('saasPlanFormCard')?.classList.add('d-none');
+                if (saasPlanDirtyApi) saasPlanDirtyApi.setMode('create');
+                setFb(d.message || 'SaaS plan saved.', true);
+                await loadPlans();
+            };
+            if (window.FazDirtySave && window.FazDirtySave.attach && document.getElementById('saasPlanForm') && document.getElementById('spSubmitBtn')) {
+                saasPlanDirtyApi = window.FazDirtySave.attach({
+                    container: '#saasPlanForm',
+                    button: '#spSubmitBtn',
+                    mode: 'create',
+                    onSave: async () => {
+                        try {
+                            await saveSaasPlan();
+                        } catch (err) {
+                            setFb(err.message || 'Could not save SaaS plan.', false);
+                            throw err;
+                        }
+                    }
+                });
+            } else {
+                document.getElementById('saasPlanForm')?.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const btn = document.getElementById('spSubmitBtn');
+                    if (btn) btn.disabled = true;
+                    try {
+                        await saveSaasPlan();
+                    } catch (err) {
+                        setFb(err.message || 'Could not save SaaS plan.', false);
+                    } finally {
+                        if (btn) btn.disabled = false;
+                    }
+                });
+            }
             document.getElementById('saasPlansBody')?.addEventListener('click', async (e) => {
                 const editBtn = e.target.closest('.sp-edit-btn');
                 if (editBtn) {
@@ -4891,20 +5067,26 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('spIsActive').checked = Boolean(p.is_active);
                     document.getElementById('spFeatures').value = Array.isArray(p.features_json) ? p.features_json.join('\n') : '';
                     document.getElementById('saasPlanFormCard')?.classList.remove('d-none');
+                    if (saasPlanDirtyApi) {
+                        saasPlanDirtyApi.setMode('edit');
+                        saasPlanDirtyApi.refreshBaseline();
+                    }
                     return;
                 }
                 const delBtn = e.target.closest('.sp-del-btn');
                 if (delBtn) {
                     if (!window.confirm('Delete this SaaS plan? Existing tenants will keep their current quotas.')) return;
-                    delBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/plans/' + encodeURIComponent(delBtn.dataset.id), { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Delete failed.');
-                        setFb(d.message || 'SaaS plan deleted.', true);
-                        await loadPlans();
-                    } catch (err) { setFb(err.message || 'Delete failed.', false); }
-                    finally { delBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/plans/' + encodeURIComponent(delBtn.dataset.id), { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Delete failed.');
+                            setFb(d.message || 'SaaS plan deleted.', true);
+                            await loadPlans();
+                        } catch (err) { setFb(err.message || 'Delete failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(delBtn, run, { busyLabel: 'Deleting…' });
+                    else await run();
                 }
             });
 
@@ -4913,40 +5095,44 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const appBtn = e.target.closest('.sr-approve-btn');
                 if (appBtn) {
                     if (!window.confirm('Approve this ISP request, create their workspace, and send the activation email?')) return;
-                    appBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/signup-requests/' + encodeURIComponent(appBtn.dataset.id) + '/approve', {
-                            method: 'POST',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                            body: JSON.stringify({})
-                        });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Approval failed.');
-                        setFb((d.message || 'Approved!') + (d.inviteUrl ? (' Activation link: ' + d.inviteUrl) : ''), true);
-                        await refreshAll();
-                    } catch (err) { setFb(err.message || 'Approval failed.', false); }
-                    finally { appBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/signup-requests/' + encodeURIComponent(appBtn.dataset.id) + '/approve', {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                body: JSON.stringify({})
+                            });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Approval failed.');
+                            setFb((d.message || 'Approved!') + (d.inviteUrl ? (' Activation link: ' + d.inviteUrl) : ''), true);
+                            await refreshAll();
+                        } catch (err) { setFb(err.message || 'Approval failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(appBtn, run, { busyLabel: 'Approving…' });
+                    else await run();
                     return;
                 }
                 const rejBtn = e.target.closest('.sr-reject-btn');
                 if (rejBtn) {
                     const reason = window.prompt('Optional rejection note:', '');
                     if (reason === null) return;
-                    rejBtn.disabled = true;
-                    try {
-                        const r = await fetch('/api/saas/signup-requests/' + encodeURIComponent(rejBtn.dataset.id) + '/reject', {
-                            method: 'POST',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                            body: JSON.stringify({ notes: reason })
-                        });
-                        const d = await r.json().catch(() => ({}));
-                        if (!r.ok || !d.success) throw new Error(d.message || 'Reject failed.');
-                        setFb(d.message || 'Request rejected.', true);
-                        await loadSignupRequests();
-                    } catch (err) { setFb(err.message || 'Reject failed.', false); }
-                    finally { rejBtn.disabled = false; }
+                    const run = async () => {
+                        try {
+                            const r = await fetch('/api/saas/signup-requests/' + encodeURIComponent(rejBtn.dataset.id) + '/reject', {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                body: JSON.stringify({ notes: reason })
+                            });
+                            const d = await r.json().catch(() => ({}));
+                            if (!r.ok || !d.success) throw new Error(d.message || 'Reject failed.');
+                            setFb(d.message || 'Request rejected.', true);
+                            await loadSignupRequests();
+                        } catch (err) { setFb(err.message || 'Reject failed.', false); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(rejBtn, run, { busyLabel: 'Rejecting…' });
+                    else await run();
                 }
             });
 
@@ -4992,7 +5178,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   <div class="col-md-1"><label class="form-label small fw-semibold" for="invQty">Stock</label><input id="invQty" type="number" step="0.01" min="0" class="form-control form-control-sm" value="0"></div>
                   <div class="col-md-1"><label class="form-label small fw-semibold" for="invLow">Low ≤</label><input id="invLow" type="number" step="0.01" min="0" class="form-control form-control-sm" value="5"></div>
                   <div class="col-md-2"><label class="form-label small fw-semibold" for="invCost">Unit Cost (৳)</label><input id="invCost" type="number" step="0.01" min="0" class="form-control form-control-sm" value="0"></div>
-                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invAddCancel">Cancel</button><button type="submit" class="btn btn-success btn-sm">Save Item</button></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invAddCancel">Cancel</button><button type="submit" class="btn btn-success btn-sm" id="invAddSubmitBtn">Save Item</button></div>
                 </form>
               </div></div>
 
@@ -5005,7 +5191,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveOwnership">Ownership</label><select id="invMoveOwnership" class="form-select form-select-sm"><option value="internal">Internal</option><option value="company_asset">Company Asset</option><option value="sold">Sold</option></select></div>
                   <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveSerial">Serial / MAC</label><input id="invMoveSerial" class="form-control form-control-sm" placeholder="Optional"></div>
                   <div class="col-md-2"><label class="form-label small fw-semibold" for="invMoveNote">Note</label><input id="invMoveNote" class="form-control form-control-sm" placeholder="Customer / Tech ref"></div>
-                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invMoveCancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Apply Movement</button></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" id="invMoveCancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm" id="invMoveSubmitBtn">Apply Movement</button></div>
                 </form>
               </div></div>
 
@@ -5061,8 +5247,16 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     dynamic.querySelectorAll('[data-inv-del]').forEach(btn => {
                         btn.addEventListener('click', async () => {
                             if (!confirm('Delete this inventory item and its movement history?')) return;
-                            try { await jsonFetch('/api/inventory/items/' + encodeURIComponent(btn.dataset.invDel), { method: 'DELETE' }); await loadInv(); }
-                            catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Delete failed'; } }
+                            const run = async () => {
+                                try {
+                                    await window.jsonFetchStrict('/api/inventory/items/' + encodeURIComponent(btn.dataset.invDel), { method: 'DELETE' });
+                                    await loadInv();
+                                } catch (err) {
+                                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Delete failed'; }
+                                }
+                            };
+                            if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Deleting…' });
+                            else await run();
                         });
                     });
                 } catch (err) {
@@ -5078,42 +5272,52 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             document.getElementById('invCatFilter')?.addEventListener('change', () => void loadInv());
             document.getElementById('invAddForm')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
+                const form = e.currentTarget;
+                const btn = document.getElementById('invAddSubmitBtn') || form.querySelector('button[type="submit"]');
                 const fb = document.getElementById('invFeedback');
-                try {
-                    const r = await jsonFetch('/api/inventory/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-                        name: document.getElementById('invName').value,
-                        category: document.getElementById('invCategory').value,
-                        skuOrModel: document.getElementById('invSku').value,
-                        unit: document.getElementById('invUnit').value,
-                        quantityInStock: document.getElementById('invQty').value,
-                        lowStockThreshold: document.getElementById('invLow').value,
-                        unitCost: document.getElementById('invCost').value
-                    }) });
-                    if (!r || r.success === false) throw new Error(r?.message || 'Save failed');
-                    e.target.reset();
-                    document.getElementById('invAddCard')?.classList.add('d-none');
-                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Item added.'; }
-                    await loadInv();
-                } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Save failed'; } }
+                const run = async () => {
+                    try {
+                        const r = await window.jsonFetchStrict('/api/inventory/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                            name: document.getElementById('invName').value,
+                            category: document.getElementById('invCategory').value,
+                            skuOrModel: document.getElementById('invSku').value,
+                            unit: document.getElementById('invUnit').value,
+                            quantityInStock: document.getElementById('invQty').value,
+                            lowStockThreshold: document.getElementById('invLow').value,
+                            unitCost: document.getElementById('invCost').value
+                        }) });
+                        form.reset();
+                        document.getElementById('invAddCard')?.classList.add('d-none');
+                        if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Item added.'; }
+                        await loadInv();
+                    } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Save failed'; } }
+                };
+                if (btn && window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Saving…' });
+                else await run();
             });
             document.getElementById('invMoveForm')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
+                const form = e.currentTarget;
+                const btn = document.getElementById('invMoveSubmitBtn') || form.querySelector('button[type="submit"]');
                 const fb = document.getElementById('invFeedback');
-                try {
-                    const r = await jsonFetch('/api/inventory/movements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-                        itemId: document.getElementById('invMoveItem').value,
-                        movementType: document.getElementById('invMoveType').value,
-                        quantity: document.getElementById('invMoveQty').value,
-                        ownershipType: document.getElementById('invMoveOwnership').value,
-                        serialOrMac: document.getElementById('invMoveSerial').value,
-                        note: document.getElementById('invMoveNote').value
-                    }) });
-                    if (!r || r.success === false) throw new Error(r?.message || 'Movement failed');
-                    e.target.reset();
-                    document.getElementById('invMoveCard')?.classList.add('d-none');
-                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Movement saved.'; }
-                    await loadInv();
-                } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Movement failed'; } }
+                const run = async () => {
+                    try {
+                        const r = await window.jsonFetchStrict('/api/inventory/movements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                            itemId: document.getElementById('invMoveItem').value,
+                            movementType: document.getElementById('invMoveType').value,
+                            quantity: document.getElementById('invMoveQty').value,
+                            ownershipType: document.getElementById('invMoveOwnership').value,
+                            serialOrMac: document.getElementById('invMoveSerial').value,
+                            note: document.getElementById('invMoveNote').value
+                        }) });
+                        form.reset();
+                        document.getElementById('invMoveCard')?.classList.add('d-none');
+                        if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Movement saved.'; }
+                        await loadInv();
+                    } catch (err) { if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Movement failed'; } }
+                };
+                if (btn && window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Applying…' });
+                else await run();
             });
             await loadInv();
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
@@ -5251,7 +5455,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         </div>
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
                           <div id="vpnChrStatusMsg" class="small text-muted" role="status">${cfg.lastError ? '<span class="text-danger">' + esc(cfg.lastError) + '</span>' : ''}</div>
-                          <button type="submit" class="btn btn-sm btn-success">Save CHR Configuration</button>
+                          <button type="submit" class="btn btn-sm btn-success" id="vpnChrConfigSaveBtn">Save CHR Configuration</button>
                         </div>
                       </form>
                     </div>
@@ -5269,7 +5473,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                           <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoApiPort" id="vpnAutoApiPort" checked><label class="form-check-label small" for="vpnAutoApiPort">Auto-allocate API port (8728)</label></div></div>
                           <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoOltPort" id="vpnAutoOltPort" checked><label class="form-check-label small" for="vpnAutoOltPort">Auto-allocate OLT port (443)</label></div></div>
                           <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoSuspend" id="vpnAutoSuspend" checked><label class="form-check-label small" for="vpnAutoSuspend">30-day auto-suspend</label></div></div>
-                          <div class="col-md-3 text-end"><button type="submit" class="btn btn-sm btn-success">Create Tenant VPN</button></div>
+                          <div class="col-md-3 text-end"><button type="submit" class="btn btn-sm btn-success" id="vpnCreateClientSaveBtn">Create Tenant VPN</button></div>
                         </div>
                         <div id="vpnCreateClientMsg" class="small mt-2" role="status"></div>
                       </form>
@@ -5313,57 +5517,93 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     try { await navigator.clipboard.writeText(text); alert('RouterOS SSTP client script copied.'); } catch (_) { alert('Select and copy the script from the box.'); }
                 });
 
-                root.querySelector('#vpnChrConfigForm')?.addEventListener('submit', async e => {
-                    e.preventDefault();
-                    const fd = Object.fromEntries(new FormData(e.currentTarget).entries());
+                const vpnChrForm = root.querySelector('#vpnChrConfigForm');
+                const vpnChrBtn = root.querySelector('#vpnChrConfigSaveBtn');
+                const saveVpnChrConfig = async () => {
+                    const fd = Object.fromEntries(new FormData(vpnChrForm).entries());
                     const msg = root.querySelector('#vpnChrStatusMsg');
                     if (msg) msg.textContent = 'Saving CHR Hub configuration…';
                     try {
-                        const r = await window.jsonFetch('/api/vpn/chr-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fd) });
+                        const r = await window.jsonFetchStrict('/api/vpn/chr-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fd) });
                         if (msg) msg.innerHTML = '<span class="text-success">' + esc(r.message || 'Saved.') + '</span>';
                         await window.loadVpnModule();
                     } catch (err) {
                         if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Save failed.') + '</span>';
+                        throw err;
                     }
-                });
+                };
+                if (vpnChrForm && vpnChrBtn && window.FazDirtySave && window.FazDirtySave.attach) {
+                    window.FazDirtySave.attach({
+                        container: vpnChrForm,
+                        button: vpnChrBtn,
+                        mode: 'edit',
+                        onSave: saveVpnChrConfig
+                    });
+                } else {
+                    vpnChrForm?.addEventListener('submit', async e => {
+                        e.preventDefault();
+                        try { await saveVpnChrConfig(); } catch (_) {}
+                    });
+                }
 
-                root.querySelector('#vpnTestChrBtn')?.addEventListener('click', async () => {
+                const vpnTestBtn = root.querySelector('#vpnTestChrBtn');
+                vpnTestBtn?.addEventListener('click', async () => {
                     const msg = root.querySelector('#vpnChrStatusMsg');
-                    if (msg) msg.textContent = 'Testing CHR connection…';
-                    try {
-                        const r = await window.jsonFetch('/api/vpn/chr-config/test', { method: 'POST' });
-                        if (msg) msg.innerHTML = r.success
-                            ? '<span class="text-success">Connected to ' + esc(r.identity || 'CHR') + ' · SSTP ' + (r.sstpEnabled ? 'enabled' : 'disabled') + '</span>'
-                            : '<span class="text-warning">' + esc(r.message || 'Pending CHR') + '</span>';
-                    } catch (err) {
-                        if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'CHR test failed.') + '</span>';
-                    }
+                    const run = async () => {
+                        if (msg) msg.textContent = 'Testing CHR connection…';
+                        try {
+                            const r = await window.jsonFetch('/api/vpn/chr-config/test', { method: 'POST' });
+                            if (!r) throw new Error('CHR test failed.');
+                            if (r.success === true) {
+                                if (msg) msg.innerHTML = '<span class="text-success">Connected to ' + esc(r.identity || 'CHR') + ' · SSTP ' + (r.sstpEnabled ? 'enabled' : 'disabled') + '</span>';
+                            } else if (/pending/i.test(String(r.message || ''))) {
+                                if (msg) msg.innerHTML = '<span class="text-warning">' + esc(r.message) + '</span>';
+                            } else {
+                                throw new Error(r.message || 'CHR test failed.');
+                            }
+                        } catch (err) {
+                            if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'CHR test failed.') + '</span>';
+                        }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(vpnTestBtn, run, { busyLabel: 'Testing…' });
+                    else await run();
                 });
 
-                root.querySelector('#vpnBootstrapChrBtn')?.addEventListener('click', async () => {
+                const vpnBootstrapBtn = root.querySelector('#vpnBootstrapChrBtn');
+                vpnBootstrapBtn?.addEventListener('click', async () => {
                     if (!window.confirm('Bootstrap IP Pool, SSL Certificate, PPP Profile, and SSTP Server on the configured CHR hub?')) return;
                     const msg = root.querySelector('#vpnChrStatusMsg');
-                    if (msg) msg.textContent = 'Bootstrapping SSTP server on CHR…';
-                    try {
-                        const r = await window.jsonFetch('/api/vpn/chr-config/bootstrap', { method: 'POST' });
-                        alert((r.message || 'Bootstrapped.') + '\n' + (r.steps || []).join('\n'));
-                        await window.loadVpnModule();
-                    } catch (err) {
-                        if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Bootstrap failed.') + '</span>';
-                    }
+                    const run = async () => {
+                        if (msg) msg.textContent = 'Bootstrapping SSTP server on CHR…';
+                        try {
+                            const r = await window.jsonFetchStrict('/api/vpn/chr-config/bootstrap', { method: 'POST' });
+                            alert((r.message || 'Bootstrapped.') + '\n' + (r.steps || []).join('\n'));
+                            await window.loadVpnModule();
+                        } catch (err) {
+                            if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Bootstrap failed.') + '</span>';
+                        }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(vpnBootstrapBtn, run, { busyLabel: 'Bootstrapping…' });
+                    else await run();
                 });
 
-                root.querySelector('#vpnProvisionAllBtn')?.addEventListener('click', async () => {
-                    try {
-                        const r = await window.jsonFetch('/api/vpn/provision-pending', { method: 'POST' });
-                        alert(r.message || 'Provisioned.');
-                        await window.loadVpnModule();
-                    } catch (err) { alert(err.message || 'Provisioning failed.'); }
+                const vpnProvisionBtn = root.querySelector('#vpnProvisionAllBtn');
+                vpnProvisionBtn?.addEventListener('click', async () => {
+                    const run = async () => {
+                        try {
+                            const r = await window.jsonFetchStrict('/api/vpn/provision-pending', { method: 'POST' });
+                            alert(r.message || 'Provisioned.');
+                            await window.loadVpnModule();
+                        } catch (err) { alert(err.message || 'Provisioning failed.'); }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(vpnProvisionBtn, run, { busyLabel: 'Provisioning…' });
+                    else await run();
                 });
 
                 root.querySelector('#vpnCreateClientForm')?.addEventListener('submit', async e => {
                     e.preventDefault();
                     const form = e.currentTarget;
+                    const btn = form.querySelector('#vpnCreateClientSaveBtn') || form.querySelector('button[type="submit"]');
                     const payload = {
                         label: form.elements.label.value.trim(),
                         sstpUsername: form.elements.sstpUsername.value.trim(),
@@ -5374,41 +5614,49 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         autoSuspend: form.elements.autoSuspend.checked
                     };
                     const msg = root.querySelector('#vpnCreateClientMsg');
-                    if (msg) msg.textContent = 'Creating tenant VPN account…';
-                    try {
-                        const r = await window.jsonFetch('/api/vpn/clients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-                        await window.loadVpnModule();
-                        if (r.script) {
-                            const box = document.querySelector('#vpnScriptBox'), pre = document.querySelector('#vpnScriptPre');
-                            if (pre) pre.textContent = r.script;
-                            if (box) box.classList.remove('d-none');
+                    const run = async () => {
+                        if (msg) msg.textContent = 'Creating tenant VPN account…';
+                        try {
+                            const r = await window.jsonFetchStrict('/api/vpn/clients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                            await window.loadVpnModule();
+                            if (r.script) {
+                                const box = document.querySelector('#vpnScriptBox'), pre = document.querySelector('#vpnScriptPre');
+                                if (pre) pre.textContent = r.script;
+                                if (box) box.classList.remove('d-none');
+                            }
+                        } catch (err) {
+                            if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Failed to create VPN client.') + '</span>';
                         }
-                    } catch (err) {
-                        if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Failed to create VPN client.') + '</span>';
-                    }
+                    };
+                    if (btn && window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Creating…' });
+                    else await run();
                 });
 
                 root.querySelectorAll('[data-vpn-action]').forEach(btn => {
                     btn.addEventListener('click', async () => {
                         const id = btn.dataset.vpnId, action = btn.dataset.vpnAction;
-                        try {
-                            if (action === 'script') {
-                                const r = await window.jsonFetch('/api/vpn/clients/' + encodeURIComponent(id) + '/script');
-                                showScript(r.script || '');
-                            } else if (action === 'renew') {
-                                const r = await window.jsonFetch('/api/vpn/clients/' + encodeURIComponent(id) + '/renew', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: 30 }) });
-                                alert(r.message || 'Renewed +30 days.');
-                                await window.loadVpnModule();
-                            } else if (action === 'suspend' || action === 'resume') {
-                                const r = await window.jsonFetch('/api/vpn/clients/' + encodeURIComponent(id) + '/' + action, { method: 'POST' });
-                                alert(r.message || 'Updated.');
-                                await window.loadVpnModule();
-                            } else if (action === 'delete') {
-                                if (!window.confirm('Delete this tenant VPN account and all its port forwards?')) return;
-                                await window.jsonFetch('/api/vpn/clients/' + encodeURIComponent(id), { method: 'DELETE' });
-                                await window.loadVpnModule();
-                            }
-                        } catch (err) { alert(err.message || 'Action failed.'); }
+                        if (action === 'delete' && !window.confirm('Delete this tenant VPN account and all its port forwards?')) return;
+                        const run = async () => {
+                            try {
+                                if (action === 'script') {
+                                    const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/script');
+                                    showScript(r.script || '');
+                                } else if (action === 'renew') {
+                                    const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/renew', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: 30 }) });
+                                    alert(r.message || 'Renewed +30 days.');
+                                    await window.loadVpnModule();
+                                } else if (action === 'suspend' || action === 'resume') {
+                                    const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/' + action, { method: 'POST' });
+                                    alert(r.message || 'Updated.');
+                                    await window.loadVpnModule();
+                                } else if (action === 'delete') {
+                                    await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id), { method: 'DELETE' });
+                                    await window.loadVpnModule();
+                                }
+                            } catch (err) { alert(err.message || 'Action failed.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: action === 'delete' ? 'Deleting…' : action === 'renew' ? 'Renewing…' : 'Working…' });
+                        else await run();
                     });
                 });
                 return true;
@@ -5470,7 +5718,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Target Port *</label><input class="form-control form-control-sm" type="number" name="targetPort" value="8728" min="1" max="65535" required></div>
                         <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Public Port (auto)</label><input class="form-control form-control-sm" type="number" name="publicPort" placeholder="${esc(chrData?.nextPublicPort || 10000)}" min="1" max="65535"></div>
                         <div class="col-6 col-md-1"><label class="form-label small fw-semibold mb-1">Proto</label><select class="form-select form-select-sm" name="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
-                        <div class="col-md-2"><button type="submit" class="btn btn-sm btn-success w-100">Add Forward</button></div>
+                        <div class="col-md-2"><button type="submit" class="btn btn-sm btn-success w-100" id="vpnAddForwardSaveBtn">Add Forward</button></div>
                       </form>
                       <div class="table-responsive border rounded-3"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Tenant</th><th>Purpose</th><th>Public Endpoint</th><th>Target IP:Port</th><th>Proto</th><th>Status</th><th>Actions</th></tr></thead><tbody>${managedRows}</tbody></table></div>
                     </div>
@@ -5494,6 +5742,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 });
                 form?.addEventListener('submit', async e => {
                     e.preventDefault();
+                    const btn = form.querySelector('#vpnAddForwardSaveBtn') || form.querySelector('button[type="submit"]');
                     const payload = {
                         vpnClientId: form.elements.vpnClientId.value,
                         purpose: form.elements.purpose.value,
@@ -5501,27 +5750,39 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         publicPort: form.elements.publicPort.value ? Number(form.elements.publicPort.value) : undefined,
                         protocol: form.elements.protocol.value
                     };
-                    try {
-                        await window.jsonFetch('/api/vpn/port-forwards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-                        await window.loadPortForwarding();
-                    } catch (err) { alert(err.message || 'Failed to add port forward.'); }
+                    const run = async () => {
+                        try {
+                            await window.jsonFetchStrict('/api/vpn/port-forwards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                            await window.loadPortForwarding();
+                        } catch (err) { alert(err.message || 'Failed to add port forward.'); }
+                    };
+                    if (btn && window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Adding…' });
+                    else await run();
                 });
                 root.querySelectorAll('[data-fwd-toggle]').forEach(btn => {
                     btn.addEventListener('click', async () => {
                         const nextEnabled = btn.dataset.fwdEnabled !== '1';
-                        try {
-                            await window.jsonFetch('/api/vpn/port-forwards/' + encodeURIComponent(btn.dataset.fwdToggle), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: nextEnabled }) });
-                            await window.loadPortForwarding();
-                        } catch (err) { alert(err.message || 'Toggle failed.'); }
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/vpn/port-forwards/' + encodeURIComponent(btn.dataset.fwdToggle), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: nextEnabled }) });
+                                await window.loadPortForwarding();
+                            } catch (err) { alert(err.message || 'Toggle failed.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: nextEnabled ? 'Enabling…' : 'Disabling…' });
+                        else await run();
                     });
                 });
                 root.querySelectorAll('[data-fwd-delete]').forEach(btn => {
                     btn.addEventListener('click', async () => {
                         if (!window.confirm('Remove this port forward?')) return;
-                        try {
-                            await window.jsonFetch('/api/vpn/port-forwards/' + encodeURIComponent(btn.dataset.fwdDelete), { method: 'DELETE' });
-                            await window.loadPortForwarding();
-                        } catch (err) { alert(err.message || 'Delete failed.'); }
+                        const run = async () => {
+                            try {
+                                await window.jsonFetchStrict('/api/vpn/port-forwards/' + encodeURIComponent(btn.dataset.fwdDelete), { method: 'DELETE' });
+                                await window.loadPortForwarding();
+                            } catch (err) { alert(err.message || 'Delete failed.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Removing…' });
+                        else await run();
                     });
                 });
                 return true;
@@ -6093,6 +6354,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const editId=document.getElementById('customerEditId');if(editId)editId.value='';
                     const title=document.getElementById('customerEditFormModalTitle');if(title)title.textContent='Edit Customer';
                     const save=document.getElementById('saveCustomerBtn');if(save)save.innerHTML='<i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span>';
+                    if(window.__customerFormDirtyApi)window.__customerFormDirtyApi.setMode('create','<i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span>');
                     customerEditFormOrigin=null;
                 });
                 modalEl.dataset.restoreBound='1';
@@ -6131,45 +6393,45 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             });
             const button=row?.querySelector('.action-delete-btn');
             if(button?.disabled)return;
-            if(button)button.disabled=true;
-            try{
-                // Await the server transaction completely before mutating local state.
-                const data=await jsonFetch('/api/customers/'+encodeURIComponent(id||name),{
-                    method:'DELETE',
-                    headers:{'Content-Type':'application/json'},
-                    body:JSON.stringify({username:name})
-                });
+            const run=async()=>{
+                try{
+                    // Await the server transaction completely before mutating local state.
+                    const data=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id||name),{
+                        method:'DELETE',
+                        headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({username:name})
+                    });
 
-                if(!(data&&data.success!==false))throw new Error(data?.message||'Customer deletion failed.');
+                    window.__deletedCustomerIds = window.__deletedCustomerIds instanceof Set ? window.__deletedCustomerIds : new Set();
+                    window.__deletedCustomerUsernames = window.__deletedCustomerUsernames instanceof Set ? window.__deletedCustomerUsernames : new Set();
+                    if(id)window.__deletedCustomerIds.add(id);
+                    if(name)window.__deletedCustomerUsernames.add(name.toLowerCase());
 
-                window.__deletedCustomerIds = window.__deletedCustomerIds instanceof Set ? window.__deletedCustomerIds : new Set();
-                window.__deletedCustomerUsernames = window.__deletedCustomerUsernames instanceof Set ? window.__deletedCustomerUsernames : new Set();
-                if(id)window.__deletedCustomerIds.add(id);
-                if(name)window.__deletedCustomerUsernames.add(name.toLowerCase());
-
-                currentCustomerUsers = (currentCustomerUsers||[]).filter(function(user){
-                    return String(user?.customer_id||user?.id||'')!==id && String(user?.username||'').toLowerCase()!==name.toLowerCase();
-                });
-                if(Array.isArray(window.cachedCustomers)){
-                    window.cachedCustomers = window.cachedCustomers.filter(function(user){
+                    currentCustomerUsers = (currentCustomerUsers||[]).filter(function(user){
                         return String(user?.customer_id||user?.id||'')!==id && String(user?.username||'').toLowerCase()!==name.toLowerCase();
                     });
+                    if(Array.isArray(window.cachedCustomers)){
+                        window.cachedCustomers = window.cachedCustomers.filter(function(user){
+                            return String(user?.customer_id||user?.id||'')!==id && String(user?.username||'').toLowerCase()!==name.toLowerCase();
+                        });
+                    }
+
+                    // Remove the exact row immediately; the deleted-id guard also blocks
+                    // a stale in-flight polling response from rendering it again.
+                    document.querySelectorAll('#customerFilterBody tr[data-customer-row]').forEach(function(el){
+                        const rowId=String(el.dataset.customerId||el.dataset.id||'');
+                        const rowUsername=String(el.dataset.username||'').toLowerCase();
+                        if((id&&rowId===id)||(name&&rowUsername===name.toLowerCase()))el.remove();
+                    });
+
+                    if(typeof showCustomerActionToast==='function')showCustomerActionToast(data.message||'Customer deleted successfully.');
+                    else alert(data.message||'Customer deleted successfully.');
+                }catch(error){
+                    alert(error.message||'Unable to delete customer.');
                 }
-
-                // Remove the exact row immediately; the deleted-id guard also blocks
-                // a stale in-flight polling response from rendering it again.
-                document.querySelectorAll('#customerFilterBody tr[data-customer-row]').forEach(function(el){
-                    const rowId=String(el.dataset.customerId||el.dataset.id||'');
-                    const rowUsername=String(el.dataset.username||'').toLowerCase();
-                    if((id&&rowId===id)||(name&&rowUsername===name.toLowerCase()))el.remove();
-                });
-
-                if(typeof showCustomerActionToast==='function')showCustomerActionToast(data.message||'Customer deleted successfully.');
-                else alert(data.message||'Customer deleted successfully.');
-            }catch(error){
-                if(button)button.disabled=false;
-                alert(error.message||'Unable to delete customer.');
-            }
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:'Deleting…'});
+            return run();
         }
 
         window.openCustomerRenewalModal = function(customerId, username, price) {
@@ -6202,23 +6464,23 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 if (!id || !Number.isFinite(amount) || amount <= 0) { alert('Enter a valid customer and payment amount.'); return; }
                 if (method !== 'CASH' && !trx) { alert('Transaction ID is required for mobile banking.'); return; }
                 const button = document.getElementById('mobileRenewSubmit');
-                if (button.disabled) return;
-                button.disabled = true;
-                try {
-                    const data = await jsonFetch('/api/customers/' + encodeURIComponent(id) + '/renew', {
-                        method: 'POST',
-                        timeout: 120000,
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ amount, paymentMethod: method, trxId: trx || 'CASH-RENEW-' + Date.now() })
-                    });
-                    window.bootstrap.Modal.getInstance(document.getElementById('mobileCustomerRenewalModal'))?.hide();
-                    if (typeof showCustomerActionToast === 'function') showCustomerActionToast(data.message || 'Payment recorded and customer renewed.');
-                    await refreshCustomerSection();
-                } catch (error) {
-                    alert(error.message || 'Unable to record payment / renew customer.');
-                } finally {
-                    button.disabled = false;
-                }
+                const run = async () => {
+                    try {
+                        const data = window.assertJsonOk(await jsonFetch('/api/customers/' + encodeURIComponent(id) + '/renew', {
+                            method: 'POST',
+                            timeout: 120000,
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ amount, paymentMethod: method, trxId: trx || 'CASH-RENEW-' + Date.now() })
+                        }));
+                        window.bootstrap.Modal.getInstance(document.getElementById('mobileCustomerRenewalModal'))?.hide();
+                        if (typeof showCustomerActionToast === 'function') showCustomerActionToast(data.message || 'Payment recorded and customer renewed.');
+                        await refreshCustomerSection();
+                    } catch (error) {
+                        alert(error.message || 'Unable to record payment / renew customer.');
+                    }
+                };
+                if (button && window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(button, run, { busyLabel: 'Renewing…' });
+                else await run();
             });
         });
 
@@ -6226,21 +6488,24 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
         function previewRenewalExpiry(expiry,cycleValue,durationValue){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());let base=renewalDateIso(expiry);if(!base||base<today)base=today;const cycle=String(cycleValue||'monthly').trim().toLowerCase(),fixed=cycle==='15_days'?15:cycle==='30_days'?30:null;if(cycle==='custom_days'||fixed!==null){const days=fixed===null?Number.parseInt(durationValue,10):fixed;if(Number.isInteger(days)&&days>0&&days<=3650){const [y,m,d]=base.split('-').map(Number),n=new Date(Date.UTC(y,m-1,d+days));return [n.getUTCFullYear(),String(n.getUTCMonth()+1).padStart(2,'0'),String(n.getUTCDate()).padStart(2,'0')].join('-');}}const [y,m,d]=base.split('-').map(Number),n=new Date(Date.UTC(y,m,1)),ty=n.getUTCFullYear(),tm=n.getUTCMonth()+1;return [ty,String(tm).padStart(2,'0'),String(Math.min(d,new Date(Date.UTC(ty,tm,0)).getUTCDate())).padStart(2,'0')].join('-');}
         function renewalDateLabel(value){const iso=renewalDateIso(value);if(!iso)return 'Not available';const [y,m,d]=iso.split('-').map(Number);return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',day:'2-digit',month:'short',year:'numeric'}).format(new Date(Date.UTC(y,m-1,d,6)));}
         window.handleOpenRenewConfirm=async function(customer,triggerButton){if(window.__renewConfirmLoading)return;const selected=customer||{},id=String(selected.id||'').trim();if(!id){alert('Customer ID is missing.');return;}const modal=document.getElementById('customerRenewConfirmModal'),submit=document.getElementById('renewConfirmSubmit');if(!modal||!submit||!window.bootstrap?.Modal){alert('Renewal confirmation is unavailable. Please refresh the page.');return;}const state={id,username:String(selected.username||id),name:String(selected.name||selected.username||'Customer'),price:Number(selected.price||0),expiry:String(selected.expiry||''),cycle:'monthly',duration:null,button:triggerButton||null,ready:false};window.__renewConfirmState=state;document.getElementById('renewConfirmName').textContent=state.name;document.getElementById('renewConfirmUsername').textContent=state.username;document.getElementById('renewConfirmRate').textContent=state.price>0?'৳ '+state.price.toFixed(2):'Loading…';document.getElementById('renewConfirmExpiry').textContent=renewalDateLabel(previewRenewalExpiry(state.expiry,'monthly'));document.getElementById('renewConfirmStatus').textContent='Loading current package and billing details…';submit.disabled=true;submit.innerHTML='<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Loading…';window.bootstrap.Modal.getOrCreateInstance(modal).show();window.__renewConfirmLoading=true;try{const details=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/profile'),c=details.customer||{},pkg=details.package||{};state.name=String(c.fullName||c.full_name||c.name||c.username||state.name);state.username=String(c.username||c.pppoeUsername||c.pppoe_username||state.username);state.price=Number(pkg.price??c.monthly_bill??c.monthlyBill??state.price);state.expiry=String(c.expirationDate||c.expiration_date||c.expiry_date||c.billing_expiry_date||state.expiry);state.cycle=String(c.billingCycle||c.billing_cycle||'monthly');state.duration=c.billingDurationDays??c.billing_duration_days??null;if(!Number.isFinite(state.price)||state.price<=0)throw new Error('Package rate is unavailable for this customer.');document.getElementById('renewConfirmName').textContent=state.name;document.getElementById('renewConfirmUsername').textContent=state.username;document.getElementById('renewConfirmRate').textContent='৳ '+state.price.toFixed(2);document.getElementById('renewConfirmExpiry').textContent=renewalDateLabel(previewRenewalExpiry(state.expiry,state.cycle,state.duration));document.getElementById('renewConfirmStatus').textContent='This will record a cash payment and renew the current package for one billing period.';state.ready=true;submit.disabled=false;submit.innerHTML='<i class="bi bi-check2-circle me-1"></i>Confirm Renewal';}catch(error){document.getElementById('renewConfirmStatus').textContent=error.message||'Unable to load renewal details.';submit.disabled=true;submit.innerHTML='<i class="bi bi-exclamation-circle me-1"></i>Unavailable';}finally{window.__renewConfirmLoading=false;}};
-        document.addEventListener('DOMContentLoaded',function bindRenewConfirmation(){const modal=document.getElementById('customerRenewConfirmModal'),submit=document.getElementById('renewConfirmSubmit');if(!modal||!submit)return;submit.addEventListener('click',async function(){const state=window.__renewConfirmState;if(!state||!state.ready||submit.disabled)return;submit.disabled=true;submit.innerHTML='<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Renewing…';const ok=await quickRenewCustomer(state.id,state.price,{skipConfirm:true,button:state.button});if(ok){window.bootstrap.Modal.getInstance(modal)?.hide();state.ready=false;}else{submit.disabled=false;submit.innerHTML='<i class="bi bi-check2-circle me-1"></i>Confirm Renewal';}});modal.addEventListener('hidden.bs.modal',function(){window.__renewConfirmState=null;window.__renewConfirmLoading=false;});});
+        document.addEventListener('DOMContentLoaded',function bindRenewConfirmation(){const modal=document.getElementById('customerRenewConfirmModal'),submit=document.getElementById('renewConfirmSubmit');if(!modal||!submit)return;submit.addEventListener('click',async function(){const state=window.__renewConfirmState;if(!state||!state.ready||submit.disabled)return;const run=async()=>{const ok=await quickRenewCustomer(state.id,state.price,{skipConfirm:true,button:state.button});if(ok){window.bootstrap.Modal.getInstance(modal)?.hide();state.ready=false;}return ok;};if(window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(submit,run,{busyLabel:'Renewing…'});else await run();});modal.addEventListener('hidden.bs.modal',function(){window.__renewConfirmState=null;window.__renewConfirmLoading=false;});});
 
         async function quickRenewCustomer(customerId, packagePrice, options) {
             const opts=options||{},id=String(customerId||'').trim();if(!id)return false;
             let price=Number(packagePrice||0),name='Customer';
             const localUser=currentCustomerUsers.find(function(u){return String(u.customer_id||u.id||'')===id;});
             name=String(localUser?.full_name||localUser?.fullName||localUser?.name||localUser?.username||name);
-            if(!Number.isFinite(price)||price<=0){try{const details=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/profile');price=Number(details.package?.price||details.customer?.monthly_bill||0);name=String(details.customer?.fullName||details.customer?.full_name||details.customer?.name||details.customer?.username||name);}catch(error){alert(error.message||'Unable to load customer package price.');return false;}}
+            if(!Number.isFinite(price)||price<=0){try{const details=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/profile');price=Number(details.package?.price||details.customer?.monthly_bill||0);name=String(details.customer?.fullName||details.customer?.full_name||details.customer?.name||details.customer?.username||name);}catch(error){alert(error.message||'Unable to load customer package price.');return false;}}
             if(!Number.isFinite(price)||price<=0){alert('Package price is unavailable.');return false;}
             if(!opts.skipConfirm&&!confirm('Renew '+name+' for 1 Month (৳'+price.toFixed(2)+')?'))return false;
             const row=Array.from(document.querySelectorAll('#customerFilterBody tr[data-customer-row]')).find(function(el){return String(el.dataset.id||'')===id;});
-            const button=opts.button||row?.querySelector('.action-renew-btn, .mc-pay');if(button?.disabled)return false;if(button)button.disabled=true;
-            try{const data=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:price,paymentMethod:'CASH',trxId:'CASH-RENEW-'+Date.now()}),timeout:120000});await refreshCustomerSection();if(typeof showCustomerActionToast==='function')showCustomerActionToast(data.message||'Customer renewed successfully.');else alert(data.message||'Customer renewed successfully.');return true;}
-            catch(error){alert(error.message||'Unable to renew customer.');return false;}
-            finally{if(button&&button.isConnected)button.disabled=false;}
+            const button=opts.button||row?.querySelector('.action-renew-btn, .mc-pay');
+            const run=async()=>{
+                try{const data=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:price,paymentMethod:'CASH',trxId:'CASH-RENEW-'+Date.now()}),timeout:120000});await refreshCustomerSection();if(typeof showCustomerActionToast==='function')showCustomerActionToast(data.message||'Customer renewed successfully.');else alert(data.message||'Customer renewed successfully.');return true;}
+                catch(error){alert(error.message||'Unable to renew customer.');return false;}
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction){const res=await window.FazDirtySave.runAction(button,run,{busyLabel:'Renewing…'});return Boolean(res);}
+            return run();
         }
 
         try {
@@ -6292,17 +6557,23 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     event.stopPropagation();
                     if(String(paidBtn.dataset.status||'').toLowerCase()==='paid')return;
                     if(!confirm('Mark "'+username+'" as paid for the current billing cycle?'))return;
-                    if(paidBtn.disabled)return;
-                    paidBtn.disabled=true;
-                    try{
-                        const data=await jsonFetch('/api/customers/mark-paid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});
-                        paidBtn.innerHTML='Paid';paidBtn.dataset.status='Paid';paidBtn.title='Already paid for current cycle';
-                        paidBtn.classList.remove('btn-danger','btn-outline-success');paidBtn.classList.add('btn-success','text-white');
-                        const billingBadge=paidBtn.closest('tr')?.querySelector('.customer-billing-badge');
-                        if(billingBadge){billingBadge.className='badge bg-success-subtle text-success border customer-billing-badge ms-1';billingBadge.textContent='Paid';}
-                        if(data.message)console.info(data.message);
-                    }catch(error){alert(error.message||'Unable to mark bill as paid.');}
-                    finally{paidBtn.disabled=false;}
+                    const prevHtml=paidBtn.innerHTML;
+                    let marked=false;
+                    const run=async()=>{
+                        try{
+                            const data=window.assertJsonOk(await jsonFetch('/api/customers/mark-paid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));
+                            marked=true;
+                            paidBtn.innerHTML='Paid';paidBtn.dataset.status='Paid';paidBtn.title='Already paid for current cycle';
+                            paidBtn.classList.remove('btn-danger','btn-outline-success');paidBtn.classList.add('btn-success','text-white');
+                            const billingBadge=paidBtn.closest('tr')?.querySelector('.customer-billing-badge');
+                            if(billingBadge){billingBadge.className='badge bg-success-subtle text-success border customer-billing-badge ms-1';billingBadge.textContent='Paid';}
+                            if(data.message)console.info(data.message);
+                        }catch(error){alert(error.message||'Unable to mark bill as paid.');}
+                    };
+                    if(window.FazDirtySave&&window.FazDirtySave.runAction){
+                        await window.FazDirtySave.runAction(paidBtn,run,{busyLabel:'Saving…',keepHtmlOnSuccess:true});
+                        if(!marked&&paidBtn.isConnected&&paidBtn.dataset.status!=='Paid')paidBtn.innerHTML=prevHtml;
+                    }else await run();
                     return;
                 }
                 if(viewBtn){event.preventDefault();viewCustomerDetails(encodeURIComponent(username));}
@@ -6474,16 +6745,24 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 footer.innerHTML = '<button type="button" class="btn btn-light border" id="customerImportBack2">' + escapeHtml(t('customer_import_back', 'Back')) + '</button>' +
                     '<button type="button" class="btn btn-primary" id="customerImportNext2">' + escapeHtml(t('customer_import_validate', 'Validate')) + '</button>';
                 document.getElementById('customerImportBack2').onclick = () => renderCustomerImportStep(1);
-                document.getElementById('customerImportNext2').onclick = async () => {
-                    document.querySelectorAll('.customer-import-map').forEach(sel => {
-                        const idx = Number(sel.value);
-                        if (idx >= 0) customerImportState.mapping[sel.dataset.field] = idx;
-                        else delete customerImportState.mapping[sel.dataset.field];
-                    });
-                    const data = await window.jsonFetch('/api/customers/import/dry-run', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
-                    if (!data || data.success === false) { alert((data && data.message) || 'Validation failed.'); return; }
-                    customerImportState.validation = data;
-                    renderCustomerImportStep(3);
+                const next2Btn = document.getElementById('customerImportNext2');
+                if (next2Btn) next2Btn.onclick = async () => {
+                    const run = async () => {
+                        document.querySelectorAll('.customer-import-map').forEach(sel => {
+                            const idx = Number(sel.value);
+                            if (idx >= 0) customerImportState.mapping[sel.dataset.field] = idx;
+                            else delete customerImportState.mapping[sel.dataset.field];
+                        });
+                        try {
+                            const data = await window.jsonFetchStrict('/api/customers/import/dry-run', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
+                            customerImportState.validation = data;
+                            renderCustomerImportStep(3);
+                        } catch (err) {
+                            alert(err.message || 'Validation failed.');
+                        }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(next2Btn, run, { busyLabel: 'Validating…' });
+                    else await run();
                 };
             } else if (step === 3) {
                 const v = customerImportState.validation || { rows: [], validCount: 0, errorCount: 0 };
@@ -6501,11 +6780,19 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 document.getElementById('customerImportBack3').onclick = () => renderCustomerImportStep(2);
                 const errorBtn = document.getElementById('customerImportErrorCsv');
                 if (errorBtn) errorBtn.onclick = downloadCustomerImportErrors;
-                document.getElementById('customerImportCommit').onclick = async () => {
-                    const data = await window.jsonFetch('/api/customers/import/commit', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
-                    if (!data || data.success === false) { alert((data && data.message) || 'Import failed.'); return; }
-                    customerImportState.result = data;
-                    renderCustomerImportStep(4);
+                const commitBtn = document.getElementById('customerImportCommit');
+                if (commitBtn) commitBtn.onclick = async () => {
+                    const run = async () => {
+                        try {
+                            const data = await window.jsonFetchStrict('/api/customers/import/commit', { method: 'POST', timeout: 120000, body: JSON.stringify({ rows: customerImportMappedRows() }) });
+                            customerImportState.result = data;
+                            renderCustomerImportStep(4);
+                        } catch (err) {
+                            alert(err.message || 'Import failed.');
+                        }
+                    };
+                    if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(commitBtn, run, { busyLabel: 'Importing…' });
+                    else await run();
                 };
             } else {
                 const r = customerImportState.result || {};
@@ -6848,9 +7135,20 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             }catch(e){console.warn('[Customer 360] OLT telemetry unavailable:',e.message||e);}
         }
         function renderCustomer360Wallet(modalEl,wallet){
-            const w=wallet&&typeof wallet==='object'?wallet:{balance:0,currency:'BDT',history:[]};
-            const balanceEl=modalEl.querySelector('#cpWalletBalance');if(balanceEl)balanceEl.textContent='৳'+Number(w.balance||0).toFixed(2);const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(headerBadge)headerBadge.textContent='Wallet ৳'+Number(w.balance||0).toFixed(2);
-            const body=modalEl.querySelector('#cpWalletBody');if(body)body.innerHTML=Array.isArray(w.history)&&w.history.length?w.history.map(h=>'<tr><td>'+escapeHtml(h.createdAt?FazDate.formatDate(h.createdAt):'—')+'</td><td>'+escapeHtml(h.type||'—')+'</td><td>৳'+Number(h.amount||0).toFixed(2)+'</td><td>'+escapeHtml(h.referenceTrxId||'—')+'</td><td>৳'+Number(h.balanceAfter||0).toFixed(2)+'</td><td>'+escapeHtml(h.note||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr>';
+            const balanceEl=modalEl.querySelector('#cpWalletBalance');
+            const headerBadge=modalEl.querySelector('#cpWalletHeaderBadge');
+            const body=modalEl.querySelector('#cpWalletBody');
+            if(!wallet||typeof wallet!=='object'){
+                if(balanceEl)balanceEl.textContent='—';
+                if(headerBadge)headerBadge.textContent='Wallet —';
+                if(body)body.innerHTML='<tr><td colspan="6" class="text-center text-muted py-3">Wallet data unavailable.</td></tr>';
+                return;
+            }
+            const bal=Number(wallet.balance);
+            const hasBal=Number.isFinite(bal);
+            if(balanceEl)balanceEl.textContent=hasBal?('৳'+bal.toFixed(2)):'—';
+            if(headerBadge)headerBadge.textContent=hasBal?('Wallet ৳'+bal.toFixed(2)):'Wallet —';
+            if(body)body.innerHTML=Array.isArray(wallet.history)&&wallet.history.length?wallet.history.map(h=>'<tr><td>'+escapeHtml(h.createdAt?FazDate.formatDate(h.createdAt):'—')+'</td><td>'+escapeHtml(h.type||'—')+'</td><td>৳'+Number(h.amount||0).toFixed(2)+'</td><td>'+escapeHtml(h.referenceTrxId||'—')+'</td><td>৳'+Number(h.balanceAfter||0).toFixed(2)+'</td><td>'+escapeHtml(h.note||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr>';
         }
         // Consistent customer opening: name/profile links open the full
         // Customer 360 page; eye/edit actions open this in-shell summary/edit
@@ -6975,12 +7273,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 modalEl.dataset.username=customer.username||name;
                 modalEl.dataset.customerId=customer.id||'';
                 modalEl.dataset.loaded='1';
+                if(window.__cpDirtyApi)window.__cpDirtyApi.refreshBaseline();
                 if(loading)loading.classList.add('d-none');
             }catch(error){
                 console.error('[Customer Hub] Profile load failed:',error);
                 // Keep the hub open even if the profile API or optional data is unavailable.
                 // The user can still see a clear error instead of a silently closing modal.
-                modalEl.dataset.username=name;modalEl.querySelector('#cpVerifyCustomerBtn')?.classList.add('d-none');modalEl.querySelector('#cpCustomerVerifiedBadge')?.classList.add('d-none');modalEl.querySelector('#cpCustomerUnverifiedBadge')?.classList.add('d-none');const cpWalletBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(cpWalletBadge)cpWalletBadge.textContent='Wallet ৳0.00';
+                modalEl.dataset.username=name;modalEl.querySelector('#cpVerifyCustomerBtn')?.classList.add('d-none');modalEl.querySelector('#cpCustomerVerifiedBadge')?.classList.add('d-none');modalEl.querySelector('#cpCustomerUnverifiedBadge')?.classList.add('d-none');const cpWalletBadge=modalEl.querySelector('#cpWalletHeaderBadge');if(cpWalletBadge)cpWalletBadge.textContent='Wallet —';const cpWalletBal=modalEl.querySelector('#cpWalletBalance');if(cpWalletBal)cpWalletBal.textContent='—';
                 modalEl.dataset.loaded='0';
                 const title=modalEl.querySelector('#modalCustomerTitle');
                 if(title)title.textContent='Customer 360 · '+name;
@@ -7041,6 +7340,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             await loadCustomerPackages(customer.profile||'');
             const save=document.getElementById('saveCustomerBtn');if(save)save.innerHTML='<i class="bi bi-save me-1"></i><span>Update Customer</span>';
             updateCustomerValidityStatus();
+            if(window.__customerFormDirtyApi){window.__customerFormDirtyApi.setMode('edit');window.__customerFormDirtyApi.refreshBaseline();}
         }
 
         function initializeCustomerHub(){
@@ -7055,18 +7355,30 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const hubLoading=(button,on,label)=>{if(!button)return;if(on){button.dataset.originalText=button.innerHTML;button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>'+label;}else{button.disabled=false;button.innerHTML=button.dataset.originalText||label;}};
             hub()?.querySelector('#cpPasswordToggle')?.addEventListener('click',()=>{const input=hub().querySelector('#cpPassword'),icon=hub().querySelector('#cpPasswordToggle i');if(input.type==='password'){input.type='text';icon.className='bi bi-eye-slash';}else{input.type='password';icon.className='bi bi-eye';}});
             hub()?.querySelector('#cpPlan')?.addEventListener('change',function(){const option=this.selectedOptions[0],price=Number(option?.dataset.price||0);const e=hub()?.querySelector('#cpBillAmount');if(e)e.value='৳ '+price.toFixed(2);});
-            hub()?.querySelector('#cpKickBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username)return;if(!confirm('Disconnect active session for '+username+'?'))return;const b=m.querySelector('#cpKickBtn');hubLoading(b,true,'Disconnecting...');try{const d=await jsonFetch('/api/customers/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});alert(d.message||'Active session disconnected.');await openCustomerProfile(username);}catch(e){alert(e.message||'Unable to disconnect session.');}finally{hubLoading(b,false,'Disconnect');}});
-            hub()?.querySelector('#cpMacUnlockBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Remove the MAC lock for '+(m.dataset.username||'this customer')+'? The customer will then be able to connect from a new router.'))return;const b=m.querySelector('#cpMacUnlockBtn');hubLoading(b,true,'Unlocking...');try{const d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/mac-unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'MAC lock removed.');await openCustomerProfile(m.dataset.username||id);}catch(e){alert(e.message||'Unable to remove MAC lock.');}finally{hubLoading(b,false,'Unlock MAC');}});
-            hub()?.querySelector('#cpMacLockBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;const b=m.querySelector('#cpMacLockBtn');const online=(m.querySelector('#modalCustomerLivePill')?.textContent||'').includes('Online');if(online){const liveMac=(m.querySelector('#cpCallerId')?.textContent||'').trim();if(liveMac&&liveMac!=='—'&&!confirm('Lock this line to the connected MAC '+liveMac+'? Only this router will be able to connect.'))return;}hubLoading(b,true,'Locking...');try{let d;try{d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/mac-lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});}catch(firstError){if(!/offline/i.test(String(firstError?.message||'')))throw firstError;const typed=window.prompt('Customer is offline. Enter the MAC address to lock (AA:BB:CC:DD:EE:FF):','');if(!typed)return;d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/mac-lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:typed}),timeout:120000});}alert(d.message||'MAC locked.');await openCustomerProfile(m.dataset.username||id);}catch(e){alert(e.message||'Unable to lock MAC.');}finally{hubLoading(b,false,'Lock MAC');}});
-            hub()?.querySelector('#cpSecretToggle')?.addEventListener('change',async function(){const m=hub(),username=m?.dataset.username;if(!username)return;const enabled=this.checked;const statusInput=hub()?.querySelector('#cpAccountStatus');if(statusInput)statusInput.value=enabled?'active':'suspended';try{await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,disabled:!enabled,accountStatus:enabled?'active':'suspended'}),timeout:120000});}catch(e){this.checked=!enabled;if(statusInput)statusInput.value=this.checked?'active':'suspended';alert(e.message||'Unable to update secret state.');}});
+            hub()?.querySelector('#cpKickBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username)return;if(!confirm('Disconnect active session for '+username+'?'))return;const b=m.querySelector('#cpKickBtn');const run=async()=>{try{const d=window.assertJsonOk(await jsonFetch('/api/customers/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));alert(d.message||'Active session disconnected.');await openCustomerProfile(username);}catch(e){alert(e.message||'Unable to disconnect session.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Disconnecting…'});else await run();});
+            hub()?.querySelector('#cpMacUnlockBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Remove the MAC lock for '+(m.dataset.username||'this customer')+'? The customer will then be able to connect from a new router.'))return;const b=m.querySelector('#cpMacUnlockBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/mac-unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'MAC lock removed.');await openCustomerProfile(m.dataset.username||id);}catch(e){alert(e.message||'Unable to remove MAC lock.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Unlocking…'});else await run();});
+            hub()?.querySelector('#cpMacLockBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;const b=m.querySelector('#cpMacLockBtn');const online=(m.querySelector('#modalCustomerLivePill')?.textContent||'').includes('Online');if(online){const liveMac=(m.querySelector('#cpCallerId')?.textContent||'').trim();if(liveMac&&liveMac!=='—'&&!confirm('Lock this line to the connected MAC '+liveMac+'? Only this router will be able to connect.'))return;}const run=async()=>{try{let d;try{d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/mac-lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});}catch(firstError){if(!/offline/i.test(String(firstError?.message||'')))throw firstError;const typed=window.prompt('Customer is offline. Enter the MAC address to lock (AA:BB:CC:DD:EE:FF):','');if(!typed)return;d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/mac-lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:typed}),timeout:120000});}alert(d.message||'MAC locked.');await openCustomerProfile(m.dataset.username||id);}catch(e){alert(e.message||'Unable to lock MAC.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Locking…'});else await run();});
+            hub()?.querySelector('#cpSecretToggle')?.addEventListener('change',async function(){const m=hub(),username=m?.dataset.username;if(!username)return;const enabled=this.checked;const statusInput=hub()?.querySelector('#cpAccountStatus');const prevStatus=statusInput?statusInput.value:'';if(statusInput)statusInput.value=enabled?'active':'suspended';this.disabled=true;try{window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,disabled:!enabled,accountStatus:enabled?'active':'suspended'}),timeout:120000}));if(window.__cpDirtyApi)window.__cpDirtyApi.refreshBaseline();}catch(e){this.checked=!enabled;if(statusInput)statusInput.value=prevStatus||(this.checked?'active':'suspended');if(window.__cpDirtyApi)window.__cpDirtyApi.check();alert(e.message||'Unable to update secret state.');}finally{this.disabled=false;}});
             const accountStatusInput=hub()?.querySelector('#cpAccountStatus');
             accountStatusInput?.addEventListener('change',()=>{const status=accountStatusInput.value,toggle=hub()?.querySelector('#cpSecretToggle');if(toggle){toggle.checked=!['suspended','left'].includes(status);}const wrap=hub()?.querySelector('#cpLeftReasonWrap');if(wrap)wrap.classList.toggle('d-none',status!=='left');});
             const cycleInput=hub()?.querySelector('#cpBillingCycle'),daysInput=hub()?.querySelector('#cpBillingDays'),expiryInput=hub()?.querySelector('#cpExpiration'),autoExpire=hub()?.querySelector('#cpAutoExpire');
             cycleInput?.addEventListener('change',()=>{const wrap=hub()?.querySelector('#cpCustomDaysWrap');if(wrap)wrap.classList.toggle('d-none',cycleInput.value!=='custom_days');if(cycleInput.value==='15_days'&&daysInput)daysInput.value='15';else if(cycleInput.value==='30_days'&&daysInput)daysInput.value='30';if(autoExpire&&cycleInput.value!==cycleInput.dataset.initialValue)autoExpire.checked=false;});
             expiryInput?.addEventListener('change',()=>{if(autoExpire&&expiryInput.value!==expiryInput.dataset.initialValue)autoExpire.checked=false;});
             daysInput?.addEventListener('input',()=>{if(autoExpire&&daysInput.value!==daysInput.dataset.initialValue)autoExpire.checked=false;});
-            hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');hubLoading(b,true,'Syncing Customer...');try{const d=await jsonFetch('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}finally{hubLoading(b,false,'Sync Customer to MikroTik');}});
-             hub()?.querySelector('#cpSaveBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)return;const b=m.querySelector('#cpSaveBtn');hubLoading(b,true,'Saving & Syncing...');try{const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),areaZone:m.querySelector('#cpAreaZone').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000});if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to save customer profile.');}finally{hubLoading(b,false,'Save & Sync');}});
+            hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Syncing…'});else await run();});
+            const saveCpProfile=async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)throw new Error('Customer username is missing.');const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),areaZone:m.querySelector('#cpAreaZone').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000}));if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();};
+            const cpSaveBtn=hub()?.querySelector('#cpSaveBtn');
+            if(hub()&&cpSaveBtn&&window.FazDirtySave&&window.FazDirtySave.attach){
+                window.__cpDirtyApi=window.FazDirtySave.attach({
+                    container:hub(),
+                    button:cpSaveBtn,
+                    mode:'edit',
+                    excludeIds:['cpWalletAmount','cpWalletNote','cpPhoneVerifyCode','cpEmailVerifyCode','cpAvatarFileInput','cpNidFrontFileInput','cpNidBackFileInput'],
+                    onSave:saveCpProfile
+                });
+            }else{
+                cpSaveBtn?.addEventListener('click',async()=>{const b=cpSaveBtn;hubLoading(b,true,'Saving & Syncing...');try{await saveCpProfile();}catch(e){alert(e.message||'Unable to save customer profile.');}finally{hubLoading(b,false,'Save & Sync');}});
+            }
                         // ---- Customer 360 one-time verification + clickable avatar (items 1-2) ----
             const cpvModalEl=()=>document.getElementById('cpVerifyCustomerModal');
             function cpvTargetFromRaw(channel,raw){if(channel==='phone'){const d=String(raw||'').replace(/[^0-9]/g,'');if(/^8801[3-9]\d{8}$/.test(d))return d;if(/^01[3-9]\d{8}$/.test(d))return '88'+d;return '';}return String(raw||'').trim().toLowerCase();}
@@ -7075,11 +7387,11 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const el=id=>document.getElementById(id);
                 const setDone=()=>{el(ids.doneBadge)?.classList.toggle('d-none',!st.done);el(ids.codeBox)?.classList.toggle('d-none',st.done);el(ids.sendBtn)?.classList.toggle('d-none',st.done);if(st.done&&el(ids.status))el(ids.status).textContent='Verified.';};
                 const startCooldown=s=>{st.cooldownUntil=Date.now()+s*1000;if(st.timer)clearInterval(st.timer);const tick=()=>{const left=Math.ceil((st.cooldownUntil-Date.now())/1000),resend=el(ids.resendBtn);if(left<=0){clearInterval(st.timer);st.timer=null;if(resend){resend.disabled=false;resend.textContent='Resend code';}return;}if(resend){resend.disabled=true;resend.textContent='Resend in '+left+'s';}};tick();st.timer=setInterval(tick,1000);};
-                const send=async()=>{const t=st.target,status=el(ids.status);if(!t){if(status)status.textContent=channel==='phone'?'No valid phone number stored for this customer.':'No email address stored for this customer.';return;}st.token='';if(status)status.textContent='Sending code...';try{const data=await jsonFetch('/api/customers/verify/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:t})});if(!data||data.success===false)throw new Error(data?.message||'Could not send the code.');el(ids.codeBox)?.classList.remove('d-none');if(status)status.textContent='Code sent. Enter the 6-digit code.';startCooldown(Number(data.retryAfterSeconds)||60);el(ids.codeInput)?.focus();}catch(e){if(status)status.textContent=e.message||'Could not send the code.';}};
-                const confirm=async()=>{const code=String(el(ids.codeInput)?.value||'').trim(),status=el(ids.status),m=hub();if(!/^\d{6}$/.test(code)){if(status)status.textContent='Enter the 6-digit code.';return;}if(status)status.textContent='Checking code...';try{const checked=await jsonFetch('/api/customers/verify/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:st.target,code})});if(!checked||checked.success===false)throw new Error(checked?.message||'Invalid code.');const customerId=m?.dataset.customerId||m?.dataset.username||'';const done=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/verify/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',token:checked.verificationToken||''})});if(!done||done.success===false)throw new Error(done?.message||'Could not stamp the verification.');st.done=true;st.token='';setDone();if(typeof showCustomerActionToast==='function')showCustomerActionToast('Customer verified.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);}catch(e){if(status)status.textContent=e.message||'Invalid code.';}};
-                el(ids.sendBtn)?.addEventListener('click',send);
-                el(ids.confirmBtn)?.addEventListener('click',confirm);
-                el(ids.resendBtn)?.addEventListener('click',send);
+                const send=async(btn)=>{const t=st.target,status=el(ids.status);if(!t){if(status)status.textContent=channel==='phone'?'No valid phone number stored for this customer.':'No email address stored for this customer.';return;}const run=async()=>{st.token='';if(status)status.textContent='Sending code...';try{const data=await window.jsonFetchStrict('/api/customers/verify/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:t})});el(ids.codeBox)?.classList.remove('d-none');if(status)status.textContent='Code sent. Enter the 6-digit code.';startCooldown(Number(data.retryAfterSeconds)||60);el(ids.codeInput)?.focus();}catch(e){if(status)status.textContent=e.message||'Could not send the code.';}};if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:'Sending…',restoreDisabled:()=>st.cooldownUntil>Date.now()});else await run();};
+                const confirm=async(btn)=>{const code=String(el(ids.codeInput)?.value||'').trim(),status=el(ids.status),m=hub();if(!/^\d{6}$/.test(code)){if(status)status.textContent='Enter the 6-digit code.';return;}const run=async()=>{if(status)status.textContent='Checking code...';try{const checked=await window.jsonFetchStrict('/api/customers/verify/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',target:st.target,code})});const customerId=m?.dataset.customerId||m?.dataset.username||'';await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(customerId)+'/verify/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel:channel==='phone'?'whatsapp':'email',token:checked.verificationToken||''})});st.done=true;st.token='';setDone();if(typeof showCustomerActionToast==='function')showCustomerActionToast('Customer verified.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);}catch(e){if(status)status.textContent=e.message||'Invalid code.';}};if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:'Verifying…'});else await run();};
+                el(ids.sendBtn)?.addEventListener('click',function(){void send(this);});
+                el(ids.confirmBtn)?.addEventListener('click',function(){void confirm(this);});
+                el(ids.resendBtn)?.addEventListener('click',function(){void send(this);});
                 return{setTarget(v,done){st.target=cpvTargetFromRaw(channel,v);st.done=Boolean(done);const text=el(ids.targetText);if(text)text.textContent=v||'—';setDone();}};
             }
             const hubOneTimePhoneVerify=makeHubOneTimeVerify('phone',{targetText:'cpvPhoneText',sendBtn:'cpvPhoneSendBtn',codeBox:'cpvPhoneCodeBox',codeInput:'cpvPhoneCode',confirmBtn:'cpvPhoneConfirmBtn',resendBtn:'cpvPhoneResendBtn',status:'cpvPhoneStatus',doneBadge:'cpvPhoneDone'});
@@ -7088,8 +7400,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const cpAvatarInput=()=>document.getElementById('cpAvatarFileInput');
             hub()?.querySelector('#cpCustomerPhotoWrap')?.addEventListener('click',()=>cpAvatarInput()?.click());
             hub()?.querySelector('#cpCustomerPhotoWrap')?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();cpAvatarInput()?.click();}});
-            cpAvatarInput()?.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username||'';if(!customerId)return;const form=new FormData();form.append('photo',file);try{const res=await fetch('/api/customers/'+encodeURIComponent(customerId)+'/identity-photos',{method:'POST',credentials:'include',body:form});const data=await res.json().catch(()=>({}));if(!res.ok||data.success===false)throw new Error(data.error||data.message||'Photo upload failed.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(err){alert(err.message||'Photo upload failed.');}});
-            const cpUploadIdentitySlot=async(slot,file)=>{const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username||'';if(!customerId||!file)return;const form=new FormData();form.append(slot,file);try{const res=await fetch('/api/customers/'+encodeURIComponent(customerId)+'/identity-photos',{method:'POST',credentials:'include',body:form});const data=await res.json().catch(()=>({}));if(!res.ok||data.success===false)throw new Error(data.error||data.message||'Upload failed.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(err){alert(err.message||'Upload failed.');}};
+            cpAvatarInput()?.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username||'';if(!customerId)return;const triggerBtn=document.getElementById('cpvPhotoBtn');const run=async()=>{const form=new FormData();form.append('photo',file);try{const res=await fetch('/api/customers/'+encodeURIComponent(customerId)+'/identity-photos',{method:'POST',credentials:'include',body:form});const data=await res.json().catch(()=>({}));if(!res.ok||data.success===false)throw new Error(data.error||data.message||'Photo upload failed.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(err){alert(err.message||'Photo upload failed.');}};if(triggerBtn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(triggerBtn,run,{busyLabel:'Uploading…'});else await run();});
+            const cpUploadIdentitySlot=async(slot,file)=>{const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username||'';if(!customerId||!file)return;const triggerBtn=document.getElementById(slot==='nid_front'?'cpNidFrontUploadBtn':'cpNidBackUploadBtn');const run=async()=>{const form=new FormData();form.append(slot,file);try{const res=await fetch('/api/customers/'+encodeURIComponent(customerId)+'/identity-photos',{method:'POST',credentials:'include',body:form});const data=await res.json().catch(()=>({}));if(!res.ok||data.success===false)throw new Error(data.error||data.message||'Upload failed.');const username=m?.dataset.username;if(username)await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(err){alert(err.message||'Upload failed.');}};if(triggerBtn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(triggerBtn,run,{busyLabel:'Uploading…'});else await run();};
             const cpNidInput=(slot,inputId)=>{const input=document.getElementById(inputId);input?.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(file)await cpUploadIdentitySlot(slot,file);});};
             cpNidInput('nid_front','cpNidFrontFileInput');cpNidInput('nid_back','cpNidBackFileInput');
             document.getElementById('cpNidFrontUploadBtn')?.addEventListener('click',()=>{const input=document.getElementById('cpNidFrontFileInput');input?.removeAttribute('capture');input?.click();});
@@ -7097,8 +7409,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             document.getElementById('cpNidFrontCameraBtn')?.addEventListener('click',()=>{const input=document.getElementById('cpNidFrontFileInput');if(input){input.setAttribute('capture','environment');input.click();}});
             document.getElementById('cpNidBackCameraBtn')?.addEventListener('click',()=>{const input=document.getElementById('cpNidBackFileInput');if(input){input.setAttribute('capture','environment');input.click();}});
             document.getElementById('cpvPhotoBtn')?.addEventListener('click',()=>cpAvatarInput()?.click());
-hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');hubLoading(b,true,'Renewing...');try{const d=await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}finally{hubLoading(b,false,'Renew +1 Month');}});
-        async function adjustCustomerWallet(type){const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username;if(!m||!customerId)return;const amountEl=m.querySelector('#cpWalletAmount'),noteEl=m.querySelector('#cpWalletNote'),statusEl=m.querySelector('#cpWalletStatus');const amount=Number(amountEl?.value||0),note=String(noteEl?.value||'').trim();if(!Number.isFinite(amount)||amount<=0){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='Enter an amount greater than ৳0.';}return;}if(!note){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='A reason is required for a manual wallet adjustment.';}return;}const key='wallet-admin-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);const btn=type==='admin_credit'?m.querySelector('#cpWalletCreditBtn'):m.querySelector('#cpWalletDebitBtn');hubLoading(btn,true,type==='admin_credit'?'Crediting...':'Debiting...');try{const d=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/wallet/adjust',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({type,amount,note}),timeout:30000});const refreshed=await jsonFetch('/api/customers/'+encodeURIComponent(customerId)+'/wallet',{timeout:15000});if(refreshed&&refreshed.wallet)renderCustomer360Wallet(m,refreshed.wallet);if(amountEl)amountEl.value='';if(noteEl)noteEl.value='';if(statusEl){statusEl.className='small mt-2 text-success fw-semibold';statusEl.textContent=(type==='admin_credit'?'Credited ৳':'Debited ৳')+Number(amount).toFixed(2)+'. New balance: ৳'+Number(d.balance||0).toFixed(2)+'.';}if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent=e.message||'Wallet adjustment failed.';}}finally{hubLoading(btn,false,type==='admin_credit'?'Credit':'Debit');}}
+            hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=hub(),username=m?.dataset.username;if(!username||!confirm('Renew '+username+' for the configured billing cycle?'))return;const b=m.querySelector('#cpRenewBtn');const run=async()=>{try{const d=window.assertJsonOk(await jsonFetch('/api/customers/renew',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));alert(d.message||'Customer renewed.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to renew customer.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Renewing…'});else await run();});
+            async function adjustCustomerWallet(type){const m=hub(),customerId=m?.dataset.customerId||m?.dataset.username;if(!m||!customerId)return;const amountEl=m.querySelector('#cpWalletAmount'),noteEl=m.querySelector('#cpWalletNote'),statusEl=m.querySelector('#cpWalletStatus');const amount=Number(amountEl?.value||0),note=String(noteEl?.value||'').trim();if(!Number.isFinite(amount)||amount<=0){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='Enter an amount greater than ৳0.';}return;}if(!note){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent='A reason is required for a manual wallet adjustment.';}return;}const key='wallet-admin-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);const btn=type==='admin_credit'?m.querySelector('#cpWalletCreditBtn'):m.querySelector('#cpWalletDebitBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(customerId)+'/wallet/adjust',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({type,amount,note}),timeout:30000});try{const refreshed=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(customerId)+'/wallet',{timeout:15000});if(refreshed&&refreshed.wallet)renderCustomer360Wallet(m,refreshed.wallet);}catch(_walletErr){if(Number.isFinite(Number(d.balance))){const balEl=m.querySelector('#cpWalletBalance');if(balEl)balEl.textContent='৳'+Number(d.balance).toFixed(2);const hb=m.querySelector('#cpWalletHeaderBadge');if(hb)hb.textContent='Wallet ৳'+Number(d.balance).toFixed(2);}}if(amountEl)amountEl.value='';if(noteEl)noteEl.value='';if(statusEl){statusEl.className='small mt-2 text-success fw-semibold';statusEl.textContent=(type==='admin_credit'?'Credited ৳':'Debited ৳')+Number(amount).toFixed(2)+(Number.isFinite(Number(d.balance))?'. New balance: ৳'+Number(d.balance).toFixed(2)+'.':'.');}if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){if(statusEl){statusEl.className='small mt-2 text-danger fw-semibold';statusEl.textContent=e.message||'Wallet adjustment failed.';}}};if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:type==='admin_credit'?'Crediting…':'Debiting…'});else await run();}
         hub()?.querySelector('#cpWalletCreditBtn')?.addEventListener('click',()=>adjustCustomerWallet('admin_credit'));
         hub()?.querySelector('#cpWalletDebitBtn')?.addEventListener('click',()=>adjustCustomerWallet('admin_debit'));
         }
@@ -7436,7 +7748,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                         '<td>' + escapeHtml(formatBdPhoneNumber(u.phone)) + '</td>' +
                         '<td><span class="badge ' + (disabled ? 'bg-danger' : 'bg-success') + '">' + (disabled ? 'Disabled' : 'Active') + '</span></td>' +
                         '<td>' + escapeHtml(u.expiry_date ? FazDate.formatDateTime(u.expiry_date) : 'Active') + '</td>' +
-                        '<td><button class="btn btn-sm btn-outline-danger" onclick="kickUser(decodeURIComponent(\'' + safeUsername + '\'))">Kick</button></td>' +
+                        '<td><button class="btn btn-sm btn-outline-danger" onclick="kickUser(decodeURIComponent(\'' + safeUsername + '\'), this)">Kick</button></td>' +
                     '</tr>';
                 }).join('') : '<tr><td colspan="6" class="text-center py-3">No PPPoE users found.</td></tr>';
             } catch (error) {
@@ -7445,40 +7757,46 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             }
         }
 
-        async function kickUser(username) {
+        async function kickUser(username, btn) {
             if (!confirm('Kick user ' + username + '?')) return;
-            try {
-                await jsonFetch('/api/pppoe/kick-user', {
-                    method:'POST', timeout:120000, headers:{'Content-Type':'application/json'}, body:JSON.stringify({username})
-                });
-                fetchCustomers();
-            } catch (error) { alert(error.message); }
+            const run = async () => {
+                try {
+                    window.assertJsonOk(await jsonFetch('/api/pppoe/kick-user', {
+                        method:'POST', timeout:120000, headers:{'Content-Type':'application/json'}, body:JSON.stringify({username})
+                    }));
+                    fetchCustomers();
+                } catch (error) { alert(error.message); }
+            };
+            if (btn && window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: 'Kicking…' });
+            return run();
         }
 
         async function syncCustomerExpiryDates(btn) {
             if (!confirm('Push EXP: YYYY-MM-DD comments for all customers with valid expiry dates to MikroTik? Profiles, passwords, and disabled states will not be changed.')) return;
-            const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = 'Pushing EXP dates…';
-            try {
-                const data = await jsonFetch('/api/customers/sync-expiry-dates', {method:'POST', timeout:90000});
-                if (!data || data.success === false) throw new Error(data?.message || 'EXP sync request failed.');
-                alert('EXP sync finished. Updated: ' + Number(data.updated || 0) + ', skipped: ' + Number(data.skipped || 0) + ', failed: ' + Number(data.failed || 0));
-                await fetchCustomers(); await refreshDashboard();
-            } catch (error) { alert(error.message || 'Failed to push EXP dates to MikroTik.'); }
-            finally { btn.disabled = false; btn.innerHTML = old; }
+            const run = async () => {
+                try {
+                    const data = window.assertJsonOk(await jsonFetch('/api/customers/sync-expiry-dates', {method:'POST', timeout:90000}));
+                    alert('EXP sync finished. Updated: ' + Number(data.updated || 0) + ', skipped: ' + Number(data.skipped || 0) + ', failed: ' + Number(data.failed || 0));
+                    await fetchCustomers(); await refreshDashboard();
+                } catch (error) { alert(error.message || 'Failed to push EXP dates to MikroTik.'); }
+            };
+            if (btn && window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: 'Pushing EXP dates…' });
+            return run();
         }
         async function syncPanelCustomersToMikroTik(button){
             if(!confirm('Sync all current Billing Panel customers to MikroTik? Existing PPPoE secrets will be updated and missing secrets will be created from current customer records. Customer name, phone and expiry will be written in each RouterOS comment. Deleted/tombstoned customers will not be recreated. Continue?'))return;
-            const original=button.innerHTML;
-            button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Syncing all customers...';
-            try{
-                const data=await jsonFetch('/api/customers/sync-panel-to-mikrotik',{method:'POST',timeout:120000});
-                const failedItems=(Array.isArray(data.results)?data.results:[]).filter(item=>item.status==='failed');
-                const failureDetails=failedItems.slice(0,10).map(item=>(item.username||'Unknown user')+': '+(item.reason||item.message||'Unknown failure')).join('\\n');
-                const remaining=failedItems.length>10?'\\n...and '+(failedItems.length-10)+' more.':'';
-                alert((data.message||'Customer sync finished.')+'\nUpdated: '+(data.updated??0)+' | Created: '+(data.created??0)+' | Skipped: '+(data.skipped??0)+' | Failed: '+(data.failed??0)+(failureDetails?'\n\nFailure details:\n'+failureDetails+remaining:''));
-                await fetchCustomers();await refreshDashboard();
-            }catch(error){alert('Sync to MikroTik failed: '+(error.message||'Unknown error'));}
-            finally{button.disabled=false;button.innerHTML=original;}
+            const run=async()=>{
+                try{
+                    const data=window.assertJsonOk(await jsonFetch('/api/customers/sync-panel-to-mikrotik',{method:'POST',timeout:120000}));
+                    const failedItems=(Array.isArray(data.results)?data.results:[]).filter(item=>item.status==='failed');
+                    const failureDetails=failedItems.slice(0,10).map(item=>(item.username||'Unknown user')+': '+(item.reason||item.message||'Unknown failure')).join('\\n');
+                    const remaining=failedItems.length>10?'\\n...and '+(failedItems.length-10)+' more.':'';
+                    alert((data.message||'Customer sync finished.')+'\nUpdated: '+(data.updated??0)+' | Created: '+(data.created??0)+' | Skipped: '+(data.skipped??0)+' | Failed: '+(data.failed??0)+(failureDetails?'\n\nFailure details:\n'+failureDetails+remaining:''));
+                    await fetchCustomers();await refreshDashboard();
+                }catch(error){alert('Sync to MikroTik failed: '+(error.message||'Unknown error'));}
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing all customers…'});
+            return run();
         }
         window.syncPanelCustomersToMikroTik=syncPanelCustomersToMikroTik;
 
@@ -7685,6 +8003,7 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.months)===1));updateCustomerValidityStatus();
             await Promise.all([loadCustomerPackages(), prefillNextPppoeUsername()]);
             const save=document.getElementById('saveCustomerBtn');if(save)save.innerHTML='<i class="bi bi-person-plus-fill me-1"></i><span>Save & Provision Customer</span>';
+            if(window.__customerFormDirtyApi)window.__customerFormDirtyApi.setMode('create','<i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span>');
             if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
         }
 
@@ -7843,14 +8162,15 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             await loadCustomerPopOptions(document.getElementById('customerEditId')?.value ? document.getElementById('customerPopSelect')?.value : '', Boolean(document.getElementById('customerEditId')?.value));
         });
 
-        async function handleCustomerSubmit(e) {
+        async function handleCustomerSubmit(e, opts) {
             if (e) e.preventDefault();
+            const managedByDirtySave = Boolean(opts && opts.managedByDirtySave);
 
             const form = e?.currentTarget || document.getElementById('addCustomerForm');
             const submitBtn = document.getElementById('saveCustomerBtn') || document.querySelector('#addCustomerForm button[type="submit"]');
             const originalText = submitBtn ? submitBtn.innerHTML : 'Save';
 
-            if (submitBtn) {
+            if (!managedByDirtySave && submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving to MikroTik...';
             }
@@ -7984,8 +8304,9 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
             } catch (error) {
                 console.error('[CUSTOMER UI] Submission error:', error);
                 alert('Failed to Provision: ' + (error?.message || 'Unknown server or MikroTik error'));
+                if (managedByDirtySave) throw error;
             } finally {
-                if (submitBtn) {
+                if (!managedByDirtySave && submitBtn) {
                     submitBtn.disabled = false;
                     submitBtn.innerHTML = originalText;
                 }
@@ -8089,44 +8410,57 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 tick();
                 state.timer = setInterval(tick, 1000);
             }
-            async function send() {
+            async function send(triggerBtn) {
                 const t = target();
                 if (!t) {
                     if (els.box) els.box.classList.add('d-none');
                     alert(channel === 'phone' ? 'Enter a valid Bangladesh mobile number first.' : 'Enter a valid email address first.');
                     return;
                 }
-                state.verified = false; state.codeSent = false; state.token = ''; state.target = t;
-                if (els.verifyBtn) els.verifyBtn.disabled = true;
-                try {
-                    const res = await fetch('/api/customers/verify/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: t }) });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok || data.success === false) throw new Error(data.message || 'Could not send the code.');
-                    state.codeSent = true;
-                    render();
-                    if (els.status) els.status.textContent = 'Code sent. Enter the 6-digit code.';
-                    startCooldown(Number(data.retryAfterSeconds) || 60);
-                    els.codeInput?.focus();
-                } catch (error) {
-                    state.codeSent = false;
-                    render();
-                    alert(error.message || 'Could not send the code.');
-                } finally {
-                    if (els.verifyBtn) els.verifyBtn.disabled = false;
+                const run = async () => {
+                    state.verified = false; state.codeSent = false; state.token = ''; state.target = t;
+                    try {
+                        const res = await fetch('/api/customers/verify/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: t }) });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || data.success === false) throw new Error(data.message || 'Could not send the code.');
+                        state.codeSent = true;
+                        render();
+                        if (els.status) els.status.textContent = 'Code sent. Enter the 6-digit code.';
+                        startCooldown(Number(data.retryAfterSeconds) || 60);
+                        els.codeInput?.focus();
+                    } catch (error) {
+                        state.codeSent = false;
+                        render();
+                        alert(error.message || 'Could not send the code.');
+                    }
+                };
+                const btn = triggerBtn || els.verifyBtn;
+                if (btn && window.FazDirtySave && window.FazDirtySave.runAction) {
+                    await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Sending…', restoreDisabled: () => btn === els.resendBtn && state.cooldownUntil > Date.now() });
+                } else {
+                    await run();
                 }
             }
-            async function confirm() {
+            async function confirm(triggerBtn) {
                 const code = String(els.codeInput?.value || '').trim();
                 if (!/^\d{6}$/.test(code)) { if (els.status) els.status.textContent = 'Enter the 6-digit code.'; return; }
-                if (els.status) els.status.textContent = 'Checking code...';
-                try {
-                    const res = await fetch('/api/customers/verify/check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: state.target || target(), code }) });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok || data.success === false) throw new Error(data.message || 'Invalid code.');
-                    state.verified = true; state.token = data.verificationToken || '';
-                    render();
-                } catch (error) {
-                    if (els.status) els.status.textContent = error.message || 'Invalid code.';
+                const run = async () => {
+                    if (els.status) els.status.textContent = 'Checking code...';
+                    try {
+                        const res = await fetch('/api/customers/verify/check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'include', body: JSON.stringify({ channel: channel === 'phone' ? 'whatsapp' : 'email', target: state.target || target(), code }) });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || data.success === false) throw new Error(data.message || 'Invalid code.');
+                        state.verified = true; state.token = data.verificationToken || '';
+                        render();
+                    } catch (error) {
+                        if (els.status) els.status.textContent = error.message || 'Invalid code.';
+                    }
+                };
+                const btn = triggerBtn || els.confirmBtn;
+                if (btn && window.FazDirtySave && window.FazDirtySave.runAction) {
+                    await window.FazDirtySave.runAction(btn, run, { busyLabel: 'Verifying…' });
+                } else {
+                    await run();
                 }
             }
             function isVerified() {
@@ -8142,9 +8476,9 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
                 render();
             }
             function reset() { state.original = ''; state.originalVerified = false; clear(); }
-            els.verifyBtn?.addEventListener('click', send);
-            els.confirmBtn?.addEventListener('click', confirm);
-            els.resendBtn?.addEventListener('click', send);
+            els.verifyBtn?.addEventListener('click', function () { void send(this); });
+            els.confirmBtn?.addEventListener('click', function () { void confirm(this); });
+            els.resendBtn?.addEventListener('click', function () { void send(this); });
             input()?.addEventListener('input', () => {
                 const t = target();
                 if (state.verified && state.target === t) return;
@@ -8157,7 +8491,18 @@ hub()?.querySelector('#cpRenewBtn')?.addEventListener('click',async()=>{const m=
         const emailVerification = makeVerificationController('email', { input: 'customerEmail', verifyBtn: 'emailVerifyBtn', badge: 'emailVerifiedBadge', unverifiedBadge: 'emailUnverifiedBadge', box: 'emailVerifyBox', codeInput: 'emailVerifyCode', confirmBtn: 'emailVerifyConfirmBtn', resendBtn: 'emailVerifyResendBtn', status: 'emailVerifyStatus' });
         const hubPhoneVerification = makeVerificationController('phone', { input: 'cpPhone', verifyBtn: 'cpPhoneVerifyBtn', badge: 'cpPhoneVerifiedBadge', box: 'cpPhoneVerifyBox', codeInput: 'cpPhoneVerifyCode', confirmBtn: 'cpPhoneVerifyConfirmBtn', resendBtn: 'cpPhoneVerifyResendBtn', status: 'cpPhoneVerifyStatus' });
         const hubEmailVerification = makeVerificationController('email', { input: 'cpEmail', verifyBtn: 'cpEmailVerifyBtn', badge: 'cpEmailVerifiedBadge', box: 'cpEmailVerifyBox', codeInput: 'cpEmailVerifyCode', confirmBtn: 'cpEmailVerifyConfirmBtn', resendBtn: 'cpEmailVerifyResendBtn', status: 'cpEmailVerifyStatus' });
-        document.getElementById('addCustomerForm')?.addEventListener('submit', handleCustomerSubmit);
+        if (window.FazDirtySave && window.FazDirtySave.attach && document.getElementById('addCustomerForm') && document.getElementById('saveCustomerBtn')) {
+            window.__customerFormDirtyApi = window.FazDirtySave.attach({
+                container: '#addCustomerForm',
+                button: '#saveCustomerBtn',
+                mode: 'create',
+                excludeIds: ['customerPopSearch', 'phoneVerifyCode', 'emailVerifyCode'],
+                createLabel: '<i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span>',
+                onSave: () => handleCustomerSubmit(null, { managedByDirtySave: true })
+            });
+        } else {
+            document.getElementById('addCustomerForm')?.addEventListener('submit', handleCustomerSubmit);
+        }
         // ---- Duplicate phone check (real-time + submit block) ----
         // The backend enforces the same check; this is the live warning.
         const duplicatePhoneState = { exists: false, message: '', customer: null, timer: null, lastChecked: '' };
@@ -10139,10 +10484,11 @@ document.addEventListener('DOMContentLoaded', function () {
       modalElement?.addEventListener('hide.bs.modal',()=>{
         if(modalElement.contains(document.activeElement)) document.activeElement.blur();
       });
-      let testedFingerprint='',testedVerificationToken='';
+      let testedFingerprint='',testedVerificationToken='',routerDirtyApi=null;
       const fields=['routerDeviceName','routerDeviceHost','routerDevicePort','routerDeviceUsername','routerDevicePassword','routerDeviceTimeout'];
       function fingerprint(){return fields.map(id=>$(id).type==='checkbox'?String($(id).checked):String($(id).value||'')).join('|');}
-      function invalidateTest(){testedFingerprint='';testedVerificationToken='';$('routerDeviceSaveBtn').disabled=true;$('routerDeviceTestDetails').classList.add('d-none');}
+      function isTestVerified(){return Boolean(testedFingerprint&&testedFingerprint===fingerprint()&&testedVerificationToken);}
+      function invalidateTest(){testedFingerprint='';testedVerificationToken='';$('routerDeviceSaveBtn').disabled=true;$('routerDeviceTestDetails').classList.add('d-none');if(routerDirtyApi)routerDirtyApi.check();}
       function result(message,kind,icon){const el=$('routerDeviceTestResult');el.className='alert alert-'+kind+' mb-0 py-2';el.textContent='';const i=document.createElement('i');i.className='bi '+icon+' me-1';el.appendChild(i);el.appendChild(document.createTextNode(message));}
       fields.forEach(id=>$(id).addEventListener('input',invalidateTest));
       $('routerDeviceTogglePassword').addEventListener('click',()=>{const p=$('routerDevicePassword'),show=p.type==='password';p.type=show?'text':'password';$('routerDeviceTogglePassword').innerHTML='<i class="bi '+(show?'bi-eye-slash':'bi-eye')+'"></i>';$('routerDeviceTogglePassword').setAttribute('aria-label',show?'Hide password':'Show password');});
@@ -10154,69 +10500,89 @@ document.addEventListener('DOMContentLoaded', function () {
         if(!data.router_name||!validHost(data.host)||!data.username||!data.password){result('Enter a router name, valid IPv4/hostname, username and password.','warning','bi-exclamation-triangle');return;}
         if(!Number.isInteger(data.api_port)||data.api_port<1||data.api_port>65535){result('API port must be between 1 and 65535.','warning','bi-exclamation-triangle');return;}
         const button=$('routerDeviceTestBtn');
-        button.disabled=true;
-        button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
-        result('Connecting to RouterOS and reading identity/resources…','info','bi-arrow-repeat');
-        const requestController=new AbortController();
-        const requestTimeout=setTimeout(()=>requestController.abort(),120000);
-        try{
-          const response=await fetch('/api/mikrotik/test-connection',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',signal:requestController.signal,body:JSON.stringify(data)});
-          const body=await response.json().catch(()=>({message:'Invalid server response'}));
-          if(!response.ok||!body.success){const message=body.message||'Connection failed.';result(((body.status==='unreachable'||body.code==='CONNECTION_REFUSED'||body.errorCode==='PORT_UNREACHABLE'||body.errorCode==='TIMEOUT')?'Router unreachable: ':(body.status==='auth_failed'||body.code==='AUTH_FAILED'||body.errorCode==='INVALID_CREDENTIALS')?'Invalid credentials: ':'')+message,body.status==='auth_failed'?'danger':'warning',body.status==='auth_failed'?'bi-shield-x':'bi-exclamation-triangle');return;}
-          if(!body.verification_token){result('Connection succeeded but the save verification token was missing. Test again.','danger','bi-x-circle');return;}
-          testedFingerprint=fingerprint();
-          testedVerificationToken=body.verification_token;
-          $('routerDeviceLatency').textContent=body.latency_ms+' ms';
-          $('routerDeviceBoard').textContent=body.board_model||'Unknown';
-          $('routerDeviceVersion').textContent=body.ros_version||'Unknown';
-          $('routerDeviceCpu').textContent=body.cpu_load===null?'N/A':body.cpu_load+'%';
-          $('routerDeviceArchitecture').textContent=body.architecture||'Unknown';
-          $('routerDeviceUptime').textContent=body.uptime||'Unknown';
-          $('routerDeviceTestDetails').classList.remove('d-none');
-          $('routerDeviceSaveBtn').disabled=false;
-          result('Connected to '+(body.identity||'MikroTik')+' successfully. Save is enabled.','success','bi-check-circle-fill');
-        }catch(error){
-          result(error.name==='AbortError'?'Connection test timed out. Please retry.':(error.message||'Could not reach the server.'),'danger','bi-x-circle');
-        }finally{
-          clearTimeout(requestTimeout);
-          button.disabled=false;
-          button.innerHTML='<i class="bi bi-plug me-1"></i>Test Connection';
-        }
+        const run=async()=>{
+          result('Connecting to RouterOS and reading identity/resources…','info','bi-arrow-repeat');
+          const requestController=new AbortController();
+          const requestTimeout=setTimeout(()=>requestController.abort(),120000);
+          try{
+            const response=await fetch('/api/mikrotik/test-connection',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',signal:requestController.signal,body:JSON.stringify(data)});
+            const body=await response.json().catch(()=>({message:'Invalid server response'}));
+            if(!response.ok||!body.success){const message=body.message||'Connection failed.';result(((body.status==='unreachable'||body.code==='CONNECTION_REFUSED'||body.errorCode==='PORT_UNREACHABLE'||body.errorCode==='TIMEOUT')?'Router unreachable: ':(body.status==='auth_failed'||body.code==='AUTH_FAILED'||body.errorCode==='INVALID_CREDENTIALS')?'Invalid credentials: ':'')+message,body.status==='auth_failed'?'danger':'warning',body.status==='auth_failed'?'bi-shield-x':'bi-exclamation-triangle');return;}
+            if(!body.verification_token){result('Connection succeeded but the save verification token was missing. Test again.','danger','bi-x-circle');return;}
+            testedFingerprint=fingerprint();
+            testedVerificationToken=body.verification_token;
+            $('routerDeviceLatency').textContent=body.latency_ms+' ms';
+            $('routerDeviceBoard').textContent=body.board_model||'Unknown';
+            $('routerDeviceVersion').textContent=body.ros_version||'Unknown';
+            $('routerDeviceCpu').textContent=body.cpu_load===null?'N/A':body.cpu_load+'%';
+            $('routerDeviceArchitecture').textContent=body.architecture||'Unknown';
+            $('routerDeviceUptime').textContent=body.uptime||'Unknown';
+            $('routerDeviceTestDetails').classList.remove('d-none');
+            $('routerDeviceSaveBtn').disabled=false;
+            if(routerDirtyApi)routerDirtyApi.check();
+            result('Connected to '+(body.identity||'MikroTik')+' successfully. Save is enabled.','success','bi-check-circle-fill');
+          }catch(error){
+            result(error.name==='AbortError'?'Connection test timed out. Please retry.':(error.message||'Could not reach the server.'),'danger','bi-x-circle');
+          }finally{
+            clearTimeout(requestTimeout);
+          }
+        };
+        if(window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(button,run,{busyLabel:'Testing…'});
+        else await run();
       });
-      form.addEventListener('submit',async event=>{
-        event.preventDefault();
-        if(!testedFingerprint||testedFingerprint!==fingerprint()||!testedVerificationToken){invalidateTest();result('Test the current settings successfully before saving.','warning','bi-exclamation-triangle');return;}
+      const saveRouterDevice=async()=>{
+        if(!isTestVerified()){invalidateTest();const msg='Test the current settings successfully before saving.';result(msg,'warning','bi-exclamation-triangle');throw new Error(msg);}
         const routerId=String(form.dataset.routerId||'').trim();
         const editing=Boolean(routerId);
-        const button=$('routerDeviceSaveBtn');
-        button.disabled=true;
-        button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
-        try{
-          const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
-          const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken})});
-          const body=await response.json().catch(()=>({message:'Invalid server response'}));
-          if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
-          const savedRouterId=String(body.router?.id||routerId||'');
-          if(savedRouterId){
-            const remoteResponse=await fetch('/api/mikrotik/devices/'+encodeURIComponent(savedRouterId)+'/remote-access-settings',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({public_access_host:$('routerPublicAccessHost')?.value.trim()||'',temp_forward_port_range:$('routerTempForwardRange')?.value.trim()||''})});
-            const remoteBody=await remoteResponse.json().catch(()=>({message:'Invalid server response'}));
-            if(!remoteResponse.ok||!remoteBody.success)throw new Error(remoteBody.message||'Router saved, but public access settings could not be saved.');
-          }
-          result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
-          const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
-          if(modal)modal.hide();
-          form.reset();
-          delete form.dataset.routerId;
-          invalidateTest();
-          if(typeof window.loadDevices==='function')await window.loadDevices();
-          else window.location.reload();
-        }catch(error){
-          result(error.message||'Router could not be saved.','danger','bi-x-circle');
-        }finally{
-          button.innerHTML='<i class="bi bi-check2-circle me-1"></i>Save Router';
-          button.disabled=true;
+        const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
+        const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken})});
+        const body=await response.json().catch(()=>({message:'Invalid server response'}));
+        if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
+        const savedRouterId=String(body.router?.id||routerId||'');
+        if(savedRouterId){
+          const remoteResponse=await fetch('/api/mikrotik/devices/'+encodeURIComponent(savedRouterId)+'/remote-access-settings',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({public_access_host:$('routerPublicAccessHost')?.value.trim()||'',temp_forward_port_range:$('routerTempForwardRange')?.value.trim()||''})});
+          const remoteBody=await remoteResponse.json().catch(()=>({message:'Invalid server response'}));
+          if(!remoteResponse.ok||!remoteBody.success)throw new Error(remoteBody.message||'Router saved, but public access settings could not be saved.');
         }
-      });
+        result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
+        const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
+        if(modal)modal.hide();
+        form.reset();
+        delete form.dataset.routerId;
+        invalidateTest();
+        if(typeof window.loadDevices==='function')await window.loadDevices();
+        else window.location.reload();
+      };
+      if(window.FazDirtySave&&window.FazDirtySave.attach&&$('routerDeviceSaveBtn')){
+        routerDirtyApi=window.FazDirtySave.attach({
+          container:form,
+          button:$('routerDeviceSaveBtn'),
+          mode:'create',
+          createLabel:'<i class="bi bi-check2-circle me-1"></i>Save Router',
+          isDisabled:()=>!isTestVerified(),
+          onSave:async()=>{
+            try{await saveRouterDevice();}
+            catch(error){result(error.message||'Router could not be saved.','danger','bi-x-circle');throw error;}
+          }
+        });
+      }else{
+        form.addEventListener('submit',async event=>{
+          event.preventDefault();
+          const button=$('routerDeviceSaveBtn');
+          button.disabled=true;
+          button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
+          let savedOk=false;
+          try{
+            await saveRouterDevice();
+            savedOk=true;
+          }catch(error){
+            result(error.message||'Router could not be saved.','danger','bi-x-circle');
+          }finally{
+            button.innerHTML='<i class="bi bi-check2-circle me-1"></i>Save Router';
+            button.disabled=savedOk||!isTestVerified();
+          }
+        });
+      }
       $('mikrotikAddRouterModal').addEventListener('hidden.bs.modal',()=>{
         if(modalOpener?.isConnected) modalOpener.focus({preventScroll:true});
         modalOpener=null;
@@ -10226,6 +10592,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if(title)title.textContent='Add MikroTik Router';
         $('routerDevicePassword').required=true;
         $('routerDevicePassword').placeholder='RouterOS API password';
+        if(routerDirtyApi)routerDirtyApi.setMode('create','<i class="bi bi-check2-circle me-1"></i>Save Router');
         invalidateTest();
         result('Enter the connection details, then test the connection before saving.','secondary','bi-info-circle');
       });
@@ -10256,7 +10623,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 })();
 // Static IP: Pin All Active + individual pin
-window.setStaticIp=async function(id,ip,kick){var r=await fetch('/api/customers/'+id+'/static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:ip,kick:!!kick})});var d=await r.json();if(!r.ok)throw new Error(d.message||'Failed');return d;};
+window.setStaticIp=async function(id,ip,kick){var r=await fetch('/api/customers/'+id+'/static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:ip,kick:!!kick})});var d=await r.json().catch(function(){return {};});if(!r.ok||d.success===false)throw new Error(d.message||'Failed');return d;};
 
 // Global Save feedback for all Save/Update/Submit buttons
 
@@ -10269,6 +10636,6 @@ try{var r=await fetch('/api/ip-pools',{credentials:'same-origin'});var d=await r
 cards.forEach(function(card,i){var p=pools[i]||{};var name=p.name||('Pool '+(i+1));var w=document.createElement('div');w.className='per-pool-static d-flex flex-wrap gap-2 align-items-center mt-2';
 w.innerHTML='<button class="btn btn-outline-primary btn-sm">Assign Static IPs</button><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" '+(p.auto_assign_static_ip?'checked':'')+'> Auto-assign Static IP</label><span class="small"></span>';
 var btn=w.querySelector('button'),tog=w.querySelector('input'),msg=w.querySelector('span');
-btn.onclick=async function(){if(!confirm('Assign Static IPs for '+name+'?'))return;btn.disabled=true;msg.textContent='Saving…';try{var rr=await fetch('/api/customers/pin-all-static',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pool_id:p.pool_id})});var dd=await rr.json();msg.textContent='Pinned '+(dd.pinned||0)+' Skipped '+(dd.skipped||0);}catch(e){msg.textContent='Error';}btn.disabled=false;};
-tog.onchange=async function(){msg.textContent='Saving…';try{var rr=await fetch('/api/ip-pools/'+encodeURIComponent(name)+'/auto-assign-static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:tog.checked})});if(!rr.ok)throw 0;msg.textContent='Saved ✓';}catch(e){tog.checked=!tog.checked;msg.textContent='Error';}};
+btn.onclick=async function(){if(!confirm('Assign Static IPs for '+name+'?'))return;var run=async function(){msg.textContent='Saving…';try{var rr=await fetch('/api/customers/pin-all-static',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pool_id:p.pool_id})});var dd=await rr.json().catch(function(){return {};});if(!rr.ok||dd.success===false)throw new Error(dd.message||'Error');msg.textContent='Pinned '+(dd.pinned||0)+' Skipped '+(dd.skipped||0);}catch(e){msg.textContent=e.message||'Error';}};if(window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:'Assigning…'});else await run();};
+tog.onchange=async function(){msg.textContent='Saving…';try{var rr=await fetch('/api/ip-pools/'+encodeURIComponent(name)+'/auto-assign-static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:tog.checked})});var dd=await rr.json().catch(function(){return {};});if(!rr.ok||dd.success===false)throw new Error(dd.message||'Error');msg.textContent='Saved ✓';}catch(e){tog.checked=!tog.checked;msg.textContent=e.message||'Error';}};
 card.appendChild(w);});}catch(e){}}setInterval(add,2000);})();

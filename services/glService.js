@@ -250,7 +250,7 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
     if (r.posted) payments++;
   }
   const ex = await query(
-    `SELECT e.id, e.amount, e.category, COALESCE(e.vat_amount_cents,0)::bigint AS vat_amount_cents, e.date AS d, e.title FROM expenses e
+    `SELECT e.id, e.amount, e.category, COALESCE(e.vat_amount_cents,0)::bigint AS vat_amount_cents, COALESCE(e.channel,'cash') AS channel, e.date AS d, e.title FROM expenses e
       WHERE e.tenant_id=$1 AND e.amount > 0
         AND NOT EXISTS (SELECT 1 FROM gl_journal_entries g
                          WHERE g.tenant_id=e.tenant_id AND g.source_type='expense'
@@ -262,6 +262,7 @@ async function backfill(query, tenantId, { limit = 1000 } = {}) {
     const r = await postEntry(query, expenseEntry({
       tenantId, sourceId: `expense:${row.id}`, amount: row.amount, category: row.category,
       vatCents: Number(row.vat_amount_cents || 0),
+      channel: row.channel || "cash",
       entryDate: row.d, memo: row.title || undefined, postedBy: "gl-backfill"
     }));
     if (r.posted) expenses++;

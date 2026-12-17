@@ -19,7 +19,7 @@
             console.warn('[Admin Boot] backdrop cleanup failed:', error);
         }
 
-        // Guaranteed Global Fetch Helper
+        // Guaranteed Global Fetch Helper (backward-compatible: returns object with success:false on errors)
         window.jsonFetch = async function(url, options = {}) {
             const timeoutMs = Number(options.timeout) > 0 ? Number(options.timeout) : 8000;
             const silent = options.silent === true;
@@ -45,13 +45,22 @@
 
                 if (res.status === 401) {
                     window.location.href = '/login';
-                    return { success: false, message: 'Unauthorized. Redirecting...' };
+                    return { success: false, status: 401, message: 'Unauthorized. Redirecting...' };
                 }
 
                 const contentType = res.headers.get('content-type') || '';
-                if (contentType.includes('application/json')) return await res.json();
+                if (contentType.includes('application/json')) {
+                    const data = await res.json();
+                    if (!res.ok) {
+                        if (data && typeof data === 'object' && !Array.isArray(data)) {
+                            return { ...data, success: false, status: res.status, message: data.message || data.error || ('Request failed (HTTP ' + res.status + ')') };
+                        }
+                        return { success: false, status: res.status, message: 'Request failed (HTTP ' + res.status + ')' };
+                    }
+                    return data;
+                }
                 const text = await res.text();
-                return { success: res.ok, data: text };
+                return { success: res.ok, status: res.status, data: text, ...(!res.ok ? { message: text || ('Request failed (HTTP ' + res.status + ')') } : {}) };
             } catch (err) {
                 if (!silent) console.error('[jsonFetch Failed]:', url, err.name === 'AbortError' ? 'Request Timed Out' : err.message);
                 return {
@@ -62,6 +71,17 @@
                 clearTimeout(timeoutId);
                 callerSignal?.removeEventListener('abort', abortFromCaller);
             }
+        };
+        // Strict Fetch Helper: throws on !res.ok, network/timeout error, or data.success === false
+        window.assertJsonOk = function(data, fallback) {
+            if (!data || data.success === false || data.ok === false) {
+                throw new Error((data && (data.message || data.error)) || fallback || 'Request failed.');
+            }
+            return data;
+        };
+        window.jsonFetchStrict = async function(url, options = {}) {
+            const data = await window.jsonFetch(url, options);
+            return window.assertJsonOk(data, 'Request failed.');
         };
         // Alias for backward compatibility
         window.fetchJson = window.jsonFetch;
@@ -163,9 +183,9 @@
             if(!id) return;
             if(!confirm('Disconnect '+(username||'this active session')+'?')) return;
             try {
-                await jsonFetch('/api/hotspot/active/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})});
+                await window.jsonFetchStrict('/api/hotspot/active/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})});
                 await window.loadHotspotSection('active','active_user');
-            } catch(error){ alert(error.message); }
+            } catch(error){ alert(error.message||'Unable to disconnect active session.'); }
         }
 
         function openHotspotUserEditModal(user) {
@@ -216,7 +236,7 @@
         window.deleteHotspotVoucher = async function(encodedUsername){
             const username=decodeURIComponent(String(encodedUsername||''));
             if(!username||!confirm('Delete this voucher? The hotspot user and its sessions will be removed from MikroTik, and the voucher will be marked deleted in the panel. Voucher sales, payment and transaction history are preserved.'))return;
-            try{await jsonFetch('/api/hotspot/users/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});await window.loadHotspotVoucherRecords('all','Vouchers & Cleanup');}
+            try{window.assertJsonOk(await window.jsonFetch('/api/hotspot/users/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));await window.loadHotspotVoucherRecords('all','Vouchers & Cleanup');}
             catch(error){alert(error.message||'Unable to remove Hotspot credentials.');}
         };
         // Hotspot Vouchers & Sales Hub — bulk selection. The set lives on window
@@ -276,24 +296,25 @@
             if(!usernames.length)return;
             if(!confirm('Delete '+usernames.length+' selected voucher(s)? The hotspot users and their sessions will be removed from MikroTik, and the vouchers will be marked deleted in the panel. Voucher sales, payment and transaction history are preserved.'))return;
             var btn=document.getElementById('hsBulkDeleteBtn'),statusEl=document.getElementById('hsBulkStatus');
-            var originalBtnText=btn?btn.textContent:'Delete Selected';
-            if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Deleting…';}
-            if(statusEl)statusEl.textContent='Deleting '+usernames.length+' voucher(s)…';
-            try{
-                var data=await jsonFetch('/api/hotspot/vouchers/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:usernames}),timeout:180000});
-                var deleted=Array.isArray(data.deleted)?data.deleted:[];
-                var failed=Array.isArray(data.failed)?data.failed:[];
-                window.__hotspotBulkResult=deleted.length+' deleted'+(failed.length?', '+failed.length+' failed':'')+'.';
-                if(failed.length)alert(failed.length+' voucher(s) could not be deleted:\n'+failed.map(function(f){return f.username+': '+f.reason;}).join('\n'));
-                window.hotspotVoucherSelection.clear();
-                await window.loadHotspotVoucherRecords(window.__hotspotVoucherFilter||'all',window.__hotspotVoucherTitle||'Vouchers & Cleanup');
-            }catch(error){
-                if(statusEl)statusEl.textContent='';
-                alert(error.message||'Unable to delete the selected vouchers.');
-            }finally{
-                if(btn){btn.disabled=false;btn.textContent=originalBtnText;}
-                window.refreshHotspotBulkBar();
-            }
+            var run=async function(){
+                if(statusEl)statusEl.textContent='Deleting '+usernames.length+' voucher(s)…';
+                try{
+                    var data=await window.jsonFetchStrict('/api/hotspot/vouchers/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:usernames}),timeout:180000});
+                    var deleted=Array.isArray(data.deleted)?data.deleted:[];
+                    var failed=Array.isArray(data.failed)?data.failed:[];
+                    window.__hotspotBulkResult=deleted.length+' deleted'+(failed.length?', '+failed.length+' failed':'')+'.';
+                    if(failed.length)alert(failed.length+' voucher(s) could not be deleted:\n'+failed.map(function(f){return f.username+': '+f.reason;}).join('\n'));
+                    window.hotspotVoucherSelection.clear();
+                    await window.loadHotspotVoucherRecords(window.__hotspotVoucherFilter||'all',window.__hotspotVoucherTitle||'Vouchers & Cleanup');
+                }catch(error){
+                    if(statusEl)statusEl.textContent='';
+                    alert(error.message||'Unable to delete the selected vouchers.');
+                }finally{
+                    window.refreshHotspotBulkBar();
+                }
+            };
+            if(window.FazDirtySave&&window.FazDirtySave.runAction&&btn)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Deleting…'});
+            return run();
         };
         window.loadHotspotVoucherSales = async function(startDate,endDate){
             const container=document.getElementById('dynamicPageContent');
@@ -1134,9 +1155,9 @@ async function kickHotspotSession(id, username) {
             if(!id && !username) return;
             if(!confirm('Disconnect '+(username||'this active Hotspot session')+'?')) return;
             try {
-                await jsonFetch('/api/hotspot/users/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,username:username})});
+                await window.jsonFetchStrict('/api/hotspot/users/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,username:username})});
                 await refreshHotspotCurrent();
-            } catch(error){ alert(error.message); }
+            } catch(error){ alert(error.message||'Unable to disconnect Hotspot session.'); }
         }
 
         function setHotspotKpiFilter(key,event){if(event)event.stopPropagation();window.__hotspotKpiFilter=['all','online','offline','expiring','expired'].includes(key)?key:'all';document.querySelectorAll('.hotspot-kpi-pill').forEach(p=>p.classList.toggle('is-selected',p.dataset.kpi===window.__hotspotKpiFilter));applyHotspotLocalFilters();}
@@ -1362,8 +1383,8 @@ window.editHotspotUser=function(username,event){
             btnPush.onclick = handlePushToMikrotik;
         }
 
-        async function kickHotspotUser(username,event){if(event)event.stopPropagation();try{await jsonFetch('/api/hotspot/users/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username})});await refreshHotspotCurrent();}catch(e){alert(e.message);}}
-        async function removeHotspotUser(username,event){if(event)event.stopPropagation();if(!confirm('Delete this voucher? The hotspot user and its sessions will be removed from MikroTik, and the voucher will be marked deleted in the panel. Voucher sales, payment and transaction history are preserved.'))return;try{await jsonFetch('/api/hotspot/users/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000});await refreshHotspotCurrent();}catch(e){alert(e.message||'Could not delete Hotspot user.');}}
+        async function kickHotspotUser(username,event){if(event)event.stopPropagation();try{await window.jsonFetchStrict('/api/hotspot/users/kick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username})});await refreshHotspotCurrent();}catch(e){alert(e.message||'Unable to disconnect Hotspot user.');}}
+        async function removeHotspotUser(username,event){if(event)event.stopPropagation();if(!confirm('Delete this voucher? The hotspot user and its sessions will be removed from MikroTik, and the voucher will be marked deleted in the panel. Voucher sales, payment and transaction history are preserved.'))return;try{window.assertJsonOk(await window.jsonFetch('/api/hotspot/users/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username}),timeout:120000}));await refreshHotspotCurrent();}catch(e){alert(e.message||'Could not delete Hotspot user.');}}
         async function loadHotspotProfiles(titleKey) {
             purgeStuckBackdrops();
             currentHotspotMode = 'profiles';
@@ -1536,47 +1557,66 @@ window.editHotspotUser=function(username,event){
                     },180);
                 }
                 ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileName'].forEach(function(id){const el=document.getElementById(id);el.addEventListener('input',refreshPreview);el.addEventListener('change',refreshPreview);});
-                document.getElementById('hotspotProfileForm').onsubmit=async function(event){
-                    event.preventDefault();
-                    const button=document.getElementById('hotspotProfileSave'),result=document.getElementById('hotspotProfileFormResult');
+                const saveHotspotProfileFn=async function(){
+                    const result=document.getElementById('hotspotProfileFormResult');
                     const original=document.getElementById('hotspotProfileOriginalName').value.trim(),name=document.getElementById('hotspotProfileName').value.trim(),rateLimit=document.getElementById('hotspotProfileRate').value.trim(),validityValue=Number(document.getElementById('hotspotProfileValidityValue').value),validityUnit=document.getElementById('hotspotProfileValidityUnit').value,price=Number(document.getElementById('hotspotProfilePrice').value),sharedUsers=Number(document.getElementById('hotspotProfileShared').value);
-                    if(!name||!Number.isSafeInteger(validityValue)||validityValue<1||!Number.isFinite(price)||price<0||!Number.isSafeInteger(sharedUsers)||sharedUsers<1){if(result)result.textContent='Enter a profile name, non-negative price, and positive whole-number validity/shared users.';return;}
-                    button.disabled=true;if(result){result.className='small mt-3 text-muted';result.textContent='Saving profile and package metadata…';}
-                    try{
-                        const response=await fetch(original?'/api/hotspot/profiles/'+encodeURIComponent(original):'/api/hotspot/profiles/create',{method:original?'PUT':'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name,rateLimit,sharedUsers,validityValue,validityUnit,price})});
-                        const data=await response.json();if(!response.ok||data.success===false)throw new Error(data.message||data.error||'Unable to save profile.');
-                        bootstrap.Modal.getInstance(modal)?.hide();await loadHotspotProfiles('hotspot_profile');
-                    }catch(error){if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=error.message||'Profile save failed.';}else alert(error.message);}finally{button.disabled=false;}
+                    if(!name||!Number.isSafeInteger(validityValue)||validityValue<1||!Number.isFinite(price)||price<0||!Number.isSafeInteger(sharedUsers)||sharedUsers<1){
+                        const msg='Enter a profile name, non-negative price, and positive whole-number validity/shared users.';
+                        if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=msg;}
+                        throw new Error(msg);
+                    }
+                    if(result){result.className='small mt-3 text-muted';result.textContent='Saving profile and package metadata…';}
+                    const response=await fetch(original?'/api/hotspot/profiles/'+encodeURIComponent(original):'/api/hotspot/profiles/create',{method:original?'PUT':'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name,rateLimit,sharedUsers,validityValue,validityUnit,price})});
+                    const data=await response.json().catch(()=>({}));
+                    if(!response.ok||data.success===false)throw new Error(data.message||data.error||'Unable to save profile.');
+                    bootstrap.Modal.getInstance(modal)?.hide();
+                    await loadHotspotProfiles('hotspot_profile');
                 };
+                const hpForm=document.getElementById('hotspotProfileForm'),hpBtn=document.getElementById('hotspotProfileSave');
+                if(window.FazDirtySave&&hpForm&&hpBtn){
+                    window.FazDirtySave.attach({container:hpForm,button:hpBtn,mode:'create',excludeIds:['hotspotProfileOnLogin'],errorElement:'#hotspotProfileFormResult',onSave:saveHotspotProfileFn});
+                }else if(hpForm){
+                    hpForm.onsubmit=async function(event){
+                        event.preventDefault();
+                        const result=document.getElementById('hotspotProfileFormResult');
+                        if(hpBtn)hpBtn.disabled=true;
+                        try{await saveHotspotProfileFn();}
+                        catch(error){if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=error.message||'Profile save failed.';}else alert(error.message);}
+                        finally{if(hpBtn)hpBtn.disabled=false;}
+                    };
+                }
             }
             const set=function(id,value){const el=document.getElementById(id);if(el)el.value=value;};
             set('hotspotProfileOriginalName',existing?.name||'');set('hotspotProfileName',existing?.name||'');set('hotspotProfileRate',existing?.rateLimit||existing?.['rate-limit']||'');set('hotspotProfilePrice',Number(existing?.price||0).toFixed(2));set('hotspotProfileShared',Number(existing?.sharedUsers||existing?.['shared-users']||1));
             const match=String(existing?.sessionTimeout||existing?.['session-timeout']||'1d').match(/^(\d+)(m|h|d)$/i);
             set('hotspotProfileValidityValue',existing?.validityValue||(match?Number(match[1]):1));
             set('hotspotProfileValidityUnit',existing?.validityUnit||(match?({m:'minutes',h:'hours',d:'days'}[match[2].toLowerCase()]):'days'));
-            const nameField=document.getElementById('hotspotProfileName');if(nameField){nameField.readOnly=Boolean(existing);nameField.disabled=false;}const modalTitle=document.getElementById('hotspotProfileModalTitle');if(modalTitle)modalTitle.innerHTML='<i class="bi bi-wifi text-success me-2"></i>'+(existing?'Edit Hotspot Profile':'Create Hotspot Profile');const saveButton=document.getElementById('hotspotProfileSave');if(saveButton)saveButton.innerHTML='<i class="bi bi-cloud-check me-1"></i>'+(existing?'Update Profile':'Save Profile to MikroTik');
+            const nameField=document.getElementById('hotspotProfileName');if(nameField){nameField.readOnly=Boolean(existing);nameField.disabled=false;}const modalTitle=document.getElementById('hotspotProfileModalTitle');if(modalTitle)modalTitle.innerHTML='<i class="bi bi-wifi text-success me-2"></i>'+(existing?'Edit Hotspot Profile':'Create Hotspot Profile');const saveButton=document.getElementById('hotspotProfileSave');
+            if(saveButton&&saveButton._fazDirtySaveApi){saveButton._fazDirtySaveApi.setMode(existing?'edit':'create','<i class="bi bi-cloud-check me-1"></i>Save Profile to MikroTik');saveButton._fazDirtySaveApi.refreshBaseline();}
+            else if(saveButton){saveButton.innerHTML='<i class="bi bi-cloud-check me-1"></i>'+(existing?'Update Profile':'Save Profile to MikroTik');}
             const result=document.getElementById('hotspotProfileFormResult');if(result){result.className='small mt-3';result.textContent='';}
             ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileName'].forEach(function(id){document.getElementById(id)?.dispatchEvent(new Event('input'));});
+            if(saveButton&&saveButton._fazDirtySaveApi&&existing)saveButton._fazDirtySaveApi.refreshBaseline();
             if(modal.parentElement!==document.body)document.body.appendChild(modal);
             document.querySelectorAll('.modal-backdrop').forEach(function(el){el.remove();});document.body.classList.remove('modal-open');
             bootstrap.Modal.getOrCreateInstance(modal,{backdrop:'static',keyboard:true}).show();
         }
         async function syncHotspotProfiles(button){
             if(!button||button.disabled)return;
+            const run=async function(){
+                try{
+                    const data=window.assertJsonOk(await window.jsonFetch('/api/hotspot/profiles/sync',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({}),timeout:120000}));
+                    const sync=data.sync||{},auth=sync.serverAuth||{},panel=sync.panelProfiles||{};
+                    const summary='Panel profiles: '+Number(panel.created||0)+' added, '+Number(panel.updated||0)+' updated, '+Number(panel.failed||0)+' failed. Session/profile maintenance: '+Number(sync.updated||0)+' updated, '+Number(sync.unchanged||0)+' already current, '+Number(sync.ineligible||0)+' not time-profile eligible, '+Number(sync.failed||0)+' failed. MAC authentication: '+Number(auth.updated||0)+' server profile(s) updated, '+Number(auth.skipped||0)+' already correct, '+Number(auth.failed||0)+' failed.';
+                    await loadHotspotProfiles('hotspot_profile');
+                    alert(summary);
+                }catch(error){alert(error.message||'Hotspot profile sync failed.');}
+            };
+            if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing…'});
             const previous=button.innerHTML;
-            button.disabled=true;
-            button.innerHTML='<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Syncing…';
-            try{
-                const data=await jsonFetch('/api/hotspot/profiles/sync',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({}),timeout:120000});
-                const sync=data.sync||{},auth=sync.serverAuth||{},panel=sync.panelProfiles||{};
-                const summary='Panel profiles: '+Number(panel.created||0)+' added, '+Number(panel.updated||0)+' updated, '+Number(panel.failed||0)+' failed. Session/profile maintenance: '+Number(sync.updated||0)+' updated, '+Number(sync.unchanged||0)+' already current, '+Number(sync.ineligible||0)+' not time-profile eligible, '+Number(sync.failed||0)+' failed. MAC authentication: '+Number(auth.updated||0)+' server profile(s) updated, '+Number(auth.skipped||0)+' already correct, '+Number(auth.failed||0)+' failed.';
-                await loadHotspotProfiles('hotspot_profile');
-                alert(summary);
-            }catch(error){alert(error.message||'Hotspot profile sync failed.');}
-            finally{
-                const current=document.querySelector('.hotspot-dynamic-view button[onclick="syncHotspotProfiles(this)"]');
-                if(current){current.disabled=false;current.innerHTML=previous;}
-            }
+            button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Syncing…';
+            try{await run();}
+            finally{const current=document.querySelector('.hotspot-dynamic-view button[onclick="syncHotspotProfiles(this)"]');if(current){current.disabled=false;current.innerHTML=previous;}}
         }
         window.syncHotspotProfiles = syncHotspotProfiles;
         window.loadHotspotProfiles = loadHotspotProfiles;
@@ -1623,7 +1663,22 @@ window.editHotspotUser=function(username,event){
             const prefixInput=document.getElementById('voucherPrefix');
             if(prefixInput&&!prefixInput.value){const brand=String(document.body.dataset.voucherBrand||'').trim();const initials=brand.split(/[^A-Za-z0-9]+/).filter(Boolean).map(w=>w[0]).join('').slice(0,4).toUpperCase();prefixInput.value=(initials||'NET')+'-';}
             const status=document.getElementById('voucherGeneratorStatus');
-            const templateSelect=document.getElementById('adminVoucherTemplate');const templateStatus=document.getElementById('voucherTemplateStatus');const saveTemplateButton=document.getElementById('saveVoucherTemplate');if(templateSelect){templateSelect.value=currentVoucherTemplate;templateSelect.addEventListener('change',function(){currentVoucherTemplate=['basic','standard','pro'].includes(templateSelect.value)?templateSelect.value:'standard';if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);});}if(saveTemplateButton)saveTemplateButton.addEventListener('click',async function(){saveTemplateButton.disabled=true;if(templateStatus){templateStatus.textContent='সংরক্ষণ হচ্ছে…';templateStatus.style.color='#64748b';}try{const saved=await jsonFetch('/api/settings/update',{method:'POST',body:JSON.stringify({settings:{voucher_template:currentVoucherTemplate}})});currentVoucherTemplate=saved.settings&&saved.settings.voucher_template||currentVoucherTemplate;document.body.dataset.voucherTemplate=currentVoucherTemplate;if(templateSelect)templateSelect.value=currentVoucherTemplate;if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);if(templateStatus){templateStatus.textContent=document.documentElement.lang==='bn'?'পছন্দ সংরক্ষিত হয়েছে':'Preference saved';templateStatus.style.color='#17634f';}}catch(error){if(templateStatus){templateStatus.textContent=error.message||'সংরক্ষণ করা যায়নি';templateStatus.style.color='#b42318';}}finally{saveTemplateButton.disabled=false;}});
+            const templateSelect=document.getElementById('adminVoucherTemplate');const templateStatus=document.getElementById('voucherTemplateStatus');const saveTemplateButton=document.getElementById('saveVoucherTemplate');const templateBox=document.querySelector('.voucher-template-selector');
+            if(templateSelect){templateSelect.value=currentVoucherTemplate;templateSelect.addEventListener('change',function(){currentVoucherTemplate=['basic','standard','pro'].includes(templateSelect.value)?templateSelect.value:'standard';if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);});}
+            const saveTemplatePref=async function(){
+                if(templateStatus){templateStatus.textContent='সংরক্ষণ হচ্ছে…';templateStatus.style.color='#64748b';}
+                const saved=await window.jsonFetchStrict('/api/settings/update',{method:'POST',body:JSON.stringify({settings:{voucher_template:currentVoucherTemplate}})});
+                currentVoucherTemplate=saved.settings&&saved.settings.voucher_template||currentVoucherTemplate;document.body.dataset.voucherTemplate=currentVoucherTemplate;
+                if(templateSelect)templateSelect.value=currentVoucherTemplate;
+                if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);
+                if(templateStatus){templateStatus.textContent=document.documentElement.lang==='bn'?'পছন্দ সংরক্ষিত হয়েছে':'Preference saved';templateStatus.style.color='#17634f';}
+            };
+            if(saveTemplateButton&&templateBox&&window.FazDirtySave){
+                const tplApi=window.FazDirtySave.attach({container:templateBox,button:saveTemplateButton,mode:'edit',errorElement:templateStatus,onSave:saveTemplatePref});
+                if(tplApi)tplApi.refreshBaseline();
+            }else if(saveTemplateButton){
+                saveTemplateButton.addEventListener('click',async function(){saveTemplateButton.disabled=true;try{await saveTemplatePref();}catch(error){if(templateStatus){templateStatus.textContent=error.message||'সংরক্ষণ করা যায়নি';templateStatus.style.color='#b42318';}}finally{saveTemplateButton.disabled=false;}});
+            }
             try {
                 const data=await jsonFetch('/api/hotspot/profiles');
                 const profiles=(data.profiles||[]).filter(function(p){return p.name&&String(p.name).toLowerCase()!=='default';});

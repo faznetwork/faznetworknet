@@ -64,16 +64,17 @@ async function servers(req,res){try{const data=await mikrotikService.getHotspotS
 async function listServerProfiles(req,res){try{const profiles=await mikrotikService.getHotspotServerProfiles();return res.set("Cache-Control","no-store").json({success:true,profiles:profiles.filter(profile=>String(profile.name||"").trim().toLowerCase()!=="default").map(profile=>({...profile,loginBy:String(profile.loginBy||"").split(",").map(value=>value.trim()).filter(Boolean)}))});}catch(e){return errorResponse(res,e);}}
 async function listMikrotikFiles(req,res){try{const directories=await mikrotikService.getMikrotikDirectories();return res.set("Cache-Control","no-store").json({success:true,directories});}catch(e){return errorResponse(res,e);}}
 async function listServerProfileOptions(req,res){try{const options=await mikrotikService.getHotspotServerProfileOptions();return res.set("Cache-Control","no-store").json({success:true,...options});}catch(e){return errorResponse(res,e);}}
-function serverProfilePayload(body={}){
+function serverProfilePayload(body={}, options={}){
+ const allowClear=options.allowClear===true;
  const textFields={hotspotAddress:64,dnsName:255,htmlDirectory:255,htmlDirectoryOverride:255,httpProxy:64,smtpServer:64,macAuthPassword:255,httpCookieLifetime:64,sslCertificate:255,trialUptimeLimit:64,trialUptimeReset:64,trialUserProfile:100,radiusDefaultDomain:255,radiusLocationId:255,radiusLocationName:255,radiusMacFormat:64,radiusInterimUpdate:64,nasPortType:64,rateLimit:128};
  const payload={};
- for(const [key,max] of Object.entries(textFields)){if(!Object.prototype.hasOwnProperty.call(body,key))continue;const value=key==="macAuthPassword"?String(body[key]??"").slice(0,max):clean(body[key],max);if(value!==""&&!(key==="sslCertificate"&&value.toLowerCase()==="none"))payload[key]=value;}
+ for(const [key,max] of Object.entries(textFields)){if(!Object.prototype.hasOwnProperty.call(body,key))continue;const value=key==="macAuthPassword"?String(body[key]??"").slice(0,max):clean(body[key],max);if(key==="sslCertificate"&&(value===""||value.toLowerCase()==="none")){if(allowClear)payload[key]="none";continue;}if(value!==""||allowClear)payload[key]=value;}
  if(Array.isArray(body.loginBy))payload.loginBy=body.loginBy;
  for(const key of ["splitUserDomain","useRadius","radiusAccounting"])if(Object.prototype.hasOwnProperty.call(body,key))payload[key]=booleanValue(body[key]);
  return payload;
 }
 async function createServerProfile(req,res){try{const body=req.body&&typeof req.body==="object"?req.body:{},name=clean(body.name,100);if(!name||name.toLowerCase()==="default")return res.status(400).json({success:false,message:"Choose a custom name; the built-in default profile cannot be created."});const profile=await mikrotikService.createHotspotServerProfile({name,...serverProfilePayload(body)});return res.status(201).json({success:true,message:"Hotspot server profile created on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
-async function updateServerProfile(req,res){try{const id=clean(req.params?.id,100),body=req.body&&typeof req.body==="object"?req.body:{};if(!id)return res.status(400).json({success:false,message:"Hotspot server profile ID is required."});const profile=await mikrotikService.updateHotspotServerProfile(id,serverProfilePayload(body));return res.json({success:true,message:"Hotspot server profile updated on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
+async function updateServerProfile(req,res){try{const id=clean(req.params?.id,100),body=req.body&&typeof req.body==="object"?req.body:{};if(!id)return res.status(400).json({success:false,message:"Hotspot server profile ID is required."});const profile=await mikrotikService.updateHotspotServerProfile(id,serverProfilePayload(body,{allowClear:true}));return res.json({success:true,message:"Hotspot server profile updated on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
 // Panel is the master for Hotspot profiles: the list is built from panel
 // metadata first. The router is only merged in best-effort, so the panel
 // keeps listing saved profiles while MikroTik is offline.

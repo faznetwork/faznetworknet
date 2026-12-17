@@ -57,7 +57,7 @@ test("backfill + polish wiring", () => {
   const init = fs.readFileSync(path.join(__dirname, "..", "db", "init.js"), "utf8");
   assert.match(init, /backfill:backup:/);
   const admin = fs.readFileSync(path.join(__dirname, "..", "views", "admin.ejs"), "utf8");
-  assert.match(admin, /rbac-sidebar\.js\?v=save-fix-20261217/);
+  assert.match(admin, /rbac-sidebar\.js\?v=phase2-dirty-20261217/);
   const app = fs.readFileSync(path.join(__dirname, "..", "public", "js", "admin-app.js"), "utf8");
   assert.match(app, /customerImportFileError/);
   const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "faz-tokens.css"), "utf8");

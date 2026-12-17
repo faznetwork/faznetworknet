@@ -54,14 +54,14 @@ test('accounts tabs sync hash for sidebar active state and browser back', () => 
   const js = read('public/js/accounts.js');
   assert.ok(js.includes('history.pushState(null, "", "#" + tab)'));
   assert.ok(js.includes('addEventListener("hashchange"'));
-  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=dirty-save-20261217'));
+  assert.ok(read('views/accounts.ejs').includes('/js/accounts.js?v=phase2-dirty-20261217'));
 });
 
 test('rbac sidebar: admin role keeps Accounts menu, matched by data-key', () => {
   const js = read('public/js/rbac-sidebar.js');
   assert.ok(js.includes("'accounts'"), 'accounts in admin allowed keys');
   assert.ok(js.includes('allowedTopMenuKeys.has(menuKey)'));
-  assert.ok(read('views/admin.ejs').includes('/js/rbac-sidebar.js?v=save-fix-20261217'));
+  assert.ok(read('views/admin.ejs').includes('/js/rbac-sidebar.js?v=phase2-dirty-20261217'));
 });
 
 test('live-logs css scoped to console, cannot restyle shell body', () => {

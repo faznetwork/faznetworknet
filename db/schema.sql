@@ -2123,6 +2123,7 @@ CREATE TABLE IF NOT EXISTS invoice_lines (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS idx_invoice_lines_invoice ON invoice_lines (tenant_id, invoice_id);
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount_cents BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS channel VARCHAR(20) NOT NULL DEFAULT 'cash';
 
 -- PR2: double-entry accounting core (GL). Amounts integer cents, entries
 -- balanced + idempotent on (tenant, source_type, source_id).

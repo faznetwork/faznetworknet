@@ -1674,15 +1674,16 @@ class MikroTikService {
       radiusMacFormat:"radius-mac-format",radiusInterimUpdate:"radius-interim-update",
       nasPortType:"nas-port-type",rateLimit:"rate-limit"
     };
+    const allowBlank=context.allowBlank===true;
     for(const [input,key] of Object.entries(fields)){
       if(["trialUserProfile","radiusDefaultDomain","radiusLocationId","radiusLocationName","radiusMacFormat","radiusInterimUpdate","nasPortType"].includes(input))continue;
       if(!Object.prototype.hasOwnProperty.call(data,input))continue;
       const value=this._str(data[input]).trim();
-      if(input==="sslCertificate"&&value.toLowerCase()==="none")continue;
+      if(input==="sslCertificate"&&value.toLowerCase()==="none"){if(allowBlank)put(key,"none");continue;}
       if(input==="rateLimit"&&value.length>128)throw Object.assign(new Error("Rate Limit is too long."),{statusCode:400});
-      put(key,value);
+      put(key,value,allowBlank);
     }
-    if(activeLoginBy.includes("mac")&&Object.prototype.hasOwnProperty.call(data,"macAuthPassword"))put("mac-auth-password",this._str(data.macAuthPassword));
+    if(activeLoginBy.includes("mac")&&Object.prototype.hasOwnProperty.call(data,"macAuthPassword"))put("mac-auth-password",this._str(data.macAuthPassword),allowBlank);
     if(Object.prototype.hasOwnProperty.call(data,"splitUserDomain"))put("split-user-domain",data.splitUserDomain===true?"yes":"no");
 
     const useRadius=Object.prototype.hasOwnProperty.call(data,"useRadius")?data.useRadius===true:context.useRadius===true;
@@ -1691,7 +1692,7 @@ class MikroTikService {
       for(const input of ["radiusDefaultDomain","radiusLocationId","radiusLocationName","radiusMacFormat","radiusInterimUpdate","nasPortType"]){
         if(!Object.prototype.hasOwnProperty.call(data,input))continue;
         const key=fields[input],value=this._str(data[input]).trim();
-        put(key,input==="radiusInterimUpdate"?timeValue(value,"Interim Update",true):value);
+        put(key,input==="radiusInterimUpdate"?timeValue(value,"Interim Update",true):value,allowBlank);
       }
       if(Object.prototype.hasOwnProperty.call(data,"radiusAccounting"))put("radius-accounting",data.radiusAccounting===true?"yes":"no");
     }
@@ -1699,9 +1700,12 @@ class MikroTikService {
     if(activeLoginBy.includes("trial")){
       const limit=timeValue(data.trialUptimeLimit,"Trial Uptime Limit"),reset=timeValue(data.trialUptimeReset,"Trial Uptime Reset");
       if(limit&&reset)put("trial-uptime",limit+"/"+reset);
-      if(Object.prototype.hasOwnProperty.call(data,"trialUserProfile"))put("trial-user-profile",data.trialUserProfile);
+      if(Object.prototype.hasOwnProperty.call(data,"trialUserProfile"))put("trial-user-profile",data.trialUserProfile,allowBlank);
     }
-    return this._writeParams(values).filter(parameter=>{
+    const entries=allowBlank
+      ? Object.entries(values).filter(([,value])=>value!==undefined&&value!==null).map(([key,value])=>"="+key+"="+value)
+      : this._writeParams(values);
+    return entries.filter(parameter=>{
       const key=/^=([^=]+)=/.exec(parameter)?.[1];
       return key===".id"||HOTSPOT_SERVER_PROFILE_PROPERTIES.has(key);
     });
@@ -1729,7 +1733,7 @@ class MikroTikService {
       if(!item||!item[".id"])throw Object.assign(new Error("Hotspot server profile was not found on MikroTik."),{statusCode:404});
       if(this._str(item.name).trim().toLowerCase()==="default")throw Object.assign(new Error("The built-in default Hotspot server profile is protected."),{statusCode:400});
       const loginBy=Object.prototype.hasOwnProperty.call(data||{},"loginBy")?this._normalizeHotspotServerLoginBy(data.loginBy):this._str(item["login-by"]);
-      const params=this._hotspotServerProfileParams(data,{".id":item[".id"]},{loginBy,useRadius:Object.prototype.hasOwnProperty.call(data||{},"useRadius")?data.useRadius===true:this._bool(item["use-radius"])});
+      const params=this._hotspotServerProfileParams(data,{".id":item[".id"]},{loginBy,allowBlank:true,useRadius:Object.prototype.hasOwnProperty.call(data||{},"useRadius")?data.useRadius===true:this._bool(item["use-radius"])});
       await connection.write("/ip/hotspot/profile/set",params);
       return {id:this._str(item[".id"]),name:this._str(item.name),...this._hotspotServerProfileResult(data,loginBy)};
     });

@@ -192,6 +192,7 @@
     finally{button.disabled=false;}
   });
   }
+  const hadSupportLoader=typeof window.loadSupportTickets==='function';
   if(typeof window.loadSupportTickets!=='function') window.loadSupportTickets=async function(){
     if(typeof window.switchView==='function')window.switchView('support-tickets');
     const tbody=document.getElementById('rbacTicketsBody');
@@ -255,26 +256,30 @@
   document.getElementById('auditPrevBtn')?.addEventListener('click',()=>window.loadAuditLogs(Math.max(1,auditPage-1)));
   document.getElementById('auditNextBtn')?.addEventListener('click',()=>window.loadAuditLogs(Math.min(auditTotalPages,auditPage+1)));
   async function totpApi(path,body){const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||'Request failed');return d;}
-  window.loadTotpStatus=async function(){const el=document.getElementById('totpStatusText');if(!el)return;try{const d=await totpApi('/api/admin/security/2fa/status');el.textContent=(d.enabled?'2FA is enabled':'2FA is not enabled')+' · Policy: '+d.policy+(d.enabled?' · Backup codes left: '+d.backupCodesRemaining:'');const sel=document.getElementById('totpPolicySelect');if(sel)sel.value=d.policy;}catch(e){el.textContent=e.message;}};
-  document.getElementById('totpSetupBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{const d=await totpApi('/api/admin/security/2fa/setup',{});document.getElementById('totpQrWrap').innerHTML='<img alt="2FA QR" width="140" height="140" src="'+d.qrDataUrl+'">';out.textContent='Scan the QR, then enter the 6-digit code. Secret: '+d.secret;}catch(e){out.textContent=e.message;}});
-  document.getElementById('totpEnableBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{const d=await totpApi('/api/admin/security/2fa/verify-enable',{code:document.getElementById('totpCodeInput').value});out.innerHTML='<strong>Save these backup codes now; each works once:</strong><br><code>'+esc((d.backupCodes||[]).join('  '))+'</code>';window.loadTotpStatus();}catch(e){out.textContent=e.message;}});
-  document.getElementById('totpDisableBtn')?.addEventListener('click',async()=>{const out=document.getElementById('totpResult');try{await totpApi('/api/admin/security/2fa/disable',{code:document.getElementById('totpCodeInput').value});out.textContent='2FA disabled.';window.loadTotpStatus();}catch(e){out.textContent=e.message;}});
-  document.getElementById('totpPolicySelect')?.addEventListener('change',async e=>{try{await totpApi('/api/admin/security/2fa/policy',{policy:e.target.value});window.loadTotpStatus();}catch(err){window.alert(err.message);}});
+  let lastTotpPolicy='';
+  window.loadTotpStatus=async function(){const el=document.getElementById('totpStatusText');if(!el)return;try{const d=await totpApi('/api/admin/security/2fa/status');el.textContent=(d.enabled?'2FA is enabled':'2FA is not enabled')+' · Policy: '+d.policy+(d.enabled?' · Backup codes left: '+d.backupCodesRemaining:'');const sel=document.getElementById('totpPolicySelect');if(sel){sel.value=d.policy;lastTotpPolicy=d.policy;}}catch(e){el.textContent=e.message;}};
+  document.getElementById('totpSetupBtn')?.addEventListener('click',async e=>{const btn=e.currentTarget,out=document.getElementById('totpResult');const run=async()=>{try{const d=await totpApi('/api/admin/security/2fa/setup',{});document.getElementById('totpQrWrap').innerHTML='<img alt="2FA QR" width="140" height="140" src="'+d.qrDataUrl+'">';out.textContent='Scan the QR, then enter the 6-digit code. Secret: '+d.secret;}catch(err){out.textContent=err.message;}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Setting up…'});return run();});
+  document.getElementById('totpEnableBtn')?.addEventListener('click',async e=>{const btn=e.currentTarget,out=document.getElementById('totpResult');const run=async()=>{try{const d=await totpApi('/api/admin/security/2fa/verify-enable',{code:document.getElementById('totpCodeInput').value});out.innerHTML='<strong>Save these backup codes now; each works once:</strong><br><code>'+esc((d.backupCodes||[]).join('  '))+'</code>';window.loadTotpStatus();}catch(err){out.textContent=err.message;}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Verifying…'});return run();});
+  document.getElementById('totpDisableBtn')?.addEventListener('click',async e=>{const btn=e.currentTarget,out=document.getElementById('totpResult');const run=async()=>{try{await totpApi('/api/admin/security/2fa/disable',{code:document.getElementById('totpCodeInput').value});out.textContent='2FA disabled.';window.loadTotpStatus();}catch(err){out.textContent=err.message;}};if(window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Disabling…'});return run();});
+  document.getElementById('totpPolicySelect')?.addEventListener('change',async e=>{const sel=e.target,prev=lastTotpPolicy;sel.disabled=true;try{await totpApi('/api/admin/security/2fa/policy',{policy:sel.value});lastTotpPolicy=sel.value;await window.loadTotpStatus();}catch(err){if(prev)sel.value=prev;else window.loadTotpStatus();window.alert(err.message);}finally{sel.disabled=false;}});
   const ticketForm=document.getElementById('rbacTicketForm');
-  if(ticketForm)ticketForm.addEventListener('submit',async event=>{
-    event.preventDefault();
-    const result=document.getElementById('rbacTicketResult'),button=document.getElementById('rbacTicketSubmit');
-    result.className='small text-muted';result.textContent='Creating ticket…';button.disabled=true;
-    try{
-      const payload=Object.fromEntries(new FormData(ticketForm).entries());
-      if(!payload.assigned_to_user_id)payload.assigned_to_user_id=null;
-      const response=await fetch('/api/admin/security/tickets',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
-      const data=await response.json();
-      if(!response.ok||!data.success)throw new Error(data.message||'Unable to create ticket.');
-      result.className='small text-success';result.textContent='Ticket #'+data.ticket.id+' created.';ticketForm.reset();
-      await window.loadSupportTickets();
-    }catch(error){result.className='small text-danger';result.textContent=error.message;}
-    finally{button.disabled=false;}
-  });
+  if(!hadSupportLoader&&ticketForm&&!ticketForm.dataset.supportSubmitBound){
+    ticketForm.dataset.supportSubmitBound='1';
+    ticketForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const result=document.getElementById('rbacTicketResult'),button=document.getElementById('rbacTicketSubmit');
+      result.className='small text-muted';result.textContent='Creating ticket…';button.disabled=true;
+      try{
+        const payload=Object.fromEntries(new FormData(ticketForm).entries());
+        if(!payload.assigned_to_user_id)payload.assigned_to_user_id=null;
+        const response=await fetch('/api/admin/security/tickets',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
+        const data=await response.json();
+        if(!response.ok||!data.success)throw new Error(data.message||'Unable to create ticket.');
+        result.className='small text-success';result.textContent='Ticket #'+data.ticket.id+' created.';ticketForm.reset();
+        await window.loadSupportTickets();
+      }catch(error){result.className='small text-danger';result.textContent=error.message;}
+      finally{button.disabled=false;}
+    });
+  }
 
 })();

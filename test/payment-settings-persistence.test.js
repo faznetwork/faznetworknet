@@ -25,7 +25,8 @@ test("MFS numbers are saved in one PostgreSQL transaction and invalidate the set
  assert.match(controller,/data:normalized,accounts:normalized/);
 });
 
-test("payment form save handlers do not immediately reload stale settings over the edited fields",()=>{
- assert.match(admin,/hotspotWebhookSettingsLoaded=true;if\(document\.getElementById\('paymentWebhookSecret'\)\)document\.getElementById\('paymentWebhookSecret'\)\.value='';/);
+test("payment form save handlers refresh from saved server state without leaving stale values",()=>{
+ assert.match(admin,/document\.getElementById\('generalWebhookSecret'\)\.value=''/);
+ assert.match(admin,/const accounts=saved\?\.data\|\|saved\?\.accounts\|\|\{\};/);
  assert.match(admin,/generalSettingsLoaded=true;/);
 });

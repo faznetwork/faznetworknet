@@ -187,10 +187,10 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(mt, /createTempDstNat/);
   assert.match(mt, /faz-temp-forward:/);
   const profile = read("views/customer-profile.ejs");
-  assert.match(profile, /router-remote\.js\?v=manage-router-clean-20261217/);
+  assert.match(profile, /router-remote\.js\?v=phase2-dirty-20261217/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
-  assert.match(admin, /admin-app\.js\?v=dirty-save-20261217/);
+  assert.match(admin, /admin-app\.js\?v=phase2-dirty-20261217/);
   const en = JSON.parse(read("public/locales/en.json"));
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.equal(Object.keys(en).length, Object.keys(bn).length);
@@ -359,7 +359,7 @@ test("no port responds: clear 409 with live IP; offline disabled state", async (
     (err) => err.code === "CUSTOMER_OFFLINE");
   const js = read("public/js/router-remote.js");
   assert.match(js, /accessBtn\.disabled = !online/);
-  assert.match(js, /tempBtn\.disabled = !online/);
+  assert.doesNotMatch(js, /tempLinkModal|tempLinkBtn/);
   assert.match(js, /router_remote_no_port/);
   assert.match(js, /win\.close\(\)/);
   assert.match(js, /router_remote_lan_hint/);
@@ -392,16 +392,13 @@ test("temp link: random unused public port, detected target port", async () => {
   assert.equal(created[0].targetPort, 8888);
 });
 
-test("UI: top action buttons + temp modal, no bottom card section", () => {
+test("UI: top action buttons without dead temp modal or bottom card section", () => {
   const js = read("public/js/router-remote.js");
   assert.match(js, /customer360-action-dock/);
   assert.match(js, /accessRouterBtn/);
-  assert.match(js, /tempLinkBtn/);
   assert.match(js, /access_via_remote_management/);
   assert.match(js, /manage_customer_router/);
-  assert.match(js, /tempLinkModal/);
-  assert.match(js, /router_remote_close_now/);
-  assert.match(js, /router_remote_not_configured/);
+  assert.doesNotMatch(js, /tempLinkModal|tempLinkBtn/);
   assert.doesNotMatch(js, /routerRemoteCard/);
   assert.doesNotMatch(js, /Save remote settings|router_remote_save"/);
   const profile = read("views/customer-profile.ejs");

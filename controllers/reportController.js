@@ -123,7 +123,7 @@ async function expenses(req,res){try{
  if(to){rowParams.push(to);rowWhere.push("date <= $"+rowParams.length+"::date");}
  if(category&&category.toLowerCase()!=="all"){rowParams.push(category);rowWhere.push("LOWER(category)=LOWER($"+rowParams.length+")");}
  const [rows,summary,collection]=await Promise.all([
- db.query("SELECT id,title,category,amount,COALESCE(vat_amount_cents,0)::bigint AS vat_amount_cents,date,notes,created_at,created_by FROM expenses WHERE "+rowWhere.join(" AND ")+" ORDER BY date DESC,id DESC",rowParams),
+ db.query("SELECT id,title,category,amount,COALESCE(vat_amount_cents,0)::bigint AS vat_amount_cents,COALESCE(channel,'cash') AS channel,date,notes,created_at,created_by FROM expenses WHERE "+rowWhere.join(" AND ")+" ORDER BY date DESC,id DESC",rowParams),
  db.query("SELECT COALESCE(SUM(amount) FILTER(WHERE date>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::date AND date<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::date),0)::numeric(14,2) month_expense,COALESCE(SUM(amount),0)::numeric(14,2) all_expenses FROM expenses WHERE tenant_id=$1",[tid]),
  db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE tenant_id=$1 AND LOWER(status) IN ('processed','paid') AND matched_username IS NOT NULL AND amount > 0 AND COALESCE(claim_flow,'') <> 'wallet' AND COALESCE(trx_id,'') NOT LIKE 'WALLET-%' AND created_at>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka' AND created_at<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'",[tid])]);
  res.json({success:true,filters:{from,to,category:category||"all"},rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:Number((money(collection.rows[0].total)-money(summary.rows[0].month_expense)).toFixed(2))}});
@@ -133,7 +133,7 @@ async function addExpense(req,res){try{
  const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100),vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100)),channel=clean(req.body.channel||"cash",20).toLowerCase();
  if(!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Title, category, positive amount and valid date are required."});
  if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,tid]);
+ const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,channel,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,channel,tid]);
  void glService.postSafely(glService.expenseEntry({tenantId:tid,sourceId:"expense:"+r.rows[0].id,amount,category,entryDate:date,memo:title,postedBy:by,vatCents,channel}));
  clearGlCache();
  res.status(201).json({success:true,expense:r.rows[0]});
@@ -143,7 +143,7 @@ async function updateExpense(req,res){try{
  const id=Number(req.params.id),title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),channel=clean(req.body.channel||"cash",20).toLowerCase();
  if(!Number.isSafeInteger(id)||id<1||!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Valid expense fields are required."});
  if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6 WHERE id=$7 AND tenant_id=$8 RETURNING *",[title,category,amount,date,notes||null,vatCents,id,tid]);
+ const vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6,channel=$7 WHERE id=$8 AND tenant_id=$9 RETURNING *",[title,category,amount,date,notes||null,vatCents,channel,id,tid]);
  if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
  clearGlCache();
  void (async()=>{const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-edit"}).catch(()=>{});await glService.postSafely({...glService.expenseEntry({tenantId:tid,sourceId:"expense:"+id+":"+Date.now(),amount,category,entryDate:date,memo:title,postedBy:"expense-edit",vatCents,channel})});clearGlCache();})();

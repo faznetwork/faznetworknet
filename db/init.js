@@ -1689,7 +1689,8 @@ async function syncInvoiceVatTables() {
         quantity NUMERIC(10,2) NOT NULL DEFAULT 1, unit_cents BIGINT NOT NULL DEFAULT 0, subtotal_cents BIGINT NOT NULL DEFAULT 0,
         tax_rate_bp INTEGER NOT NULL DEFAULT 0, vat_cents BIGINT NOT NULL DEFAULT 0, total_cents BIGINT NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
-      "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount_cents BIGINT NOT NULL DEFAULT 0"
+      "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount_cents BIGINT NOT NULL DEFAULT 0",
+      "ALTER TABLE expenses ADD COLUMN IF NOT EXISTS channel VARCHAR(20) NOT NULL DEFAULT 'cash'"
     ]) await db.query(sql);
   } catch (error) { result.error = error.message; console.warn("[Database] Invoice/VAT sync failed:", error.message); }
   return result;

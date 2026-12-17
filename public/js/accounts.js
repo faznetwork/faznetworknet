@@ -89,13 +89,18 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
     filtersEl.innerHTML =
       '<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" id="accBackfill">' +
       esc(t("accounts_backfill", "Backfill from payments & expenses")) + "</button>";
-    document.getElementById("accBackfill").onclick = async (ev) => {
-      ev.target.disabled = true;
-      try {
-        const r = await api("/api/accounts/backfill", { method: "POST", body: "{}" });
-        alert(t("accounts_backfill_done", "Backfill done") + ": " + r.payments + " / " + r.expenses);
-        dashboard(renderSeq).catch(fail);
-      } catch (e) { alert(e.message); ev.target.disabled = false; }
+    document.getElementById("accBackfill").onclick = (ev) => {
+      const btn = ev.currentTarget || ev.target;
+      const run = async () => {
+        try {
+          const r = await api("/api/accounts/backfill", { method: "POST", body: "{}" });
+          alert(t("accounts_backfill_done", "Backfill done") + ": " + r.payments + " / " + r.expenses);
+          dashboard(renderSeq).catch(fail);
+        } catch (e) { alert(e.message); }
+      };
+      return window.FazDirtySave && window.FazDirtySave.runAction
+        ? window.FazDirtySave.runAction(btn, run, { busyLabel: t("saving", "Working…") })
+        : run();
     };
     const { dashboard: d } = await api("/api/accounts/dashboard");
     if (seq !== renderSeq) return;
@@ -208,6 +213,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
 
   /* 3. Expenses (Standalone Expense Sheet with VAT preservation + CSV) */
   let reloadExpenses = null;
+  let expenseDirtyApi = null;
   function openExpenseModal(row) {
     const form = document.getElementById("accExpenseForm");
     if (!form) return;
@@ -222,47 +228,70 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
       catEl.appendChild(opt);
     }
     catEl.value = catVal;
-    document.getElementById("accExpChannel").value = "cash";
+    const chEl = document.getElementById("accExpChannel");
+    const savedChannel = String(row?.channel || row?.paid_from || "cash").trim().toLowerCase() || "cash";
+    if (chEl) {
+      if (![...chEl.options].some((o) => o.value.toLowerCase() === savedChannel)) {
+        const opt = document.createElement("option");
+        opt.value = savedChannel;
+        opt.textContent = savedChannel.charAt(0).toUpperCase() + savedChannel.slice(1);
+        chEl.appendChild(opt);
+      }
+      chEl.value = [...chEl.options].find((o) => o.value.toLowerCase() === savedChannel)?.value || "cash";
+    }
     document.getElementById("accExpAmount").value = row?.amount || "";
     document.getElementById("accExpVat").value = row && row.vat_amount_cents ? (Number(row.vat_amount_cents) / 100).toFixed(2) : "0";
     document.getElementById("accExpDate").value = row?.date ? String(row.date).slice(0, 10) : dhakaToday();
     document.getElementById("accExpNotes").value = row?.notes || "";
     document.getElementById("accExpenseModalTitle").textContent = row ? t("edit_expense", "Edit Expense") : t("add_expenses", "Add Expense");
+    if (expenseDirtyApi) {
+      expenseDirtyApi.setMode(row ? "edit" : "create", esc(t("save_expense", "Save Expense")));
+      expenseDirtyApi.refreshBaseline();
+    }
     if (window.bootstrap && window.bootstrap.Modal) {
       window.bootstrap.Modal.getOrCreateInstance(document.getElementById("accExpenseModal")).show();
     }
   }
   const expForm = document.getElementById("accExpenseForm");
   if (expForm) {
-    expForm.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const btn = document.getElementById("accExpSaveBtn");
-      if (btn) btn.disabled = true;
-      try {
-        const id = document.getElementById("accExpId").value;
-        const body = {
-          title: document.getElementById("accExpTitle").value,
-          category: document.getElementById("accExpCategory").value,
-          channel: document.getElementById("accExpChannel").value,
-          amount: document.getElementById("accExpAmount").value,
-          vatAmount: document.getElementById("accExpVat").value || 0,
-          date: document.getElementById("accExpDate").value,
-          notes: document.getElementById("accExpNotes").value
-        };
-        await api("/api/reports/expenses" + (id ? "/" + encodeURIComponent(id) : ""), {
-          method: id ? "PUT" : "POST",
-          body: JSON.stringify(body)
-        });
-        if (window.bootstrap && window.bootstrap.Modal) {
-          window.bootstrap.Modal.getInstance(document.getElementById("accExpenseModal"))?.hide();
-        }
-        if (typeof reloadExpenses === "function") await reloadExpenses(renderSeq);
-      } catch (e) {
-        alert(e.message);
-      } finally {
-        if (btn) btn.disabled = false;
+    const submitExpense = async () => {
+      if (!expForm.reportValidity()) throw new Error("Please complete all required expense fields.");
+      const id = document.getElementById("accExpId").value;
+      const body = {
+        title: document.getElementById("accExpTitle").value,
+        category: document.getElementById("accExpCategory").value,
+        channel: document.getElementById("accExpChannel").value,
+        amount: document.getElementById("accExpAmount").value,
+        vatAmount: document.getElementById("accExpVat").value || 0,
+        date: document.getElementById("accExpDate").value,
+        notes: document.getElementById("accExpNotes").value
+      };
+      await api("/api/reports/expenses" + (id ? "/" + encodeURIComponent(id) : ""), {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body)
+      });
+      if (window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getInstance(document.getElementById("accExpenseModal"))?.hide();
       }
-    });
+      if (typeof reloadExpenses === "function") await reloadExpenses(renderSeq);
+    };
+    const expSaveBtn = document.getElementById("accExpSaveBtn");
+    if (window.FazDirtySave && expSaveBtn) {
+      expenseDirtyApi = window.FazDirtySave.attach({
+        container: expForm,
+        button: expSaveBtn,
+        mode: "create",
+        onSave: submitExpense
+      });
+    } else {
+      expForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (expSaveBtn) expSaveBtn.disabled = true;
+        try { await submitExpense(); }
+        catch (e) { alert(e.message); }
+        finally { if (expSaveBtn) expSaveBtn.disabled = false; }
+      });
+    }
   }
 
   async function expenses(seq) {
@@ -319,10 +348,15 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
         b.onclick = () => openExpenseModal((d.rows || []).find((x) => Number(x.id) === Number(b.dataset.expEdit)));
       });
       content.querySelectorAll("[data-exp-del]").forEach((b) => {
-        b.onclick = async () => {
+        b.onclick = () => {
           if (!confirm(t("accounts_delete_expense_confirm", "Delete this expense record?"))) return;
-          try { await api("/api/reports/expenses/" + encodeURIComponent(b.dataset.expDel), { method: "DELETE" }); await load(renderSeq); }
-          catch (e) { alert(e.message); }
+          const run = async () => {
+            try { await api("/api/reports/expenses/" + encodeURIComponent(b.dataset.expDel), { method: "DELETE" }); await load(renderSeq); }
+            catch (e) { alert(e.message); }
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? window.FazDirtySave.runAction(b, run, { busyLabel: "" })
+            : run();
         };
       });
     };
@@ -400,31 +434,39 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
       content.innerHTML = formHtml + staffTable + ledgerTable;
       const form = document.getElementById("hoForm");
       if (form) {
-        form.onsubmit = async (ev) => {
+        form.onsubmit = (ev) => {
           ev.preventDefault();
           const btn = document.getElementById("hoSubmit");
-          if (btn) btn.disabled = true;
-          try {
-            await api("/api/reports/cash-handovers", {
-              method: "POST",
-              body: JSON.stringify({
-                staffUserId: document.getElementById("hoStaff").value,
-                amount: document.getElementById("hoAmount").value,
-                handoverDate: document.getElementById("hoDate").value,
-                paymentMethod: document.getElementById("hoMethod").value,
-                referenceNote: document.getElementById("hoNote").value
-              })
-            });
-            await load(renderSeq);
-          } catch (e) { alert(e.message); if (btn) btn.disabled = false; }
+          const run = async () => {
+            try {
+              await api("/api/reports/cash-handovers", {
+                method: "POST",
+                body: JSON.stringify({
+                  staffUserId: document.getElementById("hoStaff").value,
+                  amount: document.getElementById("hoAmount").value,
+                  handoverDate: document.getElementById("hoDate").value,
+                  paymentMethod: document.getElementById("hoMethod").value,
+                  referenceNote: document.getElementById("hoNote").value
+                })
+              });
+              await load(renderSeq);
+            } catch (e) { alert(e.message); }
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? window.FazDirtySave.runAction(btn, run, { busyLabel: t("saving", "Saving…") })
+            : run();
         };
       }
       content.querySelectorAll("[data-ho-verify]").forEach((b) => {
-        b.onclick = async () => {
+        b.onclick = () => {
           if (!confirm(t("accounts_verify_confirm", "Verify and settle this cash handover?"))) return;
-          b.disabled = true;
-          try { await api("/api/reports/cash-handovers/" + encodeURIComponent(b.dataset.hoVerify) + "/verify", { method: "POST", body: "{}" }); await load(renderSeq); }
-          catch (e) { alert(e.message); b.disabled = false; }
+          const run = async () => {
+            try { await api("/api/reports/cash-handovers/" + encodeURIComponent(b.dataset.hoVerify) + "/verify", { method: "POST", body: "{}" }); await load(renderSeq); }
+            catch (e) { alert(e.message); }
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? window.FazDirtySave.runAction(b, run, { busyLabel: "Verifying…" })
+            : run();
         };
       });
     };
@@ -520,23 +562,26 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
       const taxForm = document.getElementById("accTaxForm");
       if (taxForm) {
         const recalcBtn = document.getElementById("accVatRecalc");
-        if (recalcBtn) recalcBtn.onclick = async () => {
-          const msg = document.getElementById("accTaxMsg");
-          recalcBtn.disabled = true;
-          if (msg) { msg.className = "small text-secondary"; msg.textContent = "Recalculating…"; }
-          try {
-            const res = await api("/api/reports/vat-return/recalculate", { method: "POST", body: "{}" });
-            taxSettingsCache = null;
-            await load(renderSeq);
-            const msgAfter = document.getElementById("accTaxMsg");
-            if (msgAfter) {
-              msgAfter.className = "small text-success fw-semibold";
-              msgAfter.textContent = "Recalculated " + Number(res.invoicesUpdated ?? res.updated ?? 0) + " invoice(s) & " + Number(res.glUpdated ?? res.glAdjusted ?? 0) + " GL entry(s).";
+        if (recalcBtn) recalcBtn.onclick = () => {
+          const run = async () => {
+            const msg = document.getElementById("accTaxMsg");
+            if (msg) { msg.className = "small text-secondary"; msg.textContent = "Recalculating…"; }
+            try {
+              const res = await api("/api/reports/vat-return/recalculate", { method: "POST", body: "{}" });
+              taxSettingsCache = null;
+              await load(renderSeq);
+              const msgAfter = document.getElementById("accTaxMsg");
+              if (msgAfter) {
+                msgAfter.className = "small text-success fw-semibold";
+                msgAfter.textContent = "Recalculated " + Number(res.invoicesUpdated ?? res.updated ?? 0) + " invoice(s) & " + Number(res.glUpdated ?? res.glAdjusted ?? 0) + " GL entry(s).";
+              }
+            } catch (e) {
+              if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Recalculate failed."; }
             }
-          } catch (e) {
-            if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Recalculate failed."; }
-            recalcBtn.disabled = false;
-          }
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? window.FazDirtySave.runAction(recalcBtn, run, { busyLabel: "Recalculating…" })
+            : run();
         };
         const saveTaxSettings = async () => {
           const saved = await api("/api/settings/tax", {
@@ -590,10 +635,15 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
           esc(money(e.total_cents)),
           '<button type="button" class="btn btn-sm btn-outline-danger" data-reverse="' + e.id + '">' + esc(t("accounts_reverse", "Reverse")) + "</button>"
         ]));
-      content.querySelectorAll("[data-reverse]").forEach((b) => b.onclick = async () => {
+      content.querySelectorAll("[data-reverse]").forEach((b) => b.onclick = () => {
         if (!confirm(t("accounts_reverse_confirm", "Post a reversing entry for this journal entry?"))) return;
-        try { await api("/api/accounts/journal/" + b.dataset.reverse + "/reverse", { method: "POST", body: "{}" }); load(renderSeq); }
-        catch (e) { alert(e.message); }
+        const run = async () => {
+          try { await api("/api/accounts/journal/" + b.dataset.reverse + "/reverse", { method: "POST", body: "{}" }); await load(renderSeq); }
+          catch (e) { alert(e.message); }
+        };
+        return window.FazDirtySave && window.FazDirtySave.runAction
+          ? window.FazDirtySave.runAction(b, run, { busyLabel: "Reversing…" })
+          : run();
       });
     };
     document.getElementById("accApply").onclick = () => load(renderSeq).catch(fail);
@@ -667,11 +717,17 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
       content.innerHTML = table([t("accounts_period", "Period"), t("accounts_closed_by", "Closed by"), t("accounts_closed_at", "Closed at")],
         periods.map((p) => [esc(p.period_key), esc(p.closed_by || ""), esc(String(p.closed_at).slice(0, 19).replace("T", " "))]));
     };
-    document.getElementById("accClose").onclick = async () => {
+    document.getElementById("accClose").onclick = (ev) => {
+      const btn = ev.currentTarget || document.getElementById("accClose");
       const v = document.getElementById("accPeriod").value;
       if (!v || !confirm(t("accounts_close_confirm", "Close this period? It cannot be reopened."))) return;
-      try { await api("/api/accounts/periods/close", { method: "POST", body: JSON.stringify({ periodKey: v }) }); load(renderSeq); }
-      catch (e) { alert(e.message); }
+      const run = async () => {
+        try { await api("/api/accounts/periods/close", { method: "POST", body: JSON.stringify({ periodKey: v }) }); await load(renderSeq); }
+        catch (e) { alert(e.message); }
+      };
+      return window.FazDirtySave && window.FazDirtySave.runAction
+        ? window.FazDirtySave.runAction(btn, run, { busyLabel: "Closing…" })
+        : run();
     };
     await load(seq);
   }

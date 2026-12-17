@@ -66,6 +66,28 @@
       .then(function (d) { render(d.fup); })
       .catch(function (e) { status(e.message, false); });
   }
+  var fupDirtyApi = null;
+  function modalError(msg) {
+    var modalEl = $('fup360Modal');
+    if (!modalEl) return;
+    var errEl = $('fup360ModalError');
+    if (!errEl) {
+      var body = modalEl.querySelector('.modal-body');
+      if (!body) return;
+      errEl = document.createElement('div');
+      errEl.id = 'fup360ModalError';
+      errEl.className = 'alert alert-danger small mt-3 mb-0 d-none';
+      errEl.setAttribute('role', 'alert');
+      body.appendChild(errEl);
+    }
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.classList.remove('d-none');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('d-none');
+    }
+  }
   function fillModal() {
     var o = (current && current.override) || {};
     $('fup360Mode').value = o.mode || 'inherit';
@@ -75,6 +97,8 @@
     $('fup360Reset').value = o.customResetMode || 'cycle';
     $('fup360ActionMode').value = o.customActionMode === 'warn_only' ? 'warn_only' : 'throttle';
     toggleCustom();
+    modalError('');
+    if (fupDirtyApi) fupDirtyApi.refreshBaseline();
   }
   function toggleCustom() {
     var show = $('fup360Mode').value === 'custom';
@@ -91,9 +115,10 @@
     var modeSel = $('fup360Mode');
     if (modeSel) modeSel.addEventListener('change', toggleCustom);
     var saveBtn = $('fup360SaveBtn');
-    if (saveBtn) saveBtn.addEventListener('click', function () {
-      saveBtn.disabled = true;
-      api('/api/customers/' + encodeURIComponent(id) + '/fup', {
+    var modalEl = $('fup360Modal');
+    var saveFup = async function () {
+      modalError('');
+      var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup', {
         method: 'PUT',
         body: JSON.stringify({
           mode: $('fup360Mode').value,
@@ -103,31 +128,66 @@
           customResetMode: $('fup360Reset').value,
           customActionMode: $('fup360ActionMode').value,
         }),
-      }).then(function (d) {
-        var modal = window.bootstrap && bootstrap.Modal.getInstance($('fup360Modal'));
-        if (modal) modal.hide();
-        status(d.message || 'Saved.', true);
-        return load();
-      }).catch(function (e) { status(e.message, false); })
-        .finally(function () { saveBtn.disabled = false; });
-    });
+      });
+      var modal = window.bootstrap && bootstrap.Modal.getInstance($('fup360Modal'));
+      if (modal) modal.hide();
+      status(d.message || 'Saved.', true);
+      await load();
+    };
+    if (saveBtn && modalEl && window.FazDirtySave) {
+      modalError('');
+      fupDirtyApi = window.FazDirtySave.attach({
+        container: modalEl,
+        button: saveBtn,
+        mode: 'edit',
+        errorElement: '#fup360ModalError',
+        onSave: saveFup
+      });
+    } else if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveBtn.disabled = true;
+        saveFup()
+          .catch(function (e) { modalError(e.message || 'Save failed'); status(e.message, false); })
+          .finally(function () { saveBtn.disabled = false; });
+      });
+    }
     var applyBtn = $('fup360ApplyBtn');
     if (applyBtn) applyBtn.addEventListener('click', function () {
       if (!window.confirm(tr('fup_apply_confirm', 'Apply FUP now? The customer will be moved to the throttle profile and reconnected.'))) return;
+      var run = async function () {
+        try {
+          var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup/apply', { method: 'POST', body: '{}' });
+          status(d.message, true);
+          await load();
+        } catch (e) { status(e.message, false); }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) {
+        return window.FazDirtySave.runAction(applyBtn, run, {
+          busyLabel: 'Applying…',
+          restoreDisabled: function () { return !current || !current.enabled || current.throttled || current.actionMode === 'warn_only'; }
+        });
+      }
       applyBtn.disabled = true;
-      api('/api/customers/' + encodeURIComponent(id) + '/fup/apply', { method: 'POST', body: '{}' })
-        .then(function (d) { status(d.message, true); return load(); })
-        .catch(function (e) { status(e.message, false); })
-        .finally(function () { applyBtn.disabled = false; });
+      run().finally(function () { applyBtn.disabled = !current || !current.enabled || current.throttled || current.actionMode === 'warn_only'; });
     });
     var restoreBtn = $('fup360RestoreBtn');
     if (restoreBtn) restoreBtn.addEventListener('click', function () {
       if (!window.confirm(tr('fup_restore_confirm', 'Restore full speed now? The customer will be reconnected.'))) return;
+      var run = async function () {
+        try {
+          var d = await api('/api/customers/' + encodeURIComponent(id) + '/fup/restore', { method: 'POST', body: '{}' });
+          status(d.message, true);
+          await load();
+        } catch (e) { status(e.message, false); }
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) {
+        return window.FazDirtySave.runAction(restoreBtn, run, {
+          busyLabel: 'Restoring…',
+          restoreDisabled: function () { return !current || (!current.throttled && !current.manualForced); }
+        });
+      }
       restoreBtn.disabled = true;
-      api('/api/customers/' + encodeURIComponent(id) + '/fup/restore', { method: 'POST', body: '{}' })
-        .then(function (d) { status(d.message, true); return load(); })
-        .catch(function (e) { status(e.message, false); })
-        .finally(function () { restoreBtn.disabled = false; });
+      run().finally(function () { restoreBtn.disabled = !current || (!current.throttled && !current.manualForced); });
     });
   });
 })();

@@ -33,21 +33,24 @@
       c.port ? (c.protocol || "http") + ":" + c.port : null].filter(Boolean).join(" · ");
   }
   async function openRemote(c, btn) {
-    var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
+    var run = async function () {
+      var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
+      try {
+        var target = await api("/api/customers/" + encodeURIComponent(c.username) + "/router-remote/access",
+          { method: "POST", body: "{}" });
+        if (target.directUrl && win) win.location.href = target.directUrl;
+        else if (win) win.close();
+      } catch (e) { if (win) win.close(); alert(e.message); }
+    };
+    if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: t("opening", "Opening…") });
     if (btn) btn.disabled = true;
-    try {
-      var target = await api("/api/customers/" + encodeURIComponent(c.username) + "/router-remote/access",
-        { method: "POST", body: "{}" });
-      if (target.directUrl && win) win.location.href = target.directUrl;
-      else if (win) win.close();
-    } catch (e) { if (win) win.close(); alert(e.message); }
-    if (btn) btn.disabled = false;
+    try { await run(); } finally { if (btn) btn.disabled = false; }
   }
 
   /* Inline FAZ Care code panel: one flow for customer or guest code. */
   var codePanel = document.getElementById("mcrCodePanel");
   var poll = null;
-  function startCode(label, createUrl, statusUrl, stopUrl) {
+  function startCode(label, createUrl, statusUrl, stopUrl, triggerBtn) {
     clearInterval(poll);
     codePanel.classList.remove("d-none");
     codePanel.replaceChildren();
@@ -68,11 +71,15 @@
     var sessionId = null, openPath = null;
     var urlOf = function (u) { return typeof u === "function" ? u(sessionId) : u; };
     openBtn.addEventListener("click", function () { if (openPath) window.open(openPath, "_blank"); });
-    stopBtn.addEventListener("click", async function () {
-      try { await api(urlOf(stopUrl), { method: "POST", body: "{}" }); } catch (e) { alert(e.message); }
-      clearInterval(poll); codePanel.classList.add("d-none"); loadSessions();
+    stopBtn.addEventListener("click", function () {
+      var run = async function () {
+        try { await api(urlOf(stopUrl), { method: "POST", body: "{}" }); } catch (e) { alert(e.message); }
+        clearInterval(poll); codePanel.classList.add("d-none"); loadSessions();
+      };
+      if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(stopBtn, run, { busyLabel: t("stopping", "Stopping…") });
+      return run();
     });
-    (async function create() {
+    var createFn = async function () {
       try {
         var d = await api(createUrl, { method: "POST", body: "{}" });
         sessionId = d.sessionId || (d.session && d.session.id) || null;
@@ -80,7 +87,12 @@
         status.textContent = t("remote_waiting", "Waiting for customer...");
         loadSessions();
       } catch (e) { status.textContent = e.message; }
-    })();
+    };
+    if (triggerBtn && window.FazDirtySave && window.FazDirtySave.runAction) {
+      window.FazDirtySave.runAction(triggerBtn, createFn, { busyLabel: t("remote_creating_code", "Creating…") });
+    } else {
+      createFn();
+    }
     poll = setInterval(async function () {
       if (typeof statusUrl === "function" && !sessionId) return;
       try {
@@ -117,7 +129,8 @@
         startCode((c.name || "") + " · " + c.username,
           "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code",
           "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/status",
-          "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/stop");
+          "/api/customers/" + encodeURIComponent(c.username) + "/remote-app-code/stop",
+          gen);
       });
       card.appendChild(gen);
     } else {
@@ -182,11 +195,15 @@
         }
         var stop = el("button", "btn btn-sm btn-outline-danger rounded-pill", t("mcr_stop", "Stop"));
         stop.type = "button";
-        stop.addEventListener("click", async function () {
+        stop.addEventListener("click", function () {
+          var run = async function () {
+            try { await api("/api/remote-router/admin/code/" + s.id + "/stop", { method: "POST", body: "{}" }); }
+            catch (e) { alert(e.message); }
+            loadSessions();
+          };
+          if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(stop, run, { busyLabel: t("stopping", "Stopping…") });
           stop.disabled = true;
-          try { await api("/api/remote-router/admin/code/" + s.id + "/stop", { method: "POST", body: "{}" }); }
-          catch (e) { alert(e.message); }
-          loadSessions();
+          run();
         });
         actions.appendChild(stop); row.appendChild(actions); box.appendChild(row);
       });
@@ -194,12 +211,13 @@
   }
 
   if (mode === "app") {
-    document.getElementById("mcrGuestCode").addEventListener("click", function () {
+    document.getElementById("mcrGuestCode").addEventListener("click", function (ev) {
       selected.replaceChildren();
       startCode(t("mcr_guest_code", "New / Reset Router Code"),
         "/api/remote-router/admin/code",
         function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/status"; },
-        function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/stop"; });
+        function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/stop"; },
+        ev.currentTarget);
     });
     loadSessions(); setInterval(loadSessions, 10000);
   } else {
