@@ -258,7 +258,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       const warnPercent = cfg.warnPercent;
       const warnOnly = cfg.actionMode === 'warn_only';
       const throttleDue = !warnOnly && !alreadyThrottled && (pct >= 100 || cfg.manualForced);
-      const warnDue = !alreadyThrottled && pct >= warnPercent && (warnOnly || pct < 100);
+      const warnDue = !alreadyThrottled && warnOnly && pct >= warnPercent; // throttle mode: notice only at >=100 via throttleDue, never early at warnPercent
       const noticeStamp = row.fup_notice_sent_at ? new Date(row.fup_notice_sent_at).getTime() : NaN;
       const noticeInCooldown = daily && Number.isFinite(noticeStamp)
         && noticeStamp >= (deps.now ? new Date(deps.now) : new Date()).getTime() - NOTICE_COOLDOWN_DAYS * 86400000;
