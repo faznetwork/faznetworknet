@@ -222,11 +222,13 @@
   var editBtn = document.getElementById("edit");
   if (editBtn && editBtn.parentNode === dock) dock.insertBefore(manageWrap, editBtn.nextSibling);
   else dock.appendChild(manageWrap);
-  var sipWrap=el("span","d-inline-flex gap-1 ms-2");
-  var sipInput=el("input","form-control form-control-sm"); sipInput.placeholder="Static IP (Remote Address)"; sipInput.id="staticIpInput"; sipInput.style.width="180px";
-  var sipBtn=el("button","btn btn-outline-primary btn-sm","Pin Current Live IP"); sipBtn.type="button"; sipBtn.id="pinLiveIpBtn";
-  sipBtn.onclick=async function(){sipBtn.disabled=true;sipBtn.textContent="Saving…";try{var ip=sipInput.value.trim()||(state&&state.liveIp)||"";var r=await fetch("/api/customers/"+encodeURIComponent(customerId)+"/static-ip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:ip})});var d=await r.json();if(!r.ok)throw new Error(d.message||"Failed");sipInput.value=d.ip||ip;sipBtn.textContent="Saved ✓";}catch(e){alert(e.message);sipBtn.textContent="Pin Current Live IP";}sipBtn.disabled=false;};
-  sipWrap.appendChild(sipInput); sipWrap.appendChild(sipBtn); dock.appendChild(sipWrap);
+  var sipCard=el("div","card mt-3"); sipCard.id="staticIpCard";
+  sipCard.innerHTML='<div class="card-body"><h6>Static IP (Remote Address) <span class="badge bg-secondary" id="sipStatus">Dynamic</span></h6><div class="d-flex flex-wrap gap-2"><input id="staticIpInput" class="form-control" style="min-width:180px;flex:1" placeholder="e.g. 10.20.0.245"><button type="button" id="pinLiveIpBtn" class="btn btn-outline-primary" style="white-space:nowrap">Pin Current Live IP</button><button type="button" id="saveStaticIpBtn" class="btn btn-success" style="white-space:nowrap">Save Static IP</button><button type="button" id="clearStaticIpBtn" class="btn btn-outline-secondary" style="white-space:nowrap">Clear (Dynamic)</button></div></div>';
+  dock.parentNode.insertBefore(sipCard,dock.nextSibling);
+  async function sipSave(ip,btn){var o=btn.textContent;btn.disabled=true;btn.textContent="Saving…";try{var r=await fetch("/api/customers/"+encodeURIComponent(customerId)+"/static-ip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:ip})});var d=await r.json();if(!r.ok)throw new Error(d.message||"Failed");document.getElementById("staticIpInput").value=d.ip||"";document.getElementById("sipStatus").textContent=d.ip?("Static: "+d.ip):"Dynamic";btn.textContent="Saved ✓";}catch(e){alert(e.message);btn.textContent=o;}btn.disabled=false;setTimeout(function(){btn.textContent=o;},1200);}
+  document.getElementById("pinLiveIpBtn").onclick=function(){sipSave((state&&state.liveIp)||document.getElementById("staticIpInput").value.trim(),this);};
+  document.getElementById("saveStaticIpBtn").onclick=function(){sipSave(document.getElementById("staticIpInput").value.trim(),this);};
+  document.getElementById("clearStaticIpBtn").onclick=function(){sipSave("",this);};
 
 
   // Manage Router modal (dark-safe: Bootstrap body tokens, no hard-coded colours).
