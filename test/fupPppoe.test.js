@@ -57,30 +57,30 @@ test('below warn threshold: no warn, no throttle, state persisted', async () => 
   assert.ok(calls.queries.some((q) => /fup_cycle_bytes=\$1/.test(q.sql)));
 });
 
-test('at 80%: idempotent WhatsApp warn once per cycle', async () => {
+test('warn_only at 80%: idempotent WhatsApp warn once per cycle', async () => {
   const { calls, deps } = harness();
-  const r = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), deps);
+  const r = await fup.evaluateRows([baseRow({fup_action_mode:'warn_only'})], new Map([[7, 85 * GB]]), deps);
   assert.equal(r.warned, 1);
   assert.equal(calls.wa.length, 1);
-  assert.equal(calls.wa[0].event, 'fup_warning');
-  assert.ok(calls.audit.some((a) => a.action === 'FUP_WARNING'));
+  assert.equal(calls.wa[0].event, 'fup_warn_only');
+  assert.ok(calls.audit.some((a) => a.action === 'FUP_WARN_ONLY'));
   // Already warned this cycle -> no second message.
   const h2 = harness();
   const r2 = await fup.evaluateRows(
-    [baseRow({ fup_warned_at: '2026-12-19T00:00:00Z' })],
+    [baseRow({ fup_action_mode:'warn_only', fup_warned_at: '2026-12-19T00:00:00Z' })],
     new Map([[7, 90 * GB]]), h2.deps);
   assert.equal(r2.warned, 0);
   assert.equal(h2.calls.wa.length, 0);
   // Claim lost (concurrent pass) -> no message.
   const h3 = harness({ claimRows: [] });
-  const r3 = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), h3.deps);
+  const r3 = await fup.evaluateRows([baseRow({fup_action_mode:'warn_only'})], new Map([[7, 85 * GB]]), h3.deps);
   assert.equal(r3.warned, 0);
   assert.equal(h3.calls.wa.length, 0);
 });
 
 test('warn send failure releases claim for retry', async () => {
   const { calls, deps } = harness({ waResult: { success: false, skipped: true } });
-  const r = await fup.evaluateRows([baseRow()], new Map([[7, 85 * GB]]), deps);
+  const r = await fup.evaluateRows([baseRow({fup_action_mode:'warn_only'})], new Map([[7, 85 * GB]]), deps);
   assert.equal(r.warned, 0);
   assert.ok(calls.queries.some((q) => /fup_warned_at=NULL/.test(q.sql)));
 });
@@ -417,7 +417,7 @@ test('warn_only config: enabled without rate/profile; custom override wins; manu
 
 test('throttle mode messages also hide cap/GB/percent/FUP terms', async () => {
   const forbidden = /GB|%|FUP|throttl|suspend|slow|speed cut|সীমা|গতি কম|ধীর/i;
-  for (const used of [85 * GB, 100 * GB]) {
+  for (const used of [100 * GB]) {
     const { calls, deps } = harness();
     deps.companyName = 'FAZ NETWORK';
     await fup.evaluateRows([baseRow()], new Map([[7, used]]), deps);

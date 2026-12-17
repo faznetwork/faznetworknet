@@ -152,8 +152,7 @@ test("one polite notice per cycle across 80%, 100%, warn-only and manual apply",
   const d = deps(db, router, wa);
 
   await fup.evaluateRows([db.state], new Map([[7, 85 * GB]]), d);
-  assert.equal(wa.messages.length, 1);
-  assert.equal(wa.messages[0].event, "fup_warning");
+  assert.equal(wa.messages.length, 0, "no early notice before limit");
 
   const r2 = await fup.evaluateRows([db.state], new Map([[7, 100 * GB]]), d);
   assert.equal(r2.throttled, 1);
