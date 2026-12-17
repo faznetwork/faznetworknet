@@ -187,7 +187,7 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(mt, /createTempDstNat/);
   assert.match(mt, /faz-temp-forward:/);
   const profile = read("views/customer-profile.ejs");
-  assert.match(profile, /router-remote\.js\?v=remote-code-username-20261215/);
+  assert.match(profile, /router-remote\.js\?v=manage-router-static-20261217/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
   assert.match(admin, /admin-app\.js\?v=static-ip-fix-20261217/);
