@@ -136,7 +136,7 @@ async function list(req,res){
     // saved pools. (One-way sync: the panel is the source of truth; the
     // router is only written to when a pool is saved or synced.)
     let metadata=[];
-    try{const result=await db.query("SELECT name,ranges,local_address,subnet,device_name,next_pool FROM ip_pools ORDER BY name ASC");metadata=result.rows||[];}catch(dbError){console.warn("[IP POOL metadata warning]:",dbError.message);}
+    try{const result=await db.query("SELECT id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip FROM ip_pools ORDER BY name ASC");metadata=result.rows||[];}catch(dbError){console.warn("[IP POOL metadata warning]:",dbError.message);}
     // Live router data is best-effort enrichment only (allocations). Its
     // failure can never fail this response: on failure the saved rows are
     // returned with empty allocations.
@@ -167,7 +167,7 @@ async function list(req,res){
           if(!localAddress)localAddress=derived.localAddress;
         }
       }
-      return {id:String(row.name||""),name:row.name,ranges:row.ranges,nextPool:row.next_pool||"",localAddress,subnet,deviceName:row.device_name||"",metaSource:"name",allocations:usageByPool.get(String(row.name||"").toLowerCase())||[]};
+      return {id:String(row.name||""),pool_id:row.id,name:row.name,auto_assign_static_ip:row.auto_assign_static_ip===true,ranges:row.ranges,nextPool:row.next_pool||"",localAddress,subnet,deviceName:row.device_name||"",metaSource:"name",allocations:usageByPool.get(String(row.name||"").toLowerCase())||[]};
     });
     return res.json(pools);
   }catch(error){return errorResponse(res,error);}
@@ -297,7 +297,7 @@ async function syncFromMikrotik(req,res){
   try{
     const live=await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
     const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
-    const saved=await db.query("SELECT name,ranges,local_address,subnet,device_name,next_pool FROM ip_pools ORDER BY name ASC");
+    const saved=await db.query("SELECT id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip FROM ip_pools ORDER BY name ASC");
     const rows=saved.rows||[];
     const byName=new Map(rows.map(row=>[String(row.name||"").toLowerCase(),row]));
     const byRanges=new Map();
