@@ -538,32 +538,30 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
             recalcBtn.disabled = false;
           }
         };
-        taxForm.onsubmit = async (ev) => {
-          ev.preventDefault();
-          const btn = document.getElementById("accTaxSave");
-          const msg = document.getElementById("accTaxMsg");
-          if (btn) btn.disabled = true;
-          if (msg) { msg.className = "small text-secondary"; msg.textContent = "Saving…"; }
-          try {
-            const saved = await api("/api/settings/tax", {
-              method: "PUT",
-              body: JSON.stringify({
-                ratePercent: Number(document.getElementById("accTaxRate").value || 0),
-                isInclusive: document.getElementById("accTaxMode").value === "true",
-                effectiveFrom: document.getElementById("accTaxEff").value || "",
-                vatRegistrationNumber: document.getElementById("accTaxReg").value || "",
-                includeHotspotVat: Boolean(document.getElementById("accTaxHotspot").checked)
-              })
-            });
-            taxSettingsCache = { allowed: true, data: saved };
-            await load(renderSeq);
-            const msgAfter = document.getElementById("accTaxMsg");
-            if (msgAfter) { msgAfter.className = "small text-success fw-semibold"; msgAfter.textContent = t("tax_saved", "Saved."); }
-          } catch (e) {
-            if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Save failed."; }
-            if (btn) btn.disabled = false;
-          }
+        const saveTaxSettings = async () => {
+          const saved = await api("/api/settings/tax", {
+            method: "PUT",
+            body: JSON.stringify({
+              ratePercent: Number(document.getElementById("accTaxRate").value || 0),
+              isInclusive: document.getElementById("accTaxMode").value === "true",
+              effectiveFrom: document.getElementById("accTaxEff").value || "",
+              vatRegistrationNumber: document.getElementById("accTaxReg").value || "",
+              includeHotspotVat: Boolean(document.getElementById("accTaxHotspot").checked)
+            })
+          });
+          taxSettingsCache = { allowed: true, data: saved };
+          await load(renderSeq); // re-renders form clean (Saved) with stored values
         };
+        if (window.FazDirtySave) {
+          window.FazDirtySave.attach({ container: taxForm, button: document.getElementById("accTaxSave"), onSave: saveTaxSettings });
+        } else {
+          taxForm.onsubmit = async (ev) => {
+            ev.preventDefault();
+            const msg = document.getElementById("accTaxMsg");
+            try { await saveTaxSettings(); }
+            catch (e) { if (msg) { msg.className = "small text-danger"; msg.textContent = e.message || "Save failed."; } }
+          };
+        }
       }
     };
     document.getElementById("accVatLoad").onclick = () => load(renderSeq).catch(fail);

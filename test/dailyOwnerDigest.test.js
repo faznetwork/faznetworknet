@@ -129,7 +129,7 @@ test("digest preview route + UI wiring, no send path in controller", () => {
   assert.match(ui, /dailyDigestPreviewBtn/);
   assert.match(ui, /\/api\/reports\/digest-preview/);
   const admin = fs.readFileSync(path.join(root, "views/admin.ejs"), "utf8");
-  assert.match(admin, /daily-digest-settings\.js\?v=digest-save-btn-20261217/);
+  assert.match(admin, /daily-digest-settings\.js\?v=dirty-save-20261217/);
   const en = JSON.parse(fs.readFileSync(path.join(root, "public/locales/en.json"), "utf8"));
   const bn = JSON.parse(fs.readFileSync(path.join(root, "public/locales/bn.json"), "utf8"));
   assert.ok(en.daily_digest_preview && bn.daily_digest_preview);
@@ -210,17 +210,11 @@ test("channel visibility, clearing destinations, false toggles persist", () => {
   assert.match(ui, /digestChannel"\)\.addEventListener\("change", applyChannelVisibility\)/);
   assert.match(ui, /channel === "email"/);
   assert.match(ui, /channel === "whatsapp"/);
-  assert.match(ui, /Saving…/);
   assert.match(ui, /dailyDigestSaveBtn/);
-  // Inline button feedback only: spinner/check inside the button, fixed
-  // min-width, green pulse, error below the button — no separate status ✓.
-  assert.match(ui, /digest-save-btn\{min-width:200px/);
-  assert.match(ui, /digest-save-spinner/);
-  assert.match(ui, /digestSaveSpin/);
-  assert.match(ui, /bi-check-lg/);
-  assert.match(ui, /is-saved/);
-  assert.match(ui, /digestSavePulse/);
-  assert.match(ui, /is-error/);
-  assert.match(ui, /dailyDigestSaveError/);
+  // Dirty-state helper owns the button (Saved / Save changes / Saving…),
+  // baseline refreshed after load, no timed revert or separate status ✓.
+  assert.match(ui, /FazDirtySave\.attach/);
+  assert.match(ui, /refreshBaseline/);
+  assert.doesNotMatch(ui, /setTimeout/);
   assert.doesNotMatch(ui, /status\.textContent = "Saved/);
 });

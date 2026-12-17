@@ -58,7 +58,7 @@ test('settings save forms submit asynchronously and have matching API handlers',
   assert.match(adminView, /function saveSystemSettings\(payload,buttonId,resultId\)/);
   assert.match(adminView, /generalSettingsPost\('\/api\/settings\/update'/);
   assert.match(adminView, /fetch\('\/api\/admin\/webhook-settings'/);
-  assert.match(portalScript, /f\.addEventListener\('submit',save\)/);
+  assert.match(portalScript, /FazDirtySave\.attach\(\{container:f,button:\$\('hotspotPortalSaveBtn'\),onSave:save\}\)/);
   assert.match(portalScript, /req\(api,\{method:'PUT'/);
   assert.match(settingsRoutes, /router\.post\("\/update",controller\.updateSettings\)/);
   assert.match(webhookRoutes, /router\.put\("\/",controller\.save\)/);
