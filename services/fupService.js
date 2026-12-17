@@ -220,6 +220,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       if (!alreadyThrottled && row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || ((!cfg.manualForced || (daily && !sameCycle)) && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
         await router.changeSecretProfile(row.username, row.profile);
+        if (router.removeFupQueue) await router.removeFupQueue(row.username).catch(() => {});
         await router.kickActiveUser(row.username);
         await query(
           `UPDATE customers SET fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,

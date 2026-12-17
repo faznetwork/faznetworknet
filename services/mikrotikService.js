@@ -2430,6 +2430,22 @@ class MikroTikService {
       return {username:name,profile};
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
+  async removeFupQueue(username, options) {
+    const timeouts=resolveProbeTimeouts(options);
+    const name=this._str(username).trim();
+    if(!name) return {removed:0};
+    return this._withConnection("FUP queue cleanup", async(connection)=>{
+      const rows=await connection.write("/queue/simple/print");
+      const targets=new Set(["<pppoe-"+name.toLowerCase()+">","fup-"+name.toLowerCase(),name.toLowerCase()]);
+      let removed=0;
+      for(const q of (Array.isArray(rows)?rows:[])){
+        if(q[".id"] && targets.has(this._str(q.name).trim().toLowerCase()) && q.dynamic!=="true"){
+          await connection.write("/queue/simple/remove",["=.id="+q[".id"]]); removed++;
+        }
+      }
+      return {username:name,removed};
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
   async toggleSecret(username, disabled, options) {
     const timeouts=resolveProbeTimeouts(options);
     const name=this._str(username).trim();
