@@ -184,6 +184,15 @@ async function saveOrUpdateIpPool(req,res){
     if(!name||!ranges)return res.status(400).json({success:false,message:"Pool Name and Valid IP Ranges are required"});
     if(/^default(?:[-_].*)?$/i.test(name))return res.status(400).json({success:false,message:"Default system IP pool names cannot be managed here."});
     if(ranges.split(",").some(part=>!validRangePart(part)))return res.status(400).json({success:false,message:"Enter valid IPv4 subnet/range values, separated by commas."});
+    const hasStaticMode=Object.prototype.hasOwnProperty.call(body,"auto_assign_static_ip");
+    const staticModeOn=hasStaticMode?body.auto_assign_static_ip===true||body.auto_assign_static_ip==="true":null;
+    let staticTenantId=null,prevStaticMode=false;
+    if(hasStaticMode){
+      staticTenantId=tenantContext.parseValidTenantId?tenantContext.parseValidTenantId(req.tenantId??req.tenant?.id??tenantContext.getCurrentTenantId()):Number(req.tenantId||req.tenant?.id||tenantContext.getCurrentTenantId());
+      if(!Number.isSafeInteger(staticTenantId)||staticTenantId<1)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
+      const prev=await db.query("SELECT auto_assign_static_ip FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[staticTenantId,originalName||name]);
+      prevStaticMode=prev.rows?.[0]?.auto_assign_static_ip===true;
+    }
     const pools=await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
     const existing=originalName?pools.find(x=>String(x.name).toLowerCase()===originalName.toLowerCase()):null;
     const targetNext=nextPool&&!/^none$/i.test(nextPool)?nextPool:"none";
@@ -192,10 +201,29 @@ async function saveOrUpdateIpPool(req,res){
       const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
       const poolTenantId=Number(req.tenantId||req.tenant?.id||tenantContext.getCurrentTenantId());
       if(!Number.isSafeInteger(poolTenantId)||poolTenantId<1)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
-      await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress||null,subnet||null,device,targetNext,poolTenantId]);
-      if(existing&&existing.name.toLowerCase()!==name.toLowerCase())await db.query("DELETE FROM ip_pools WHERE device_name=$1 AND name=$2",[device,existing.name]);
-    }catch(dbErr){console.warn("[DB ip_pools warning]:",dbErr.message);}
-    return res.json({success:true,message:'IP Pool "'+name+'" saved and synced with MikroTik!',pool:result});
+      await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,$8,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,auto_assign_static_ip=CASE WHEN $9 THEN EXCLUDED.auto_assign_static_ip ELSE ip_pools.auto_assign_static_ip END,updated_at=NOW()",[name,ranges,localAddress||null,subnet||null,device,targetNext,poolTenantId,hasStaticMode?staticModeOn:false,hasStaticMode]);
+      if(existing&&existing.name.toLowerCase()!==name.toLowerCase())await db.query("DELETE FROM ip_pools WHERE tenant_id=$3 AND device_name=$1 AND name=$2",[device,existing.name,poolTenantId]);
+    }catch(dbErr){console.warn("[DB ip_pools warning]:",dbErr.message);if(hasStaticMode)throw dbErr;}
+    let staticSync=null;
+    if(hasStaticMode&&(staticModeOn||prevStaticMode)){
+      const customerController=require("./customerController");
+      try{
+        const mt=await customerController.getCustomerRouterService();
+        staticSync=staticModeOn
+          ?{mode:"on",...(await customerController.assignPoolStaticIps(staticTenantId,ranges,mt))}
+          :{mode:"off",...(await customerController.clearPoolStaticIps(staticTenantId,ranges,mt))};
+      }catch(syncErr){
+        staticSync={mode:staticModeOn?"on":"off",assigned:0,cleared:0,skipped:0,failed:1,failures:[{username:"",ip:"",error:String(syncErr?.message||syncErr).slice(0,220)}]};
+      }
+    }
+    let message='IP Pool "'+name+'" saved and synced with MikroTik!';
+    if(staticSync){
+      message+=staticSync.mode==="on"
+        ?" Static IP ON: assigned & verified "+(staticSync.assigned||0)+", already static "+(staticSync.alreadyStatic||0)+", skipped "+(staticSync.skipped||0)+", failed "+(staticSync.failed||0)+"."
+        :" Static IP OFF: cleared to Dynamic & verified "+(staticSync.cleared||0)+", skipped "+(staticSync.skipped||0)+", failed "+(staticSync.failed||0)+".";
+      if(staticSync.failures?.[0]?.error)message+=" First MikroTik error: "+staticSync.failures[0].error;
+    }
+    return res.json({success:true,message,pool:result,auto_assign_static_ip:hasStaticMode?staticModeOn:undefined,staticSync});
   }catch(error){return errorResponse(res,error,500);}
 }
 async function create(req,res){return saveOrUpdateIpPool(req,res);}
@@ -361,7 +389,7 @@ async function syncFromMikrotik(req,res){
 }
 
 
-async function setAutoAssignStaticIp(req,res){try{const tid=Number(req.tenantId);if(!tid)return res.status(400).json({success:false,message:"tenant_id is required."});
+async function setAutoAssignStaticIp(req,res){try{const tid=tenantContext.parseValidTenantId?tenantContext.parseValidTenantId(req.tenantId):Number(req.tenantId);if(!tid)return res.status(400).json({success:false,message:"tenant_id is required."});
 const r=await db.query("UPDATE ip_pools SET auto_assign_static_ip=$1,updated_at=NOW() WHERE tenant_id=$2 AND lower(name)=lower($3) RETURNING name,auto_assign_static_ip",[Boolean(req.body?.enabled),tid,String(req.params.name||req.body?.name||"")]);
 if(!r.rows[0])return res.status(404).json({success:false,message:"IP pool not found."});
 return res.json({success:true,pool:r.rows[0]});}catch(e){return errorResponse(res,e);}}

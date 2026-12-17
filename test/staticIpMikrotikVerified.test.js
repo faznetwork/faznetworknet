@@ -257,10 +257,95 @@ test("4. maybeAutoAssignStaticIp writes verified remote-address to MikroTik and 
     mikrotik.runtimePool.getRuntime = origGetRuntime;
   }
 
-  // IP Pool UI directly renders per-pool Static IP controls (no setInterval array-index hack)
+  // IP Pool cards are clean: no external Assign button / toggle; Static IP
+  // management lives inside the Edit range modal with one unified toggle.
   const adminApp = read("public/js/admin-app.js");
-  assert.ok(adminApp.includes("ipam-assign-static-btn"), "IP Pool card renders Assign Static IPs button");
-  assert.ok(adminApp.includes("ipam-auto-static-toggle"), "IP Pool card renders Auto-assign Static IP toggle");
-  assert.ok(adminApp.includes("Assigned & synced to MikroTik:"), "IP Pool UI reports honest MikroTik sync summary");
+  assert.ok(!adminApp.includes("ipam-assign-static-btn"), "no external Assign Static IPs button on pool cards");
+  assert.ok(!adminApp.includes("ipam-auto-static-toggle"), "no external Auto-assign toggle on pool cards");
+  assert.ok(!adminApp.includes("Assign Static IPs"), "Assign Static IPs label removed from cards");
+  assert.ok(adminApp.includes("Static IP: ON"), "card shows subtle Static IP: ON pill when enabled");
+  assert.ok(adminApp.includes("Static IP Mode (Auto-assign &amp; Sync Pool)"), "Edit range modal has unified Static IP toggle");
+  assert.ok(adminApp.includes("ipPoolStaticMode"), "modal toggle id present");
+  assert.ok(adminApp.includes("auto_assign_static_ip:document.getElementById('ipPoolStaticMode')"), "modal save sends auto_assign_static_ip");
+  assert.ok(adminApp.includes("pool?.auto_assign_static_ip===true"), "modal hydrates toggle from saved pool state");
   assert.ok(!adminApp.includes("setInterval(add,2000)"), "fragile setInterval DOM injector removed");
+});
+
+test("5. Edit range save ON assigns+verifies pool static IPs; OFF unsets to Dynamic + clears DB", async () => {
+  const Module = require("node:module");
+  const customerController = require("../controllers/customerController");
+  const db = require("../db");
+  const mikrotik = require("../services/mikrotikService");
+  const tenantContext = require("../services/tenantContext");
+  const origQuery = db.query;
+  const origGetRuntime = mikrotik.runtimePool.getRuntime;
+  const mtCalls = [];
+  const dbWrites = [];
+  let prevMode = false;
+  db.query = async (sql, params = []) => {
+    if (/^\s*(UPDATE|INSERT|DELETE)\b/i.test(sql)) dbWrites.push({ sql, params });
+    if (sql.includes("SELECT auto_assign_static_ip FROM ip_pools")) return { rows: [{ auto_assign_static_ip: prevMode }] };
+    if (sql.includes("FROM router_devices")) return { rows: [{ id: 1, name: "Core", host: "127.0.0.1", port: 8728, username: "admin", password: "secret", api_type: "native_api", is_active: true, status: "active" }] };
+    if (sql.includes("FROM pppoe_live_sessions")) return { rows: [{ username: "custA", address: "10.99.0.10" }, { username: "custB", address: "10.99.0.11" }] };
+    if (sql.includes("SELECT LOWER(username) AS uname,remote_address FROM pppoe_users")) return { rows: [] };
+    if (sql.includes("SELECT username,remote_address FROM pppoe_users")) return { rows: [{ username: "custA", remote_address: "10.99.0.10" }, { username: "otherPoolCust", remote_address: "10.20.0.50" }] };
+    return { rows: [], rowCount: 1 };
+  };
+  mikrotik.runtimePool.getRuntime = () => ({
+    async setSecretRemoteAddress(username, ip) { mtCalls.push([username, ip]); return { username, remoteAddress: ip || "", verified: true }; },
+    async getActiveSessionsSafe() { return { sessions: [] }; }
+  });
+  // Load ipPoolController with mocked router pool API (never touches live pools).
+  const resolved = path.resolve(__dirname, "../controllers/ipPoolController.js");
+  delete require.cache[resolved];
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (parent && parent.filename === resolved && request === "../services/mikrotikService") {
+      return {
+        async getIpPools() { return [{ id: "*9", name: "Static Test Pool", ranges: "10.99.0.2-10.99.0.254", nextPool: "none" }]; },
+        async updateIpPool(id, data) { return { id, ...data }; },
+        async createIpPool(data) { return data; },
+        async getRouterIdentity() { return "TestRouter"; }
+      };
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+  let ipPoolController;
+  try { ipPoolController = require(resolved); } finally { Module._load = origLoad; }
+  const invoke = async (on) => {
+    const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+    await tenantContext.runWithTenant({ tenantId: 2, isRoot: false }, () =>
+      ipPoolController.saveOrUpdateIpPool({ tenantId: 2, body: { originalName: "Static Test Pool", name: "Static Test Pool", ranges: "10.99.0.2-10.99.0.254", localAddress: "10.99.0.1", subnet: "10.99.0.0/24", nextPool: "none", auto_assign_static_ip: on } }, res)
+    );
+    return res;
+  };
+  try {
+    // ON: assigns live pool customers on MikroTik, DB updated after verify.
+    prevMode = false;
+    const onRes = await invoke(true);
+    assert.equal(onRes.body.success, true);
+    assert.equal(onRes.body.auto_assign_static_ip, true);
+    assert.equal(onRes.body.staticSync.mode, "on");
+    assert.equal(onRes.body.staticSync.assigned, 2);
+    assert.equal(onRes.body.staticSync.failed, 0);
+    assert.deepEqual(mtCalls, [["custA", "10.99.0.10"], ["custB", "10.99.0.11"]]);
+    assert.ok(dbWrites.some((w) => w.sql.includes("auto_assign_static_ip=CASE WHEN") && w.params.includes(true)));
+    assert.ok(dbWrites.some((w) => w.sql.includes("UPDATE pppoe_users SET remote_address=$1")));
+    // OFF: unsets only in-pool static customers, clears both DB tables.
+    mtCalls.length = 0; dbWrites.length = 0; prevMode = true;
+    const offRes = await invoke(false);
+    assert.equal(offRes.body.success, true);
+    assert.equal(offRes.body.auto_assign_static_ip, false);
+    assert.equal(offRes.body.staticSync.mode, "off");
+    assert.equal(offRes.body.staticSync.cleared, 1);
+    assert.equal(offRes.body.staticSync.skipped, 1, "other-pool static customer untouched");
+    assert.deepEqual(mtCalls, [["custA", null]]);
+    assert.ok(dbWrites.some((w) => w.sql.includes("UPDATE pppoe_users SET remote_address=NULL")));
+    assert.ok(dbWrites.some((w) => w.sql.includes("UPDATE customers SET remote_address=NULL")));
+    assert.match(offRes.body.message, /cleared to Dynamic & verified 1/);
+  } finally {
+    db.query = origQuery;
+    mikrotik.runtimePool.getRuntime = origGetRuntime;
+    delete require.cache[resolved];
+  }
 });

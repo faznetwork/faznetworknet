@@ -3308,27 +3308,7 @@ async function setStaticIp(req,res){
 }
 
 function ipInRanges(ip,ranges){const toN=x=>x.split('.').reduce((n,o)=>n*256+ +o,0);const v=toN(ip);return String(ranges||'').split(',').some(part=>{const m=part.trim().match(/^(\d+\.\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+\.\d+)$/);return m&&v>=toN(m[1])&&v<=toN(m[2]);});}
-async function pinAllStatic(req,res){
-  try{
-    const tenantContext=require("../services/tenantContext");
-    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
-    if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
-    let poolRanges=null,poolName=null;
-    const poolId=req.body?.pool_id;
-    const reqPoolName=String(req.body?.pool_name||req.body?.name||"").trim();
-    if(poolId!==undefined&&poolId!==null&&poolId!==""){
-      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND id=$2 LIMIT 1",[tid,poolId]);
-      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
-      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
-    }else if(reqPoolName){
-      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[tid,reqPoolName]);
-      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
-      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
-    }
-    let mt=null;
-    try{mt=await getCustomerRouterService();}catch(mtInitErr){
-      return res.status(502).json({success:false,code:"MIKROTIK_UNREACHABLE",message:"MikroTik router unavailable: "+(mtInitErr?.message||mtInitErr)});
-    }
+async function assignPoolStaticIps(tid,poolRanges,mt){
     let liveSessions=[];
     try{
       if(typeof mt.getActiveSessionsSafe==="function"){
@@ -3375,6 +3355,51 @@ async function pinAllStatic(req,res){
         failures.push({username:uname,ip:addr,error:String(err?.message||err||"MikroTik write failed").slice(0,220)});
       }
     }
+    return {assigned:pinned,pinned,synced:pinned,alreadyStatic,skipped,failed,failures};
+}
+async function clearPoolStaticIps(tid,poolRanges,mt){
+    const existingRes=await db.query("SELECT username,remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]);
+    let cleared=0,skipped=0,failed=0;
+    const failures=[];
+    for(const row of existingRes.rows||[]){
+      const uname=String(row.username||"").trim(),addr=String(row.remote_address||"").trim();
+      if(!uname||!addr)continue;
+      if(poolRanges&&!ipInRanges(addr,poolRanges)){skipped++;continue;}
+      try{
+        if(typeof mt.setSecretRemoteAddress!=="function")throw new Error("Router service does not support static remote-address removal.");
+        await mt.setSecretRemoteAddress(uname,null,SLOW_ROUTER_TIMEOUTS);
+        await db.query("UPDATE pppoe_users SET remote_address=NULL,synced_at=NOW(),updated_at=NOW() WHERE tenant_id=$1 AND LOWER(username)=LOWER($2)",[tid,uname]);
+        await db.query("UPDATE customers SET remote_address=NULL,updated_at=NOW() WHERE tenant_id=$1 AND LOWER(username)=LOWER($2)",[tid,uname]);
+        cleared++;
+      }catch(err){
+        failed++;
+        failures.push({username:uname,ip:addr,error:String(err?.message||err||"MikroTik write failed").slice(0,220)});
+      }
+    }
+    return {cleared,skipped,failed,failures};
+}
+async function pinAllStatic(req,res){
+  try{
+    const tenantContext=require("../services/tenantContext");
+    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
+    if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
+    let poolRanges=null,poolName=null;
+    const poolId=req.body?.pool_id;
+    const reqPoolName=String(req.body?.pool_name||req.body?.name||"").trim();
+    if(poolId!==undefined&&poolId!==null&&poolId!==""){
+      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND id=$2 LIMIT 1",[tid,poolId]);
+      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+    }else if(reqPoolName){
+      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[tid,reqPoolName]);
+      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+    }
+    let mt=null;
+    try{mt=await getCustomerRouterService();}catch(mtInitErr){
+      return res.status(502).json({success:false,code:"MIKROTIK_UNREACHABLE",message:"MikroTik router unavailable: "+(mtInitErr?.message||mtInitErr)});
+    }
+    const {pinned,alreadyStatic,skipped,failed,failures}=await assignPoolStaticIps(tid,poolRanges,mt);
     const statusCode=failed>0&&pinned===0?502:200;
     const summary="Assigned & synced to MikroTik: "+pinned+", Already static: "+alreadyStatic+", Skipped: "+skipped+", Failed on MikroTik: "+failed+".";
     return res.status(statusCode).json({
@@ -3391,4 +3416,4 @@ async function pinAllStatic(req,res){
   }catch(e){return errorResponse(res,e);}
 }
 
-module.exports = { ipInRanges, nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+module.exports = { ipInRanges, nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, assignPoolStaticIps, clearPoolStaticIps, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
