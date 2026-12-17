@@ -26,7 +26,7 @@ function load(file,fixture){
     if(/SELECT \* FROM packages WHERE id=/i.test(sql))return{rows:f.existingPackage?[f.existingPackage]:[]};
     if(/SELECT \* FROM packages/i.test(sql))return{rows:f.packages||[]};
     if(/SELECT name,ranges,next_pool FROM ip_pools/i.test(sql))return{rows:f.savedPools||[]};
-    if(/SELECT name,ranges,local_address,subnet,device_name,next_pool FROM ip_pools/i.test(sql))return{rows:f.savedPools||[]};
+    if(/SELECT id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip FROM ip_pools/i.test(sql))return{rows:f.savedPools||[]};
     if(/SELECT name, ranges FROM ip_pools/i.test(sql))return{rows:f.savedPools||[]};
     if(/UPDATE ip_pools SET ranges=/i.test(sql))return{rowCount:1};
     if(/UPDATE ip_pools SET name=/i.test(sql))return{rowCount:1};

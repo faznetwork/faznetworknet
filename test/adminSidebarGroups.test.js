@@ -28,6 +28,6 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
  assert.deepEqual(Object.keys(en).sort(),Object.keys(bn).sort());
  const rbac=read("public/js/rbac-sidebar.js");
  for(const k of ["menu_customers","payments","menu_accounts","menu_reports","support","menu_stock_hr"]) assert.ok(rbac.includes(k),k);
- assert.ok(read("views/admin.ejs").includes("rbac-sidebar.js?v=per-pool-static-20261217"));
- assert.ok(read("views/partials/admin-shell-close.ejs").includes("rbac-sidebar.js?v=per-pool-static-20261217"));
+ assert.ok(read("views/admin.ejs").includes("rbac-sidebar.js?v=auto-persist-20261217"));
+ assert.ok(read("views/partials/admin-shell-close.ejs").includes("rbac-sidebar.js?v=auto-persist-20261217"));
 });
