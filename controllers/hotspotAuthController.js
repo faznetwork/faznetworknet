@@ -331,28 +331,37 @@ async function claimVoucher(req,res){
       status(code){statusCode=code;return this;},
       async json(body){
         if(body?.success&&statusCode<400&&claimed.firstUse&&claimed.subscriberType!=="admin_voucher"){
-          try{
-            const saleType=claimed.subscriberType==="admin_voucher"?"manual":"scratch_card";
-            const auditLabel=saleType==="manual"?"Admin manual voucher redemption":"Scratch-card redemption";
-            // P4: audit phone = the row's stored phone when it has one,
-            // else the phone supplied with this claim, else "Unlinked".
-            const auditPhone=claimed.phone&&claimed.phone!=="Unlinked"?claimed.phone:(phone||"Unlinked");
-            // Idempotent sale (SCRATCH-<voucherId>, status PAID): skipped
-            // when the voucher is free or already linked to a prior
-            // MFS/PGW/reseller/admin payment, so activation never
-            // double-counts. Appears in All Payments -> Hotspot and
-            // Voucher Sales History (Scratch Card).
-            await require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(db.query.bind(db),{
-              voucherId:claimed.id,
-              price:claimed.price,
-              phone:auditPhone==="Unlinked"?"":auditPhone,
-              profile:claimed.profile,
-              saleType,
-              matchedUsername:mac,
-              rawSms:auditLabel+" for voucher "+claimed.id,
-              claimedBy:saleType+":"+claimed.id
-            });
-          }catch(auditError){console.error("[Hotspot voucher sales audit] Failed to record sale:",JSON.stringify({voucherId:claimed.id,subscriberType:claimed.subscriberType,error:auditError.message}));body.sale_audit_warning=true;}
+          const saleType=claimed.subscriberType==="admin_voucher"?"manual":"scratch_card";
+          const auditLabel=saleType==="manual"?"Admin manual voucher redemption":"Scratch-card redemption";
+          // P4: audit phone = the row's stored phone when it has one,
+          // else the phone supplied with this claim, else "Unlinked".
+          const auditPhone=claimed.phone&&claimed.phone!=="Unlinked"?claimed.phone:(phone||"Unlinked");
+          const salePayload={
+            voucherId:claimed.id,
+            price:claimed.price,
+            phone:auditPhone==="Unlinked"?"":auditPhone,
+            profile:claimed.profile,
+            saleType,
+            matchedUsername:mac,
+            rawSms:auditLabel+" for voucher "+claimed.id,
+            claimedBy:saleType+":"+claimed.id,
+            channel:"cash"
+          };
+          // Idempotent sale recording with immediate retry + awaited GL 4010 posting;
+          // if both attempts fail (e.g. transient DB outage), the expiry worker's
+          // reconcileUnrecordedHotspotSales sweep guarantees eventual recording & GL 4010 posting.
+          let recordedOk=false;
+          for(let attempt=0;attempt<2&&!recordedOk;attempt++){
+            try{
+              await require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(db.query.bind(db),salePayload);
+              recordedOk=true;
+            }catch(auditError){
+              if(attempt===1){
+                console.error("[Hotspot voucher sales audit] Failed to record sale after retry (queued for reconciliation):",JSON.stringify({voucherId:claimed.id,subscriberType:claimed.subscriberType,error:auditError.message}));
+                body.sale_audit_warning=true;
+              }
+            }
+          }
         }
         return res.status(statusCode).json(body);
       }

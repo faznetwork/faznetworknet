@@ -2,7 +2,7 @@
   "use strict";
   const $ = (selector, root = document) => root.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
-  let users = [], selected = null, profiles = [], loading = false, selectedFilter = "all";
+  let users = [], selected = null, loading = false, selectedFilter = "all";
   let countdownInterval = null, countdownRenderPending = false, countdownVisibilityBound = false;
   const endpoint = id => "/api/hotspot/users/" + encodeURIComponent(String(id));
   async function request(url, options = {}) {
@@ -82,7 +82,7 @@
     const online=stateOf(u)==="online"&&Boolean(u.sessionId),scope=context==="mobile"?"mobile":"desktop";
     const kick=online?'<button type="button" class="btn btn-sm btn-outline-warning hs-quick-kick" data-row-action="disconnect" data-id="'+esc(u.id)+'" aria-label="Quick kick '+esc(u.customer_name||u.name||u.username||"subscriber")+'" title="Quick kick"><span aria-hidden="true">⚡</span></button>':"";
     return '<div class="hs-action-cluster btn-hotspot-action hs-action-'+scope+'" data-action-scope="'+scope+'">'+
-      '<button type="button" class="btn btn-sm btn-outline-primary hs-action-renew btn-action-renew" data-row-action="renew" data-id="'+esc(u.id)+'" aria-label="Renew '+esc(u.customer_name||u.name||u.username||"subscriber")+'" title="Renew"><span aria-hidden="true">🔄</span><span>Renew</span></button>'+kick+
+      kick+
       '<button type="button" class="btn btn-sm btn-light border hs-kebab-toggle" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="More subscriber actions" title="More actions"><span aria-hidden="true">⋮</span></button>'+
       '<div class="hs-action-menu" role="menu" hidden>'+
         '<button type="button" class="hs-action-item" role="menuitem" data-row-action="edit" data-id="'+esc(u.id)+'"><span aria-hidden="true">✏️</span><span>Edit Details</span></button>'+
@@ -138,10 +138,12 @@
   function renderList(){
     const host=$("#freshHotspotUserList"),q=($("#freshHotspotSearch")?.value||"").trim().toLowerCase();if(!host)return;
     stopLiveCountdown();closeActionMenus();
-    const b={all:users,online:users.filter(u=>stateOf(u)==="online"),active:users.filter(u=>isValidPackage(u)),offline:users.filter(u=>stateOf(u)==="offline"&&isValidPackage(u)),expired:users.filter(u=>stateOf(u)==="expired")};
+    users=users.filter(u=>stateOf(u)!=="expired");
+    if(!["all","online","active","offline"].includes(selectedFilter))selectedFilter="all";
+    const b={all:users,online:users.filter(u=>stateOf(u)==="online"),active:users.filter(u=>isValidPackage(u)),offline:users.filter(u=>stateOf(u)==="offline"&&isValidPackage(u))};
     const list=(b[selectedFilter]||users).filter(u=>[u.username,u.customer_name,u.phone,u.mac_address,u.macAddress,u.profile,u.ip,u.address].some(v=>String(v||"").toLowerCase().includes(q)));
     $("#freshHotspotCount").textContent=users.length+" Total Users";
-    const tabs='<div class="hs-filter-tabs" role="group" aria-label="Filter Hotspot subscribers">'+[["all","All Users","count-all"],["online","Online","count-online"],["active","Active","count-active"],["offline","Offline","count-offline"],["expired","Expired","count-expired"]].map(([k,l,id])=>'<button type="button" class="hs-filter-tab hs-filter-'+k+(selectedFilter===k?" is-selected":"")+'" data-filter="'+k+'" aria-pressed="'+(selectedFilter===k)+'"><i class="hs-filter-dot" aria-hidden="true"></i>'+l+' <span id="'+id+'">'+b[k].length+'</span></button>').join("")+'</div>';
+    const tabs='<div class="hs-filter-tabs" role="group" aria-label="Filter Hotspot subscribers">'+[["all","All Users","count-all"],["online","Online","count-online"],["active","Active","count-active"],["offline","Offline","count-offline"]].map(([k,l,id])=>'<button type="button" class="hs-filter-tab hs-filter-'+k+(selectedFilter===k?" is-selected":"")+'" data-filter="'+k+'" aria-pressed="'+(selectedFilter===k)+'"><i class="hs-filter-dot" aria-hidden="true"></i>'+l+' <span id="'+id+'">'+b[k].length+'</span></button>').join("")+'</div>';
     const rows=list.map((u,i)=>{
       const s=stateOf(u),mac=String(u.mac_address||u.macAddress||u.username||"").trim(),ip=u.ip||u.address||"—";
       return '<tr class="hs-executive-row" data-user-id="'+esc(u.id)+'">'+
@@ -180,7 +182,7 @@
     host.querySelectorAll(".hs-executive-row").forEach(row=>row.addEventListener("click",()=>selectUser(row.dataset.userId,false)));
     startLiveCountdown();
   }
-  function detailsMarkup(user){if(!user)return '<div class="fresh-hs-empty fresh-hs-detail-empty">Select a subscriber</div>';const s=stateOf(user),item=(l,v)=>'<div class="fresh-hs-stat"><span>'+esc(l)+'</span><strong>'+esc(v||"Not set")+'</strong></div>';return '<div class="fresh-hs-detail-head"><div><div class="fresh-hs-eyebrow">SUBSCRIBER 360</div><h3>'+esc(user.customer_name||user.name||"Unnamed Subscriber")+'</h3><div>'+esc(user.username)+'</div></div><span class="hs-state hs-state-'+s+'">'+statusLabel(user)+'</span></div><div class="fresh-hs-stats">'+item("Mobile",user.phone)+item("MAC",user.mac_address||user.macAddress)+item("Package",packageLabel(user))+item("IP",user.ip||user.address)+item("Uptime",user.uptime)+item("Downloaded",bytesLabel(user.bytesOut))+item("Expiration",expiryLabel(user.expires_at))+item("Server",user.server)+item("Comment",user.comment)+'</div><div class="fresh-hs-actions"><button class="btn btn-success" data-action="renew">🔄 Renew</button><button class="btn btn-outline-success" data-action="edit">✏️ Edit</button><button class="btn btn-outline-warning" data-action="disconnect" '+(s==="online"&&user.sessionId?"":"disabled")+'>🚫 Disconnect</button><button class="btn btn-outline-danger" data-action="archive">🗑️ Delete / Archive</button></div>';}
+  function detailsMarkup(user){if(!user)return '<div class="fresh-hs-empty fresh-hs-detail-empty">Select a subscriber</div>';const s=stateOf(user),item=(l,v)=>'<div class="fresh-hs-stat"><span>'+esc(l)+'</span><strong>'+esc(v||"Not set")+'</strong></div>';return '<div class="fresh-hs-detail-head"><div><div class="fresh-hs-eyebrow">SUBSCRIBER 360</div><h3>'+esc(user.customer_name||user.name||"Unnamed Subscriber")+'</h3><div>'+esc(user.username)+'</div></div><span class="hs-state hs-state-'+s+'">'+statusLabel(user)+'</span></div><div class="fresh-hs-stats">'+item("Mobile",user.phone)+item("MAC",user.mac_address||user.macAddress)+item("Package",packageLabel(user))+item("IP",user.ip||user.address)+item("Uptime",user.uptime)+item("Downloaded",bytesLabel(user.bytesOut))+item("Expiration",expiryLabel(user.expires_at))+item("Server",user.server)+item("Comment",user.comment)+'</div><div class="fresh-hs-actions"><button class="btn btn-outline-success" data-action="edit">✏️ Edit</button><button class="btn btn-outline-warning" data-action="disconnect" '+(s==="online"&&user.sessionId?"":"disabled")+'>🚫 Disconnect</button><button class="btn btn-outline-danger" data-action="archive">🗑️ Delete / Archive</button></div>';}
   function renderDetail(){const d=$("#freshHotspotDetail");if(d)d.innerHTML=detailsMarkup(selected);const m=$("#freshHotspotMobileBody");if(m)m.innerHTML=detailsMarkup(selected)+'<button type="button" class="btn btn-dark w-100 mt-3" data-bs-dismiss="modal">✕ Close</button>';[d,m].filter(Boolean).forEach(root=>root.querySelectorAll("[data-action]").forEach(x=>x.addEventListener("click",()=>{if(selected)runRowAction(x.dataset.action,selected);})));}
   async function resetMacBinding(user){
     if(!user)return;
@@ -195,7 +197,6 @@
   async function runRowAction(action,user){
     selected=user||selected;if(!selected)return;
     if(action==="edit"){if(typeof window.openEditModal==="function"){window.openEditModal(selected.id,selected);return;}openEdit();return;}
-    if(action==="renew"){if(typeof window.openRenewModal==="function"){window.openRenewModal(selected.id,selected);return;}openRenew();return;}
     if(action==="archive"){if(typeof window.openDeleteConfirmationModal==="function"){window.openDeleteConfirmationModal(selected.id,selected);return;}await archiveUser();return;}
     if(action==="unbind"){await resetMacBinding(selected);return;}
     if(action==="disconnect"){
@@ -379,66 +380,6 @@
     } catch (error) { result.className = "small mt-3 text-danger"; result.textContent = error.message || "Profile update failed."; }
     finally { button.disabled = false; }
   }
-  async function loadProfiles() {
-    const data = await request("/api/hotspot/profiles");
-    profiles = Array.isArray(data.profiles) ? data.profiles : [];
-  }
-  function openRenew() {
-    if (!selected) return;
-    const select = $("#freshRenewProfile");
-    select.innerHTML = '<option value="">Choose a package…</option>' + profiles.map(profile => '<option value="'+esc(profile.profile_id||profile.name)+'" data-name="'+esc(profile.name)+'" data-price="'+esc(profile.price||0)+'" data-validity-value="'+esc(profile.validityValue??0)+'" data-unit="'+esc(profile.validityUnit||"")+'" data-limit-bytes-total="'+esc(profile.limitBytesTotal||profile.limit_bytes_total||0)+'" data-data-only="'+String(profile.dataOnly===true||profile.data_only===true)+'">'+esc(profile.name)+' · ৳'+Number(profile.price||0).toFixed(2)+'</option>').join("");
-    select.value = selected.profile_id || "";
-    $("#freshRenewNotify").checked = true; $("#freshRenewResult").textContent = "";
-    updateRenewPreview(); modalShow("freshRenewModal");
-  }
-  function unitMs(value, unit) {
-    const n = Number(value); if (!Number.isFinite(n) || n <= 0) return 0;
-    unit = String(unit || "").trim().toLowerCase();
-    if (["gb", "data", "quota"].includes(unit)) return 0;
-    const factors = { seconds:1000, second:1000, s:1000, minutes:60000, minute:60000, mins:60000, min:60000, m:60000, hours:3600000, hour:3600000, hrs:3600000, hr:3600000, h:3600000, days:86400000, day:86400000, d:86400000, weeks:604800000, week:604800000, w:604800000, months:2592000000, month:2592000000, mo:2592000000 };
-    const factor = factors[unit];
-    return factor ? n * factor : 0;
-  }
-  function updateRenewPreview() {
-    const option = $("#freshRenewProfile")?.selectedOptions?.[0];
-    $("#freshRenewPrice").textContent = option?.value ? "৳"+Number(option.dataset.price||0).toFixed(2) : "৳0.00";
-    const unit = String(option?.dataset.unit||"").trim().toLowerCase();
-    const quota = Number(option?.dataset.limitBytesTotal||0);
-    const dataOnly = Boolean(option?.value && (option.dataset.dataOnly==="true" || ["gb","data","quota"].includes(unit) || (!unit && quota>0)));
-    const duration = option?.value && !dataOnly ? unitMs(option.dataset.validityValue,unit) : 0;
-    const now = new Date();
-    $("#freshRenewExpiry").textContent = option?.value ? (dataOnly ? "No Expiry Limit (Data Quota)" : duration ? expiryLabel(new Date(now.getTime()+duration)) : "Validity unavailable") : "Choose package";
-  }
-  async function submitRenew(event) {
-    event.preventDefault();
-    if (!selected) return;
-    const button = $("#freshRenewSubmit"), result = $("#freshRenewResult");
-    const run = async () => {
-      result.className = "small mt-3 text-muted"; result.textContent = "Saving renewal…";
-      try {
-        const option=$("#freshRenewProfile")?.selectedOptions?.[0];
-        if(!option?.value)throw new Error("Select a Hotspot package first.");
-        const validityUnit=String(option.dataset.unit||"").trim().toLowerCase();
-        const limitBytesTotal=Math.max(0,Number(option.dataset.limitBytesTotal||0));
-        let validityValue=Number(option.dataset.validityValue||0);
-        if(["gb","data","quota"].includes(validityUnit)&&validityValue<=0&&limitBytesTotal>0&&limitBytesTotal%1073741824===0)validityValue=limitBytesTotal/1073741824;
-        const voucherIdRaw=selected.voucher_id??selected.id;
-        const voucherId=String(voucherIdRaw??"").trim();
-        if(!/^\d+$/.test(voucherId))throw new Error("Subscriber voucher ID is missing or invalid.");
-        // The API calculates the canonical expiry from profile metadata; do not send a client-estimated expiry timestamp.
-        const payload={voucherId,id:voucherId,username:selected.username||selected.mac_address||selected.macAddress||"",mac:selected.mac_address||selected.macAddress||"",profile_id:option.value,profile:option.dataset.name||"",validityValue,validityUnit,limitBytesTotal,send_notification:$("#freshRenewNotify").checked};
-        const data = await request("/api/hotspot/manual-renew", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-        result.className = "small mt-3 text-success fw-semibold"; result.textContent = "Renewal saved.";
-        toast("Renewal saved and synchronized with RouterOS.");
-        modalHide("freshRenewModal"); await loadUsers(selected.id);
-      } catch (error) { result.className = "small mt-3 text-danger"; result.textContent = error.message || "Renewal failed."; }
-    };
-    if (window.FazDirtySave && window.FazDirtySave.runAction) {
-      return window.FazDirtySave.runAction(button, run, { busyLabel: "Saving…" });
-    }
-    button.disabled = true;
-    try { await run(); } finally { button.disabled = false; }
-  }
   async function archiveUser() {
     if (!selected || !window.confirm("Permanently revoke this subscriber's network access? The RouterOS active session, cookie, host and user will be purged. Financial history and the previous MAC audit trail will be retained.")) return;
     const runDeletion = () => request(endpoint(selected.id), {method:"DELETE"});
@@ -466,7 +407,7 @@
     if (host) host.innerHTML = '<div class="fresh-hs-empty">Loading subscribers…</div>';
     try {
       const data = await request("/api/hotspot/users");
-      users = Array.isArray(data.users) ? data.users : [];
+      users = (Array.isArray(data.users) ? data.users : []).filter(u => stateOf(u) !== "expired");
       selected = users.find(user => String(user.id) === String(keepId)) || selected && users.find(user => String(user.id) === String(selected.id)) || users[0] || null;
       renderList(); renderDetail();
       $("#freshHotspotCount").textContent = users.length + " Total Users";
@@ -475,10 +416,10 @@
       const detail = $("#freshHotspotDetail"); if (detail) detail.innerHTML = '<div class="alert alert-danger">'+esc(error.message || "Unable to load subscribers.")+'</div>';
     } finally { loading = false; }
   }
-  function workspaceMarkup(){return `<section id="freshHotspotWorkspace" class="hotspot-dynamic-view admin-view fresh-hs-workspace"><div class="fresh-hs-title-row"><div class="fresh-hs-title-copy"><h2>Hotspot Subscribers</h2><p>Manage active sessions, plans, and renewals</p></div><div class="hs-header-actions"><span id="freshHotspotCount" class="hs-total-badge">Loading…</span><div class="hs-header-buttons"><button type="button" id="freshHotspotRefresh" class="btn hs-utility-btn" title="Refresh subscribers"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Refresh</span></button><button type="button" id="freshHotspotSync" class="btn hs-utility-btn" title="Import subscribers from MikroTik into the panel"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Sync with MikroTik</span></button><button type="button" id="freshHotspotPanelSync" class="btn hs-utility-btn" title="Add or update panel subscribers on MikroTik"><i class="bi bi-cloud-upload" aria-hidden="true"></i><span>Sync from Panel</span></button><button type="button" id="freshHotspotExport" class="btn hs-utility-btn" title="Export filtered subscribers"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span>Export CSV</span></button></div></div></div><div class="fresh-hs-list-panel"><div class="hs-main-toolbar"><input id="freshHotspotSearch" class="form-control" type="search" placeholder="Search name, phone, MAC, IP…" aria-label="Search Hotspot subscribers"></div><div id="freshHotspotUserList"><div class="fresh-hs-empty">Loading subscribers…</div></div></div></section>` + '<div class="modal fade fresh-hs-mobile-modal" id="freshSubscriberMobileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Subscriber 360</h5><button type="button" class="btn btn-dark btn-lg" data-bs-dismiss="modal">✕ Close</button></div><div class="modal-body" id="freshHotspotMobileBody"></div></div></div></div><div class="modal fade hs-edit-modal" id="freshEditProfileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"><div class="modal-content"><form id="freshEditProfileForm"><div class="modal-header"><div class="d-flex flex-column gap-1"><span class="fresh-hs-eyebrow">HOTSPOT SUBSCRIBER 360</span><div class="d-flex align-items-center gap-2 flex-wrap"><h5 class="modal-title mb-0">Subscriber Profile &amp; Usage</h5><span id="freshProfileUsername" class="badge text-bg-light border font-monospace">—</span><span id="freshProfileStatusBadge" class="badge text-bg-secondary">Offline</span></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><div class="border rounded-3 p-3 mb-3 bg-white"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"><span class="fw-bold small text-uppercase text-muted">Live Session &amp; Quick Actions</span><div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="freshProfileRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button><button type="button" class="btn btn-sm btn-outline-warning" id="freshProfileKickBtn" disabled><i class="bi bi-lightning-charge me-1"></i>Kick / Disconnect</button><button type="button" class="btn btn-sm btn-outline-primary" id="freshProfileUnlockMacBtn"><i class="bi bi-unlock me-1"></i>Unlock / Reset MAC</button><button type="button" class="btn btn-sm btn-success" id="freshProfileRenewBtn"><i class="bi bi-arrow-repeat me-1"></i>Quick Renew</button></div></div><div id="freshProfileLiveSession"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Data Usage &amp; Quota</div><div id="freshProfileUsageSection"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Subscriber Identity &amp; Device Lock</div><div class="hs-edit-grid"><label class="hs-edit-field">Name (Username)<input class="form-control font-monospace bg-light" name="username_display" readonly></label><label class="hs-edit-field">Customer Name <span class="text-danger">*</span><input class="form-control" name="customer_name" maxlength="160" autocomplete="name" required></label><label class="hs-edit-field">Mobile Number<input class="form-control" name="phone" inputmode="tel" autocomplete="tel" maxlength="20"></label><label class="hs-edit-field">MAC Address<input class="form-control" name="mac_address" maxlength="32" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label><label class="hs-edit-field hs-edit-full">Notes<textarea class="form-control" name="note" rows="2" maxlength="1000" placeholder="Optional customer notes"></textarea></label></div><div class="hs-edit-security mt-2"><label class="form-check" title="Locks Hotspot login for this account to the saved device MAC address so other devices cannot reuse it."><input class="form-check-input" type="checkbox" name="mac_lock"><span class="form-check-label fw-semibold">Enforce MAC lock <i class="bi bi-info-circle text-muted ms-1" aria-hidden="true"></i></span></label><p class="small mb-0 text-muted">When enabled, Hotspot login is locked strictly to this MAC address. Turn off or click Unlock / Reset MAC to allow login from a different device.</p></div><div id="freshEditProfileResult" class="small mt-2" role="status" aria-live="polite"></div></div><div class="border rounded-3 p-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Payment &amp; Package History</div><div id="freshProfilePayments"></div></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button><button type="submit" class="btn btn-success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Save Changes</button></div></form></div></div></div><div class="modal fade" id="freshRenewModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="freshRenewForm"><div class="modal-header"><h5 class="modal-title">Quick Renew</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close">✕</button></div><div class="modal-body"><label class="form-label">Package<select id="freshRenewProfile" class="form-select" required><option value="">Loading packages…</option></select></label><div class="fresh-hs-renew-summary"><div><span>Price</span><strong id="freshRenewPrice">৳0.00</strong></div><div><span>Estimated new expiry</span><strong id="freshRenewExpiry">Choose package</strong></div></div><label class="form-check mt-3"><input class="form-check-input" id="freshRenewNotify" type="checkbox" checked><span class="form-check-label">Send SMS / WhatsApp notification</span></label><div id="freshRenewResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button id="freshRenewSubmit" type="submit" class="btn btn-success">Confirm Renewal</button></div></form></div></div></div>';}
+  function workspaceMarkup(){return `<section id="freshHotspotWorkspace" class="hotspot-dynamic-view admin-view fresh-hs-workspace"><div class="fresh-hs-title-row"><div class="fresh-hs-title-copy"><h2>Hotspot Subscribers</h2><p>Manage active sessions and subscriber plans</p></div><div class="hs-header-actions"><span id="freshHotspotCount" class="hs-total-badge">Loading…</span><div class="hs-header-buttons"><button type="button" id="freshHotspotRefresh" class="btn hs-utility-btn" title="Refresh subscribers"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Refresh</span></button><button type="button" id="freshHotspotSync" class="btn hs-utility-btn" title="Import subscribers from MikroTik into the panel"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Sync with MikroTik</span></button><button type="button" id="freshHotspotPanelSync" class="btn hs-utility-btn" title="Add or update panel subscribers on MikroTik"><i class="bi bi-cloud-upload" aria-hidden="true"></i><span>Sync from Panel</span></button><button type="button" id="freshHotspotExport" class="btn hs-utility-btn" title="Export filtered subscribers"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span>Export CSV</span></button></div></div></div><div class="fresh-hs-list-panel"><div class="hs-main-toolbar"><input id="freshHotspotSearch" class="form-control" type="search" placeholder="Search name, phone, MAC, IP…" aria-label="Search Hotspot subscribers"></div><div id="freshHotspotUserList"><div class="fresh-hs-empty">Loading subscribers…</div></div></div></section>` + '<div class="modal fade fresh-hs-mobile-modal" id="freshSubscriberMobileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Subscriber 360</h5><button type="button" class="btn btn-dark btn-lg" data-bs-dismiss="modal">✕ Close</button></div><div class="modal-body" id="freshHotspotMobileBody"></div></div></div></div><div class="modal fade hs-edit-modal" id="freshEditProfileModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"><div class="modal-content"><form id="freshEditProfileForm"><div class="modal-header"><div class="d-flex flex-column gap-1"><span class="fresh-hs-eyebrow">HOTSPOT SUBSCRIBER 360</span><div class="d-flex align-items-center gap-2 flex-wrap"><h5 class="modal-title mb-0">Subscriber Profile &amp; Usage</h5><span id="freshProfileUsername" class="badge text-bg-light border font-monospace">—</span><span id="freshProfileStatusBadge" class="badge text-bg-secondary">Offline</span></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><div class="border rounded-3 p-3 mb-3 bg-white"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"><span class="fw-bold small text-uppercase text-muted">Live Session &amp; Quick Actions</span><div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="freshProfileRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button><button type="button" class="btn btn-sm btn-outline-warning" id="freshProfileKickBtn" disabled><i class="bi bi-lightning-charge me-1"></i>Kick / Disconnect</button><button type="button" class="btn btn-sm btn-outline-primary" id="freshProfileUnlockMacBtn"><i class="bi bi-unlock me-1"></i>Unlock / Reset MAC</button></div></div><div id="freshProfileLiveSession"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Data Usage &amp; Quota</div><div id="freshProfileUsageSection"></div></div><div class="border rounded-3 p-3 mb-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Subscriber Identity &amp; Device Lock</div><div class="hs-edit-grid"><label class="hs-edit-field">Name (Username)<input class="form-control font-monospace bg-light" name="username_display" readonly></label><label class="hs-edit-field">Customer Name <span class="text-danger">*</span><input class="form-control" name="customer_name" maxlength="160" autocomplete="name" required></label><label class="hs-edit-field">Mobile Number<input class="form-control" name="phone" inputmode="tel" autocomplete="tel" maxlength="20"></label><label class="hs-edit-field">MAC Address<input class="form-control" name="mac_address" maxlength="32" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label><label class="hs-edit-field hs-edit-full">Notes<textarea class="form-control" name="note" rows="2" maxlength="1000" placeholder="Optional customer notes"></textarea></label></div><div class="hs-edit-security mt-2"><label class="form-check" title="Locks Hotspot login for this account to the saved device MAC address so other devices cannot reuse it."><input class="form-check-input" type="checkbox" name="mac_lock"><span class="form-check-label fw-semibold">Enforce MAC lock <i class="bi bi-info-circle text-muted ms-1" aria-hidden="true"></i></span></label><p class="small mb-0 text-muted">When enabled, Hotspot login is locked strictly to this MAC address. Turn off or click Unlock / Reset MAC to allow login from a different device.</p></div><div id="freshEditProfileResult" class="small mt-2" role="status" aria-live="polite"></div></div><div class="border rounded-3 p-3 bg-white"><div class="fw-bold small text-uppercase text-muted mb-2">Payment &amp; Package History</div><div id="freshProfilePayments"></div></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button><button type="submit" class="btn btn-success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Save Changes</button></div></form></div></div></div>';}
   function exportCsv() {
     const q=($("#freshHotspotSearch")?.value||"").trim().toLowerCase();
-    const filtered=users.filter(u=>(selectedFilter==="all"||selectedFilter==="online"&&stateOf(u)==="online"||selectedFilter==="active"&&isValidPackage(u)||selectedFilter==="offline"&&stateOf(u)==="offline"&&isValidPackage(u)||selectedFilter==="expired"&&stateOf(u)==="expired")&&[u.username,u.customer_name,u.phone,u.mac_address,u.macAddress,u.profile,u.ip,u.address].some(v=>String(v||"").toLowerCase().includes(q)));
+    const filtered=users.filter(u=>stateOf(u)!=="expired"&&(selectedFilter==="all"||selectedFilter==="online"&&stateOf(u)==="online"||selectedFilter==="active"&&isValidPackage(u)||selectedFilter==="offline"&&stateOf(u)==="offline"&&isValidPackage(u))&&[u.username,u.customer_name,u.phone,u.mac_address,u.macAddress,u.profile,u.ip,u.address].some(v=>String(v||"").toLowerCase().includes(q)));
     const safe=v=>{let s=String(v??"");if(/^[\t\r\n ]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
     const columns=["Name","Username","Phone","MAC","Package","Status","IP","Expiration"];
     const data=filtered.map(u=>[u.customer_name||u.name,u.username,u.phone,u.mac_address||u.macAddress,packageLabel(u),statusLabel(u),u.ip||u.address,expiryLabel(u.expires_at)]);
@@ -589,15 +530,7 @@
       if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: "Unlocking…" });
       return run();
     });
-    $("#freshProfileRenewBtn")?.addEventListener("click", () => {
-      if (!selected) return;
-      modalHide("freshEditProfileModal");
-      openRenew();
-    });
-    $("#freshRenewForm")?.addEventListener("submit", submitRenew);
-    $("#freshRenewProfile")?.addEventListener("change", updateRenewPreview);
     loadUsers();
-    loadProfiles().then(updateRenewPreview).catch(error => console.warn("[Subscriber 360] Package list unavailable:", error.message));
   }
   function install() {
     if (typeof window.loadHotspotSection !== "function" || window.__freshHotspotInstalled) return;

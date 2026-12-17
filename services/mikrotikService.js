@@ -1739,6 +1739,34 @@ class MikroTikService {
     });
   }
 
+  async deleteHotspotServerProfile(identifier, options) {
+    const key = this._str(identifier).trim();
+    if (!key) throw Object.assign(new Error("Hotspot server profile name or ID is required."), { statusCode: 400 });
+    if (key.toLowerCase() === "default") {
+      throw Object.assign(new Error("The built-in default Hotspot server profile cannot be deleted."), { statusCode: 400, code: "HOTSPOT_SERVER_PROFILE_PROTECTED" });
+    }
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("Hotspot server profile deletion", async connection => {
+      const rows = await connection.write("/ip/hotspot/profile/print");
+      const items = Array.isArray(rows) ? rows : [];
+      const item = items.find(row => this._str(row[".id"]) === key) || items.find(row => this._str(row.name).trim().toLowerCase() === key.toLowerCase());
+      if (!item || !item[".id"]) return { deleted: false, alreadyAbsent: true, name: key };
+      if (this._str(item.name).trim().toLowerCase() === "default") {
+        throw Object.assign(new Error("The built-in default Hotspot server profile cannot be deleted."), { statusCode: 400, code: "HOTSPOT_SERVER_PROFILE_PROTECTED" });
+      }
+      try {
+        await connection.write("/ip/hotspot/profile/remove", ["=.id=" + item[".id"]]);
+      } catch (err) {
+        const msg = this._extractRouterError(err) || String(err?.message || err);
+        if (/in use|referenced/i.test(msg)) {
+          throw Object.assign(new Error("This server profile is currently assigned to a Hotspot server on MikroTik."), { statusCode: 409, code: "HOTSPOT_SERVER_PROFILE_IN_USE" });
+        }
+        throw err;
+      }
+      return { deleted: true, id: this._str(item[".id"]), name: this._str(item.name) };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
   async ensureHotspotUserProfileMacCookie(nameValue, options) {
     const timeouts=resolveProbeTimeouts(options);
     const name = this._str(nameValue).trim();

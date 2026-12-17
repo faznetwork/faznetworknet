@@ -97,8 +97,21 @@ async function recordHotspotVoucherSale(query, {
     "UPDATE hotspot_vouchers SET transaction_id=$1::bigint,updated_at=NOW() WHERE id=$2::bigint AND transaction_id IS NULL",
     [transactionId, id]
   );
-  void (()=>{try{const gl=require("./glService");return gl.postSafely(gl.paymentEntry({tenantId:tid,sourceId:"trx:"+trxId,amount,channel:channel||(saleType==="manual"?"cash":"cash"),hotspot:true}));}catch(_){}})();
-  return { recorded: true, reason: "recorded", transactionId, trxId };
+  let glPosted = false;
+  try {
+    const gl = require("./glService");
+    const glRes = await gl.postSafely(gl.paymentEntry({
+      tenantId: tid,
+      sourceId: "trx:" + trxId,
+      amount,
+      channel: normalizedChannel,
+      hotspot:true
+    }));
+    glPosted = Boolean(glRes);
+  } catch (glErr) {
+    console.error("[Hotspot Sale Recorder] GL posting failed for " + trxId + ":", glErr?.message || glErr);
+  }
+  return { recorded: true, reason: "recorded", transactionId, trxId, glPosted };
 }
 
 module.exports = { recordHotspotVoucherSale, saleTrxId };

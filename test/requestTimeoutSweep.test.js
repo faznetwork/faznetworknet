@@ -82,9 +82,8 @@ test("frontend: hotspot remove/archive, profile sync/delete and voucher generate
   assert.equal(everyCallSiteHasTimeout("jsonFetch(endpoint,{method:'POST'"),1);
 });
 
-test("frontend: hotspot create user, manual renew and manual match pass 120s",()=>{
+test("frontend: hotspot create user and manual match pass 120s",()=>{
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/hotspot/users', {"),1);
-  assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/hotspot/manual-renew', {"),1);
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/payments/manual-match', {"),1);
 });
 
@@ -328,8 +327,7 @@ test("backend source: hotspot, PPPoE, payment and deletion paths pass the 30s bu
     "await mikrotikService.getHotspotProfiles(SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.getHotspotUsers(SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.syncHotspotUsers(vouchers,SLOW_ROUTER_TIMEOUTS)",
-    "await syncHotspotProfileScripts({timeouts:SLOW_ROUTER_TIMEOUTS})",
-    "await hotspotRenewalOperations.applyRouterRenewal(prepared, mikrotikService, SLOW_ROUTER_TIMEOUTS)"
+    "await syncHotspotProfileScripts({timeouts:SLOW_ROUTER_TIMEOUTS})"
   ]) assert.ok(hotspot.includes(fragment),"missing 30s budget in hotspotController: "+fragment);
   const pppoe=readSource("controllers/pppoeController.js");
   assert.ok(pppoe.includes("await mikrotikService.toggleSecret(username, disabled, SLOW_ROUTER_TIMEOUTS);"));

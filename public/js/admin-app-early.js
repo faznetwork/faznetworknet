@@ -1193,150 +1193,13 @@ async function kickHotspotSession(id, username) {
                     tile('Exact expiry', u.expires_at || u.expiryLabel || u.comment) +
                     tile('Payment reference', u.transaction_id ? 'Transaction #' + u.transaction_id : 'No associated transaction') +
                     tile('Package price', '৳ ' + Number(u.price || 0).toFixed(2)) + tile('Comment / note', u.comment || u.note) +
-                    '</div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button><button type="button" class="btn btn-success" data-hotspot-renew-user="' + e(String(username)) + '"><i class="bi bi-arrow-repeat me-1"></i>Renew package</button></div></div></div>';
-                const renewButton = modalEl.querySelector('[data-hotspot-renew-user]');
-                if (renewButton) renewButton.addEventListener('click', function (clickEvent) {
-                    clickEvent.preventDefault();
-                    clickEvent.stopPropagation();
-                    try {
-                        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
-                        window.renewHotspotUser(String(username), clickEvent);
-                    } catch (error) { console.error('[Hotspot Details Modal] Renew action failed:', error); }
-                });
+                    '</div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button></div></div></div>';
                 window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
             } catch (error) {
                 console.error('[Hotspot Details Modal] Initialization failed:', error);
             }
         };
 
-        window.renewHotspotUser = async function (username, event) {
-            let modalEl = null;
-            try {
-                if (event) event.stopPropagation();
-                if (!document.body || !window.bootstrap || !window.bootstrap.Modal) {
-                    console.error('[Hotspot Renew Modal] Bootstrap or document body is unavailable.');
-                    return;
-                }
-                const rows = Array.isArray(window.__hotspotRenderedRows) ? window.__hotspotRenderedRows : [];
-                const user = rows.find(x => x && x.username === username);
-                if (!user) return;
-
-                modalEl = document.getElementById('renewHotspotModal');
-                if (!modalEl) {
-                    modalEl = document.createElement('div');
-                    modalEl.id = 'renewHotspotModal';
-                    modalEl.className = 'modal fade hotspot-executive-modal';
-                    modalEl.tabIndex = -1;
-                    document.body.appendChild(modalEl);
-                }
-                modalEl.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content hotspot-executive-content"><div class="modal-header hotspot-renew-header"><div><h5 class="modal-title fw-bold">Renew Hotspot Package</h5><div class="small">' +
-                    escapeHtml(user.customer_name || user.name || user.username) + ' · ' + escapeHtml(user.phone || user.username) + ' · ' + escapeHtml(user.macAddress || user.username) +
-                    '</div></div><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div><form id="renewHotspotForm"><div class="modal-body"><label class="form-label fw-bold" for="renewHotspotProfile">Active package</label><select id="renewHotspotProfile" class="form-select" required><option value="">Loading packages…</option></select><div class="hotspot-renew-summary mt-3"><div><span>Package price</span><strong id="renewHotspotPrice">৳ 0.00</strong></div><div><span>Validity</span><strong id="renewHotspotValidity">—</strong></div><div><span>Target expiry</span><strong id="renewHotspotExpiry">Choose package</strong></div></div><label class="form-check mt-3"><input id="renewHotspotNotify" class="form-check-input" type="checkbox" checked><span class="form-check-label">Send SMS / WhatsApp notification</span></label><div id="renewHotspotResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button id="renewHotspotConfirm" class="btn btn-success" type="submit">Confirm renewal</button></div></form></div></div>';
-
-                const form = modalEl.querySelector('#renewHotspotForm');
-                const select = modalEl.querySelector('#renewHotspotProfile');
-                const priceEl = modalEl.querySelector('#renewHotspotPrice');
-                const validityEl = modalEl.querySelector('#renewHotspotValidity');
-                const expiryEl = modalEl.querySelector('#renewHotspotExpiry');
-                const notifyEl = modalEl.querySelector('#renewHotspotNotify');
-                const resultEl = modalEl.querySelector('#renewHotspotResult');
-                const confirmButton = modalEl.querySelector('#renewHotspotConfirm');
-                if (!form || !select || !priceEl || !validityEl || !expiryEl || !notifyEl || !resultEl || !confirmButton) {
-                    throw new Error('Renewal modal markup is incomplete; refusing to bind handlers.');
-                }
-
-                const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
-                let packages = [];
-                const duration = value => {
-                    const match = String(value || '').match(/^(\d+(?:\.\d+)?)\s*(mo|month|months|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks)$/i);
-                    if (!match) return 0;
-                    const unit = match[2].toLowerCase();
-                    return Number(match[1]) * (unit.startsWith('mo') || unit.startsWith('month') ? 2592000000 : unit.startsWith('m') ? 60000 : unit.startsWith('h') ? 3600000 : unit.startsWith('w') ? 604800000 : 86400000);
-                };
-                const stamp = date => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date);
-                const chosen = () => packages.find(p => String(p.profile_id || p.name) === select.value || p.name === select.value);
-                const preview = () => {
-                    try {
-                        const pkg = chosen();
-                        const validity = pkg && (pkg.validityLabel || [pkg.validityValue, pkg.validityUnit].filter(Boolean).join(' '));
-                        const oldExpiry = user.expires_at ? new Date(user.expires_at) : null;
-                        const base = oldExpiry && Number.isFinite(oldExpiry.getTime()) && oldExpiry.getTime() > Date.now() ? oldExpiry : new Date();
-                        const milliseconds = duration(validity);
-                        priceEl.textContent = '৳ ' + Number(pkg && pkg.price || 0).toFixed(2);
-                        validityEl.textContent = validity || '—';
-                        expiryEl.textContent = milliseconds ? stamp(new Date(base.getTime() + milliseconds)) : (pkg ? 'No Expiry Limit (Data Quota)' : 'Choose package');
-                    } catch (error) {
-                        console.error('[Hotspot Renew Modal] Preview calculation failed:', error);
-                    }
-                };
-                select.addEventListener('change', preview);
-                form.addEventListener('submit', async function (submitEvent) {
-                    submitEvent.preventDefault();
-                    try {
-                        const pkg = chosen();
-                        if (!pkg) { resultEl.textContent = 'Choose a package.'; return; }
-                        confirmButton.disabled = true;
-                        resultEl.className = 'small mt-3';
-                        resultEl.textContent = 'Renewing package…';
-                        const response = await jsonFetch('/api/hotspot/manual-renew', {
-                            method: 'POST',
-                            timeout: 120000,
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ id: user.voucherId || user.id || "", username: user.username, mac: user.macAddress || user.mac_address || user.username, profile_id: pkg.profile_id || pkg.name, send_notification: notifyEl.checked, notify: notifyEl.checked, customer_name: user.customer_name || user.name })
-                        });
-                        if (!response || response.success !== true) {
-                            throw new Error(response && (response.message || response.error) || 'Renewal failed.');
-                        }
-                        resultEl.className = 'small mt-3 text-success';
-                        resultEl.textContent = response.message || 'Renewal successful.';
-                        const newExpiry = response.new_expiry || response.expiry || response.voucher?.expires_at || null;
-                        if (newExpiry) {
-                            user.expires_at = newExpiry;
-                            user.expiryLabel = newExpiry;
-                            const matched = (window.__hotspotRenderedRows || []).find(x => String(x.voucherId || x.id || "") === String(user.voucherId || user.id || "") || String(x.username || "").toLowerCase() === String(user.username || "").toLowerCase());
-                            if (matched) { matched.expires_at = newExpiry; matched.expiryLabel = newExpiry; matched.profile = response.voucher?.profile || pkg.name || matched.profile; }
-                            const detailExpiry = document.querySelector('#detailExpiry');
-                            if (detailExpiry) detailExpiry.textContent = newExpiry;
-                        }
-                        if (typeof refreshHotspotCurrent === 'function') await refreshHotspotCurrent();
-                        window.setTimeout(function () {
-                            try { window.bootstrap.Modal.getOrCreateInstance(modalEl).hide(); }
-                            catch (error) { console.error('[Hotspot Renew Modal] Close failed:', error); }
-                        }, 700);
-                    } catch (error) {
-                        console.error('[Hotspot Renew Modal] Submission failed:', error);
-                        resultEl.className = 'small mt-3 text-danger';
-                        resultEl.textContent = error && error.message ? error.message : 'Renewal failed.';
-                    } finally {
-                        confirmButton.disabled = false;
-                    }
-                });
-                modal.show();
-
-                try {
-                    const data = await jsonFetch('/api/hotspot/profiles');
-                    packages = (Array.isArray(data && data.profiles) ? data.profiles : []).filter(pkg =>
-                        pkg && pkg.name && String(pkg.name).toLowerCase() !== 'default' &&
-                        (pkg.validityLabel || pkg.validityValue || pkg.limitBytesTotal)
-                    );
-                    select.innerHTML = '<option value="">Choose a package…</option>' + packages.map(pkg =>
-                        '<option value="' + escapeHtml(pkg.profile_id || pkg.name) + '">' + escapeHtml(pkg.name) + ' · ৳ ' +
-                        Number(pkg.price || 0).toFixed(2) + ' · ' + escapeHtml(pkg.validityLabel || 'Configured package') + '</option>'
-                    ).join('');
-                    const current = packages.find(pkg => pkg.name === user.profile);
-                    if (current) select.value = String(current.profile_id || current.name);
-                    preview();
-                } catch (error) {
-                    console.error('[Hotspot Renew Modal] Package loading failed:', error);
-                    select.innerHTML = '<option value="">Unable to load packages</option>';
-                    resultEl.textContent = error && error.message ? error.message : 'Unable to load packages.';
-                }
-            } catch (error) {
-                console.error('[Hotspot Renew Modal] Initialization failed:', error);
-                const resultEl = modalEl && modalEl.querySelector('#renewHotspotResult');
-                if (resultEl) resultEl.textContent = 'The renewal dialog could not be initialized. Please close it and try again.';
-            }
-        };
 window.editHotspotUser=function(username,event){
             if(event)event.stopPropagation();
             if(typeof window.editHotspotUserProfile360==="function")return window.editHotspotUserProfile360(username,event);
@@ -1396,6 +1259,7 @@ window.editHotspotUser=function(username,event){
             try {
                 const data = await jsonFetch('/api/hotspot/profiles');
                 currentHotspotProfiles = Array.isArray(data.profiles) ? data.profiles : [];
+                const routerOffline = data && data.routerAvailable === false;
 
                 const profileDetails = currentHotspotProfiles.map(function (p) {
                     const name = String(p.name || '');
@@ -1432,7 +1296,7 @@ window.editHotspotUser=function(username,event){
                         '</div>' +
                         '<div class="hp-profile-card-actions">' +
                             '<button type="button" class="hp-action-btn hp-action-edit" data-profile-name="' + p.safeName + '" onclick="editHotspotProfile(this.dataset.profileName)"><i class="bi bi-pencil-square" aria-hidden="true"></i><span>Edit Profile</span></button>' +
-                            (p.name.trim().toLowerCase() === 'default' ? '<button type="button" class="hp-action-btn hp-action-delete" disabled aria-disabled="true" title="The built-in default profile is protected"><i class="bi bi-shield-lock" aria-hidden="true"></i><span>Protected</span></button>' : '<button type="button" class="hp-action-btn hp-action-delete" data-profile-name="' + p.safeName + '" onclick="deleteHotspotProfile(this.dataset.profileName)"><i class="bi bi-trash3" aria-hidden="true"></i><span>Delete</span></button>') +
+                            (p.name.trim().toLowerCase() === 'default' ? '<button type="button" class="hp-action-btn hp-action-delete" disabled aria-disabled="true" title="The built-in default profile is protected"><i class="bi bi-shield-lock" aria-hidden="true"></i><span>Protected</span></button>' : '<button type="button" class="hp-action-btn hp-action-delete" data-profile-name="' + p.safeName + '" onclick="deleteHotspotProfile(this.dataset.profileName, this)"><i class="bi bi-trash3" aria-hidden="true"></i><span>Delete</span></button>') +
                         '</div>' +
                     '</article>';
                 }).join('');
@@ -1504,6 +1368,7 @@ window.editHotspotUser=function(username,event){
                                 '<div><h2 class="hp-profiles-heading"><i class="bi bi-wifi text-success" aria-hidden="true"></i>Hotspot Profiles <span class="hp-profiles-count">' + profileDetails.length + '</span></h2><p class="hp-profiles-subtitle">Manage package speeds, prices, and validity for MikroTik Hotspot.</p></div>' +
                                 '<div class="hp-profiles-actions"><button type="button" class="btn btn-outline-success" onclick="syncHotspotProfiles(this)"><i class="bi bi-cloud-upload me-1" aria-hidden="true"></i>Sync from Panel</button><button type="button" class="btn btn-success" onclick="openHotspotProfileModal()"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Create Profile</button></div>' +
                             '</header>' +
+                            (routerOffline ? '<div id="hpRouterOfflineBanner" class="alert alert-warning d-flex align-items-center gap-2 rounded-3 mb-3" role="status"><i class="bi bi-wifi-off fs-5" aria-hidden="true"></i><div><strong>MikroTik router is currently unreachable.</strong> Showing saved panel profiles — you can still create, edit, delete profiles, and generate vouchers. Click <strong>Sync from Panel</strong> once MikroTik is back online.</div></div>' : '') +
                             '<div class="hp-profiles-surface">' +
                                 '<div class="hp-profiles-surface-head"><h3 class="hp-profiles-surface-title">Profile inventory</h3><span class="hp-profiles-surface-note">' + profileDetails.length + ' profile' + (profileDetails.length === 1 ? '' : 's') + '</span></div>' +
                                 (profileDetails.length ? '<div class="hp-profile-cards">' + cards + '</div>' : empty) +
@@ -1621,20 +1486,25 @@ window.editHotspotUser=function(username,event){
         window.syncHotspotProfiles = syncHotspotProfiles;
         window.loadHotspotProfiles = loadHotspotProfiles;
         function editHotspotProfile(name){ if(!name)return; openHotspotProfileModal(name); }
-        async function deleteHotspotProfile(name){
+        async function deleteHotspotProfile(name, btn){
             const profileName=String(name||'').trim();
             if(!profileName)return;
             if(profileName.toLowerCase()==='default'){alert('The built-in default Hotspot profile cannot be deleted.');return;}
-            if(!confirm('Delete Hotspot profile "'+profileName+'" from MikroTik?'))return;
-            try{
-                const result=await jsonFetch('/api/hotspot/profiles/delete',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name:profileName}),timeout:120000});
-                if(!result||result.success!==true)throw new Error(result?.message||'Hotspot profile deletion was not confirmed by the server.');
-                await loadHotspotProfiles('hotspot_profile');
-            }catch(error){
-                alert(error.message||'Could not delete Hotspot profile.');
-                try{await loadHotspotProfiles('hotspot_profile');}
-                catch(refreshError){console.error('[Hotspot profiles] Failed to refresh after deletion error:',refreshError);alert('The profile list could not be refreshed. Reload the page to verify the current RouterOS state.');}
-            }
+            if(!confirm('Delete Hotspot profile "'+profileName+'" from panel and MikroTik?'))return;
+            const run=async function(){
+                try{
+                    const result=await jsonFetch('/api/hotspot/profiles/delete',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name:profileName}),timeout:120000});
+                    if(!result||result.success!==true)throw new Error(result?.message||'Hotspot profile deletion was not confirmed by the server.');
+                    if(result.routerSyncWarning)alert(result.routerSyncWarning);
+                    await loadHotspotProfiles('hotspot_profile');
+                }catch(error){
+                    alert(error.message||'Could not delete Hotspot profile.');
+                    try{await loadHotspotProfiles('hotspot_profile');}
+                    catch(refreshError){console.error('[Hotspot profiles] Failed to refresh after deletion error:',refreshError);alert('The profile list could not be refreshed. Reload the page to verify the current RouterOS state.');}
+                }
+            };
+            if(btn&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Deleting…'});
+            return run();
         }
 
         function voucherCardHtml(v,index) {

@@ -38,6 +38,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "hotspot_packages",
   "hotspot_portal_settings",
   "hotspot_renewal_operations",
+  "hotspot_server_profiles",
   "hotspot_usage_counters",
   "hotspot_usage_daily",
   "hotspot_users",

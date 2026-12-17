@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
-test("expired subscribers are never reported online and remain available in Expired", async () => {
+test("expired subscribers are never reported online and are immediately excluded from Hotspot Subscribers", async () => {
  const db=require("../db");
  const mikrotik=require("../services/mikrotikService");
  const controller=require("../controllers/hotspotUserController");
@@ -22,11 +22,11 @@ test("expired subscribers are never reported online and remain available in Expi
  }
  try {
   const all=await invoke("all");
-  const expired=all.users.find(user=>user.id===9001);
-  assert.equal(expired.is_online,false);
-  assert.equal(expired.status,"expired");
+  assert.deepEqual(all.users.map(user=>user.id),[9002]);
+  assert.equal(all.count,1);
   const expiredFilter=await invoke("expired");
-  assert.deepEqual(expiredFilter.users.map(user=>user.id),[9001]);
+  assert.deepEqual(expiredFilter.users,[]);
+  assert.equal(expiredFilter.count,0);
   const onlineFilter=await invoke("online");
   assert.deepEqual(onlineFilter.users.map(user=>user.id),[9002]);
   const activeFilter=await invoke("active");

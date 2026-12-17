@@ -3,28 +3,80 @@
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
 const HOTSPOT_EXPIRY_LOCK_KEY = 20261215;
+const HOTSPOT_RETENTION_LOCK_KEY = 20261223;
 
-async function withExpiryLock(fn) {
+async function withAdvisoryLock(lockKey, label, fn) {
   let lockClient = null;
   let lockHeld = false;
   try {
     try {
       lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [HOTSPOT_EXPIRY_LOCK_KEY]);
+      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [lockKey]);
       lockHeld = lockRes.rows?.[0]?.locked === true;
       if (!lockHeld) {
-        console.log("[HOTSPOT EXPIRY] Skipped: another instance holds the lock.");
+        console.log(label + " Skipped: another instance holds the lock.");
         return { skipped: true, reason: "lock-held" };
       }
     } catch (lockErr) {
-      console.warn("[HOTSPOT EXPIRY] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+      console.warn(label + " Advisory lock unavailable (" + lockErr.message + "); running without it.");
     }
     return await fn();
   } finally {
     if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [HOTSPOT_EXPIRY_LOCK_KEY]); } catch (_) {}
+      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [lockKey]); } catch (_) {}
       lockClient.release();
     }
+  }
+}
+
+async function withExpiryLock(fn) {
+  return withAdvisoryLock(HOTSPOT_EXPIRY_LOCK_KEY, "[HOTSPOT EXPIRY]", fn);
+}
+
+async function withRetentionLock(fn) {
+  return withAdvisoryLock(HOTSPOT_RETENTION_LOCK_KEY, "[HOTSPOT RETENTION]", fn);
+}
+
+async function reconcileUnrecordedHotspotSales(database, logger = console) {
+  try {
+    const missing = await database.query(
+      "SELECT v.id, v.username, v.phone, v.profile, v.price, v.mac_address, v.last_known_mac, v.subscriber_type, v.tenant_id " +
+      "FROM hotspot_vouchers v " +
+      "WHERE v.price > 0 AND v.transaction_id IS NULL " +
+      "AND LOWER(COALESCE(v.status,'')) = 'active' " +
+      "AND v.first_login_at IS NOT NULL " +
+      "AND v.first_login_at >= NOW() - INTERVAL '24 hours' " +
+      "AND LOWER(COALESCE(v.subscriber_type,'')) IN ('scratch_voucher','scratch_card') " +
+      "AND NOT EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.voucher_id = v.id) " +
+      "ORDER BY v.id ASC LIMIT 25"
+    );
+    const rows = Array.isArray(missing.rows) ? missing.rows : [];
+    if (!rows.length) return 0;
+    const { recordHotspotVoucherSale } = require("../services/hotspotSaleRecorder");
+    let reconciled = 0;
+    for (const v of rows) {
+      try {
+        const res = await recordHotspotVoucherSale(database.query.bind(database), {
+          voucherId: v.id,
+          price: Number(v.price),
+          phone: v.phone && v.phone !== "Unlinked" ? v.phone : "",
+          profile: v.profile || "",
+          saleType: "scratch_card",
+          matchedUsername: v.mac_address || v.last_known_mac || v.username || "",
+          rawSms: "Reconciled scratch-card redemption for voucher " + v.id,
+          claimedBy: "hotspot-sale-reconciler:" + v.id,
+          channel: "cash",
+          tenantId: v.tenant_id || undefined
+        });
+        if (res && res.recorded) reconciled++;
+      } catch (err) {
+        logger.warn("[HOTSPOT SALE RECONCILE] Failed for voucher " + v.id + ": " + (err?.message || err));
+      }
+    }
+    return reconciled;
+  } catch (err) {
+    logger.warn("[HOTSPOT SALE RECONCILE] Sweep skipped:", err?.message || err);
+    return 0;
   }
 }
 
@@ -154,6 +206,26 @@ function createHotspotExpirationCleanup(deps = {}) {
           preExpiryNotified++;
         }));
       } catch (alertError) { logger.error('[HOTSPOT PRE-EXPIRY] Scanner failed; normal expiry cleanup will continue:',alertError.message); }
+      // Reconcile any unrecorded paid scratch-card sales (and GL 4010 postings) safely & idempotently.
+      await reconcileUnrecordedHotspotSales(database, logger);
+      // Immediately soft-delete any already-expired rows whose MikroTik cleanup already succeeded (no 12h/395d wait).
+      try {
+        const completedExpired = await database.query(
+          "SELECT id FROM hotspot_vouchers WHERE status='expired' AND cleanup_status='completed' ORDER BY id ASC LIMIT $1",
+          [MAX_EXPIRY_BATCH_SIZE]
+        );
+        const completedIds = (completedExpired.rows || []).map(r => Number(r.id)).filter(n => Number.isSafeInteger(n) && n > 0);
+        if (completedIds.length) {
+          await database.query(
+            "UPDATE hotspot_vouchers AS v SET status='deleted', " +
+            "mac_audit_history=CASE WHEN COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,'')) IS NOT NULL AND NOT (COALESCE(v.mac_audit_history,'[]'::jsonb) @> jsonb_build_array(COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,'')))) THEN COALESCE(v.mac_audit_history,'[]'::jsonb) || jsonb_build_array(COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,''))) ELSE COALESCE(v.mac_audit_history,'[]'::jsonb) END, " +
+            "last_known_mac=COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,'')), mac_address=NULL, " +
+            "router_removed_at=COALESCE(v.router_removed_at,NOW()), updated_at=NOW() " +
+            "WHERE v.id = ANY($1::bigint[]) AND v.status='expired' AND v.cleanup_status='completed'",
+            [completedIds]
+          );
+        }
+      } catch (sweepErr) { logger.warn("[HOTSPOT EXPIRY] Completed-expiry soft-delete sweep skipped:", sweepErr.message); }
       const result = await database.query(
         "SELECT id,username,status,comment,validity,first_login_at,expires_at,cleanup_status,phone,price,profile,renewal_stacked,mac_address,last_known_mac,tenant_id,subscriber_type " +
         "FROM hotspot_vouchers WHERE (status IN ('unused','active') OR (status='pending_claim' AND expires_at IS NOT NULL) OR (status='expired' AND cleanup_status IN ('pending','not_required','failed'))) " +
@@ -199,10 +271,10 @@ function createHotspotExpirationCleanup(deps = {}) {
           try {
             await purgeExpiredHotspotUser(router, username, voucherMac);
             await database.query(
-              "UPDATE hotspot_vouchers AS v SET status='expired', " +
+              "UPDATE hotspot_vouchers AS v SET status='deleted', " +
               "mac_audit_history=CASE WHEN NULLIF($2::text,'') IS NOT NULL AND NOT (COALESCE(v.mac_audit_history,'[]'::jsonb) @> jsonb_build_array($2::text)) THEN COALESCE(v.mac_audit_history,'[]'::jsonb) || jsonb_build_array($2::text) ELSE COALESCE(v.mac_audit_history,'[]'::jsonb) END, " +
               "last_known_mac=COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,''),NULLIF($2::text,'')), mac_address=NULL, " +
-              "cleanup_status='completed',cleanup_attempts=cleanup_attempts+1,cleanup_error=NULL,updated_at=NOW() WHERE id=$1 AND status='expired'",
+              "cleanup_status='completed',cleanup_attempts=cleanup_attempts+1,cleanup_error=NULL,router_removed_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='expired'",
               [voucher.id, voucherMac]
             );
             removed++;
@@ -234,11 +306,10 @@ function createHotspotExpirationCleanup(deps = {}) {
           if (Number(voucher.price || 0) > 0) {
             try {
               const { recordHotspotVoucherSale } = require("../services/hotspotSaleRecorder");
-              await recordHotspotVoucherSale({
-                query: database.query.bind(database),
+              await recordHotspotVoucherSale(database.query.bind(database), {
                 voucherId: voucher.id,
                 saleType: String(voucher.subscriber_type || "").toLowerCase() === "admin_voucher" ? "manual" : "scratch_card",
-                amount: Number(voucher.price),
+                price: Number(voucher.price),
                 phone: voucher.phone || "",
                 profile: voucher.profile || "",
                 matchedUsername: voucherMac || username,
@@ -320,10 +391,10 @@ function createHotspotExpirationCleanup(deps = {}) {
         try {
           await purgeExpiredHotspotUser(router, username, voucherMac);
           await database.query(
-            "UPDATE hotspot_vouchers AS v SET status='expired', " +
+            "UPDATE hotspot_vouchers AS v SET status='deleted', " +
             "mac_audit_history=CASE WHEN NULLIF($2::text,'') IS NOT NULL AND NOT (COALESCE(v.mac_audit_history,'[]'::jsonb) @> jsonb_build_array($2::text)) THEN COALESCE(v.mac_audit_history,'[]'::jsonb) || jsonb_build_array($2::text) ELSE COALESCE(v.mac_audit_history,'[]'::jsonb) END, " +
             "last_known_mac=COALESCE(NULLIF(v.mac_address,''),NULLIF(v.last_known_mac,''),NULLIF($2::text,'')), mac_address=NULL, " +
-            "cleanup_status='completed',cleanup_attempts=cleanup_attempts+1,cleanup_error=NULL,updated_at=NOW() WHERE id=$1 AND status='expired'",
+            "cleanup_status='completed',cleanup_attempts=cleanup_attempts+1,cleanup_error=NULL,router_removed_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='expired'",
             [voucher.id, voucherMac]
           );
           removed++;
@@ -453,10 +524,12 @@ function startHotspotExpirationCleanup(deps = {}) {
 }
 
 function startHotspotRetentionCleanup() {
-  const runAllTenants = () => require("../services/tenantContext").forEachActiveTenant(() => runHotspotRetentionCleanup());
+  const runAllTenants = () => withRetentionLock(() => require("../services/tenantContext").forEachActiveTenant(() => runHotspotRetentionCleanup()));
   runAllTenants().catch(error => console.error("[HOTSPOT RETENTION] Initial run failed:", error.message));
   const interval = 60 * 60 * 1000;
-  return setInterval(() => runAllTenants().catch(error => console.error("[HOTSPOT RETENTION] Scheduled run failed:", error.message)), interval);
+  const timer = setInterval(() => runAllTenants().catch(error => console.error("[HOTSPOT RETENTION] Scheduled run failed:", error.message)), interval);
+  if (typeof timer.unref === "function") timer.unref();
+  return timer;
 }
 
 module.exports = {
@@ -465,6 +538,7 @@ module.exports = {
   runHotspotRetentionCleanup,
   startHotspotRetentionCleanup,
   createHotspotExpirationCleanup,
+  reconcileUnrecordedHotspotSales,
   parseRouterOsDuration,
   parseFirstLoginAt,
   parseValidityMs,

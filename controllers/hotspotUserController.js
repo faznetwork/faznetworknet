@@ -47,7 +47,7 @@ async function list(req, res) {
         console.warn("[Hotspot Subscriber 360] Active-session lookup unavailable; showing DB subscribers offline:", error?.message || error);
         return [];
       }),
-      db.query("SELECT id,username,customer_name,phone,mac_address,profile,profile_id,comment,note,expires_at,first_login_at,validity,status,server,mac_lock,price,subscriber_type,activation_type,created_at,updated_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY id DESC")
+      db.query("SELECT id,username,customer_name,phone,mac_address,profile,profile_id,comment,note,expires_at,first_login_at,validity,status,server,mac_lock,price,subscriber_type,activation_type,created_at,updated_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','expired') AND (expires_at IS NULL OR expires_at > NOW()) AND LOWER(COALESCE(profile,'')) <> 'expired_profile' ORDER BY id DESC")
     ]);
     const ledger = ledgerResult.rows || [];
     const sessions = (Array.isArray(sessionsResult) ? sessionsResult : []).map(session => ({
@@ -113,8 +113,10 @@ async function list(req, res) {
     if (!allowed.has(filter)) return error(res, 400, "Invalid Hotspot subscriber filter.");
     const seenActiveMac = new Set();
     const filtered = users.filter(user => {
-      if (filter === "online") return user.is_online && user.status !== "expired";
-      if (filter === "expired") return user.status === "expired";
+      // Expired Hotspot users are excluded immediately from All Users, Total Users, and every count.
+      if (user.status === "expired") return false;
+      if (filter === "expired") return false;
+      if (filter === "online") return user.is_online;
       if (filter === "active") {
         if (user.db_status !== "active" || (user.expires_at && new Date(user.expires_at).getTime() <= now)) return false;
         const key = lower(user.mac_address || user.username);
@@ -218,7 +220,7 @@ async function updateProfile(req, res) {
 }
 
 function renew(req, res) {
-  return require("./hotspotController").manualRenew(req, res);
+  return res.status(410).json({ success: false, code: "HOTSPOT_MANUAL_RENEW_DISABLED", message: "Admin manual Hotspot renewal has been removed. Subscribers purchase or claim vouchers via the portal." });
 }
 
 // Canonical deletion: RouterOS purge + fresh verification precede a financial-safe soft delete.
@@ -249,7 +251,7 @@ async function updateFromBody(req, res) {
   return updateProfile({ params: { id }, body }, res);
 }
 async function renewFromBody(req, res) {
-  return require("./hotspotController").manualRenew(req, res);
+  return renew(req, res);
 }
 async function archiveFromBody(req, res) {
   const body = req.body && typeof req.body === "object" ? req.body : {};

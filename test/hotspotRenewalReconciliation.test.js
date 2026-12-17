@@ -138,21 +138,16 @@ test("F10: reconciliation router-applies a due op and finalizes it; an already-a
   assert.deepEqual(calls.finalized,["op-new","op-applied"]);
 });
 
-test("F10: manualRenew still returns 409 while a pending op exists",async()=>{
+test("F10: admin manualRenew is disabled and returns 410 without touching DB",async()=>{
   const controller=require("../controllers/hotspotController");
   const db=require("../db");
   const originalQuery=db.query,originalTransaction=db.withTransaction;
-  db.query=async()=>{throw new Error("manualRenew must not touch the pool before the pending check");};
-  db.withTransaction=async(callback)=>callback({query:async(sql)=>{
-    if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
-    if(sql.startsWith("SELECT * FROM hotspot_vouchers"))return {rows:[{id:101,username:"AA:BB:CC:DD:EE:01",mac_address:"AA:BB:CC:DD:EE:01",phone:"01712345678",expires_at:new Date(Date.now()+24*3600*1000)}]};
-    if(sql.startsWith("SELECT id FROM hotspot_renewal_operations"))return {rows:[{id:"op-pending"}]};
-    throw new Error("Unexpected manualRenew query: "+sql);
-  }});
+  db.query=async()=>{throw new Error("manualRenew must not touch the pool");};
+  db.withTransaction=async()=>{throw new Error("manualRenew must not open a transaction");};
   const res={statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};
   try{
     await controller.manualRenew({params:{id:"101"},body:{voucherId:"101",profile_id:"30-Day"}},res);
-    assert.equal(res.statusCode,409);
-    assert.match(res.body.message||"",/still being synchronized/);
+    assert.equal(res.statusCode,410);
+    assert.equal(res.body.code,"HOTSPOT_MANUAL_RENEW_DISABLED");
   }finally{db.query=originalQuery;db.withTransaction=originalTransaction;}
 });

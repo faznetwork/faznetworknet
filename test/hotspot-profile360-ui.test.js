@@ -13,8 +13,11 @@ test("Admin loads only the clean Subscriber 360 assets for All Hotspot Users", (
   assert.doesNotMatch(view, /hotspot-profile360\.js|hotspot-master-detail\.js|hotspot-profile360\.css|hotspot-master-detail\.css/);
   assert.doesNotMatch(view, /const getExp=u=>|window\.renderHotspotMasterDetail/);
   const js = read("public/js/hotspot-users-clean.js");
-  for (const token of ["freshHotspotUserList", "freshHotspotDetail", "freshEditProfileModal", "freshRenewModal", "freshSubscriberMobileModal", "Quick Renew", "✏️ Edit", "Delete / Archive", "count-all", "count-online", "count-active", "count-offline", "count-expired", "hs-executive-table", "Offline (Active Plan)", "btn-hotspot-action", "btn-action-renew"]) {
+  for (const token of ["freshHotspotUserList", "freshHotspotDetail", "freshEditProfileModal", "freshSubscriberMobileModal", "✏️ Edit", "Delete / Archive", "count-all", "count-online", "count-active", "count-offline", "hs-executive-table", "Offline (Active Plan)", "btn-hotspot-action"]) {
     assert.ok(js.includes(token), "missing UI feature: " + token);
+  }
+  for (const removed of ["freshRenewModal", "btn-action-renew", "count-expired", "hs-action-renew"]) {
+    assert.ok(!js.includes(removed), "removed UI feature must stay absent: " + removed);
   }
   assert.match(js, /response\.ok && data\.success === true/);
   assert.match(js, /max-width:991\.98px|991\.98px/);
@@ -22,17 +25,15 @@ test("Admin loads only the clean Subscriber 360 assets for All Hotspot Users", (
   assert.match(js, /data-filter/);
 });
 
-test("Unified routes direct list, edit, renew and archive to the safe controller", () => {
+test("Unified routes direct list, edit, and archive to the safe controller and remove admin manual renew", () => {
   const routes = read("routes/hotspotRoutes.js");
   assert.match(routes, /router\.get\("\/users",userController\.list\)/);
   assert.match(routes, /router\.put\("\/users\/:id\/profile",userController\.updateProfile\)/);
-  assert.match(routes, /router\.post\("\/users\/:id\/renew",controller\.manualRenew\)/);
+  assert.doesNotMatch(routes, /\/users\/:id\/renew|\/manual-renew/);
   assert.match(routes, /router\.delete\("\/users\/:id",userController\.archive\)/);
   const router = require("../routes/hotspotRoutes");
   const renewRoute = router.stack.find(layer => layer.route?.path === "/users/:id/renew");
-  assert.ok(renewRoute, "renew endpoint is registered");
-  assert.equal(renewRoute.route.methods.post, true);
-  assert.equal(renewRoute.route.stack[0].handle, require("../controllers/hotspotController").manualRenew);
+  assert.equal(renewRoute, undefined, "admin manual renew route must be removed");
   const archiveRoute = router.stack.find(layer => layer.route?.path === "/users/:id");
   assert.equal(archiveRoute.route.stack[0].handle, require("../controllers/hotspotUserController").archive);
   const controller = read("controllers/hotspotUserController.js");

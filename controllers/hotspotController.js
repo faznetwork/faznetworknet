@@ -15,6 +15,7 @@ function normalizeHotspotMac(value){const compact=String(value??"").trim().repla
 function normalizeProfileIdentifier(value){return String(value??"").normalize("NFKC").trim().toLowerCase().replace(/\b(hours?|hrs?)\b/g,"h").replace(/\b(minutes?|mins?)\b/g,"m").replace(/\b(seconds?|secs?)\b/g,"s").replace(/\b(days?)\b/g,"d").replace(/\b(weeks?)\b/g,"w").replace(/\b(months?)\b/g,"mo").replace(/[^a-z0-9]/g,"");}
 function profileIdentifierMatches(profileName,metadata,requested){if(!requested)return false;const aliases=[profileName,metadata?.id,metadata?.profileId,metadata?.profile_id,metadata?.packageId,metadata?.package_id,metadata?.packageName,metadata?.package_name,metadata?.alias,metadata?.aliases];const target=normalizeProfileIdentifier(requested);return Boolean(target)&&aliases.flatMap(value=>Array.isArray(value)?value:[value]).filter(value=>value!==undefined&&value!==null&&String(value).trim()!=="").some(value=>normalizeProfileIdentifier(value)===target);}
 function hotspotError(code,statusCode,message){const error=new Error(message);error.code=code;error.statusCode=statusCode;return error;}
+function requireTenantId(){const tid=Number(require("../services/tenantContext").getCurrentTenantId());if(!Number.isSafeInteger(tid)||tid<1)throw hotspotError("TENANT_CONTEXT_REQUIRED",403,"Tenant context is required.");return tid;}
 function errorResponse(res,e){console.error("[Hotspot API]",e);const message=e?.message||"Hotspot operation failed.";return res.status(e?.statusCode||503).json({success:false,users:[],profiles:[],message,error:message});}
 async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:require("../services/tenantBrand").fallbackCompanyName(brand.company_name),supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:require("../services/tenantBrand").fallbackCompanyName(""),supportPhone:""};}}
 function normalizeFilter(value){const filter=String(value||"all").trim().toLowerCase();return ["all","online","active","offline","expired"].includes(filter)?filter:"all";}
@@ -61,7 +62,145 @@ async function syncPopPackagesBestEffort(){
  }
 }
 async function servers(req,res){try{const data=await mikrotikService.getHotspotServers();return res.json({success:true,servers:data.map(s=>({name:s.name,interface:s.interface,profile:s.profile}))});}catch(e){return errorResponse(res,e);}}
-async function listServerProfiles(req,res){try{const profiles=await mikrotikService.getHotspotServerProfiles();return res.set("Cache-Control","no-store").json({success:true,profiles:profiles.filter(profile=>String(profile.name||"").trim().toLowerCase()!=="default").map(profile=>({...profile,loginBy:String(profile.loginBy||"").split(",").map(value=>value.trim()).filter(Boolean)}))});}catch(e){return errorResponse(res,e);}}
+function maskServerProfileRow(row){
+ const rawPwd=String(row.mac_auth_password??row.macAuthPassword??"");
+ const rawLoginBy=row.login_by??row.loginBy??"";
+ const loginBy=Array.isArray(rawLoginBy)?rawLoginBy.map(v=>String(v).trim()).filter(Boolean):String(rawLoginBy).split(",").map(v=>v.trim()).filter(Boolean);
+ return {
+  id:String(row.id??row.router_id??row.name??""),
+  dbId:row.id!=null&&/^\d+$/.test(String(row.id))?Number(row.id):null,
+  routerId:String(row.router_id??row.routerId??""),
+  name:String(row.name||""),
+  protected:String(row.name||"").trim().toLowerCase()==="default",
+  hotspotAddress:String(row.hotspot_address??row.hotspotAddress??""),
+  dnsName:String(row.dns_name??row.dnsName??""),
+  htmlDirectory:String(row.html_directory??row.htmlDirectory??""),
+  htmlDirectoryOverride:String(row.html_directory_override??row.htmlDirectoryOverride??""),
+  loginBy,
+  httpCookieLifetime:String(row.http_cookie_lifetime??row.httpCookieLifetime??"3d"),
+  httpProxy:String(row.http_proxy??row.httpProxy??""),
+  smtpServer:String(row.smtp_server??row.smtpServer??""),
+  macAuthPassword:"",
+  hasMacAuthPassword:Boolean(rawPwd),
+  macAuthPasswordMasked:rawPwd?"••••••••":"",
+  sslCertificate:String(row.ssl_certificate??row.sslCertificate??"none"),
+  trialUptimeLimit:String(row.trial_uptime_limit??row.trialUptimeLimit??""),
+  trialUptimeReset:String(row.trial_uptime_reset??row.trialUptimeReset??""),
+  trialUserProfile:String(row.trial_user_profile??row.trialUserProfile??""),
+  splitUserDomain:Boolean(row.split_user_domain??row.splitUserDomain),
+  useRadius:Boolean(row.use_radius??row.useRadius),
+  radiusAccounting:Boolean(row.radius_accounting??row.radiusAccounting),
+  radiusDefaultDomain:String(row.radius_default_domain??row.radiusDefaultDomain??""),
+  radiusLocationId:String(row.radius_location_id??row.radiusLocationId??""),
+  radiusLocationName:String(row.radius_location_name??row.radiusLocationName??""),
+  radiusMacFormat:String(row.radius_mac_format??row.radiusMacFormat??""),
+  radiusInterimUpdate:String(row.radius_interim_update??row.radiusInterimUpdate??"received"),
+  nasPortType:String(row.nas_port_type??row.nasPortType??""),
+  rateLimit:String(row.rate_limit??row.rateLimit??""),
+  syncStatus:String(row.sync_status??row.syncStatus??"synced")
+ };
+}
+async function upsertServerProfileDb(tenantId, name, data, opts={}){
+ const loginByStr=Array.isArray(data.loginBy)?data.loginBy.join(","):String(data.loginBy||"mac,http-pap,http-chap,cookie");
+ const syncStatus=opts.syncStatus||"synced";
+ const routerId=opts.routerId!==undefined?(opts.routerId||null):null;
+ const res=await db.query(
+  `INSERT INTO hotspot_server_profiles(
+    tenant_id,name,router_id,hotspot_address,dns_name,html_directory,html_directory_override,
+    login_by,http_cookie_lifetime,http_proxy,smtp_server,mac_auth_password,ssl_certificate,
+    trial_uptime_limit,trial_uptime_reset,trial_user_profile,split_user_domain,use_radius,
+    radius_accounting,radius_default_domain,radius_location_id,radius_location_name,
+    radius_mac_format,radius_interim_update,nas_port_type,rate_limit,sync_status,updated_at
+  ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,NOW())
+  ON CONFLICT (tenant_id, LOWER(name)) DO UPDATE SET
+    router_id=COALESCE(EXCLUDED.router_id, hotspot_server_profiles.router_id),
+    hotspot_address=EXCLUDED.hotspot_address,
+    dns_name=EXCLUDED.dns_name,
+    html_directory=EXCLUDED.html_directory,
+    html_directory_override=EXCLUDED.html_directory_override,
+    login_by=EXCLUDED.login_by,
+    http_cookie_lifetime=EXCLUDED.http_cookie_lifetime,
+    http_proxy=EXCLUDED.http_proxy,
+    smtp_server=EXCLUDED.smtp_server,
+    mac_auth_password=EXCLUDED.mac_auth_password,
+    ssl_certificate=EXCLUDED.ssl_certificate,
+    trial_uptime_limit=EXCLUDED.trial_uptime_limit,
+    trial_uptime_reset=EXCLUDED.trial_uptime_reset,
+    trial_user_profile=EXCLUDED.trial_user_profile,
+    split_user_domain=EXCLUDED.split_user_domain,
+    use_radius=EXCLUDED.use_radius,
+    radius_accounting=EXCLUDED.radius_accounting,
+    radius_default_domain=EXCLUDED.radius_default_domain,
+    radius_location_id=EXCLUDED.radius_location_id,
+    radius_location_name=EXCLUDED.radius_location_name,
+    radius_mac_format=EXCLUDED.radius_mac_format,
+    radius_interim_update=EXCLUDED.radius_interim_update,
+    nas_port_type=EXCLUDED.nas_port_type,
+    rate_limit=EXCLUDED.rate_limit,
+    sync_status=EXCLUDED.sync_status,
+    updated_at=NOW()
+  RETURNING *`,
+  [
+   tenantId, name, routerId,
+   String(data.hotspotAddress??""), String(data.dnsName??""), String(data.htmlDirectory??""), String(data.htmlDirectoryOverride??""),
+   loginByStr, String(data.httpCookieLifetime??"3d"), String(data.httpProxy??""), String(data.smtpServer??""),
+   String(data.macAuthPassword??""), String(data.sslCertificate??"none"),
+   String(data.trialUptimeLimit??""), String(data.trialUptimeReset??""), String(data.trialUserProfile??""),
+   Boolean(data.splitUserDomain), Boolean(data.useRadius), Boolean(data.radiusAccounting),
+   String(data.radiusDefaultDomain??""), String(data.radiusLocationId??""), String(data.radiusLocationName??""),
+   String(data.radiusMacFormat??""), String(data.radiusInterimUpdate??"received"), String(data.nasPortType??""),
+   String(data.rateLimit??""), syncStatus
+  ]
+ );
+ return res.rows?.[0]||null;
+}
+async function listServerProfiles(req,res){
+ try{
+  const tenantId=requireTenantId();
+  let routerProfiles=[];
+  let routerAvailable=true;
+  let routerSyncWarning=null;
+  try{
+   const fetched=await mikrotikService.getHotspotServerProfiles();
+   if(!Array.isArray(fetched))throw new Error("MikroTik returned an invalid Hotspot server profile list.");
+   routerProfiles=fetched.filter(p=>p&&p.name&&String(p.name).trim().toLowerCase()!=="default");
+  }catch(routerErr){
+   routerAvailable=false;
+   routerSyncWarning="MikroTik router is currently unreachable. Showing saved panel server profiles.";
+   console.warn("[Hotspot Server Profiles] Router unreachable; serving panel DB rows:",routerErr?.message||routerErr);
+  }
+  if(routerAvailable&&routerProfiles.length){
+   for(const rp of routerProfiles){
+    const rpName=clean(rp.name,100);
+    if(!rpName||rpName.toLowerCase()==="default")continue;
+    try{
+     await upsertServerProfileDb(tenantId,rpName,{
+      hotspotAddress:rp.hotspotAddress||"",dnsName:rp.dnsName||"",htmlDirectory:rp.htmlDirectory||"",
+      htmlDirectoryOverride:rp.htmlDirectoryOverride||"",loginBy:rp.loginBy||"mac,http-pap,http-chap,cookie",
+      httpCookieLifetime:rp.httpCookieLifetime||"3d",httpProxy:rp.httpProxy||"",smtpServer:rp.smtpServer||"",
+      macAuthPassword:rp.macAuthPassword||"",sslCertificate:rp.sslCertificate||"none",
+      trialUptimeLimit:rp.trialUptimeLimit||"",trialUptimeReset:rp.trialUptimeReset||"",trialUserProfile:rp.trialUserProfile||"",
+      splitUserDomain:Boolean(rp.splitUserDomain),useRadius:Boolean(rp.useRadius),radiusAccounting:Boolean(rp.radiusAccounting),
+      radiusDefaultDomain:rp.radiusDefaultDomain||"",radiusLocationId:rp.radiusLocationId||"",radiusLocationName:rp.radiusLocationName||"",
+      radiusMacFormat:rp.radiusMacFormat||"",radiusInterimUpdate:rp.radiusInterimUpdate||"received",nasPortType:rp.nasPortType||"",
+      rateLimit:rp.rateLimit||""
+     },{routerId:rp.id||null,syncStatus:"synced"});
+    }catch(dbErr){
+     console.warn("[Hotspot Server Profiles] Could not merge live profile into DB:",rpName,dbErr?.message||dbErr);
+    }
+   }
+  }
+  const dbRowsRes=await db.query("SELECT * FROM hotspot_server_profiles WHERE tenant_id=$1 AND LOWER(name)<>'default' ORDER BY id ASC",[tenantId]);
+  const profiles=(dbRowsRes.rows||[]).map(maskServerProfileRow);
+  return res.set("Cache-Control","no-store").json({
+   success:true,
+   routerAvailable,
+   offline:!routerAvailable,
+   ...(routerSyncWarning?{routerSyncWarning}:{}),
+   profiles
+  });
+ }catch(e){return errorResponse(res,e);}
+}
 async function listMikrotikFiles(req,res){try{const directories=await mikrotikService.getMikrotikDirectories();return res.set("Cache-Control","no-store").json({success:true,directories});}catch(e){return errorResponse(res,e);}}
 async function listServerProfileOptions(req,res){try{const options=await mikrotikService.getHotspotServerProfileOptions();return res.set("Cache-Control","no-store").json({success:true,...options});}catch(e){return errorResponse(res,e);}}
 function serverProfilePayload(body={}, options={}){
@@ -73,8 +212,134 @@ function serverProfilePayload(body={}, options={}){
  for(const key of ["splitUserDomain","useRadius","radiusAccounting"])if(Object.prototype.hasOwnProperty.call(body,key))payload[key]=booleanValue(body[key]);
  return payload;
 }
-async function createServerProfile(req,res){try{const body=req.body&&typeof req.body==="object"?req.body:{},name=clean(body.name,100);if(!name||name.toLowerCase()==="default")return res.status(400).json({success:false,message:"Choose a custom name; the built-in default profile cannot be created."});const profile=await mikrotikService.createHotspotServerProfile({name,...serverProfilePayload(body)});return res.status(201).json({success:true,message:"Hotspot server profile created on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
-async function updateServerProfile(req,res){try{const id=clean(req.params?.id,100),body=req.body&&typeof req.body==="object"?req.body:{};if(!id)return res.status(400).json({success:false,message:"Hotspot server profile ID is required."});const profile=await mikrotikService.updateHotspotServerProfile(id,serverProfilePayload(body,{allowClear:true}));return res.json({success:true,message:"Hotspot server profile updated on MikroTik.",profile});}catch(e){return errorResponse(res,e);}}
+async function createServerProfile(req,res){
+ try{
+  const tenantId=requireTenantId();
+  const body=req.body&&typeof req.body==="object"?req.body:{},name=clean(body.name,100);
+  if(!name||name.toLowerCase()==="default")return res.status(400).json({success:false,message:"Choose a custom name; the built-in default profile cannot be created."});
+  const payload=serverProfilePayload(body);
+  const normalizedLoginBy=mikrotikService._normalizeHotspotServerLoginBy(payload.loginBy);
+  payload.loginBy=normalizedLoginBy.split(",");
+  const dup=await db.query("SELECT id FROM hotspot_server_profiles WHERE tenant_id=$1 AND LOWER(name)=LOWER($2) LIMIT 1",[tenantId,name]);
+  if(dup.rows?.length)return res.status(409).json({success:false,message:"A Hotspot server profile with this name already exists."});
+  let savedRow=await upsertServerProfileDb(tenantId,name,payload,{routerId:null,syncStatus:"pending_router"});
+  let routerSyncWarning=null;
+  try{
+   const routerCreated=await mikrotikService.createHotspotServerProfile({name,...payload});
+   savedRow=await upsertServerProfileDb(tenantId,name,payload,{routerId:routerCreated?.id||null,syncStatus:"synced"});
+  }catch(routerErr){
+   routerSyncWarning="Server profile saved in panel DB, but MikroTik is unreachable — it will sync once MikroTik is reachable.";
+   console.warn("[Hotspot Server Profiles] MikroTik create deferred:",routerErr?.message||routerErr);
+  }
+  return res.status(201).json({
+   success:true,
+   message:routerSyncWarning?"Hotspot server profile saved in panel. "+routerSyncWarning:"Hotspot server profile created and synced to MikroTik.",
+   profile:maskServerProfileRow(savedRow||{name,...payload}),
+   ...(routerSyncWarning?{routerSyncWarning}:{})
+  });
+ }catch(e){return errorResponse(res,e);}
+}
+async function updateServerProfile(req,res){
+ try{
+  const tenantId=requireTenantId();
+  const id=clean(req.params?.id,100),body=req.body&&typeof req.body==="object"?req.body:{};
+  if(!id)return res.status(400).json({success:false,message:"Hotspot server profile ID is required."});
+  const numericId=/^\d+$/.test(id)&&Number.isSafeInteger(Number(id))?Number(id):null;
+  const found=await db.query(
+   "SELECT * FROM hotspot_server_profiles WHERE tenant_id=$1 AND (($2::bigint IS NOT NULL AND id=$2::bigint) OR router_id=$3 OR LOWER(name)=LOWER($3)) LIMIT 1",
+   [tenantId,numericId,id]
+  );
+  const existingRow=found.rows?.[0]||null;
+  const targetName=clean(existingRow?.name||body.name||id,100);
+  if(!targetName||targetName.toLowerCase()==="default")return res.status(400).json({success:false,message:"The built-in default Hotspot server profile is protected."});
+  const payload=serverProfilePayload(body,{allowClear:true});
+  const merged={
+   hotspotAddress:payload.hotspotAddress!==undefined?payload.hotspotAddress:(existingRow?.hotspot_address||""),
+   dnsName:payload.dnsName!==undefined?payload.dnsName:(existingRow?.dns_name||""),
+   htmlDirectory:payload.htmlDirectory!==undefined?payload.htmlDirectory:(existingRow?.html_directory||""),
+   htmlDirectoryOverride:payload.htmlDirectoryOverride!==undefined?payload.htmlDirectoryOverride:(existingRow?.html_directory_override||""),
+   loginBy:payload.loginBy!==undefined?mikrotikService._normalizeHotspotServerLoginBy(payload.loginBy).split(","):String(existingRow?.login_by||"mac,http-pap,http-chap,cookie").split(",").filter(Boolean),
+   httpCookieLifetime:payload.httpCookieLifetime!==undefined?payload.httpCookieLifetime:(existingRow?.http_cookie_lifetime||"3d"),
+   httpProxy:payload.httpProxy!==undefined?payload.httpProxy:(existingRow?.http_proxy||""),
+   smtpServer:payload.smtpServer!==undefined?payload.smtpServer:(existingRow?.smtp_server||""),
+   macAuthPassword:payload.macAuthPassword!==undefined?payload.macAuthPassword:(existingRow?.mac_auth_password||""),
+   sslCertificate:payload.sslCertificate!==undefined?payload.sslCertificate:(existingRow?.ssl_certificate||"none"),
+   trialUptimeLimit:payload.trialUptimeLimit!==undefined?payload.trialUptimeLimit:(existingRow?.trial_uptime_limit||""),
+   trialUptimeReset:payload.trialUptimeReset!==undefined?payload.trialUptimeReset:(existingRow?.trial_uptime_reset||""),
+   trialUserProfile:payload.trialUserProfile!==undefined?payload.trialUserProfile:(existingRow?.trial_user_profile||""),
+   splitUserDomain:payload.splitUserDomain!==undefined?payload.splitUserDomain:Boolean(existingRow?.split_user_domain),
+   useRadius:payload.useRadius!==undefined?payload.useRadius:Boolean(existingRow?.use_radius),
+   radiusAccounting:payload.radiusAccounting!==undefined?payload.radiusAccounting:Boolean(existingRow?.radius_accounting),
+   radiusDefaultDomain:payload.radiusDefaultDomain!==undefined?payload.radiusDefaultDomain:(existingRow?.radius_default_domain||""),
+   radiusLocationId:payload.radiusLocationId!==undefined?payload.radiusLocationId:(existingRow?.radius_location_id||""),
+   radiusLocationName:payload.radiusLocationName!==undefined?payload.radiusLocationName:(existingRow?.radius_location_name||""),
+   radiusMacFormat:payload.radiusMacFormat!==undefined?payload.radiusMacFormat:(existingRow?.radius_mac_format||""),
+   radiusInterimUpdate:payload.radiusInterimUpdate!==undefined?payload.radiusInterimUpdate:(existingRow?.radius_interim_update||"received"),
+   nasPortType:payload.nasPortType!==undefined?payload.nasPortType:(existingRow?.nas_port_type||""),
+   rateLimit:payload.rateLimit!==undefined?payload.rateLimit:(existingRow?.rate_limit||"")
+  };
+  let savedRow=await upsertServerProfileDb(tenantId,targetName,merged,{routerId:existingRow?.router_id||null,syncStatus:"pending_router"});
+  let routerSyncWarning=null;
+  try{
+   const routerKey=existingRow?.router_id||targetName;
+   let routerResult;
+   try{
+    routerResult=await mikrotikService.updateHotspotServerProfile(routerKey,payload);
+   }catch(updateErr){
+    if(updateErr?.statusCode===404){
+     routerResult=await mikrotikService.createHotspotServerProfile({name:targetName,...merged});
+    }else throw updateErr;
+   }
+   savedRow=await upsertServerProfileDb(tenantId,targetName,merged,{routerId:routerResult?.id||existingRow?.router_id||null,syncStatus:"synced"});
+  }catch(routerErr){
+   routerSyncWarning="Server profile saved in panel DB, but MikroTik is unreachable — changes will remain saved in panel.";
+   console.warn("[Hotspot Server Profiles] MikroTik update deferred:",routerErr?.message||routerErr);
+  }
+  return res.json({
+   success:true,
+   message:routerSyncWarning?"Hotspot server profile saved in panel. "+routerSyncWarning:"Hotspot server profile updated on panel and MikroTik.",
+   profile:maskServerProfileRow(savedRow||{name:targetName,...merged}),
+   ...(routerSyncWarning?{routerSyncWarning}:{})
+  });
+ }catch(e){return errorResponse(res,e);}
+}
+async function deleteServerProfile(req,res){
+ try{
+  const tenantId=requireTenantId();
+  const identifier=clean(req.params?.name||req.params?.id||req.body?.name,100);
+  if(!identifier)return res.status(400).json({success:false,message:"Hotspot server profile name is required."});
+  if(identifier.toLowerCase()==="default")return res.status(400).json({success:false,code:"HOTSPOT_SERVER_PROFILE_PROTECTED",message:"The built-in default Hotspot server profile cannot be deleted."});
+  const numericId=/^\d+$/.test(identifier)&&Number.isSafeInteger(Number(identifier))?Number(identifier):null;
+  const found=await db.query(
+   "SELECT id,name,router_id FROM hotspot_server_profiles WHERE tenant_id=$1 AND (LOWER(name)=LOWER($2) OR router_id=$2 OR ($3::bigint IS NOT NULL AND id=$3::bigint)) LIMIT 1",
+   [tenantId,identifier,numericId]
+  );
+  const existingRow=found.rows?.[0]||null;
+  const targetName=clean(existingRow?.name||identifier,100);
+  if(targetName.toLowerCase()==="default")return res.status(400).json({success:false,code:"HOTSPOT_SERVER_PROFILE_PROTECTED",message:"The built-in default Hotspot server profile cannot be deleted."});
+  // Panel DB master first: always delete from DB first so offline/panel-only deletions succeed.
+  await db.query(
+   "DELETE FROM hotspot_server_profiles WHERE tenant_id=$1 AND (LOWER(name)=LOWER($2) OR ($3::bigint IS NOT NULL AND id=$3::bigint))",
+   [tenantId,targetName,existingRow?.id||null]
+  );
+  let routerSyncWarning=null;
+  let routerResult=null;
+  try{
+   routerResult=await mikrotikService.deleteHotspotServerProfile(existingRow?.router_id||targetName,SLOW_ROUTER_TIMEOUTS);
+  }catch(routerErr){
+   routerSyncWarning="Server profile deleted from panel, but MikroTik could not remove it: "+String(routerErr?.message||routerErr).slice(0,220);
+   console.warn("[Hotspot Server Profiles] Best-effort MikroTik delete warning:",routerSyncWarning);
+  }
+  return res.json({
+   success:true,
+   deleted:true,
+   name:targetName,
+   router:routerResult,
+   message:routerSyncWarning?"Server profile deleted from panel. "+routerSyncWarning:"Hotspot server profile deleted from panel and MikroTik.",
+   ...(routerSyncWarning?{routerSyncWarning}:{})
+  });
+ }catch(e){return errorResponse(res,e);}
+}
 // Panel is the master for Hotspot profiles: the list is built from panel
 // metadata first. The router is only merged in best-effort, so the panel
 // keeps listing saved profiles while MikroTik is offline.
@@ -259,10 +524,9 @@ async function deleteProfile(req,res){
   const name=clean(req.body?.name,100);
   if(!name)return res.status(400).json({success:false,code:"HOTSPOT_PROFILE_NAME_REQUIRED",message:"Hotspot profile name is required."});
   if(name.toLowerCase()==="default")return res.status(400).json({success:false,code:"HOTSPOT_PROFILE_PROTECTED",message:"The built-in default Hotspot profile cannot be deleted."});
-  const result=await mikrotikService.deleteHotspotProfile(name,SLOW_ROUTER_TIMEOUTS);
+  // Panel first: delete from panel metadata first so offline and panel-only
+  // profiles can always be removed cleanly. RouterOS deletion is best-effort.
   const meta=await readProfileMetadata();
-  // Always persist the canonical metadata object after RouterOS confirms deletion.
-  // The upsert is awaited, so a PostgreSQL failure cannot be reported as success.
   delete meta[name];
   await writeProfileMetadata(meta);
   // A deleted profile must stop selling immediately: deactivate its POP
@@ -276,7 +540,23 @@ async function deleteProfile(req,res){
   }
   const popSync=await syncPopPackagesBestEffort();
   if(popSync.popSyncWarning)popSyncWarning=popSyncWarning?popSyncWarning+"; "+popSync.popSyncWarning:popSync.popSyncWarning;
-  return res.json({success:true,message:"Hotspot profile deleted successfully from MikroTik and metadata was updated.",profile:result,...(popSync.popSync?{popSync:popSync.popSync}:{}),...(popSyncWarning?{popSyncWarning}:{})});
+  let result={name},routerSyncWarning=null;
+  try{
+    result=await mikrotikService.deleteHotspotProfile(name,SLOW_ROUTER_TIMEOUTS);
+  }catch(routerError){
+    if(routerError?.code!=="HOTSPOT_PROFILE_NOT_FOUND"){
+      routerSyncWarning="Hotspot profile deleted from the panel, but MikroTik could not remove it: "+String(routerError?.message||routerError).slice(0,220);
+      console.warn("[Hotspot profile deletion] Best-effort MikroTik delete warning:",routerSyncWarning);
+    }
+  }
+  return res.json({
+    success:true,
+    message:routerSyncWarning?"Hotspot profile deleted from the panel. "+routerSyncWarning:"Hotspot profile deleted successfully from panel and MikroTik.",
+    profile:result,
+    ...(routerSyncWarning?{routerSyncWarning}:{}),
+    ...(popSync.popSync?{popSync:popSync.popSync}:{}),
+    ...(popSyncWarning?{popSyncWarning}:{})
+  });
  }catch(e){
   console.error("[Hotspot profile deletion]",{code:e?.code||null,message:e?.message||String(e)});
   const status=Number.isInteger(e?.statusCode)?e.statusCode:503;
@@ -342,7 +622,7 @@ async function importFromMikrotik(req,res) {
      // Serialize imports of the same MAC without relying on a schema-specific ON CONFLICT target.
      await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["faz-hotspot-import:"+mac]);
      const match=await client.query(
-      "SELECT id,status FROM hotspot_vouchers WHERE LOWER(mac_address)=LOWER($1) OR LOWER(username)=LOWER($1) ORDER BY id DESC LIMIT 1 FOR UPDATE",
+      "SELECT id,status FROM hotspot_vouchers WHERE LOWER(mac_address)=LOWER($1) OR LOWER(username)=LOWER($1) OR LOWER(COALESCE(last_known_mac,''))=LOWER($1) ORDER BY id DESC LIMIT 1 FOR UPDATE",
       [mac]
      );
      const existing=match.rows?.[0];
@@ -457,12 +737,22 @@ async function generate(req,res){
  if(!Number.isFinite(price)||price<0||price>1000000)return res.status(400).json({success:false,code:"INVALID_PRICE",error:"Enter a valid non-negative price."});
  if(!Number.isSafeInteger(charLength)||charLength<4||charLength>16)return res.status(400).json({success:false,code:"INVALID_PIN_LENGTH",error:"Voucher PIN length must be between 4 and 16 characters."});
  try{
-  const routerProfiles=await mikrotikService.getHotspotProfiles(SLOW_ROUTER_TIMEOUTS);
+  // Panel DB master: validate selected profile against saved panel metadata first
+  // so voucher generation works even while MikroTik is offline.
   const meta=await readProfileMetadata();
-  const available=(Array.isArray(routerProfiles)?routerProfiles:[]).filter(p=>p&&p.name&&String(p.name).toLowerCase()!=="default");
-  const profile=available.find(p=>String(p.name)===requestedProfile||String(meta[p.name]?.id||meta[p.name]?.profileId||meta[p.name]?.profile_id||"")===requestedProfile);
-  if(!profile)return res.status(400).json({success:false,code:"PROFILE_NOT_FOUND",error:"The selected profile is not available on the configured Hotspot profile list."});
-  const profileName=String(profile.name);
+  let profileName=Object.keys(meta||{}).find(k=>
+   k&&String(k).toLowerCase()!=="default"&&
+   (String(k)===requestedProfile||String(meta[k]?.id||meta[k]?.profileId||meta[k]?.profile_id||"")===requestedProfile)
+  )||"";
+  let profile=profileName?buildPanelProfileRow(profileName,meta[profileName]||{}):null;
+  if(!profile){
+   // Optional fallback for router-only profiles when MikroTik happens to be reachable.
+   const routerProfiles=await mikrotikService.getHotspotProfiles(SLOW_ROUTER_TIMEOUTS).catch(()=>[]);
+   const available=(Array.isArray(routerProfiles)?routerProfiles:[]).filter(p=>p&&p.name&&String(p.name).toLowerCase()!=="default");
+   const routerMatch=available.find(p=>String(p.name)===requestedProfile||String(meta[p.name]?.id||meta[p.name]?.profileId||meta[p.name]?.profile_id||"")===requestedProfile);
+   if(routerMatch){profile=routerMatch;profileName=String(routerMatch.name);}
+  }
+  if(!profile||!profileName)return res.status(400).json({success:false,code:"PROFILE_NOT_FOUND",error:"The selected profile is not available on the configured Hotspot profile list."});
   const profileMeta=meta[profileName]||{};
   let profileValidity;
   try {
@@ -855,7 +1145,7 @@ async function createUser(req, res) {
 }
 async function dashboardMetrics(req,res){
   try{
-    const tenantId=Number(require("../services/tenantContext").getCurrentTenantId())||1;
+    const tenantId=requireTenantId();
     const [activeSessions,counts,salesRows]=await Promise.all([
       mikrotikService.getActiveHotspotSessions().catch(()=>[]),
       db.query(`SELECT
@@ -874,9 +1164,10 @@ async function dashboardMetrics(req,res){
 }
 async function voucherStats(req,res){
  try{
+  const tenantId=requireTenantId();
   const result=await db.query(
    "SELECT COUNT(*)::int AS total_vouchers, COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers, COUNT(*) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_vouchers, COUNT(*) FILTER (WHERE status='expired' OR (status='active' AND expires_at IS NOT NULL AND expires_at<=NOW()))::int AS expired_vouchers, COUNT(*) FILTER (WHERE first_login_at IS NOT NULL)::int AS used_vouchers, COUNT(*) FILTER (WHERE status='expired' AND cleanup_status IN ('pending','failed'))::int AS cleanup_pending FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')",
-   [Number(require("../services/tenantContext").getCurrentTenantId())||1]
+   [tenantId]
   );
   const row=result.rows?.[0]||{};
   return res.json({success:true,totalVouchers:Number(row.total_vouchers||0),unusedVouchers:Number(row.unused_vouchers||0),usedVouchers:Number(row.used_vouchers||0),activeVouchers:Number(row.active_vouchers||0),expiredVouchers:Number(row.expired_vouchers||0),cleanupPending:Number(row.cleanup_pending||0)});
@@ -907,8 +1198,9 @@ async function voucherRecords(req,res){
   const allowed=new Set(["all","unused","active","subscribers","online","offline","expired","cleanup"]);
   const filter=String(req.query.status||"all").trim().toLowerCase();
   if(!allowed.has(filter))return res.status(400).json({success:false,message:"Invalid Hotspot user status filter."});
+  const tenantId=requireTenantId();
   const [result,sessionRows]=await Promise.all([
-   db.query("SELECT id,username,password,profile,profile_id,validity,price,status,phone,customer_name,mac_address,server,time_limit,data_limit,first_login_at,expires_at,expired_at,cleanup_status,cleanup_attempts,cleanup_error,router_removed_at,subscriber_type,activation_type,batch_id,created_at,updated_at FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY created_at DESC,id DESC",[Number(require("../services/tenantContext").getCurrentTenantId())||1]),
+   db.query("SELECT id,username,password,profile,profile_id,validity,price,status,phone,customer_name,mac_address,server,time_limit,data_limit,first_login_at,expires_at,expired_at,cleanup_status,cleanup_attempts,cleanup_error,router_removed_at,subscriber_type,activation_type,batch_id,created_at,updated_at FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY created_at DESC,id DESC",[tenantId]),
    mikrotikService.getActiveHotspotSessions().catch(error=>{console.warn("[Hotspot users] Live-session enrichment unavailable:",error.message);return [];})
   ]);
   const sessions=(Array.isArray(sessionRows)?sessionRows:[]).map(row=>({...row,username:String(row.user||row.username||"").trim(),macAddress:normalizeHotspotMac(row.macAddress||row.mac_address||row["mac-address"]||"")}));
@@ -978,57 +1270,11 @@ async function deleteHotspotUser({ username: usernameValue, database = db, route
 async function remove(req,res){try{const result=await deleteHotspotUser({username:req.body?.username});hotspotListCache.expiresAt=0;return res.json({success:true,...result});}catch(e){return errorResponse(res,e);}}
 
 async function manualRenew(req,res){
- const {companyName}=await loadTenantBrand();
- const body=req.body&&typeof req.body==="object"?req.body:{},requestedId=clean(body.voucherId??body.voucher_id??body.id??req.params?.id,100),requestedMac=normalizeHotspotMac(body.mac||body.mac_address||""),username=clean(body.username||requestedMac||requestedId,100),requestedProfile=clean(body.profile_id||body.profileId||body.profile||"",100),notify=body.send_notification!==false&&body.notify!==false;
- if(!username||!requestedProfile)return res.status(400).json({success:false,message:"Username and package profile are required."});
- let operationId="";
- try{
-  const prepared=await db.withTransaction(async client=>{
-   await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",["hotspot-renew:"+username.toLowerCase()]);
-   const found=await client.query("SELECT * FROM hotspot_vouchers WHERE ($1<>'' AND id::text=$1) OR LOWER(username)=LOWER($2) OR ($3<>'' AND LOWER(mac_address)=LOWER($3)) ORDER BY CASE WHEN ($1<>'' AND id::text=$1) THEN 0 ELSE 1 END,id DESC LIMIT 1 FOR UPDATE",[requestedId,username,requestedMac]),voucher=found.rows?.[0];
-   if(!voucher)throw hotspotError("HOTSPOT_VOUCHER_NOT_FOUND",404,"The Hotspot voucher was not found in PostgreSQL.");
-   // No cleanup here: reconciliation owns stale-op cleanup. (The old
-   // cleanupStaleRenewals(client, 60) call killed pending ops — created
-   // with a 5-minute first retry — before they were ever due.)
-   const pending=await client.query("SELECT id FROM hotspot_renewal_operations WHERE voucher_id=$1 AND status='pending' LIMIT 1",[voucher.id]);
-   if(pending.rows?.length)throw hotspotError("HOTSPOT_RENEWAL_PENDING",409,"A previous Hotspot renewal is still being synchronized. Wait for reconciliation before retrying.");
-   const [routerProfiles,meta]=await Promise.all([mikrotikService.getHotspotProfiles(SLOW_ROUTER_TIMEOUTS),readProfileMetadata()]);
-   let candidates=(Array.isArray(routerProfiles)?routerProfiles:[]).filter(item=>profileIdentifierMatches(item.name,meta[String(item.name||"")]||{},requestedProfile));
-   if(!candidates.length)candidates=Object.entries(meta).filter(([name,details])=>profileIdentifierMatches(name,details,requestedProfile)).map(([name,details])=>({name,sessionTimeout:details?.validityValue&&details?.validityUnit?normalizeProfileValidity(details.validityValue,details.validityUnit).validity:"",sharedUsers:1,raw:{}}));
-   if(candidates.length!==1)throw hotspotError("HOTSPOT_PROFILE_INVALID",400,"Selected package could not be mapped to exactly one RouterOS profile.");
-   const selected=candidates[0],profile=String(selected.name||"").trim(),pm=meta[profile]||{},packageConfig=resolveHotspotPackage(selected,pm),validity=packageConfig.validity,quota=packageConfig.limitBytesTotal,duration=packageConfig.durationMs;
-   if(packageConfig.type==="INVALID")throw hotspotError("HOTSPOT_PROFILE_DURATION_INVALID",400,"Selected package has no supported time validity or data quota.");
-   const stamp=d=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day+" "+p.hour+":"+p.minute+":"+p.second;};
-   const now=new Date(),currentExpiry=voucher.expires_at?new Date(voucher.expires_at):null,renewalStacked=Boolean(duration&&currentExpiry&&!Number.isNaN(currentExpiry.getTime())&&currentExpiry.getTime()>now.getTime()),expiry=duration?new Date((renewalStacked?currentExpiry:now).getTime()+duration):null;
-   const phoneCandidate=normalizeHotspotPhone(voucher.phone||voucher.password||""),phone=/^01\d{9}$/.test(phoneCandidate)?phoneCandidate:"",mac=normalizeHotspotMac(voucher.mac_address)||normalizeHotspotMac(voucher.username)||"";if(!mac)throw hotspotError("HOTSPOT_MAC_REQUIRED",409,"MAC-based Hotspot renewal requires a bound device MAC. Bind the device before renewing.");
-   let stackedQuota=Math.max(0,Math.floor(Number(quota)||0));
-   if(stackedQuota>0){
-    const snapshot=await mikrotikService.getHotspotExpirationSnapshot(SLOW_ROUTER_TIMEOUTS),deviceNames=new Set([mac,voucher.username].map(value=>String(value||"").trim().toUpperCase()).filter(Boolean)),routerUser=(snapshot.users||[]).find(item=>deviceNames.has(String(item.username||"").trim().toUpperCase()));
-    if(routerUser){const currentLimit=Math.max(0,Math.floor(Number(routerUser.limitBytesTotal)||0)),usedBytes=Math.max(0,Math.floor(Number(routerUser.bytesIn)||0))+Math.max(0,Math.floor(Number(routerUser.bytesOut)||0)),remainingBytes=currentLimit>0?Math.max(0,currentLimit-usedBytes):0;stackedQuota+=remainingBytes;}
-   }
-   const comment=expiry?"Exp: "+stamp(expiry):packageConfig.comment;
-   operationId=crypto.randomUUID();
-   const payload={voucherId:voucher.id,mac,profile,validity,limitBytesTotal:stackedQuota,expiryDate:expiry?stamp(expiry).slice(0,10):"",comment,previousUsername:voucher.username!==mac?voucher.username:"",server:voucher.server||"all",phone,customerName:clean(body.customer_name||voucher.customer_name,160),price:Number(pm.price??voucher.price??0),expiresAt:expiry?expiry.toISOString():null,renewalStacked,packageName:pm.packageName||pm.package_name||profile,expiryLabel:expiry?stamp(expiry):null};
-   await client.query("INSERT INTO hotspot_renewal_operations(id,voucher_id,payload,status,next_attempt_at) VALUES($1::uuid,$2::bigint,$3::jsonb,'pending',NOW()+INTERVAL '5 minutes')",[operationId,voucher.id,JSON.stringify(payload)]);
-   return payload;
-  });
-  await hotspotRenewalOperations.applyRouterRenewal(prepared, mikrotikService, SLOW_ROUTER_TIMEOUTS);
-  const routerMarked=await db.query("UPDATE hotspot_renewal_operations SET router_applied=true,attempts=attempts+1,last_error=NULL,next_attempt_at=NOW(),updated_at=NOW() WHERE id=$1::uuid AND status='pending' RETURNING id",[operationId]);
-  if(!routerMarked.rows?.length)throw new Error("RouterOS renewal was applied but its PostgreSQL operation record could not be marked.");
-  const renewed=await db.withTransaction(async client=>{
-   const locked=await client.query("SELECT id FROM hotspot_vouchers WHERE id=$1::bigint FOR UPDATE",[String(prepared.voucherId)]);
-   if(locked.rowCount!==1)throw new Error("Hotspot voucher ID "+prepared.voucherId+" no longer exists during renewal finalization.");
-   const saved=await hotspotRenewalOperations.finalizeRenewal(client,operationId,prepared);
-   return {voucher:saved,expiryLabel:prepared.expiryLabel,packageName:prepared.packageName,phone:prepared.phone};
-  });
-  hotspotListCache.expiresAt=0;
-  if(notify&&/^01\d{9}$/.test(String(renewed.phone||""))){
-   const customerLabel=String(renewed.voucher.customer_name||"গ্রাহক").trim()||"গ্রাহক";
-   const newExpiryStr=renewed.expiryLabel||"Data quota";
-   notificationDispatcher.dispatchNotification({userType:"hotspot",event:"hotspot_renewal",to:renewed.phone,recipient:renewed.phone,phone:renewed.phone,username:renewed.voucher.username,customer:{username:renewed.voucher.username,name:customerLabel,phone:renewed.phone,profile:renewed.voucher.profile},customerName:customerLabel,message:`আসসালামু আলাইকুম ${customerLabel}, আপনার হটস্পট প্যাকেজটি সফলভাবে রিনিউ করা হয়েছে।\nপ্যাকেজ: ${renewed.packageName}\nনতুন মেয়াদ: ${newExpiryStr} পর্যন্ত।\nধন্যবাদ, ${companyName}।`,useMessageDirectly:true,variables:{name:customerLabel,username:renewed.voucher.username,package:renewed.packageName,profile:renewed.voucher.profile,expiry_date:newExpiryStr},channels:["sms","whatsapp"]});
-  }
-  return res.json({success:true,message:"Hotspot package renewed; RouterOS credentials remain MAC-based.",voucher:renewed.voucher,expiry:renewed.expiryLabel,new_expiry:renewed.expiryLabel});
- }catch(e){if(operationId)await hotspotRenewalOperations.failRenewal(db,operationId,e).catch(()=>{});return errorResponse(res,e);}
+ return res.status(410).json({
+  success:false,
+  code:"HOTSPOT_MANUAL_RENEW_DISABLED",
+  message:"Admin manual Hotspot renewal has been removed. Subscribers purchase or claim vouchers through the portal."
+ });
 }
 
 async function findHotspotVoucherByIdentifier(identifier) {
@@ -1226,4 +1472,4 @@ async function unlockSubscriberMac(req, res) {
   }
 }
 
-module.exports={page,servers,profiles,listServerProfiles,listMikrotikFiles,listServerProfileOptions,createServerProfile,updateServerProfile,previewProfileScript,createProfile,updateProfile,deleteProfile,syncProfiles,list,active,disconnectActive,generate,voucherBatches,voucherBatch,createUser,manualRenew,dashboardMetrics,voucherStats,voucherRecords,voucherSales,kick,remove,updateUser,deleteHotspotUser,importFromMikrotik,pushToMikrotik,getSubscriberUsageDetails,disconnectSubscriberSession,unlockSubscriberMac,invalidateListCache:()=>{hotspotListCache.expiresAt=0;},refreshHotspotListCache};
+module.exports={page,servers,profiles,listServerProfiles,listMikrotikFiles,listServerProfileOptions,createServerProfile,updateServerProfile,deleteServerProfile,maskServerProfileRow,previewProfileScript,createProfile,updateProfile,deleteProfile,syncProfiles,list,active,disconnectActive,generate,voucherBatches,voucherBatch,createUser,manualRenew,dashboardMetrics,voucherStats,voucherRecords,voucherSales,kick,remove,updateUser,deleteHotspotUser,importFromMikrotik,pushToMikrotik,getSubscriberUsageDetails,disconnectSubscriberSession,unlockSubscriberMac,invalidateListCache:()=>{hotspotListCache.expiresAt=0;},refreshHotspotListCache};

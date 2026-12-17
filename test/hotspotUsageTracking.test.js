@@ -280,7 +280,6 @@ test('Hotspot Subscriber 360 UI includes live session, dynamic usage/quota, quic
     'freshProfilePayments',
     'freshProfileKickBtn',
     'freshProfileUnlockMacBtn',
-    'freshProfileRenewBtn',
     'Enforce MAC lock',
     '/usage',
     '/disconnect',
@@ -288,4 +287,5 @@ test('Hotspot Subscriber 360 UI includes live session, dynamic usage/quota, quic
   ]) {
     assert.ok(js.includes(token), 'hotspot-users-clean.js must contain: ' + token);
   }
+  assert.ok(!js.includes('freshProfileRenewBtn'), 'hotspot-users-clean.js must not include removed freshProfileRenewBtn');
 });
