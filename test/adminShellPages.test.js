@@ -61,7 +61,7 @@ test('rbac sidebar: admin role keeps Accounts menu, matched by data-key', () => 
   const js = read('public/js/rbac-sidebar.js');
   assert.ok(js.includes("'accounts'"), 'accounts in admin allowed keys');
   assert.ok(js.includes('allowedTopMenuKeys.has(menuKey)'));
-  assert.ok(read('views/admin.ejs').includes('/js/rbac-sidebar.js?v=ip-pool-static-20261217'));
+  assert.ok(read('views/admin.ejs').includes('/js/rbac-sidebar.js?v=ip-pool-fix-20261217'));
 });
 
 test('live-logs css scoped to console, cannot restyle shell body', () => {
