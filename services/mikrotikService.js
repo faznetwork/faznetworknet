@@ -2392,6 +2392,49 @@ class MikroTikService {
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
 
+  // Set or clear ONLY the PPPoE secret's remote-address (Static IP) and verify
+  // by re-reading /ppp/secret on the same RouterOS connection.
+  // RouterOS 7 requires /ppp/secret/unset value-name=remote-address to clear
+  // back to Dynamic pool assignment; falls back to empty set only if unset is
+  // unsupported on an older router.
+  async setSecretRemoteAddress(username, ip, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const name = this._str(username).trim();
+    if (!name) throw new Error("PPPoE username is required.");
+    const supplied = ip === undefined || ip === null ? "" : String(ip).trim();
+    const normalizedIp = supplied ? this._validStaticRemoteAddress(supplied) : "";
+    if (supplied !== "" && !normalizedIp) throw new Error("Invalid IPv4 address.");
+    return this._withConnection("PPPoE remote-address update", async (connection) => {
+      const secret = await this._findSecret(connection, name);
+      const secretId = secret[".id"];
+      if (normalizedIp) {
+        await connection.write("/ppp/secret/set", ["=.id=" + secretId, "=remote-address=" + normalizedIp]);
+      } else {
+        try {
+          await connection.write("/ppp/secret/unset", ["=.id=" + secretId, "=value-name=remote-address"]);
+        } catch (unsetErr) {
+          const msg = this._str(unsetErr?.message || unsetErr).toLowerCase();
+          if (/no such command|unknown command/i.test(msg)) {
+            await connection.write("/ppp/secret/set", ["=.id=" + secretId, "=remote-address="]);
+          } else {
+            throw unsetErr;
+          }
+        }
+      }
+      // Read-back verification: never report success unless MikroTik actually holds the target state.
+      const after = await this._findSecret(connection, name);
+      const verifiedIp = this._str(after["remote-address"]).trim();
+      if (normalizedIp) {
+        if (verifiedIp !== normalizedIp) {
+          throw new Error('MikroTik did not confirm remote-address ' + normalizedIp + ' for "' + name + '" (actual: "' + (verifiedIp || "empty") + '").');
+        }
+      } else if (verifiedIp && verifiedIp !== "0.0.0.0") {
+        throw new Error('MikroTik did not clear remote-address for "' + name + '" (still: "' + verifiedIp + '").');
+      }
+      return { username: name, remoteAddress: normalizedIp || "", verified: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
   async ensureExpiredProfile(){
     const name="EXPIRED-PROFILE";
     const existing=await this.fetchExistingProfiles();

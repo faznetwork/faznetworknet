@@ -372,10 +372,10 @@
   async function sipAction(ip, btn, busyLabel) {
     var run = async function () {
       try {
-        await persistStaticIp(ip);
-        setSipFeedback(ip ? ("Static IP set to " + ip + ".") : "Static IP removed (Dynamic).", false);
+        var d = await persistStaticIp(ip);
+        setSipFeedback(d.message || (ip ? ("Static IP " + ip + " verified on MikroTik.") : "Static IP removed and verified Dynamic on MikroTik."), false);
       } catch (e) {
-        setSipFeedback(e.message || "Failed to update Static IP", true);
+        setSipFeedback(e.message || "Failed to update Static IP on MikroTik.", true);
       }
     };
     if (window.FazDirtySave && window.FazDirtySave.runAction && btn) {

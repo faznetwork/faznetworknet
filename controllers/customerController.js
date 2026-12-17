@@ -365,14 +365,63 @@ async function resolvePackageDefinition(profile, packageName = "") {
 async function packages(req,res){try{const r=await db.query("SELECT plan_name AS name,plan_name AS profile,price,pool_name,rate_limit,duration_months,profile_name FROM packages ORDER BY plan_name ASC");let pools=[];try{pools=await mikrotikService.getIpPools();}catch(e){}const map=new Map((Array.isArray(pools)?pools:[]).map(x=>[String(x.name||"").toLowerCase(),x]));return res.json({success:true,packages:r.rows.map(x=>{const pool=map.get(String(x.pool_name||"").toLowerCase());return {name:x.name,profile:x.profile,profileName:x.profile_name,price:Number(x.price||0),poolName:x.pool_name||"",poolRanges:pool?.ranges||"",rateLimit:x.rate_limit||"",durationMonths:Number(x.duration_months||1)};})});}catch(error){return errorResponse(res,error);}}
 
 function nextUnusedIp(ranges,used){const m=String(ranges||"").match(/(\d+\.\d+\.\d+\.)(\d+)\s*-\s*(?:\d+\.\d+\.\d+\.)?(\d+)/);if(!m)return null;for(let i=+m[2];i<=+m[3];i++){const ip=m[1]+i;if(!used.has(ip))return ip;}return null;}
-async function maybeAutoAssignStaticIp(customer){try{const tid=Number(customer.tenantId||customer.tenant_id);if(!tid||customer.remoteAddress)return null;
-const poolName=customer.poolName||customer.profile||customer.packageName||customer.effectiveProfile;if(!poolName)return null;
-const p=await db.query("SELECT ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE AND lower(name)=lower($2)",[tid,poolName]);if(!p.rows[0])return null;
-const u=await db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]);
-const ip=nextUnusedIp(p.rows[0].ranges,new Set(u.rows.map(r=>r.remote_address)));if(!ip)return null;
-await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip,tid,customer.username]);
-let mikrotikSynced=false,mikrotikError=null;try{const mt=await getCustomerRouterService();if(mt.updateSecret)await mt.updateSecret(customer.username,{remoteAddress:ip});mikrotikSynced=true;}catch(e){mikrotikError=e.message;console.warn('[AUTO STATIC IP] MikroTik sync failed',e.message);}
-return {ip,mikrotikSynced,mikrotikError};}catch(_){return null;}}
+async function maybeAutoAssignStaticIp(customer){
+  try{
+    const tenantContext=require("../services/tenantContext");
+    const tid=tenantContext.parseValidTenantId(customer?.tenantId??customer?.tenant_id??tenantContext.getCurrentTenantId());
+    if(!tid||!customer?.username||customer.remoteAddress)return null;
+    const candidates=[];
+    if(customer.poolName)candidates.push(String(customer.poolName).trim());
+    const lookupProfile=String(customer.effectiveProfile||customer.profile||"").trim();
+    const lookupPkg=String(customer.packageName||customer.package_name||"").trim();
+    if((lookupPkg||lookupProfile)&&!candidates.length){
+      const pkgRow=await db.query(
+        "SELECT pool_name,remote_address FROM packages WHERE tenant_id=$1 AND (LOWER(plan_name)=LOWER($2) OR LOWER(profile_name)=LOWER($3)) ORDER BY id ASC LIMIT 1",
+        [tid,lookupPkg,lookupProfile]
+      ).catch(()=>({rows:[]}));
+      if(pkgRow.rows?.[0]?.pool_name)candidates.push(String(pkgRow.rows[0].pool_name).trim());
+      if(pkgRow.rows?.[0]?.remote_address)candidates.push(String(pkgRow.rows[0].remote_address).trim());
+    }
+    if(lookupProfile)candidates.push(lookupProfile);
+    if(lookupPkg)candidates.push(lookupPkg);
+    const uniqueCandidates=[...new Set(candidates.filter(Boolean))];
+    let poolRow=null;
+    for(const poolName of uniqueCandidates){
+      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE AND lower(name)=lower($2)",[tid,poolName]);
+      if(p.rows?.[0]){poolRow=p.rows[0];break;}
+    }
+    if(!poolRow)return null;
+    const [uRes,cRes]=await Promise.all([
+      db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]),
+      db.query("SELECT remote_address FROM customers WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid])
+    ]);
+    const used=new Set([...(uRes.rows||[]),...(cRes.rows||[])].map(r=>String(r.remote_address||"").trim()).filter(Boolean));
+    const ip=nextUnusedIp(poolRow.ranges,used);
+    if(!ip)return {ip:null,poolName:poolRow.name,mikrotikSynced:false,mikrotikError:"No unused IPv4 addresses available in pool "+poolRow.name+"."};
+    let mikrotikSynced=false,mikrotikError=null;
+    try{
+      const mt=await getCustomerRouterService(customer);
+      if(typeof mt.setSecretRemoteAddress==="function"){
+        await mt.setSecretRemoteAddress(customer.username,ip,SLOW_ROUTER_TIMEOUTS);
+      }else if(typeof mt.updateSecret==="function"){
+        await mt.updateSecret(customer.username,{remoteAddress:ip,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+      }else{
+        throw new Error("Router service does not support static remote-address assignment.");
+      }
+      mikrotikSynced=true;
+    }catch(e){
+      mikrotikError=e.message||String(e);
+      console.warn("[AUTO STATIC IP] MikroTik sync failed for "+customer.username+":",mikrotikError);
+      return {ip:null,poolName:poolRow.name,mikrotikSynced:false,mikrotikError};
+    }
+    await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip,tid,customer.username]);
+    await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip,tid,customer.username]);
+    return {ip,poolName:poolRow.name,mikrotikSynced:true,mikrotikError:null};
+  }catch(e){
+    console.warn("[AUTO STATIC IP] Failed:",e?.message||e);
+    return null;
+  }
+}
 
 async function createCustomer(req, res) {
   const quota = await require("../services/tenantQuotaService").checkTenantQuota("customers", {
@@ -2142,7 +2191,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     });
     notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] Customer 360 notification delivery failed:",JSON.stringify({username:payload.customer.username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] Customer 360 notification result:",JSON.stringify({username:payload.customer.username,results:result?.results||[]}));});
     return res.json({success:true,newExpDate,trxId,amount,method,message:"Payment recorded and customer renewed. Notification delivery is tracked separately."});}catch(error){return errorResponse(res,error);}}
-async function changeCustomerPackage(req,res){ try{await maybeAutoAssignStaticIp({tenantId:req.tenantId,username:req.body?.username||req.params.id,profile:req.body?.profile||req.body?.packageName||req.body?.newPackage});}catch(_){}
+async function changeCustomerPackage(req,res){
   try{
     const payload=await resolveCustomer360(req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
@@ -2152,6 +2201,14 @@ async function changeCustomerPackage(req,res){ try{await maybeAutoAssignStaticIp
 
     const plan=p.rows[0];
     const result=await applyPackageChange(payload,plan);
+    const autoStatic=await maybeAutoAssignStaticIp({
+      tenantId:req.tenantId,
+      username:payload.customer.username,
+      remoteAddress:payload.customer.remoteAddress||payload.customer.remote_address||"",
+      poolName:plan.pool_name||plan.remote_address||"",
+      profile:plan.profile_name,
+      packageName:plan.plan_name
+    }).catch(()=>null);
 
     await logAuditAction({
       customerId:payload.customer.id,
@@ -2181,6 +2238,7 @@ async function changeCustomerPackage(req,res){ try{await maybeAutoAssignStaticIp
         poolName:plan.pool_name
       },
       sessionDisconnected:result.sessionDisconnected,
+      ...(autoStatic?.ip?{autoAssignedStaticIp:autoStatic.ip}:{}),
       message:"Customer package changed successfully."
     });
   }catch(error){return errorResponse(res,error);}
@@ -3177,33 +3235,160 @@ async function restoreCustomerFupSpeed(req,res){
 
 
 const isIpv4=(v)=>/^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(String(v||"").trim());
-async function setStaticIp(req,res){try{
-  const tid=Number(req.tenantId); if(!tid) return res.status(400).json({success:false,message:"tenant_id is required."});
-  const ip=String(req.body?.ip||"").trim();
-  if(ip&&!isIpv4(ip)) return res.status(400).json({success:false,message:"Invalid IPv4 address."});
-  const c=await db.query("SELECT id,username,router_id FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
-  if(!c.rows[0]) return res.status(404).json({success:false,message:"Customer not found."});
-  if(ip){const dup=await db.query("SELECT username FROM pppoe_users WHERE tenant_id=$1 AND remote_address=$2 AND LOWER(username)<>LOWER($3) LIMIT 1",[tid,ip,c.rows[0].username]);
-    if(dup.rows[0]) return res.status(409).json({success:false,message:"IP already assigned to "+dup.rows[0].username});}
-  await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip||null,tid,c.rows[0].username]);
-  await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND id=$3",[ip||null,tid,c.rows[0].id]);
-  try{const mt=await getCustomerRouterService(c.rows[0]); if(mt.updateSecret) await mt.updateSecret(c.rows[0].username,{remoteAddress:ip||""}); if(req.body?.kick&&mt.kickActiveUser) await mt.kickActiveUser(c.rows[0].username);}catch(e){console.warn("[StaticIP] MikroTik sync failed:",e.message);}
-  return res.json({success:true,username:c.rows[0].username,ip:ip||null});
-}catch(e){return errorResponse(res,e);}}
+async function setStaticIp(req,res){
+  try{
+    const tenantContext=require("../services/tenantContext");
+    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
+    if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
+    const ip=String(req.body?.ip||"").trim();
+    if(ip&&!isIpv4(ip))return res.status(400).json({success:false,code:"INVALID_IPV4",message:"Invalid IPv4 address."});
+    const c=await db.query("SELECT id,username,router_id,remote_address FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
+    if(!c.rows[0])return res.status(404).json({success:false,message:"Customer not found."});
+    const customerRow=c.rows[0];
+    if(ip){
+      const dupPpp=await db.query("SELECT username FROM pppoe_users WHERE tenant_id=$1 AND remote_address=$2 AND LOWER(username)<>LOWER($3) LIMIT 1",[tid,ip,customerRow.username]);
+      if(dupPpp.rows?.[0])return res.status(409).json({success:false,code:"STATIC_IP_CONFLICT",message:"IP "+ip+" is already assigned to "+dupPpp.rows[0].username+"."});
+      const dupCust=await db.query("SELECT username FROM customers WHERE tenant_id=$1 AND remote_address=$2 AND id<>$3 LIMIT 1",[tid,ip,customerRow.id]);
+      if(dupCust.rows?.[0])return res.status(409).json({success:false,code:"STATIC_IP_CONFLICT",message:"IP "+ip+" is already assigned to "+dupCust.rows[0].username+"."});
+    }
+    // MikroTik FIRST — verified read-back before DB persistence (zero fake-success).
+    let mt;
+    try{
+      mt=await getCustomerRouterService(customerRow);
+      if(typeof mt.setSecretRemoteAddress==="function"){
+        await mt.setSecretRemoteAddress(customerRow.username,ip||"",SLOW_ROUTER_TIMEOUTS);
+      }else if(ip&&typeof mt.updateSecret==="function"){
+        await mt.updateSecret(customerRow.username,{remoteAddress:ip,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+      }else{
+        throw new Error("Router service does not support static remote-address updates.");
+      }
+    }catch(mtErr){
+      const reason=String(mtErr?.message||mtErr||"MikroTik unreachable").slice(0,260);
+      console.error("[StaticIP] Verified MikroTik write failed for "+customerRow.username+":",reason);
+      return res.status(502).json({success:false,code:"MIKROTIK_STATIC_IP_FAILED",mikrotikSynced:false,message:"MikroTik failed to update remote-address: "+reason});
+    }
+    // Check live session IP: reconnect ONLY if online on a different IP than the newly assigned Static IP
+    // (or if explicit kick requested when clearing). Pinning the same live IP requires zero disconnect.
+    let liveIp="";
+    try{
+      if(typeof mt.getActiveSessionsSafe==="function"){
+        const liveRes=await mt.getActiveSessionsSafe(undefined,{maxAttempts:1,operationTimeoutMs:12000,handshakeTimeoutMs:12000,preflightTimeoutMs:12000});
+        const match=Array.isArray(liveRes?.sessions)?findActiveSession(liveRes.sessions,customerRow.username):null;
+        liveIp=String(match?.address||"").trim();
+      }
+    }catch(_){}
+    if(!liveIp){
+      const ls=await db.query("SELECT address FROM pppoe_live_sessions WHERE tenant_id=$1 AND LOWER(username)=LOWER($2) LIMIT 1",[tid,customerRow.username]).catch(()=>({rows:[]}));
+      liveIp=String(ls.rows?.[0]?.address||"").trim();
+    }
+    let reconnected=false;
+    const shouldKick=Boolean((ip&&liveIp&&liveIp!==ip)||(!ip&&req.body?.kick&&liveIp));
+    if(shouldKick&&typeof mt.kickActiveUser==="function"){
+      try{
+        const kicked=await mt.kickActiveUser(customerRow.username,SLOW_ROUTER_TIMEOUTS);
+        reconnected=Boolean(kicked?.kicked!==false);
+      }catch(kickErr){
+        console.warn("[StaticIP] Session reconnect warning for "+customerRow.username+":",kickErr?.message||kickErr);
+      }
+    }
+    await db.query("UPDATE pppoe_users SET remote_address=$1,synced_at=NOW(),updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip||null,tid,customerRow.username]);
+    await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND id=$3",[ip||null,tid,customerRow.id]);
+    await logAuditAction({
+      customerId:customerRow.id,
+      adminId:getAdminId(req),
+      action:ip?"STATIC_IP_SET":"STATIC_IP_CLEAR",
+      details:{message:ip?("Static IP set to "+ip+" and verified on MikroTik"+(reconnected?" (session reconnected)":"")):"Static IP removed and verified Dynamic on MikroTik",username:customerRow.username,previousIp:customerRow.remote_address||null,ip:ip||null,liveIp:liveIp||null,reconnected},
+      ipAddress:getIpAddress(req)
+    }).catch(()=>{});
+    const msg=ip
+      ?("Static IP "+ip+" saved and verified on MikroTik"+(reconnected?" (active session reconnected to apply new IP).":"."))
+      :"Static IP removed and verified Dynamic on MikroTik.";
+    return res.json({success:true,verified:true,mikrotikSynced:true,reconnected,username:customerRow.username,ip:ip||null,message:msg});
+  }catch(e){return errorResponse(res,e);}
+}
 
 function ipInRanges(ip,ranges){const toN=x=>x.split('.').reduce((n,o)=>n*256+ +o,0);const v=toN(ip);return String(ranges||'').split(',').some(part=>{const m=part.trim().match(/^(\d+\.\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+\.\d+)$/);return m&&v>=toN(m[1])&&v<=toN(m[2]);});}
-async function pinAllStatic(req,res){try{
-  const tid=Number(req.tenantId); if(!tid) return res.status(400).json({success:false,message:"tenant_id is required."});
-  let poolRanges=null; const poolId=req.body?.pool_id;
-  if(poolId!==undefined&&poolId!==null&&poolId!==''){const p=await db.query("SELECT ranges FROM ip_pools WHERE tenant_id=$1 AND id=$2",[tid,poolId]);if(!p.rows[0])return res.status(404).json({success:false,message:"IP pool not found."});poolRanges=p.rows[0].ranges;}
-  const rows=await db.query("SELECT username,address FROM pppoe_live_sessions WHERE tenant_id=$1 AND address IS NOT NULL",[tid]).catch(()=>({rows:[]}));
-  let pinned=0,skipped=0,alreadyStatic=0,failed=0; const seen=new Set();
-  for(const r of rows.rows||[]){ if(!isIpv4(r.address)||seen.has(r.address)||(poolRanges&&!ipInRanges(r.address,poolRanges))){skipped++;continue;} seen.add(r.address);
-    try{const cur=await db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND LOWER(username)=LOWER($2)",[tid,r.username]);
-      if(cur.rows[0]?.remote_address===r.address){alreadyStatic++;continue;}
-      await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[r.address,tid,r.username]); pinned++;
-    }catch(_){failed++;} }
-  return res.json({success:true,pinned,skipped,alreadyStatic,failed});
-}catch(e){return errorResponse(res,e);}}
+async function pinAllStatic(req,res){
+  try{
+    const tenantContext=require("../services/tenantContext");
+    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
+    if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
+    let poolRanges=null,poolName=null;
+    const poolId=req.body?.pool_id;
+    const reqPoolName=String(req.body?.pool_name||req.body?.name||"").trim();
+    if(poolId!==undefined&&poolId!==null&&poolId!==""){
+      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND id=$2 LIMIT 1",[tid,poolId]);
+      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+    }else if(reqPoolName){
+      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[tid,reqPoolName]);
+      if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+    }
+    let mt=null;
+    try{mt=await getCustomerRouterService();}catch(mtInitErr){
+      return res.status(502).json({success:false,code:"MIKROTIK_UNREACHABLE",message:"MikroTik router unavailable: "+(mtInitErr?.message||mtInitErr)});
+    }
+    let liveSessions=[];
+    try{
+      if(typeof mt.getActiveSessionsSafe==="function"){
+        const liveRes=await mt.getActiveSessionsSafe(undefined,{maxAttempts:1,operationTimeoutMs:15000,handshakeTimeoutMs:15000,preflightTimeoutMs:15000});
+        if(Array.isArray(liveRes?.sessions))liveSessions=liveRes.sessions.map(s=>({username:String(s.username||s.name||"").trim(),address:String(s.address||"").trim()}));
+      }
+    }catch(_){}
+    if(!liveSessions.length){
+      const dbSess=await db.query("SELECT username,address FROM pppoe_live_sessions WHERE tenant_id=$1 AND address IS NOT NULL",[tid]).catch(()=>({rows:[]}));
+      liveSessions=(dbSess.rows||[]).map(r=>({username:String(r.username||"").trim(),address:String(r.address||"").trim()}));
+    }
+    const existingRes=await db.query("SELECT LOWER(username) AS uname,remote_address FROM pppoe_users WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid]).catch(()=>({rows:[]}));
+    const staticByUser=new Map();
+    const staticOwnerByIp=new Map();
+    for(const row of existingRes.rows||[]){
+      const u=String(row.uname||"").trim(),addr=String(row.remote_address||"").trim();
+      if(u&&addr){staticByUser.set(u,addr);staticOwnerByIp.set(addr,u);}
+    }
+    let pinned=0,skipped=0,alreadyStatic=0,failed=0;
+    const failures=[],seenIp=new Set();
+    for(const r of liveSessions){
+      const uname=r.username,unameLower=uname.toLowerCase(),addr=r.address;
+      if(!uname||!isIpv4(addr)||(poolRanges&&!ipInRanges(addr,poolRanges)))continue;
+      if(seenIp.has(addr)){skipped++;continue;}
+      seenIp.add(addr);
+      if(staticByUser.get(unameLower)===addr){alreadyStatic++;continue;}
+      const conflictOwner=staticOwnerByIp.get(addr);
+      if(conflictOwner&&conflictOwner!==unameLower){skipped++;continue;}
+      try{
+        if(typeof mt.setSecretRemoteAddress==="function"){
+          await mt.setSecretRemoteAddress(uname,addr,SLOW_ROUTER_TIMEOUTS);
+        }else if(typeof mt.updateSecret==="function"){
+          await mt.updateSecret(uname,{remoteAddress:addr,allowStaticRemoteAddress:true},SLOW_ROUTER_TIMEOUTS);
+        }else{
+          throw new Error("Router service does not support static remote-address assignment.");
+        }
+        await db.query("UPDATE pppoe_users SET remote_address=$1,synced_at=NOW(),updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[addr,tid,uname]);
+        await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[addr,tid,uname]);
+        staticByUser.set(unameLower,addr);
+        staticOwnerByIp.set(addr,unameLower);
+        pinned++;
+      }catch(err){
+        failed++;
+        failures.push({username:uname,ip:addr,error:String(err?.message||err||"MikroTik write failed").slice(0,220)});
+      }
+    }
+    const statusCode=failed>0&&pinned===0?502:200;
+    const summary="Assigned & synced to MikroTik: "+pinned+", Already static: "+alreadyStatic+", Skipped: "+skipped+", Failed on MikroTik: "+failed+".";
+    return res.status(statusCode).json({
+      success:statusCode===200,
+      poolName,
+      pinned,
+      synced:pinned,
+      alreadyStatic,
+      skipped,
+      failed,
+      failures,
+      message:failures.length?(summary+" First error ("+failures[0].username+"): "+failures[0].error):summary
+    });
+  }catch(e){return errorResponse(res,e);}
+}
 
 module.exports = { ipInRanges, nextUnusedIp, maybeAutoAssignStaticIp, isIpv4, setStaticIp, pinAllStatic, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };

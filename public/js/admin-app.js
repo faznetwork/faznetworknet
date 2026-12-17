@@ -1891,7 +1891,7 @@
                 const health=function(pct){return pct>90?{label:'Critical',color:'#fb7185',cls:'ipam-critical'}:pct>80?{label:'Warning',color:'#fbbf24',cls:'ipam-warning'}:{label:'Healthy',color:'#34d399',cls:'ipam-healthy'};};
                 const overall=health(util);
                 const summary='<div class="ipam-metrics"><article class="ipam-metric ipam-metric-sky"><span>Total IP capacity</span><strong>'+total.toLocaleString()+'</strong><small>'+rows.length+' configured pools · range-derived</small></article><article class="ipam-metric ipam-metric-amber"><span>Allocated / in use</span><strong>'+used.toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })+'</strong><small>Reported by RouterOS /ip/pool/used</small></article><article class="ipam-metric ipam-metric-green"><span>Free / available</span><strong>'+free.toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })+'</strong><small>Range capacity minus reported allocations</small></article><article class="ipam-metric ipam-metric-util"><span>Overall utilization</span><div class="ipam-util-line"><strong>'+util.toFixed(1)+'%</strong><b class="'+overall.cls+'">'+overall.label+'</b></div><div class="ipam-meter"><i style="width:'+util+'%;background:'+overall.color+'"></i></div></article></div>';
-                const cards=rows.map(function(p,index){const pct=p.totalIps?Math.min(100,p.usedIps/p.totalIps*100):0,h=health(pct),colors=['#10b981','#38bdf8','#a78bfa','#fbbf24','#fb7185','#2dd4bf'],accent=colors[index%colors.length];return '<article class="ipam-pool-card" style="--ipam-accent:'+accent+'"><div class="ipam-pool-head"><div><span class="ipam-type">'+esc(p.type)+'</span><h4>'+esc(p.name)+'</h4></div><span class="ipam-badge '+h.cls+'">'+pct.toFixed(1)+'% used</span></div><div class="ipam-pool-data"><div><span>Pool range / CIDR</span><code>'+esc(p.ranges||'Not configured')+'</code></div><div><span>Local address / gateway</span><code>'+esc(p.localAddress||'Not reported')+'</code></div><div><span>Address capacity</span><strong>'+p.totalIps.toLocaleString()+'</strong></div><div><span>Used / available</span><strong>'+p.usedIps.toLocaleString()+' / '+Math.max(0,p.totalIps-p.usedIps).toLocaleString()+'</strong></div></div><div class="ipam-meter"><i style="width:'+pct+'%;background:'+h.color+'"></i></div><div class="ipam-pool-actions"><button type="button" class="btn btn-sm btn-outline-primary edit-pool-btn" data-name="'+esc(p.name)+'"><i class="bi bi-pencil-square me-1"></i>Edit range</button><button type="button" class="btn btn-sm btn-outline-secondary" disabled title="RouterOS does not expose an inactive-lease flush action for IP pools"><i class="bi bi-eraser me-1"></i>Flush inactive</button><button type="button" class="btn btn-sm btn-outline-info ipam-export-pool" data-name="'+esc(p.name)+'"><i class="bi bi-download me-1"></i>Export subnet</button><button type="button" class="btn btn-sm btn-outline-danger delete-pool-btn" data-name="'+esc(p.name)+'"><i class="bi bi-trash3 me-1"></i>' + esc(window.mt('mikrotik_delete', 'Delete')) + '</button></div></article>';}).join('');
+                const cards=rows.map(function(p,index){const pct=p.totalIps?Math.min(100,p.usedIps/p.totalIps*100):0,h=health(pct),colors=['#10b981','#38bdf8','#a78bfa','#fbbf24','#fb7185','#2dd4bf'],accent=colors[index%colors.length];return '<article class="ipam-pool-card" data-pool-name="'+esc(p.name)+'" data-pool-id="'+esc(p.pool_id??'')+'" style="--ipam-accent:'+accent+'"><div class="ipam-pool-head"><div><span class="ipam-type">'+esc(p.type)+'</span><h4>'+esc(p.name)+'</h4></div><span class="ipam-badge '+h.cls+'">'+pct.toFixed(1)+'% used</span></div><div class="ipam-pool-data"><div><span>Pool range / CIDR</span><code>'+esc(p.ranges||'Not configured')+'</code></div><div><span>Local address / gateway</span><code>'+esc(p.localAddress||'Not reported')+'</code></div><div><span>Address capacity</span><strong>'+p.totalIps.toLocaleString()+'</strong></div><div><span>Used / available</span><strong>'+p.usedIps.toLocaleString()+' / '+Math.max(0,p.totalIps-p.usedIps).toLocaleString()+'</strong></div></div><div class="ipam-meter"><i style="width:'+pct+'%;background:'+h.color+'"></i></div><div class="ipam-pool-actions"><button type="button" class="btn btn-sm btn-outline-primary edit-pool-btn" data-name="'+esc(p.name)+'"><i class="bi bi-pencil-square me-1"></i>Edit range</button><button type="button" class="btn btn-sm btn-outline-secondary" disabled title="RouterOS does not expose an inactive-lease flush action for IP pools"><i class="bi bi-eraser me-1"></i>Flush inactive</button><button type="button" class="btn btn-sm btn-outline-info ipam-export-pool" data-name="'+esc(p.name)+'"><i class="bi bi-download me-1"></i>Export subnet</button><button type="button" class="btn btn-sm btn-outline-danger delete-pool-btn" data-name="'+esc(p.name)+'"><i class="bi bi-trash3 me-1"></i>' + esc(window.mt('mikrotik_delete', 'Delete')) + '</button></div><div class="per-pool-static d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 pt-2 border-top"><div class="d-flex flex-wrap align-items-center gap-3"><button type="button" class="btn btn-sm btn-primary ipam-assign-static-btn" data-pool-id="'+esc(p.pool_id??'')+'" data-pool-name="'+esc(p.name)+'"><i class="bi bi-pin-angle me-1"></i>Assign Static IPs</button><label class="form-check form-switch m-0 small d-flex align-items-center gap-2"><input class="form-check-input ipam-auto-static-toggle" type="checkbox" data-pool-name="'+esc(p.name)+'" '+(p.auto_assign_static_ip?'checked':'')+'> <span>Auto-assign Static IP</span></label></div><div class="small ipam-static-feedback w-100 d-none" role="status" aria-live="polite"></div></div></article>';}).join('');
                 const allocations=rows.flatMap(p=>p.allocations.map(a=>Object.assign({},a,{poolName:p.name,type:p.type})));
                 const types=[...new Set(rows.map(p=>p.type))];
                 const options='<option value="">All pool types</option>'+types.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');
@@ -1901,6 +1901,50 @@
                 document.getElementById('ipamSearch').addEventListener('input',renderAllocations);document.getElementById('ipamTypeFilter').addEventListener('change',renderAllocations);document.getElementById('ipamStatusFilter').addEventListener('change',renderAllocations);renderAllocations();
                 dynamic.querySelectorAll('.ipam-export-pool').forEach(function(button){button.addEventListener('click',function(){const p=rows.find(x=>x.name===button.dataset.name);if(!p)return;const data=[['name','type','ranges','localAddress','totalIps','usedIps','availableIps'],[p.name,p.type,p.ranges,p.localAddress,p.totalIps,p.usedIps,Math.max(0,p.totalIps-p.usedIps)]].map(row=>row.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8;'}));const link=document.createElement('a');link.href=url;link.download=p.name.replace(/[^a-z0-9_-]/gi,'_')+'.csv';link.click();URL.revokeObjectURL(url);});});
                 dynamic.querySelectorAll('.ipam-view-usage').forEach(function(button){button.addEventListener('click',function(){alert('RouterOS reports '+button.dataset.ip+' as allocated in pool '+button.dataset.pool+'. Traffic/MAC details are not exposed by this pool-usage endpoint.');});});
+                dynamic.querySelectorAll('.ipam-assign-static-btn').forEach(function(btn){
+                    btn.addEventListener('click',async function(){
+                        const poolName=btn.dataset.poolName||'this pool',poolId=btn.dataset.poolId||'';
+                        const card=btn.closest('.ipam-pool-card'),msg=card?.querySelector('.ipam-static-feedback');
+                        if(!confirm('Assign Static IPs on MikroTik for online customers in "'+poolName+'"?'))return;
+                        const setMsg=(text,cls)=>{if(!msg)return;msg.textContent=text;msg.className='small ipam-static-feedback w-100 mt-1 '+cls;};
+                        const run=async function(){
+                            setMsg('Syncing static IPs to MikroTik…','text-muted');
+                            try{
+                                const payload=poolId?{pool_id:Number(poolId)||poolId,pool_name:poolName}:{pool_name:poolName};
+                                const rr=await fetch('/api/customers/pin-all-static',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)});
+                                const dd=await rr.json().catch(()=>({}));
+                                if(!rr.ok||dd.success===false)throw new Error(dd.message||'MikroTik static IP assignment failed.');
+                                const synced=Number(dd.synced??dd.pinned??0),already=Number(dd.alreadyStatic||0),skipped=Number(dd.skipped||0),failed=Number(dd.failed||0);
+                                const detail='Assigned & synced to MikroTik: '+synced+' · Skipped (already static): '+already+(skipped?' · Skipped (conflict): '+skipped:'')+(failed?' · Failed on MikroTik: '+failed+(dd.failures?.[0]?.error?' ('+dd.failures[0].username+': '+dd.failures[0].error+')':''):'');
+                                setMsg(detail,failed>0?'text-warning fw-semibold':'text-success fw-semibold');
+                            }catch(e){
+                                setMsg(e.message||'MikroTik static IP assignment failed.','text-danger fw-semibold');
+                            }
+                        };
+                        if(window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:'Assigning…'});
+                        else await run();
+                    });
+                });
+                dynamic.querySelectorAll('.ipam-auto-static-toggle').forEach(function(tog){
+                    tog.addEventListener('change',async function(){
+                        const poolName=tog.dataset.poolName||'';
+                        const card=tog.closest('.ipam-pool-card'),msg=card?.querySelector('.ipam-static-feedback');
+                        const setMsg=(text,cls)=>{if(!msg)return;msg.textContent=text;msg.className='small ipam-static-feedback w-100 mt-1 '+cls;};
+                        tog.disabled=true;
+                        setMsg('Saving auto-assign setting…','text-muted');
+                        try{
+                            const rr=await fetch('/api/ip-pools/'+encodeURIComponent(poolName)+'/auto-assign-static-ip',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({enabled:tog.checked})});
+                            const dd=await rr.json().catch(()=>({}));
+                            if(!rr.ok||dd.success===false)throw new Error(dd.message||'Could not save auto-assign setting.');
+                            setMsg(tog.checked?'Auto-assign Static IP enabled ✓':'Auto-assign Static IP disabled.',tog.checked?'text-success fw-semibold':'text-muted');
+                        }catch(e){
+                            tog.checked=!tog.checked;
+                            setMsg(e.message||'Could not save auto-assign setting.','text-danger fw-semibold');
+                        }finally{
+                            tog.disabled=false;
+                        }
+                    });
+                });
                 if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
             }catch(error){dynamic.innerHTML='<section class="admin-view ipam-shell"><div class="alert alert-danger m-3"><i class="bi bi-exclamation-triangle me-2"></i>'+escapeHtml(error.message)+'</div></section>';}
         }
@@ -10624,15 +10668,5 @@ window.setStaticIp=async function(id,ip,kick){var r=await fetch('/api/customers/
 
 // Global Save feedback for all Save/Update/Submit buttons
 
-// IP Pools: Assign Static IPs button
-// Collapse blank gap + auto-assign toggle
+// Collapse blank gap above customer toolbar
 (function(){var st=document.createElement('style');st.textContent='.customer-toolbar{margin-top:0!important;padding-top:0!important}.customer-toolbar-actions{margin-top:0!important}';document.head.appendChild(st);})();
-// Per-pool static controls
-(function(){async function add(){if(!/ip-pools/.test(location.pathname+location.hash))return;var cards=document.querySelectorAll('.ipam-pool-card');if(!cards.length||document.querySelector('.per-pool-static'))return;
-try{var r=await fetch('/api/ip-pools',{credentials:'same-origin'});var d=await r.json();var pools=d.pools||d.data||d||[];if(!Array.isArray(pools))pools=[];
-cards.forEach(function(card,i){var p=pools[i]||{};var name=p.name||('Pool '+(i+1));var w=document.createElement('div');w.className='per-pool-static d-flex flex-wrap gap-2 align-items-center mt-2';
-w.innerHTML='<button class="btn btn-outline-primary btn-sm">Assign Static IPs</button><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" '+(p.auto_assign_static_ip?'checked':'')+'> Auto-assign Static IP</label><span class="small"></span>';
-var btn=w.querySelector('button'),tog=w.querySelector('input'),msg=w.querySelector('span');
-btn.onclick=async function(){if(!confirm('Assign Static IPs for '+name+'?'))return;var run=async function(){msg.textContent='Saving…';try{var rr=await fetch('/api/customers/pin-all-static',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pool_id:p.pool_id})});var dd=await rr.json().catch(function(){return {};});if(!rr.ok||dd.success===false)throw new Error(dd.message||'Error');msg.textContent='Pinned '+(dd.pinned||0)+' Skipped '+(dd.skipped||0);}catch(e){msg.textContent=e.message||'Error';}};if(window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(btn,run,{busyLabel:'Assigning…'});else await run();};
-tog.onchange=async function(){msg.textContent='Saving…';try{var rr=await fetch('/api/ip-pools/'+encodeURIComponent(name)+'/auto-assign-static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:tog.checked})});var dd=await rr.json().catch(function(){return {};});if(!rr.ok||dd.success===false)throw new Error(dd.message||'Error');msg.textContent='Saved ✓';}catch(e){tog.checked=!tog.checked;msg.textContent=e.message||'Error';}};
-card.appendChild(w);});}catch(e){}}setInterval(add,2000);})();
