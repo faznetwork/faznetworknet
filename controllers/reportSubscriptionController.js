@@ -13,7 +13,10 @@ function shape(row, fallbackEmail) {
   return {
     id: row.id, channel: row.channel, sendTime: String(row.send_time || "08:00").slice(0, 5),
     sections: { ...DEFAULT_SECTIONS, ...(row.sections || {}) },
-    whatsappNumber: row.whatsapp_number || "", email: row.email || fallbackEmail || "",
+    // Existing row: a cleared email stays cleared. The admin-account fallback
+    // only prefills when there is no subscription row yet (above), otherwise
+    // F5 reload would silently revert a deliberately emptied email.
+    whatsappNumber: row.whatsapp_number || "", email: row.email || "",
     language: row.language || "bn", enabled: Boolean(row.enabled),
     lastSentDate: row.last_sent_date ? String(row.last_sent_date).slice(0, 10) : null
   };

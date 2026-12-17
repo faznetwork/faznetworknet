@@ -17,8 +17,10 @@ function validateSubscription(input = {}) {
     throw Object.assign(new Error("Enter a valid WhatsApp number."), { statusCode: 400 });
   }
   const email = String(input.email || "").trim().slice(0, 254) || null;
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
-  if (channel === "email" && input.enabled && !email) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
+  // Only validate/require a destination the selected channel actually uses:
+  // a hidden field must never block saving, and "both" needs both addresses.
+  if ((channel === "email" || channel === "both") && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
+  if ((channel === "email" || channel === "both") && input.enabled && !email) throw Object.assign(new Error("Enter a valid email address."), { statusCode: 400 });
   const language = String(input.language || "bn").toLowerCase() === "en" ? "en" : "bn";
   return { channel, sendTime, sections, whatsappNumber, email, language, enabled: Boolean(input.enabled) };
 }

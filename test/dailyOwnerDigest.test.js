@@ -129,7 +129,7 @@ test("digest preview route + UI wiring, no send path in controller", () => {
   assert.match(ui, /dailyDigestPreviewBtn/);
   assert.match(ui, /\/api\/reports\/digest-preview/);
   const admin = fs.readFileSync(path.join(root, "views/admin.ejs"), "utf8");
-  assert.match(admin, /daily-digest-settings\.js\?v=p0-digest3-20261213/);
+  assert.match(admin, /daily-digest-settings\.js\?v=digest-channel-20261217/);
   const en = JSON.parse(fs.readFileSync(path.join(root, "public/locales/en.json"), "utf8"));
   const bn = JSON.parse(fs.readFileSync(path.join(root, "public/locales/bn.json"), "utf8"));
   assert.ok(en.daily_digest_preview && bn.daily_digest_preview);
@@ -166,4 +166,51 @@ test("stage3: empty whatsapp validation + unavailable metrics", () => {
   assert.match(buildDigestMessage({ offlineOnus: null, lowStock: null }, undefined, "en"), /data unavailable/);
   const job = require("fs").readFileSync("jobs/dailyOwnerDigest.js", "utf8");
   assert.match(job, /sentDestinations/);
+});
+
+test("channel visibility, clearing destinations, false toggles persist", () => {
+  const { validateSubscription } = require("../services/dailyDigestService");
+  const { shape } = require("../controllers/reportSubscriptionController");
+
+  // Both needs both destinations when enabled; single channel needs only its own.
+  assert.throws(() => validateSubscription({ enabled: true, channel: "both", whatsappNumber: "01712345678", email: "" }), /valid email/);
+  assert.throws(() => validateSubscription({ enabled: true, channel: "both", whatsappNumber: "", email: "a@b.com" }), /valid WhatsApp/);
+  const waOnly = validateSubscription({ enabled: true, channel: "whatsapp", whatsappNumber: "01712345678", email: "" });
+  assert.equal(waOnly.email, null);
+  const emailOnly = validateSubscription({ enabled: true, channel: "email", whatsappNumber: "", email: "a@b.com" });
+  assert.equal(emailOnly.whatsappNumber, null);
+  // A hidden invalid email must not block a WhatsApp-only save.
+  assert.equal(validateSubscription({ enabled: true, channel: "whatsapp", whatsappNumber: "01712345678", email: "not-an-email" }).channel, "whatsapp");
+
+  // Clearing both destinations + unchecking everything persists as null/false.
+  const cleared = validateSubscription({
+    enabled: false, channel: "both", whatsappNumber: "", email: "  ",
+    sections: { collection: false, expiriesDue: false, offlineOnus: false, lowStock: false }
+  });
+  assert.equal(cleared.enabled, false);
+  assert.equal(cleared.whatsappNumber, null);
+  assert.equal(cleared.email, null);
+  assert.deepEqual(cleared.sections, { collection: false, expiriesDue: false, offlineOnus: false, lowStock: false });
+
+  // Reload shape: cleared email on an existing row must not revert to the
+  // admin account email; fallback only prefills before any row exists.
+  const row = { id: 1, channel: "whatsapp", send_time: "08:00", sections: { collection: false }, whatsapp_number: null, email: null, language: "bn", enabled: false, last_sent_date: null };
+  const shaped = shape(row, "admin@example.com");
+  assert.equal(shaped.email, "");
+  assert.equal(shaped.whatsappNumber, "");
+  assert.equal(shaped.enabled, false);
+  assert.equal(shaped.sections.collection, false);
+  assert.equal(shape(null, "admin@example.com").email, "admin@example.com");
+
+  // UI wiring: per-channel show/hide on load + change, real save feedback.
+  const ui = fs.readFileSync(path.join(__dirname, "..", "public/js/daily-digest-settings.js"), "utf8");
+  assert.match(ui, /id="digestWhatsappWrap"/);
+  assert.match(ui, /id="digestEmailWrap"/);
+  assert.match(ui, /applyChannelVisibility/);
+  assert.match(ui, /digestChannel"\)\.addEventListener\("change", applyChannelVisibility\)/);
+  assert.match(ui, /channel === "email"/);
+  assert.match(ui, /channel === "whatsapp"/);
+  assert.match(ui, /Saving…/);
+  assert.match(ui, /Saved ✓/);
+  assert.match(ui, /dailyDigestSaveBtn/);
 });
