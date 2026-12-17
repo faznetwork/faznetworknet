@@ -190,7 +190,7 @@ test("wiring: schema, init, scope, routes, job, UI, i18n parity", () => {
   assert.match(profile, /router-remote\.js\?v=remote-code-username-20261215/);
   const admin = read("views/admin.ejs");
   assert.match(admin, /routerPublicAccessHost/);
-  assert.match(admin, /admin-app\.js\?v=static-ip-ui2-20261217/);
+  assert.match(admin, /admin-app\.js\?v=static-ip-fix-20261217/);
   const en = JSON.parse(read("public/locales/en.json"));
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.equal(Object.keys(en).length, Object.keys(bn).length);
