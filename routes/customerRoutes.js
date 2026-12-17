@@ -27,6 +27,8 @@ router.post('/mac-reset-requests/:id/reject',requireAdminOnly,controller.rejectM
 router.post('/sync-expiry-dates',requireAdminOnly,controller.syncExpiryDatesToMikroTik);
 router.post('/sync-panel-to-mikrotik',requireAdminOnly,controller.syncPanelCustomersToMikroTik);
 router.get('/diagnostics/counts',requireAdminOnly,controller.getCustomerSyncDiagnostics);
+router.post('/pin-all-static',requireAdminOnly,controller.pinAllStatic);
+router.post('/:id/static-ip',requireAdminOnly,controller.setStaticIp);
 router.get('/',controller.listCustomers);
 router.post('/',requireAdminOnly,controller.createCustomer);
 router.post('/provision',requireAdminOnly,controller.createCustomer);
