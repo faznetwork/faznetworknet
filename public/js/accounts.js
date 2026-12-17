@@ -481,7 +481,7 @@
             [esc(t("accounts_subtotal", "Taxable Subtotal")), esc(money(r.subtotalCents))],
             [esc(t("accounts_total_billed", "Total Billed")), esc(money(r.totalCents))],
             [esc(t("accounts_total_paid", "Total Paid")), esc(money(r.paidCents))],
-            [esc(t("vat_collected", "Output VAT Collected")), "<strong>" + esc(money(r.vatCollectedCents)) + "</strong>"],
+            [esc("PPPoE VAT (" + (r.pppoe?.count||0) + ")"), esc(money(r.pppoe?.vatCents))],[esc("Hotspot VAT (" + (r.hotspot?.count||0) + ")"), esc(money(r.hotspot?.vatCents))],[esc(t("vat_collected", "Output VAT Collected")), "<strong>" + esc(money(r.vatCollectedCents)) + "</strong>"],
             [esc(t("vat_paid_expenses", "Input VAT Paid on Expenses")), esc(money(r.vatPaidCents))],
             [esc(t("vat_net_payable", "Net VAT Payable (Output − Input)")), "<strong>" + esc(money(r.netPayableCents)) + "</strong>"],
             [esc(t("accounts_gl_2100", "GL 2100 (VAT Payable)")),
