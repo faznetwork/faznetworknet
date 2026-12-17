@@ -1,15 +1,34 @@
 const { Pool } = require("pg");
 const tenantContext = require("./services/tenantContext");
-const { scopeSqlForTenant } = require("./services/tenantSqlScope");
+const { scopeSqlForTenant, sqlTouchesTenantScopedTable } = require("./services/tenantSqlScope");
 
 function applyTenantScope(text) {
   const store = tenantContext.getTenantStore();
-  if (!store || store.unscoped === true) return text;
+  if (store && store.unscoped === true) return text;
+  const rawSql = typeof text === "string"
+    ? text
+    : (text && typeof text === "object" && typeof text.text === "string" ? text.text : "");
+  if (!store) {
+    if (rawSql && sqlTouchesTenantScopedTable(rawSql)) {
+      const err = new Error("Refusing to execute query against a tenant-scoped table without an active tenant context.");
+      err.code = "TENANT_CONTEXT_REQUIRED";
+      err.statusCode = 500;
+      throw err;
+    }
+    return text;
+  }
+  const tid = tenantContext.parseValidTenantId(store.tenantId);
+  if (!tid) {
+    const err = new Error("Refusing to execute query with an invalid tenant_id in tenant context.");
+    err.code = "INVALID_TENANT_ID";
+    err.statusCode = 500;
+    throw err;
+  }
   if (typeof text === "string") {
-    return scopeSqlForTenant(text, store.tenantId);
+    return scopeSqlForTenant(text, tid);
   }
   if (text && typeof text === "object" && typeof text.text === "string") {
-    return { ...text, text: scopeSqlForTenant(text.text, store.tenantId) };
+    return { ...text, text: scopeSqlForTenant(text.text, tid) };
   }
   return text;
 }
@@ -119,4 +138,4 @@ async function withTransaction(callback) {
   } finally { client.release(); }
 }
 
-module.exports = { getPool, query, withTransaction, isConfigured, getDatabaseUrl, testConnection, getStatus };
+module.exports = { getPool, query, withTransaction, isConfigured, getDatabaseUrl, testConnection, getStatus, applyTenantScope };

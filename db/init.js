@@ -1838,46 +1838,49 @@ async function initializeDatabase() {
     console.warn("[Database] Schema initialization skipped because PostgreSQL is unavailable.");
     return { skipped: true, connected: false };
   }
-  // Runs BEFORE the schema query: the narrowed transactions status CHECK
-  // in db/schema.sql only applies once every `unmatched`/`duplicate` row
-  // is already gone.
-  await removeUnmatchedTransactions();
-  // Runs BEFORE the schema query, AFTER the cleanup: the 13 OLT columns
-  // on network_devices are added as individual statements, so they exist
-  // even if the single all-or-nothing schema query later fails and rolls
-  // back (which is what left `protocol` missing on live after PR #313).
-  await syncOltDeviceColumns();
-  await syncPopPppoeServerColumns();
-  await syncResellerDeletedAtColumn();
-  await syncOltInventoryColumns();
-  await syncHotspotUsageTables();
-  await syncVpnChrTables();
-  await syncOltOutageTable();
-  await syncIpdrTable();
-  await syncRouterBackupAndHandoverTables();
-  await syncInventoryAndDispatchSchema();
-  await syncReferralSchema();
-  await syncPgwSchema();
-  await syncMultiTenantSchema();
-  await syncRateLimitsAndIndexes();
-  await syncRemoteRouterSessions();
-  await syncHotspotServerProfilesTable();
-  const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-  await db.query(schema);
-  await syncMultiTenantUniqueConstraints();
-  await syncHotPathIndexes();
-  await syncDirectPopPerTenant();
-  await syncReportSubscriptionsTable();
-  await syncTotpAuditColumns();
-  await syncBackupHistoryTables();
-  await syncChurnTables();
-  await syncIpamTables();
-  await syncFupColumns();
-  await syncRouterRemoteAccess();
-  await syncInvoiceVatTables();
-  await syncGlTables();
-  await syncSaasBillingTables();
-  console.log("[Database] Schema initialized.");
-  return { skipped: false, connected: true };
+  const tenantContext = require("../services/tenantContext");
+  return tenantContext.runUnscoped(async () => {
+    // Runs BEFORE the schema query: the narrowed transactions status CHECK
+    // in db/schema.sql only applies once every `unmatched`/`duplicate` row
+    // is already gone.
+    await removeUnmatchedTransactions();
+    // Runs BEFORE the schema query, AFTER the cleanup: the 13 OLT columns
+    // on network_devices are added as individual statements, so they exist
+    // even if the single all-or-nothing schema query later fails and rolls
+    // back (which is what left `protocol` missing on live after PR #313).
+    await syncOltDeviceColumns();
+    await syncPopPppoeServerColumns();
+    await syncResellerDeletedAtColumn();
+    await syncOltInventoryColumns();
+    await syncHotspotUsageTables();
+    await syncVpnChrTables();
+    await syncOltOutageTable();
+    await syncIpdrTable();
+    await syncRouterBackupAndHandoverTables();
+    await syncInventoryAndDispatchSchema();
+    await syncReferralSchema();
+    await syncPgwSchema();
+    await syncMultiTenantSchema();
+    await syncRateLimitsAndIndexes();
+    await syncRemoteRouterSessions();
+    await syncHotspotServerProfilesTable();
+    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+    await db.query(schema);
+    await syncMultiTenantUniqueConstraints();
+    await syncHotPathIndexes();
+    await syncDirectPopPerTenant();
+    await syncReportSubscriptionsTable();
+    await syncTotpAuditColumns();
+    await syncBackupHistoryTables();
+    await syncChurnTables();
+    await syncIpamTables();
+    await syncFupColumns();
+    await syncRouterRemoteAccess();
+    await syncInvoiceVatTables();
+    await syncGlTables();
+    await syncSaasBillingTables();
+    console.log("[Database] Schema initialized.");
+    return { skipped: false, connected: true };
+  });
 }
 module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, CREATE_INBOX_SQL };

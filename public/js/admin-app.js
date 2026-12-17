@@ -9956,10 +9956,8 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/payments/nagad': { view: 'payments', filter: 'nagad', title: 'nagad_payments' },
                     '/admin/payments/rocket': { view: 'payments', filter: 'rocket', title: 'rocket_payments' },
                     '/admin/hotspot/dashboard': { view: 'hotspot', section: 'dashboard' },
-                    '/admin/hotspot/add-user': { view: 'hotspot', section: 'add-user' },
                     '/admin/hotspot/users/all': { view: 'hotspot', section: 'users', filter: 'all', title: 'all_user' },
                     '/admin/hotspot/users/active': { view: 'hotspot', section: 'users', filter: 'active', title: 'active_user' },
-                    '/admin/hotspot/users/offline': { view: 'hotspot', section: 'users', filter: 'offline', title: 'offline_user' },
                     '/admin/hotspot/profiles': { view: 'hotspot', section: 'profiles' },
                     '/admin/hotspot/server-profiles': { view: 'hotspot', section: 'server-profiles' },
                     '/admin/hotspot/vouchers/generate': { view: 'hotspot', section: 'voucher-generator' },
@@ -10081,8 +10079,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 }
                 if (normalized.view === 'hotspot') {
                     if (normalized.section === 'dashboard') return '/admin/hotspot/dashboard';
-                    if (normalized.section === 'add-user') return '/admin/hotspot/add-user';
-                    if (normalized.section === 'users') return '/admin/hotspot/users/' + (normalized.filter || 'all');
+                    if (normalized.section === 'users') return '/admin/hotspot/users/' + (normalized.filter === 'active' ? 'active' : 'all');
                     if (normalized.section === 'profiles') return '/admin/hotspot/profiles';
                     if (normalized.section === 'server-profiles') return '/admin/hotspot/server-profiles';
                     if (normalized.section === 'voucher-generator') return '/admin/hotspot/vouchers/generate';

@@ -193,14 +193,22 @@ async function history(req,res){
  catch(error){return fail(res,error,503);}
 }
 async function resumePendingBroadcasts(){
+ const tenantContext=require("../services/tenantContext");
  try{
-  await db.query("UPDATE broadcast_recipients SET status='queued',updated_at=NOW() WHERE status='sending' AND broadcast_id IN (SELECT id FROM broadcast_logs WHERE status IN ('queued','running') AND (worker_token IS NULL OR worker_lease_until IS NULL OR worker_lease_until<NOW()))");
-  await db.query("UPDATE broadcast_logs SET worker_token=NULL,worker_lease_until=NULL WHERE status IN ('queued','running') AND (worker_lease_until IS NULL OR worker_lease_until<NOW())");
-  const result=await db.query("SELECT id FROM broadcast_logs WHERE status IN ('queued','running') AND (worker_token IS NULL OR worker_lease_until IS NULL OR worker_lease_until<NOW()) ORDER BY id");
-  for(const row of result.rows||[])Promise.resolve().then(()=>runBroadcast(row.id));
-  if(result.rows?.length)console.info("[Broadcast] Resumed "+result.rows.length+" queued broadcast job(s).");
-  const pending=await db.query("SELECT COUNT(*)::int AS count FROM broadcast_logs WHERE status IN ('queued','running')");
-  if(Number(pending.rows?.[0]?.count||0)>0&&!recoveryTimer){recoveryTimer=setTimeout(()=>{recoveryTimer=null;resumePendingBroadcasts();},30000);if(typeof recoveryTimer.unref==="function")recoveryTimer.unref();}
+  const {rows,pendingCount}=await tenantContext.runUnscoped(async()=>{
+   await db.query("UPDATE broadcast_recipients SET status='queued',updated_at=NOW() WHERE status='sending' AND broadcast_id IN (SELECT id FROM broadcast_logs WHERE status IN ('queued','running') AND (worker_token IS NULL OR worker_lease_until IS NULL OR worker_lease_until<NOW()))");
+   await db.query("UPDATE broadcast_logs SET worker_token=NULL,worker_lease_until=NULL WHERE status IN ('queued','running') AND (worker_lease_until IS NULL OR worker_lease_until<NOW())");
+   const result=await db.query("SELECT id,tenant_id FROM broadcast_logs WHERE status IN ('queued','running') AND (worker_token IS NULL OR worker_lease_until IS NULL OR worker_lease_until<NOW()) ORDER BY id");
+   const pending=await db.query("SELECT COUNT(*)::int AS count FROM broadcast_logs WHERE status IN ('queued','running')");
+   return {rows:result.rows||[],pendingCount:Number(pending.rows?.[0]?.count||0)};
+  });
+  for(const row of rows){
+   const tid=tenantContext.parseValidTenantId(row.tenant_id);
+   if(!tid)continue;
+   Promise.resolve().then(()=>tenantContext.runWithTenant({tenantId:tid,isRoot:tid===1},()=>runBroadcast(row.id)));
+  }
+  if(rows.length)console.info("[Broadcast] Resumed "+rows.length+" queued broadcast job(s).");
+  if(pendingCount>0&&!recoveryTimer){recoveryTimer=setTimeout(()=>{recoveryTimer=null;resumePendingBroadcasts();},30000);if(typeof recoveryTimer.unref==="function")recoveryTimer.unref();}
  }catch(error){console.warn("[Broadcast] Pending-job recovery skipped:",error.message);}
 }
 module.exports={audienceCount,create,progress,history,resumePendingBroadcasts,queryAudience,normalizeAudience,normalizeLeftFilters,normalizePhone,dedupeRecipients,renderBroadcastMessage,randomDelayMs,MIN_DELAY_MS,MAX_DELAY_MS,MAX_RECIPIENTS};

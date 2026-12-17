@@ -713,8 +713,12 @@ async function active(req,res){
     bytesIn:Number(s.bytesIn||0),
     bytesOut:Number(s.bytesOut||0)
   }));
-  return res.json({success:true,filter:"active",count:users.length,users});
- }catch(e){return errorResponse(res,e);}
+  return res.json({success:true,filter:"active",count:users.length,users,sessions:users,offline:false,routerAvailable:true});
+ }catch(e){
+  const warning="MikroTik router is unreachable; live Hotspot active sessions cannot be loaded right now ("+String(e?.message||"router offline").slice(0,180)+").";
+  console.warn("[Hotspot Active Sessions] Router unreachable:",warning);
+  return res.json({success:true,filter:"active",count:0,users:[],sessions:[],offline:true,routerAvailable:false,routerSyncWarning:warning});
+ }
 }
 async function disconnectActive(req,res){
  try{

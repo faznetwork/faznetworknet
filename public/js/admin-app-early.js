@@ -1096,9 +1096,8 @@
                     fetch('/api/hotspot/active')
                 ]);
                 if(!metricsResponse.ok) throw new Error('Unable to load Hotspot dashboard metrics.');
-                if(!activeResponse.ok) throw new Error('Unable to load active Hotspot users.');
-                const d=await metricsResponse.json();
-                const activeData=await activeResponse.json();
+                const activeData=activeResponse.ok?(await activeResponse.json().catch(()=>({users:[],sessions:[],offline:true}))):{users:[],sessions:[],offline:true,routerSyncWarning:'MikroTik router is currently unreachable.'};
+                const routerOffline=activeData.offline===true||activeData.routerAvailable===false;
                 safeSetText('hsTotalUsers',Number(d.totalUsers||0));
                 safeSetText('hsActiveUsers',Number(d.activeUsers||0));
                 safeSetText('hsOfflineUsers',Number(d.offlineUsers||0));
@@ -1112,12 +1111,17 @@
                 safeSetText('hsRoundActiveUsers',Number(d.activeUsers||0).toLocaleString());
                 safeSetText('hsRoundOfflineUsers',Number(d.offlineUsers||0).toLocaleString());
                 safeSetText('hsRoundTodayRevenue','৳'+Number(d.todayRevenue||0).toFixed(2));
-                const rows=Array.isArray(activeData.users)?activeData.users:[];
-                body.innerHTML=rows.length?rows.map(function(s){
-                    return '<tr><td><strong>'+escapeHtml(s.username||'-')+'</strong></td><td class="font-monospace">'+escapeHtml(s.address||'-')+'</td><td class="font-monospace">'+escapeHtml(s.mac_address||'-')+'</td><td>'+escapeHtml(s.uptime||'-')+'</td></tr>';
-                }).join(''):'<tr><td colspan="4" class="text-center py-5 text-muted">No active Hotspot users.</td></tr>';
+                const rows=Array.isArray(activeData.sessions)?activeData.sessions:(Array.isArray(activeData.users)?activeData.users:[]);
+                body.innerHTML=routerOffline
+                    ?'<tr><td colspan="4" class="text-center py-4 text-warning"><i class="bi bi-wifi-off me-2"></i>'+escapeHtml(activeData.routerSyncWarning||'MikroTik router is offline — live active sessions are currently unavailable.')+'</td></tr>'
+                    :(rows.length?rows.map(function(s){
+                        return '<tr><td><strong>'+escapeHtml(s.user||s.username||'-')+'</strong></td><td class="font-monospace">'+escapeHtml(s.address||'-')+'</td><td class="font-monospace">'+escapeHtml(s.macAddress||s.mac_address||'-')+'</td><td>'+escapeHtml(s.uptime||'-')+'</td></tr>';
+                    }).join(''):'<tr><td colspan="4" class="text-center py-5 text-muted">No active Hotspot users.</td></tr>');
                 const status=document.getElementById('hotspotDashboardStatus');
-                if(status){status.className='badge bg-success ms-auto';status.textContent='Live · '+Number(d.activeUsers||0)+' active';}
+                if(status){
+                    status.className=routerOffline?'badge bg-warning text-dark ms-auto':'badge bg-success ms-auto';
+                    status.textContent=routerOffline?'Router Offline':'Live · '+Number(d.activeUsers||0)+' active';
+                }
             }catch(error){
                 safeSetText('hsTotalUsers','—'); safeSetText('hsActiveUsers','—'); safeSetText('hsOfflineUsers','—'); safeSetText('hsTodayRevenue','—');
                 safeSetText('hsRoundTotalUsers','—'); safeSetText('hsRoundActiveUsers','—'); safeSetText('hsRoundOfflineUsers','—'); safeSetText('hsRoundTodayRevenue','—');
@@ -1143,10 +1147,14 @@
         }
 
         function renderHotspotTable(data,mode,titleKey){
- const users=Array.isArray(data.users)?data.users:[];
+ const users=Array.isArray(data.sessions)?data.sessions:(Array.isArray(data.users)?data.users:[]);
  if(mode==='active'){
+  const offline=data.offline===true||data.routerAvailable===false;
+  const offlineBanner=offline?'<div id="hsActiveSessionsOfflineBanner" class="alert alert-warning d-flex align-items-center gap-2 m-3 mb-0" role="alert"><i class="bi bi-wifi-off"></i><span>'+escapeHtml(data.routerSyncWarning||'MikroTik router is unreachable. Active Hotspot sessions cannot be loaded right now.')+'</span></div>':'';
+  const badge=offline?'<span class="badge bg-warning text-dark ms-2">Router Offline</span>':'<span class="badge bg-success ms-2">'+users.length+'</span>';
+  const emptyMsg=offline?'MikroTik router is offline — live active sessions are unavailable until the router reconnects.':'No active Hotspot sessions.';
   const rows=users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td><strong>'+escapeHtml(u.user||u.username||'-')+'</strong></td><td>'+escapeHtml(u.address||u.ip||'-')+'</td><td>'+escapeHtml(u.macAddress||u.mac_address||'-')+'</td><td>'+escapeHtml(u.uptime||'-')+'</td><td>'+formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)+'</td><td><button class="btn btn-sm btn-outline-danger" onclick="kickHotspotSession(\''+escapeHtml(u.id||u.sessionId||'')+'\',\''+escapeHtml(u.user||u.username||'')+'\')">Disconnect</button></td></tr>').join('');
-  appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+' <span class="badge bg-success">'+users.length+'</span><button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div><div class="table-responsive"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No active Hotspot sessions.</td></tr>')+'</tbody></table></div></div></section>');
+  appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+badge+'<button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div>'+offlineBanner+'<div class="table-responsive"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="text-center text-muted py-4">'+escapeHtml(emptyMsg)+'</td></tr>')+'</tbody></table></div></div></section>');
   return;
  }
  appendHotspotView('<section class="hotspot-dynamic-view admin-view" id="freshHotspotLoading"><div class="card card-custom"><div class="card-body text-center py-4"><div class="spinner-border text-success" role="status"></div><span class="ms-2">Opening Subscriber 360…</span></div></div></section>');

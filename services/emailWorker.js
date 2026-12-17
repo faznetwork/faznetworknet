@@ -182,7 +182,7 @@ async function runLoop() {
 
     let jobs = [];
     try {
-      jobs = await outbox.claimBatch({ limit: BATCH_SIZE, leaseSeconds: LEASE_SECONDS });
+      jobs = await tenantContext.runUnscoped(() => outbox.claimBatch({ limit: BATCH_SIZE, leaseSeconds: LEASE_SECONDS }));
       lastOperationalError = null;
     } catch (error) {
       const message = String(error.message || error);

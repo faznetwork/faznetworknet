@@ -79,26 +79,27 @@ function attach(io, sessionMiddleware) {
         return reply({ success: false, message: 'Invalid call state payload.' });
       }
       try {
+        const tenantContext = require('./tenantContext');
         if (state === 'active') {
-          const updated = await db.query(
+          const updated = await tenantContext.runUnscoped(() => db.query(
             `UPDATE automation_call_requests
                 SET status=CASE WHEN status IN ('queued','calling') THEN 'active' ELSE status END,
                     call_active_at=COALESCE(call_active_at,NOW()),device_id=$2,updated_at=NOW()
               WHERE request_id=$1 AND status IN ('queued','calling','active','confirmed','cancelled')
               RETURNING status`,
             [requestId, registeredId]
-          );
+          ));
           if (!updated.rows.length) return reply({ success: false, message: 'Call request was not found or is no longer eligible.' });
           return reply({ success: true, message: 'Call active state recorded.' });
         }
 
-        await db.query(
+        await tenantContext.runUnscoped(() => db.query(
           `UPDATE automation_call_requests
               SET status=CASE WHEN status IN ('queued','calling','active') AND dtmf_result IS NULL THEN 'no_response' ELSE status END,
                   ended_at=COALESCE(ended_at,NOW()),updated_at=NOW()
             WHERE request_id=$1 AND status <> 'failed'`,
           [requestId]
-        );
+        ));
         return reply({ success: true, message: 'Call end recorded.' });
       } catch (error) {
         console.error('[Android Gateway] Call-state processing failed:', error.message);
@@ -117,7 +118,8 @@ function attach(io, sessionMiddleware) {
       }
       const digit = resultStatus === 'confirmed' ? '1' : resultStatus === 'cancelled' ? '2' : null;
       try {
-        const result = await db.query(
+        const tenantContext = require('./tenantContext');
+        const result = await tenantContext.runUnscoped(() => db.query(
           `UPDATE automation_call_requests
               SET status=CASE WHEN $2='no_input' THEN 'no_response' ELSE $2 END,
                   dtmf_result=$2,dtmf_digit=$3,responded_at=NOW(),ended_at=COALESCE(ended_at,NOW()),
@@ -125,7 +127,7 @@ function attach(io, sessionMiddleware) {
             WHERE request_id=$1 AND dtmf_result IS NULL AND status IN ('queued','calling','active','no_response')
             RETURNING request_id,phone,reference_type,reference_id`,
           [requestId, resultStatus, digit, registeredId]
-        );
+        ));
         if (!result.rows.length) return reply({ success: false, message: 'DTMF result was already recorded or the call request was not found.' });
         const call = result.rows[0];
         const logMessage = resultStatus === 'confirmed' ? 'Order Confirmed' : resultStatus === 'cancelled' ? 'Order Cancelled' : 'Call ended with no DTMF input';

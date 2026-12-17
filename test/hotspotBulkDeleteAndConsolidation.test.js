@@ -133,7 +133,7 @@ test("tenant scoping restricts the deletion lookup and soft-delete update to one
 
 test("bulk delete route is mounted under /api/hotspot for admin roles", () => {
   assert.match(hotspotRoutesSrc, /router\.post\("\/vouchers\/bulk-delete",\s*userController\.bulkDelete\)/);
-  assert.match(serverSrc, /app\.use\("\/api\/hotspot",\s*requireRole\(\["super_admin","admin"\]\),\s*hotspotRoutes\)/);
+  assert.match(serverSrc, /app\.use\("\/api\/hotspot",\s*requireRole\(\["super_admin","tenant_admin","admin","staff"\]\),\s*requireStaffReadOnly,\s*hotspotRoutes\)/);
 });
 
 // ------------------------------------------------------------- hub / route parity

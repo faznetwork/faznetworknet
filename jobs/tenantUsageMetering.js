@@ -26,7 +26,8 @@ async function runTenantUsageMetering({ query = db.query.bind(db), skipLock = fa
         console.warn("[TENANT METERING] Advisory lock unavailable:", lockErr.message);
       }
     }
-    const result = await billing.snapshotUsage({ db: { query }, now });
+    const tenantContext = require("../services/tenantContext");
+    const result = await tenantContext.runUnscoped(() => billing.snapshotUsage({ db: { query }, now }));
     return { ...result, skipped: false };
   } catch (error) {
     console.error("[TENANT METERING] Failed:", error?.message || error);

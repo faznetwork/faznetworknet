@@ -462,21 +462,43 @@ function scopeSelectWithGroupBy(sql, tenantId) {
   return injectWhereCondition(rewritten, uniqueConds.join(" AND "), /^(GROUP\s+BY\b|ORDER\s+BY\b|LIMIT\b|OFFSET\b|;)/i, 0);
 }
 
+function isNonTenantSystemSql(trimmed) {
+  if (!trimmed) return true;
+  if (/^(CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE|DO\b|SET\b|SHOW\b|BEGIN\b|COMMIT\b|ROLLBACK\b|SAVEPOINT\b|RELEASE\b|EXPLAIN\b)/i.test(trimmed)) {
+    return true;
+  }
+  if (/\b(information_schema|pg_catalog|pg_constraint|pg_roles|pg_advisory|to_regclass|setval)\b/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function sqlTouchesTenantScopedTable(rawSql) {
+  if (typeof rawSql !== "string") return false;
+  const trimmed = rawSql.trim();
+  if (isNonTenantSystemSql(trimmed)) return false;
+  const { masked } = maskStringLiterals(trimmed);
+  const re = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:ONLY\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\b/gi;
+  let match;
+  while ((match = re.exec(masked)) !== null) {
+    const table = String(match[1] || "").toLowerCase();
+    if (TENANT_SCOPED_TABLES.has(table)) return true;
+  }
+  return false;
+}
+
 function scopeSqlForTenant(rawSql, tenantId) {
   if (typeof rawSql !== "string") return rawSql;
   const tid = Number(tenantId);
-  if (!Number.isSafeInteger(tid) || tid < 1) return rawSql;
+  if (!Number.isSafeInteger(tid) || tid < 1) {
+    const err = new Error("Invalid tenant_id for SQL scoping: must be a positive integer.");
+    err.code = "INVALID_TENANT_ID";
+    err.statusCode = 500;
+    throw err;
+  }
 
   const trimmed = rawSql.trim();
-  if (!trimmed) return rawSql;
-
-  // Never rewrite DDL, transaction controls, session commands, or catalog queries
-  if (/^(CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE|DO\b|SET\b|SHOW\b|BEGIN\b|COMMIT\b|ROLLBACK\b|SAVEPOINT\b|RELEASE\b|EXPLAIN\b)/i.test(trimmed)) {
-    return rawSql;
-  }
-  if (/\b(information_schema|pg_catalog|pg_constraint|pg_roles|pg_advisory|to_regclass|setval)\b/i.test(trimmed)) {
-    return rawSql;
-  }
+  if (isNonTenantSystemSql(trimmed)) return rawSql;
 
   const { masked, literals } = maskStringLiterals(rawSql);
   let scoped = masked;
@@ -519,5 +541,6 @@ function scopeSqlForTenant(rawSql, tenantId) {
 
 module.exports = {
   TENANT_SCOPED_TABLES,
-  scopeSqlForTenant
+  scopeSqlForTenant,
+  sqlTouchesTenantScopedTable
 };
