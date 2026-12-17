@@ -3108,4 +3108,31 @@ async function restoreCustomerFupSpeed(req,res){
 }
 
 
-module.exports = { evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
+
+const isIpv4=(v)=>/^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(String(v||"").trim());
+async function setStaticIp(req,res){try{
+  const tid=Number(req.tenantId); if(!tid) return res.status(400).json({success:false,message:"tenant_id is required."});
+  const ip=String(req.body?.ip||"").trim();
+  if(ip&&!isIpv4(ip)) return res.status(400).json({success:false,message:"Invalid IPv4 address."});
+  const c=await db.query("SELECT id,username FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
+  if(!c.rows[0]) return res.status(404).json({success:false,message:"Customer not found."});
+  if(ip){const dup=await db.query("SELECT username FROM pppoe_users WHERE tenant_id=$1 AND remote_address=$2 AND LOWER(username)<>LOWER($3) LIMIT 1",[tid,ip,c.rows[0].username]);
+    if(dup.rows[0]) return res.status(409).json({success:false,message:"IP already assigned to "+dup.rows[0].username});}
+  await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[ip||null,tid,c.rows[0].username]);
+  await db.query("UPDATE customers SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND id=$3",[ip||null,tid,c.rows[0].id]);
+  try{const mt=await getCustomerRouterService(); if(mt.updateSecret) await mt.updateSecret(c.rows[0].username,{remoteAddress:ip||""}); if(req.body?.kick&&mt.kickActiveUser) await mt.kickActiveUser(c.rows[0].username);}catch(e){console.warn("[StaticIP] MikroTik sync failed:",e.message);}
+  return res.json({success:true,username:c.rows[0].username,ip:ip||null});
+}catch(e){return errorResponse(res,e);}}
+async function pinAllStatic(req,res){try{
+  const tid=Number(req.tenantId); if(!tid) return res.status(400).json({success:false,message:"tenant_id is required."});
+  const rows=await db.query("SELECT username,address FROM pppoe_live_sessions WHERE tenant_id=$1 AND address IS NOT NULL",[tid]).catch(()=>({rows:[]}));
+  let pinned=0,skipped=0,alreadyStatic=0,failed=0; const seen=new Set();
+  for(const r of rows.rows||[]){ if(!isIpv4(r.address)||seen.has(r.address)){skipped++;continue;} seen.add(r.address);
+    try{const cur=await db.query("SELECT remote_address FROM pppoe_users WHERE tenant_id=$1 AND LOWER(username)=LOWER($2)",[tid,r.username]);
+      if(cur.rows[0]?.remote_address===r.address){alreadyStatic++;continue;}
+      await db.query("UPDATE pppoe_users SET remote_address=$1,updated_at=NOW() WHERE tenant_id=$2 AND LOWER(username)=LOWER($3)",[r.address,tid,r.username]); pinned++;
+    }catch(_){failed++;} }
+  return res.json({success:true,pinned,skipped,alreadyStatic,failed});
+}catch(e){return errorResponse(res,e);}}
+
+module.exports = { isIpv4, setStaticIp, pinAllStatic, evaluateCustomerBillingStatus, listCustomers, getCustomerSyncDiagnostics, packages, createCustomer, checkPhone, getNextUsername, computeNextSerialUsername, formatDurationLabel, getCustomer, updateCustomer, profile, publicCustomerLogin, markPaid, renew, removeCustomer, getCustomerProfileById, syncSingleCustomerToMikroTik, getCustomerLiveSession, getCustomerUsageRecords, updateCustomerFup, applyCustomerFupNow, restoreCustomerFupSpeed, downloadInvoicePdf, emailInvoicePdf, downloadTransactionReceiptPdf, loadCustomerForInvoice, loadTransactionReceipt, loadLatestQualifyingPayment, getAuditLogs, getWallet, adjustWallet, kickCustomerById, kickActiveUserByUsername, lockCustomerMac, unlockCustomerMac, toggleCustomerStatus, renewCustomerById, changeCustomerPackage, listPackageChangeRequests, approvePackageChangeRequest, rejectPackageChangeRequest, listMacResetRequests, approveMacResetRequest, rejectMacResetRequest, uploadIdentityPhotos, identityPhotoUpload, identityPhotoUploadError, getCustomerMedia, sendVerificationCode, checkVerificationCode, completeCustomerVerification, approveTopupRequest, rejectTopupRequest, VERIFICATION_CODE_TTL_MS, VERIFICATION_TOKEN_TTL_MS, VERIFICATION_MAX_SENDS_PER_HOUR, VERIFICATION_SEND_COOLDOWN_MS, VERIFICATION_MAX_ATTEMPTS, normalizeVerificationPhone, hashVerificationCode, hashVerificationToken, safeEqualHex, verificationCodeMessage, consumeVerificationToken, syncExpiryDatesToMikroTik, syncPanelCustomersToMikroTik, nextBillingExpiryDate, buildExpirationComment, effectiveProfile, getCustomerRouterService, resolvePoolNameForIp };
