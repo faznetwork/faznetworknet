@@ -492,6 +492,7 @@ CREATE TABLE IF NOT EXISTS ip_pools (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ip_pools_device_name ON ip_pools(device_name);
+ALTER TABLE ip_pools ADD COLUMN IF NOT EXISTS auto_assign_static_ip BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS packages (id BIGSERIAL PRIMARY KEY,plan_name VARCHAR(120) NOT NULL UNIQUE,pool_name VARCHAR(100) NOT NULL,profile_name VARCHAR(120) NOT NULL,rate_limit VARCHAR(100),price NUMERIC(12,2) NOT NULL CHECK(price>0),duration_months INTEGER NOT NULL DEFAULT 1 CHECK(duration_months>=1),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS idx_packages_pool_name ON packages(pool_name);
