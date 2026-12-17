@@ -29,8 +29,8 @@ test("VAT cards have explicit hosts inside the standard main content container",
   assert.ok(topbarIdx !== -1 && mainIdx !== -1 && dynamicIdx !== -1, "legacy admin shell markers");
   assert.ok(topbarIdx < dynamicIdx, "topbar container must stay before dynamic content");
   assert.ok(mainIdx < dynamicIdx && dynamicIdx < billingIdx, "settings panel must be inside main content");
-  assert.ok(billingIdx < taxHostIdx && taxHostIdx < smsIdx, "tax settings host must close inside the billing panel");
-  assert.match(admin, /id="taxSettingsMount" class="vat-section-mount mt-4" data-vat-section-host="tax-settings"/);
+  assert.equal(taxHostIdx, -1, "duplicate tax settings host removed from billing");
+  assert.ok(!admin.includes("taxSettingsMount"));
   assert.ok(admin.includes('<script src="/js/i18n.js"></script>'), "admin.ejs keeps the centralized i18n engine");
 
   // Standalone reports shell: <main class="reports-shell"> -> #content -> VAT host.
@@ -188,7 +188,7 @@ test("VAT layout CSS is padded, responsive, dark-safe and overflow-safe", () => 
     const html = read(file);
     assert.match(html, new RegExp(`/css/vat-sections\\.css\\?v=${VERSION}`), `${file} loads bumped VAT CSS`);
     if (file === "views/admin.ejs") {
-      assert.match(html, new RegExp(`/js/tax-settings\\.js\\?v=${VERSION}`), `${file} loads bumped VAT JS`);
+      assert.doesNotMatch(html, /\/js\/tax-settings\.js/, `${file} duplicate VAT JS removed`);
     } else {
       assert.doesNotMatch(html, /\/js\/tax-settings\.js/, `${file} does not load unused VAT JS`);
     }
