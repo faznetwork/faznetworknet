@@ -10252,7 +10252,6 @@ document.addEventListener('DOMContentLoaded', function () {
 window.setStaticIp=async function(id,ip,kick){var r=await fetch('/api/customers/'+id+'/static-ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:ip,kick:!!kick})});var d=await r.json();if(!r.ok)throw new Error(d.message||'Failed');return d;};
 
 // Global Save feedback for all Save/Update/Submit buttons
-document.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||!/save|update|submit/i.test(b.textContent))return;var o=b.innerHTML;b.disabled=true;b.innerHTML='Saving…';setTimeout(function(){b.innerHTML='Saved ✓';setTimeout(function(){b.innerHTML=o;b.disabled=false;},1000);},800);},true);
 
 // IP Pools: Assign Static IPs button
 // Collapse blank gap + auto-assign toggle
