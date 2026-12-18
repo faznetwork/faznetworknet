@@ -133,7 +133,27 @@ function tokenHash(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+function resolveInviteChannel(body) {
+  const raw = body?.invite_channel ?? body?.inviteChannel;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const normalized = String(raw).trim().toLowerCase();
+    if (!['both', 'email', 'whatsapp'].includes(normalized)) {
+      return { error: 'invite_channel must be both, email, or whatsapp.' };
+    }
+    return { channel: normalized };
+  }
+  return { channel: body?.send_whatsapp === false ? 'email' : 'both' };
+}
+
 async function invite(req, res) {
+  const channelResolution = resolveInviteChannel(req.body);
+  if (channelResolution.error) {
+    return res.status(400).json({ success: false, message: channelResolution.error });
+  }
+  const inviteChannel = channelResolution.channel;
+  const sendEmail = inviteChannel === 'both' || inviteChannel === 'email';
+  const sendWhatsapp = inviteChannel === 'both' || inviteChannel === 'whatsapp';
+
   const validated = validateResellerCreationPayload(req, { mode: 'invite' });
   if (validated.error) {
     return res.status(validated.error.status).json({ success: false, message: validated.error.message });
@@ -164,24 +184,42 @@ async function invite(req, res) {
         resellerId: inserted.rows[0].id,
         assignedPopIds
       });
-      const queued = await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
+      const queued = sendEmail
+        ? await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req), skipEmail: false })
+        : null;
       const inviteUrl = (queued && queued.inviteUrl) || invitationService.invitationUrl(token, buildResetBaseUrl(req));
-      return { reseller: inserted.rows[0], inviteUrl, assignedPops };
+      const emailQueued = Boolean(sendEmail && queued && !queued.skipped && queued.queued !== false);
+      return { reseller: inserted.rows[0], inviteUrl, assignedPops, emailQueued };
     });
     let whatsappSent = false;
-    if (req.body?.send_whatsapp !== false && typeof invitationService.sendWhatsAppInvite === 'function') {
+    if (sendWhatsapp && typeof invitationService.sendWhatsAppInvite === 'function') {
       const wa = await invitationService.sendWhatsAppInvite({ reseller: reseller.reseller, inviteUrl: reseller.inviteUrl, expiresAt }).catch(() => ({ sent: false }));
       whatsappSent = Boolean(wa && wa.sent);
+    }
+    let message = 'Invitation created. Copy and share the invite link below.';
+    if (inviteChannel === 'whatsapp') {
+      message = whatsappSent
+        ? 'Invitation created and sent via WhatsApp. You can also copy the invite link below.'
+        : 'Invitation created (WhatsApp unavailable/not sent). Copy and share the invite link below.';
+    } else if (inviteChannel === 'email') {
+      message = reseller.emailQueued
+        ? 'Invitation created and emailed. You can also copy the invite link below.'
+        : 'Invitation created. Copy and share the invite link below.';
+    } else if (whatsappSent) {
+      message = 'Invitation created, emailed, and sent via WhatsApp. You can also copy the invite link below.';
+    } else if (reseller.emailQueued) {
+      message = 'Invitation created. Copy and share the invite link below (email also queued).';
     }
     return res.status(201).json({
       success: true,
       reseller: { id: reseller.reseller.id, name: reseller.reseller.name, email: reseller.reseller.email, phone: reseller.reseller.phone, status: reseller.reseller.status },
       assignedPops: reseller.assignedPops,
       inviteUrl: reseller.inviteUrl,
+      invite_channel: inviteChannel,
+      email_queued: reseller.emailQueued,
+      whatsapp_sent: whatsappSent,
       whatsappSent,
-      message: whatsappSent
-        ? 'Invitation created, emailed, and sent via WhatsApp. You can also copy the invite link below.'
-        : 'Invitation created. Copy and share the invite link below (email also queued).'
+      message
     });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });

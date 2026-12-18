@@ -1173,7 +1173,7 @@
       '<div class="modal-body"><div id="fprResellerFormError"></div><div class="mb-3"><label class="form-label">Name *</label><input class="form-control" name="name" maxlength="100" required></div>' +
       '<div class="mb-3"><label class="form-label">Email *</label><input class="form-control" type="email" name="email" maxlength="254" required></div>' +
       '<div class="mb-3"><label class="form-label">Phone *</label><input class="form-control" name="phone" maxlength="40" required></div>' +
-      '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprInviteWhatsapp" name="send_whatsapp" checked><label class="form-check-label small" for="fprInviteWhatsapp">Also send invite link via WhatsApp (when connected)</label></div></div>' +
+      '<div class="mb-3"><label class="form-label" for="fprInviteChannel">Send Invite Via</label><select class="form-select" name="invite_channel" id="fprInviteChannel"><option value="both" selected>Both (Email &amp; WhatsApp)</option><option value="email">Email Only</option><option value="whatsapp">WhatsApp Only</option></select></div>' +
       '<div class="mb-2"><label class="form-label">Assigned POP <span class="text-danger">*</span></label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops" required><option value="">Select a POP</option>' +
       eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
       '</select><div class="form-text">A 1-click copyable invite link is always returned immediately after saving.</div></div></div>' +
@@ -2004,11 +2004,14 @@
         showToast(msg, 'danger');
         throw Object.assign(new Error(msg), { silentToast: true });
       }
+      const inviteChannelEl = form.querySelector('#fprInviteChannel');
+      const inviteChannel = inviteChannelEl && inviteChannelEl.value ? String(inviteChannelEl.value) : 'both';
       const payload = {
         name: String(data.get('name') || '').trim(),
         email: String(data.get('email') || '').trim(),
         phone: String(data.get('phone') || '').trim(),
-        send_whatsapp: Boolean(form.querySelector('#fprInviteWhatsapp')?.checked),
+        invite_channel: inviteChannel,
+        send_whatsapp: inviteChannel === 'both' || inviteChannel === 'whatsapp',
         assigned_pop_ids: [invitePopVal]
       };
       const resp = await apiRequest('/resellers/invite', { method: 'POST', body: payload });

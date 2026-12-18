@@ -65,7 +65,7 @@ async function sendWhatsAppInvite({ reseller, inviteUrl, expiresAt }) {
   }
 }
 
-async function queueInvitation({ reseller, token, client, expiresAt, baseUrl }) {
+async function queueInvitation({ reseller, token, client, expiresAt, baseUrl, skipEmail = false }) {
   const url = invitationUrl(token, baseUrl);
   const safeName = escapeHtml(reseller.name);
   const expiry = new Date(expiresAt).toLocaleString('en-GB', {
@@ -90,7 +90,9 @@ async function queueInvitation({ reseller, token, client, expiresAt, baseUrl }) 
     '<p>This link expires on ' + escapeHtml(expiry) + ' (Asia/Dhaka).</p>' +
     '<p>If you were not expecting this invitation, you can ignore this email.</p></div>';
   let emailResult = null;
-  if (reseller.email) {
+  if (skipEmail) {
+    emailResult = { queued: false, skipped: true, reason: 'skipped_by_channel' };
+  } else if (reseller.email) {
     if (client && typeof client.query === 'function') {
       await client.query('SAVEPOINT reseller_invite_email');
     }

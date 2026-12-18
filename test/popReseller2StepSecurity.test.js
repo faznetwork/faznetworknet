@@ -209,3 +209,102 @@ test('popController.update blocks changing reseller_id with 409 when active cust
   assert.equal(res.statusCode, 409);
   assert.match(res.body.message, /Cannot change POP reseller/i);
 });
+
+test('Invite Reseller UI exposes Send Invite Via dropdown (both, email, whatsapp) without legacy switch', () => {
+  const ui = fs.readFileSync(path.join(root, 'public', 'js', 'pop-reseller-admin.js'), 'utf8');
+  assert.ok(ui.includes('id="fprInviteChannel"'));
+  assert.ok(ui.includes('<option value="both" selected>Both (Email &amp; WhatsApp)</option>'));
+  assert.ok(ui.includes('<option value="email">Email Only</option>'));
+  assert.ok(ui.includes('<option value="whatsapp">WhatsApp Only</option>'));
+  assert.ok(ui.includes('invite_channel: inviteChannel'));
+  assert.ok(!ui.includes('id="fprInviteWhatsapp"'));
+});
+
+test('POST /api/resellers/invite routes delivery by invite_channel (both, email, whatsapp)', async (t) => {
+  let emailCalls = 0;
+  let waCalls = 0;
+  t.mock.method(invitationService, 'queueInvitation', async ({ reseller, token, skipEmail }) => {
+    assert.notEqual(skipEmail, true);
+    emailCalls += 1;
+    return {
+      queued: true,
+      inviteUrl: 'http://localhost:3000/reseller/accept-invite?token=' + token,
+      resellerId: reseller.id
+    };
+  });
+  t.mock.method(invitationService, 'sendWhatsAppInvite', async () => {
+    waCalls += 1;
+    return { sent: true };
+  });
+  t.mock.method(db, 'withTransaction', async (fn) => {
+    const client = {
+      query: async (sql, params = []) => {
+        if (/INSERT INTO resellers/i.test(sql)) {
+          return { rows: [{ id: 91, name: params[1], email: params[2], phone: params[3], status: 'inactive' }] };
+        }
+        if (/INSERT INTO public\.reseller_billing_accounts/i.test(sql)) return { rows: [] };
+        if (/FROM pops p/i.test(sql)) {
+          return { rows: [{ id: 12, name: 'Test POP', reseller_id: null, status: 'active', has_customers: false }] };
+        }
+        if (/UPDATE pops SET reseller_id/i.test(sql)) return { rows: [{ id: 12, name: 'Test POP' }] };
+        return { rows: [] };
+      }
+    };
+    return fn(client);
+  });
+
+  // Invalid channel -> 400
+  const badRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'R', email: 'r@example.com', phone: '017', assigned_pop_ids: [12], invite_channel: 'sms' }
+  }, badRes);
+  assert.equal(badRes.statusCode, 400);
+
+  // email only -> skips WhatsApp
+  emailCalls = 0; waCalls = 0;
+  const emailRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'R', email: 'r@example.com', phone: '017', assigned_pop_ids: [12], invite_channel: 'email' },
+    headers: { host: 'localhost:3000' }, protocol: 'http', get: () => 'localhost:3000'
+  }, emailRes);
+  assert.equal(emailRes.statusCode, 201);
+  assert.equal(emailCalls, 1);
+  assert.equal(waCalls, 0);
+  assert.equal(emailRes.body.invite_channel, 'email');
+  assert.equal(emailRes.body.email_queued, true);
+  assert.equal(emailRes.body.whatsapp_sent, false);
+  assert.ok(emailRes.body.inviteUrl);
+
+  // whatsapp only -> skips email completely
+  emailCalls = 0; waCalls = 0;
+  const waRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'R', email: 'r@example.com', phone: '017', assigned_pop_ids: [12], invite_channel: 'whatsapp' },
+    headers: { host: 'localhost:3000' }, protocol: 'http', get: () => 'localhost:3000'
+  }, waRes);
+  assert.equal(waRes.statusCode, 201);
+  assert.equal(emailCalls, 0);
+  assert.equal(waCalls, 1);
+  assert.equal(waRes.body.invite_channel, 'whatsapp');
+  assert.equal(waRes.body.email_queued, false);
+  assert.equal(waRes.body.whatsapp_sent, true);
+  assert.ok(waRes.body.inviteUrl);
+
+  // both -> sends both email and WhatsApp
+  emailCalls = 0; waCalls = 0;
+  const bothRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'R', email: 'r@example.com', phone: '017', assigned_pop_ids: [12], invite_channel: 'both' },
+    headers: { host: 'localhost:3000' }, protocol: 'http', get: () => 'localhost:3000'
+  }, bothRes);
+  assert.equal(bothRes.statusCode, 201);
+  assert.equal(emailCalls, 1);
+  assert.equal(waCalls, 1);
+  assert.equal(bothRes.body.invite_channel, 'both');
+  assert.equal(bothRes.body.email_queued, true);
+  assert.equal(bothRes.body.whatsapp_sent, true);
+});
