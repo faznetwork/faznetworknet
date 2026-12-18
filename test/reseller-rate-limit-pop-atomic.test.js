@@ -85,7 +85,7 @@ test('resend endpoint returns HTTP 429 and does not enqueue during the 60-second
   }));
   t.mock.method(invitationService, 'queueInvitation', async () => { queueCalls += 1; });
   const res = response();
-  await resellerAuthController.resendInvite({ params: { id: '41' } }, res);
+  await resellerAuthController.resendInvite({ tenantId: 1, params: { id: '41' } }, res);
   assert.equal(res.statusCode, 429);
   assert.equal(res.headers['Retry-After'], '37');
   assert.equal(res.body.code, 'INVITATION_COOLDOWN');
@@ -96,7 +96,7 @@ test('resend endpoint queues exactly one invitation after the cooldown expires',
   let queueCalls = 0;
   t.mock.method(db, 'withTransaction', async callback => callback({
     query: async sql => {
-      if (sql.includes('SELECT id,name,email,phone,status,invited_at')) {
+      if (sql.includes('SELECT id,name,email,phone,status,activated_at,invited_at')) {
         return { rows: [{ id: 41, name: 'Reseller', email: 'reseller@example.invalid', phone: '01700000000', status: 'inactive', cooldown_remaining: 0 }] };
       }
       if (sql.startsWith('UPDATE resellers SET invite_token_hash')) {
@@ -107,7 +107,7 @@ test('resend endpoint queues exactly one invitation after the cooldown expires',
   }));
   t.mock.method(invitationService, 'queueInvitation', async () => { queueCalls += 1; return { accepted: true }; });
   const res = response();
-  await resellerAuthController.resendInvite({ params: { id: '41' } }, res);
+  await resellerAuthController.resendInvite({ tenantId: 1, params: { id: '41' } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
   assert.equal(queueCalls, 1);
@@ -115,7 +115,7 @@ test('resend endpoint queues exactly one invitation after the cooldown expires',
 
 test('resend cooldown is checked under the reseller row lock before outbox enqueue', () => {
   const controller = read('controllers/resellerAuthController.js');
-  const select = controller.indexOf('FROM resellers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE');
+  const select = controller.indexOf('FROM resellers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE');
   const cooldown = controller.indexOf("INTERVAL '60 seconds'");
   const queue = controller.indexOf('await invitationService.queueInvitation({ reseller: updated.rows[0]');
   assert.ok(select >= 0, 'resend must lock the reseller row');

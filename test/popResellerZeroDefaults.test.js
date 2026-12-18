@@ -84,16 +84,16 @@ function createElement(tagName, id = '') {
 test('pop-reseller-admin.js: POP ↔ Reseller optional flow and zero defaults on PPPoE/Hotspot servers', () => {
   const ui = fs.readFileSync(uiPath, 'utf8');
 
-  // 1. Optional Assigned Reseller & Unassigned badge + Invite Reseller button
-  assert.ok(ui.includes('Unassigned / Assign Later'));
+  // 1. Create POP hides reseller field & shows Unassigned + Invite Reseller on POP rows
+  assert.ok(ui.includes('id="fprPopResellerWrap"'));
   assert.ok(ui.includes('Unassigned'));
   assert.ok(!ui.includes('Company Own (Direct)'));
   assert.ok(!ui.includes('Own POP'));
   assert.ok(ui.includes('data-action="invite-reseller-for-pop"'));
   assert.ok(ui.includes('Invite Reseller'));
 
-  // 2. Reseller Invite & Direct Create default POP dropdown to None / Assign Later
-  assert.ok(ui.includes('None / Assign Later'));
+  // 2. Reseller Invite & Direct Create require Assigned POP * with Select a POP default
+  assert.ok(ui.includes('<option value="">Select a POP</option>'));
   assert.ok(ui.includes('function openResellerModal(preselectPopId)'));
   assert.ok(ui.includes("invitePops.value = '';"));
 

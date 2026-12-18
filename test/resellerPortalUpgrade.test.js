@@ -823,7 +823,7 @@ test('a soft-deleted reseller cannot log in, and its released email can be re-in
   // Re-invitation: the invite paths refuse a deleted reseller, while the
   // soft-delete tombstone frees the original email for a fresh reseller.
   const authSrc = readFile('controllers/resellerAuthController.js');
-  assert.ok(authSrc.includes('FROM resellers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE'), 'resendInvite must refuse a deleted reseller');
+  assert.ok(authSrc.includes('FROM resellers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE'), 'resendInvite must refuse a deleted reseller');
   assert.ok(authSrc.includes("WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\\'inactive\\'"), 'acceptInvite must refuse a deleted reseller');
   const controllerSrc = readFile('controllers/resellerController.js');
   assert.ok(controllerSrc.includes("'@deleted.invalid'"), 'soft-delete must tombstone the email so it can be re-invited');

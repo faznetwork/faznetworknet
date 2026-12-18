@@ -475,14 +475,14 @@
       '<div class="modal-header"><h5 class="modal-title fw-bold" id="fprPopModalTitle">Create POP</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprPopFormError"></div><input type="hidden" name="id">' +
         '<div class="row g-3">' +
-          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
-          '<div class="col-12 col-md-6" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assigned Reseller <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Unassigned / Assign Later</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Optional — you can create the POP first and invite/assign a reseller later.</div></div>' +
+          '<div class="col-12 col-md-6" id="fprPopNameWrap"><label class="form-label fpr-select-label">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
+          '<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assigned Reseller</label><input type="hidden" name="reseller_id" id="fprPopReseller"><div class="form-control bg-light text-secondary" id="fprPopResellerReadonly">Unassigned</div><div class="form-text" id="fprPopOwnerHelp">Assigned reseller is read-only here.</div></div>' +
           '<div class="col-12">' +
-            '<button type="button" class="fpr-adv-toggle" id="fprPopAdvancedToggle" data-bs-toggle="collapse" data-bs-target="#fprPopAdvancedCollapse" aria-expanded="false" aria-controls="fprPopAdvancedCollapse">' +
+            '<button type="button" class="fpr-adv-toggle" id="fprPopAdvancedToggle" data-bs-toggle="collapse" data-bs-target="#fprPopAdvancedCollapse" aria-expanded="true" aria-controls="fprPopAdvancedCollapse">' +
               '<span><i class="bi bi-sliders2 me-2 text-success"></i>Network &amp; Hardware</span>' +
               '<i class="bi bi-chevron-down" id="fprPopAdvancedChevron"></i>' +
             '</button>' +
-            '<div class="collapse mt-2" id="fprPopAdvancedCollapse"><div class="border rounded-3 p-3 bg-white">' +
+            '<div class="collapse show mt-2" id="fprPopAdvancedCollapse"><div class="border rounded-3 p-3 bg-white">' +
               '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">' +
                 '<div id="fprPopAdvancedStatus" class="small text-muted">Options load from DB cache — works even when router is offline.</div>' +
                 '<button type="button" class="btn btn-sm btn-outline-success" id="fprPopRouterSyncBtn" title="Refresh PPPoE &amp; Hotspot servers live from the selected MikroTik router"><i class="bi bi-arrow-repeat me-1"></i>Sync from Router</button>' +
@@ -799,10 +799,9 @@
           '<div class="col-12 col-md-6"><label class="form-label">Password (8+ chars) <span class="text-danger">*</span></label><input class="form-control" type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="Min 8 characters"></div>' +
           '<div class="col-12 col-md-6"><label class="form-label">Billing Mode</label><select class="form-select" name="billing_mode" id="fprDirectBillingMode"><option value="prepaid">Prepaid Wallet</option><option value="postpaid">Postpaid (Credit Limit)</option></select></div>' +
           '<div class="col-12 col-md-6 d-none" id="fprDirectCreditLimitWrap"><label class="form-label">Postpaid Credit Limit (৳)</label><input class="form-control" type="number" name="credit_limit" min="0" step="0.01" value="0"></div>' +
-          '<div class="col-12"><label class="form-label">Assign Existing Unassigned POP <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprDirectPops"><option value="">None / Assign Later</option>' +
+          '<div class="col-12"><label class="form-label">Assigned POP <span class="text-danger">*</span></label><select class="form-select" name="assigned_pop_ids" id="fprDirectPops" required><option value="">Select a POP</option>' +
             eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
-          '</select></div>' +
-          '<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprDirectAutoPop" name="auto_create_pop" checked><label class="form-check-label" for="fprDirectAutoPop">Auto-create an active Reseller POP if no POP is selected above</label></div></div>' +
+          '</select><div class="form-text">Create a POP with MikroTik &amp; OLT first if none are listed.</div></div>' +
         '</div>' +
       '</div>' +
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprDirectResellerSave">Create Active Reseller</button></div>' +
@@ -1097,6 +1096,18 @@
       const submitBtn = form.querySelector('#fprDirectResellerSave');
       const errHost = form.querySelector('#fprDirectResellerError');
       if (errHost) errHost.innerHTML = '';
+      const directPopSelect = form.querySelector('#fprDirectPops');
+      const directPopVal = directPopSelect && directPopSelect.value ? Number(directPopSelect.value) : 0;
+      if (!Number.isSafeInteger(directPopVal) || directPopVal <= 0) {
+        const msg = 'Assigned POP is required.';
+        if (directPopSelect) {
+          directPopSelect.classList.add('is-invalid');
+          directPopSelect.focus();
+        }
+        if (errHost) errHost.innerHTML = errorBanner(msg);
+        showToast(msg, 'danger');
+        return;
+      }
       const payload = {
         name: String(form.elements.name.value || '').trim(),
         phone: String(form.elements.phone.value || '').trim(),
@@ -1105,8 +1116,7 @@
         password: String(form.elements.password.value || ''),
         billing_mode: form.elements.billing_mode.value,
         credit_limit: form.elements.credit_limit ? form.elements.credit_limit.value : 0,
-        assigned_pop_ids: Array.from(form.querySelector('#fprDirectPops').selectedOptions).map(function (o) { return Number(o.value); }).filter(function (n) { return Number.isSafeInteger(n) && n > 0; }),
-        auto_create_pop: Boolean(form.elements.auto_create_pop && form.elements.auto_create_pop.checked)
+        assigned_pop_ids: [directPopVal]
       };
       const run = async function () {
         const resp = await apiRequest('/resellers/direct-create', { method: 'POST', body: payload });
@@ -1164,7 +1174,7 @@
       '<div class="mb-3"><label class="form-label">Email *</label><input class="form-control" type="email" name="email" maxlength="254" required></div>' +
       '<div class="mb-3"><label class="form-label">Phone *</label><input class="form-control" name="phone" maxlength="40" required></div>' +
       '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprInviteWhatsapp" name="send_whatsapp" checked><label class="form-check-label small" for="fprInviteWhatsapp">Also send invite link via WhatsApp (when connected)</label></div></div>' +
-      '<div class="mb-2"><label class="form-label">Assign Existing Unassigned POP <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops"><option value="">None / Assign Later</option>' +
+      '<div class="mb-2"><label class="form-label">Assigned POP <span class="text-danger">*</span></label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops" required><option value="">Select a POP</option>' +
       eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
       '</select><div class="form-text">A 1-click copyable invite link is always returned immediately after saving.</div></div></div>' +
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprResellerSave">Create &amp; Copy Invite Link</button></div></form></div></div></div>';
@@ -1984,12 +1994,22 @@
       const data = new FormData(form);
       const invitePopEl = form.querySelector('#fprInvitePops');
       const invitePopVal = invitePopEl && invitePopEl.value ? Number(invitePopEl.value) : 0;
+      if (!Number.isSafeInteger(invitePopVal) || invitePopVal <= 0) {
+        const msg = 'Assigned POP is required.';
+        if (invitePopEl) {
+          invitePopEl.classList.add('is-invalid');
+          invitePopEl.focus();
+        }
+        if (errorHost) errorHost.innerHTML = errorBanner(msg);
+        showToast(msg, 'danger');
+        throw Object.assign(new Error(msg), { silentToast: true });
+      }
       const payload = {
         name: String(data.get('name') || '').trim(),
         email: String(data.get('email') || '').trim(),
         phone: String(data.get('phone') || '').trim(),
         send_whatsapp: Boolean(form.querySelector('#fprInviteWhatsapp')?.checked),
-        assigned_pop_ids: Number.isInteger(invitePopVal) && invitePopVal > 0 ? [invitePopVal] : []
+        assigned_pop_ids: [invitePopVal]
       };
       const resp = await apiRequest('/resellers/invite', { method: 'POST', body: payload });
       closeModal('fprResellerModal');
@@ -2270,14 +2290,20 @@
     form.elements.name.value = pop ? pop.name || '' : '';
 
     const owner = form.querySelector('#fprPopReseller');
-    if (pop && pop.reseller_id && !Array.from(owner.options).some(function (option) { return option.value === String(pop.reseller_id); })) {
+    const ownerWrap = form.querySelector('#fprPopResellerWrap');
+    const ownerReadonly = form.querySelector('#fprPopResellerReadonly');
+    const nameWrap = form.querySelector('#fprPopNameWrap');
+    if (owner) owner.value = pop && pop.reseller_id ? String(pop.reseller_id) : '';
+    if (pop && pop.reseller_id) {
       const currentOwner = state.resellers.find(function (item) { return String(item.id) === String(pop.reseller_id); });
-      const option = document.createElement('option');
-      option.value = String(pop.reseller_id);
-      option.textContent = (currentOwner ? currentOwner.name : (pop.reseller_name || 'Current reseller')) + ' — current owner';
-      owner.appendChild(option);
+      if (ownerReadonly) ownerReadonly.textContent = currentOwner ? currentOwner.name : (pop.reseller_name || ('Reseller #' + pop.reseller_id));
+      if (ownerWrap) ownerWrap.classList.remove('d-none');
+      if (nameWrap) { nameWrap.classList.remove('col-md-12'); nameWrap.classList.add('col-md-6'); }
+    } else {
+      if (ownerReadonly) ownerReadonly.textContent = 'Unassigned';
+      if (ownerWrap) ownerWrap.classList.add('d-none');
+      if (nameWrap) { nameWrap.classList.remove('col-md-6'); nameWrap.classList.add('col-md-12'); }
     }
-    owner.value = pop && pop.reseller_id ? String(pop.reseller_id) : '';
     form.elements.pppoe_enabled.checked = pop ? pop.pppoe_enabled !== false : true;
     form.elements.hotspot_enabled.checked = Boolean(pop && pop.hotspot_enabled);
     form.elements.hotspot_interface.value = pop ? pop.hotspot_interface || '' : '';
@@ -2373,23 +2399,14 @@
       };
     }
 
-    // Collapse Advanced section by default and lazily load router/hardware options ONLY when expanded.
+    // Keep Network & Hardware always expanded and load MikroTik/OLT options immediately.
     const advEl = form.querySelector('#fprPopAdvancedCollapse');
     if (advEl) {
-      advEl.classList.remove('show');
+      advEl.classList.add('show');
       const toggleBtn = form.querySelector('#fprPopAdvancedToggle');
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-      advEl.onshowLazy = function () {
-        if (form.dataset.advLoaded === '1') return;
-        form.dataset.advLoaded = '1';
-        loadAdvancedHardwareAndPools(form, pop).catch(function () {});
-      };
-      if (!advEl.dataset.lazyBound) {
-        advEl.dataset.lazyBound = '1';
-        advEl.addEventListener('show.bs.collapse', function () {
-          if (typeof advEl.onshowLazy === 'function') advEl.onshowLazy();
-        });
-      }
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      form.dataset.advLoaded = '1';
+      loadAdvancedHardwareAndPools(form, pop).catch(function () {});
     }
 
     section.querySelector('#fprPopModalTitle').textContent = pop ? 'Edit POP' : 'Create POP';

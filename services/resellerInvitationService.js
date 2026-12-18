@@ -91,16 +91,31 @@ async function queueInvitation({ reseller, token, client, expiresAt, baseUrl }) 
     '<p>If you were not expecting this invitation, you can ignore this email.</p></div>';
   let emailResult = null;
   if (reseller.email) {
-    emailResult = await emailOutboxService.enqueueEmail({
-      event: 'reseller_invitation',
-      to: reseller.email,
-      subject,
-      text,
-      html,
-      sensitive: true,
-      expiresAt,
-      client
-    });
+    if (client && typeof client.query === 'function') {
+      await client.query('SAVEPOINT reseller_invite_email');
+    }
+    try {
+      emailResult = await emailOutboxService.enqueueEmail({
+        event: 'reseller_invitation',
+        to: reseller.email,
+        subject,
+        text,
+        html,
+        sensitive: true,
+        expiresAt,
+        client
+      });
+      if (client && typeof client.query === 'function') {
+        await client.query('RELEASE SAVEPOINT reseller_invite_email');
+      }
+    } catch (emailErr) {
+      if (client && typeof client.query === 'function') {
+        await client.query('ROLLBACK TO SAVEPOINT reseller_invite_email').catch(() => {});
+        await client.query('RELEASE SAVEPOINT reseller_invite_email').catch(() => {});
+      }
+      console.warn('[RESELLER INVITE] Email queue skipped; invite link still generated:', emailErr?.message || String(emailErr));
+      emailResult = { queued: false, skipped: true, reason: emailErr?.message || 'email_unavailable' };
+    }
   }
   return { ...(emailResult && typeof emailResult === 'object' ? emailResult : {}), inviteUrl: url };
 }

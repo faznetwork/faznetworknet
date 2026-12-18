@@ -10,6 +10,19 @@ function validId(value) {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+function sanitizePopForReseller(pop) {
+  if (!pop || typeof pop !== 'object') return pop;
+  const clean = { ...pop };
+  delete clean.router_host;
+  delete clean.olt_ip;
+  for (const key of Object.keys(clean)) {
+    if (/owner_income|wholesale/i.test(key)) {
+      delete clean[key];
+    }
+  }
+  return clean;
+}
+
 function serviceError(message, statusCode = 400, code) {
   return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
 }
@@ -274,7 +287,8 @@ async function list(req, res) {
     const pops = result.rows.map(row => {
       const liveCount = countLiveOnline(row.customer_usernames);
       const { customer_usernames, ...rest } = row;
-      return { ...rest, online_count: liveCount === null ? row.online_count : liveCount };
+      const item = { ...rest, online_count: liveCount === null ? row.online_count : liveCount };
+      return reseller ? sanitizePopForReseller(item) : item;
     });
     return res.json({ success: true, pops });
   } catch (error) {
@@ -417,6 +431,21 @@ async function update(req, res) {
       const currentResult = await client.query('SELECT * FROM public.pops WHERE id=$1 FOR UPDATE',[id]);
       const current = currentResult.rows[0];
       if (!current) return null;
+      if (Object.prototype.hasOwnProperty.call(data, 'reseller_id') &&
+          String(data.reseller_id ?? '') !== String(current.reseller_id ?? '')) {
+        const activeCustomers = await client.query(
+          `SELECT COUNT(*)::int AS cnt FROM public.customers
+           WHERE pop_id=$1 AND tenant_id=$2
+             AND LOWER(COALESCE(status,'active')) NOT IN ('inactive','left','deleted','archived')`,
+          [id, tenantId]
+        );
+        if (Number(activeCustomers.rows?.[0]?.cnt || 0) > 0) {
+          throw serviceError(
+            'Cannot change POP reseller while active customers are assigned to this POP. Reassign or remove those customers first.',
+            409
+          );
+        }
+      }
       await validatePopDevices(tenantId,
         Object.prototype.hasOwnProperty.call(data, 'router_id') ? data.router_id : current.router_id,
         Object.prototype.hasOwnProperty.call(data, 'olt_id') ? data.olt_id : current.olt_id);
@@ -819,7 +848,7 @@ async function overview(req, res) {
     }
     return res.json({
       success: true,
-      pop,
+      pop: isReseller ? sanitizePopForReseller(pop) : pop,
       zones: zonesResult.rows || [],
       customers,
       stats: {

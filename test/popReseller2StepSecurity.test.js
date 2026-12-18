@@ -1,0 +1,211 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const db = require('../db');
+const resellerAuthController = require('../controllers/resellerAuthController');
+const popController = require('../controllers/popController');
+const invitationService = require('../services/resellerInvitationService');
+
+const root = path.join(__dirname, '..');
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    set(k, v) { this.headers[k] = v; },
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  };
+}
+
+test('2-step POP -> Reseller UI: Create POP omits reseller dropdown & keeps Network & Hardware open; Reseller modals require Assigned POP *', () => {
+  const ui = fs.readFileSync(path.join(root, 'public', 'js', 'pop-reseller-admin.js'), 'utf8');
+  assert.ok(ui.includes('<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap">'));
+  assert.ok(ui.includes('<div class="collapse show mt-2" id="fprPopAdvancedCollapse">'));
+  assert.ok(ui.includes('Assigned POP <span class="text-danger">*</span>'));
+  assert.ok(ui.includes('<option value="">Select a POP</option>'));
+  assert.ok(!ui.includes('fprDirectAutoPop'));
+  assert.ok(!ui.includes('auto_create_pop'));
+  assert.ok(!ui.includes('None / Assign Later'));
+  assert.ok(!ui.includes('Unassigned / Assign Later'));
+});
+
+test('POST /api/resellers/invite requires tenantId and assigned_pop_ids, inserts explicit tenant_id on resellers & billing accounts', async (t) => {
+  const seenSql = [];
+  t.mock.method(invitationService, 'queueInvitation', async ({ reseller, token }) => ({
+    inviteUrl: 'http://localhost:3000/reseller/accept-invite?token=' + token,
+    resellerId: reseller.id
+  }));
+  t.mock.method(db, 'withTransaction', async (fn) => {
+    const client = {
+      query: async (sql, params = []) => {
+        seenSql.push({ sql: String(sql), params });
+        if (/INSERT INTO resellers/i.test(sql)) {
+          return { rows: [{ id: 88, name: params[1], email: params[2], phone: params[3], status: 'inactive' }] };
+        }
+        if (/INSERT INTO public\.reseller_billing_accounts/i.test(sql)) {
+          return { rows: [{ reseller_id: params[1] }] };
+        }
+        if (/FROM pops p/i.test(sql)) {
+          return { rows: [{ id: 12, name: 'Test POP', reseller_id: null, status: 'active', has_customers: false }] };
+        }
+        if (/UPDATE pops SET reseller_id/i.test(sql)) {
+          return { rows: [{ id: 12, name: 'Test POP' }] };
+        }
+        return { rows: [] };
+      }
+    };
+    return fn(client);
+  });
+
+  // Missing tenant fails closed
+  const noTenantRes = mockRes();
+  await resellerAuthController.invite({
+    body: { name: 'Reseller A', email: 'a@example.com', phone: '01711111111', assigned_pop_ids: [12] },
+    headers: {},
+    get: () => ''
+  }, noTenantRes);
+  assert.equal(noTenantRes.statusCode, 400);
+
+  // Missing assigned_pop_ids rejected
+  const noPopRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'Reseller A', email: 'a@example.com', phone: '01711111111', assigned_pop_ids: [] },
+    headers: {},
+    get: () => ''
+  }, noPopRes);
+  assert.equal(noPopRes.statusCode, 400);
+  assert.match(noPopRes.body.message, /Assigned POP is required/i);
+
+  // Valid invite inserts explicit tenant_id and filters POP by tenant_id
+  const okRes = mockRes();
+  await resellerAuthController.invite({
+    tenantId: 5,
+    body: { name: 'Reseller A', email: 'a@example.com', phone: '01711111111', assigned_pop_ids: [12], send_whatsapp: false },
+    headers: { host: 'localhost:3000' },
+    protocol: 'http',
+    get: () => 'localhost:3000'
+  }, okRes);
+  assert.equal(okRes.statusCode, 201);
+  const resellerInsert = seenSql.find((q) => /INSERT INTO resellers/i.test(q.sql));
+  assert.ok(resellerInsert && resellerInsert.sql.includes('tenant_id'));
+  assert.equal(resellerInsert.params[0], 5);
+  const billingInsert = seenSql.find((q) => /INSERT INTO public\.reseller_billing_accounts/i.test(q.sql));
+  assert.ok(billingInsert && billingInsert.sql.includes('tenant_id'));
+  assert.equal(billingInsert.params[0], 5);
+  const popSelect = seenSql.find((q) => /FROM pops p/i.test(q.sql));
+  assert.ok(popSelect && popSelect.sql.includes('p.tenant_id = $2'));
+  assert.equal(popSelect.params[1], 5);
+});
+
+test('resendInvite and acceptInvite reject already-activated or suspended resellers (activated_at IS NOT NULL)', async (t) => {
+  t.mock.method(db, 'withTransaction', async (fn) => {
+    const client = {
+      query: async (sql) => {
+        if (/FROM resellers WHERE id=\$1/i.test(sql)) {
+          return {
+            rows: [{ id: 10, name: 'Suspended', email: 's@example.com', phone: '017', status: 'inactive', activated_at: new Date('2026-10-01'), cooldown_remaining: 0 }]
+          };
+        }
+        if (/FROM resellers WHERE invite_token_hash=\$1/i.test(sql)) {
+          // SQL itself filters activated_at IS NULL, so DB returns 0 rows
+          assert.ok(sql.includes('activated_at IS NULL'));
+          return { rows: [] };
+        }
+        return { rows: [] };
+      }
+    };
+    return fn(client);
+  });
+
+  const resendRes = mockRes();
+  await resellerAuthController.resendInvite({ tenantId: 5, params: { id: '10' }, body: {} }, resendRes);
+  assert.equal(resendRes.statusCode, 409);
+
+  const acceptRes = mockRes();
+  await resellerAuthController.acceptInvite({
+    body: {
+      token: 'A'.repeat(48),
+      password: 'Password123',
+      confirm_password: 'Password123'
+    }
+  }, acceptRes);
+  assert.equal(acceptRes.statusCode, 410);
+});
+
+test('popController.list and overview strip owner_income, wholesale, router_host, and olt_ip for reseller role', async (t) => {
+  t.mock.method(db, 'query', async (sql) => {
+    if (/to_regclass/i.test(sql)) return { rows: [{ available: true }] };
+    if (/FROM public\.pops p/i.test(sql)) {
+      return {
+        rows: [{
+          id: 4,
+          name: 'Reseller POP',
+          reseller_id: 9,
+          olt_ip: '10.0.0.2',
+          router_host: '103.10.10.1',
+          voucher_owner_income: '500.00',
+          voucher_owner_income_month: '200.00',
+          voucher_owner_income_week: '100.00',
+          voucher_reseller_commission: '50.00',
+          wholesale_total: '500.00',
+          customer_usernames: [],
+          online_count: 0
+        }]
+      };
+    }
+    return { rows: [] };
+  });
+
+  const listRes = mockRes();
+  await popController.list({ tenantId: 5, auth: { role: 'reseller', resellerId: 9 } }, listRes);
+  assert.equal(listRes.statusCode, 200);
+  const listed = listRes.body.pops[0];
+  assert.equal(listed.olt_ip, undefined);
+  assert.equal(listed.router_host, undefined);
+  assert.equal(listed.voucher_owner_income, undefined);
+  assert.equal(listed.voucher_owner_income_month, undefined);
+  assert.equal(listed.voucher_owner_income_week, undefined);
+  assert.equal(listed.wholesale_total, undefined);
+  assert.equal(listed.voucher_reseller_commission, '50.00');
+
+  const ovRes = mockRes();
+  await popController.overview({ tenantId: 5, params: { id: '4' }, auth: { role: 'reseller', resellerId: 9 } }, ovRes);
+  assert.equal(ovRes.statusCode, 200);
+  assert.equal(ovRes.body.pop.olt_ip, undefined);
+  assert.equal(ovRes.body.pop.router_host, undefined);
+});
+
+test('popController.update blocks changing reseller_id with 409 when active customers exist on POP', async (t) => {
+  t.mock.method(db, 'query', async (sql) => {
+    if (/FROM public\.resellers/i.test(sql)) return { rows: [{ id: 15 }] };
+    return { rows: [] };
+  });
+  t.mock.method(db, 'withTransaction', async (fn) => {
+    const client = {
+      query: async (sql) => {
+        if (/SELECT \* FROM public\.pops/i.test(sql)) {
+          return { rows: [{ id: 4, tenant_id: 5, reseller_id: 9, router_id: 1, olt_id: 1 }] };
+        }
+        if (/FROM public\.customers/i.test(sql)) {
+          return { rows: [{ cnt: 3 }] };
+        }
+        return { rows: [] };
+      }
+    };
+    return fn(client);
+  });
+
+  const res = mockRes();
+  await popController.update({
+    tenantId: 5,
+    params: { id: '4' },
+    body: { reseller_id: 15 }
+  }, res);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /Cannot change POP reseller/i);
+});

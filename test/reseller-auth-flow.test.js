@@ -40,8 +40,14 @@ test('invite creates an inactive reseller and queues email inside the transactio
       if (sql.includes('INSERT INTO public.reseller_billing_accounts')) {
         assert.match(sql, /billing_mode,wallet_balance,receivable_balance,credit_limit,currency,account_status/);
         assert.match(sql, /ON CONFLICT \(reseller_id\) DO NOTHING/);
-        assert.deepEqual(values, [702]);
+        assert.deepEqual(values, [1, 702, 'prepaid', '0.00']);
         return { rows: [] };
+      }
+      if (sql.includes('FROM pops p')) {
+        return { rows: [{ id: 811, name: 'North POP', reseller_id: null, status: 'active', has_customers: false }] };
+      }
+      if (sql.includes('UPDATE pops SET reseller_id')) {
+        return { rows: [{ id: 811, name: 'North POP' }] };
       }
       throw new Error('Unexpected reseller invite SQL: ' + sql);
     }
@@ -59,20 +65,22 @@ test('invite creates an inactive reseller and queues email inside the transactio
 
   const res = responseRecorder();
   await controller.invite({
+    tenantId: 1,
     headers: { host: 'ridingisp.faznetwork.com', 'x-forwarded-proto': 'https' },
-    body: { name: 'North POP Partner', email: 'PARTNER@example.com', phone: '01700000000', assigned_pop_ids: [] }
+    body: { name: 'North POP Partner', email: 'PARTNER@example.com', phone: '01700000000', assigned_pop_ids: [811] }
   }, res);
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.reseller.status, 'inactive');
   assert.equal(queued, true);
-  assert.equal(transactionStatements.length, 2);
+  assert.equal(transactionStatements.length, 4);
   assert.match(transactionStatements[0], /INSERT INTO resellers/);
   assert.match(transactionStatements[1], /INSERT INTO public\.reseller_billing_accounts/);
-  assert.equal(insertedValues[1], 'partner@example.com');
-  assert.equal(insertedValues[2], '01700000000');
-  assert.match(insertedValues[3], /^[a-f0-9]{64}$/);
+  assert.equal(insertedValues[0], 1);
+  assert.equal(insertedValues[2], 'partner@example.com');
+  assert.equal(insertedValues[3], '01700000000');
+  assert.match(insertedValues[4], /^[a-f0-9]{64}$/);
 });
 
 
@@ -97,7 +105,8 @@ test('invite rolls back reseller creation and does not queue email when billing 
   t.mock.method(invitationService, 'queueInvitation', async () => { invitationQueued = true; });
   const res = responseRecorder();
   await controller.invite({
-    body: { name: 'Billing Failure Partner', email: 'billing-failure@example.com', phone: '01700000000', assigned_pop_ids: [] }
+    tenantId: 1,
+    body: { name: 'Billing Failure Partner', email: 'billing-failure@example.com', phone: '01700000000', assigned_pop_ids: [811] }
   }, res);
   assert.equal(res.statusCode, 503);
   assert.equal(res.payload.success, false);
@@ -241,7 +250,7 @@ test('resend invitation replaces the token and queues the replacement in one tra
   });
   const res = responseRecorder();
 
-  await controller.resendInvite({ params: { id: '707' } }, res);
+  await controller.resendInvite({ tenantId: 1, params: { id: '707' } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
@@ -332,14 +341,14 @@ test('POP assignment locks customer writes and accepts only an empty active unas
   t.mock.method(db, 'withTransaction', async callback => callback({
     async query(sql) {
       statements.push(sql);
-      if (sql.startsWith('SELECT p.id,p.name,p.reseller_id,p.status')) {
+      if (sql.includes('FROM pops p')) {
         return { rows: [{ id: 811, name: 'North POP', reseller_id: null, status: 'active', has_customers: false }] };
       }
       if (sql.startsWith('INSERT INTO resellers')) {
         return { rows: [{ id: 810, name: 'North Partner', email: 'north@example.com', phone: '01700000000', status: 'inactive' }] };
       }
       if (sql.includes('INSERT INTO public.reseller_billing_accounts')) return { rows: [] };
-      if (sql.startsWith('UPDATE pops')) return { rows: [{ id: 811 }] };
+      if (sql.startsWith('UPDATE pops')) return { rows: [{ id: 811, name: 'North POP' }] };
       return { rows: [] };
     }
   }));
@@ -347,13 +356,15 @@ test('POP assignment locks customer writes and accepts only an empty active unas
   const res = responseRecorder();
 
   await controller.invite({
+    tenantId: 1,
     body: { name: 'North Partner', email: 'north@example.com', phone: '01700000000', assigned_pop_ids: [811] }
   }, res);
 
   assert.equal(res.statusCode, 201);
   assert.equal(statements.some(s => /LOCK TABLE customers/i.test(s)), false, 'must not acquire table-wide LOCK TABLE customers');
-  assert.match(statements[0], /FROM pops p WHERE p.id=ANY.*FOR UPDATE/);
-  assert.match(statements[1], /INSERT INTO resellers/);
-  assert.match(statements[2], /INSERT INTO public\.reseller_billing_accounts/);
+  assert.match(statements[0], /INSERT INTO resellers/);
+  assert.match(statements[1], /INSERT INTO public\.reseller_billing_accounts/);
+  assert.match(statements[2], /FROM pops p/);
+  assert.match(statements[2], /FOR UPDATE/);
   assert.match(statements[3], /UPDATE pops SET reseller_id/);
 });

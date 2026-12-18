@@ -83,6 +83,8 @@ test('Phase 2 Part 1: POST /api/resellers/invite always returns inviteUrl and su
           return { rows: [{ id: 88, name: 'Mirpur Partner', email: 'mirpur@isp.test', phone: '01711112222', status: 'inactive' }] };
         }
         if (/INSERT\s+INTO\s+public\.reseller_billing_accounts/i.test(sql)) return { rows: [] };
+        if (/FROM\s+pops\s+p/i.test(sql)) return { rows: [{ id: 12, name: 'Mirpur POP', reseller_id: null, status: 'active', has_customers: false }] };
+        if (/UPDATE\s+pops\s+SET\s+reseller_id/i.test(sql)) return { rows: [{ id: 12, name: 'Mirpur POP' }] };
         return { rows: [] };
       }
     };
@@ -96,7 +98,7 @@ test('Phase 2 Part 1: POST /api/resellers/invite always returns inviteUrl and su
       get: (h) => (h.toLowerCase() === 'host' ? 'localhost:3000' : ''),
       ip: '127.0.0.1',
       session: { userId: 1, role: 'admin', tenantId: 7 },
-      body: { name: 'Mirpur Partner', email: 'mirpur@isp.test', phone: '01711112222', send_whatsapp: true }
+      body: { name: 'Mirpur Partner', email: 'mirpur@isp.test', phone: '01711112222', assigned_pop_ids: [12], send_whatsapp: true }
     };
     const res = makeRes();
     await tenantContext.runWithTenant({ tenantId: 7, slug: 't7' }, () => resellerAuthController.invite(req, res));
@@ -146,7 +148,8 @@ test('Phase 2 Part 1: POST /api/resellers/direct-create creates active reseller 
           };
         }
         if (/INSERT\s+INTO\s+public\.reseller_billing_accounts/i.test(sql)) return { rows: [] };
-        if (/INSERT\s+INTO\s+public\.pops/i.test(sql)) return { rows: [{ id: 33, name: 'Uttara Direct POP' }] };
+        if (/FROM\s+pops\s+p/i.test(sql)) return { rows: [{ id: 33, name: 'Uttara Direct POP', reseller_id: null, status: 'active', has_customers: false }] };
+        if (/UPDATE\s+pops\s+SET\s+reseller_id/i.test(sql)) return { rows: [{ id: 33, name: 'Uttara Direct POP' }] };
         return { rows: [] };
       }
     };
@@ -166,7 +169,7 @@ test('Phase 2 Part 1: POST /api/resellers/direct-create creates active reseller 
         password: 'simple88', // 8 chars, no forced special symbol
         billing_mode: 'postpaid',
         credit_limit: 50000,
-        auto_create_pop: true
+        assigned_pop_ids: [33]
       }
     };
     const res = makeRes();
@@ -178,7 +181,7 @@ test('Phase 2 Part 1: POST /api/resellers/direct-create creates active reseller 
     assert.equal(res.body.creditLimit, '50000.00');
     assert.equal(res.body.assignedPops?.[0]?.id, 33);
     assert.ok(queries.some(q => /INSERT\s+INTO\s+public\.reseller_billing_accounts/i.test(q.sql)));
-    assert.ok(queries.some(q => /INSERT\s+INTO\s+public\.pops/i.test(q.sql)));
+    assert.ok(queries.some(q => /UPDATE\s+pops\s+SET\s+reseller_id/i.test(q.sql)));
   } finally {
     db.withTransaction = origWithTx;
   }
@@ -189,7 +192,7 @@ test('Phase 2 Part 1: acceptInvite accepts unified 8-char password without 12-ch
   db.withTransaction = async (fn) => {
     const client = {
       async query(sql) {
-        if (/SELECT\s+id,email,invite_expires_at\s+FROM\s+resellers/i.test(sql)) {
+        if (/SELECT\s+id,email,invite_expires_at(?:,activated_at)?\s+FROM\s+resellers/i.test(sql)) {
           return {
             rows: [{
               id: 44,
