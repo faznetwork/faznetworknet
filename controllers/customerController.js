@@ -373,7 +373,23 @@ async function resolvePackageDefinition(profile, packageName = "") {
 }
 async function packages(req,res){try{const r=await db.query("SELECT plan_name AS name,plan_name AS profile,price,pool_name,rate_limit,duration_months,profile_name FROM packages ORDER BY plan_name ASC");let pools=[];try{pools=await mikrotikService.getIpPools();}catch(e){}const map=new Map((Array.isArray(pools)?pools:[]).map(x=>[String(x.name||"").toLowerCase(),x]));return res.json({success:true,packages:r.rows.map(x=>{const pool=map.get(String(x.pool_name||"").toLowerCase());return {name:x.name,profile:x.profile,profileName:x.profile_name,price:Number(x.price||0),poolName:x.pool_name||"",poolRanges:pool?.ranges||"",rateLimit:x.rate_limit||"",durationMonths:Number(x.duration_months||1)};})});}catch(error){return errorResponse(res,error);}}
 
-function nextUnusedIp(ranges,used){const m=String(ranges||"").match(/(\d+\.\d+\.\d+\.)(\d+)\s*-\s*(?:\d+\.\d+\.\d+\.)?(\d+)/);if(!m)return null;for(let i=+m[2];i<=+m[3];i++){const ip=m[1]+i;if(!used.has(ip))return ip;}return null;}
+function nextUnusedIp(ranges,used,exclude){
+  const toN=x=>{const parts=String(x||"").trim().split(".");return parts.length===4&&parts.every(o=>/^\d{1,3}$/.test(o)&&Number(o)<=255)?parts.reduce((n,o)=>n*256+Number(o),0):null;};
+  const toText=n=>[24,16,8,0].map(shift=>(n>>>shift)&255).join(".");
+  const blocked=new Set();
+  for(const value of [...(used||[]),...(Array.isArray(exclude)?exclude:exclude?[exclude]:[])]){const n=toN(value);if(n!==null)blocked.add(n);}
+  for(const part of String(ranges||"").split(",").map(x=>x.trim()).filter(Boolean)){
+    let start=null,end=null;
+    const cidr=part.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*\/\s*(\d{1,2})$/);
+    const range=part.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if(cidr&&Number(cidr[2])<=32){const ip=toN(cidr[1]),size=Math.pow(2,32-Number(cidr[2]));if(ip!==null){start=Math.floor(ip/size)*size;end=start+size-1;}}
+    else if(range){start=toN(range[1]);end=toN(range[2]);}
+    else{start=end=toN(part);}
+    if(start===null||end===null||end<start)continue;
+    for(let n=start;n<=end;n++){if(!blocked.has(n))return toText(n);}
+  }
+  return null;
+}
 async function maybeAutoAssignStaticIp(customer){
   try{
     const tenantContext=require("../services/tenantContext");
@@ -396,7 +412,7 @@ async function maybeAutoAssignStaticIp(customer){
     const uniqueCandidates=[...new Set(candidates.filter(Boolean))];
     let poolRow=null;
     for(const poolName of uniqueCandidates){
-      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE AND lower(name)=lower($2)",[tid,poolName]);
+      const p=await db.query("SELECT id,name,ranges,local_address FROM ip_pools WHERE tenant_id=$1 AND auto_assign_static_ip=TRUE AND lower(name)=lower($2)",[tid,poolName]);
       if(p.rows?.[0]){poolRow=p.rows[0];break;}
     }
     if(!poolRow)return null;
@@ -405,7 +421,7 @@ async function maybeAutoAssignStaticIp(customer){
       db.query("SELECT remote_address FROM customers WHERE tenant_id=$1 AND remote_address IS NOT NULL",[tid])
     ]);
     const used=new Set([...(uRes.rows||[]),...(cRes.rows||[])].map(r=>String(r.remote_address||"").trim()).filter(Boolean));
-    const ip=nextUnusedIp(poolRow.ranges,used);
+    const ip=nextUnusedIp(poolRow.ranges,used,poolRow.local_address||null);
     if(!ip)return {ip:null,poolName:poolRow.name,mikrotikSynced:false,mikrotikError:"No unused IPv4 addresses available in pool "+poolRow.name+"."};
     let mikrotikSynced=false,mikrotikError=null;
     try{
@@ -3380,6 +3396,8 @@ async function setStaticIp(req,res){
     if(!c.rows[0])return res.status(404).json({success:false,message:"Customer not found."});
     const customerRow=c.rows[0];
     if(ip){
+      const gwPool=await db.query("SELECT name FROM ip_pools WHERE tenant_id=$1 AND local_address=$2 LIMIT 1",[tid,ip]).catch(()=>({rows:[]}));
+      if(gwPool.rows?.[0])return res.status(400).json({success:false,code:"STATIC_IP_GATEWAY",message:"IP "+ip+" is the Local Address / Gateway of pool "+gwPool.rows[0].name+" and cannot be assigned to a customer."});
       const dupPpp=await db.query("SELECT username FROM pppoe_users WHERE tenant_id=$1 AND remote_address=$2 AND LOWER(username)<>LOWER($3) LIMIT 1",[tid,ip,customerRow.username]);
       if(dupPpp.rows?.[0])return res.status(409).json({success:false,code:"STATIC_IP_CONFLICT",message:"IP "+ip+" is already assigned to "+dupPpp.rows[0].username+"."});
       const dupCust=await db.query("SELECT username FROM customers WHERE tenant_id=$1 AND remote_address=$2 AND id<>$3 LIMIT 1",[tid,ip,customerRow.id]);
@@ -3442,7 +3460,12 @@ async function setStaticIp(req,res){
 }
 
 function ipInRanges(ip,ranges){const toN=x=>x.split('.').reduce((n,o)=>n*256+ +o,0);const v=toN(ip);return String(ranges||'').split(',').some(part=>{const m=part.trim().match(/^(\d+\.\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+\.\d+)$/);return m&&v>=toN(m[1])&&v<=toN(m[2]);});}
-async function assignPoolStaticIps(tid,poolRanges,mt){
+async function assignPoolStaticIps(tid,poolRanges,mt,gatewayIp){
+    let gateway=String(gatewayIp||"").trim();
+    if(!gateway&&poolRanges){
+      const gwRes=await db.query("SELECT local_address FROM ip_pools WHERE tenant_id=$1 AND ranges=$2 AND local_address IS NOT NULL LIMIT 1",[tid,poolRanges]).catch(()=>({rows:[]}));
+      gateway=String(gwRes.rows?.[0]?.local_address||"").trim();
+    }
     let liveSessions=[];
     try{
       if(typeof mt.getActiveSessionsSafe==="function"){
@@ -3466,6 +3489,7 @@ async function assignPoolStaticIps(tid,poolRanges,mt){
     for(const r of liveSessions){
       const uname=r.username,unameLower=uname.toLowerCase(),addr=r.address;
       if(!uname||!isIpv4(addr)||(poolRanges&&!ipInRanges(addr,poolRanges)))continue;
+      if(gateway&&addr===gateway){skipped++;continue;}
       if(seenIp.has(addr)){skipped++;continue;}
       seenIp.add(addr);
       if(staticByUser.get(unameLower)===addr){alreadyStatic++;continue;}
@@ -3517,23 +3541,23 @@ async function pinAllStatic(req,res){
     const tenantContext=require("../services/tenantContext");
     const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
     if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
-    let poolRanges=null,poolName=null;
+    let poolRanges=null,poolName=null,poolGateway=null;
     const poolId=req.body?.pool_id;
     const reqPoolName=String(req.body?.pool_name||req.body?.name||"").trim();
     if(poolId!==undefined&&poolId!==null&&poolId!==""){
-      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND id=$2 LIMIT 1",[tid,poolId]);
+      const p=await db.query("SELECT id,name,ranges,local_address FROM ip_pools WHERE tenant_id=$1 AND id=$2 LIMIT 1",[tid,poolId]);
       if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
-      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;poolGateway=p.rows[0].local_address||null;
     }else if(reqPoolName){
-      const p=await db.query("SELECT id,name,ranges FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[tid,reqPoolName]);
+      const p=await db.query("SELECT id,name,ranges,local_address FROM ip_pools WHERE tenant_id=$1 AND lower(name)=lower($2) LIMIT 1",[tid,reqPoolName]);
       if(!p.rows?.[0])return res.status(404).json({success:false,message:"IP pool not found."});
-      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;
+      poolRanges=p.rows[0].ranges;poolName=p.rows[0].name;poolGateway=p.rows[0].local_address||null;
     }
     let mt=null;
     try{mt=await getCustomerRouterService();}catch(mtInitErr){
       return res.status(502).json({success:false,code:"MIKROTIK_UNREACHABLE",message:"MikroTik router unavailable: "+(mtInitErr?.message||mtInitErr)});
     }
-    const {pinned,alreadyStatic,skipped,failed,failures}=await assignPoolStaticIps(tid,poolRanges,mt);
+    const {pinned,alreadyStatic,skipped,failed,failures}=await assignPoolStaticIps(tid,poolRanges,mt,poolGateway);
     const statusCode=failed>0&&pinned===0?502:200;
     const summary="Assigned & synced to MikroTik: "+pinned+", Already static: "+alreadyStatic+", Skipped: "+skipped+", Failed on MikroTik: "+failed+".";
     return res.status(statusCode).json({

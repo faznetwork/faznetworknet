@@ -169,6 +169,31 @@ function deriveSubnetAndGateway(ranges){
   }
   return null;
 }
+// Shared CIDR defaults for the pool modal/save: gateway = network+1,
+// pool range = (network+2)-(broadcast-1) so the gateway is never inside
+// the pool. /31 and /32 have no gateway+pool split and return null.
+function cidrPoolDefaults(value){
+  const m=String(value||"").trim().match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
+  if(!m)return null;
+  const ip=ipv4ToNumber(m[1]),prefix=Number(m[2]);
+  if(ip===null||prefix>30)return null;
+  const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
+  const network=(ip&mask)>>>0,size=Math.pow(2,32-prefix),broadcast=network+size-1;
+  return {
+    subnet:ipv4Text(network)+"/"+prefix,
+    localAddress:ipv4Text(network+1),
+    ranges:ipv4Text(network+2)+"-"+ipv4Text(broadcast-1),
+    capacity:(broadcast-1)-(network+2)+1
+  };
+}
+// True when the gateway/local address falls inside the pool ranges
+// (CIDR, a-b or bare IP parts). Non-IPv4 local values (e.g. a pool name)
+// are not gateways and never match.
+function gatewayInRanges(localAddress,ranges){
+  const gateway=ipv4ToNumber(String(localAddress||"").trim().split("/")[0]);
+  if(gateway===null)return false;
+  return parsePoolRangeIntervals(ranges).some(([start,end])=>gateway>=start&&gateway<=end);
+}
 function normalizePayload(body){
   const name=clean(body?.name,100),ranges=clean(body?.ranges,1000),nextPool=clean(body?.nextPool||body?.["next-pool"],100);
   if(!name)throw new Error("IP pool name is required.");
@@ -262,6 +287,10 @@ async function saveOrUpdateIpPool(req,res){
     if(!name||!ranges)return res.status(400).json({success:false,message:"Pool Name and Valid IP Ranges are required"});
     if(/^default(?:[-_].*)?$/i.test(name))return res.status(400).json({success:false,message:"Default system IP pool names cannot be managed here."});
     if(ranges.split(",").some(part=>!validRangePart(part)))return res.status(400).json({success:false,message:"Enter valid IPv4 subnet/range values, separated by commas."});
+    // Panel create/edit guardrail (router sync is exempt so legacy router
+    // pools still import): the gateway must never be inside the pool
+    // range, or it can be assigned to a customer and conflict.
+    if(gatewayInRanges(localAddress,ranges))return res.status(400).json({success:false,message:"Local Address / Gateway "+localAddress+" is inside the Pool Range "+ranges+". Start the pool range after the gateway (e.g. gateway .1, range .2-.254)."});
     const hasStaticMode=Object.prototype.hasOwnProperty.call(body,"auto_assign_static_ip");
     const staticModeOn=hasStaticMode?body.auto_assign_static_ip===true||body.auto_assign_static_ip==="true":null;
     let staticTenantId=null,prevStaticMode=false;
@@ -288,7 +317,7 @@ async function saveOrUpdateIpPool(req,res){
       try{
         const mt=await customerController.getCustomerRouterService();
         staticSync=staticModeOn
-          ?{mode:"on",...(await customerController.assignPoolStaticIps(staticTenantId,ranges,mt))}
+          ?{mode:"on",...(await customerController.assignPoolStaticIps(staticTenantId,ranges,mt,localAddress))}
           :{mode:"off",...(await customerController.clearPoolStaticIps(staticTenantId,ranges,mt))};
       }catch(syncErr){
         staticSync={mode:staticModeOn?"on":"off",assigned:0,cleared:0,skipped:0,failed:1,failures:[{username:"",ip:"",error:String(syncErr?.message||syncErr).slice(0,220)}]};
@@ -515,4 +544,4 @@ const r=await db.query("UPDATE ip_pools SET auto_assign_static_ip=$1,updated_at=
 if(!r.rows[0])return res.status(404).json({success:false,message:"IP pool not found."});
 return res.json({success:true,pool:r.rows[0]});}catch(e){return errorResponse(res,e);}}
 
-module.exports={setAutoAssignStaticIp,list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError,parsePoolRangeIntervals,poolRangesOverlap,findPoolOverlaps};
+module.exports={setAutoAssignStaticIp,list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError,parsePoolRangeIntervals,poolRangesOverlap,findPoolOverlaps,cidrPoolDefaults,gatewayInRanges};

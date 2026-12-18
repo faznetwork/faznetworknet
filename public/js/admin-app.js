@@ -255,7 +255,11 @@
             if(ip===null||prefix<0||prefix>32)return null;
             const mask=prefix===0?0:(0xffffffff<<(32-prefix))>>>0;
             const network=(ip&mask)>>>0,size=2**(32-prefix),broadcast=network+size-1;
-            return {local:ipv4Text(network+1),range:prefix<=30?ipv4Text(network+1)+'-'+ipv4Text(broadcast-1):''};
+            // Gateway = network+1, pool starts at network+2 so the gateway
+            // can never be handed to a customer. /31 and /32 have no usable
+            // gateway+pool split: fill nothing instead of an inverted range.
+            if(prefix>30)return {local:'',range:''};
+            return {local:ipv4Text(network+1),range:ipv4Text(network+2)+'-'+ipv4Text(broadcast-1)};
         }
         function autoFillIpPoolFromSubnet(){
             const subnet=document.getElementById('ipPoolSubnet')?.value||'',info=cidrInfo(subnet);
