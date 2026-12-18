@@ -225,7 +225,7 @@
                 </button>
                 <ul class="submenu">
                     <li><a href="/admin/resellers/accounts"><i class="bi bi-people me-2"></i><span data-key="reseller_accounts_access">Reseller Accounts &amp; Access</span></a></li>
-                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span data-key="pop_management">POP Management</span></a></li>
+                    <li><a href="/admin/network/pop-management"><i class="bi bi-geo-alt me-2"></i><span data-key="pop_management">POP &amp; Zone Management</span></a></li>
                 </ul>
             </li>
             <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
@@ -742,7 +742,7 @@
           <div class="row g-3">
             <div class="col-md-7"><label class="form-label" for="broadcastTitle">Broadcast Title</label><input id="broadcastTitle" class="form-control" maxlength="200" placeholder="Eid greetings / Planned maintenance" required></div>
             <div class="col-md-5"><label class="form-label" for="broadcastAudience">Target Audience</label><select id="broadcastAudience" class="form-select"><option value="all">All Customers</option><option value="pppoe">PPPoE Only</option><option value="hotspot">Hotspot Only</option><option value="expired_due">Expired / Due Users Only</option><option value="left_30" data-key="broadcast_left_30">Left in last 30 days (win-back)</option><option value="left_60" data-key="broadcast_left_60">Left in last 60 days (win-back)</option><option value="left_90" data-key="broadcast_left_90">Left in last 90 days (win-back)</option></select></div>
-            <div class="col-md-4"><label class="form-label" for="broadcastCooldown"><span data-key="broadcast_cooldown">Cooldown (days, skip recently messaged)</span></label><input id="broadcastCooldown" type="number" min="0" max="365" step="1" value="14" class="form-control"></div><div class="col-md-4"><label class="form-label" for="broadcastPackageFilter">Package (win-back filter)</label><input id="broadcastPackageFilter" class="form-control" maxlength="120" placeholder="All packages"></div><div class="col-md-4"><label class="form-label" for="broadcastPopFilter">POP ID (win-back filter)</label><input id="broadcastPopFilter" type="number" min="1" step="1" class="form-control" placeholder="All POPs"></div>
+            <div class="col-md-3"><label class="form-label" for="broadcastCooldown"><span data-key="broadcast_cooldown">Cooldown (days)</span></label><input id="broadcastCooldown" type="number" min="0" max="365" step="1" value="14" class="form-control"></div><div class="col-md-3"><label class="form-label" for="broadcastPackageFilter">Package (optional)</label><input id="broadcastPackageFilter" class="form-control" maxlength="120" placeholder="All packages"></div><div class="col-md-3"><label class="form-label" for="broadcastPopFilter">POP (optional)</label><select id="broadcastPopFilter" class="form-select"><option value="">All POPs</option></select></div><div class="col-md-3"><label class="form-label" for="broadcastZoneFilter">Zone / Area (optional)</label><select id="broadcastZoneFilter" class="form-select"><option value="">All Zones</option></select></div>
             <div class="col-12"><div class="border rounded-3 bg-white p-3 d-flex flex-wrap align-items-center justify-content-between gap-3"><div><div class="small text-muted">Eligible unique recipients</div><div class="fs-3 fw-bold text-success" id="broadcastRecipientCount">—</div><div class="small text-muted" id="broadcastRecipientNote">Counting valid phone numbers…</div></div><button type="button" id="broadcastRefreshCount" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise me-1"></i>Refresh count</button></div></div>
             <div class="col-12"><span class="form-label d-block mb-2">Delivery Channels</span><div class="d-flex flex-wrap gap-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="broadcastWhatsApp" value="whatsapp" checked><label class="form-check-label" for="broadcastWhatsApp"><i class="bi bi-whatsapp text-success me-1"></i>WhatsApp</label></div><div class="form-check"><input class="form-check-input" type="checkbox" id="broadcastSms" value="sms"><label class="form-check-label" for="broadcastSms"><i class="bi bi-chat-dots me-1"></i>SMS</label></div></div><div class="form-text">Enable the selected channel and configure its gateway in Notification Hub before sending.</div></div>
             <div class="col-12"><label class="form-label" for="broadcastMessage">Message</label><textarea id="broadcastMessage" class="form-control" rows="5" maxlength="4000" placeholder="Dear {name}, {company_name} wishes you a joyful festival!"></textarea><div class="d-flex justify-content-between mt-1"><small class="text-muted">Personalization: {name}, {username}, {package}, {amount}, {expiry_date}, {company_name}</small><small id="broadcastMessageCount" class="text-muted">0 / 4000</small></div></div>
@@ -999,15 +999,36 @@
                         <input type="hidden" id="customerLongitude" value="">
                         <input type="hidden" id="customerLocationUrl" value="">
                         <div class="card card-custom mb-4" id="customerPopAssignmentCard">
-                            <div class="card-custom-header"><i class="bi bi-diagram-3 text-success fs-5"></i><div><div class="fw-semibold">Network POP Assignment</div><small class="text-muted fw-normal">Choose the Point of Presence for this customer</small></div></div>
+                            <div class="card-custom-header"><i class="bi bi-diagram-3 text-success fs-5"></i><div><div class="fw-semibold">Network POP &amp; Zone Assignment</div><small class="text-muted fw-normal">Choose the POP sub-station and service coverage zone for this customer</small></div></div>
                             <div class="card-body p-4">
                                 <div id="customerPopAdminControls" class="d-none">
-                                    <label for="customerPopSearch" class="form-label">Search active POPs</label>
-                                    <input type="search" id="customerPopSearch" class="form-control mb-2" placeholder="Search POP name or area…" autocomplete="off">
-                                    <select id="customerPopSelect" class="form-select" aria-describedby="customerPopHelp"><option value="">Loading active POPs…</option></select>
-                                    <div id="customerPopHelp" class="form-text">Choose a reseller-owned POP to assign this customer. Leave it empty to use the core/direct default. Changing an existing assignment is an administrator action.</div>
-                                    <div id="customerPopStatus" class="small mt-2" role="status" aria-live="polite"></div>
-                                    <button type="button" id="customerPopRetry" class="btn btn-sm btn-outline-secondary mt-2"><i class="bi bi-arrow-clockwise me-1"></i>Retry POP list</button>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label for="customerPopSelect" class="form-label">POP Sub-Station</label>
+                                            <input type="search" id="customerPopSearch" class="form-control form-control-sm mb-2" placeholder="Search POP name or area…" autocomplete="off">
+                                            <select id="customerPopSelect" class="form-select" aria-describedby="customerPopHelp"><option value="">Loading active POPs…</option></select>
+                                            <div id="customerPopHelp" class="form-text">Choose an Own or Reseller POP. Leave empty for the core/direct default.</div>
+                                            <div id="customerPopStatus" class="small mt-2" role="status" aria-live="polite"></div>
+                                            <button type="button" id="customerPopRetry" class="btn btn-sm btn-outline-secondary mt-2"><i class="bi bi-arrow-clockwise me-1"></i>Retry POP list</button>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                                <label for="customerZoneSelect" class="form-label mb-0">Zone / Area <span class="text-muted fw-normal">(Optional)</span></label>
+                                                <button type="button" id="customerQuickAddZoneBtn" class="btn btn-sm btn-link text-success p-0 text-decoration-none fw-semibold"><i class="bi bi-plus-circle me-1"></i>Quick Add Zone</button>
+                                            </div>
+                                            <select id="customerZoneSelect" class="form-select"><option value="">All / No zone assigned</option></select>
+                                            <div class="form-text">Selecting a POP filters its zones; picking a zone auto-selects its parent POP.</div>
+                                            <div id="customerQuickZoneBox" class="border rounded-3 p-2 mt-2 bg-light d-none">
+                                                <div class="small fw-semibold mb-1">New Zone (linked to selected POP)</div>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="text" id="customerQuickZoneName" class="form-control" maxlength="100" placeholder="e.g. Sector 10, Road 5">
+                                                    <button type="button" id="customerQuickZoneSave" class="btn btn-success">Add</button>
+                                                    <button type="button" id="customerQuickZoneCancel" class="btn btn-outline-secondary">Cancel</button>
+                                                </div>
+                                                <div id="customerQuickZoneStatus" class="small mt-1"></div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div id="customerPopResellerView" class="d-none">
                                     <span class="small text-muted d-block mb-1">Assigned POP (locked)</span>
@@ -1372,7 +1393,7 @@
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-    <script src="/js/admin-app.js?v=static-ip-pool-modal-20261218"></script>
+    <script src="/js/admin-app.js?v=pop-zones-phase1-20261218"></script>
     <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218" defer></script>
     <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217" defer></script>
     
@@ -1446,7 +1467,7 @@
 <script src="/js/hotspot-users-clean.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-server-profiles.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-portal-settings.js?v=dirty-save-20261217" defer></script>
-<script src="/js/pop-reseller-admin.js?v=phase2-dirty-20261217"></script>
+<script src="/js/pop-reseller-admin.js?v=pop-zones-phase1-20261218"></script>
 <script src="/js/daily-digest-settings.js?v=dirty-save-20261217" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>
 <script src="/js/ipam-registry.js?v=fix-ipam-mt2-20261213" defer></script>

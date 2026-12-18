@@ -59,9 +59,6 @@ async function invite(req, res) {
   try {
     const reseller = await db.withTransaction(async client => {
       if (assignedPopIds.length) {
-        // Prevent a concurrent customer insert from racing the empty-POP check.
-        // The lock is held only for this short assignment transaction.
-        await client.query('LOCK TABLE customers IN SHARE ROW EXCLUSIVE MODE');
         const pops = await client.query(
           'SELECT p.id,p.name,p.reseller_id,p.status,EXISTS(SELECT 1 FROM customers c WHERE c.pop_id=p.id) AS has_customers FROM pops p WHERE p.id=ANY($1::bigint[]) FOR UPDATE',
           [assignedPopIds]
@@ -212,7 +209,11 @@ async function login(req, res) {
   const password = String(req.body?.password || '');
   if (!identifier || !password) return res.status(400).json({ success: false, message: 'Email/username and password are required.' });
   try {
-    const activeTenantId = Number(req.tenantId || 1);
+    const tenantContext = require('../services/tenantContext');
+    const activeTenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+    if (!activeTenantId) {
+      return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+    }
     // Email is the canonical identifier. Only fall back to a legacy username
     // when no reseller email matches, avoiding ambiguous cross-namespace matches.
     // Both branches always select tenant_id and always filter by it: the
@@ -340,13 +341,16 @@ async function changePassword(req, res) {
       name: reseller.name
     };
 
+    const preservedTenantId = req.session?.tenantId ?? req.tenantId ?? require('../services/tenantContext').getCurrentTenantId();
     if (req.session && typeof req.session.regenerate === 'function') {
       return req.session.regenerate(regenErr => {
         if (regenErr) {
           req.session.auth = authPayload;
+          if (preservedTenantId) req.session.tenantId = preservedTenantId;
           return res.json({ success: true, message: 'Password updated successfully.' });
         }
         req.session.auth = authPayload;
+        if (preservedTenantId) req.session.tenantId = preservedTenantId;
         if (typeof req.session.save === 'function') {
           return req.session.save(() => res.json({ success: true, message: 'Password updated successfully.' }));
         }
@@ -356,6 +360,7 @@ async function changePassword(req, res) {
 
     if (req.session) {
       req.session.auth = authPayload;
+      if (preservedTenantId) req.session.tenantId = preservedTenantId;
     }
     return res.json({ success: true, message: 'Password updated successfully.' });
   } catch (error) {

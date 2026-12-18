@@ -126,16 +126,16 @@ test('reseller customer page returns HTTP 403 for a non-existent customer identi
   assert.doesNotMatch(await response.text(), /<!doctype html>/i);
 });
 
-test('reseller customer API returns HTTP 403 for a customer owned by another reseller POP', async t => {
+test('reseller customer API returns uniform HTTP 404 (no enumeration oracle) for a customer owned by another reseller POP', async t => {
   mockTenantDatabase(t);
   const baseUrl = await createHttpApp(t);
 
   const response = await fetch(baseUrl + '/api/reseller-portal/customers/other-customer');
 
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 404);
   const payload = await response.json();
   assert.equal(payload.success, false);
-  assert.match(payload.message, /another reseller or POP/i);
+  assert.equal(payload.message, 'Customer not found.');
 });
 
 test('reseller package catalog is read-only and returns the customer form contract', async t => {

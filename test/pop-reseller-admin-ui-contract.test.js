@@ -27,16 +27,17 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=phase2-dirty-20261217"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-zones-phase1-20261218"></script>'));
 });
 
-test('POP UI uses stable POP totals, direct POP protection and soft status toggles only', () => {
-  assert.ok(ui.includes('Total POP Customers'));
+test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
+  assert.ok(ui.includes('Total POPs'));
+  assert.ok(ui.includes('Own POPs'));
+  assert.ok(ui.includes('Reseller POPs'));
+  assert.ok(ui.includes('Total Zones'));
   assert.ok(ui.includes('Number(pop.customer_count || 0)'));
   assert.ok(!ui.includes('DIRECT_POP_NAME'));
   assert.ok(!ui.includes('FAZ Main (Direct)'));
-  assert.ok(ui.includes("const owner = pop.reseller_name || (pop.reseller_id == null ? 'Direct' : '—');"));
-  assert.ok(ui.includes("state.pops.reduce(function (sum, pop) { return sum + Number(pop.customer_count || 0); }, 0)"));
   assert.ok(ui.includes("method: 'PATCH', body: { status: nextStatus }"));
   assert.ok(ui.includes("if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || ''))"));
   assert.ok(ui.includes("option.textContent = (currentOwner ? currentOwner.name : (pop.reseller_name || 'Current reseller')) + ' — current owner';"));
@@ -57,7 +58,7 @@ test('Reseller UI consumes assigned POP projection and invitation lifecycle acti
 
 test('UI exposes API failures and prevents activation before invitation acceptance', () => {
   assert.ok(ui.includes('role="alert"'));
-  assert.ok(ui.includes("console.error('[POP/Reseller Admin UI]"));
+  assert.ok(ui.includes("showToast(error.message || 'The requested action failed.', 'danger')"));
   assert.ok(ui.includes("This invitation must be accepted and a password set before activation."));
   assert.ok(ui.includes('spinner-border'));
 });
@@ -165,9 +166,9 @@ test('POP modal disables native focus-blocking validation and validates its requ
   assert.ok(ui.includes("showToast('POP Name is required', 'danger')"));
 });
 
-test('POP admin asset uses the direct-save cache version and announces the loaded build', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=phase2-dirty-20261217"></script>'));
-  assert.ok(ui.startsWith("console.log('>>> RUNNING DUAL-SERVICE POP ADMIN BUILD V11 <<<');"));
+test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-zones-phase1-20261218"></script>'));
+  assert.ok(!ui.includes('console.log('));
 });
 
 test('POP click handler reads controls directly and dispatches create or update without page reload', () => {
@@ -195,7 +196,7 @@ test('POP save resolves a form from the clicked button and falls back to open mo
   assert.ok(ui.includes('mapPopFieldErrors(error, container)'));
 });
 
-test('POP IP Pool editor loads configured MikroTik pools dynamically and preserves the current assignment', () => {
+test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expand and preserves the current assignment', () => {
   assert.ok(ui.includes('id="fprPppoeIpPool"'));
   assert.ok(ui.includes('name="pppoe_ip_pool" id="fprPppoeIpPool"'));
   assert.ok(ui.includes('name="hotspot_ip_pool" id="fprHotspotIpPool"'));
@@ -203,8 +204,8 @@ test('POP IP Pool editor loads configured MikroTik pools dynamically and preserv
   assert.ok(ui.includes('name="hotspot_enabled" id="fprHotspotEnabled"'));
   assert.ok(!ui.includes('name="mikrotik_ip_pool" id="fprPopIpPool"'));
   assert.ok(ui.includes("const pools = await apiRequest('/ip-pools').catch(function (error) {"));
-  assert.ok(ui.includes("item.element.innerHTML = '<option value=\"\">None / Unassigned</option>';"));
-  assert.ok(ui.includes("await loadPopIpPools(form, pop);"));
+  assert.ok(ui.includes("item.element.innerHTML = '<option value=\"\">' + item.emptyLabel + '</option>';"));
+  assert.ok(ui.includes("loadPopIpPools(form, pop)"));
   assert.ok(ui.includes('item.element.value = item.value;'));
   assert.ok(ui.includes('current assignment (not in active pool list)'));
   assert.ok(ui.includes('state.ipPools = [];'));
@@ -217,7 +218,7 @@ test('POP IP Pool editor loads configured MikroTik pools dynamically and preserv
   assert.ok(ui.includes('pop.pppoe_ip_pool'));
   assert.ok(ui.includes('pop.hotspot_enabled'));
   assert.ok(ui.includes('pop.pppoe_enabled'));
-  assert.ok(admin.includes('phase2-dirty-20261217'));
+  assert.ok(admin.includes('pop-zones-phase1-20261218'));
 });
 
 
@@ -285,29 +286,24 @@ test('POP action failures remain toast-visible only inside the explicit action h
   assert.ok(ui.slice(start, end).includes("showToast(error.message || 'The requested action failed.', 'danger')"));
 });
 
-test('POP directory uses a dedicated numeric ID column and clean POP name column', () => {
-  assert.ok(ui.includes('const rows = state.pops.map(function (pop, index) {'));
+test('POP directory uses a dedicated 1-based serial column and modern responsive table', () => {
+  assert.ok(ui.includes('const rows = list.map(function (pop, index) {'));
   assert.ok(ui.includes(`'<td class="text-secondary">' + (index + 1) + '</td>' +`));
   assert.ok(!ui.includes(`'<td class="text-secondary fw-semibold">' + escapeHtml(pop.id) + '</td>' +`));
-  assert.ok(ui.includes(`'<td><strong>' + escapeHtml(pop.name) + '</strong></td>' +`));
-  assert.ok(ui.includes('<th>#</th><th>Name</th>'));
-  assert.ok(ui.includes('colspan="16"'));
-  assert.ok(ui.includes('fpr-metric--pops'));
-  assert.ok(ui.includes('fpr-metric--customers'));
-  assert.ok(ui.includes('fpr-metric--resellers'));
+  assert.ok(ui.includes('fpr-pop-link'));
+  assert.ok(ui.includes('<th>#</th><th>POP Name &amp; Area</th>'));
+  assert.ok(ui.includes('colspan="8"'));
+  assert.ok(ui.includes('fpr-kpis'));
+  assert.ok(!ui.includes('min-width:1440px'));
   assert.ok(!ui.includes('linear-gradient(135deg,#f5f3ff,#fffbeb)'));
 });
 
 test('POP and reseller typography uses the approved semantic weight hierarchy', () => {
   const stylesStart = ui.indexOf('function sharedStyles()');
-  const stylesEnd = ui.indexOf('function renderPopManagement', stylesStart);
+  const stylesEnd = ui.indexOf('function filteredPops', stylesStart);
   const styles = ui.slice(stylesStart, stylesEnd);
-  assert.ok(styles.includes('fpr-metric-label{font-size:12px;color:#fff;font-weight:500'));
-  assert.ok(styles.includes('fpr-metric-value{font-size:clamp(22px,3vw,30px);font-weight:500;color:#fff'));
-  assert.ok(styles.includes('fpr-metric--pops{background:#397568}'));
-  assert.ok(styles.includes('fpr-metric--customers{background:#4f7953}'));
-  assert.ok(styles.includes('fpr-metric--resellers{background:#317c7a}'));
-  assert.ok(styles.includes('.fpr-metric:hover{background:#64748b'));
+  assert.ok(styles.includes('fpr-kpi-label{font-size:12px;font-weight:500'));
+  assert.ok(styles.includes('fpr-kpi-value{font-size:1.65rem;font-weight:700'));
   assert.ok(!styles.includes('linear-gradient'));
   assert.ok(styles.includes('fpr-table th{font-size:11px;font-weight:600'));
   assert.ok(styles.includes('fpr-table td{vertical-align:middle;font-weight:400'));
@@ -359,22 +355,19 @@ test('POP editor preserves established Hotspot state and sends only intentional 
 });
 
 
-test('Admin POP summary cards use distinct solid surfaces and the directory serial is 1-based', () => {
+test('Admin POP summary cards use 4 bright modern SaaS KPI cards and 1-based serials', () => {
   const stylesStart = ui.indexOf('function sharedStyles()');
-  const stylesEnd = ui.indexOf('function renderPopManagement', stylesStart);
+  const stylesEnd = ui.indexOf('function filteredPops', stylesStart);
   const styles = ui.slice(stylesStart, stylesEnd);
-  assert.ok(styles.includes('.fpr-metric--pops{background:#397568}'));
-  assert.ok(styles.includes('.fpr-metric--customers{background:#4f7953}'));
-  assert.ok(styles.includes('.fpr-metric--resellers{background:#317c7a}'));
-  assert.ok(styles.includes('.fpr-metric-label{font-size:12px;color:#fff;font-weight:500'));
-  assert.ok(styles.includes('.fpr-metric-value{font-size:clamp(22px,3vw,30px);font-weight:500;color:#fff'));
-  assert.doesNotMatch(styles, /\.fpr-metric--(?:pops|customers|resellers)\{[^}]*linear-gradient/i);
+  assert.ok(styles.includes('.fpr-kpi{background:#fff'));
+  assert.ok(styles.includes('.fpr-kpi-icon--emerald{background:#ecfdf5;color:#059669}'));
+  assert.doesNotMatch(styles, /linear-gradient/i);
   const renderStart = ui.indexOf('function renderPopManagement');
-  const renderEnd = ui.indexOf('function popModalHtml', renderStart);
+  const renderEnd = ui.indexOf('function bindPopControls', renderStart);
   const render = ui.slice(renderStart, renderEnd);
-  for (const label of ['Total POPs', 'Total POP Customers', 'Total Resellers']) assert.ok(render.includes(label));
-  assert.ok(render.includes("'<td class=\"text-secondary\">' + (index + 1) + '</td>'"));
-  assert.ok(!render.includes("'<td class=\"text-secondary\">' + index + '</td>'"));
+  for (const label of ['Total POPs', 'Own POPs', 'Reseller POPs', 'Total Zones']) assert.ok(render.includes(label));
+  assert.ok(ui.includes("'<td class=\"text-secondary\">' + (index + 1) + '</td>'"));
+  assert.ok(!ui.includes("'<td class=\"text-secondary\">' + index + '</td>'"));
 });
 
 test('Reseller workspace uses one shared panel gutter and consolidated Inter typography roles', () => {

@@ -43,34 +43,49 @@ function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 
 function normalizeLeftFilters(filters={}){
  const days=[30,60,90].includes(Number(filters.leftDays))?Number(filters.leftDays):90;
- const popId=Number(filters.popId)>0?Number(filters.popId):null;
+ const popId=Number(filters.popId||filters.pop_id)>0?Number(filters.popId||filters.pop_id):null;
+ const zoneId=Number(filters.zoneId||filters.zone_id)>0?Number(filters.zoneId||filters.zone_id):null;
  const pkg=String(filters.package||"").trim().slice(0,120)||null;
  let cooldownDays=filters.cooldownDays===undefined||filters.cooldownDays===null||filters.cooldownDays===""?14:Number(filters.cooldownDays);
  if(!Number.isFinite(cooldownDays)||cooldownDays<0)cooldownDays=14;
  cooldownDays=Math.min(365,Math.floor(cooldownDays));
- return {leftDays:days,popId,package:pkg,cooldownDays};
+ return {leftDays:days,popId,zoneId,package:pkg,cooldownDays};
 }
 async function queryAudience(group,filters={},queryFn){
  const run=queryFn||db.query.bind(db);
  const expiredOnly=group==="expired_due";
+ const popId=Number(filters.popId||filters.pop_id)>0?Number(filters.popId||filters.pop_id):null;
+ const zoneId=Number(filters.zoneId||filters.zone_id)>0?Number(filters.zoneId||filters.zone_id):null;
  const pppoeSql="SELECT id AS customer_id, 'pppoe' AS user_type, COALESCE(NULLIF(BTRIM(full_name),''),username) AS name, username, package_name AS package, phone, COALESCE(expiration_date::text,'') AS expiry_date, monthly_bill AS amount FROM customers WHERE phone IS NOT NULL AND BTRIM(phone)<>''";
  const hotspotSql="SELECT NULL::bigint AS customer_id, 'hotspot' AS user_type, COALESCE(NULLIF(BTRIM(phone),''),username) AS name, username, profile AS package, phone, COALESCE(expires_at::date::text,'') AS expiry_date, price AS amount FROM hotspot_vouchers WHERE phone IS NOT NULL AND BTRIM(phone)<>''";
  const expiry=" AND (LOWER(COALESCE(status,'')) IN ('expired','inactive','left','suspended','due','unpaid') OR expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)";
  const hotspotExpiry=" AND (LOWER(COALESCE(status,'')) IN ('expired','inactive','due','unpaid') OR expires_at <= NOW())";
+ const buildPppoeQuery=(extra="")=>{
+  const params=[];let sql=pppoeSql+extra;
+  if(popId){params.push(popId);sql+=" AND pop_id=$"+params.length;}
+  if(zoneId){params.push(zoneId);sql+=" AND zone_id=$"+params.length;}
+  return params.length?run(sql,params):run(sql);
+ };
+ const buildHotspotQuery=(extra="")=>{
+  const params=[];let sql=hotspotSql+extra;
+  if(zoneId){params.push(zoneId);sql+=" AND zone_id=$"+params.length;}
+  return params.length?run(sql,params):run(sql);
+ };
  let queries=[];
  if(group==="left"||group.startsWith("left_")){
   const f=normalizeLeftFilters({...filters,leftDays:filters.leftDays||Number(group.split("_")[1])||90});
   const params=[f.leftDays];let sql=pppoeSql+" AND LOWER(COALESCE(status,''))='left' AND left_at IS NOT NULL AND left_at>=NOW()-($1::int||' days')::interval";
   if(filters.tenantId){params.push(Number(filters.tenantId));sql+=" AND tenant_id=$"+params.length;}
   if(f.popId){params.push(f.popId);sql+=" AND pop_id=$"+params.length;}
+  if(f.zoneId){params.push(f.zoneId);sql+=" AND zone_id=$"+params.length;}
   if(f.package){params.push(f.package);sql+=" AND package_name=$"+params.length;}
   if(f.cooldownDays>0){params.push(f.cooldownDays);sql+=" AND NOT EXISTS (SELECT 1 FROM broadcast_recipients r WHERE r.customer_id=customers.id AND r.created_at>=NOW()-($"+params.length+"::int||' days')::interval)";}
   queries=[run(sql,params)];
  }
- else if(group==="pppoe")queries=[run(pppoeSql)];
- else if(group==="hotspot")queries=[run(hotspotSql)];
- else if(expiredOnly)queries=[run(pppoeSql+expiry),run(hotspotSql+hotspotExpiry)];
- else queries=[run(pppoeSql),run(hotspotSql)];
+ else if(group==="pppoe")queries=[buildPppoeQuery()];
+ else if(group==="hotspot")queries=[buildHotspotQuery()];
+ else if(expiredOnly)queries=popId?[buildPppoeQuery(expiry)]:[buildPppoeQuery(expiry),buildHotspotQuery(hotspotExpiry)];
+ else queries=popId?[buildPppoeQuery()]:[buildPppoeQuery(),buildHotspotQuery()];
  const results=await Promise.all(queries);
  return dedupeRecipients(results.flatMap(result=>result.rows||[]));
 }
@@ -92,7 +107,7 @@ function fail(res,error,status=400){
 }
 async function audienceCount(req,res){
  try{
-  const group=normalizeAudience(req.query.group||"all"),recipients=await queryAudience(group,{leftDays:req.query.leftDays,popId:req.query.popId,package:req.query.package,cooldownDays:req.query.cooldownDays,tenantId:req.tenantId||req.tenant?.id});
+  const group=normalizeAudience(req.query.group||"all"),recipients=await queryAudience(group,{leftDays:req.query.leftDays,popId:req.query.popId||req.query.pop_id,zoneId:req.query.zoneId||req.query.zone_id,package:req.query.package,cooldownDays:req.query.cooldownDays,tenantId:req.tenantId||req.tenant?.id});
   return res.set("Cache-Control","no-store").json({success:true,group,count:recipients.length});
  }catch(error){return fail(res,error,400);}
 }
@@ -156,11 +171,13 @@ async function create(req,res){
    if(!settingsService.bool(settings["notification_channel_"+channel+"_enabled"]))throw new Error(channel.toUpperCase()+" is disabled in General Settings → Notification Hub.");
    if(channel==="sms"&&String(settings.sms_provider_mode||settings.sms_gateway_mode||"disabled")==="disabled")throw new Error("Configure and enable an SMS engine before broadcasting.");
   }
-  const recipients=await queryAudience(audience,{leftDays:body.leftDays,popId:body.popId,package:body.package,cooldownDays:body.cooldownDays,tenantId:req.tenantId||req.tenant?.id});
+  const recipients=await queryAudience(audience,{leftDays:body.leftDays,popId:body.popId||body.pop_id,zoneId:body.zoneId||body.zone_id,package:body.package,cooldownDays:body.cooldownDays,tenantId:req.tenantId||req.tenant?.id});
   if(!recipients.length)throw new Error("No valid, unique phone numbers were found for this audience.");
   if(recipients.length>MAX_RECIPIENTS)throw new Error("This broadcast exceeds the safety limit of "+MAX_RECIPIENTS+" recipients. Narrow the audience and try again.");
+  const tenantContext=require("../services/tenantContext");
+  const tenantId=tenantContext.parseValidTenantId(req.tenantId??req.tenant?.id??tenantContext.getCurrentTenantId());
+  if(!tenantId)throw new Error("Valid tenant context is required.");
   const job=await db.withTransaction(async client=>{
-   const tenantId=Number(req.tenantId||req.tenant?.id||1)||1;
    const inserted=await client.query("INSERT INTO broadcast_logs(tenant_id,title,channel,audience,message,total_recipients,status) VALUES($1,$2,$3,$4,$5,$6,'queued') RETURNING id,title,channel,audience,total_recipients,status,created_at",[tenantId,title,channels.join(","),audience,message,recipients.length]);
    const id=inserted.rows[0].id;
    for(let offset=0;offset<recipients.length;offset+=100){

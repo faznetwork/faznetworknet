@@ -191,6 +191,24 @@ function resellerTopupEntry({ tenantId, sourceId, amount, channel, entryDate, po
   return { tenantId, entryDate, sourceType: "reseller_topup", sourceId, memo: "Reseller wallet top-up / settlement",
     postedBy, lines: [{ code: cashCode(channel || "cash"), debitCents: cents }, { code: "2300", creditCents: cents }] };
 }
+function resellerReceivableSettlementEntry({ tenantId, sourceId, amount, channel, entryDate, postedBy }) {
+  const cents = toCents(amount);
+  return { tenantId, entryDate, sourceType: "reseller_settlement", sourceId, memo: "Reseller receivable settlement",
+    postedBy, lines: [{ code: cashCode(channel || "cash"), debitCents: cents }, { code: "1100", creditCents: cents }] };
+}
+function resellerPppoeChargeEntry({ tenantId, sourceId, amount, billingMode = "prepaid", entryDate, memo, postedBy }) {
+  const cents = toCents(amount);
+  const debitCode = String(billingMode || "").trim().toLowerCase() === "postpaid" ? "1100" : "2300";
+  return {
+    tenantId,
+    entryDate,
+    sourceType: "payment",
+    sourceId,
+    memo: memo || ("Reseller PPPoE charge (" + (debitCode === "1100" ? "postpaid" : "prepaid") + ")"),
+    postedBy,
+    lines: [{ code: debitCode, debitCents: cents }, { code: "4000", creditCents: cents }]
+  };
+}
 function resellerIssuanceEntry({ tenantId, sourceId, amount, billingMode = "prepaid", entryDate, memo, postedBy, includeHotspotVat }) {
   const cents = toCents(amount);
   const debitCode = String(billingMode || "").trim().toLowerCase() === "postpaid" ? "1100" : "2300";
@@ -406,7 +424,7 @@ async function closePeriod(query, tenantId, periodKey, closedBy) {
 module.exports = {
   CHART, EXPENSE_CATEGORY_CODES, toCents, dhakaToday, periodKeyOf, validateLines,
   ensureChart, isPeriodClosed, postEntry, postEntryTx, postSafely,
-  paymentEntry, expenseEntry, resellerTopupEntry, resellerIssuanceEntry, walletTopupEntry, walletRenewalEntry,
+  paymentEntry, expenseEntry, resellerTopupEntry, resellerReceivableSettlementEntry, resellerPppoeChargeEntry, resellerIssuanceEntry, walletTopupEntry, walletRenewalEntry,
   reverseEntry, backfill, accountBalances, summarizeTrialBalance,
   summarizeProfitLoss, summarizeBalanceSheet, profitLoss, arApAging, closePeriod
 };

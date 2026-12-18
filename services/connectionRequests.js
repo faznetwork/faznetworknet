@@ -47,6 +47,8 @@ function validateConnectionRequest(input, packages) {
     errors.push({ field: 'latitude', message: 'Invalid map pin latitude.' });
   if (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180))
     errors.push({ field: 'longitude', message: 'Invalid map pin longitude.' });
+  const zoneRaw = input && (input.zone_id ?? input.zoneId);
+  const zoneId = zoneRaw == null || String(zoneRaw).trim() === '' ? null : (Number.isSafeInteger(Number(zoneRaw)) && Number(zoneRaw) > 0 ? Number(zoneRaw) : null);
   const pkg = findPackage(packages, input && input.package);
   if (!pkg) errors.push({ field: 'package', message: 'Choose a package from the list.' });
   if (errors.length) return { ok: false, errors, value: null };
@@ -58,6 +60,7 @@ function validateConnectionRequest(input, packages) {
       phone,
       address,
       area,
+      zone_id: zoneId,
       package_id: pkg.id,
       package_name: String(pkg.plan_name || pkg.profile_name || '').trim(),
       package_speed: pkg.rate_limit == null ? null : String(pkg.rate_limit).trim(),
@@ -81,27 +84,36 @@ async function createConnectionRequest(database, input, packages, tenantId) {
   const { normalizeReferralCode } = require('./referralService');
   const referralCodeUsed = normalizeReferralCode(input && (input.referral_code || input.referralCode || input.ref));
   const result = await database.query(
-    'INSERT INTO connection_requests(tenant_id,name,phone,address,area,package_id,package_name,package_speed,package_price,status,referral_code_used,division,district,upazila,union_name,latitude,longitude) ' +
-    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *',
-    [Number(tenantId) || 1, v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending', referralCodeUsed, v.division, v.district, v.upazila, v.union_name, v.latitude, v.longitude]
+    'INSERT INTO connection_requests(tenant_id,name,phone,address,area,package_id,package_name,package_speed,package_price,status,referral_code_used,division,district,upazila,union_name,latitude,longitude,zone_id) ' +
+    'VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *',
+    [Number(tenantId), v.name, v.phone, v.address, v.area, v.package_id, v.package_name, v.package_speed, v.package_price, 'pending', referralCodeUsed, v.division, v.district, v.upazila, v.union_name, v.latitude, v.longitude, v.zone_id]
   );
   return result.rows[0];
 }
 
-async function listConnectionRequests(database, status, tenantId) {
+async function listConnectionRequests(database, status, tenantId, zoneId = null) {
   const filter = String(status || 'all').toLowerCase();
   if (filter !== 'all' && !STATUSES.includes(filter)) {
     throw validationError([{ field: 'status', message: 'Unknown status filter.' }]);
   }
-  if (filter === 'all') {
-    const result = await database.query(
-      'SELECT * FROM connection_requests WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500', [Number(tenantId) || 1]
-    );
-    return result.rows;
+  const parsedZone = zoneId != null && String(zoneId).trim() !== '' && Number.isSafeInteger(Number(zoneId)) && Number(zoneId) > 0 ? Number(zoneId) : null;
+  const params = [];
+  const where = [];
+  if (Number.isSafeInteger(Number(tenantId)) && Number(tenantId) > 0) {
+    params.push(Number(tenantId));
+    where.push('tenant_id=$' + params.length);
+  }
+  if (filter !== 'all') {
+    params.push(filter);
+    where.push('status=$' + params.length);
+  }
+  if (parsedZone) {
+    params.push(parsedZone);
+    where.push('zone_id=$' + params.length);
   }
   const result = await database.query(
-    'SELECT * FROM connection_requests WHERE status=$1 ORDER BY created_at DESC LIMIT 500',
-    [filter]
+    'SELECT * FROM connection_requests' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY created_at DESC LIMIT 500',
+    params
   );
   return result.rows;
 }

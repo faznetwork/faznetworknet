@@ -130,14 +130,11 @@ test('issuance uses one transaction client for the canonical generator, item map
   assert.ok(mock.statements.some(entry => entry.sql.startsWith('INSERT INTO public.reseller_ledger_entries')));
 });
 
-test('Hotspot voucher issuance rejects a missing Hotspot pool before generating vouchers', async t => {
+test('Hotspot voucher issuance succeeds on shared-router POP even when ip_pool is null (inherits from profile)', async t => {
   const mock = installIssueMocks(t, { eligible: { ip_pool: null } });
-  await assert.rejects(
-    issuance.issueBatch(validInput),
-    error => error.code === 'HOTSPOT_IP_POOL_NOT_CONFIGURED' && error.statusCode === 409
-  );
-  assert.equal(mock.generated.length, 0);
-  assert.equal(mock.statements.some(entry => entry.sql.startsWith('INSERT INTO public.reseller_voucher_batches')), false);
+  const outcome = await issuance.issueBatch(validInput);
+  assert.equal(outcome.vouchers.length, 1);
+  assert.equal(mock.generated.length, 1);
 });
 
 test('cross-reseller POP/package selection is rejected before voucher generation', async t => {
@@ -362,9 +359,9 @@ test('catalog exposes core packages without an IP pool and reports issuance read
   assert.equal(result.pops.length, 1);
   assert.equal(result.pops[0].packages.length, 1);
   assert.equal(result.pops[0].packages[0].validity, '30 days');
-  assert.equal(result.pops[0].issuanceReady, false);
+  assert.equal(result.pops[0].issuanceReady, true);
   assert.equal(result.pops[0].dnsName, 'wifi.example.test');
-  assert.equal(result.pops[0].readinessReason, 'IP_POOL_NOT_CONFIGURED');
+  assert.equal(result.pops[0].readinessReason, null);
   assert.match(statements.find(call => call.sql.includes('FROM public.pop_hotspot_packages')).sql, /validity_seconds/);
   assert.match(statements.find(call => call.sql.includes('FROM public.pop_hotspot_packages')).sql, /is_active/);
   assert.doesNotMatch(statements.find(call => call.sql.includes('FROM public.pop_hotspot_packages')).sql, /\b(validity|status)\b/);

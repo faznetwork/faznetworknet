@@ -30,14 +30,12 @@ test('customer directory preserves customer profile routing and live-status look
 });
 
 
-test('POP directory uses a 1-based serial and distinct solid-color KPI cards with white text', () => {
+test('POP directory uses a 1-based serial and modern bright SaaS KPI cards', () => {
   const popUi = read('public/js/pop-reseller-admin.js');
-  assert.ok(popUi.includes('state.pops.map(function (pop, index) {'));
+  assert.ok(popUi.includes('list.map(function (pop, index) {'));
   assert.ok(popUi.includes('(index + 1)'));
-  assert.ok(popUi.includes('fpr-metric--pops{background:#397568}'));
-  assert.ok(popUi.includes('fpr-metric--customers{background:#4f7953}'));
-  assert.ok(popUi.includes('fpr-metric--resellers{background:#317c7a}'));
-  assert.ok(popUi.includes('fpr-metric-label{font-size:12px;color:#fff'));
-  assert.ok(popUi.includes('fpr-metric-value{font-size:clamp(22px,3vw,30px);font-weight:500;color:#fff'));
+  assert.ok(popUi.includes('.fpr-kpi{background:#fff'));
+  assert.ok(popUi.includes('.fpr-kpi-label{font-size:12px;font-weight:500'));
+  assert.ok(popUi.includes('.fpr-kpi-value{font-size:1.65rem;font-weight:700'));
   assert.ok(!popUi.includes('linear-gradient(135deg,#f5f3ff,#fffbeb)'));
 });

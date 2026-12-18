@@ -214,13 +214,6 @@ async function getCustomer(req, res) {
     );
 
     if (!scoped.rows.length) {
-      const exists = await db.query(
-        'SELECT 1 FROM customers WHERE id::text=$1 OR LOWER(username)=LOWER($1) LIMIT 1',
-        [key]
-      );
-      if (exists.rows.length) {
-        return res.status(403).json({ success: false, message: 'Customer belongs to another reseller or POP.' });
-      }
       return res.status(404).json({ success: false, message: 'Customer not found.' });
     }
 
@@ -239,7 +232,7 @@ async function renewCustomer(req, res) {
   try {
     const outcome = await db.withTransaction(async client => {
       const result = await client.query(
-        `SELECT c.id,c.full_name,c.username,c.password,c.phone,c.package_name,c.profile,c.monthly_bill,
+        `SELECT c.id,c.tenant_id,c.full_name,c.username,c.password,c.phone,c.package_name,c.profile,c.monthly_bill,
                 c.expiration_date,c.billing_cycle,c.billing_duration_days,c.router_id,c.status,
                 c.provisioning_status,c.pop_id,
                 COALESCE(pkg.price,c.monthly_bill) AS charge,
@@ -291,8 +284,21 @@ async function renewCustomer(req, res) {
 
     const { customer, expirationDate, billing } = outcome;
     const resellerAmount = Number(billing?.amount || customer.charge || 0);
-    void require("../services/invoiceService").issueInvoiceSafe({ tenantId: customer.tenant_id, customer: { ...customer, expiration_date: expirationDate }, amount: resellerAmount, paidAmount: resellerAmount, sourceType: "transaction", sourceId: "CASH-RESELLER-" + idempotencyKey });
-    void (()=>{const gl=require("../services/glService");const cents=gl.toCents(resellerAmount);return gl.postSafely({tenantId:customer.tenant_id,sourceType:"payment",sourceId:"trx:CASH-RESELLER-"+idempotencyKey,memo:"Reseller renewal",lines:[{code:"2300",debitCents:cents},{code:"4000",creditCents:cents}]});})();
+    const renewalTenantId = tenantContext.parseValidTenantId(customer.tenant_id ?? req.tenantId ?? tenantContext.getCurrentTenantId());
+    const renewalBillingMode = String(billing?.billingMode || 'prepaid').toLowerCase() === 'postpaid' ? 'postpaid' : 'prepaid';
+    if (renewalTenantId) {
+      void require("../services/invoiceService").issueInvoiceSafe({ tenantId: renewalTenantId, customer: { ...customer, tenant_id: renewalTenantId, expiration_date: expirationDate }, amount: resellerAmount, paidAmount: resellerAmount, sourceType: "transaction", sourceId: "CASH-RESELLER-" + idempotencyKey });
+      void (() => {
+        const gl = require("../services/glService");
+        return gl.postSafely(gl.resellerPppoeChargeEntry({
+          tenantId: renewalTenantId,
+          sourceId: "trx:CASH-RESELLER-" + idempotencyKey,
+          amount: resellerAmount,
+          billingMode: renewalBillingMode,
+          memo: "Reseller renewal (" + renewalBillingMode + ")"
+        }));
+      })();
+    }
     try {
       const router = await customerController.getCustomerRouterService(customer);
       const comment = customerController.buildExpirationComment(customer.full_name, customer.phone, expirationDate);
@@ -303,7 +309,7 @@ async function renewCustomer(req, res) {
       await router.kickActiveUser(customer.username).catch(() => null);
       await db.withTransaction(async client => {
         await client.query(
-          `UPDATE customers SET status='active',provisioning_status='provisioned',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$1`,
+          `UPDATE customers SET status='active',provisioning_status='provisioned',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,fup_baseline_bytes=0,fup_baseline_cycle_start=NULL,updated_at=NOW() WHERE id=$1`,
           [customer.id]
         );
         await client.query(
@@ -351,13 +357,6 @@ async function paymentHistory(req, res) {
     );
     const customer = customerResult.rows[0];
     if (!customer) {
-      const exists = await db.query(
-        'SELECT 1 FROM customers WHERE id::text=$1 OR LOWER(username)=LOWER($1) LIMIT 1',
-        [key]
-      );
-      if (exists.rows.length) {
-        return res.status(403).json({ success: false, message: 'Customer belongs to another reseller or POP.' });
-      }
       return res.status(404).json({ success: false, message: 'Customer not found.' });
     }
 
@@ -417,13 +416,6 @@ async function updateCustomerPassword(req, res) {
     );
     const customer = scoped.rows[0];
     if (!customer) {
-      const exists = await db.query(
-        'SELECT 1 FROM customers WHERE id::text = $1 OR LOWER(username) = LOWER($1) LIMIT 1',
-        [key]
-      );
-      if (exists.rows.length) {
-        return res.status(403).json({ success: false, message: 'Customer belongs to another reseller or POP.' });
-      }
       return res.status(404).json({ success: false, message: 'Customer not found.' });
     }
 
@@ -471,12 +463,25 @@ function forbidCustomerDelete(_req, res) {
 
 async function oltDevices(req, res) {
   try {
-    const tenantId = tenantContext.getCurrentTenantId();
+    const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+    if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+    const resellerId = Number(req.auth?.resellerId);
+    if (!Number.isSafeInteger(resellerId) || resellerId < 1) {
+      return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+    }
     const result = await db.query(
-      `SELECT id, name FROM network_devices WHERE device_type = 'olt' AND tenant_id = $1 ORDER BY name ASC, id ASC`,
-      [tenantId]
+      `SELECT DISTINCT d.id, d.name
+       FROM network_devices d
+       INNER JOIN public.pops p
+         ON (to_jsonb(p)->>'olt_id')::bigint = d.id
+        AND p.reseller_id = $1
+        AND p.tenant_id = $2
+       WHERE d.device_type = 'olt'
+         AND d.tenant_id = $2
+       ORDER BY d.name ASC, d.id ASC`,
+      [resellerId, tenantId]
     );
-    return res.json({ success: true, devices: result.rows });
+    return res.json({ success: true, devices: result.rows || [] });
   } catch (error) {
     return handleError(res, error, 'load reseller OLT devices');
   }

@@ -230,9 +230,7 @@ test('scoped customer password change rejects a customer from another reseller P
   const res = responseRecorder();
   await resellerPortalController.updateCustomerPassword(customerPasswordReq(), res);
 
-  assert.equal(res.statusCode, 403);
-  assert.equal(res.payload.success, false);
-  assert.match(res.payload.message, /another reseller/);
+  assert.equal(res.statusCode, 404);  assert.equal(res.payload.success, false);  assert.equal(res.payload.message, 'Customer not found.');
   assert.equal(statements.length, 0);
   assert.equal(routerCalls, 0);
 });
@@ -572,14 +570,15 @@ test('reseller oltDevices returns only id and name for the tenant OLT devices', 
     return { rows: [{ id: 11, name: 'VSOL OLT 1' }, { id: 12, name: 'VSOL OLT 2' }] };
   });
   const res = responseRecorder();
-  await tenantContext.run(2, () => resellerPortalController.oltDevices({}, res));
+  await tenantContext.run(2, () => resellerPortalController.oltDevices({ auth: { role: 'reseller', resellerId: 7 } }, res));
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.deepEqual(res.payload.devices, [{ id: 11, name: 'VSOL OLT 1' }, { id: 12, name: 'VSOL OLT 2' }]);
   assert.equal(captured.length, 1);
   assert.ok(captured[0].sql.includes("device_type = 'olt'"), 'only OLT devices');
-  assert.ok(captured[0].sql.includes('tenant_id = $1'), 'tenant-scoped');
-  assert.deepEqual(captured[0].params, [2]);
+  assert.ok(captured[0].sql.includes('INNER JOIN public.pops p'), 'scoped to reseller POPs');
+  assert.ok(captured[0].sql.includes('p.reseller_id = $1'), 'reseller-scoped');
+  assert.deepEqual(captured[0].params, [7, 2]);
 });
 
 test('reseller overview returns PPPoE server, interface and hotspot state for reseller POPs', () => {
@@ -801,7 +800,7 @@ test('POP assign dropdowns never offer a soft-deleted reseller', async t => {
   await popController.options({ auth: { role: 'admin' } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
-  assert.ok(captured.some(sql => sql.includes('INNER JOIN public.resellers r') && sql.includes('r.deleted_at IS NULL')), 'POP options must exclude deleted resellers');
+  assert.ok(captured.some(sql => sql.includes('LEFT JOIN public.resellers r') && sql.includes('r.deleted_at IS NULL')), 'POP options must exclude deleted resellers');
   // Assigning a POP to a deleted reseller is refused at the owner check too.
   const popSrc = readFile('controllers/popController.js');
   assert.ok(popSrc.includes("WHERE id=$1 AND deleted_at IS NULL AND status='active'"), 'validateResellerOwner must filter deleted_at');

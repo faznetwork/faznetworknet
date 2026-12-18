@@ -50,8 +50,8 @@ test('catalog automatically materializes core profiles only for an active Hotspo
   assert.equal(result.pops[0].packages[2].timeLimit, null);
   assert.equal(result.pops[0].packages[2].dataLimit, '1073741824');
   assert.equal(result.pops[0].packages[2].retailPrice, '10.00');
-  assert.equal(result.pops[0].issuanceReady, false);
-  assert.equal(result.pops[0].readinessReason, 'IP_POOL_NOT_CONFIGURED');
+  assert.equal(result.pops[0].issuanceReady, true);
+  assert.equal(result.pops[0].readinessReason, null);
   const insertSql = statements.find(entry => entry.sql.includes('INSERT INTO public.pop_hotspot_packages')).sql;
   assert.match(insertSql, /validity_seconds/);
   assert.match(insertSql, /data_limit_bytes/);

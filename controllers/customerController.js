@@ -344,11 +344,20 @@ function cleanAdminNote(value) {
   return cleaned.join(" | ").slice(0, 300);
 }
 
-function buildExpirationComment(fullName, phone, expirationDate, remarks) {
-  // MikroTik Winbox comment is reserved for the expiry date only.
-  // Keep ISO format so RouterOS comments remain unambiguous and machine-parseable.
+function buildExpirationComment(fullName, phone, expirationDate, remarks, meta = null) {
+  // MikroTik Winbox comment preserves ISO EXP date for unambiguous parsing,
+  // with optional FAZ|POP=<name>|RESELLER=<id> tag for POP/reseller traceability.
   const formattedExpiration = formatRouterOsExpirationDate(expirationDate);
-  return formattedExpiration ? "EXP: " + formattedExpiration : "";
+  const expPart = formattedExpiration ? "EXP: " + formattedExpiration : "";
+  if (meta && (meta.resellerId || (meta.popName && String(meta.popName).trim() !== "FAZ Main (Direct)"))) {
+    const cleanPop = String(meta.popName || "").replace(/[|\r\n]+/g, " ").trim().slice(0, 60);
+    const parts = ["FAZ"];
+    if (cleanPop) parts.push("POP=" + cleanPop);
+    if (meta.resellerId) parts.push("RESELLER=" + Number(meta.resellerId));
+    const tag = parts.join("|");
+    return expPart ? expPart + " | " + tag : tag;
+  }
+  return expPart;
 }
 
 function extractExpirationDate(comment) {
@@ -503,6 +512,9 @@ async function createCustomer(req, res) {
     if (!['super_admin', 'tenant_admin', 'admin', 'reseller'].includes(role)) return res.status(403).json({ success: false, message: 'You are not authorized to create customers.' });
     const requestedPopId = parseRequestedPopId(body.pop_id);
     if (requestedPopId?.invalid) return res.status(400).json({ success: false, message: 'A valid positive integer POP ID is required.' });
+    const rawZoneId = body.zone_id ?? body.zoneId;
+    const requestedZoneId = rawZoneId == null || String(rawZoneId).trim() === '' ? null : parseRequestedPopId(rawZoneId);
+    if (requestedZoneId?.invalid) return res.status(400).json({ success: false, message: 'A valid positive integer Zone ID is required.' });
     if (isReseller && requestedPopId === null) return res.status(400).json({ success: false, message: 'Select an assigned POP before creating the customer.' });
     if (!packageDefinition) return res.status(400).json({ success: false, message: "Selected package/profile is not configured in the billing package table." });
     customer.monthlyBill = packageDefinition.price;
@@ -514,9 +526,19 @@ async function createCustomer(req, res) {
     // held only through the duplicate check and customer INSERT; RouterOS work
     // starts after commit so network latency never extends the database lock.
     const creation = await db.withTransaction(async client => {
-      const selectedPopResult = requestedPopId === null
-        ? await client.query("SELECT id,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND status='active' ORDER BY id ASC LIMIT 1 FOR UPDATE")
-        : await client.query("SELECT id,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [requestedPopId]);
+      let resolvedZoneId = null;
+      let zonePopId = null;
+      if (requestedZoneId !== null) {
+        const zoneRes = await client.query("SELECT id, name, pop_id FROM public.zones WHERE id=$1 LIMIT 1", [requestedZoneId]);
+        if (!zoneRes.rows.length) return { kind: "invalid_zone" };
+        resolvedZoneId = zoneRes.rows[0].id;
+        zonePopId = zoneRes.rows[0].pop_id || null;
+        if (!customer.areaZone) customer.areaZone = String(zoneRes.rows[0].name || "").slice(0, 150);
+      }
+      const effectivePopId = requestedPopId !== null ? requestedPopId : (!isReseller && zonePopId ? zonePopId : null);
+      const selectedPopResult = effectivePopId === null
+        ? await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND status='active' ORDER BY id ASC LIMIT 1 FOR UPDATE")
+        : await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [effectivePopId]);
       if (!selectedPopResult.rows.length) return { kind: "inactive_pop" };
       const selectedPop = selectedPopResult.rows[0];
       if (String(selectedPop.status).toLowerCase() !== 'active') return { kind: "inactive_pop" };
@@ -525,9 +547,10 @@ async function createCustomer(req, res) {
       // Package's own MikroTik Profile (the RouterOS secret only carries the
       // profile; the profile remote-address is the pool). Only PPPoE enablement gates.
       if (isReseller && selectedPop.pppoe_enabled !== true) return { kind: "pppoe_not_configured" };
-      customer.popId = selectedPopResult.rows[0].id;
+      customer.popId = selectedPop.id;
+      customer.zoneId = resolvedZoneId;
       const existing = await client.query(
-        `SELECT id, username, phone, full_name FROM customers
+        `SELECT id, username, phone, full_name, pop_id FROM customers
          WHERE LOWER(username)=LOWER($1) OR phone=$2 LIMIT 1`,
         [customer.username, customer.phone]
       );
@@ -556,9 +579,9 @@ async function createCustomer(req, res) {
           monthly_bill, nid, installation_address, area_zone, fiber_box, onu_mac, remarks, expiration_date,
           alternative_phone, olt_pon_port, distribution_box, onu_serial, fiber_drop_core, billing_cycle,
           billing_duration_days, billing_expiry_override, billing_status, paid_until, provisioning_status, status,
-          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,NOW(),NOW())
-         RETURNING id, username`,
+          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,NOW(),NOW())
+         RETURNING id, username, tenant_id`,
         [
           customer.fullName, customer.phone, customer.connectionDate, customer.username,
           customer.password, customer.packageName, customer.profile, customer.monthlyBill,
@@ -567,7 +590,7 @@ async function createCustomer(req, res) {
           customer.alternativePhone || null, null, customer.distributionBox || null, customer.onuSerial || null, customer.fiberDropCore || null,
           customer.billingCycle, customer.billingCycle==="custom_days"?customer.billingDurationDays:null, customer.billingExpiryOverride, customer.billingStatus,
           (dateStatus(customer.expirationDate)==="expired"&&!customer.billingExpiryOverride)?"expired":customer.disabled?"inactive":"active",
-          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt,customer.latitude,customer.longitude,customer.locationUrl
+          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt,customer.latitude,customer.longitude,customer.locationUrl,customer.zoneId
         ]
       );
       if (!inserted.rows.length) throw new Error("Customer insert did not return the created record.");
@@ -582,9 +605,15 @@ async function createCustomer(req, res) {
           actorUserId: req.auth.resellerId
         });
       }
-      return { kind: "created", inserted: inserted.rows[0], billing };
+      const popMeta = (selectedPop.reseller_id || (selectedPop.name && selectedPop.name !== 'FAZ Main (Direct)'))
+        ? { popName: selectedPop.name, resellerId: selectedPop.reseller_id || null }
+        : null;
+      return { kind: "created", inserted: inserted.rows[0], billing, popMeta };
     });
 
+    if (creation.kind === "invalid_zone") {
+      return res.status(400).json({ success: false, message: "Selected Zone / Area does not exist." });
+    }
     if (creation.kind === "verification_required") {
       return res.status(400).json({
         success: false,
@@ -604,8 +633,16 @@ async function createCustomer(req, res) {
     }
     if (creation.kind === "forbidden_pop") return res.status(403).json({ success: false, message: "The selected POP is not assigned to your reseller account." });
     if (creation.kind === "pppoe_not_configured") return res.status(409).json({ success: false, code: 'PPPOE_SERVICE_NOT_CONFIGURED', message: "The selected POP does not have PPPoE Broadband enabled. Contact your administrator before creating this subscriber." });
+    const isForeignDuplicateForReseller = (match) => {
+      if (!isReseller) return false;
+      const ownedPopIds = Array.isArray(req.tenantScope?.popIds) ? req.tenantScope.popIds.map(Number) : [Number(customer.popId)].filter(Boolean);
+      return match?.pop_id == null || !ownedPopIds.includes(Number(match.pop_id));
+    };
     if (creation.kind === "duplicate_phone") {
       const match = creation.match;
+      if (isForeignDuplicateForReseller(match)) {
+        return res.status(409).json({ success: false, message: "This phone number or username is already registered." });
+      }
       return res.status(409).json({
         success: false,
         message: "This phone number already belongs to an existing customer (" + (match.full_name || match.username) + ", " + match.username + ")."
@@ -613,6 +650,9 @@ async function createCustomer(req, res) {
     }
     if (creation.kind === "duplicate") {
       const match = creation.match;
+      if (isForeignDuplicateForReseller(match)) {
+        return res.status(409).json({ success: false, message: "This phone number or username is already registered." });
+      }
       return res.status(409).json({
         success: false,
         message: String(match.username).toLowerCase() === customer.username.toLowerCase()
@@ -660,12 +700,13 @@ async function createCustomer(req, res) {
             console.warn("[CUSTOMER PROVISION] Could not ensure expired profile on MikroTik:", err?.message || err);
           });
         }
+        const secretComment = buildExpirationComment(customer.fullName, customer.phone, customer.expirationDate, customer.remarks, creation.popMeta);
         await routerService.createSecret({
           username: customer.username,
           password: customer.password,
           profile: customer.effectiveProfile,
           callerId: customer.routerMac || undefined,
-          comment: buildExpirationComment(customer.fullName, customer.phone, customer.expirationDate, customer.remarks),
+          comment: secretComment,
           disabled: isExpiredOnCreate ? false : Boolean(customer.disabled)
         });
         provisioning = "provisioned";
@@ -686,7 +727,7 @@ async function createCustomer(req, res) {
             customer.password,
             customer.effectiveProfile,
             isExpiredOnCreate ? false : Boolean(customer.disabled),
-            buildExpirationComment(customer.fullName, customer.phone, customer.expirationDate, customer.remarks),
+            secretComment,
             customer.phone,
             customer.routerId,
             customer.expirationDate,
@@ -706,13 +747,32 @@ async function createCustomer(req, res) {
     }
 
     // Initial paid recharge: record transaction + invoice/VAT + GL (idempotent trx).
-    if (String(customer.billingStatus || "").toLowerCase() === "paid" && Number(customer.monthlyBill) > 0) {
-      const tid = Number(req.tenantId || inserted.rows[0].tenant_id);
+    // For reseller-created customers, reseller wallet/receivable was already debited
+    // inside the transaction: post DR 2300 (prepaid) / DR 1100 (postpaid) and CR 4000
+    // (NEVER DR 1000 Cash which would double-count cash alongside the reseller top-up).
+    const tenantContext = require("../services/tenantContext");
+    const createTenantId = tenantContext.parseValidTenantId(req.tenantId ?? inserted.rows[0].tenant_id ?? tenantContext.getCurrentTenantId());
+    if (isReseller && Number(customer.monthlyBill) > 0 && createTenantId) {
+      const amount = Number(customer.monthlyBill);
+      const billingMode = String(creation.billing?.billingMode || "prepaid").toLowerCase() === "postpaid" ? "postpaid" : "prepaid";
+      const sourceId = "reseller-customer-initial:" + customerId;
+      void require("../services/invoiceService").issueInvoiceSafe({ tenantId: createTenantId, customer: { ...inserted.rows[0], id: customerId, tenant_id: createTenantId }, amount, paidAmount: amount, sourceType: "transaction", sourceId });
+      void (() => {
+        const gl = require("../services/glService");
+        return gl.postSafely(gl.resellerPppoeChargeEntry({
+          tenantId: createTenantId,
+          sourceId,
+          amount,
+          billingMode,
+          memo: "Reseller initial customer activation (" + billingMode + ")"
+        }));
+      })();
+    } else if (!isReseller && String(customer.billingStatus || "").toLowerCase() === "paid" && Number(customer.monthlyBill) > 0 && createTenantId) {
       const trxId = "CASH-NEW-" + customerId;
       const amount = Number(customer.monthlyBill);
-      await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE,'pppoe') ON CONFLICT DO NOTHING", [tid, trxId, amount, customer.username, customer.phone || null]).catch((e) => console.warn("[CUSTOMER CREATE] transaction insert failed:", e.message));
-      void require("../services/invoiceService").issueInvoiceSafe({ tenantId: tid, customer: { ...inserted.rows[0], id: customerId }, amount, paidAmount: amount, sourceType: "transaction", sourceId: trxId });
-      void (() => { const gl = require("../services/glService"); return gl.postSafely(gl.paymentEntry({ tenantId: tid, sourceId: "trx:" + trxId, amount, channel: "cash" })); })();
+      await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE,'pppoe') ON CONFLICT DO NOTHING", [createTenantId, trxId, amount, customer.username, customer.phone || null]).catch((e) => console.warn("[CUSTOMER CREATE] transaction insert failed:", e.message));
+      void require("../services/invoiceService").issueInvoiceSafe({ tenantId: createTenantId, customer: { ...inserted.rows[0], id: customerId, tenant_id: createTenantId }, amount, paidAmount: amount, sourceType: "transaction", sourceId: trxId });
+      void (() => { const gl = require("../services/glService"); return gl.postSafely(gl.paymentEntry({ tenantId: createTenantId, sourceId: "trx:" + trxId, amount, channel: "cash" })); })();
     }
     // Trigger recharge / activation notification ONLY for active (non-expired)
     // new customers; never block customer creation if messaging fails.
@@ -997,20 +1057,37 @@ async function listCustomers(req,res){
     const allowed=new Set(["all","paid","due","unpaid"]);
     if(!allowed.has(requestedStatus))return res.status(400).json({success:false,message:"Invalid billing status filter.",allowedStatuses:Array.from(allowed)});
 
+    const popFilterRaw = req.query?.pop_id ?? req.query?.popId;
+    const zoneFilterRaw = req.query?.zone_id ?? req.query?.zoneId;
+    const filterPopId = popFilterRaw != null && String(popFilterRaw).trim() !== "" ? Number(popFilterRaw) : null;
+    const filterZoneId = zoneFilterRaw != null && String(zoneFilterRaw).trim() !== "" ? Number(zoneFilterRaw) : null;
+    const listParams = [req.tenantScope?.global ? null : (req.tenantScope?.popIds || [])];
+    const extraWhere = [];
+    if (Number.isSafeInteger(filterPopId) && filterPopId > 0) {
+      listParams.push(filterPopId);
+      extraWhere.push("c.pop_id = $" + listParams.length);
+    }
+    if (Number.isSafeInteger(filterZoneId) && filterZoneId > 0) {
+      listParams.push(filterZoneId);
+      extraWhere.push("c.zone_id = $" + listParams.length);
+    }
     const result=await db.query(`
       SELECT c.*,u.disabled AS pppoe_disabled,u.remote_address AS pppoe_remote_address,
              u.caller_id AS pppoe_caller_id,u.comment AS pppoe_comment,u.expiry_date AS pppoe_expiry_date,
              u.profile AS pppoe_profile,
              pop.name AS pop_name,pop.area_zone AS pop_area_zone,pop.vlan_id,
              pop.mikrotik_ip_pool,pop.commission_type,pop.commission_rate,
+             z.name AS zone_name,
              reseller.id AS reseller_id,reseller.name AS reseller_name
       FROM customers c
       LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(c.username)
       LEFT JOIN pops pop ON pop.id=c.pop_id
+      LEFT JOIN public.zones z ON z.id=c.zone_id AND z.tenant_id=c.tenant_id
       LEFT JOIN resellers reseller ON reseller.id=pop.reseller_id
       WHERE ($1::bigint[] IS NULL OR c.pop_id = ANY($1::bigint[]))
+        ${extraWhere.length ? "AND " + extraWhere.join(" AND ") : ""}
       ORDER BY COALESCE(c.created_at, '1970-01-01'::timestamp) ASC, c.username ASC, c.id ASC
-    `, [req.tenantScope?.global ? null : (req.tenantScope?.popIds || [])]);
+    `, listParams);
 
     let sessions=[];
     let sessionReport={liveSync:"unavailable",routerCount:0,reachableRouterCount:0,failedRouterCount:0,failedRouters:[]};
@@ -1735,7 +1812,22 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
     const disabled=requestedAccountStatus?["suspended","left"].includes(requestedAccountStatus):body.disabled===undefined?["inactive","suspended","left"].includes(String(row.status||"").toLowerCase()):["true","yes","1"].includes(String(body.disabled).toLowerCase());
     const billingStatus=String(body.billingStatus||body.billing_status||row.billing_status||"unpaid").toLowerCase()==="paid"?"paid":"unpaid";
     const address=(hasOwn("installationAddress")||hasOwn("address"))?clean(body.installationAddress??body.address,1000):clean(row.installation_address,1000);
-    const areaZone=(hasOwn("areaZone")||hasOwn("area_zone"))?clean(body.areaZone??body.area_zone,150):clean(row.area_zone,150);
+    let nextZoneId=row.zone_id??null;
+    let resolvedZoneName="";
+    if(hasOwn("zone_id")||hasOwn("zoneId")){
+      const rawZone=body.zone_id!==undefined?body.zone_id:body.zoneId;
+      if(rawZone===null||String(rawZone).trim()===""){
+        nextZoneId=null;
+      }else{
+        const parsedZone=parseRequestedPopId(rawZone);
+        if(parsedZone?.invalid||parsedZone===null)return res.status(400).json({success:false,message:"A valid positive integer Zone ID is required."});
+        const zRes=await db.query("SELECT id,name FROM public.zones WHERE id=$1 LIMIT 1",[parsedZone]);
+        if(!zRes.rows.length)return res.status(400).json({success:false,message:"Selected Zone / Area does not exist."});
+        nextZoneId=zRes.rows[0].id;
+        resolvedZoneName=String(zRes.rows[0].name||"");
+      }
+    }
+    const areaZone=(hasOwn("areaZone")||hasOwn("area_zone"))?clean(body.areaZone??body.area_zone,150):(resolvedZoneName||clean(row.area_zone,150));
     const nid=hasOwn("nid")?clean(body.nid,100):clean(row.nid,100);
     // Router remote access fields live in Edit Info (Customer 360 top
     // buttons only open/create links). Validate exactly like the
@@ -1774,7 +1866,12 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
     const duplicate=await db.query("SELECT id FROM customers WHERE id<>$1 AND (LOWER(username)=LOWER($2) OR phone=$3) LIMIT 1",[row.id,username,phone]);
     if(duplicate.rows.length)return res.status(409).json({success:false,message:"Another customer already uses this username or phone number."});
     const updatePhoneMatch=await findCustomerByPhone(db,phone,row.id);
-    if(updatePhoneMatch)return res.status(409).json({success:false,message:"This phone number already belongs to an existing customer ("+(updatePhoneMatch.full_name||updatePhoneMatch.username)+", "+updatePhoneMatch.username+")."});
+    if(updatePhoneMatch){
+      if(isReseller && (!Array.isArray(req.tenantScope?.popIds) || !req.tenantScope.popIds.map(Number).includes(Number(updatePhoneMatch.pop_id)))){
+        return res.status(409).json({success:false,message:"This phone number or username is already registered."});
+      }
+      return res.status(409).json({success:false,message:"This phone number already belongs to an existing customer ("+(updatePhoneMatch.full_name||updatePhoneMatch.username)+", "+updatePhoneMatch.username+")."});
+    }
     const comment=buildExpirationComment(fullName,phone,expirationDate,remarks),expired=dateStatus(expirationDate)==="expired",previousUsername=clean(row.username,100);
     const nextBillingStatus=expired?"unpaid":billingStatus;
     // Migration overrides preserve the chosen date without automatically moving a
@@ -1824,7 +1921,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
       if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired email verification token. Send a new code and try again." });
       emailVerifiedAt = new Date();
     }
-    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19::text,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23::text,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23::text='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23::text='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23::text='left' THEN COALESCE($39,left_note) ELSE NULL END,nid=$40,router_remote_port=$41,router_remote_protocol=$42,router_brand=$43 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null,nid||null,routerRemotePort,routerRemoteProtocol,routerBrand||null]);
+    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19::text,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23::text,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23::text='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23::text='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23::text='left' THEN COALESCE($39,left_note) ELSE NULL END,nid=$40,router_remote_port=$41,router_remote_protocol=$42,router_brand=$43,zone_id=$44 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null,nid||null,routerRemotePort,routerRemoteProtocol,routerBrand||null,nextZoneId]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
@@ -2613,7 +2710,7 @@ async function findCustomerByPhone(queryFn, phone, excludeKey, popIds) {
   if (Array.isArray(popIds)) { params.push(popIds); conditions.push("($" + params.length + "::bigint[] IS NULL OR n.pop_id = ANY($" + params.length + "::bigint[]))"); }
   const runQuery = typeof queryFn === "function" ? queryFn : queryFn.query.bind(queryFn);
   const rows = await runQuery(
-    `SELECT n.id, n.full_name, n.username, n.phone FROM (
+    `SELECT n.id, n.full_name, n.username, n.phone, n.pop_id FROM (
        SELECT id, full_name, username, phone, pop_id,
          CASE
            WHEN digits LIKE '880%' THEN digits

@@ -68,49 +68,46 @@ test('POP directory keeps reseller scoping on the schema-compatible projection',
 
 
 
-test('admin POP directory includes canonical direct POP plus reseller-owned POPs with real customer totals', async t => {
+test('admin POP directory includes all tenant POPs (Own, Unassigned, Reseller) while excluding soft-deleted resellers', async t => {
   const calls = [];
-  // The direct/core and unassigned records must not enter reseller-facing projections.
   const fixturePops = [
-    { id: 1, name: 'FAZ Main (Direct)', reseller_id: null, customer_count: 21 },
-    { id: 3, name: 'Test POP', reseller_id: null, customer_count: 0 },
-    { id: 4, name: 'Kader', reseller_id: 2, reseller_name: 'Faz Network', customer_count: 1 }
+    { id: 1, name: 'FAZ Main (Direct)', pop_type: 'own', reseller_id: null, customer_count: 21 },
+    { id: 3, name: 'Test POP', pop_type: 'own', reseller_id: null, customer_count: 0 },
+    { id: 4, name: 'Kader', pop_type: 'reseller', reseller_id: 2, reseller_name: 'Faz Network', customer_count: 1 }
   ];
   t.mock.method(db, 'query', async (sql, values) => {
     calls.push({ sql, values });
     if (sql.includes('to_regclass')) return { rows: [{ available: false }] };
-    assert.match(sql, /FAZ Main \(Direct\)/);
-    return { rows: fixturePops.filter(pop => pop.reseller_id !== null || pop.name === 'FAZ Main (Direct)') };
+    return { rows: fixturePops };
   });
   const res = responseRecorder();
   await controller.list({ auth: { role: 'super_admin' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.payload.pops.map(pop => pop.id), [1, 4]);
+  assert.deepEqual(res.payload.pops.map(pop => pop.id), [1, 3, 4]);
   assert.equal(res.payload.pops.reduce((sum, pop) => sum + pop.customer_count, 0), 22);
   const directorySql = calls[1].sql;
   assert.match(directorySql, /LEFT JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
-  assert.match(directorySql, /\(p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'\) OR r\.id IS NOT NULL/);
+  assert.match(directorySql, /\(p\.reseller_id IS NULL OR r\.id IS NOT NULL\)/);
   assert.match(directorySql, /COUNT\(DISTINCT c\.id\)::int AS customer_count/);
 });
 
-test('admin customer POP options expose only active reseller-owned PPPoE POPs', async t => {
+test('admin customer POP options expose all active Own and Reseller PPPoE POPs while excluding deleted resellers', async t => {
   let captured;
   const fixturePops = [
-    { id: 1, name: 'FAZ Main (Direct)', reseller_id: null, status: 'active', pppoe_enabled: true, pppoe_ip_pool: 'core-pool' },
-    { id: 3, name: 'Test POP', reseller_id: null, status: 'active', pppoe_enabled: true, pppoe_ip_pool: 'test-pool' },
-    { id: 4, name: 'Kader', reseller_id: 2, status: 'active', pppoe_enabled: true, pppoe_ip_pool: 'reseller-pool' }
+    { id: 1, name: 'FAZ Main (Direct)', pop_type: 'own', reseller_id: null, status: 'active', pppoe_enabled: true, pppoe_ip_pool: 'core-pool' },
+    { id: 3, name: 'Uttara Own POP', pop_type: 'own', reseller_id: null, status: 'active', pppoe_enabled: true, pppoe_ip_pool: null },
+    { id: 4, name: 'Kader', pop_type: 'reseller', reseller_id: 2, status: 'active', pppoe_enabled: true, pppoe_ip_pool: 'reseller-pool' }
   ];
   t.mock.method(db, 'query', async (sql, values) => {
     captured = { sql, values };
-    assert.match(sql, /p\.reseller_id IS NOT NULL/);
-    return { rows: fixturePops.filter(pop => pop.reseller_id !== null && pop.status === 'active' && pop.pppoe_enabled && pop.pppoe_ip_pool) };
+    return { rows: fixturePops.filter(pop => pop.status === 'active' && pop.pppoe_enabled) };
   });
   const res = responseRecorder();
   await controller.options({ auth: { role: 'admin' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.payload.pops.map(pop => pop.id), [4]);
-  assert.match(captured.sql, /INNER JOIN public\.resellers r ON r\.id=p\.reseller_id/);
-  assert.match(captured.sql, /p\.reseller_id IS NOT NULL/);
+  assert.deepEqual(res.payload.pops.map(pop => pop.id), [1, 3, 4]);
+  assert.match(captured.sql, /LEFT JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
+  assert.match(captured.sql, /\(p\.reseller_id IS NULL OR r\.id IS NOT NULL\)/);
   assert.match(captured.sql, /p\.status='active'/);
   assert.match(captured.sql, /p\.pppoe_enabled=TRUE/);
   assert.equal(captured.values, undefined);

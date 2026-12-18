@@ -2296,3 +2296,47 @@ CREATE TABLE IF NOT EXISTS hotspot_server_profiles (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_server_profiles_tenant_name ON hotspot_server_profiles (tenant_id, LOWER(name));
 CREATE INDEX IF NOT EXISTS idx_hotspot_server_profiles_tenant ON hotspot_server_profiles (tenant_id, id ASC);
+
+CREATE TABLE IF NOT EXISTS zones (
+  id SERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL,
+  pop_id INTEGER NULL,
+  name VARCHAR(100) NOT NULL,
+  code VARCHAR(32) NULL,
+  notes TEXT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_zones_tenant_lower_name ON zones (tenant_id, LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_zones_tenant_pop ON zones (tenant_id, pop_id);
+CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON zones (tenant_id, is_active, name);
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES zones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_zone ON customers (tenant_id, zone_id) WHERE zone_id IS NOT NULL;
+
+ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES zones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_zone ON hotspot_vouchers (tenant_id, zone_id) WHERE zone_id IS NOT NULL;
+
+ALTER TABLE connection_requests ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES zones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_connection_requests_tenant_zone ON connection_requests (tenant_id, zone_id) WHERE zone_id IS NOT NULL;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='pops') THEN
+    ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pop_type VARCHAR(20) NOT NULL DEFAULT 'own';
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pops_pop_type_check' AND conrelid = 'public.pops'::regclass) THEN
+      ALTER TABLE public.pops ADD CONSTRAINT pops_pop_type_check CHECK (pop_type IN ('own', 'reseller'));
+    END IF;
+    ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS olt_id BIGINT NULL;
+    ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS router_id BIGINT NULL;
+    UPDATE public.pops SET pop_type = 'reseller' WHERE reseller_id IS NOT NULL AND pop_type <> 'reseller';
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'zones_pop_id_fkey' AND conrelid = 'public.zones'::regclass) THEN
+      ALTER TABLE public.zones ADD CONSTRAINT zones_pop_id_fkey FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='pop_hotspot_bindings') THEN
+    ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN ip_pool DROP NOT NULL;
+    ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN hotspot_server SET DEFAULT 'all';
+  END IF;
+END $$;

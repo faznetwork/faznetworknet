@@ -97,10 +97,9 @@ async function getCatalog(resellerIdValue) {
       const binding = bindingByPopId.get(String(pop.id));
       pop.bindingConfigured = Boolean(binding);
       pop.dnsName = binding && binding.dns_name ? String(binding.dns_name).trim() : null;
-      pop.issuanceReady = Boolean(binding && String(binding.ip_pool || '').trim());
-      pop.readinessReason = !binding
-        ? 'HOTSPOT_BINDING_NOT_CONFIGURED'
-        : pop.issuanceReady ? null : 'IP_POOL_NOT_CONFIGURED';
+      // Hotspot IP Pool is optional: when omitted, vouchers inherit the pool from the Hotspot profile.
+      pop.issuanceReady = Boolean(binding);
+      pop.readinessReason = !binding ? 'HOTSPOT_BINDING_NOT_CONFIGURED' : null;
     }
 
     const readPackages = async () => client.query(

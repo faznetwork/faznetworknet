@@ -12,9 +12,9 @@ const money=v=>Number(v||0);
 const EXPIRED_PROFILE_SENTINELS="('','expired','expired_profile','expired-profile')";
 const IS_HOTSPOT_SQL="(hp.transaction_id IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot')";
 const COLLECTION_JOINS_SQL=
- "LEFT JOIN LATERAL (SELECT c.full_name,c.package_name FROM customers c WHERE c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username) ORDER BY c.id DESC LIMIT 1) c ON TRUE "+
+ "LEFT JOIN LATERAL (SELECT c.full_name,c.package_name,c.pop_id,c.zone_id FROM customers c WHERE c.tenant_id=t.tenant_id AND LOWER(c.username)=LOWER(t.matched_username) ORDER BY c.id DESC LIMIT 1) c ON TRUE "+
  "LEFT JOIN LATERAL (SELECT hp.transaction_id,hp.voucher_id,hp.profile,hp.amount FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id AND hp.tenant_id=t.tenant_id LIMIT 1) hp ON TRUE "+
- "LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.tenant_id=t.tenant_id AND (v.id=hp.voucher_id OR v.transaction_id=t.id) AND LOWER(TRIM(COALESCE(v.profile,''))) NOT IN "+EXPIRED_PROFILE_SENTINELS+" ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE";
+ "LEFT JOIN LATERAL (SELECT v.profile,v.zone_id FROM hotspot_vouchers v WHERE v.tenant_id=t.tenant_id AND (v.id=hp.voucher_id OR v.transaction_id=t.id) AND LOWER(TRIM(COALESCE(v.profile,''))) NOT IN "+EXPIRED_PROFILE_SENTINELS+" ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE";
 const RESOLVED_HOTSPOT_PROFILE_SQL=
  "CASE WHEN NULLIF(TRIM(hp.profile),'') IS NOT NULL AND LOWER(TRIM(hp.profile)) NOT IN "+EXPIRED_PROFILE_SENTINELS+" THEN TRIM(hp.profile) "+
  "WHEN NULLIF(TRIM(hv.profile),'') IS NOT NULL THEN TRIM(hv.profile) ELSE NULL END";
@@ -30,7 +30,7 @@ const VERIFIED_REVENUE_WHERE=[
  "COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%'"
 ];
 
-function buildCollectionQueries({tenantId,from=null,to=null,method="all",category="all",service="all"}={}){
+function buildCollectionQueries({tenantId,from=null,to=null,method="all",category="all",service="all",popId=null,zoneId=null}={}){
  const tid=Number(tenantId);
  if(!(tid>=1))throw new Error("tenant_id is required");
  const categorySql=transactionCategorySql("t");
@@ -42,6 +42,8 @@ function buildCollectionQueries({tenantId,from=null,to=null,method="all",categor
  if(category&&category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
  if(service==="hotspot"){where.push(IS_HOTSPOT_SQL);}
  else if(service==="pppoe"){where.push("NOT "+IS_HOTSPOT_SQL);}
+ if(Number.isSafeInteger(Number(popId))&&Number(popId)>0){params.push(Number(popId));where.push("c.pop_id = $"+params.length);}
+ if(Number.isSafeInteger(Number(zoneId))&&Number(zoneId)>0){params.push(Number(zoneId));where.push("COALESCE(c.zone_id, hv.zone_id) = $"+params.length);}
  const filter=where.join(" AND ");
  const fromClause="FROM transactions t "+COLLECTION_JOINS_SQL+" WHERE "+filter;
  return {
@@ -73,22 +75,28 @@ async function collection(req,res){try{
  const service=SERVICES.has(clean(req.query.service).toLowerCase())?clean(req.query.service).toLowerCase():"all";
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
- const q=buildCollectionQueries({tenantId:glTenantId(req),from,to,method,category,service});
+ const popIdRaw=req.query.pop_id??req.query.popId,zoneIdRaw=req.query.zone_id??req.query.zoneId;
+ const popId=Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0?Number(popIdRaw):null;
+ const zoneId=Number.isSafeInteger(Number(zoneIdRaw))&&Number(zoneIdRaw)>0?Number(zoneIdRaw):null;
+ const q=buildCollectionQueries({tenantId:glTenantId(req),from,to,method,category,service,popId,zoneId});
  const [rows,summary,breakdown]=await Promise.all([
   db.query(q.rowsSql,q.params),
   db.query(q.summarySql,q.params),
   db.query(q.breakdownSql,q.params)
  ]);
- res.json({success:true,filters:{from,to,method,category,service},summary:summary.rows[0],packageBreakdown:breakdown.rows,rows:rows.rows});
+ res.json({success:true,filters:{from,to,method,category,service,pop_id:popId,zone_id:zoneId},summary:summary.rows[0],packageBreakdown:breakdown.rows,rows:rows.rows});
  }catch(e){console.error("[Reports:collection]",e);res.status(500).json({success:false,message:"Unable to load collection report."})}}
 async function due(req,res){try{
  const status=["overdue","expired","all"].includes(clean(req.query.status).toLowerCase())?clean(req.query.status).toLowerCase():"all",params=[glTenantId(req)];
  const where=["c.tenant_id=$1","c.status NOT IN ('left','inactive')","(c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,'')) IN ('overdue','expired','unpaid'))"];
  if(req.query.package){params.push(clean(req.query.package));where.push(`c.package_name=$${params.length}`)}
+ const popIdRaw=req.query.pop_id??req.query.popId,zoneIdRaw=req.query.zone_id??req.query.zoneId;
+ if(Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0){params.push(Number(popIdRaw));where.push(`c.pop_id=$${params.length}`);}
+ if(Number.isSafeInteger(Number(zoneIdRaw))&&Number(zoneIdRaw)>0){params.push(Number(zoneIdRaw));where.push(`c.zone_id=$${params.length}`);}
  if(status==="expired")where.push("(c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,''))='expired')");
  if(status==="overdue")where.push("(LOWER(COALESCE(c.billing_status,'')) IN ('overdue','unpaid') OR c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date)");
  const [result,summary,packages]=await Promise.all([
- db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))::numeric(14,2) due_amount,c.billing_status FROM customers c WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
+ db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.pop_id,c.zone_id,p.name AS pop_name,z.name AS zone_name,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))::numeric(14,2) due_amount,c.billing_status FROM customers c LEFT JOIN public.pops p ON p.id=c.pop_id LEFT JOIN public.zones z ON z.id=c.zone_id WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
  db.query(`SELECT COALESCE(SUM(GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
  db.query("SELECT DISTINCT package_name FROM customers WHERE tenant_id=$1 AND package_name IS NOT NULL ORDER BY package_name",[glTenantId(req)])]);
  res.json({success:true,summary:summary.rows[0],packages:packages.rows.map(r=>r.package_name),rows:result.rows});

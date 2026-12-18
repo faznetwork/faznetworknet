@@ -22,7 +22,7 @@ function parseBoolean(value, field) {
 function parse(body = {}, partial = false) {
   const data = {};
   const fields = [
-    'name', 'area_zone', 'reseller_id', 'vlan_id', 'pppoe_enabled',
+    'name', 'area_zone', 'pop_type', 'reseller_id', 'olt_id', 'router_id', 'vlan_id', 'pppoe_enabled',
     'pppoe_ip_pool', 'pppoe_server', 'pppoe_interface', 'hotspot_enabled', 'hotspot_server',
     'hotspot_interface', 'hotspot_vlan_id', 'hotspot_ip_pool',
     'commission_type', 'commission_rate'
@@ -37,9 +37,17 @@ function parse(body = {}, partial = false) {
     const value = body[field];
     if (field === 'name' || field === 'area_zone' || field === 'pppoe_server' || field === 'pppoe_interface' || field === 'hotspot_server' || field === 'hotspot_interface') {
       data[field] = String(value || '').trim();
-    } else if (field === 'reseller_id') {
+    } else if (field === 'pop_type') {
+      const normalized = String(value || '').trim().toLowerCase();
+      if (!normalized) {
+        if (!partial) data.pop_type = 'own';
+      } else {
+        if (!['own', 'reseller'].includes(normalized)) throw serviceError('pop_type must be own or reseller.');
+        data.pop_type = normalized;
+      }
+    } else if (field === 'reseller_id' || field === 'olt_id' || field === 'router_id') {
       data[field] = value == null || value === '' ? null : validId(value);
-      if (value != null && value !== '' && data[field] === null) throw serviceError('Invalid reseller_id.');
+      if (value != null && value !== '' && data[field] === null) throw serviceError('Invalid ' + field + '.');
     } else if (field === 'vlan_id' || field === 'hotspot_vlan_id') {
       data[field] = value == null || value === '' ? null : Number(value);
       if (data[field] !== null && (!Number.isInteger(data[field]) || data[field] < 1 || data[field] > 4094)) {
@@ -65,6 +73,13 @@ function parse(body = {}, partial = false) {
     }
   }
 
+  if (data.pop_type === 'own') {
+    data.reseller_id = null;
+  } else if (data.reseller_id != null && data.pop_type === undefined) {
+    data.pop_type = 'reseller';
+  } else if (!partial && data.pop_type === undefined) {
+    data.pop_type = data.reseller_id != null ? 'reseller' : 'own';
+  }
   if (data.name !== undefined && (!data.name || data.name.length > 100)) throw serviceError('POP name is required and limited to 100 characters.');
   if (data.area_zone !== undefined && data.area_zone.length > 150) throw serviceError('Area/zone is limited to 150 characters.');
   if (data.pppoe_server !== undefined && data.pppoe_server && data.pppoe_server.length > 100) throw serviceError('PPPoE Server is limited to 100 characters.');
@@ -112,12 +127,13 @@ async function options(req, res) {
       );
     } else {
       result = await db.query(
-        `SELECT p.id,p.name,p.area_zone,p.vlan_id,p.pppoe_enabled,p.pppoe_ip_pool,
+        `SELECT p.id,p.name,p.area_zone,p.vlan_id,p.pppoe_enabled,p.pppoe_ip_pool,p.reseller_id,
+           COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''),CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
            to_jsonb(p)->>'pppoe_server' AS pppoe_server,
            to_jsonb(p)->>'pppoe_interface' AS pppoe_interface
          FROM public.pops p
-         INNER JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
-         WHERE p.reseller_id IS NOT NULL AND r.deleted_at IS NULL AND p.status='active' AND p.pppoe_enabled=TRUE
+         LEFT JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
+         WHERE (p.reseller_id IS NULL OR r.id IS NOT NULL) AND p.status='active' AND p.pppoe_enabled=TRUE
          ORDER BY p.name ASC,p.id ASC`
       );
     }
@@ -150,6 +166,11 @@ async function list(req, res) {
     const sql = `SELECT
          p.id,
          p.reseller_id,
+         COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''),CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
+         (to_jsonb(p)->>'olt_id')::bigint AS olt_id,
+         (to_jsonb(p)->>'router_id')::bigint AS router_id,
+         olt.name AS olt_name,
+         rd.router_name AS router_name,
          p.name,
          p.area_zone,
          COALESCE(to_jsonb(p)->>'commission_type','percentage') AS commission_type,
@@ -166,6 +187,12 @@ async function list(req, res) {
          r.name AS reseller_name,
          r.username AS reseller_username,
          COUNT(DISTINCT c.id)::int AS customer_count,
+         COUNT(DISTINCT c.id) FILTER (
+           WHERE LOWER(COALESCE(c.billing_status,'')) IN ('expired','overdue','unpaid')
+              OR (c.expiration_date IS NOT NULL AND c.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)
+         )::int AS expired_count,
+         COALESCE(online_stats.online_count,0)::int AS online_count,
+         COALESCE(zone_stats.zone_count,0)::int AS zone_count,
          COALESCE(NULLIF(hb.data->>'status','')='active',(hb.data->>'is_active')::boolean,FALSE) AS hotspot_enabled,
          hb.data->>'hotspot_server' AS hotspot_server,
          hb.data->>'hotspot_interface' AS hotspot_interface,
@@ -182,8 +209,21 @@ async function list(req, res) {
          COALESCE(voucher_sales.owner_income_week,0)::numeric(14,2) AS voucher_owner_income_week
        FROM public.pops p
        LEFT JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
+       LEFT JOIN public.network_devices olt ON olt.id=(to_jsonb(p)->>'olt_id')::bigint
+       LEFT JOIN public.router_devices rd ON rd.id=(to_jsonb(p)->>'router_id')::bigint
        LEFT JOIN public.customers c ON c.pop_id=p.id
        ${hotspotJoin}
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS zone_count
+         FROM public.zones z
+         WHERE z.pop_id=p.id AND z.is_active=TRUE
+       ) zone_stats ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT COUNT(DISTINCT s.username)::int AS online_count
+         FROM public.customers oc
+         INNER JOIN public.pppoe_live_sessions s ON LOWER(s.username)=LOWER(oc.username)
+         WHERE oc.pop_id=p.id
+       ) online_stats ON TRUE
        LEFT JOIN LATERAL (
          SELECT COALESCE(SUM(b.quantity),0) AS issued_count,
            COALESCE(SUM(b.retail_total),0) AS gross_value,
@@ -201,8 +241,8 @@ async function list(req, res) {
          INNER JOIN public.hotspot_vouchers v ON v.id=item.voucher_id
          WHERE b.pop_id=p.id AND b.status='issued'
        ) voucher_status ON TRUE
-       WHERE ${reseller ? 'p.reseller_id=$1' : "((p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') OR r.id IS NOT NULL)"}
-       GROUP BY p.id,r.id,hb.data,voucher_sales.issued_count,voucher_sales.gross_value,
+       WHERE ${reseller ? 'p.reseller_id=$1' : '(p.reseller_id IS NULL OR r.id IS NOT NULL)'}
+       GROUP BY p.id,r.id,olt.id,rd.id,hb.data,zone_stats.zone_count,online_stats.online_count,voucher_sales.issued_count,voucher_sales.gross_value,
          voucher_sales.owner_income,voucher_sales.reseller_commission,
          voucher_sales.owner_income_month,voucher_sales.owner_income_week,voucher_status.active_count
        ORDER BY p.name ASC,p.id ASC`;
@@ -228,9 +268,8 @@ async function upsertHotspotBinding(client, popId, config) {
     return;
   }
 
-  if (!config.server || !config.pool) {
-    throw serviceError('Enable Hotspot only after setting a Hotspot Server and Hotspot IP Pool.');
-  }
+  const hotspotServer = String(config.server || '').trim() || 'all';
+  const hotspotPool = String(config.pool || '').trim() || null;
 
   await client.query(`INSERT INTO public.pop_hotspot_bindings (
       pop_id, router_key, hotspot_server, hotspot_interface, vlan_id, ip_pool, status, updated_at
@@ -245,8 +284,8 @@ async function upsertHotspotBinding(client, popId, config) {
       ip_pool = EXCLUDED.ip_pool,
       status = EXCLUDED.status,
       updated_at = NOW()`,
-    [popId, config.routerKey || null, config.server, config.interface || null,
-      config.vlanId ?? null, config.pool, config.status || null]
+    [popId, config.routerKey || null, hotspotServer, config.interface || null,
+      config.vlanId ?? null, hotspotPool, config.status || null]
   );
 }
 
@@ -257,7 +296,11 @@ async function readPop(client, id) {
     WHERE hb.pop_id = p.id
     LIMIT 1
   ) hb ON TRUE`;
-  const result = await client.query(`SELECT p.id,p.reseller_id,p.name,p.area_zone,
+  const result = await client.query(`SELECT p.id,p.reseller_id,
+    COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''),CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
+    (to_jsonb(p)->>'olt_id')::bigint AS olt_id,
+    (to_jsonb(p)->>'router_id')::bigint AS router_id,
+    p.name,p.area_zone,
     (to_jsonb(p)->>'vlan_id')::integer AS vlan_id,
     COALESCE((to_jsonb(p)->>'pppoe_enabled')::boolean,TRUE) AS pppoe_enabled,
     COALESCE(to_jsonb(p)->>'pppoe_ip_pool',to_jsonb(p)->>'mikrotik_ip_pool') AS pppoe_ip_pool,
@@ -286,10 +329,11 @@ async function create(req, res) {
     const pop = await db.withTransaction(async client => {
       const inserted = await client.query(
         `INSERT INTO public.pops
-           (name,area_zone,reseller_id,vlan_id,pppoe_enabled,pppoe_ip_pool,pppoe_server,pppoe_interface,commission_type,commission_rate)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           (name,area_zone,pop_type,reseller_id,olt_id,router_id,vlan_id,pppoe_enabled,pppoe_ip_pool,pppoe_server,pppoe_interface,commission_type,commission_rate)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          RETURNING id`,
-        [data.name,data.area_zone,data.reseller_id,data.vlan_id,data.pppoe_enabled ?? true,
+        [data.name,data.area_zone || '',data.pop_type || (data.reseller_id ? 'reseller' : 'own'),data.reseller_id,
+          data.olt_id ?? null,data.router_id ?? null,data.vlan_id,data.pppoe_enabled ?? true,
           data.pppoe_ip_pool,data.pppoe_server ?? null,data.pppoe_interface ?? null,data.commission_type ?? 'percentage',data.commission_rate ?? 0]
       );
       const id = inserted.rows[0]?.id;
@@ -323,14 +367,14 @@ async function update(req, res) {
       // PPPoE IP Pool is optional: a pool-less POP inherits the IP pool from each
       // Package's own MikroTik Profile. Enabling PPPoE never requires a pool.
 
-      const fields = ['name','area_zone','reseller_id','vlan_id','pppoe_enabled','pppoe_ip_pool','pppoe_server','pppoe_interface','commission_type','commission_rate'];
+      const fields = ['name','area_zone','pop_type','reseller_id','olt_id','router_id','vlan_id','pppoe_enabled','pppoe_ip_pool','pppoe_server','pppoe_interface','commission_type','commission_rate'];
       const requestedUpdates = fields.filter(field => Object.prototype.hasOwnProperty.call(data, field));
       const updateColumns = [];
       const values = [];
       for (const field of requestedUpdates) {
         let column = field;
-        if (field === 'pppoe_enabled' && !Object.prototype.hasOwnProperty.call(current, 'pppoe_enabled')) {
-          console.warn('[POP] Skipping optional pppoe_enabled update because the locked POP row has no such column; other submitted POP fields will still be saved.', { popId: id });
+        if (['pppoe_enabled', 'pop_type', 'olt_id', 'router_id'].includes(field) && !Object.prototype.hasOwnProperty.call(current, field)) {
+          console.warn('[POP] Skipping optional ' + field + ' update because the locked POP row has no such column; other submitted POP fields will still be saved.', { popId: id });
           continue;
         }
         if (field === 'pppoe_ip_pool' &&
@@ -492,4 +536,104 @@ async function remove(req, res) {
   }
 }
 
-module.exports = { options, list, create, update, updateStatus, remove, pppoeServers };
+async function overview(req, res) {
+  const id = validId(req.params.id);
+  if (!id) return res.status(400).json({ success: false, message: 'Invalid POP ID.' });
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+  const isReseller = req.auth?.role === 'reseller';
+  const resellerId = isReseller ? validId(req.auth?.resellerId) : null;
+  if (isReseller && !resellerId) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  try {
+    const popParams = isReseller ? [id, tenantId, resellerId] : [id, tenantId];
+    const popWhere = isReseller ? 'p.id=$1 AND p.tenant_id=$2 AND p.reseller_id=$3' : 'p.id=$1 AND p.tenant_id=$2';
+    const popResult = await db.query(
+      `SELECT p.id, p.reseller_id,
+              COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''), CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
+              (to_jsonb(p)->>'olt_id')::bigint AS olt_id,
+              (to_jsonb(p)->>'router_id')::bigint AS router_id,
+              olt.name AS olt_name, olt.ip_address AS olt_ip,
+              rd.router_name AS router_name, rd.host AS router_host,
+              p.name, p.area_zone, p.status,
+              (to_jsonb(p)->>'vlan_id')::integer AS vlan_id,
+              COALESCE((to_jsonb(p)->>'pppoe_enabled')::boolean, TRUE) AS pppoe_enabled,
+              COALESCE(to_jsonb(p)->>'pppoe_ip_pool', to_jsonb(p)->>'mikrotik_ip_pool') AS pppoe_ip_pool,
+              to_jsonb(p)->>'pppoe_server' AS pppoe_server,
+              to_jsonb(p)->>'pppoe_interface' AS pppoe_interface,
+              COALESCE(to_jsonb(p)->>'commission_type','percentage') AS commission_type,
+              COALESCE((to_jsonb(p)->>'commission_rate')::numeric,0) AS commission_rate,
+              r.name AS reseller_name, r.username AS reseller_username,
+              COALESCE(NULLIF(hb.data->>'status','')='active',(hb.data->>'is_active')::boolean,FALSE) AS hotspot_enabled,
+              hb.data->>'hotspot_server' AS hotspot_server,
+              hb.data->>'hotspot_interface' AS hotspot_interface,
+              (hb.data->>'vlan_id')::integer AS hotspot_vlan_id,
+              hb.data->>'ip_pool' AS hotspot_ip_pool
+       FROM public.pops p
+       LEFT JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
+       LEFT JOIN public.network_devices olt ON olt.id=(to_jsonb(p)->>'olt_id')::bigint AND olt.tenant_id=p.tenant_id
+       LEFT JOIN public.router_devices rd ON rd.id=(to_jsonb(p)->>'router_id')::bigint
+       LEFT JOIN LATERAL (
+         SELECT to_jsonb(hb) AS data FROM public.pop_hotspot_bindings hb WHERE hb.pop_id=p.id LIMIT 1
+       ) hb ON TRUE
+       WHERE ${popWhere}
+       LIMIT 1`,
+      popParams
+    );
+    const pop = popResult.rows?.[0];
+    if (!pop) return res.status(404).json({ success: false, message: 'POP not found.' });
+
+    const [zonesResult, customersResult] = await Promise.all([
+      db.query(
+        `SELECT z.id, z.pop_id, z.name, z.code, z.notes, z.is_active,
+                COUNT(DISTINCT c.id)::int AS customer_count
+         FROM public.zones z
+         LEFT JOIN public.customers c ON c.zone_id=z.id AND c.tenant_id=z.tenant_id
+         WHERE z.pop_id=$1 AND z.tenant_id=$2
+         GROUP BY z.id
+         ORDER BY z.is_active DESC, LOWER(z.name) ASC`,
+        [id, tenantId]
+      ),
+      db.query(
+        `SELECT c.id, c.full_name, c.username, c.phone, c.package_name, c.monthly_bill,
+                c.status, c.billing_status, to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,
+                c.zone_id, z.name AS zone_name, c.area_zone,
+                (s.username IS NOT NULL) AS is_online,
+                s.ip_address AS session_ip
+         FROM public.customers c
+         LEFT JOIN public.zones z ON z.id=c.zone_id AND z.tenant_id=c.tenant_id
+         LEFT JOIN public.pppoe_live_sessions s ON LOWER(s.username)=LOWER(c.username) AND s.tenant_id=c.tenant_id
+         WHERE c.pop_id=$1 AND c.tenant_id=$2
+         ORDER BY c.id DESC`,
+        [id, tenantId]
+      )
+    ]);
+
+    const customers = customersResult.rows || [];
+    const todayDhaka = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    let onlineCount = 0, expiredCount = 0, activeCount = 0;
+    for (const c of customers) {
+      if (c.is_online) onlineCount++;
+      const isExp = ['expired', 'overdue', 'unpaid'].includes(String(c.billing_status || '').toLowerCase()) ||
+        (c.expiration_date && String(c.expiration_date) <= todayDhaka);
+      if (isExp) expiredCount++;
+      else activeCount++;
+    }
+    return res.json({
+      success: true,
+      pop,
+      zones: zonesResult.rows || [],
+      customers,
+      stats: {
+        total_customers: customers.length,
+        online_count: onlineCount,
+        active_count: activeCount,
+        expired_count: expiredCount,
+        zone_count: (zonesResult.rows || []).filter(z => z.is_active !== false).length
+      }
+    });
+  } catch (error) {
+    return fail(res, error, 'Overview');
+  }
+}
+
+module.exports = { options, list, overview, create, update, updateStatus, remove, pppoeServers };

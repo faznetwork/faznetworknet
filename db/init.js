@@ -1834,6 +1834,55 @@ async function syncHotspotServerProfilesTable() {
   return result;
 }
 
+async function syncZonesAndPopModernization() {
+  const result = { skipped: false, error: null };
+  try {
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS public.zones (
+        id SERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL,
+        pop_id INTEGER NULL,
+        name VARCHAR(100) NOT NULL,
+        code VARCHAR(32) NULL,
+        notes TEXT NULL,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_zones_tenant_lower_name ON public.zones (tenant_id, LOWER(name))",
+      "CREATE INDEX IF NOT EXISTS idx_zones_tenant_pop ON public.zones (tenant_id, pop_id)",
+      "CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON public.zones (tenant_id, is_active, name)",
+      "ALTER TABLE public.customers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
+      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_zone ON public.customers (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
+      "ALTER TABLE public.hotspot_vouchers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
+      "CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_zone ON public.hotspot_vouchers (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
+      "ALTER TABLE public.connection_requests ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
+      "CREATE INDEX IF NOT EXISTS idx_connection_requests_tenant_zone ON public.connection_requests (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
+      `DO $$ BEGIN
+        IF to_regclass('public.pops') IS NOT NULL THEN
+          ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pop_type VARCHAR(20) NOT NULL DEFAULT 'own';
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pops_pop_type_check' AND conrelid = 'public.pops'::regclass) THEN
+            ALTER TABLE public.pops ADD CONSTRAINT pops_pop_type_check CHECK (pop_type IN ('own', 'reseller'));
+          END IF;
+          ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS olt_id BIGINT NULL;
+          ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS router_id BIGINT NULL;
+          CREATE INDEX IF NOT EXISTS idx_pops_tenant_type ON public.pops (tenant_id, pop_type, status);
+          CREATE INDEX IF NOT EXISTS idx_pops_olt_id ON public.pops (tenant_id, olt_id) WHERE olt_id IS NOT NULL;
+          UPDATE public.pops SET pop_type = 'reseller' WHERE reseller_id IS NOT NULL AND pop_type <> 'reseller';
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'zones_pop_id_fkey' AND conrelid = 'public.zones'::regclass) THEN
+            ALTER TABLE public.zones ADD CONSTRAINT zones_pop_id_fkey FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
+          END IF;
+        END IF;
+        IF to_regclass('public.pop_hotspot_bindings') IS NOT NULL THEN
+          ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN ip_pool DROP NOT NULL;
+          ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN hotspot_server SET DEFAULT 'all';
+        END IF;
+      END $$`
+    ]) await db.query(sql);
+  } catch (error) { result.error = error.message; console.warn("[Database] Zones & POP modernization sync failed:", error.message); }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1866,6 +1915,7 @@ async function initializeDatabase() {
     await syncRateLimitsAndIndexes();
     await syncRemoteRouterSessions();
     await syncHotspotServerProfilesTable();
+    await syncZonesAndPopModernization();
     const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
     await db.query(schema);
     await syncMultiTenantUniqueConstraints();
@@ -1885,4 +1935,4 @@ async function initializeDatabase() {
     return { skipped: false, connected: true };
   });
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, CREATE_INBOX_SQL };

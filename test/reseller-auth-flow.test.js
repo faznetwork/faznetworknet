@@ -181,7 +181,7 @@ test('login establishes only the specified reseller session identity', async t =
     save(callback) { callback(null); }
   };
   const res = responseRecorder();
-  await controller.login({ body: { email: 'login@example.com', password }, session }, res);
+  await controller.login({ tenantId: 1, body: { email: 'login@example.com', password }, session }, res);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(session.auth, { role: 'reseller', resellerId: 704, isReseller: true, name: 'Login Partner' });
@@ -289,7 +289,7 @@ test('legacy username login is used only when no email address matches', async t
   };
   const res = responseRecorder();
 
-  await controller.login({ body: { username: 'legacy-partner', password }, session }, res);
+  await controller.login({ tenantId: 1, body: { username: 'legacy-partner', password }, session }, res);
 
   assert.equal(calls, 2);
   assert.equal(res.statusCode, 200);
@@ -351,9 +351,9 @@ test('POP assignment locks customer writes and accepts only an empty active unas
   }, res);
 
   assert.equal(res.statusCode, 201);
-  assert.match(statements[0], /LOCK TABLE customers IN SHARE ROW EXCLUSIVE MODE/);
-  assert.match(statements[1], /FROM pops p WHERE p.id=ANY/);
-  assert.match(statements[2], /INSERT INTO resellers/);
-  assert.match(statements[3], /INSERT INTO public\.reseller_billing_accounts/);
-  assert.match(statements[4], /UPDATE pops SET reseller_id/);
+  assert.equal(statements.some(s => /LOCK TABLE customers/i.test(s)), false, 'must not acquire table-wide LOCK TABLE customers');
+  assert.match(statements[0], /FROM pops p WHERE p.id=ANY.*FOR UPDATE/);
+  assert.match(statements[1], /INSERT INTO resellers/);
+  assert.match(statements[2], /INSERT INTO public\.reseller_billing_accounts/);
+  assert.match(statements[3], /UPDATE pops SET reseller_id/);
 });

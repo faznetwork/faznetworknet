@@ -171,11 +171,11 @@ async function receivableSettlement(input) {
   const result = await post(input, 'postpaid');
   if (!result.replayed) {
     const gl = require('./glService');
-    void gl.postSafely({ ...gl.resellerTopupEntry({
+    void gl.postSafely(gl.resellerReceivableSettlementEntry({
       tenantId: require('./tenantContext').getCurrentTenantId(),
       sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
       channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
-    }), memo: 'Reseller receivable settlement' });
+    }));
   }
   return result;
 }

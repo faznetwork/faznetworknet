@@ -6,6 +6,7 @@ router.use(requireRole(['super_admin','tenant_admin','admin','reseller']));
 router.get('/options',requireRole(['super_admin','tenant_admin','admin','reseller']),controller.options);
 router.get('/pppoe-servers',requireRole(['super_admin','tenant_admin','admin']),controller.pppoeServers);
 router.get('/',controller.list);
+router.get('/:id/overview',controller.overview);
 router.post('/',requireRole(['super_admin','tenant_admin','admin']),controller.create);
 router.put('/:id',requireRole(['super_admin','tenant_admin','admin']),controller.update);
 router.patch('/:id/status',requireRole(['super_admin','tenant_admin','admin']),controller.updateStatus);

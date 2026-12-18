@@ -51,10 +51,7 @@ function createCustomerOwnershipGuard(options={}){
    const result=await db.query('SELECT id,username,pop_id FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1',[key,scope.global?null:scope.popIds]);
    const customer=result.rows[0];
    if(!customer){
-    if(!scope.global){
-     const exists=await db.query('SELECT 1 FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) LIMIT 1',[key]);
-     if(exists.rows.length)return res.status(403).json({success:false,message:'Customer belongs to another reseller or POP.'});
-    }
+    // Uniform response prevents enumerating whether a customer identifier belongs to another reseller or the main ISP.
     return res.status(notFoundStatus).json({success:false,message:notFoundStatus===403?'Customer access is forbidden.':'Customer not found.'});
    }
    req.tenantCustomer=customer;

@@ -2414,7 +2414,7 @@ async function deletePlan(id,name,btn){
           if(saveResult)saveResult.style.display=['templates','broadcast'].includes(tab)?'none':'';
           if(tab==='whatsapp')refreshWhatsAppStatus();
           if(tab==='templates')loadNotificationTemplates();
-          if(tab==='broadcast'){loadBroadcastAudienceCount();loadBroadcastHistory();}
+          if(tab==='broadcast'){populateBroadcastPopZoneFilters().finally(()=>{loadBroadcastAudienceCount();loadBroadcastHistory();});}
           if(tab==='sms-history'){smsHistoryPage=0;loadSmsHistory();}
         }
         let notificationTemplateCache=[];
@@ -2481,10 +2481,31 @@ async function deletePlan(id,name,btn){
           preview.textContent=message.value.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(all,key)=>Object.prototype.hasOwnProperty.call(sample,key)?sample[key]:all)||'Your broadcast preview will appear here.';
           if(count)count.textContent=message.value.length+' / 4000';
         }
+        async function populateBroadcastPopZoneFilters(){
+          const popSel=document.getElementById('broadcastPopFilter'),zoneSel=document.getElementById('broadcastZoneFilter');
+          if(!popSel&&!zoneSel)return;
+          try{
+            const [pops,zones]=await Promise.all([
+              ensureCustomerFilterPopOptions().catch(()=>[]),
+              ensureCustomerZoneOptions().catch(()=>[])
+            ]);
+            if(popSel&&popSel.tagName==='SELECT'){
+              const prev=popSel.value;
+              popSel.innerHTML='<option value="">All POPs</option>'+pops.map(p=>'<option value="'+broadcastEscape(p.id)+'">'+broadcastEscape(p.name||('POP #'+p.id))+'</option>').join('');
+              if(prev)popSel.value=prev;
+            }
+            if(zoneSel&&zoneSel.tagName==='SELECT'){
+              const prevZ=zoneSel.value,selectedPop=String(popSel?.value||'');
+              const visibleZones=selectedPop?zones.filter(z=>!z.pop_id||String(z.pop_id)===selectedPop):zones;
+              zoneSel.innerHTML='<option value="">All Zones</option>'+visibleZones.filter(z=>z.is_active!==false).map(z=>'<option value="'+broadcastEscape(z.id)+'">'+broadcastEscape(z.name)+(z.pop_name?' ('+broadcastEscape(z.pop_name)+')':'')+'</option>').join('');
+              if(prevZ)zoneSel.value=prevZ;
+            }
+          }catch(_){}
+        }
         async function loadBroadcastAudienceCount(){
           const group=document.getElementById('broadcastAudience')?.value||'all',count=document.getElementById('broadcastRecipientCount'),note=document.getElementById('broadcastRecipientNote');
           if(count)count.textContent='…';if(note)note.textContent='Counting unique valid phone numbers…';
-          try{const bq=new URLSearchParams({group,cooldownDays:document.getElementById('broadcastCooldown')?.value||'',package:document.getElementById('broadcastPackageFilter')?.value.trim()||'',popId:document.getElementById('broadcastPopFilter')?.value||''});const response=await fetch('/api/notifications/audience-count?'+bq,{credentials:'same-origin',cache:'no-store'}),data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Unable to count recipients.');if(count)count.textContent=Number(data.count||0).toLocaleString();if(note)note.textContent='Unique recipients with valid Bangladesh mobile numbers.';}
+          try{const bq=new URLSearchParams({group,cooldownDays:document.getElementById('broadcastCooldown')?.value||'',package:document.getElementById('broadcastPackageFilter')?.value.trim()||'',popId:document.getElementById('broadcastPopFilter')?.value||'',zoneId:document.getElementById('broadcastZoneFilter')?.value||''});const response=await fetch('/api/notifications/audience-count?'+bq,{credentials:'same-origin',cache:'no-store'}),data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Unable to count recipients.');if(count)count.textContent=Number(data.count||0).toLocaleString();if(note)note.textContent='Unique recipients with valid Bangladesh mobile numbers.';}
           catch(error){if(count)count.textContent='—';if(note)note.textContent=error.message||'Unable to count recipients.';}
         }
         function renderBroadcastHistory(rows){
@@ -2576,7 +2597,7 @@ async function deletePlan(id,name,btn){
           if(button)button.disabled=true;
           if(result){result.className='small mt-3 text-muted';result.textContent='Creating broadcast queue…';}
           try{
-            const response=await fetch('/api/notifications/broadcast',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({title,message,audience:document.getElementById('broadcastAudience').value,channels,cooldownDays:document.getElementById('broadcastCooldown')?.value,package:document.getElementById('broadcastPackageFilter')?.value.trim()||undefined,popId:document.getElementById('broadcastPopFilter')?.value||undefined}),cache:'no-store'}),data=await response.json();
+            const response=await fetch('/api/notifications/broadcast',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({title,message,audience:document.getElementById('broadcastAudience').value,channels,cooldownDays:document.getElementById('broadcastCooldown')?.value,package:document.getElementById('broadcastPackageFilter')?.value.trim()||undefined,popId:document.getElementById('broadcastPopFilter')?.value||undefined,zoneId:document.getElementById('broadcastZoneFilter')?.value||undefined}),cache:'no-store'}),data=await response.json();
             if(!response.ok||!data.success)throw new Error(data.message||'Unable to queue broadcast.');
             activeBroadcastId=data.broadcast.id;
             if(result){result.className='small mt-3 text-success fw-semibold';result.textContent=data.message||'Broadcast queued.';}
@@ -2590,7 +2611,7 @@ async function deletePlan(id,name,btn){
         document.getElementById('notifyTemplateBody')?.addEventListener('input',notificationTemplatePreview);
         document.querySelectorAll('[data-template-variable]').forEach(button=>button.addEventListener('click',()=>{const area=document.getElementById('notifyTemplateBody');if(!area)return;const value=button.dataset.templateVariable||'';area.setRangeText(value,area.selectionStart,area.selectionEnd,'end');area.dispatchEvent(new Event('input',{bubbles:true}));area.focus();}));
         document.getElementById('notifyTemplateSaveBtn')?.addEventListener('click',saveNotificationTemplate);
-        document.getElementById('broadcastAudience')?.addEventListener('change',loadBroadcastAudienceCount);['broadcastCooldown','broadcastPackageFilter','broadcastPopFilter'].forEach(id=>document.getElementById(id)?.addEventListener('change',loadBroadcastAudienceCount));
+        document.getElementById('broadcastAudience')?.addEventListener('change',loadBroadcastAudienceCount);['broadcastCooldown','broadcastPackageFilter','broadcastZoneFilter'].forEach(id=>document.getElementById(id)?.addEventListener('change',loadBroadcastAudienceCount));document.getElementById('broadcastPopFilter')?.addEventListener('change',()=>{populateBroadcastPopZoneFilters().finally(loadBroadcastAudienceCount);});
         document.getElementById('broadcastRefreshCount')?.addEventListener('click',loadBroadcastAudienceCount);
         document.getElementById('broadcastHistoryRefresh')?.addEventListener('click',loadBroadcastHistory);
         document.getElementById('broadcastMessage')?.addEventListener('input',broadcastPreview);
@@ -6323,7 +6344,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const matchesSearch = !q || searchIndex.includes(q);
                 const selectedPop=String(document.getElementById('customerPopFilter')?.value||'');
                 const matchesPop=!selectedPop||String(row.dataset.popId||'')===selectedPop;
-                row.style.display=matchesStatus&&matchesSearch&&matchesPop?'':'none';
+                const selectedZone=String(document.getElementById('customerZoneFilter')?.value||'');
+                const matchesZone=!selectedZone||String(row.dataset.zoneId||'')===selectedZone;
+                row.style.display=matchesStatus&&matchesSearch&&matchesPop&&matchesZone?'':'none';
             });
             syncCustomerListQuery(query, wanted, document.getElementById('customerPopFilter')?.value || '');
         }
@@ -6890,9 +6913,12 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             <button type="button" class="btn btn-sm btn-outline-danger" data-billing-filter="unpaid" aria-pressed="false" onclick="setCustomerBillingFilter('unpaid',this)">Unpaid / Expired (<span>${counts.unpaid}</span>)</button>
                             <button type="button" class="btn btn-sm btn-outline-secondary customer-offline-filter" data-billing-filter="offline" aria-pressed="false" onclick="setCustomerBillingFilter('offline',this)">Offline <span class="customer-filter-count customer-filter-count-offline">${counts.offline}</span></button>
                             <button type="button" class="btn btn-sm btn-outline-success customer-online-filter" data-billing-filter="online" aria-pressed="false" onclick="setCustomerBillingFilter('online',this)">Online <span class="customer-filter-count customer-filter-count-online">${counts.online}</span></button>
-                            <div class="d-flex flex-wrap gap-2 ms-md-auto px-3 pb-2 pb-md-0" role="group" aria-label="Filter customers by POP and reseller">
-                <select id="customerPopFilter" class="form-select form-select-sm" style="min-width:190px;max-width:280px" aria-label="Filter by assigned POP"><option value="">All POPs</option>
+                            <div class="d-flex flex-wrap gap-2 ms-md-auto px-3 pb-2 pb-md-0" role="group" aria-label="Filter customers by POP and zone">
+                <select id="customerPopFilter" class="form-select form-select-sm" style="min-width:170px;max-width:240px" aria-label="Filter by assigned POP"><option value="">All POPs</option>
                                     ${(Array.isArray(customerFilterPopOptions)&&customerFilterPopOptions.length?customerFilterPopOptions.map(pop=>[String(pop.id),String(pop.name||('POP #'+pop.id))]):Array.from(new Map(visibleUsers.filter(user=>user.pop_id!=null&&user.pop_name).map(user=>[String(user.pop_id),String(user.pop_name)])).entries())).sort((x,y)=>x[1].localeCompare(y[1])).map(([id,label])=>'<option value="'+escapeHtml(id)+'">'+escapeHtml(label)+'</option>').join('')}
+                                </select>
+                <select id="customerZoneFilter" class="form-select form-select-sm" style="min-width:160px;max-width:220px" aria-label="Filter by assigned Zone"><option value="">All Zones</option>
+                                    ${(Array.isArray(customerZoneOptions)&&customerZoneOptions.length?customerZoneOptions.filter(z=>z.is_active!==false).map(z=>[String(z.id),String(z.name||('Zone #'+z.id))]):Array.from(new Map(visibleUsers.filter(user=>user.zone_id!=null&&user.zone_name).map(user=>[String(user.zone_id),String(user.zone_name)])).entries())).sort((x,y)=>x[1].localeCompare(y[1])).map(([id,label])=>'<option value="'+escapeHtml(id)+'">'+escapeHtml(label)+'</option>').join('')}
                                 </select>
                             </div>
                         </div>
@@ -6963,6 +6989,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 });
             }
             document.getElementById('customerPopFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
+            document.getElementById('customerZoneFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
             updateLanguage(lang);
         }
 
@@ -7003,15 +7030,16 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const statusLabel = isExpired ? 'Expired' : 'Active';
             const statusClass = isExpired ? 'status-expired' : 'status-paid';
             const customerId = user.customer_id || user.id || '';
-            const popId=user.pop_id==null?'':String(user.pop_id),resellerId=user.reseller_id==null?'':String(user.reseller_id);
-            const popName=String(user.pop_name||'Unassigned POP'),resellerName=String(user.reseller_name||'Direct / No reseller');
-            const networkBadges='<div class="d-flex flex-wrap gap-1 mt-2"><span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis"><i class="bi bi-diagram-3 me-1"></i>'+escapeHtml(popName)+'</span><span class="badge rounded-pill text-bg-primary-subtle border border-primary-subtle text-primary-emphasis"><i class="bi bi-person-check me-1"></i>'+escapeHtml(resellerName)+'</span></div>';
-            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (networkStatus.online ? 'true' : 'false') + '" data-pop-id="'+escapeHtml(popId)+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
+            const popId=user.pop_id==null?'':String(user.pop_id),zoneId=user.zone_id==null?'':String(user.zone_id),resellerId=user.reseller_id==null?'':String(user.reseller_id);
+            const popName=String(user.pop_name||'Unassigned POP'),zoneName=String(user.zone_name||''),resellerName=String(user.reseller_name||'Direct / No reseller');
+            const zoneBadgeHtml=zoneName?' <span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis mt-1"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'';
+            const networkBadges='<div class="d-flex flex-wrap gap-1 mt-2"><span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis"><i class="bi bi-diagram-3 me-1"></i>'+escapeHtml(popName)+'</span>'+(zoneName?'<span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'')+'<span class="badge rounded-pill text-bg-primary-subtle border border-primary-subtle text-primary-emphasis"><i class="bi bi-person-check me-1"></i>'+escapeHtml(resellerName)+'</span></div>';
+            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,zoneName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (networkStatus.online ? 'true' : 'false') + '" data-pop-id="'+escapeHtml(popId)+'" data-zone-id="'+escapeHtml(zoneId)+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
                 '<td class="ps-3 px-4 py-4 customer-serial-cell"><span class="customer-serial">#' + String(serial).padStart(2, '0') + '</span></td>' +
                 '<td class="customer-identity-cell px-4 py-4"><div class="d-flex align-items-center gap-2"><span class="customer-avatar" aria-hidden="true">' + avatarImg + '<span' + (photoUrl ? ' style="display:none"' : '') + '>' + escapeHtml(initials) + '</span></span><div class="min-w-0">' +
                     '<a href="/admin/customers/' + encodeURIComponent(user.username || customerId) + '" class="customer-profile-link fw-semibold text-decoration-none d-inline-flex align-items-center" data-customer-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' + escapeHtml(metadata.displayName) + verifiedBadge + walletBadge + '</a>' +
                     '<div class="customer-phone mt-1"><i class="bi bi-telephone-fill me-1"></i>' + escapeHtml(metadata.displayPhone) + '</div></div></div></td>' +
-                '<td class="px-3 py-4">' + escapeHtml(popName) + '</td>' +
+                '<td class="px-3 py-4"><div>' + escapeHtml(popName) + '</div>' + zoneBadgeHtml + '</td>' +
                 '<td class="px-3 py-4">' + escapeHtml(resellerName) + '</td>' +
                 '<td class="customer-pppoe-cell px-4 py-4"><span class="customer-username" title="' + escapeHtml(user.username || '') + '"><i class="bi bi-key-fill me-1 text-secondary"></i>' + escapeHtml(user.username || '-') + '</span></td>' +
                 '<td class="customer-package-cell px-4 py-4"><span class="customer-package"><i class="bi bi-box-seam me-1"></i>' + escapeHtml(user.package_name || user.profile || 'N/A') + '</span></td>' +
@@ -7313,6 +7341,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             // Submit the selected PPPoE username as the edit key; database/RouterOS IDs may collide.
             set('customerEditId',customer.username||name);set('username',customer.username||name);
             await loadCustomerPopOptions(customer.pop_id, true);
+            await loadCustomerZoneOptions(customer.zone_id, customer.pop_id);
             if (!isCustomerAdmin) {
                 const lockedLabel = document.getElementById('customerPopLockedLabel');
                 const popName = customer.pop_name || customer.popName || '';
@@ -7542,7 +7571,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 }
 
                 // Rapid menu changes must never let a previous response overwrite the selected submenu.
-                if (isCustomerAdmin) { try { await ensureCustomerFilterPopOptions(); } catch (popError) { console.warn('[Customer POP Filter]', popError?.message || popError); } }
+                if (isCustomerAdmin) { try { await Promise.all([ensureCustomerFilterPopOptions(), ensureCustomerZoneOptions().catch(()=>[])]); } catch (popError) { console.warn('[Customer POP Filter]', popError?.message || popError); } }
                 if (requestId !== window.__customerSectionRequestId) return;
                 renderCustomerTable(users);
             } catch (error) {
@@ -8120,6 +8149,132 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             return await customerFilterPopOptionsPromise;
         }
 
+        let customerZoneOptions = [];
+        let customerZoneOptionsLoaded = false;
+        let customerZoneOptionsPromise = null;
+        window.invalidateCustomerZonesCache = function() { customerZoneOptionsLoaded = false; customerZoneOptionsPromise = null; };
+
+        async function ensureCustomerZoneOptions() {
+            if (customerZoneOptionsLoaded) return customerZoneOptions;
+            if (!customerZoneOptionsPromise) {
+                customerZoneOptionsPromise = (async () => {
+                    try {
+                        const response = await fetch('/api/zones', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
+                        const data = await response.json();
+                        if (!response.ok || data.success === false || !Array.isArray(data.zones)) throw new Error(data.message || 'Zone list unavailable.');
+                        customerZoneOptions = data.zones;
+                        customerZoneOptionsLoaded = true;
+                        return customerZoneOptions;
+                    } catch (error) {
+                        customerZoneOptionsPromise = null;
+                        throw error;
+                    }
+                })();
+            }
+            return await customerZoneOptionsPromise;
+        }
+
+        function renderCustomerZoneOptions(selectedZoneId, filterPopId) {
+            const select = document.getElementById('customerZoneSelect');
+            if (!select) return;
+            const selected = selectedZoneId == null ? '' : String(selectedZoneId);
+            const popKey = filterPopId == null ? '' : String(filterPopId).trim();
+            const activeZones = customerZoneOptions.filter(z => z && (z.is_active !== false || String(z.id) === selected));
+            const visible = popKey
+                ? activeZones.filter(z => z.pop_id == null || String(z.pop_id) === popKey || String(z.id) === selected)
+                : activeZones;
+            select.replaceChildren(new Option('All / No zone assigned', ''));
+            visible.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).forEach(z => {
+                const label = String(z.name || ('Zone #' + z.id)) + (z.pop_name && !popKey ? ' · ' + z.pop_name : '');
+                const opt = new Option(label, String(z.id));
+                if (z.pop_id != null) opt.dataset.popId = String(z.pop_id);
+                opt.dataset.zoneName = String(z.name || '');
+                select.add(opt);
+            });
+            if (selected && Array.from(select.options).some(o => o.value === selected)) select.value = selected;
+            else select.value = '';
+        }
+
+        async function loadCustomerZoneOptions(selectedZoneId, filterPopId) {
+            try {
+                await ensureCustomerZoneOptions();
+                renderCustomerZoneOptions(selectedZoneId, filterPopId);
+                bindCustomerZoneCascade();
+            } catch (_) {}
+        }
+
+        function bindCustomerZoneCascade() {
+            const popSel = document.getElementById('customerPopSelect');
+            const zoneSel = document.getElementById('customerZoneSelect');
+            if (popSel && !popSel.dataset.zoneCascadeBound) {
+                popSel.dataset.zoneCascadeBound = '1';
+                popSel.addEventListener('change', () => {
+                    const currentZone = zoneSel ? zoneSel.value : '';
+                    renderCustomerZoneOptions(currentZone, popSel.value);
+                });
+            }
+            if (zoneSel && !zoneSel.dataset.zoneCascadeBound) {
+                zoneSel.dataset.zoneCascadeBound = '1';
+                zoneSel.addEventListener('change', () => {
+                    const opt = zoneSel.options[zoneSel.selectedIndex];
+                    if (opt && opt.dataset && opt.dataset.popId && popSel && popSel.value !== opt.dataset.popId) {
+                        if (Array.from(popSel.options).some(o => o.value === opt.dataset.popId)) {
+                            popSel.value = opt.dataset.popId;
+                        }
+                    }
+                    const areaInput = document.getElementById('areaZone');
+                    if (areaInput && opt && opt.dataset && opt.dataset.zoneName && !areaInput.value.trim()) {
+                        areaInput.value = opt.dataset.zoneName;
+                    }
+                });
+            }
+            const quickBtn = document.getElementById('customerQuickAddZoneBtn');
+            const quickBox = document.getElementById('customerQuickZoneBox');
+            const quickSave = document.getElementById('customerQuickZoneSave');
+            const quickCancel = document.getElementById('customerQuickZoneCancel');
+            const quickName = document.getElementById('customerQuickZoneName');
+            const quickStatus = document.getElementById('customerQuickZoneStatus');
+            if (quickBtn && !quickBtn.dataset.bound) {
+                quickBtn.dataset.bound = '1';
+                quickBtn.addEventListener('click', () => {
+                    if (quickBox) { quickBox.classList.toggle('d-none'); if (!quickBox.classList.contains('d-none') && quickName) quickName.focus(); }
+                });
+                quickCancel?.addEventListener('click', () => {
+                    if (quickBox) quickBox.classList.add('d-none');
+                    if (quickName) quickName.value = '';
+                    if (quickStatus) quickStatus.textContent = '';
+                });
+                quickSave?.addEventListener('click', async () => {
+                    const name = String(quickName?.value || '').trim();
+                    if (!name) { if (quickStatus) { quickStatus.className = 'small mt-1 text-danger'; quickStatus.textContent = 'Enter a zone name.'; } return; }
+                    const run = async () => {
+                        const popIdVal = popSel && popSel.value ? Number(popSel.value) : null;
+                        const resp = await fetch('/api/zones', {
+                            method: 'POST', credentials: 'include',
+                            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                            body: JSON.stringify({ name, pop_id: popIdVal })
+                        });
+                        const data = await resp.json();
+                        if (!resp.ok || data.success === false || !data.zone) throw new Error(data.message || 'Unable to create zone.');
+                        window.invalidateCustomerZonesCache();
+                        await ensureCustomerZoneOptions();
+                        renderCustomerZoneOptions(String(data.zone.id), popSel ? popSel.value : '');
+                        const areaInput = document.getElementById('areaZone');
+                        if (areaInput && !areaInput.value.trim()) areaInput.value = data.zone.name;
+                        if (quickName) quickName.value = '';
+                        if (quickStatus) { quickStatus.className = 'small mt-1 text-success'; quickStatus.textContent = 'Zone "' + data.zone.name + '" added & selected.'; }
+                        setTimeout(() => { if (quickBox) quickBox.classList.add('d-none'); if (quickStatus) quickStatus.textContent = ''; }, 900);
+                    };
+                    try {
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(quickSave, run, { busyLabel: 'Adding…' });
+                        else await run();
+                    } catch (err) {
+                        if (quickStatus) { quickStatus.className = 'small mt-1 text-danger'; quickStatus.textContent = err.message || 'Unable to add zone.'; }
+                    }
+                });
+            }
+        }
+
         async function loadCustomerPopOptions(selectedId, isEdit) {
             const adminControls = document.getElementById('customerPopAdminControls');
             const resellerView = document.getElementById('customerPopResellerView');
@@ -8137,8 +8292,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 await ensureCustomerPopOptions();
                 renderCustomerPopOptions(selectedId, isEdit);
                 if (!document.getElementById('customerPopStatus')?.classList.contains('text-danger')) {
-                    setCustomerPopStatus(isEdit ? 'Current customer POP loaded. Review before changing.' : 'Reseller-owned POPs loaded. Choose one to assign; leave empty for the core/direct default.', 'success');
+                    setCustomerPopStatus(isEdit ? 'Current customer POP loaded. Review before changing.' : 'Active POPs loaded. Choose one to assign; leave empty for the core/direct default.', 'success');
                 }
+                if (!isEdit) void loadCustomerZoneOptions('', selectedId || '');
                 return true;
             } catch (error) {
                 const select = document.getElementById('customerPopSelect');
@@ -8195,6 +8351,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
 
                 const payload = {
                     ...(isCustomerAdmin && String(valueOf('customerPopSelect')).trim() && (!editId || String(valueOf('customerPopSelect')).trim() !== String(document.getElementById('customerPopSelect')?.dataset.initialValue || '').trim()) ? { pop_id: String(valueOf('customerPopSelect')).trim() } : {}),
+                    ...(document.getElementById('customerZoneSelect') ? { zone_id: String(valueOf('customerZoneSelect')).trim() || null } : {}),
                     name: String(valueOf('fullName')).trim(),
                     fullName: String(valueOf('fullName')).trim(),
                     phone: String(valueOf('phoneNumber')).trim(),
