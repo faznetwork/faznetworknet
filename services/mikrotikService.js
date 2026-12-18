@@ -845,16 +845,20 @@ class MikroTikService {
         ? "EXP: " + expiryDate
         : expiryFromComment ? "EXP: " + expiryFromComment : "";
       const callerId = this._str(customer.callerId || customer.caller_id || customer.macAddress || customer.mac_address).trim();
+      const rawStaticIp = this._str(customer.staticIp || customer.static_ip || customer.remoteAddress || customer.remote_address).trim();
+      const staticIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(rawStaticIp) ? rawStaticIp : "";
       const paramsForSecret = current => this._writeParams({
         ...(current && this._str(current.name).trim() !== username ? {name: username} : {}),
         password,
         profile,
+        ...(staticIp ? {"remote-address": staticIp} : {}),
         "caller-id": callerId || undefined,
         comment: canonicalComment,
         disabled: customer.disabled ? "yes" : "no"
       });
       const addCommand = ["/ppp/secret/add", ...this._writeParams({
         name: username, password, service: "pppoe", profile,
+        ...(staticIp ? {"remote-address": staticIp} : {}),
         "caller-id": callerId || undefined, comment: canonicalComment,
         disabled: customer.disabled ? "yes" : "no"
       })];
@@ -2753,14 +2757,40 @@ class MikroTikService {
       const vlansRaw = await safe("/interface/vlan/print", "vlans");
       const bridgesRaw = await safe("/interface/bridge/print", "bridges");
       const bridgePortsRaw = await safe("/interface/bridge/port/print", "bridge-ports");
+      const ipAddressesRaw = await safe("/ip/address/print", "ip-addresses");
+      const dhcpServersRaw = await safe("/ip/dhcp-server/print", "dhcp-servers");
+      const dhcpNetworksRaw = await safe("/ip/dhcp-server/network/print", "dhcp-networks");
+      const interfaceListsRaw = await safe("/interface/list/print", "interface-lists");
+      const interfaceListMembersRaw = await safe("/interface/list/member/print", "interface-list-members");
       const pppoeServersRaw = await safe("/interface/pppoe-server/server/print", "pppoe-servers");
       const pppProfilesRaw = await safe("/ppp/profile/print", "ppp-profiles");
       const hotspotServersRaw = await safe("/ip/hotspot/print", "hotspot-servers");
       const hotspotProfilesRaw = await safe("/ip/hotspot/profile/print", "hotspot-server-profiles");
+      const hotspotUserProfilesRaw = await safe("/ip/hotspot/user/profile/print", "hotspot-user-profiles");
+      const hotspotWalledGardenRaw = await safe("/ip/hotspot/walled-garden/print", "hotspot-walled-garden");
       const ipPoolsRaw = await safe("/ip/pool/print", "ip-pools");
+      const servicesRaw = await safe("/ip/service/print", "ip-services");
       const fwFilterRaw = await safe("/ip/firewall/filter/print", "firewall-filter");
       const fwNatRaw = await safe("/ip/firewall/nat/print", "firewall-nat");
       const fwMangleRaw = await safe("/ip/firewall/mangle/print", "firewall-mangle");
+
+      const managedServiceNames = new Set(["api", "api-ssl", "winbox", "ssh", "www", "www-ssl", "ftp", "telnet"]);
+      const seenServiceKeys = new Set();
+      const mappedServices = [];
+      for (const s of servicesRaw) {
+        const name = this._str(s.name).trim().toLowerCase();
+        const port = Number(s.port);
+        if (!managedServiceNames.has(name) || !Number.isInteger(port) || port < 1 || port > 65535) continue;
+        const key = `${name}:${port}`;
+        if (seenServiceKeys.has(key)) continue;
+        seenServiceKeys.add(key);
+        mappedServices.push({
+          name,
+          port,
+          disabled: this._bool(s.disabled),
+          address: this._str(s.address)
+        });
+      }
 
       return {
         interfaces: interfacesRaw.map(i => ({
@@ -2847,6 +2877,59 @@ class MikroTikService {
           ranges: this._str(p.ranges),
           nextPool: this._str(p["next-pool"])
         })).filter(p => p.name),
+        ipAddresses: ipAddressesRaw.filter(a => !this._bool(a.dynamic)).map(a => ({
+          id: this._str(a[".id"]),
+          address: this._str(a.address),
+          network: this._str(a.network),
+          interface: this._str(a.interface),
+          disabled: this._bool(a.disabled),
+          dynamic: false,
+          comment: this._str(a.comment)
+        })).filter(a => a.address && a.interface),
+        dhcpServers: dhcpServersRaw.map(d => ({
+          id: this._str(d[".id"]),
+          name: this._str(d.name),
+          interface: this._str(d.interface),
+          addressPool: this._str(d["address-pool"]),
+          leaseTime: this._str(d["lease-time"]),
+          disabled: this._bool(d.disabled),
+          comment: this._str(d.comment)
+        })).filter(d => d.name),
+        dhcpNetworks: dhcpNetworksRaw.map(n => ({
+          id: this._str(n[".id"]),
+          address: this._str(n.address),
+          gateway: this._str(n.gateway),
+          dnsServer: this._str(n["dns-server"]),
+          comment: this._str(n.comment)
+        })).filter(n => n.address),
+        interfaceLists: interfaceListsRaw.filter(l => !this._bool(l.builtin) && !this._bool(l.dynamic)).map(l => ({
+          id: this._str(l[".id"]),
+          name: this._str(l.name),
+          comment: this._str(l.comment)
+        })).filter(l => l.name),
+        interfaceListMembers: interfaceListMembersRaw.filter(m => !this._bool(m.dynamic)).map(m => ({
+          id: this._str(m[".id"]),
+          list: this._str(m.list),
+          interface: this._str(m.interface),
+          disabled: this._bool(m.disabled)
+        })).filter(m => m.list && m.interface),
+        hotspotUserProfiles: hotspotUserProfilesRaw.map(up => ({
+          id: this._str(up[".id"]),
+          name: this._str(up.name),
+          addressPool: this._str(up["address-pool"]),
+          rateLimit: this._str(up["rate-limit"]),
+          sharedUsers: this._str(up["shared-users"]),
+          keepaliveTimeout: this._str(up["keepalive-timeout"])
+        })).filter(up => up.name),
+        hotspotWalledGarden: hotspotWalledGardenRaw.filter(w => !this._bool(w.dynamic)).map(w => ({
+          id: this._str(w[".id"]),
+          dstHost: this._str(w["dst-host"]),
+          dstPort: this._str(w["dst-port"]),
+          action: this._str(w.action || "allow"),
+          comment: this._str(w.comment),
+          disabled: this._bool(w.disabled)
+        })).filter(w => w.dstHost || w.dstPort),
+        services: mappedServices,
         firewall: {
           filter: fwFilterRaw.map((item, idx) => this._mapFirewallRule(item, idx, "filter")),
           nat: fwNatRaw.map((item, idx) => this._mapFirewallRule(item, idx, "nat")),

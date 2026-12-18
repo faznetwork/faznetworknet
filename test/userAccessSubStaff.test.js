@@ -39,7 +39,7 @@ test('HR employees cross-link to panel login by email with Invite as Sub-Staff',
 test('Sub-Staff invite focus button + cache buster', () => {
   const admin = read('views/admin.ejs');
   assert.ok(admin.includes('id="rbacInviteFocusBtn"'));
-  assert.ok(admin.includes('admin-app.js?v=mikrotik-cards-20261218'));
+  assert.ok(admin.includes('admin-app.js?v=mikrotik-resilience-20261218'));
   const app = read('public/js/admin-app.js');
   assert.ok(app.includes("'Invite / Create Sub-Staff'"));
 });

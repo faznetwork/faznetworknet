@@ -3,6 +3,7 @@
 const db = require('../db');
 const tenantContext = require('./tenantContext');
 const mikrotikService = require('./mikrotikService');
+const topologyMapService = require('./routerTopologyMapService');
 
 const TELEMETRY_TTL_MS = 15 * 1000;
 const telemetryMemoryCache = new Map(); // key: `${tenantId}:${routerId}` -> { at, telemetry }
@@ -45,6 +46,27 @@ function portMatchesSet(portSpec, portSet) {
   return false;
 }
 
+function collectProtectedMgmtPorts(routerMeta = {}) {
+  const mgmtPorts = new Set(PROTECTED_MGMT_PORTS);
+  const customApiPort = Number(routerMeta?.api_port ?? routerMeta?.apiPort);
+  if (Number.isInteger(customApiPort) && customApiPort >= 1 && customApiPort <= 65535) {
+    mgmtPorts.add(customApiPort);
+  }
+  const services = Array.isArray(routerMeta?.services)
+    ? routerMeta.services
+    : (Array.isArray(routerMeta?.resource_cache_json?.services) ? routerMeta.resource_cache_json.services : []);
+  const mgmtServiceNames = new Set(['api', 'api-ssl', 'winbox', 'ssh']);
+  for (const svc of services) {
+    if (!svc || svc.disabled) continue;
+    const name = String(svc.name || '').trim().toLowerCase();
+    const port = Number(svc.port);
+    if (mgmtServiceNames.has(name) && Number.isInteger(port) && port >= 1 && port <= 65535) {
+      mgmtPorts.add(port);
+    }
+  }
+  return mgmtPorts;
+}
+
 function classifyFirewallRuleProtection(rule, routerMeta = {}, allRulesInTable = []) {
   if (!rule || typeof rule !== 'object') return { protected: false, reasons: [] };
   const reasons = [];
@@ -64,11 +86,7 @@ function classifyFirewallRuleProtection(rule, routerMeta = {}, allRulesInTable =
   const dstPort = String(rule.dstPort || rule['dst-port'] || '');
   const toPorts = String(rule.toPorts || rule['to-ports'] || '');
 
-  const mgmtPorts = new Set(PROTECTED_MGMT_PORTS);
-  const customApiPort = Number(routerMeta?.api_port ?? routerMeta?.apiPort);
-  if (Number.isInteger(customApiPort) && customApiPort >= 1 && customApiPort <= 65535) {
-    mgmtPorts.add(customApiPort);
-  }
+  const mgmtPorts = collectProtectedMgmtPorts(routerMeta);
 
   if (table === 'filter' || table === 'nat') {
     if (portMatchesSet(dstPort, mgmtPorts) || portMatchesSet(toPorts, mgmtPorts)) {
@@ -139,9 +157,7 @@ function assertFirewallRuleAddSafe(table, ruleInput, existingRules = [], routerM
   const cutIndex = placeBeforeId ? list.findIndex(r => String(r.id) === placeBeforeId) : list.length;
   const rulesAbove = cutIndex >= 0 ? list.slice(0, cutIndex) : list;
 
-  const mgmtPorts = new Set([8728, 8729, 8291]);
-  const customApiPort = Number(routerMeta?.api_port ?? routerMeta?.apiPort);
-  if (Number.isInteger(customApiPort) && customApiPort >= 1 && customApiPort <= 65535) mgmtPorts.add(customApiPort);
+  const mgmtPorts = collectProtectedMgmtPorts(routerMeta);
 
   const hasMgmtAcceptAbove = rulesAbove.some(r => {
     if (r.disabled || String(r.chain || '').toLowerCase() !== 'input') return false;
@@ -225,11 +241,19 @@ function emptyResourceShape() {
     vlans: [],
     bridges: [],
     bridgePorts: [],
+    ipAddresses: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    interfaceLists: [],
+    interfaceListMembers: [],
     pppoeServers: [],
     pppProfiles: [],
     hotspotServers: [],
     hotspotServerProfiles: [],
+    hotspotUserProfiles: [],
+    hotspotWalledGarden: [],
     ipPools: [],
+    services: [],
     firewall: { filter: [], nat: [], mangle: [] },
     warnings: [],
     syncedAt: null
@@ -244,11 +268,19 @@ function normalizeCachedResources(raw) {
     vlans: Array.isArray(raw.vlans) ? raw.vlans : [],
     bridges: Array.isArray(raw.bridges) ? raw.bridges : [],
     bridgePorts: Array.isArray(raw.bridgePorts) ? raw.bridgePorts : [],
+    ipAddresses: Array.isArray(raw.ipAddresses) ? raw.ipAddresses : [],
+    dhcpServers: Array.isArray(raw.dhcpServers) ? raw.dhcpServers : [],
+    dhcpNetworks: Array.isArray(raw.dhcpNetworks) ? raw.dhcpNetworks : [],
+    interfaceLists: Array.isArray(raw.interfaceLists) ? raw.interfaceLists : [],
+    interfaceListMembers: Array.isArray(raw.interfaceListMembers) ? raw.interfaceListMembers : [],
     pppoeServers: Array.isArray(raw.pppoeServers) ? raw.pppoeServers : [],
     pppProfiles: Array.isArray(raw.pppProfiles) ? raw.pppProfiles : [],
     hotspotServers: Array.isArray(raw.hotspotServers) ? raw.hotspotServers : [],
     hotspotServerProfiles: Array.isArray(raw.hotspotServerProfiles) ? raw.hotspotServerProfiles : [],
+    hotspotUserProfiles: Array.isArray(raw.hotspotUserProfiles) ? raw.hotspotUserProfiles : [],
+    hotspotWalledGarden: Array.isArray(raw.hotspotWalledGarden) ? raw.hotspotWalledGarden : [],
     ipPools: Array.isArray(raw.ipPools) ? raw.ipPools : [],
+    services: Array.isArray(raw.services) ? raw.services : [],
     firewall: {
       filter: Array.isArray(raw.firewall?.filter) ? raw.firewall.filter : [],
       nat: Array.isArray(raw.firewall?.nat) ? raw.firewall.nat : [],
@@ -261,10 +293,11 @@ function normalizeCachedResources(raw) {
 
 function annotateFirewallRules(resources, routerMeta) {
   const out = normalizeCachedResources(resources);
+  const enrichedMeta = { ...(routerMeta || {}), services: out.services };
   for (const tbl of ['filter', 'nat', 'mangle']) {
     const list = out.firewall[tbl];
     out.firewall[tbl] = list.map(rule => {
-      const guard = classifyFirewallRuleProtection(rule, routerMeta, list);
+      const guard = classifyFirewallRuleProtection(rule, enrichedMeta, list);
       return {
         ...rule,
         protected: guard.protected,
@@ -321,9 +354,11 @@ async function getCachedResources({ tenantId, routerId = null, refresh = false }
   const hasCache = Boolean(router.resource_cached_at || existing.syncedAt);
 
   if (!refresh && hasCache) {
+    const annotated = annotateFirewallRules(existing, router);
     return {
       router: sanitizeRouterSummary(router),
-      resources: annotateFirewallRules(existing, router),
+      resources: annotated,
+      topology: topologyMapService.buildTopologyMap(annotated),
       cached: true,
       offline: false,
       cachedAt: router.resource_cached_at || existing.syncedAt || null
@@ -334,17 +369,21 @@ async function getCachedResources({ tenantId, routerId = null, refresh = false }
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
     const live = await runtime.collectManageableResources({ operationTimeoutMs: 25000, handshakeTimeoutMs: 12000 });
     await persistResourceCache(router.tenant_id, router.id, live);
+    const annotated = annotateFirewallRules(live, router);
     return {
       router: sanitizeRouterSummary({ ...router, status: 'online' }),
-      resources: annotateFirewallRules(live, router),
+      resources: annotated,
+      topology: topologyMapService.buildTopologyMap(annotated),
       cached: false,
       offline: false,
       cachedAt: live.syncedAt
     };
   } catch (error) {
+    const annotated = annotateFirewallRules(existing, router);
     return {
       router: sanitizeRouterSummary(router),
-      resources: annotateFirewallRules(existing, router),
+      resources: annotated,
+      topology: topologyMapService.buildTopologyMap(annotated),
       cached: true,
       offline: true,
       cachedAt: router.resource_cached_at || existing.syncedAt || null,
@@ -358,9 +397,11 @@ async function syncAndCacheResources({ tenantId, routerId }) {
   const runtime = await mikrotikService.runtimePool.getRuntime(router);
   const live = await runtime.collectManageableResources({ operationTimeoutMs: 30000, handshakeTimeoutMs: 15000 });
   await persistResourceCache(router.tenant_id, router.id, live);
+  const annotated = annotateFirewallRules(live, router);
   return {
     router: sanitizeRouterSummary({ ...router, status: 'online' }),
-    resources: annotateFirewallRules(live, router),
+    resources: annotated,
+    topology: topologyMapService.buildTopologyMap(annotated),
     cached: false,
     offline: false,
     cachedAt: live.syncedAt
@@ -447,6 +488,7 @@ async function logNetworkAudit(req, action, details) {
 module.exports = {
   TELEMETRY_TTL_MS,
   PROTECTED_MGMT_PORTS,
+  collectProtectedMgmtPorts,
   parseTenantId,
   parseRouterId,
   classifyFirewallRuleProtection,

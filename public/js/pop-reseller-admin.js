@@ -1892,7 +1892,59 @@
     const hotspotServers = Array.isArray(data && data.hotspotServers) ? data.hotspotServers : [];
     const vlans = Array.isArray(data && data.vlans) ? data.vlans : [];
     const ipPools = Array.isArray(data && data.ipPools) ? data.ipPools : [];
+    const topology = (data && data.topology && typeof data.topology === 'object') ? data.topology : null;
     state.ipPools = ipPools;
+    state.routerTopology = topology;
+
+    let topoWarnEl = form && form.querySelector('#fprPopTopologyWarn');
+    if (!topoWarnEl && statusEl && statusEl.parentNode) {
+      topoWarnEl = document.createElement('div');
+      topoWarnEl.id = 'fprPopTopologyWarn';
+      topoWarnEl.className = 'alert alert-warning py-2 px-3 small mt-2 d-none';
+      statusEl.parentNode.insertBefore(topoWarnEl, statusEl.nextSibling);
+    }
+
+    const evaluatePopTopologyGuard = function () {
+      if (!topoWarnEl) return;
+      if (!topology) { topoWarnEl.classList.add('d-none'); topoWarnEl.innerHTML = ''; return; }
+      const warnings = [];
+      const chosenPppoe = String(pppoeSelect && pppoeSelect.value || '').trim().toLowerCase();
+      const chosenHs = String(hsSelect && hsSelect.value || '').trim().toLowerCase();
+      const chosenVlan = String(vlanSelect && vlanSelect.value || '').trim();
+      const chosenPppoePool = String(pppoePoolSelect && pppoePoolSelect.value || '').trim().toLowerCase();
+      const chosenHsPool = String(hsPoolSelect && hsPoolSelect.value || '').trim().toLowerCase();
+
+      if (chosenPppoe) {
+        const srv = (topology.pppoeServers || []).find(function (s) { return String(s.serviceName || '').toLowerCase() === chosenPppoe; });
+        if (srv) {
+          if (chosenVlan && srv.vlanId && String(srv.vlanId) !== chosenVlan) {
+            warnings.push('PPPoE server "' + srv.serviceName + '" runs on VLAN ' + srv.vlanId + ' (' + srv.vlanName + '), which conflicts with selected VLAN ' + chosenVlan + '.');
+          }
+          if (chosenPppoePool && Array.isArray(srv.suggestedPools) && srv.suggestedPools.length && !srv.suggestedPools.some(function (p) { return String(p).toLowerCase() === chosenPppoePool; })) {
+            warnings.push('Selected PPPoE pool "' + pppoePoolSelect.value + '" is not bound to PPP profiles on this router (expected: ' + srv.suggestedPools.join(', ') + ').');
+          }
+        }
+      }
+      if (chosenHs && chosenHs !== 'all') {
+        const hs = (topology.hotspotServers || []).find(function (h) { return String(h.name || '').toLowerCase() === chosenHs; });
+        if (hs) {
+          if (chosenVlan && hs.vlanId && String(hs.vlanId) !== chosenVlan) {
+            warnings.push('Hotspot server "' + hs.name + '" runs on VLAN ' + hs.vlanId + ' (' + hs.vlanName + '), which conflicts with selected VLAN ' + chosenVlan + '.');
+          }
+          if (chosenHsPool && hs.suggestedPool && String(hs.suggestedPool).toLowerCase() !== chosenHsPool) {
+            warnings.push('Hotspot server "' + hs.name + '" uses pool "' + hs.suggestedPool + '", which differs from selected pool "' + hsPoolSelect.value + '".');
+          }
+        }
+      }
+      if (warnings.length) {
+        topoWarnEl.classList.remove('d-none');
+        topoWarnEl.innerHTML = '<div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Topology Mismatch Warning</div>' +
+          warnings.map(function (w) { return '<div>• ' + escapeHtml(w) + '</div>'; }).join('');
+      } else {
+        topoWarnEl.classList.add('d-none');
+        topoWarnEl.innerHTML = '';
+      }
+    };
 
     if (pppoeSelect) {
       pppoeSelect.innerHTML = '<option value="">Shared server (none)</option>';
@@ -1909,7 +1961,23 @@
         const chosen = pppoeSelect.options[pppoeSelect.selectedIndex];
         const derived = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
         if (pppoeIface) pppoeIface.value = derived;
-        if (pppoeIfaceHint) pppoeIfaceHint.textContent = derived ? ('Bound interface: ' + derived) : 'Interface auto-derived from the selected PPPoE server.';
+        const match = topology && (topology.pppoeServers || []).find(function (s) { return String(s.serviceName || '').toLowerCase() === String(pppoeSelect.value || '').toLowerCase(); });
+        if (match) {
+          if (vlanSelect && match.vlanId && (!vlanSelect.value || vlanSelect.dataset.autoMatched === '1')) {
+            ensureSelectOption(vlanSelect, String(match.vlanId), 'VLAN ' + match.vlanId + (match.vlanName ? ' — ' + match.vlanName : ''));
+            vlanSelect.dataset.autoMatched = '1';
+          }
+          if (pppoePoolSelect && match.suggestedPool && (!pppoePoolSelect.value || pppoePoolSelect.dataset.autoMatched === '1')) {
+            ensureSelectOption(pppoePoolSelect, match.suggestedPool, match.suggestedPool);
+            pppoePoolSelect.dataset.autoMatched = '1';
+          }
+        }
+        if (pppoeIfaceHint) {
+          pppoeIfaceHint.textContent = derived
+            ? ('Bound interface: ' + derived + (match && match.suggestedPool ? (' · Matched pool: ' + match.suggestedPool) : ''))
+            : 'Interface auto-derived from the selected PPPoE server.';
+        }
+        evaluatePopTopologyGuard();
       };
     }
 
@@ -1927,6 +1995,18 @@
       hsSelect.onchange = function () {
         const chosen = hsSelect.options[hsSelect.selectedIndex];
         if (hsIface) hsIface.value = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
+        const match = topology && (topology.hotspotServers || []).find(function (h) { return String(h.name || '').toLowerCase() === String(hsSelect.value || '').toLowerCase(); });
+        if (match) {
+          if (vlanSelect && match.vlanId && (!vlanSelect.value || vlanSelect.dataset.autoMatched === '1')) {
+            ensureSelectOption(vlanSelect, String(match.vlanId), 'VLAN ' + match.vlanId + (match.vlanName ? ' — ' + match.vlanName : ''));
+            vlanSelect.dataset.autoMatched = '1';
+          }
+          if (hsPoolSelect && match.suggestedPool && (!hsPoolSelect.value || hsPoolSelect.dataset.autoMatched === '1')) {
+            ensureSelectOption(hsPoolSelect, match.suggestedPool, match.suggestedPool);
+            hsPoolSelect.dataset.autoMatched = '1';
+          }
+        }
+        evaluatePopTopologyGuard();
       };
     }
 
@@ -1943,6 +2023,7 @@
         vlanSelect.appendChild(opt);
       });
       ensureSelectOption(vlanSelect, curVlan, curVlan ? ('VLAN ' + curVlan + ' (current)') : '');
+      vlanSelect.onchange = function () { delete vlanSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
     }
 
     if (pppoePoolSelect) {
@@ -1955,6 +2036,7 @@
       });
       ensureSelectOption(pppoePoolSelect, curPppoePool, curPppoePool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
       pppoePoolSelect.disabled = !form.elements.pppoe_enabled.checked;
+      pppoePoolSelect.onchange = function () { delete pppoePoolSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
     }
 
     if (hsPoolSelect) {
@@ -1967,7 +2049,9 @@
       });
       ensureSelectOption(hsPoolSelect, curHsPool, curHsPool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
       hsPoolSelect.disabled = !form.elements.hotspot_enabled.checked;
+      hsPoolSelect.onchange = function () { delete hsPoolSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
     }
+    evaluatePopTopologyGuard();
 
     if (statusEl) {
       if (data && data.offline) {

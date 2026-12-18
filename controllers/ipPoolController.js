@@ -155,6 +155,16 @@ async function list(req,res){
     }catch(routerError){
       console.warn("[IP POOL list warning]: live allocation data unavailable, showing saved pools:",routerError.message||routerError);
     }
+    let topologyByPool = new Map();
+    try {
+      const routerRes = await db.query(
+        "SELECT COALESCE(to_jsonb(router_devices)->'resource_cache_json', '{}'::jsonb) AS cache FROM router_devices ORDER BY is_active DESC, id ASC LIMIT 1"
+      );
+      const cached = routerRes.rows?.[0]?.cache || {};
+      const topologyMapService = require("../services/routerTopologyMapService");
+      const topo = topologyMapService.buildTopologyMap(cached, { panelPools: metadata });
+      topologyByPool = new Map((topo.pools || []).map((pm) => [String(pm.name || "").toLowerCase(), pm]));
+    } catch (_) {}
     const pools=metadata.filter(row=>!/^default(?:[-_].*)?$/i.test(String(row.name||"").trim())).map(row=>{
       // Derive the subnet/gateway from the ranges when the saved row lacks
       // them (only when the range exactly fills one CIDR block's usable
@@ -167,7 +177,27 @@ async function list(req,res){
           if(!localAddress)localAddress=derived.localAddress;
         }
       }
-      return {id:String(row.name||""),pool_id:row.id,name:row.name,auto_assign_static_ip:row.auto_assign_static_ip===true,ranges:row.ranges,nextPool:row.next_pool||"",localAddress,subnet,deviceName:row.device_name||"",metaSource:"name",allocations:usageByPool.get(String(row.name||"").toLowerCase())||[]};
+      const topoMatch = topologyByPool.get(String(row.name||"").toLowerCase()) || null;
+      return {
+        id:String(row.name||""),
+        pool_id:row.id,
+        name:row.name,
+        auto_assign_static_ip:row.auto_assign_static_ip===true,
+        ranges:row.ranges,
+        nextPool:row.next_pool||"",
+        localAddress,
+        subnet,
+        deviceName:row.device_name||"",
+        metaSource:"name",
+        allocations:usageByPool.get(String(row.name||"").toLowerCase())||[],
+        topology: topoMatch ? {
+          serviceRole: topoMatch.serviceRole,
+          summaryChip: topoMatch.summaryChip,
+          vlans: topoMatch.vlans,
+          overlaps: topoMatch.overlaps,
+          mismatches: topoMatch.mismatches
+        } : null
+      };
     });
     return res.json(pools);
   }catch(error){return errorResponse(res,error);}
@@ -272,7 +302,12 @@ async function remove(req,res){
 async function syncPanelToMikrotik(req,res){
   try{
     const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
-    const saved=await db.query("SELECT name,ranges,next_pool FROM ip_pools WHERE lower(COALESCE(device_name,''))=lower($1) ORDER BY name ASC",[device]);
+    let saved=await db.query("SELECT name,ranges,next_pool FROM ip_pools WHERE lower(COALESCE(device_name,''))=lower($1) ORDER BY name ASC",[device]);
+    if(!saved.rows?.length){
+      // Fresh / replacement MikroTik often has a different identity (e.g. "MikroTik").
+      // Fall back to all tenant-scoped ip_pools instead of failing with 409.
+      saved=await db.query("SELECT name,ranges,next_pool FROM ip_pools ORDER BY name ASC");
+    }
     if(!saved.rows?.length)return res.status(409).json({success:false,message:"No IP pools saved in the panel for this MikroTik. Save each pool from the panel first, then sync again."});
     const live=await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
     const liveByName=new Map((live||[]).map(item=>[String(item.name||"").toLowerCase(),item]));

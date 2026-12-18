@@ -522,6 +522,8 @@ async function routerResources(req, res) {
       if (!poolMap.has(name.toLowerCase())) poolMap.set(name.toLowerCase(), { name, ranges: String(p.ranges || '') });
     }
 
+    const topologyService = require('../services/routerTopologyMapService');
+    const topology = topologyService.buildTopologyMap(r, { panelPools: [...poolMap.values()] });
     return res.set('Cache-Control', 'no-store').json({
       success: true,
       router: cachedBundle.router,
@@ -532,7 +534,8 @@ async function routerResources(req, res) {
       pppoeServers: (Array.isArray(r.pppoeServers) ? r.pppoeServers : []).filter(s => s && s.serviceName),
       hotspotServers: (Array.isArray(r.hotspotServers) ? r.hotspotServers : []).filter(h => h && h.name),
       vlans: (Array.isArray(r.vlans) ? r.vlans : []).filter(v => v && Number(v.vlanId) >= 1 && Number(v.vlanId) <= 4094),
-      ipPools: [...poolMap.values()].sort((a, b) => a.name.localeCompare(b.name))
+      ipPools: [...poolMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      topology
     });
   } catch (error) {
     return fail(res, error, 'Router resources');

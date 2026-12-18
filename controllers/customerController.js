@@ -884,7 +884,7 @@ async function syncPanelCustomersToMikroTik(req,res){
     // This is an explicit admin push from the current Billing Panel records.
     // Tombstoned usernames are excluded defensively, even if a damaged database
     // somehow contains both a current customer row and a deletion tombstone.
-    const result=await db.query(`SELECT c.id,c.username,c.password,c.profile,c.full_name,c.phone,c.router_mac,c.expiration_date,c.remarks,c.status,c.billing_expiry_override,c.fup_throttled,c.fup_active_profile,u.disabled AS router_disabled,u.caller_id AS stored_caller_id
+    const result=await db.query(`SELECT c.id,c.username,c.password,c.profile,c.static_ip,c.full_name,c.phone,c.router_mac,c.expiration_date,c.remarks,c.status,c.billing_expiry_override,c.fup_throttled,c.fup_active_profile,u.disabled AS router_disabled,u.caller_id AS stored_caller_id
       FROM customers c
       LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(c.username)
       WHERE c.username IS NOT NULL AND BTRIM(c.username)<>''
@@ -910,6 +910,7 @@ async function syncPanelCustomersToMikroTik(req,res){
       const finalStatus=expired?"expired":(disabled?"suspended":dateStatus(expiry));
       return {
         id:customer.id,username,password:customer.password||"",profile,comment,disabled,
+        staticIp:clean(customer.static_ip,64),
         callerId:clean(customer.router_mac||customer.stored_caller_id,100),
         phone:formatBdPhoneNumber(customer.phone)==="—"?"":formatBdPhoneNumber(customer.phone),
         expirationDate:expiry,finalStatus

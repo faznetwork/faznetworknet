@@ -37,8 +37,21 @@ function diffLines(prevText, nextText) {
   return { addedCount: added.length, removedCount: removed.length, diffText: text };
 }
 
-async function recordHistory({ tenantId = tenantContext.getCurrentTenantId(), deviceId, backupId = null, prevText = "", prevHash = null, nextText = "", query = db.query.bind(db) } = {}) {
-  const tid = Number(tenantId) || 1;
+function requireTenantId(tenantId) {
+  const tid = tenantContext.parseValidTenantId(
+    tenantId !== undefined ? tenantId : tenantContext.getTenantContext()?.tenantId
+  );
+  if (!tid) {
+    throw Object.assign(new Error("Valid tenant_id is required for router config history."), {
+      statusCode: 400,
+      code: "TENANT_REQUIRED"
+    });
+  }
+  return tid;
+}
+
+async function recordHistory({ tenantId, deviceId, backupId = null, prevText = "", prevHash = null, nextText = "", query = db.query.bind(db) } = {}) {
+  const tid = requireTenantId(tenantId);
   const hash = sha256(nextText);
   const { addedCount, removedCount, diffText } = diffLines(prevText, nextText);
   const res = await query(
@@ -51,21 +64,23 @@ async function recordHistory({ tenantId = tenantContext.getCurrentTenantId(), de
   return res.rows?.[0] || null;
 }
 
-async function listHistory(deviceId, { limit = 30, query = db.query.bind(db), tenantId = tenantContext.getCurrentTenantId() } = {}) {
+async function listHistory(deviceId, { limit = 30, query = db.query.bind(db), tenantId } = {}) {
+  const tid = requireTenantId(tenantId);
   const res = await query(
     `SELECT id, device_id, backup_id, hash, prev_hash, size_bytes, added_lines, removed_lines, created_at
        FROM router_config_history WHERE device_id = $1 AND tenant_id = $2
       ORDER BY created_at DESC, id DESC LIMIT $3`,
-    [deviceId, Number(tenantId) || 1, Math.min(100, Math.max(1, Number(limit) || 30))]
+    [deviceId, tid, Math.min(100, Math.max(1, Number(limit) || 30))]
   );
   return res.rows || [];
 }
 
-async function getHistoryDiff(historyId, { query = db.query.bind(db), tenantId = tenantContext.getCurrentTenantId() } = {}) {
+async function getHistoryDiff(historyId, { query = db.query.bind(db), tenantId } = {}) {
+  const tid = requireTenantId(tenantId);
   const res = await query(
     `SELECT id, device_id, backup_id, hash, prev_hash, size_bytes, added_lines, removed_lines, diff_encrypted, created_at
        FROM router_config_history WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
-    [historyId, Number(tenantId) || 1]
+    [historyId, tid]
   );
   const row = res.rows?.[0];
   if (!row) return null;

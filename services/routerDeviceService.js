@@ -126,6 +126,212 @@ function decodeSentences(buffer) {
   return { sentences, remaining: buffer.subarray(offset) };
 }
 
+function decodeRawSentences(buffer) {
+  const sentences = [];
+  let offset = 0;
+  let words = [];
+  let sentenceStart = 0;
+  while (offset < buffer.length) {
+    const decoded = decodeLength(buffer, offset);
+    if (!decoded) {
+      offset = sentenceStart;
+      break;
+    }
+    offset += decoded.bytes;
+    if (decoded.length === 0) {
+      if (words.length > 0) sentences.push(words);
+      words = [];
+      sentenceStart = offset;
+      continue;
+    }
+    if (offset + decoded.length > buffer.length) {
+      offset = sentenceStart;
+      break;
+    }
+    words.push(Buffer.from(buffer.subarray(offset, offset + decoded.length)));
+    offset += decoded.length;
+  }
+  if (words.length > 0) offset = sentenceStart;
+  return { sentences, remaining: buffer.subarray(offset) };
+}
+
+const DATA_WORD_PREFIX = Buffer.from('=data=');
+const DEFAULT_FILE_CHUNK_SIZE = 32768;
+const DEFAULT_MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+
+function resolveRouterPassword(router) {
+  if (router && typeof router.password === 'string' && router.password.length > 0) {
+    return router.password;
+  }
+  if (router && router.password_encrypted) {
+    const deviceCredentials = require('./deviceCredentials');
+    return deviceCredentials.decrypt(router.password_encrypted);
+  }
+  return '';
+}
+
+function openRawRouterApiSession(router, { timeoutMs = 45000 } = {}) {
+  const host = String(router?.host || '').trim();
+  const port = Number(router?.api_port ?? router?.port);
+  const username = String(router?.username || '').trim();
+  const password = resolveRouterPassword(router);
+  const useSsl = Boolean(router?.use_ssl);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !username) {
+    return Promise.reject(Object.assign(new Error('Valid router host, API port, and username are required.'), { statusCode: 400, code: 'INVALID_ROUTER_CONFIG' }));
+  }
+
+  return new Promise((resolve, reject) => {
+    let buffer = Buffer.alloc(0);
+    let closed = false;
+    let connected = false;
+    let pending = null;
+
+    const sock = useSsl
+      ? tls.connect({ host, port, rejectUnauthorized: false, servername: net.isIP(host) ? undefined : host })
+      : net.createConnection({ host, port });
+
+    const connectTimer = setTimeout(() => {
+      if (!connected) {
+        const err = Object.assign(new Error('RouterOS raw API connection timed out.'), { code: 'ETIMEDOUT', statusCode: 504 });
+        cleanup(err);
+      }
+    }, Math.min(Math.max(Number(timeoutMs) || 45000, 3000), 60000));
+
+    function cleanup(err) {
+      if (closed) return;
+      closed = true;
+      clearTimeout(connectTimer);
+      if (pending) {
+        const p = pending;
+        pending = null;
+        clearTimeout(p.timer);
+        if (err) p.reject(err);
+      }
+      if (!sock.destroyed) sock.destroy();
+      if (!connected && err) reject(err);
+    }
+
+    function send(words, cmdTimeoutMs = timeoutMs) {
+      if (closed || sock.destroyed) {
+        return Promise.reject(Object.assign(new Error('RouterOS raw API socket is closed.'), { code: 'ECONNRESET' }));
+      }
+      if (pending) {
+        return Promise.reject(Object.assign(new Error('RouterOS raw API session only supports one in-flight command at a time.'), { code: 'EBUSY' }));
+      }
+      return new Promise((res, rej) => {
+        const rows = [];
+        const timer = setTimeout(() => {
+          if (pending && pending.reject === rej) {
+            pending = null;
+            rej(Object.assign(new Error('RouterOS command timed out.'), { code: 'ETIMEDOUT', statusCode: 504 }));
+          }
+        }, Math.min(Math.max(Number(cmdTimeoutMs) || 30000, 2000), 120000));
+        pending = { rows, resolve: res, reject: rej, timer };
+        sock.write(encodeSentence(words));
+      });
+    }
+
+    sock.on('error', (err) => cleanup(err));
+    sock.on('close', () => {
+      if (!closed) cleanup(Object.assign(new Error('RouterOS raw API socket closed unexpectedly.'), { code: 'ECONNRESET' }));
+    });
+    sock.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      const decoded = decodeRawSentences(buffer);
+      buffer = decoded.remaining;
+      for (const words of decoded.sentences) {
+        const type = words[0] ? words[0].toString('utf8') : '';
+        if (!pending) continue;
+        if (type === '!re') {
+          pending.rows.push(words);
+        } else if (type === '!done') {
+          const p = pending;
+          pending = null;
+          clearTimeout(p.timer);
+          p.resolve({ rows: p.rows, done: words });
+        } else if (type === '!trap' || type === '!fatal') {
+          const p = pending;
+          pending = null;
+          clearTimeout(p.timer);
+          const msgWord = words.find((w) => w.subarray(0, 9).equals(Buffer.from('=message=')));
+          const message = msgWord ? msgWord.subarray(9).toString('utf8') : words.map((w) => w.toString('utf8')).join(' ');
+          const err = Object.assign(new Error(message || 'RouterOS API error'), {
+            code: /no such command|bad command name/i.test(message) ? 'FILE_READ_UNSUPPORTED' : (type === '!fatal' ? 'EFATAL' : 'EAPI'),
+            routerMessage: message
+          });
+          p.reject(err);
+        }
+      }
+    });
+
+    sock.once(useSsl ? 'secureConnect' : 'connect', async () => {
+      clearTimeout(connectTimer);
+      try {
+        await send(['/login', '=name=' + username, '=password=' + password], Math.min(timeoutMs, 15000));
+        connected = true;
+        resolve({
+          send,
+          close: () => {
+            closed = true;
+            if (pending) {
+              clearTimeout(pending.timer);
+              pending = null;
+            }
+            if (!sock.destroyed) sock.destroy();
+          }
+        });
+      } catch (err) {
+        cleanup(err);
+      }
+    });
+  });
+}
+
+async function readRouterFileBuffer(router, filename, {
+  chunkSize = DEFAULT_FILE_CHUNK_SIZE,
+  maxBytes = DEFAULT_MAX_BACKUP_BYTES,
+  timeoutMs = 60000,
+  session = null
+} = {}) {
+  const safeName = String(filename || '').trim();
+  if (!safeName) throw Object.assign(new Error('Router filename is required.'), { statusCode: 400 });
+  const safeChunk = Math.max(1024, Math.min(65536, Number(chunkSize) || DEFAULT_FILE_CHUNK_SIZE));
+  const safeMax = Math.max(1024, Number(maxBytes) || DEFAULT_MAX_BACKUP_BYTES);
+  const ownedSession = !session;
+  const api = session || await openRawRouterApiSession(router, { timeoutMs });
+
+  try {
+    const chunks = [];
+    let offset = 0;
+    const maxLoops = Math.ceil(safeMax / safeChunk) + 8;
+    for (let i = 0; i < maxLoops; i++) {
+      const result = await api.send([
+        '/file/read',
+        '=file=' + safeName,
+        '=offset=' + offset,
+        '=chunk-size=' + safeChunk
+      ], Math.min(timeoutMs, 30000));
+      const firstRow = result.rows?.[0] || [];
+      const dataWord = firstRow.find((w) => w.length >= DATA_WORD_PREFIX.length && w.subarray(0, DATA_WORD_PREFIX.length).equals(DATA_WORD_PREFIX));
+      if (!dataWord || dataWord.length <= DATA_WORD_PREFIX.length) break;
+      const payload = dataWord.subarray(DATA_WORD_PREFIX.length);
+      if (offset + payload.length > safeMax) {
+        throw Object.assign(
+          new Error(`Router file "${safeName}" exceeds the maximum allowed backup size (${Math.round(safeMax / (1024 * 1024))} MB).`),
+          { statusCode: 413, code: 'FILE_TOO_LARGE' }
+        );
+      }
+      chunks.push(payload);
+      offset += payload.length;
+      if (payload.length < safeChunk) break;
+    }
+    const buffer = Buffer.concat(chunks);
+    return { buffer, totalBytes: buffer.length, chunks: chunks.length };
+  } finally {
+    if (ownedSession) api.close();
+  }
+}
+
 function sentenceObject(words) {
   const type = words[0] || '';
   const values = {};
@@ -405,4 +611,17 @@ async function testConnection(input) {
     }
   );
 }
-module.exports = { validateConfig, testConnection, classifyError, encodeLength, decodeLength, encodeSentence, decodeSentences };
+module.exports = {
+  validateConfig,
+  testConnection,
+  classifyError,
+  encodeLength,
+  decodeLength,
+  encodeSentence,
+  decodeSentences,
+  decodeRawSentences,
+  openRawRouterApiSession,
+  readRouterFileBuffer,
+  DEFAULT_FILE_CHUNK_SIZE,
+  DEFAULT_MAX_BACKUP_BYTES
+};

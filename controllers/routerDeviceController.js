@@ -670,6 +670,9 @@ exports.discoverSavedDevice = async (req, res) => {
 exports.backupSavedDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
     const result = await db.query(
       `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model
          FROM router_devices WHERE id = $1 LIMIT 1`,
@@ -681,17 +684,31 @@ exports.backupSavedDevice = async (req, res) => {
     const backupService = require('../services/routerBackupService');
     const actor = req.session?.adminUser || req.session?.username || 'super_admin';
     const brand = await require('../services/appSettings').getBrandSettings().catch(() => ({}));
+    const rawFormat = String(req.body?.format || 'rsc').trim().toLowerCase();
+    const format = ['rsc', 'backup', 'both'].includes(rawFormat) ? rawFormat : 'rsc';
+    const backupPassword = String(req.body?.backupPassword ?? req.body?.backup_password ?? '').trim();
+    const dontEncrypt = req.body?.dontEncrypt === true || req.body?.dont_encrypt === true;
+    const showSensitive = req.body?.showSensitive === true || req.body?.show_sensitive === true;
     const out = await backupService.createRouterBackup({
       router,
       runtime,
       backupType: 'manual',
+      format,
+      backupPassword,
+      dontEncrypt,
+      showSensitive,
       createdBy: actor,
-      tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()),
+      tenantId,
       companyName: String(brand.company_name || '').trim()
     });
+    const label = format === 'both'
+      ? (out.warning ? 'Encrypted .rsc created (binary .backup skipped: ' + out.warning + ').' : 'Encrypted .rsc script and binary .backup snapshots created.')
+      : format === 'backup'
+        ? 'Encrypted binary .backup snapshot created.'
+        : 'Encrypted .rsc configuration backup created.';
     return res.status(201).set('Cache-Control', 'no-store').json({
       success: true,
-      message: 'Encrypted .rsc configuration backup created.',
+      message: label,
       ...out
     });
   } catch (error) {
@@ -705,8 +722,11 @@ exports.backupSavedDevice = async (req, res) => {
 exports.listSavedDeviceBackups = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
     const backupService = require('../services/routerBackupService');
-    const backups = await backupService.listBackupsForRouter(id, { limit: 30, tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()) });
+    const backups = await backupService.listBackupsForRouter(id, { limit: 30, tenantId });
     return res.set('Cache-Control', 'no-store').json({ success: true, backups });
   } catch (error) {
     return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
@@ -719,11 +739,14 @@ exports.listSavedDeviceBackups = async (req, res) => {
 exports.downloadDeviceBackup = async (req, res) => {
   try {
     const backupId = positiveId(req.params.backupId);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
     const backupService = require('../services/routerBackupService');
-    const file = await backupService.getDecryptedBackup(backupId, { tenantId: Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId()) });
+    const file = await backupService.getDecryptedBackup(backupId, { tenantId });
     if (!file) return res.status(404).json({ success: false, message: 'Backup record not found.' });
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Type', file.contentType || (file.format === 'backup' ? 'application/octet-stream' : 'text/plain; charset=utf-8'));
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     return res.send(file.content);
   } catch (error) {
@@ -759,13 +782,62 @@ exports.syncDeviceResources = async (req, res) => {
     return res.set('Cache-Control', 'no-store').json({
       success: true,
       ...data,
-      message: 'Synced interfaces, VLANs, bridges, PPPoE/Hotspot servers, pools, and firewall rules from MikroTik.'
+      message: 'Synced interfaces, VLANs, bridges, IP addresses, DHCP, PPPoE/Hotspot servers, pools, and firewall rules from MikroTik.'
     });
   } catch (error) {
     return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
       success: false,
       offline: true,
       message: error?.message || 'Unable to sync resources from MikroTik. Check router connectivity.'
+    });
+  }
+};
+
+exports.previewSyncFromPanel = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
+    const panelSyncService = require('../services/routerPanelSyncService');
+    const selectedPhases = Array.isArray(req.body?.phases) ? req.body.phases : undefined;
+    const preview = await panelSyncService.previewPanelSync({ tenantId, routerId: id, selectedPhases });
+    return res.set('Cache-Control', 'no-store').json({ success: true, ...preview });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'Unable to build Sync from Panel dry-run preview.'
+    });
+  }
+};
+
+exports.applySyncFromPanel = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
+    const panelSyncService = require('../services/routerPanelSyncService');
+    const selectedPhases = Array.isArray(req.body?.phases) ? req.body.phases : undefined;
+    const result = await panelSyncService.applyPanelSync({ tenantId, routerId: id, selectedPhases });
+    await cacheService.logNetworkAudit(req, 'MIKROTIK_DR_SYNC_FROM_PANEL', {
+      tenantId,
+      routerId: id,
+      executionOrder: result.executionOrder,
+      totalApplied: result.totalApplied,
+      totalFailed: result.totalFailed
+    });
+    // Refresh DB resource cache best-effort after DR apply
+    cacheService.syncAndCacheResources({ tenantId, routerId: id }).catch(() => {});
+    return res.set('Cache-Control', 'no-store').json({
+      success: result.totalFailed === 0,
+      message: `Sync from Panel completed: ${result.totalApplied} item(s) applied, ${result.totalFailed} failed.`,
+      ...result
+    });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      message: error?.message || 'Unable to apply Sync from Panel.'
     });
   }
 };

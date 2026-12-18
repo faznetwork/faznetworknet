@@ -60,6 +60,7 @@ test("routerBackupService encrypts .rsc at rest, deduplicates unchanged schedule
     runtime: {},
     backupType: "manual",
     createdBy: "admin",
+    tenantId: 1,
     query,
     exportFn: async () => sampleRsc
   });
@@ -74,6 +75,7 @@ test("routerBackupService encrypts .rsc at rest, deduplicates unchanged schedule
     runtime: {},
     backupType: "scheduled",
     createdBy: "nightly-cron",
+    tenantId: 1,
     query,
     exportFn: async () => sampleRsc
   });
@@ -82,12 +84,12 @@ test("routerBackupService encrypts .rsc at rest, deduplicates unchanged schedule
   assert.equal(storedRows.length, 1);
 
   // Decrypt on download restores exact .rsc content
-  const downloaded = await routerBackupService.getDecryptedBackup(storedRows[0].id, { query });
+  const downloaded = await routerBackupService.getDecryptedBackup(storedRows[0].id, { query, tenantId: 1 });
   assert.equal(downloaded.content, sampleRsc);
   assert.match(downloaded.filename, /^Core-CCR-.*\.rsc$/);
 
   // Retention pruning
-  const pruned = await routerBackupService.pruneOldBackups({ retentionDays: 30, query });
+  const pruned = await routerBackupService.pruneOldBackups({ retentionDays: 30, query, tenantId: 1 });
   assert.equal(pruned.retentionDays, 30);
   assert.equal(pruned.deleted, 2);
 

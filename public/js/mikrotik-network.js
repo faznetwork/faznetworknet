@@ -12,6 +12,7 @@
     },
     routerMeta: null,
     resources: null,
+    topology: null,
     cached: true,
     offline: false,
     cachedAt: null,
@@ -140,6 +141,7 @@
     const data = await api(url);
     state.routerMeta = data.router || null;
     state.resources = data.resources || null;
+    state.topology = data.topology || null;
     state.cached = Boolean(data.cached);
     state.offline = Boolean(data.offline);
     state.cachedAt = data.cachedAt || null;
@@ -291,23 +293,36 @@
   // =========================================================================
   function renderVlansBridgesContent() {
     const r = state.resources || {};
+    const topo = state.topology || null;
     const vlans = Array.isArray(r.vlans) ? r.vlans : [];
     const bridges = Array.isArray(r.bridges) ? r.bridges : [];
     const ports = Array.isArray(r.bridgePorts) ? r.bridgePorts : [];
     const tab = state.activeTab['vlans-bridges'] || 'vlans';
+    const topoVlanByName = new Map(((topo && Array.isArray(topo.vlans)) ? topo.vlans : []).map(function (tv) { return [String(tv.name || '').toLowerCase(), tv]; }));
+    const conflicts = (topo && Array.isArray(topo.conflicts)) ? topo.conflicts : [];
+    const conflictBanner = conflicts.length
+      ? '<div class="alert alert-warning py-2 px-3 mb-3 small"><div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Topology Conflicts Detected (' + conflicts.length + ')</div>' +
+          conflicts.slice(0, 4).map(function (c) { return '<div>• <strong>' + esc(c.title) + ':</strong> ' + esc(c.message) + '</div>'; }).join('') +
+        '</div>'
+      : '';
 
     const vlanRows = vlans.map(function (v) {
+      const tv = topoVlanByName.get(String(v.name || '').toLowerCase());
+      const chipHtml = tv && tv.summaryChip
+        ? '<span class="badge text-bg-light border text-dark fw-normal text-wrap text-start"><i class="bi bi-diagram-3 text-success me-1"></i>' + esc(tv.summaryChip) + '</span>'
+        : '<span class="small text-muted">—</span>';
       return '<tr>' +
         '<td><span class="badge text-bg-primary">VLAN ' + esc(v.vlanId) + '</span></td>' +
         '<td class="fw-semibold">' + esc(v.name) + (v.comment ? '<div class="small text-muted">' + esc(v.comment) + '</div>' : '') + '</td>' +
         '<td><code>' + esc(v.interface) + '</code></td>' +
+        '<td>' + chipHtml + '</td>' +
         '<td>' + (v.disabled ? '<span class="badge rounded-pill text-bg-secondary">Disabled</span>' : (v.running ? '<span class="badge rounded-pill text-bg-success">Running</span>' : '<span class="badge rounded-pill text-bg-warning">Down</span>')) + '</td>' +
         '<td class="text-end text-nowrap">' +
           '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-mk-action="edit-vlan" data-id="' + esc(v.id) + '">Edit</button>' +
           '<button type="button" class="btn btn-sm ' + (v.disabled ? 'btn-outline-success' : 'btn-outline-warning') + ' me-1" data-mk-action="toggle-vlan" data-id="' + esc(v.id) + '" data-disabled="' + (!v.disabled) + '">' + (v.disabled ? 'Enable' : 'Disable') + '</button>' +
           '<button type="button" class="btn btn-sm btn-outline-danger" data-mk-action="delete-vlan" data-id="' + esc(v.id) + '" data-label="' + esc(v.name) + '">Delete</button>' +
         '</td></tr>';
-    }).join('') || '<tr><td colspan="5" class="text-center text-muted py-4">No VLAN interfaces cached for this router.</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="text-center text-muted py-4">No VLAN interfaces cached for this router.</td></tr>';
 
     const bridgeRows = bridges.map(function (b) {
       const bPorts = ports.filter(function (p) { return p.bridge === b.name; });
@@ -333,13 +348,13 @@
         '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="text-center text-muted py-4">No bridge ports cached for this router.</td></tr>';
 
-    return '<div class="mk-net-tabs">' +
+    return conflictBanner + '<div class="mk-net-tabs">' +
         '<button type="button" class="mk-net-tab ' + (tab === 'vlans' ? 'active' : '') + '" data-mk-subtab="vlans"><i class="bi bi-tags me-1"></i>VLANs (' + vlans.length + ')</button>' +
         '<button type="button" class="mk-net-tab ' + (tab === 'bridges' ? 'active' : '') + '" data-mk-subtab="bridges"><i class="bi bi-diagram-2 me-1"></i>Bridges (' + bridges.length + ')</button>' +
         '<button type="button" class="mk-net-tab ' + (tab === 'ports' ? 'active' : '') + '" data-mk-subtab="ports"><i class="bi bi-plug me-1"></i>Bridge Ports (' + ports.length + ')</button>' +
       '</div>' +
       (tab === 'vlans'
-        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>VLAN Interfaces (/interface/vlan)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-vlan"><i class="bi bi-plus-lg me-1"></i>Add VLAN</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>VLAN ID</th><th>Name</th><th>Parent Interface</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + vlanRows + '</tbody></table></div></div>'
+        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>VLAN Interfaces (/interface/vlan)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-vlan"><i class="bi bi-plus-lg me-1"></i>Add VLAN</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>VLAN ID</th><th>Name</th><th>Parent Interface</th><th>Topology Mapping</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + vlanRows + '</tbody></table></div></div>'
         : tab === 'bridges'
           ? '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridges (/interface/bridge)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-bridge"><i class="bi bi-plus-lg me-1"></i>Add Bridge</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge Name</th><th>Protocol</th><th>VLAN Filtering</th><th>Member Ports</th><th class="text-end">Actions</th></tr></thead><tbody>' + bridgeRows + '</tbody></table></div></div>'
           : '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridge Ports (/interface/bridge/port)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-bridge-port"><i class="bi bi-plus-lg me-1"></i>Add Bridge Port</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge</th><th>Interface</th><th>PVID</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + portRows + '</tbody></table></div></div>') +
