@@ -380,7 +380,14 @@
             currentCustomerTitleKey = '';
             currentPaymentTitleKey = '';
             const esc = escapeHtml;
-            setPageTitleSafe(mt('mikrotik_management', 'MikroTik Management'));
+            const mkTitleText = mt('mikrotik_management', 'MikroTik Management');
+            const topTitleEl = document.getElementById('pageTitle');
+            if (topTitleEl) {
+                topTitleEl.setAttribute('data-key', 'mikrotik_management');
+                topTitleEl.setAttribute('title', mkTitleText);
+                topTitleEl.innerText = mkTitleText;
+            }
+            setPageTitleSafe(mkTitleText);
             hideAdminViews();
             removeHotspotView();
 
@@ -398,105 +405,186 @@
                 const savedRouters = Array.isArray(routerResponse.devices) ? routerResponse.devices : [];
                 const isActive = router => router.is_active === true || String(router.is_active).toLowerCase() === 'true';
 
-                const renderTelemetryCell = (router, tel, offlineFlag) => {
+                const buildRouterSubtitle = (router, tel) => {
+                    const t = tel && typeof tel === 'object' ? tel : {};
+                    const seen = new Set([String(router.router_name || '').trim().toLowerCase()]);
+                    const parts = [];
+                    const pushUnique = (val) => {
+                        const s = String(val || '').trim();
+                        if (!s) return;
+                        const k = s.toLowerCase();
+                        if (seen.has(k)) return;
+                        seen.add(k);
+                        parts.push(s);
+                    };
+                    pushUnique(t.identity || router.identity);
+                    pushUnique(t.boardName || router.board_model);
+                    const ver = String(t.version || router.ros_version || '').trim();
+                    if (ver) pushUnique(ver.startsWith('v') || /^RouterOS/i.test(ver) ? ver : ('RouterOS v' + ver));
+                    const endpoint = (router.host ? String(router.host).trim() : '') + (router.api_port ? ':' + String(router.api_port) : '');
+                    if (endpoint) parts.push(endpoint);
+                    return parts.join(' · ');
+                };
+
+                const renderMetricTiles = (router, tel, offlineFlag) => {
                     const t = tel && typeof tel === 'object' ? tel : {};
                     const cpu = t.cpuLoad != null ? Number(t.cpuLoad) : (router.cpu_load != null ? Number(router.cpu_load) : null);
                     const memPct = t.memoryUsagePercent != null ? Number(t.memoryUsagePercent) : null;
                     const memUsed = t.usedMemoryMb != null ? Number(t.usedMemoryMb) : null;
                     const memTotal = t.totalMemoryMb != null ? Number(t.totalMemoryMb) : null;
                     const uptime = t.uptime || '—';
-                    const rosVer = t.version || router.ros_version || '';
-                    const board = t.boardName || router.board_model || '';
                     const pppoeCount = t.activePppoeSessions != null ? Number(t.activePppoeSessions) : null;
                     const hsCount = t.activeHotspotSessions != null ? Number(t.activeHotspotSessions) : null;
+                    const syncBadge = offlineFlag
+                        ? '<span class="badge rounded-pill text-bg-warning">Offline (Cached)</span>'
+                        : (router.resource_cached_at
+                            ? '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-check2-circle me-1"></i>Synced</span>'
+                            : '<span class="badge rounded-pill text-bg-light border text-secondary">Not synced</span>');
 
-                    const cpuBar = cpu != null
-                        ? '<div class="d-flex justify-content-between small"><span>CPU</span><strong>' + cpu + '%</strong></div>' +
-                          '<div class="progress mb-1" style="height:5px"><div class="progress-bar ' + (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') + '" style="width:' + Math.min(100, Math.max(0, cpu)) + '%"></div></div>'
-                        : '<div class="small text-muted">CPU: —</div>';
-                    const ramBar = memPct != null
-                        ? '<div class="d-flex justify-content-between small"><span>RAM' + (memTotal ? ' (' + memUsed + '/' + memTotal + ' MB)' : '') + '</span><strong>' + memPct + '%</strong></div>' +
-                          '<div class="progress" style="height:5px"><div class="progress-bar ' + (memPct >= 85 ? 'bg-danger' : memPct >= 65 ? 'bg-warning' : 'bg-primary') + '" style="width:' + Math.min(100, Math.max(0, memPct)) + '%"></div></div>'
-                        : '<div class="small text-muted">RAM: —</div>';
-                    const metaHtml = '<div class="small text-muted mt-1">' +
-                        (board ? esc(board) : 'RouterOS') + (rosVer ? ' · v' + esc(rosVer) : '') +
-                        (uptime && uptime !== '—' ? ' · <i class="bi bi-clock"></i> ' + esc(uptime) : '') +
-                        '</div>';
-                    const sessHtml = (pppoeCount != null || hsCount != null)
-                        ? '<div class="d-flex flex-wrap gap-1 mt-1">' +
-                            '<span class="badge text-bg-success-subtle text-success-emphasis border">PPPoE: ' + Number(pppoeCount || 0) + '</span>' +
-                            '<span class="badge text-bg-primary-subtle text-primary-emphasis border">Hotspot: ' + Number(hsCount || 0) + '</span>' +
-                            (offlineFlag ? '<span class="badge text-bg-warning">Cached</span>' : '') +
-                          '</div>'
-                        : '';
-                    return '<div style="min-width:190px">' + cpuBar + ramBar + metaHtml + sessHtml + '</div>';
+                    const cpuBarClass = cpu != null ? (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') : 'bg-secondary';
+                    const ramBarClass = memPct != null ? (memPct >= 85 ? 'bg-danger' : memPct >= 65 ? 'bg-warning' : 'bg-primary') : 'bg-secondary';
+
+                    return '<div class="row row-cols-2 row-cols-lg-4 g-3">' +
+                        '<div class="col"><div class="mk-metric-tile">' +
+                            '<div class="mk-metric-label"><i class="bi bi-cpu me-1 text-success"></i>CPU Load</div>' +
+                            '<div class="mk-metric-value">' + (cpu != null ? cpu + '%' : '—') + '</div>' +
+                            '<div class="progress mt-2" style="height:6px;border-radius:999px"><div class="progress-bar ' + cpuBarClass + '" style="width:' + (cpu != null ? Math.min(100, Math.max(0, cpu)) : 0) + '%"></div></div>' +
+                        '</div></div>' +
+                        '<div class="col"><div class="mk-metric-tile">' +
+                            '<div class="mk-metric-label"><i class="bi bi-memory me-1 text-primary"></i>Memory (RAM)</div>' +
+                            '<div class="d-flex align-items-baseline justify-content-between gap-2"><div class="mk-metric-value">' + (memPct != null ? memPct + '%' : '—') + '</div><div class="small text-muted">' + (memTotal ? (memUsed + ' / ' + memTotal + ' MB') : '') + '</div></div>' +
+                            '<div class="progress mt-2" style="height:6px;border-radius:999px"><div class="progress-bar ' + ramBarClass + '" style="width:' + (memPct != null ? Math.min(100, Math.max(0, memPct)) : 0) + '%"></div></div>' +
+                        '</div></div>' +
+                        '<div class="col"><div class="mk-metric-tile">' +
+                            '<div class="mk-metric-label"><i class="bi bi-people me-1 text-info"></i>Active Sessions</div>' +
+                            '<div class="d-flex flex-wrap gap-2 mt-2">' +
+                                '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle px-2 py-1">PPPoE: <strong>' + (pppoeCount != null ? pppoeCount : '—') + '</strong></span>' +
+                                '<span class="badge rounded-pill text-bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2 py-1">Hotspot: <strong>' + (hsCount != null ? hsCount : '—') + '</strong></span>' +
+                            '</div>' +
+                        '</div></div>' +
+                        '<div class="col"><div class="mk-metric-tile">' +
+                            '<div class="mk-metric-label"><i class="bi bi-clock-history me-1 text-secondary"></i>Uptime &amp; Sync</div>' +
+                            '<div class="fw-bold text-dark mt-1" style="font-size:1.05rem">' + esc(uptime) + '</div>' +
+                            '<div class="mt-2">' + syncBadge + '</div>' +
+                        '</div></div>' +
+                    '</div>';
                 };
 
-                const routerRows = savedRouters.map(router => {
+                const routerCardsHtml = savedRouters.map(router => {
                     const active = isActive(router);
                     const savedStatus = String(router.status || '').toLowerCase();
                     const statusLabel = savedStatus === 'online' ? mt('mikrotik_last_online', 'Online') : savedStatus === 'auth_failed' ? mt('mikrotik_auth_failed', 'Auth failed') : savedStatus === 'offline' ? mt('mikrotik_unreachable', 'Offline') : mt('mikrotik_not_tested', 'Not tested');
                     const statusClass = savedStatus === 'online' ? 'text-bg-success' : savedStatus === 'auth_failed' ? 'text-bg-warning' : savedStatus === 'offline' ? 'text-bg-danger' : 'text-bg-secondary';
-                    const stateBadge = active
-                        ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-broadcast-pin me-1"></i>' + esc(mt('mikrotik_primary', 'Primary')) + '</span>'
-                        : '<span class="badge rounded-pill text-bg-secondary"><i class="bi bi-hdd-network me-1"></i>' + esc(mt('mikrotik_standby', 'Standby')) + '</span>';
-                    const activateAction = active
-                        ? '<button type="button" class="btn btn-sm btn-outline-success" disabled aria-label="This router is the active gateway"><i class="bi bi-check-circle-fill me-1"></i>' + esc(mt('mikrotik_primary', 'Primary')) + '</button>'
-                        : '<button type="button" class="btn btn-sm btn-success" data-router-activate="' + esc(router.id) + '"><i class="bi bi-arrow-left-right me-1"></i>' + esc(mt('mikrotik_activate', 'Activate')) + '</button>';
-                    const deleteAction = active
-                        ? '<button type="button" class="btn btn-sm btn-outline-danger" data-router-delete="' + esc(router.id) + '" disabled title="Activate another router or deactivate this gateway first" aria-label="Cannot delete active gateway"><i class="bi bi-trash3 me-1"></i>' + esc(mt('mikrotik_delete', 'Delete')) + '</button>'
-                        : '<button type="button" class="btn btn-sm btn-outline-danger" data-router-delete="' + esc(router.id) + '"><i class="bi bi-trash3 me-1"></i>' + esc(mt('mikrotik_delete', 'Delete')) + '</button>';
-                    return '<tr data-router-row="' + esc(router.id) + '">' +
-                        '<td><div class="d-flex align-items-center gap-2"><span class="rounded-circle bg-success-subtle text-success d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:2.25rem;height:2.25rem"><i class="bi bi-router-fill"></i></span><div><strong>' + esc(router.router_name) + '</strong><div class="small text-muted">' + esc(router.identity || 'MikroTik') + (router.board_model ? ' · ' + esc(router.board_model) : '') + '</div><div class="mt-1"><code class="px-2 py-0 rounded bg-light text-dark small">' + esc(router.host) + ':' + esc(router.api_port) + '</code> ' + stateBadge + '</div></div></div></td>' +
-                        '<td data-router-telemetry="' + esc(router.id) + '">' + renderTelemetryCell(router, router.telemetry_json, false) + '</td>' +
-                        '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span>' + (router.resource_cached_at ? '<div class="small text-muted mt-1" style="font-size:11px">Synced</div>' : '<div class="small text-muted mt-1" style="font-size:11px">Not synced</div>') + '</td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1">' +
-                          '<a class="btn btn-sm btn-success" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
-                          '<button type="button" class="btn btn-sm btn-outline-primary" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime &amp; Sessions"><i class="bi bi-activity me-1"></i>Refresh Live</button>' +
-                          '<button type="button" class="btn btn-sm btn-outline-teal btn-outline-success" data-router-sync="' + esc(router.id) + '" title="Sync Interfaces, VLANs, Bridges, Servers &amp; Firewall into DB Cache"><i class="bi bi-arrow-repeat me-1"></i>Sync</button>' +
-                          '<button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button>' +
-                          '<button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button>' +
-                          '<button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-1"></i>' + esc(mt('mikrotik_test', 'Test')) + '</button>' +
-                          activateAction +
-                          '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>' + esc(mt('mikrotik_edit', 'Edit')) + '</button>' +
-                          deleteAction +
-                        '</div></td>' +
-                        '</tr>';
+                    const roleBadge = active
+                        ? '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-broadcast-pin me-1"></i>' + esc(mt('mikrotik_primary', 'Primary')) + '</span>'
+                        : '<span class="badge rounded-pill text-bg-light text-secondary border"><i class="bi bi-hdd-network me-1"></i>' + esc(mt('mikrotik_standby', 'Standby')) + '</span>';
+                    const setPrimaryMenuItem = active
+                        ? ''
+                        : '<li><button type="button" class="dropdown-item" data-router-activate="' + esc(router.id) + '"><i class="bi bi-broadcast-pin me-2 text-success"></i>' + esc(mt('mikrotik_activate', 'Set as Primary')) + '</button></li>';
+                    const deleteMenuItem = active
+                        ? '<li><button type="button" class="dropdown-item text-danger disabled" data-router-delete="' + esc(router.id) + '" disabled title="Activate another router or deactivate this gateway first" aria-label="Cannot delete active gateway"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>'
+                        : '<li><button type="button" class="dropdown-item text-danger" data-router-delete="' + esc(router.id) + '"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>';
+
+                    return '<article class="mk-router-card mb-3" data-router-card="' + esc(router.id) + '" aria-label="' + esc(mt('mikrotik_col_router', 'Router')) + ': ' + esc(router.router_name) + '">' +
+                        '<div class="mk-router-card-head">' +
+                            '<div class="d-flex align-items-start gap-3 min-w-0">' +
+                                '<div class="mk-router-icon flex-shrink-0"><i class="bi bi-router-fill"></i></div>' +
+                                '<div class="min-w-0">' +
+                                    '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                                        '<h4 class="h5 fw-bold mb-0 text-dark">' + esc(router.router_name) + '</h4>' +
+                                        roleBadge +
+                                        '<span data-router-status aria-label="' + esc(mt('mikrotik_col_status', 'Status')) + '" class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span>' +
+                                    '</div>' +
+                                    '<div class="small text-muted mt-1 text-break" data-router-subtitle="' + esc(router.id) + '">' + esc(buildRouterSubtitle(router, router.telemetry_json)) + '</div>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="d-flex align-items-center gap-2 flex-shrink-0" aria-label="' + esc(mt('mikrotik_col_actions', 'Actions')) + '">' +
+                                '<a class="btn btn-success btn-sm px-3 fw-semibold" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm px-3" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime, Sessions &amp; Sync"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
+                                '<div class="mk-menu-wrap position-relative">' +
+                                    '<button type="button" class="btn btn-outline-secondary btn-sm mk-more-btn" data-router-menu-toggle="' + esc(router.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More router actions"><i class="bi bi-three-dots-vertical"></i></button>' +
+                                    '<ul class="dropdown-menu dropdown-menu-end shadow-sm mk-more-menu" role="menu" data-router-menu="' + esc(router.id) + '">' +
+                                        '<li><button type="button" class="dropdown-item" data-router-discover="' + esc(router.id) + '"><i class="bi bi-diagram-3 me-2 text-success"></i><span data-key="mikrotik_discovery">MikroTik Discovery</span></button></li>' +
+                                        '<li><button type="button" class="dropdown-item" data-router-sync="' + esc(router.id) + '"><i class="bi bi-arrow-repeat me-2 text-primary"></i>Sync Resources</button></li>' +
+                                        '<li><button type="button" class="dropdown-item" data-router-backups="' + esc(router.id) + '"><i class="bi bi-cloud-download me-2 text-dark"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button></li>' +
+                                        '<li><button type="button" class="dropdown-item" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-2 text-info"></i>' + esc(mt('mikrotik_test', 'Test Connection')) + '</button></li>' +
+                                        '<li><button type="button" class="dropdown-item" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-2 text-secondary"></i>' + esc(mt('mikrotik_edit', 'Edit Router')) + '</button></li>' +
+                                        setPrimaryMenuItem +
+                                        '<li><hr class="dropdown-divider"></li>' +
+                                        deleteMenuItem +
+                                    '</ul>' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="mk-router-card-body" data-router-telemetry="' + esc(router.id) + '">' +
+                            renderMetricTiles(router, router.telemetry_json, false) +
+                        '</div>' +
+                    '</article>';
                 }).join('');
 
-
+                const cardStyles =
+                    '<style id="mkRouterCardsCss">' +
+                    '.mk-router-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 1px 3px rgba(15,23,42,.05);transition:border-color .15s,box-shadow .15s}' +
+                    '.mk-router-card:hover{border-color:#d1d5db;box-shadow:0 6px 18px rgba(15,23,42,.06)}' +
+                    '.mk-router-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:18px 22px;border-bottom:1px solid #eef0ee}' +
+                    '.mk-router-card-body{padding:18px 22px}' +
+                    '.mk-router-icon{width:44px;height:44px;border-radius:12px;background:#ecfdf5;color:#059669;display:inline-flex;align-items:center;justify-content:center;font-size:1.25rem}' +
+                    '.mk-metric-tile{background:var(--faz-surface-subtle,#f9fafb);border:1px solid #e5e7eb;border-radius:12px;padding:13px 15px;height:100%}' +
+                    '.mk-metric-label{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#64748b}' +
+                    '.mk-metric-value{font-size:1.35rem;font-weight:700;color:#0f172a;line-height:1.25;margin-top:4px}' +
+                    '.mk-more-btn{width:32px;height:31px;padding:0;display:inline-flex;align-items:center;justify-content:center}' +
+                    '.mk-more-menu{min-width:210px;border-radius:12px;border:1px solid #e5e7eb;padding:6px;z-index:1060}' +
+                    '.mk-more-menu.show{display:block;position:absolute;right:0;top:calc(100% + 6px)}' +
+                    '.mk-more-menu .dropdown-item{border-radius:8px;padding:7px 11px;font-size:13px}' +
+                    '</style>';
 
                 dynamic.innerHTML =
                     '<section class="admin-view p-3">' +
+                        cardStyles +
                         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">' +
                             '<div class="me-auto"><div class="small text-success fw-bold">' + esc(mt('mikrotik_core_ops', 'CORE SYSTEM / NETWORK OPERATIONS')) + '</div><h3 class="mb-1">' + esc(mt('mikrotik_management', 'MikroTik Management')) + '</h3><div class="text-muted">' + esc(mt('mikrotik_manage_sub', 'Manage saved RouterOS connections and the single active core gateway.')) + '</div></div>' +
                             '<button class="btn btn-success" id="devicesAddBtn" type="button"><i class="bi bi-router me-1"></i>' + esc(mt('mikrotik_add_router', 'Add Router')) + '</button>' +
                         '</div>' +
-                        '<div class="row g-3 mb-3" aria-label="MikroTik gateway summary">' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-primary-subtle text-primary p-3"><i class="bi bi-hdd-network fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_saved_routers', 'Saved routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.length + '</div><div class="small text-muted">' + esc(mt('mikrotik_configured_gateways', 'Configured RouterOS gateways')) + '</div></div></div></article></div>' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-router fs-4"></i></div><div class="text-truncate"><div class="small text-muted">' + esc(mt('mikrotik_active_gateway', 'Active gateway')) + '</div><div class="fs-6 fw-bold text-truncate">' + esc(savedRouters.find(isActive)?.router_name || mt('mikrotik_not_selected', 'Not selected')) + '</div><div class="small text-muted">' + esc(mt('mikrotik_primary_route', 'Primary route')) + '</div></div></div></article></div>' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_standby_routers', 'Standby routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">' + esc(mt('mikrotik_failover', 'Available for failover')) + '</div></div></div></article></div>' +
+                        '<div class="row g-3 mb-4" aria-label="MikroTik gateway summary">' +
+                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-primary-subtle text-primary p-3"><i class="bi bi-hdd-network fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_saved_routers', 'Saved routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.length + '</div><div class="small text-muted">' + esc(mt('mikrotik_configured_gateways', 'Configured RouterOS gateways')) + '</div></div></div></article></div>' +
+                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-router fs-4"></i></div><div class="text-truncate"><div class="small text-muted">' + esc(mt('mikrotik_active_gateway', 'Active gateway')) + '</div><div class="fs-6 fw-bold text-truncate">' + esc(savedRouters.find(isActive)?.router_name || mt('mikrotik_not_selected', 'Not selected')) + '</div><div class="small text-muted">' + esc(mt('mikrotik_primary_route', 'Primary route')) + '</div></div></div></article></div>' +
+                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_standby_routers', 'Standby routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">' + esc(mt('mikrotik_failover', 'Available for failover')) + '</div></div></div></article></div>' +
                         '</div>' +
-                        '<div class="card border-0 shadow-sm mb-3">' +
-                            '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2"><strong>' + esc(mt('mikrotik_saved_gateways', 'Saved MikroTik Gateways')) + '</strong><span class="small text-muted ms-auto">' + esc(mt('mikrotik_one_active_note', 'Exactly one router should be Active.')) + ' Click <strong>Discovery</strong> on any router for its Digital Network Flow &amp; A-to-Z inspection.</span></div>' +
-                            '<div id="routerLifecycleFeedback" class="px-3 pt-3" role="status" aria-live="polite"></div>' +
-                            '<div class="table-responsive"><table class="table table-hover align-middle mb-0" style="min-width: 920px"><thead class="table-light"><tr><th>' + esc(mt('mikrotik_col_router', 'Router & Endpoint')) + '</th><th>Live Health (CPU / RAM / Sessions)</th><th>' + esc(mt('mikrotik_col_status', 'Status')) + '</th><th class="text-end">' + esc(mt('mikrotik_col_actions', 'Actions')) + '</th></tr></thead><tbody>' +
-                                (routerRows || '<tr><td colspan="4" class="text-center text-muted py-5">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</td></tr>') +
-                            '</tbody></table></div>' +
+                        '<div id="routerLifecycleHost" class="mb-3">' +
+                            '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +
+                                '<h5 class="fw-bold mb-0">' + esc(mt('mikrotik_saved_gateways', 'Saved MikroTik Gateways')) + '</h5>' +
+                                '<span class="small text-muted">' + esc(mt('mikrotik_one_active_note', 'Exactly one router should be Active.')) + '</span>' +
+                            '</div>' +
+                            '<div id="routerLifecycleFeedback" class="mb-2" role="status" aria-live="polite"></div>' +
+                            (routerCardsHtml || '<div class="mk-router-card p-5 text-center text-muted">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</div>') +
                         '</div>' +
                         '<div id="mikrotikDiscoveryPanel" class="d-none"></div>' +
                         '<div id="mikrotikBackupsPanel" class="d-none mt-3"></div>' +
-
-
                     '</section>';
 
-                const lifecyclePanel = dynamic.querySelector('.card.border-0.shadow-sm.mb-3');
+                const lifecyclePanel = dynamic.querySelector('#routerLifecycleHost');
                 const feedback = dynamic.querySelector('#routerLifecycleFeedback');
                 const showFeedback = (message, kind) => {
                     if (!feedback) return;
-                    feedback.className = 'px-3 pt-3 small text-' + (kind === 'success' ? 'success' : kind === 'danger' ? 'danger' : 'secondary');
+                    feedback.className = 'mb-2 small text-' + (kind === 'success' ? 'success' : kind === 'danger' ? 'danger' : 'secondary');
                     feedback.textContent = message || '';
                 };
+
+                const closeAllRouterMenus = () => {
+                    if (!lifecyclePanel) return;
+                    lifecyclePanel.querySelectorAll('.mk-more-menu.show').forEach(menu => menu.classList.remove('show'));
+                    lifecyclePanel.querySelectorAll('[data-router-menu-toggle][aria-expanded="true"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+                };
+                if (window._mkRouterMenuDocClick) document.removeEventListener('click', window._mkRouterMenuDocClick);
+                if (window._mkRouterMenuDocKey) document.removeEventListener('keydown', window._mkRouterMenuDocKey);
+                window._mkRouterMenuDocClick = (ev) => {
+                    if (!ev.target.closest('.mk-menu-wrap')) closeAllRouterMenus();
+                };
+                window._mkRouterMenuDocKey = (ev) => {
+                    if (ev.key === 'Escape') closeAllRouterMenus();
+                };
+                document.addEventListener('click', window._mkRouterMenuDocClick);
+                document.addEventListener('keydown', window._mkRouterMenuDocKey);
 
                 // Non-blocking background live telemetry hydrate for the Primary router (short 15s TTL on server).
                 const primaryRouter = savedRouters.find(isActive);
@@ -507,7 +595,9 @@
                         jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(primaryRouter.id) + '/telemetry', { timeout: 15000, silent: true }).then(data => {
                             if (!data || data.success === false) return;
                             const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + primaryRouter.id + '"]');
-                            if (cell && data.telemetry) cell.innerHTML = renderTelemetryCell(data.router || primaryRouter, data.telemetry, Boolean(data.offline));
+                            if (cell && data.telemetry) cell.innerHTML = renderMetricTiles(data.router || primaryRouter, data.telemetry, Boolean(data.offline));
+                            const sub = lifecyclePanel.querySelector('[data-router-subtitle="' + primaryRouter.id + '"]');
+                            if (sub && data.telemetry) sub.textContent = buildRouterSubtitle(data.router || primaryRouter, data.telemetry);
                         }).catch(() => {});
                     }
                 }
@@ -760,6 +850,21 @@
                 };
 
                 lifecyclePanel?.addEventListener('click', async event => {
+                    const menuToggle = event.target.closest('[data-router-menu-toggle]');
+                    if (menuToggle) {
+                        event.stopPropagation();
+                        const id = menuToggle.dataset.routerMenuToggle;
+                        const menu = lifecyclePanel.querySelector('[data-router-menu="' + id + '"]');
+                        const willOpen = menu && !menu.classList.contains('show');
+                        closeAllRouterMenus();
+                        if (menu && willOpen) {
+                            menu.classList.add('show');
+                            menuToggle.setAttribute('aria-expanded', 'true');
+                        }
+                        return;
+                    }
+                    if (event.target.closest('.mk-more-menu .dropdown-item')) closeAllRouterMenus();
+
                     const refreshLiveBtn = event.target.closest('[data-router-refresh-live]');
                     if (refreshLiveBtn) {
                         const router = savedRouters.find(item => String(item.id) === String(refreshLiveBtn.dataset.routerRefreshLive));
@@ -767,8 +872,10 @@
                         const run = async () => {
                             const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/telemetry?force=1', { timeout: 25000 });
                             const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + router.id + '"]');
-                            if (cell && data.telemetry) cell.innerHTML = renderTelemetryCell(data.router || router, data.telemetry, Boolean(data.offline));
-                            const badge = refreshLiveBtn.closest('tr')?.querySelector('[data-router-status]');
+                            if (cell && data.telemetry) cell.innerHTML = renderMetricTiles(data.router || router, data.telemetry, Boolean(data.offline));
+                            const sub = lifecyclePanel.querySelector('[data-router-subtitle="' + router.id + '"]');
+                            if (sub && data.telemetry) sub.textContent = buildRouterSubtitle(data.router || router, data.telemetry);
+                            const badge = refreshLiveBtn.closest('[data-router-card]')?.querySelector('[data-router-status]');
                             if (badge) {
                                 badge.className = 'badge rounded-pill ' + (data.offline ? 'text-bg-danger' : 'text-bg-success');
                                 badge.textContent = data.offline ? 'Offline' : 'Online';
@@ -851,7 +958,7 @@
                             return;
                         }
                         const run = async () => {
-                            const badge = testButton.closest('tr')?.querySelector('[data-router-status]');
+                            const badge = testButton.closest('[data-router-card]')?.querySelector('[data-router-status]');
                             if (badge) { badge.className = 'badge rounded-pill text-bg-warning'; badge.textContent = 'Testing…'; }
                             showFeedback('Checking ' + (router.router_name || 'MikroTik') + ' connection…', 'secondary');
                             const controller = new AbortController();

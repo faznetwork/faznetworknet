@@ -45,8 +45,12 @@ test('saved routers can be edited through the existing lifecycle API without UI 
 
 test('gateway summary cards appear above the saved router table', () => {
   const summaryAt = devicesView.indexOf('aria-label="MikroTik gateway summary"');
-  const tableAt = devicesView.indexOf('Live Health (CPU / RAM / Sessions)');
-  assert.ok(summaryAt >= 0 && tableAt > summaryAt, 'gateway counters should sit above the table');
+  const tableAt = devicesView.indexOf('id="routerLifecycleHost"');
+  assert.ok(summaryAt >= 0 && tableAt > summaryAt, 'gateway counters should sit above the router cards');
+  assert.ok(devicesView.includes('mk-router-card'), 'renders modern router health cards');
+  assert.ok(devicesView.includes('mk-metric-tile'), 'renders 4 metric tiles per router card');
+  assert.ok(devicesView.includes('data-router-menu-toggle'), 'renders More Actions dropdown menu');
+  assert.ok(devicesView.includes('Set as Primary'), 'offers Set as Primary only on standby routers');
   assert.ok(devicesView.includes("'Saved routers'"));
   assert.ok(devicesView.includes("'Active gateway'"));
   assert.ok(devicesView.includes("'Standby routers'"));

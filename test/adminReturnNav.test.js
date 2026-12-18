@@ -77,7 +77,7 @@ test('wiring: no replace navigation, back buttons, cache versions, i18n parity',
   assert.ok(app.includes('consumeRestoreState'));
   const admin = read('views/admin.ejs');
   assert.ok(admin.includes('/js/admin-return.js?v=fix-admin-nav-20261214'));
-  assert.ok(admin.includes('/js/admin-app.js?v=mikrotik-winbox-20261218'));
+  assert.ok(admin.includes('/js/admin-app.js?v=mikrotik-cards-20261218'));
   // Phase 2: Accounts/Reports/Billing/Live Logs also sit inside the shell;
   // no standalone back bars, admin-return still loaded once per page.
   for (const file of ['views/accounts.ejs', 'views/billing-plan.ejs', 'views/reports.ejs', 'views/live-logs.ejs']) {
