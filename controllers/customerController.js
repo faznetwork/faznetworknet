@@ -1886,7 +1886,10 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
       }else{
         const parsedZone=parseRequestedPopId(rawZone);
         if(parsedZone?.invalid||parsedZone===null)return res.status(400).json({success:false,message:"A valid positive integer Zone ID is required."});
-        const zRes=await db.query("SELECT id,name FROM public.zones WHERE id=$1 LIMIT 1",[parsedZone]);
+        const tenantContext=require("../services/tenantContext");
+        const effectiveTenantId=tenantContext.parseValidTenantId(req.tenantId??row.tenant_id??tenantContext.getCurrentTenantId());
+        if(!effectiveTenantId)return res.status(403).json({success:false,message:"Tenant context is required."});
+        const zRes=await db.query("SELECT id,name FROM public.zones WHERE id=$1 AND tenant_id=$2 LIMIT 1",[parsedZone,effectiveTenantId]);
         if(!zRes.rows.length)return res.status(400).json({success:false,message:"Selected Zone / Area does not exist."});
         nextZoneId=zRes.rows[0].id;
         resolvedZoneName=String(zRes.rows[0].name||"");

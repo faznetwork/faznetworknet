@@ -183,12 +183,11 @@ test("Edit Info rejects empty name/phone and invalid remote port explicitly", as
   } finally { fakes.restore(); router.restore(); }
 });
 
-test("Edit Info modal carries remote port/protocol and submit uses encoded id + long timeout", () => {
+test("Edit Info modal removes manual remote router inputs and submit uses encoded id + long timeout", () => {
   const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");
-  assert.match(profile, /name="router_remote_port" id="eRemotePort"/);
-  assert.match(profile, /name="router_remote_protocol" id="eRemoteProtocol"/);
-  assert.match(profile, /\['eRemotePort',c\.routerRemotePort/);
-  assert.match(profile, /\['eRemoteProtocol',c\.routerRemoteProtocol/);
+  assert.doesNotMatch(profile, /id="eRemotePort"|name="router_remote_port"/);
+  assert.doesNotMatch(profile, /id="eRemoteProtocol"|name="router_remote_protocol"/);
+  assert.doesNotMatch(profile, /id="eRouterBrand"|name="router_brand"/);
   assert.match(profile, /api\('\/api\/customers\/'\+encodeURIComponent\(id\),\{method:'PUT'/);
   assert.match(profile, /timeout:120000/);
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "public", "locales", "en.json"), "utf8"));
