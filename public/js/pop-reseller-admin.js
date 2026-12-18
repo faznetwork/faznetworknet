@@ -651,7 +651,7 @@
     }
   }
 
-  function showInviteLinkModal(inviteUrl, resellerName, whatsappSent) {
+  function showInviteLinkModal(inviteUrl, resellerName, whatsappSent, whatsappReason, inviteChannel, emailQueued) {
     let modal = document.getElementById('fprInviteLinkModal');
     if (!modal) {
       const wrap = document.createElement('div');
@@ -672,7 +672,7 @@
     const copyBtn = modal.querySelector('#fprInviteLinkCopyBtn');
     if (input) input.value = String(inviteUrl || '');
     if (sub) {
-      sub.textContent = 'Invitation link for ' + (resellerName || 'reseller') + (whatsappSent ? ' (sent via WhatsApp & email queued).' : ' (email queued — copy & share directly anytime).');
+      sub.textContent = 'Invitation link for ' + (resellerName || 'reseller') + (whatsappSent ? ' (sent via WhatsApp' + (emailQueued ? ' & email queued' : '') + ').' : (inviteChannel === 'email' ? ' (email only — WhatsApp not requested).' : ' (WhatsApp not sent' + (whatsappReason ? ': ' + whatsappReason : '') + ' — copy & share directly).'));
     }
     if (copyBtn) {
       copyBtn.onclick = function () {
@@ -1467,7 +1467,7 @@
           const run = async function () {
             const resp = await apiRequest('/resellers/' + encodeURIComponent(id) + '/resend-invite', { method: 'POST', body: {} });
             await window.loadResellerAccess();
-            if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, button.dataset.name || ('Reseller #' + id), resp.whatsappSent);
+            if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, button.dataset.name || ('Reseller #' + id), resp.whatsapp_sent, resp.whatsapp_reason, null, true);
           };
           return window.FazDirtySave && window.FazDirtySave.runAction
             ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' })
@@ -2018,7 +2018,7 @@
       closeModal('fprResellerModal');
       if (document.getElementById('view-reseller-accounts')) await window.loadResellerAccess().catch(function () {});
       if (document.getElementById('view-pop-management')) await window.loadPopManagement().catch(function () {});
-      if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, payload.name, resp.whatsappSent);
+      if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, payload.name, resp.whatsapp_sent, resp.whatsapp_reason, resp.invite_channel, resp.email_queued); showToast(resp.message || 'Invitation created.', resp.whatsapp_sent || resp.invite_channel === 'email' ? 'success' : 'warning');
     } catch (error) {
       if (errorHost) errorHost.innerHTML = errorBanner(error.message || 'Unable to save changes.');
       showToast(error.message || 'Unable to save changes.', 'danger');
