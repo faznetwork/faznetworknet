@@ -329,3 +329,23 @@ test('POP validation SQL is flat (no nested EXISTS) and survives tenant SQL rewr
   }
   assert.match(src, /SELECT DISTINCT pop_id FROM customers/);
 });
+
+test('WhatsApp invite: phone normalized to 880, explicit tenant_id, clear reason on failure', async (t) => {
+  const whatsappService = require('../services/whatsappService');
+  const invitationService = require('../services/resellerInvitationService');
+  let seen = null;
+  t.mock.method(whatsappService, 'sendMessage', async (args) => { seen = args; return { success: false, skipped: true, reason: 'WhatsApp is not linked for this tenant.' }; });
+  const result = await invitationService.sendWhatsAppInvite({
+    reseller: { name: 'R', phone: '01710415717' },
+    inviteUrl: 'https://example.com/reseller/accept-invite?token=x',
+    expiresAt: new Date(Date.now() + 3600000),
+    tenantId: 5
+  });
+  assert.equal(seen.to, '8801710415717');
+  assert.equal(seen.tenantId, 5);
+  assert.equal(result.sent, false);
+  assert.match(result.reason, /not linked/i);
+  const ctrl = fs.readFileSync(path.join(root, 'controllers', 'resellerAuthController.js'), 'utf8');
+  assert.match(ctrl, /whatsapp_reason: whatsappReason/);
+  assert.match(ctrl, /sendWhatsAppInvite\(\{[^}]*tenantId \}\)/);
+});
