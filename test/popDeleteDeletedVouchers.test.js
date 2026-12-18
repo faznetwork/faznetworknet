@@ -116,3 +116,11 @@ test('pop-reseller-admin.js clears previous [data-fpr-action-alert] before inser
   assert.match(ui, /section\.querySelectorAll\('\[data-fpr-action-alert\]'\)\.forEach/);
   assert.match(ui, /<div data-fpr-action-alert="1">/);
 });
+
+test('remove(): tenant check inside try, zones detach guarded without catch-poisoning tx', () => {
+  const src = fs.readFileSync(path.join(root, 'controllers', 'popController.js'), 'utf8');
+  const removeSrc = src.slice(src.indexOf('async function remove'));
+  assert.ok(removeSrc.indexOf('try {') < removeSrc.indexOf('requireTenantId(req)'), 'requireTenantId must be inside try');
+  assert.match(removeSrc, /to_regclass\('public\.zones'\)/);
+  assert.doesNotMatch(removeSrc, /UPDATE public\.zones SET pop_id = NULL WHERE pop_id = \$1', \[id\]\)\.catch/);
+});

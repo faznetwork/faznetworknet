@@ -606,10 +606,10 @@ async function pppoeServers(req, res) {
 async function remove(req, res) {
   const id = validId(req.params.id);
   if (!id) return res.status(400).json({ success: false, message: 'Invalid POP ID.' });
-  const tenantId = requireTenantId(req);
   const adminId = String(req.session?.adminUser || req.auth?.username || 'admin').slice(0, 100);
   const ipAddress = String((req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '').slice(0, 50) || null;
   try {
+    const tenantId = requireTenantId(req);
     const deleted = await db.withTransaction(async client => {
       const found = await client.query('SELECT id,name,reseller_id,tenant_id FROM public.pops WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [id, tenantId]);
       const pop = found.rows?.[0];
@@ -640,7 +640,10 @@ async function remove(req, res) {
         'UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1',
         [id]
       );
-      await client.query('UPDATE public.zones SET pop_id = NULL WHERE pop_id = $1', [id]).catch(() => {});
+      const zonesAvailable = await client.query("SELECT to_regclass('public.zones') IS NOT NULL AS available");
+      if (zonesAvailable.rows?.[0]?.available === true) {
+        await client.query('UPDATE public.zones SET pop_id = NULL WHERE pop_id = $1', [id]);
+      }
       // 1. Preserve every customer by unassigning them from the POP.
       const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 RETURNING id', [id]);
       // 2. Clean POP bindings/packages (config only, safe to remove).
