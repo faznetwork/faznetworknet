@@ -17,9 +17,9 @@ test('Account dashboard and manage paths restore distinct functional views', () 
 
 test('Account pages require admin roles and use existing account/support APIs', () => {
   assert.ok(server.includes('app.get(/^\\/admin\\/account\\/(dashboard|manage)\\/?$/,requireRole(["super_admin","admin"])'));
-  assert.ok(adminView.includes("window.jsonFetch('/api/admin/users')"));
-  assert.ok(adminView.includes("window.jsonFetch('/api/admin/users/invitations')"));
-  assert.ok(adminView.includes("window.jsonFetch('/api/admin/security/tickets?category=all')"));
+  assert.ok(adminView.includes("window.jsonFetchStrict('/api/admin/users')"));
+  assert.ok(adminView.includes("window.jsonFetchStrict('/api/admin/users/invitations')"));
+  assert.ok(adminView.includes("window.jsonFetchStrict('/api/admin/security/tickets?category=all')"));
 });
 
 test('Account dashboard cards and tables use responsive layout without replacing static views', () => {

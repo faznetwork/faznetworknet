@@ -24,7 +24,7 @@ test('Staff pages are admin-only and use the existing invitation/account APIs', 
   assert.ok(adminView.includes("if (currentStaffMode === 'sub-staff') invitations = invitations.filter(item => item.role === 'staff');"));
   // The existing UI uses the shared invitations endpoint and filters staff-role invitations client-side.
   assert.ok(routes.includes("router.post('/', controller.createUser)"));
-  assert.ok(adminView.includes("window.jsonFetch('/api/admin/users/invitations')"));
+  assert.ok(adminView.includes("window.jsonFetchStrict('/api/admin/users/invitations')"));
 });
 
 test('Sub-Staff only shows staff-role accounts and keeps the form/table responsive', () => {

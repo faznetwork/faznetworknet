@@ -3447,7 +3447,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const content = root.querySelector('#hrModuleContent');
             try {
                 if (section === 'departments') {
-                    const data = await window.jsonFetch('/api/hr/departments');
+                    const data = await window.jsonFetchStrict('/api/hr/departments');
                     const departments = Array.isArray(data.departments) ? data.departments : [];
                     content.innerHTML =
                         '<div class="card border rounded-4 mb-4"><div class="card-header bg-white fw-bold">Add / Edit Department</div><div class="card-body"><form id="hrDepartmentForm" class="row g-3"><input type="hidden" id="hrDepartmentId"><div class="col-12 col-lg-4"><label class="form-label" for="hrDepartmentName">Department name</label><input id="hrDepartmentName" class="form-control" maxlength="120" required></div><div class="col-12 col-lg-5"><label class="form-label" for="hrDepartmentDescription">Description</label><input id="hrDepartmentDescription" class="form-control" maxlength="500"></div><div class="col-12 col-sm-6 col-lg-1"><label class="form-label" for="hrDepartmentStatus">Status</label><select id="hrDepartmentStatus" class="form-select"><option value="active">Active</option><option value="inactive">Inactive</option></select></div><div class="col-12 col-sm-6 col-lg-2 d-flex align-items-end gap-2"><button id="hrDepartmentSave" class="btn btn-success flex-grow-1" type="submit">Save</button><button id="hrDepartmentCancel" class="btn btn-outline-secondary" type="button">Clear</button></div><div id="hrDepartmentResult" class="col-12 small" role="status"></div></form></div></div>' +
@@ -3498,16 +3498,29 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 }
 
                 const sort = section === 'added' ? 'added' : 'name';
-                const data = await window.jsonFetch('/api/hr/employees?sort=' + sort);
+                const data = await window.jsonFetchStrict('/api/hr/employees?sort=' + sort);
                 const employees = Array.isArray(data.employees) ? data.employees : [];
                 const departments = Array.isArray(data.departments) ? data.departments : [];
+                let panelLoginByEmail = new Map(); let invitePendingByEmail = new Map();
+                if (section === 'employees') {
+                    const [panelUsers, panelInvites] = await Promise.all([window.jsonFetchStrict('/api/admin/users'), window.jsonFetchStrict('/api/admin/users/invitations')]);
+                    (Array.isArray(panelUsers.users) ? panelUsers.users : []).forEach(u => { if (u.email) panelLoginByEmail.set(String(u.email).trim().toLowerCase(), u); });
+                    (Array.isArray(panelInvites.invitations) ? panelInvites.invitations : []).filter(i => i.status === 'pending').forEach(i => { if (i.email) invitePendingByEmail.set(String(i.email).trim().toLowerCase(), i); });
+                }
+                const hrPanelLoginCell = (e) => {
+                    const email = String(e.email || '').trim().toLowerCase();
+                    if (!email) return '<span class="badge text-bg-light border">No email</span>';
+                    if (panelLoginByEmail.has(email)) return '<span class="badge text-bg-success">Has Panel Login</span>';
+                    if (invitePendingByEmail.has(email)) return '<span class="badge text-bg-warning">Invite Pending</span>';
+                    return '<button type="button" class="btn btn-sm btn-outline-success" data-hr-invite-staff="' + escapeHtml(email) + '">Invite as Sub-Staff</button>';
+                };
                 const departmentOptions = '<option value="">No department</option>' + departments.map(d => '<option value="' + Number(d.id) + '">' + escapeHtml(d.name + (d.status === 'active' ? '' : ' (Inactive)')) + '</option>').join('');
                 const formHtml =
                     '<div class="card border rounded-4 mb-4"><div class="card-header bg-white fw-bold">Add / Edit Employee</div><div class="card-body"><form id="hrEmployeeForm" class="row g-3"><input type="hidden" id="hrEmployeeId"><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeName">Full name</label><input id="hrEmployeeName" class="form-control" maxlength="160" required></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeCode">Employee code</label><input id="hrEmployeeCode" class="form-control" maxlength="40"></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeDepartment">Department</label><select id="hrEmployeeDepartment" class="form-select">' + departmentOptions + '</select></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeDesignation">Designation</label><input id="hrEmployeeDesignation" class="form-control" maxlength="120"></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeePhone">Phone</label><input id="hrEmployeePhone" class="form-control" maxlength="40" inputmode="tel"></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeEmail">Email</label><input id="hrEmployeeEmail" class="form-control" maxlength="254" type="email"></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeJoiningDate">Joining date</label><input id="hrEmployeeJoiningDate" class="form-control" type="date"></div><div class="col-12 col-md-6 col-xl-3"><label class="form-label" for="hrEmployeeStatus">Status</label><select id="hrEmployeeStatus" class="form-select"><option value="active">Active</option><option value="inactive">Inactive</option></select></div><div class="col-12"><label class="form-label" for="hrEmployeeNotes">Notes</label><textarea id="hrEmployeeNotes" class="form-control" rows="2" maxlength="2000"></textarea></div><div class="col-12 d-flex flex-wrap align-items-center gap-3"><div class="form-check mb-0"><input id="hrEmployeeTechnician" class="form-check-input" type="checkbox"><label class="form-check-label fw-semibold" for="hrEmployeeTechnician">Technician</label></div><div class="ms-auto d-flex gap-2"><button id="hrEmployeeSave" class="btn btn-success px-4" type="submit">Save</button><button id="hrEmployeeCancel" class="btn btn-outline-secondary" type="button">Clear</button></div></div><div id="hrEmployeeResult" class="col-12 small" role="status"></div></form></div></div>';
                 const listHtml =
                     '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><h3 class="h6 fw-bold mb-0">' + escapeHtml(title) + ' <span class="badge text-bg-light border">' + employees.length + ' records</span></h3><button type="button" class="btn btn-success" id="hrAddEmployeeBtn">+ Add Employee</button></div>' +
-                    '<div class="row g-2 mb-3"><div class="col-12 col-md-6"><input id="hrEmployeeSearch" class="form-control" placeholder="Search name, phone, code…"></div><div class="col-6 col-md-3"><select id="hrEmployeeTechFilter" class="form-select"><option value="">All</option><option value="tech">Technicians</option><option value="nontech">Non-technicians</option></select></div><div class="col-6 col-md-3"><select id="hrEmployeeStatusFilter" class="form-select"><option value="">All status</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div>' + '<div class="table-responsive border rounded-3"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Employee</th><th>Department</th><th>Contact</th><th>Designation</th><th>Joining date</th><th>Status</th><th>Actions</th></tr></thead><tbody id="hrEmployeesBody">' +
-                    (employees.length ? employees.map(e => '<tr data-hr-search="' + escapeHtml(((e.full_name||'')+' '+(e.phone||'')+' '+(e.employee_code||'')).toLowerCase()) + '" data-hr-tech="' + (e.is_technician?'tech':'nontech') + '" data-hr-status="' + escapeHtml(e.status||'') + '"><td><div class="fw-semibold">' + escapeHtml(e.full_name) + '</div><div class="small text-muted">' + escapeHtml(e.employee_code || 'No code') + '</div></td><td>' + escapeHtml(e.department_name || '—') + '</td><td>' + escapeHtml(e.phone || '—') + '<div class="small text-muted">' + escapeHtml(e.email || '') + '</div></td><td>' + escapeHtml(e.designation || '—') + (e.is_technician ? ' <span class="badge text-bg-success">Technician</span>' : '') + '</td><td class="text-nowrap">' + escapeHtml(e.joining_date ? String(e.joining_date).slice(0,10) : '—') + '</td><td><span class="badge ' + (e.status === 'active' ? 'text-bg-success' : 'text-bg-secondary') + '">' + escapeHtml(e.status) + '</span></td><td><div class="d-flex gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-hr-employee-edit="' + Number(e.id) + '">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-hr-employee-delete="' + Number(e.id) + '">Delete</button></div></td></tr>').join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No employee records found.</td></tr>') +
+                    '<div class="row g-2 mb-3"><div class="col-12 col-md-6"><input id="hrEmployeeSearch" class="form-control" placeholder="Search name, phone, code…"></div><div class="col-6 col-md-3"><select id="hrEmployeeTechFilter" class="form-select"><option value="">All</option><option value="tech">Technicians</option><option value="nontech">Non-technicians</option></select></div><div class="col-6 col-md-3"><select id="hrEmployeeStatusFilter" class="form-select"><option value="">All status</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div>' + '<div class="table-responsive border rounded-3"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Employee</th><th>Department</th><th>Contact</th><th>Designation</th><th>Joining date</th><th>Status</th><th>Panel Login</th><th>Actions</th></tr></thead><tbody id="hrEmployeesBody">' +
+                    (employees.length ? employees.map(e => '<tr data-hr-search="' + escapeHtml(((e.full_name||'')+' '+(e.phone||'')+' '+(e.employee_code||'')).toLowerCase()) + '" data-hr-tech="' + (e.is_technician?'tech':'nontech') + '" data-hr-status="' + escapeHtml(e.status||'') + '"><td><div class="fw-semibold">' + escapeHtml(e.full_name) + '</div><div class="small text-muted">' + escapeHtml(e.employee_code || 'No code') + '</div></td><td>' + escapeHtml(e.department_name || '—') + '</td><td>' + escapeHtml(e.phone || '—') + '<div class="small text-muted">' + escapeHtml(e.email || '') + '</div></td><td>' + escapeHtml(e.designation || '—') + (e.is_technician ? ' <span class="badge text-bg-success">Technician</span>' : '') + '</td><td class="text-nowrap">' + escapeHtml(e.joining_date ? String(e.joining_date).slice(0,10) : '—') + '</td><td><span class="badge ' + (e.status === 'active' ? 'text-bg-success' : 'text-bg-secondary') + '">' + escapeHtml(e.status) + '</span></td><td>' + hrPanelLoginCell(e) + '</td><td><div class="d-flex gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-hr-employee-edit="' + Number(e.id) + '">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-hr-employee-delete="' + Number(e.id) + '">Delete</button></div></td></tr>').join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No employee records found.</td></tr>') +
                     '</tbody></table></div>';
                 content.innerHTML = section === 'added' ? formHtml : listHtml;
                 if (section !== 'added') {
@@ -3522,6 +3535,16 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     };
                     ['hrEmployeeSearch','hrEmployeeTechFilter','hrEmployeeStatusFilter'].forEach(id => document.getElementById(id).addEventListener('input', applyFilter));
                     content.querySelectorAll('[data-hr-employee-edit]').forEach(button => button.addEventListener('click', () => window.loadHRModule('added', Number(button.dataset.hrEmployeeEdit))));
+                    content.querySelectorAll('[data-hr-invite-staff]').forEach(button => button.addEventListener('click', () => {
+                        const email = button.dataset.hrInviteStaff;
+                        if (!window.confirm('Invite ' + email + ' as Sub-Staff? An invitation link will be emailed.')) return;
+                        const run = async () => {
+                            try { await window.jsonFetchStrict('/api/admin/users', {method:'POST',body:JSON.stringify({email, role:'staff'})}); await window.loadHRModule('employees'); }
+                            catch(error) { window.alert(error.message || 'Unable to send Sub-Staff invitation.'); }
+                        };
+                        if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' });
+                        return run();
+                    }));
                     content.querySelectorAll('[data-hr-employee-delete]').forEach(button => button.addEventListener('click', () => {
                         if (!window.confirm('Delete this employee record?')) return;
                         const run = async () => {
@@ -3645,7 +3668,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             window.__fazStaffMode = currentStaffMode;
             body.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading invitations…</td></tr>';
             try {
-                const data = await window.jsonFetch('/api/admin/users/invitations');
+                const data = await window.jsonFetchStrict('/api/admin/users/invitations');
                 let invitations = Array.isArray(data.invitations) ? data.invitations : [];
                 if (currentStaffMode === 'sub-staff') invitations = invitations.filter(item => item.role === 'staff');
                 body.innerHTML = invitations.length ? invitations.map(item => {
@@ -3683,6 +3706,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (heading) heading.textContent = title;
             if (createHeading) createHeading.textContent = currentStaffMode === 'sub-staff' ? 'Create Sub-Staff Account' : currentStaffMode === 'account-manage' ? 'Create Account' : 'Create Admin / Staff Account';
             if (accountsHeading) accountsHeading.textContent = currentStaffMode === 'sub-staff' ? 'Sub-Staff Accounts' : currentStaffMode === 'account-manage' ? 'Managed Accounts' : 'Accounts';
+            const inviteFocusLabel = document.getElementById('rbacInviteFocusLabel'); if (inviteFocusLabel) inviteFocusLabel.textContent = currentStaffMode === 'sub-staff' ? 'Invite / Create Sub-Staff' : 'Invite / Create Account';
             if (invitesHeading) invitesHeading.textContent = currentStaffMode === 'sub-staff' ? 'Sub-Staff Invitations' : currentStaffMode === 'account-manage' ? 'Account Invitations' : 'Pending Invitations';
             const roleSelect = document.getElementById('rbacRole');
             if (roleSelect) {
@@ -3697,7 +3721,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (!usersBody) return false;
             usersBody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading accounts…</td></tr>';
             try {
-                const data = await window.jsonFetch('/api/admin/users');
+                const data = await window.jsonFetchStrict('/api/admin/users');
                 let users = Array.isArray(data.users) ? data.users : [];
                 if (currentStaffMode === 'sub-staff') users = users.filter(user => user.role === 'staff');
                 usersBody.innerHTML = users.length ? users.map(user => {
@@ -3788,9 +3812,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const content = root.querySelector('#accountDashboardContent');
             try {
                 const results = await Promise.all([
-                    window.jsonFetch('/api/admin/users'),
-                    window.jsonFetch('/api/admin/users/invitations'),
-                    window.jsonFetch('/api/admin/security/tickets?category=all')
+                    window.jsonFetchStrict('/api/admin/users'),
+                    window.jsonFetchStrict('/api/admin/users/invitations'),
+                    window.jsonFetchStrict('/api/admin/security/tickets?category=all')
                 ]);
                 const users = Array.isArray(results[0].users) ? results[0].users : [];
                 const invitations = Array.isArray(results[1].invitations) ? results[1].invitations : [];
