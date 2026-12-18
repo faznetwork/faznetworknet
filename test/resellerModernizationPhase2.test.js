@@ -884,7 +884,7 @@ test('Phase 2 Hotfix Runtime: pop-reseller-admin.js executes loadPopManagement &
   assert.ok(popView && popView.innerHTML.length > 200, 'POP Management view must render HTML');
   assert.match(popView.innerHTML, /Uttara Spare POP/);
   assert.match(popView.innerHTML, /Mirpur Partner POP/);
-  assert.match(popView.innerHTML, /Own POP/);
+  assert.match(popView.innerHTML, /Unassigned/);
   assert.match(popView.innerHTML, /Reseller POP/);
 
   // Execute Reseller Access load + render (runs renderResellerAccess + resellerModalHtml + directCreateResellerModalHtml + all modals/drawer)

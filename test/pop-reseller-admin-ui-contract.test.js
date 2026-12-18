@@ -28,7 +28,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-service-cards-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-reseller-zero-defaults-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -168,7 +168,7 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-service-cards-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-reseller-zero-defaults-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
@@ -239,7 +239,7 @@ test('POP service pools remain segregated in backend and legacy pool is not rend
 
 test('optional POP IP Pool lookup failure is structured, non-blocking, and does not emit toast spam', () => {
   const lookupStart = ui.indexOf('async function loadPopIpPools(form, pop)');
-  const lookupEnd = ui.indexOf('function openResellerModal()', lookupStart);
+  const lookupEnd = ui.indexOf('function openResellerModal(', lookupStart);
   assert.ok(lookupStart >= 0 && lookupEnd > lookupStart);
   const lookup = ui.slice(lookupStart, lookupEnd);
   assert.ok(lookup.includes("console.warn('[POP Admin UI] Optional MikroTik IP Pool lookup failed.'"));
@@ -266,7 +266,7 @@ test('POP bootstrap failures remain inline and never emit action toasts', () => 
 
 test('optional POP IP Pool lookup defaults to an empty list and only warns', () => {
   const start = ui.indexOf('async function loadPopIpPools(form, pop)');
-  const end = ui.indexOf('function openResellerModal()', start);
+  const end = ui.indexOf('function openResellerModal(', start);
   assert.ok(start >= 0 && end > start);
   const lookup = ui.slice(start, end);
   assert.ok(lookup.includes('state.ipPools = [];'));
@@ -394,7 +394,8 @@ test('PPPoE IP Pool is optional: PPPoE can be enabled without PPPoE IP Pool and 
 test('POP editor exposes optional PPPoE Server / Interface populated from the active MikroTik router', () => {
   assert.ok(ui.includes('name="pppoe_server" id="fprPppoeServer"'));
   assert.ok(ui.includes('name="pppoe_interface" id="fprPppoeInterface"'));
-  assert.ok(ui.includes('Shared server (none)'));
+  assert.ok(ui.includes('Select PPPoE Server'));
+  assert.ok(!ui.includes('Shared server (none)'));
   assert.ok(ui.includes('async function loadPppoeServers(form, pop)'));
   assert.ok(ui.includes("apiRequest('/pops/pppoe-servers')"));
   assert.ok(ui.includes("event: 'pop_pppoe_server_lookup_failed'"));

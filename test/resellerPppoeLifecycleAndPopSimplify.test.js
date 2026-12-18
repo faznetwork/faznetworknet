@@ -35,8 +35,8 @@ test('POP Management UI is simplified for Reseller POPs (no Company Own, no #fpr
   assert.doesNotMatch(ui, /id="fprPopAreaZone"/);
   assert.doesNotMatch(ui, /Own POPs/);
   assert.doesNotMatch(ui, /data-action="filter-pop-type"/);
-  assert.match(ui, /id="fprPopReseller" required/);
-  assert.match(ui, /Assigned Reseller is required\./);
+  assert.match(ui, /id="fprPopReseller"/);
+  assert.match(ui, /Unassigned \/ Assign Later/);
   assert.match(ui, /Network &amp; Hardware<\/span>/);
   assert.doesNotMatch(ui, /Advanced Network &amp; Hardware <span[^>]*>\(Optional\)<\/span>/);
 });

@@ -78,11 +78,11 @@
   }
 
   function popTypePill(pop) {
-    const isReseller = String(pop && pop.pop_type || '').toLowerCase() === 'reseller' || Boolean(pop && pop.reseller_id);
+    const isReseller = Boolean(pop && pop.reseller_id);
     if (isReseller) {
       return '<span class="fpr-pill fpr-pill--reseller"><i class="bi bi-people-fill me-1"></i>Reseller POP</span>';
     }
-    return '<span class="fpr-pill fpr-pill--own"><i class="bi bi-building-check me-1"></i>Own POP</span>';
+    return '<span class="badge text-bg-light border text-secondary">Unassigned</span>';
   }
 
   function statusButton(status, id, kind, activationLocked) {
@@ -287,10 +287,10 @@
   function renderPopsTabHtml() {
     const list = filteredPops();
     const rows = list.map(function (pop, index) {
-      const isReseller = String(pop.pop_type || '').toLowerCase() === 'reseller' || Boolean(pop.reseller_id);
+      const isReseller = Boolean(pop.reseller_id);
       const ownerSub = isReseller
         ? '<div class="small fpr-muted mt-1">' + escapeHtml(pop.reseller_name || 'Unassigned reseller') + (Number(pop.commission_rate || 0) > 0 ? ' · ' + escapeHtml(formatMoney(pop.commission_rate, pop.commission_type)) : '') + '</div>'
-        : '<div class="small fpr-muted mt-1">Direct Company Network</div>';
+        : '<div class="small fpr-muted mt-1">No reseller assigned</div>';
       const hwBadges = [];
       if (pop.olt_name) hwBadges.push('<span class="small fpr-muted"><i class="bi bi-hdd-network me-1"></i>' + escapeHtml(pop.olt_name) + '</span>');
       if (pop.router_name) hwBadges.push('<span class="small fpr-muted"><i class="bi bi-router me-1"></i>' + escapeHtml(pop.router_name) + '</span>');
@@ -316,6 +316,7 @@
           (expiredC > 0 ? '<span class="text-danger">' + expiredC + ' expired</span>' : '<span class="fpr-muted">0 expired</span>') + '</div></td>' +
         '<td>' + statusPill(pop.status) + '</td>' +
         '<td><div class="fpr-actions">' +
+          (!isReseller ? '<button class="btn btn-sm btn-outline-success" type="button" data-action="invite-reseller-for-pop" data-id="' + escapeHtml(pop.id) + '" title="Invite Reseller for this POP"><i class="bi bi-person-plus me-1"></i>Invite Reseller</button>' : '') +
           '<button class="btn btn-sm btn-outline-success" type="button" data-action="view-pop" data-id="' + escapeHtml(pop.id) + '" title="View POP customers & zones" aria-label="View POP"><i class="bi bi-eye"></i></button>' +
           '<button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-pop" data-id="' + escapeHtml(pop.id) + '" title="Edit POP" aria-label="Edit POP"><i class="bi bi-pencil"></i></button>' +
           statusButton(pop.status, pop.id, 'pop') +
@@ -382,7 +383,7 @@
   }
 
   function renderPopManagement(section, error) {
-    ['#fprPopModal', '#fprZoneModal', '#fprPopDetailDrawer'].forEach(function (sel) {
+    ['#fprPopModal', '#fprZoneModal', '#fprPopDetailDrawer', '#fprResellerModal', '#fprInviteLinkModal'].forEach(function (sel) {
       document.querySelectorAll(sel).forEach(function (element) {
         const Modal = window.bootstrap && window.bootstrap.Modal;
         const Offcanvas = window.bootstrap && window.bootstrap.Offcanvas;
@@ -413,6 +414,7 @@
       '<div id="fprTabContent">' + renderPopsTabHtml() + '</div>' +
       popModalHtml() +
       zoneModalHtml() +
+      resellerModalHtml() +
       popDetailDrawerHtml();
 
     bindPopControls(section);
@@ -474,7 +476,7 @@
       '<div class="modal-body"><div id="fprPopFormError"></div><input type="hidden" name="id">' +
         '<div class="row g-3">' +
           '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
-          '<div class="col-12 col-md-6" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assigned Reseller <span class="text-danger">*</span></label><select class="form-select" name="reseller_id" id="fprPopReseller" required><option value="">Select reseller</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
+          '<div class="col-12 col-md-6" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assigned Reseller <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Unassigned / Assign Later</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Optional — you can create the POP first and invite/assign a reseller later.</div></div>' +
           '<div class="col-12">' +
             '<button type="button" class="fpr-adv-toggle" id="fprPopAdvancedToggle" data-bs-toggle="collapse" data-bs-target="#fprPopAdvancedCollapse" aria-expanded="false" aria-controls="fprPopAdvancedCollapse">' +
               '<span><i class="bi bi-sliders2 me-2 text-success"></i>Network &amp; Hardware</span>' +
@@ -501,9 +503,9 @@
                 '<div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked aria-label="Enable PPPoE Broadband"></div>' +
               '</div>' +
               '<div id="fprPppoeServiceBody" class="mt-3">' +
-                '<label class="form-label fpr-select-label" for="fprPppoeServer">PPPoE Server</label>' +
-                '<select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select>' +
-                '<div class="form-text" id="fprPppoeIfaceHint">Shared server: interface and pool come from each package profile.</div>' +
+                '<label class="form-label fpr-select-label" for="fprPppoeServer">PPPoE Server <span class="text-danger">*</span></label>' +
+                '<select class="form-select" name="pppoe_server" id="fprPppoeServer" required><option value="">Select PPPoE Server</option></select>' +
+                '<div class="form-text d-none" id="fprPppoeIfaceHint"></div>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -514,9 +516,9 @@
                 '<div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="hotspot_enabled" id="fprHotspotEnabled" aria-label="Enable Hotspot Wireless / Vouchers"></div>' +
               '</div>' +
               '<div id="fprHotspotServiceBody" class="mt-3 d-none">' +
-                '<label class="form-label fpr-select-label" for="fprHotspotServer">Hotspot Server</label>' +
-                '<select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select>' +
-                '<div class="form-text" id="fprHotspotIfaceHint">Bound interface appears here when a server is selected.</div>' +
+                '<label class="form-label fpr-select-label" for="fprHotspotServer">Hotspot Server <span class="text-danger">*</span></label>' +
+                '<select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="">Select Hotspot Server</option></select>' +
+                '<div class="form-text d-none" id="fprHotspotIfaceHint"></div>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -797,7 +799,7 @@
           '<div class="col-12 col-md-6"><label class="form-label">Password (8+ chars) <span class="text-danger">*</span></label><input class="form-control" type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="Min 8 characters"></div>' +
           '<div class="col-12 col-md-6"><label class="form-label">Billing Mode</label><select class="form-select" name="billing_mode" id="fprDirectBillingMode"><option value="prepaid">Prepaid Wallet</option><option value="postpaid">Postpaid (Credit Limit)</option></select></div>' +
           '<div class="col-12 col-md-6 d-none" id="fprDirectCreditLimitWrap"><label class="form-label">Postpaid Credit Limit (৳)</label><input class="form-control" type="number" name="credit_limit" min="0" step="0.01" value="0"></div>' +
-          '<div class="col-12"><label class="form-label">Assign Existing Unassigned POP(s) <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprDirectPops" multiple size="3">' +
+          '<div class="col-12"><label class="form-label">Assign Existing Unassigned POP <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprDirectPops"><option value="">None / Assign Later</option>' +
             eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
           '</select></div>' +
           '<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprDirectAutoPop" name="auto_create_pop" checked><label class="form-check-label" for="fprDirectAutoPop">Auto-create an active Reseller POP if no POP is selected above</label></div></div>' +
@@ -1103,7 +1105,7 @@
         password: String(form.elements.password.value || ''),
         billing_mode: form.elements.billing_mode.value,
         credit_limit: form.elements.credit_limit ? form.elements.credit_limit.value : 0,
-        assigned_pop_ids: Array.from(form.querySelector('#fprDirectPops').selectedOptions).map(function (o) { return Number(o.value); }),
+        assigned_pop_ids: Array.from(form.querySelector('#fprDirectPops').selectedOptions).map(function (o) { return Number(o.value); }).filter(function (n) { return Number.isSafeInteger(n) && n > 0; }),
         auto_create_pop: Boolean(form.elements.auto_create_pop && form.elements.auto_create_pop.checked)
       };
       const run = async function () {
@@ -1162,7 +1164,7 @@
       '<div class="mb-3"><label class="form-label">Email *</label><input class="form-control" type="email" name="email" maxlength="254" required></div>' +
       '<div class="mb-3"><label class="form-label">Phone *</label><input class="form-control" name="phone" maxlength="40" required></div>' +
       '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprInviteWhatsapp" name="send_whatsapp" checked><label class="form-check-label small" for="fprInviteWhatsapp">Also send invite link via WhatsApp (when connected)</label></div></div>' +
-      '<div class="mb-2"><label class="form-label">Assign POP(s)</label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops" multiple size="4">' +
+      '<div class="mb-2"><label class="form-label">Assign Existing Unassigned POP <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops"><option value="">None / Assign Later</option>' +
       eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
       '</select><div class="form-text">A 1-click copyable invite link is always returned immediately after saving.</div></div></div>' +
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprResellerSave">Create &amp; Copy Invite Link</button></div></form></div></div></div>';
@@ -1403,11 +1405,14 @@
             : await run();
         }
         if (action === 'new-reseller') return openResellerModal();
+        if (action === 'invite-reseller-for-pop') return openResellerModal(id);
         if (action === 'direct-create-reseller') {
           const dForm = document.getElementById('fprDirectResellerForm');
           if (dForm) {
             dForm.reset();
             dForm.querySelector('#fprDirectResellerError').innerHTML = '';
+            const directPopSel = dForm.querySelector('#fprDirectPops');
+            if (directPopSel) directPopSel.value = '';
             const modeSel = dForm.querySelector('#fprDirectBillingMode');
             const limitWrap = dForm.querySelector('#fprDirectCreditLimitWrap');
             if (modeSel && limitWrap) {
@@ -1542,18 +1547,7 @@
     const popId = idInput ? idInput.value : '';
     const current = popId ? state.pops.find(function (item) { return String(item.id) === String(popId); }) : null;
     const resellerId = resellerSelect && resellerSelect.value ? resellerSelect.value : null;
-    if (!resellerId) {
-      const msg = 'Assigned Reseller is required.';
-      if (resellerSelect) {
-        resellerSelect.classList.add('is-invalid');
-        resellerSelect.setAttribute('aria-invalid', 'true');
-        resellerSelect.focus();
-      }
-      if (errorHost) errorHost.innerHTML = errorBanner(msg);
-      showToast(msg, 'danger');
-      return;
-    }
-    const popType = 'reseller';
+    const popType = resellerId ? 'reseller' : 'own';
 
     if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || '')) {
       const message = 'Ownership cannot be changed while this POP has customer records.';
@@ -1567,6 +1561,32 @@
     }
 
     const pppoeEnabled = Boolean(pppoeEnabledInput && pppoeEnabledInput.checked);
+    const pppoeServerVal = pppoeEnabled && pppoeServerInput ? String(pppoeServerInput.value || '').trim() : '';
+    if (pppoeEnabled && !pppoeServerVal) {
+      const msg = 'PPPoE Server is required when PPPoE Broadband is enabled.';
+      if (pppoeServerInput) {
+        pppoeServerInput.classList.add('is-invalid');
+        pppoeServerInput.setAttribute('aria-invalid', 'true');
+        pppoeServerInput.focus();
+      }
+      if (errorHost) errorHost.innerHTML = errorBanner(msg);
+      showToast(msg, 'danger');
+      return;
+    }
+    const hotspotEnabled = Boolean(hotspotEnabledInput && hotspotEnabledInput.checked);
+    const hotspotServerVal = hotspotEnabled && hotspotServerInput ? String(hotspotServerInput.value || '').trim() : '';
+    if (hotspotEnabled && !hotspotServerVal) {
+      const msg = 'Hotspot Server is required when Hotspot Wireless / Vouchers is enabled.';
+      if (hotspotServerInput) {
+        hotspotServerInput.classList.add('is-invalid');
+        hotspotServerInput.setAttribute('aria-invalid', 'true');
+        hotspotServerInput.focus();
+      }
+      if (errorHost) errorHost.innerHTML = errorBanner(msg);
+      showToast(msg, 'danger');
+      return;
+    }
+
     const payload = {
       name: name,
       area_zone: current ? (current.area_zone || '') : '',
@@ -1577,15 +1597,14 @@
       vlan_id: null,
       pppoe_enabled: pppoeEnabled,
       pppoe_ip_pool: null,
-      pppoe_server: pppoeEnabled && pppoeServerInput && pppoeServerInput.value ? pppoeServerInput.value : null,
+      pppoe_server: pppoeEnabled && pppoeServerVal ? pppoeServerVal : null,
       pppoe_interface: pppoeEnabled && pppoeInterfaceInput && pppoeInterfaceInput.value ? pppoeInterfaceInput.value.trim() : null,
       commission_type: 'percentage',
       commission_rate: 0
     };
-    const hotspotEnabled = Boolean(hotspotEnabledInput && hotspotEnabledInput.checked);
     const currentHotspot = {
       enabled: hotspotEnabled,
-      server: hotspotEnabled && hotspotServerInput ? hotspotServerInput.value.trim() : null,
+      server: hotspotEnabled && hotspotServerVal ? hotspotServerVal : null,
       interface: hotspotEnabled && hotspotInterfaceInput ? hotspotInterfaceInput.value.trim() : null,
       vlanId: hotspotEnabled && hotspotVlanInput && hotspotVlanInput.value ? Number(hotspotVlanInput.value) : null,
       pool: null
@@ -1963,16 +1982,19 @@
 
     try {
       const data = new FormData(form);
+      const invitePopEl = form.querySelector('#fprInvitePops');
+      const invitePopVal = invitePopEl && invitePopEl.value ? Number(invitePopEl.value) : 0;
       const payload = {
         name: String(data.get('name') || '').trim(),
         email: String(data.get('email') || '').trim(),
         phone: String(data.get('phone') || '').trim(),
         send_whatsapp: Boolean(form.querySelector('#fprInviteWhatsapp')?.checked),
-        assigned_pop_ids: Array.from(form.querySelector('#fprInvitePops').selectedOptions).map(function (option) { return Number(option.value); })
+        assigned_pop_ids: Number.isInteger(invitePopVal) && invitePopVal > 0 ? [invitePopVal] : []
       };
       const resp = await apiRequest('/resellers/invite', { method: 'POST', body: payload });
       closeModal('fprResellerModal');
-      await window.loadResellerAccess();
+      if (document.getElementById('view-reseller-accounts')) await window.loadResellerAccess().catch(function () {});
+      if (document.getElementById('view-pop-management')) await window.loadPopManagement().catch(function () {});
       if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, payload.name, resp.whatsappSent);
     } catch (error) {
       if (errorHost) errorHost.innerHTML = errorBanner(error.message || 'Unable to save changes.');
@@ -2069,7 +2091,7 @@
     const hsIfaceHint = form && form.querySelector('#fprHotspotIfaceHint');
 
     const curPppoe = String((pppoeSelect && pppoeSelect.value) || (pop && pop.pppoe_server) || '').trim();
-    const curHs = String((hsSelect && hsSelect.value) || (pop && pop.hotspot_server) || 'all').trim() || 'all';
+    const curHs = String((hsSelect && hsSelect.value) || (pop && pop.hotspot_server) || '').trim();
 
     const qs = [];
     if (routerId) qs.push('routerId=' + encodeURIComponent(routerId));
@@ -2108,51 +2130,86 @@
       if (topoWarnEl) { topoWarnEl.classList.add('d-none'); topoWarnEl.innerHTML = ''; }
     };
 
+    const resolveVlanForInterface = function (ifaceName, fallbackVlanId) {
+      if (fallbackVlanId != null && String(fallbackVlanId).trim() !== '' && Number(fallbackVlanId) > 0) {
+        return Number(fallbackVlanId);
+      }
+      const cleanIface = String(ifaceName || '').trim();
+      if (!cleanIface || !data) return null;
+      const vlans = Array.isArray(data.vlans) ? data.vlans : [];
+      const found = vlans.find(function (v) {
+        return String(v.name || '').trim().toLowerCase() === cleanIface.toLowerCase();
+      });
+      if (found && (found.vlanId || found.vlan_id)) return Number(found.vlanId || found.vlan_id);
+      return null;
+    };
+
+    const updateIfaceChip = function (hintEl, ifaceName, vlanId) {
+      if (!hintEl) return;
+      const cleanIface = String(ifaceName || '').trim();
+      const cleanVlan = vlanId != null && String(vlanId).trim() !== '' && Number(vlanId) > 0 ? Number(vlanId) : null;
+      if (!cleanIface && !cleanVlan) {
+        hintEl.classList.add('d-none');
+        hintEl.textContent = '';
+        return;
+      }
+      const parts = [];
+      if (cleanIface) parts.push('Interface: ' + cleanIface);
+      if (cleanVlan) parts.push('VLAN ' + cleanVlan);
+      hintEl.textContent = parts.join(' · ');
+      hintEl.classList.remove('d-none');
+    };
+
     if (pppoeSelect) {
-      pppoeSelect.innerHTML = '<option value="">Shared server (none)</option>';
+      pppoeSelect.innerHTML = '<option value="">Select PPPoE Server</option>';
       pppoeServers.forEach(function (s) {
         const opt = document.createElement('option');
         opt.value = String(s.serviceName);
         opt.textContent = String(s.serviceName) + (s.interface ? ' — ' + String(s.interface) : '') + (s.disabled ? ' (disabled)' : '');
         opt.dataset.interface = String(s.interface || '');
+        const resolvedVlan = resolveVlanForInterface(s.interface, s.vlanId || s.vlan_id);
+        if (resolvedVlan) opt.dataset.vlanId = String(resolvedVlan);
         pppoeSelect.appendChild(opt);
       });
-      ensureSelectOption(pppoeSelect, curPppoe, curPppoe + ' (current assignment)');
+      if (curPppoe) {
+        ensureSelectOption(pppoeSelect, curPppoe, curPppoe + ' (current assignment)');
+      } else {
+        pppoeSelect.value = '';
+      }
       pppoeSelect.disabled = !form.elements.pppoe_enabled.checked;
       pppoeSelect.onchange = function () {
         const chosen = pppoeSelect.options[pppoeSelect.selectedIndex];
-        const derived = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
+        const derived = pppoeSelect.value && chosen && chosen.dataset && chosen.dataset.interface ? chosen.dataset.interface : '';
+        const derivedVlan = pppoeSelect.value && chosen && chosen.dataset && chosen.dataset.vlanId ? chosen.dataset.vlanId : resolveVlanForInterface(derived, null);
         if (pppoeIface) pppoeIface.value = derived;
-        const match = topology && (topology.pppoeServers || []).find(function (s) { return String(s.serviceName || '').toLowerCase() === String(pppoeSelect.value || '').toLowerCase(); });
-        if (pppoeIfaceHint) {
-          pppoeIfaceHint.textContent = derived
-            ? ('Bound interface: ' + derived + (match && match.suggestedPool ? (' · Package profiles use pool: ' + match.suggestedPool + ' (informational only)') : ''))
-            : 'Shared server: interface and pool come from each package profile.';
-        }
+        updateIfaceChip(pppoeIfaceHint, pppoeSelect.value ? derived : '', pppoeSelect.value ? derivedVlan : null);
         evaluatePopTopologyGuard();
       };
     }
 
     if (hsSelect) {
-      hsSelect.innerHTML = '<option value="all">all (default)</option>';
+      hsSelect.innerHTML = '<option value="">Select Hotspot Server</option>';
       hotspotServers.forEach(function (h) {
         const opt = document.createElement('option');
         opt.value = String(h.name);
         opt.textContent = String(h.name) + (h.interface ? ' — ' + String(h.interface) : '') + (h.disabled ? ' (disabled)' : '');
         opt.dataset.interface = String(h.interface || '');
+        const resolvedVlan = resolveVlanForInterface(h.interface, h.vlanId || h.vlan_id);
+        if (resolvedVlan) opt.dataset.vlanId = String(resolvedVlan);
         hsSelect.appendChild(opt);
       });
-      ensureSelectOption(hsSelect, curHs, curHs + ' (current assignment)');
+      if (curHs) {
+        ensureSelectOption(hsSelect, curHs, curHs + ' (current assignment)');
+      } else {
+        hsSelect.value = '';
+      }
       hsSelect.disabled = !form.elements.hotspot_enabled.checked;
       hsSelect.onchange = function () {
         const chosen = hsSelect.options[hsSelect.selectedIndex];
-        const derived = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
+        const derived = hsSelect.value && chosen && chosen.dataset && chosen.dataset.interface ? chosen.dataset.interface : '';
+        const derivedVlan = hsSelect.value && chosen && chosen.dataset && chosen.dataset.vlanId ? chosen.dataset.vlanId : resolveVlanForInterface(derived, null);
         if (hsIface) hsIface.value = derived;
-        if (hsIfaceHint) {
-          hsIfaceHint.textContent = derived
-            ? ('Bound interface: ' + derived)
-            : 'Bound interface appears here when a server is selected.';
-        }
+        updateIfaceChip(hsIfaceHint, hsSelect.value ? derived : '', hsSelect.value ? derivedVlan : null);
         evaluatePopTopologyGuard();
       };
     }
@@ -2160,17 +2217,23 @@
     evaluatePopTopologyGuard();
     if (hsIfaceHint) {
       const chosenHsOpt = hsSelect && hsSelect.options[hsSelect.selectedIndex];
-      const boundHsIface = (chosenHsOpt && chosenHsOpt.dataset && chosenHsOpt.dataset.interface) || (curHs && curHs !== 'all' ? (pop && pop.hotspot_interface) || '' : '');
-      hsIfaceHint.textContent = curHs && curHs !== 'all' && boundHsIface
-        ? ('Bound interface: ' + boundHsIface)
-        : 'Bound interface appears here when a server is selected.';
+      const boundHsIface = hsSelect && hsSelect.value
+        ? ((chosenHsOpt && chosenHsOpt.dataset && chosenHsOpt.dataset.interface) || (pop && pop.hotspot_interface) || '')
+        : '';
+      const boundHsVlan = hsSelect && hsSelect.value
+        ? ((chosenHsOpt && chosenHsOpt.dataset && chosenHsOpt.dataset.vlanId) || resolveVlanForInterface(boundHsIface, pop && pop.hotspot_vlan_id))
+        : null;
+      updateIfaceChip(hsIfaceHint, boundHsIface, boundHsVlan);
     }
     if (pppoeIfaceHint) {
       const chosenOpt = pppoeSelect && pppoeSelect.options[pppoeSelect.selectedIndex];
-      const boundIface = (chosenOpt && chosenOpt.dataset && chosenOpt.dataset.interface) || (curPppoe ? (pop && pop.pppoe_interface) || '' : '');
-      pppoeIfaceHint.textContent = curPppoe && boundIface
-        ? ('Bound interface: ' + boundIface)
-        : 'Shared server: interface and pool come from each package profile.';
+      const boundIface = pppoeSelect && pppoeSelect.value
+        ? ((chosenOpt && chosenOpt.dataset && chosenOpt.dataset.interface) || (pop && pop.pppoe_interface) || '')
+        : '';
+      const boundVlan = pppoeSelect && pppoeSelect.value
+        ? ((chosenOpt && chosenOpt.dataset && chosenOpt.dataset.vlanId) || resolveVlanForInterface(boundIface, null))
+        : null;
+      updateIfaceChip(pppoeIfaceHint, boundIface, boundVlan);
     }
 
     if (statusEl) {
@@ -2191,9 +2254,15 @@
     form.reset();
     clearFieldErrors(form);
     const ifaceHintReset = form.querySelector('#fprPppoeIfaceHint');
-    if (ifaceHintReset) ifaceHintReset.textContent = pop && pop.pppoe_server
-      ? ('Bound interface: ' + (pop.pppoe_interface || 'auto-derived from the selected PPPoE server'))
-      : 'Shared server: interface and pool come from each package profile.';
+    if (ifaceHintReset) {
+      if (pop && pop.pppoe_server && pop.pppoe_interface) {
+        ifaceHintReset.textContent = 'Interface: ' + pop.pppoe_interface;
+        ifaceHintReset.classList.remove('d-none');
+      } else {
+        ifaceHintReset.textContent = '';
+        ifaceHintReset.classList.add('d-none');
+      }
+    }
     delete form.dataset.advLoaded;
     delete form.dataset.advFirstLoad;
 
@@ -2216,12 +2285,32 @@
     form.elements.pppoe_interface.value = pop ? pop.pppoe_interface || '' : '';
 
     // Seed stored values into network selects without firing live MikroTik calls on modal open.
-    ensureSelectOption(form.querySelector('#fprPppoeServer'), pop ? pop.pppoe_server || '' : '', pop && pop.pppoe_server ? pop.pppoe_server : '');
-    ensureSelectOption(form.querySelector('#fprHotspotServer'), pop && pop.hotspot_server ? pop.hotspot_server : 'all', pop && pop.hotspot_server ? pop.hotspot_server : 'all (default)');
+    const pppoeSelectInit = form.querySelector('#fprPppoeServer');
+    if (pppoeSelectInit) {
+      if (pop && pop.pppoe_server) {
+        ensureSelectOption(pppoeSelectInit, pop.pppoe_server, pop.pppoe_server);
+      } else {
+        pppoeSelectInit.value = '';
+      }
+    }
+    const hsSelectInit = form.querySelector('#fprHotspotServer');
+    if (hsSelectInit) {
+      if (pop && pop.hotspot_server) {
+        ensureSelectOption(hsSelectInit, pop.hotspot_server, pop.hotspot_server);
+      } else {
+        hsSelectInit.value = '';
+      }
+    }
     const hsIfaceHintReset = form.querySelector('#fprHotspotIfaceHint');
-    if (hsIfaceHintReset) hsIfaceHintReset.textContent = pop && pop.hotspot_server && pop.hotspot_server !== 'all' && pop.hotspot_interface
-      ? ('Bound interface: ' + pop.hotspot_interface)
-      : 'Bound interface appears here when a server is selected.';
+    if (hsIfaceHintReset) {
+      if (pop && pop.hotspot_server && pop.hotspot_interface) {
+        hsIfaceHintReset.textContent = 'Interface: ' + pop.hotspot_interface + (pop.hotspot_vlan_id ? ' · VLAN ' + pop.hotspot_vlan_id : '');
+        hsIfaceHintReset.classList.remove('d-none');
+      } else {
+        hsIfaceHintReset.textContent = '';
+        hsIfaceHintReset.classList.add('d-none');
+      }
+    }
     ensureSelectOption(form.querySelector('#fprPopOlt'), pop && pop.olt_id ? String(pop.olt_id) : '', pop && pop.olt_name ? pop.olt_name : (pop && pop.olt_id ? 'OLT #' + pop.olt_id : ''));
     ensureSelectOption(form.querySelector('#fprPopRouter'), pop && pop.router_id ? String(pop.router_id) : '', pop && pop.router_name ? pop.router_name : (pop && pop.router_id ? 'Router #' + pop.router_id : ''));
 
@@ -2229,7 +2318,7 @@
     owner.disabled = hasCustomers;
     form.querySelector('#fprPopOwnerHelp').textContent = hasCustomers
       ? 'Ownership is locked because this POP already has customer records.'
-      : 'Assign this POP to an active reseller account.';
+      : 'Optional. Leave unassigned now and invite or assign a reseller later.';
     form.querySelector('#fprPopFormError').innerHTML = '';
 
     form.dataset.hotspotInitial = JSON.stringify({
@@ -2244,13 +2333,19 @@
       const enabled = Boolean(form.elements.pppoe_enabled.checked);
       const body = form.querySelector('#fprPppoeServiceBody');
       if (body) body.classList.toggle('d-none', !enabled);
-      if (form.elements.pppoe_server) form.elements.pppoe_server.disabled = !enabled;
+      if (form.elements.pppoe_server) {
+        form.elements.pppoe_server.disabled = !enabled;
+        form.elements.pppoe_server.required = enabled;
+      }
     };
     const syncHotspotServiceCard = function () {
       const enabled = Boolean(form.elements.hotspot_enabled.checked);
       const body = form.querySelector('#fprHotspotServiceBody');
       if (body) body.classList.toggle('d-none', !enabled);
-      if (form.elements.hotspot_server) form.elements.hotspot_server.disabled = !enabled;
+      if (form.elements.hotspot_server) {
+        form.elements.hotspot_server.disabled = !enabled;
+        form.elements.hotspot_server.required = enabled;
+      }
     };
     form.elements.pppoe_enabled.onchange = syncPppoeServiceCard;
     form.elements.hotspot_enabled.onchange = syncHotspotServiceCard;
@@ -2321,7 +2416,7 @@
     if (!select) return;
     const currentServer = String(select.value || (pop && pop.pppoe_server) || '').trim();
     select.disabled = true;
-    select.innerHTML = '<option value="">Shared server (none)</option>';
+    select.innerHTML = '<option value="">Select PPPoE Server</option>';
     try {
       const result = await apiRequest('/pops/pppoe-servers').catch(function (error) {
         console.warn('[POP Admin UI] Optional PPPoE server lookup failed.', {
@@ -2404,12 +2499,28 @@
     }
   }
 
-  function openResellerModal() {
-    const section = document.getElementById('view-reseller-accounts');
-    const form = section && section.querySelector('#fprResellerForm');
+  function openResellerModal(preselectPopId) {
+    const section = document.getElementById('view-reseller-accounts') || document.getElementById('view-pop-management');
+    const form = (section && section.querySelector('#fprResellerForm')) || document.getElementById('fprResellerForm');
     if (!form) throw new Error('Reseller invitation form is not ready. Refresh the view and try again.');
     form.reset();
     form.querySelector('#fprResellerFormError').innerHTML = '';
+    const invitePops = form.querySelector('#fprInvitePops');
+    if (invitePops) {
+      if (preselectPopId) {
+        const popIdStr = String(preselectPopId);
+        if (!Array.from(invitePops.options).some(function (opt) { return opt.value === popIdStr; })) {
+          const pop = (state.pops || []).find(function (item) { return String(item.id) === popIdStr; });
+          const opt = document.createElement('option');
+          opt.value = popIdStr;
+          opt.textContent = pop ? pop.name : ('POP #' + popIdStr);
+          invitePops.appendChild(opt);
+        }
+        invitePops.value = popIdStr;
+      } else {
+        invitePops.value = '';
+      }
+    }
     modalInstance('fprResellerModal').show();
   }
 

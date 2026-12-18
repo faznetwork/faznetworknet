@@ -337,7 +337,7 @@ test('POP Network & Hardware UI uses 100% dynamic dropdowns, fixes /mikrotik/dev
   assert.doesNotMatch(popJs, /apiRequest\('\/mikrotik'\)/, 'Broken /api/mikrotik call must be gone');
   assert.doesNotMatch(popJs, /Company Own \(Direct\)/);
   assert.match(popJs, /Assigned Reseller/);
-  assert.match(popJs, /Assign this POP to an active reseller account/);
+  assert.match(popJs, /Optional\. Leave unassigned now and invite or assign a reseller later\./);
   assert.match(popJs, /\/pops\/router-resources/);
   assert.doesNotMatch(popJs, /id="fprPopVlan"/, 'Manual/shared VLAN dropdown must be removed from POP modal');
   assert.match(popJs, /<select class="form-select" name="hotspot_server" id="fprHotspotServer"/, 'Hotspot Server must be a dynamic dropdown');
