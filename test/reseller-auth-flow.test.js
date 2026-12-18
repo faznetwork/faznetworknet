@@ -46,6 +46,9 @@ test('invite creates an inactive reseller and queues email inside the transactio
       if (sql.includes('FROM pops p')) {
         return { rows: [{ id: 811, name: 'North POP', reseller_id: null, status: 'active', has_customers: false }] };
       }
+      if (sql.includes('FROM customers')) {
+        return { rows: [] };
+      }
       if (sql.includes('UPDATE pops SET reseller_id')) {
         return { rows: [{ id: 811, name: 'North POP' }] };
       }
@@ -74,7 +77,7 @@ test('invite creates an inactive reseller and queues email inside the transactio
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.reseller.status, 'inactive');
   assert.equal(queued, true);
-  assert.equal(transactionStatements.length, 4);
+  assert.equal(transactionStatements.length, 5);
   assert.match(transactionStatements[0], /INSERT INTO resellers/);
   assert.match(transactionStatements[1], /INSERT INTO public\.reseller_billing_accounts/);
   assert.equal(insertedValues[0], 1);
@@ -366,5 +369,6 @@ test('POP assignment locks customer writes and accepts only an empty active unas
   assert.match(statements[1], /INSERT INTO public\.reseller_billing_accounts/);
   assert.match(statements[2], /FROM pops p/);
   assert.match(statements[2], /FOR UPDATE/);
-  assert.match(statements[3], /UPDATE pops SET reseller_id/);
+  assert.match(statements[3], /FROM customers/);
+  assert.match(statements[4], /UPDATE pops SET reseller_id/);
 });

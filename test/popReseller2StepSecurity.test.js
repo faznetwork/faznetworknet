@@ -308,3 +308,24 @@ test('POST /api/resellers/invite routes delivery by invite_channel (both, email,
   assert.equal(bothRes.body.email_queued, true);
   assert.equal(bothRes.body.whatsapp_sent, true);
 });
+
+test('POP validation SQL is flat (no nested EXISTS) and survives tenant SQL rewriter', () => {
+  const { scopeSqlForTenant } = require('../services/tenantSqlScope');
+  const src = fs.readFileSync(path.join(root, 'controllers', 'resellerAuthController.js'), 'utf8');
+  assert.doesNotMatch(src, /EXISTS\(\s*SELECT 1 FROM customers/i);
+  const popSql = `SELECT p.id, p.name, p.reseller_id, p.status
+     FROM pops p
+     WHERE p.id = ANY($1::bigint[]) AND p.tenant_id = $2
+     FOR UPDATE`;
+  const customerSql = `SELECT DISTINCT pop_id FROM customers
+     WHERE pop_id = ANY($1::bigint[]) AND tenant_id = $2
+       AND LOWER(COALESCE(status,'active')) NOT IN ('inactive','left','deleted','archived')`;
+  for (const sql of [popSql, customerSql]) {
+    const scoped = scopeSqlForTenant(sql, 5);
+    const opens = (scoped.match(/\(/g) || []).length;
+    const closes = (scoped.match(/\)/g) || []).length;
+    assert.equal(opens, closes, 'balanced parentheses after tenant scoping: ' + scoped);
+    assert.doesNotMatch(scoped, /\(\s*\)|WHERE\s+AND|AND\s+AND/i);
+  }
+  assert.match(src, /SELECT DISTINCT pop_id FROM customers/);
+});

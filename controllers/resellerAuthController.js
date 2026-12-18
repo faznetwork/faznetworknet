@@ -103,18 +103,23 @@ function validateResellerCreationPayload(req, { mode }) {
 }
 
 async function lockAndAssignPopsForReseller(client, { tenantId, resellerId, assignedPopIds }) {
+  // Flat queries only: a nested EXISTS subquery here is rewritten by the
+  // tenant SQL scoping middleware into malformed SQL (42601 in production).
   const pops = await client.query(
-    `SELECT p.id, p.name, p.reseller_id, p.status,
-            EXISTS(
-              SELECT 1 FROM customers c
-              WHERE c.pop_id = p.id AND c.tenant_id = p.tenant_id
-                AND LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
-            ) AS has_customers
+    `SELECT p.id, p.name, p.reseller_id, p.status
      FROM pops p
      WHERE p.id = ANY($1::bigint[]) AND p.tenant_id = $2
      FOR UPDATE`,
     [assignedPopIds, tenantId]
   );
+  const customerPops = await client.query(
+    `SELECT DISTINCT pop_id FROM customers
+     WHERE pop_id = ANY($1::bigint[]) AND tenant_id = $2
+       AND LOWER(COALESCE(status,'active')) NOT IN ('inactive','left','deleted','archived')`,
+    [assignedPopIds, tenantId]
+  );
+  const popsWithCustomers = new Set(customerPops.rows.map(row => Number(row.pop_id)));
+  for (const pop of pops.rows) pop.has_customers = popsWithCustomers.has(Number(pop.id));
   if (pops.rows.length !== assignedPopIds.length ||
       pops.rows.some(pop => pop.reseller_id !== null || pop.status !== 'active' || pop.name === 'FAZ Main (Direct)' || pop.has_customers)) {
     throw Object.assign(new Error('Selected POPs are not eligible for safe reseller assignment.'), { statusCode: 409 });
