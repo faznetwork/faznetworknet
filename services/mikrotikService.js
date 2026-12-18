@@ -714,9 +714,16 @@ class MikroTikService {
     return this._withConnection("PPPoE server list", async (connection) => {
       const rows = await connection.write("/interface/pppoe-server/server/print");
       return (Array.isArray(rows) ? rows : []).map((item) => ({
+        id: this._str(item[".id"]),
         serviceName: this._str(item["service-name"] || item.name),
         interface: this._str(item.interface),
-        defaultProfile: this._str(item["default-profile"]),
+        defaultProfile: this._str(item["default-profile"] || "default"),
+        oneSessionPerHost: this._bool(item["one-session-per-host"]),
+        maxMtu: this._str(item["max-mtu"]),
+        maxMru: this._str(item["max-mru"]),
+        keepaliveTimeout: this._str(item["keepalive-timeout"]),
+        authentication: this._str(item.authentication),
+        comment: this._str(item.comment),
         disabled: this._bool(item.disabled)
       })).filter((item) => item.serviceName);
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
@@ -2625,6 +2632,670 @@ class MikroTikService {
       return { username: name, kicked: true, count: matches.length, message: "Active PPPoE session disconnected. The customer device can reconnect automatically." };
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
+  // =========================================================================
+  // Winbox-Replacement RouterOS 7 Management Methods (per-router runtimePool)
+  // =========================================================================
+
+  _writeParamsWithOptionalEmpty(values, allowEmptyKeys = []) {
+    const emptySet = new Set(allowEmptyKeys);
+    const out = [];
+    for (const [key, value] of Object.entries(values || {})) {
+      if (value === undefined || value === null) continue;
+      const text = String(value);
+      if (text === "" && !emptySet.has(key)) continue;
+      out.push("=" + key + "=" + text);
+    }
+    return out;
+  }
+
+  _requireRouterIdParam(idValue, label = "item") {
+    const id = this._str(idValue).trim();
+    if (!id || /[\r\n\0]/.test(id)) throw Object.assign(new Error("A valid MikroTik " + label + " ID is required."), { statusCode: 400 });
+    return id;
+  }
+
+  _firewallBasePath(tableValue) {
+    const table = String(tableValue || "").trim().toLowerCase();
+    if (!["filter", "nat", "mangle"].includes(table)) {
+      throw Object.assign(new Error("Firewall table must be filter, nat, or mangle."), { statusCode: 400 });
+    }
+    return "/ip/firewall/" + table;
+  }
+
+  _mapFirewallRule(item, idx, table) {
+    return {
+      id: this._str(item[".id"]),
+      index: idx,
+      table,
+      chain: this._str(item.chain),
+      action: this._str(item.action),
+      protocol: this._str(item.protocol),
+      srcAddress: this._str(item["src-address"]),
+      dstAddress: this._str(item["dst-address"]),
+      srcAddressList: this._str(item["src-address-list"]),
+      dstAddressList: this._str(item["dst-address-list"]),
+      srcPort: this._str(item["src-port"]),
+      dstPort: this._str(item["dst-port"]),
+      inInterface: this._str(item["in-interface"]),
+      outInterface: this._str(item["out-interface"]),
+      inInterfaceList: this._str(item["in-interface-list"]),
+      outInterfaceList: this._str(item["out-interface-list"]),
+      connectionState: this._str(item["connection-state"]),
+      connectionNatState: this._str(item["connection-nat-state"]),
+      toAddresses: this._str(item["to-addresses"]),
+      toPorts: this._str(item["to-ports"]),
+      newPacketMark: this._str(item["new-packet-mark"]),
+      newConnectionMark: this._str(item["new-connection-mark"]),
+      newRoutingMark: this._str(item["new-routing-mark"]),
+      passthrough: item.passthrough !== undefined ? this._bool(item.passthrough) : null,
+      bytes: this._number(item.bytes),
+      packets: this._number(item.packets),
+      disabled: this._bool(item.disabled),
+      dynamic: this._bool(item.dynamic),
+      invalid: this._bool(item.invalid),
+      comment: this._str(item.comment)
+    };
+  }
+
+  async getLiveTelemetrySnapshot(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("live router telemetry", async (connection) => {
+      const safe = async (cmd) => {
+        try { const rows = await connection.write(cmd); return Array.isArray(rows) ? rows : []; }
+        catch (_) { return []; }
+      };
+      const [resourceRows, identityRows, pppActiveRows, hotspotActiveRows] = await Promise.all([
+        safe("/system/resource/print"),
+        safe("/system/identity/print"),
+        safe("/ppp/active/print"),
+        safe("/ip/hotspot/active/print")
+      ]);
+      const resource = resourceRows[0] || {};
+      const identity = identityRows[0] || {};
+      const totalMemoryBytes = this._number(resource["total-memory"]);
+      const freeMemoryBytes = this._number(resource["free-memory"]);
+      const usedMemoryBytes = Math.max(0, totalMemoryBytes - freeMemoryBytes);
+      const pppoeActiveCount = pppActiveRows.filter(s => {
+        const svc = this._str(s.service || "pppoe").toLowerCase();
+        return !svc || svc === "pppoe";
+      }).length;
+      const vpnActiveCount = Math.max(0, pppActiveRows.length - pppoeActiveCount);
+      return {
+        identity: this._str(identity.name) || "MikroTik",
+        boardName: this._str(resource["board-name"] || resource.platform) || "RouterOS",
+        version: this._str(resource.version) || "Unknown",
+        architecture: this._str(resource["architecture-name"]) || "",
+        cpuLoad: this._number(resource["cpu-load"]),
+        cpuCount: this._number(resource["cpu-count"]) || 1,
+        uptime: this._str(resource.uptime) || "unknown",
+        totalMemoryMb: Number((totalMemoryBytes / 1048576).toFixed(1)),
+        usedMemoryMb: Number((usedMemoryBytes / 1048576).toFixed(1)),
+        freeMemoryMb: Number((freeMemoryBytes / 1048576).toFixed(1)),
+        memoryUsagePercent: totalMemoryBytes > 0 ? Number(((usedMemoryBytes / totalMemoryBytes) * 100).toFixed(1)) : 0,
+        activePppoeSessions: pppoeActiveCount,
+        activeHotspotSessions: hotspotActiveRows.length,
+        activeVpnSessions: vpnActiveCount,
+        activeSessionsTotal: pppoeActiveCount + hotspotActiveRows.length,
+        checkedAt: new Date().toISOString()
+      };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async collectManageableResources(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("router resource sync", async (connection) => {
+      const warnings = [];
+      const safe = async (cmd, label) => {
+        try { const rows = await connection.write(cmd); return Array.isArray(rows) ? rows : []; }
+        catch (err) { warnings.push(label + ": " + String(err?.message || err).slice(0, 120)); return []; }
+      };
+      const interfacesRaw = await safe("/interface/print", "interfaces");
+      const vlansRaw = await safe("/interface/vlan/print", "vlans");
+      const bridgesRaw = await safe("/interface/bridge/print", "bridges");
+      const bridgePortsRaw = await safe("/interface/bridge/port/print", "bridge-ports");
+      const pppoeServersRaw = await safe("/interface/pppoe-server/server/print", "pppoe-servers");
+      const pppProfilesRaw = await safe("/ppp/profile/print", "ppp-profiles");
+      const hotspotServersRaw = await safe("/ip/hotspot/print", "hotspot-servers");
+      const hotspotProfilesRaw = await safe("/ip/hotspot/profile/print", "hotspot-server-profiles");
+      const ipPoolsRaw = await safe("/ip/pool/print", "ip-pools");
+      const fwFilterRaw = await safe("/ip/firewall/filter/print", "firewall-filter");
+      const fwNatRaw = await safe("/ip/firewall/nat/print", "firewall-nat");
+      const fwMangleRaw = await safe("/ip/firewall/mangle/print", "firewall-mangle");
+
+      return {
+        interfaces: interfacesRaw.map(i => ({
+          id: this._str(i[".id"]),
+          name: this._str(i.name),
+          type: this._str(i.type || "unknown"),
+          mtu: this._str(i.mtu || i["actual-mtu"]),
+          macAddress: this._str(i["mac-address"]),
+          running: this._bool(i.running),
+          disabled: this._bool(i.disabled),
+          dynamic: this._bool(i.dynamic),
+          comment: this._str(i.comment)
+        })).filter(i => i.name),
+        vlans: vlansRaw.map(v => ({
+          id: this._str(v[".id"]),
+          name: this._str(v.name),
+          vlanId: this._number(v["vlan-id"]),
+          interface: this._str(v.interface),
+          mtu: this._str(v.mtu),
+          running: this._bool(v.running),
+          disabled: this._bool(v.disabled),
+          comment: this._str(v.comment)
+        })).filter(v => v.name),
+        bridges: bridgesRaw.map(b => ({
+          id: this._str(b[".id"]),
+          name: this._str(b.name),
+          protocolMode: this._str(b["protocol-mode"] || "rstp"),
+          vlanFiltering: this._bool(b["vlan-filtering"]),
+          pvid: this._number(b.pvid) || 1,
+          mtu: this._str(b.mtu || b["actual-mtu"]),
+          running: this._bool(b.running),
+          disabled: this._bool(b.disabled),
+          comment: this._str(b.comment)
+        })).filter(b => b.name),
+        bridgePorts: bridgePortsRaw.map(p => ({
+          id: this._str(p[".id"]),
+          bridge: this._str(p.bridge),
+          interface: this._str(p.interface),
+          pvid: this._number(p.pvid) || 1,
+          hw: this._bool(p.hw),
+          disabled: this._bool(p.disabled),
+          dynamic: this._bool(p.dynamic),
+          comment: this._str(p.comment)
+        })).filter(p => p.bridge && p.interface),
+        pppoeServers: pppoeServersRaw.map(s => ({
+          id: this._str(s[".id"]),
+          serviceName: this._str(s["service-name"] || s.name),
+          interface: this._str(s.interface),
+          defaultProfile: this._str(s["default-profile"] || "default"),
+          oneSessionPerHost: this._bool(s["one-session-per-host"]),
+          maxMtu: this._str(s["max-mtu"]),
+          maxMru: this._str(s["max-mru"]),
+          keepaliveTimeout: this._str(s["keepalive-timeout"]),
+          authentication: this._str(s.authentication),
+          comment: this._str(s.comment),
+          disabled: this._bool(s.disabled)
+        })).filter(s => s.serviceName),
+        pppProfiles: pppProfilesRaw.map(p => ({
+          name: this._str(p.name),
+          localAddress: this._str(p["local-address"]),
+          remoteAddress: this._str(p["remote-address"]),
+          rateLimit: this._str(p["rate-limit"])
+        })).filter(p => p.name),
+        hotspotServers: hotspotServersRaw.map(h => ({
+          id: this._str(h[".id"]),
+          name: this._str(h.name),
+          interface: this._str(h.interface),
+          addressPool: this._str(h["address-pool"]),
+          profile: this._str(h.profile || "default"),
+          idleTimeout: this._str(h["idle-timeout"]),
+          keepaliveTimeout: this._str(h["keepalive-timeout"]),
+          addressesPerMac: this._str(h["addresses-per-mac"]),
+          comment: this._str(h.comment),
+          disabled: this._bool(h.disabled)
+        })).filter(h => h.name),
+        hotspotServerProfiles: hotspotProfilesRaw.map(hp => ({
+          name: this._str(hp.name),
+          dnsName: this._str(hp["dns-name"]),
+          hotspotAddress: this._str(hp["hotspot-address"])
+        })).filter(hp => hp.name),
+        ipPools: ipPoolsRaw.map(p => ({
+          id: this._str(p[".id"]),
+          name: this._str(p.name),
+          ranges: this._str(p.ranges),
+          nextPool: this._str(p["next-pool"])
+        })).filter(p => p.name),
+        firewall: {
+          filter: fwFilterRaw.map((item, idx) => this._mapFirewallRule(item, idx, "filter")),
+          nat: fwNatRaw.map((item, idx) => this._mapFirewallRule(item, idx, "nat")),
+          mangle: fwMangleRaw.map((item, idx) => this._mapFirewallRule(item, idx, "mangle"))
+        },
+        warnings,
+        syncedAt: new Date().toISOString()
+      };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // --- PPPoE Servers CRUD (/interface/pppoe-server/server) ---
+  async createPppoeServer(data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const serviceName = this._str(data?.serviceName || data?.service_name).trim();
+    const iface = this._str(data?.interface).trim();
+    if (!serviceName || !iface) throw Object.assign(new Error("PPPoE service name and interface are required."), { statusCode: 400 });
+    return this._withConnection("PPPoE server create", async (connection) => {
+      const params = this._writeParams({
+        "service-name": serviceName,
+        interface: iface,
+        "default-profile": this._str(data?.defaultProfile || data?.default_profile || "default").trim(),
+        "one-session-per-host": data?.oneSessionPerHost === true || data?.one_session_per_host === true ? "yes" : "no",
+        "max-mtu": this._str(data?.maxMtu || data?.max_mtu).trim() || undefined,
+        "max-mru": this._str(data?.maxMru || data?.max_mru).trim() || undefined,
+        "keepalive-timeout": this._str(data?.keepaliveTimeout || data?.keepalive_timeout).trim() || undefined,
+        authentication: this._str(data?.authentication).trim() || undefined,
+        comment: this._str(data?.comment).trim() || undefined,
+        disabled: data?.disabled === true ? "yes" : "no"
+      });
+      await connection.write("/interface/pppoe-server/server/add", params);
+      return { serviceName, interface: iface };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updatePppoeServer(idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "PPPoE server");
+    return this._withConnection("PPPoE server update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        "service-name": data?.serviceName ?? data?.service_name,
+        interface: data?.interface,
+        "default-profile": data?.defaultProfile ?? data?.default_profile,
+        "one-session-per-host": data?.oneSessionPerHost !== undefined || data?.one_session_per_host !== undefined
+          ? ((data.oneSessionPerHost === true || data.one_session_per_host === true) ? "yes" : "no")
+          : undefined,
+        "max-mtu": data?.maxMtu ?? data?.max_mtu,
+        "max-mru": data?.maxMru ?? data?.max_mru,
+        "keepalive-timeout": data?.keepaliveTimeout ?? data?.keepalive_timeout,
+        authentication: data?.authentication,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment"])];
+      await connection.write("/interface/pppoe-server/server/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async togglePppoeServer(idValue, disabled, options) {
+    return this.updatePppoeServer(idValue, { disabled: Boolean(disabled) }, options);
+  }
+
+  async deletePppoeServer(idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "PPPoE server");
+    return this._withConnection("PPPoE server remove", async (connection) => {
+      await connection.write("/interface/pppoe-server/server/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // --- Hotspot Servers CRUD (/ip/hotspot) ---
+  async getHotspotServersAll(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("Hotspot server list", async (connection) => {
+      const rows = await connection.write("/ip/hotspot/print");
+      return (Array.isArray(rows) ? rows : []).map(item => ({
+        id: this._str(item[".id"]),
+        name: this._str(item.name),
+        interface: this._str(item.interface),
+        addressPool: this._str(item["address-pool"]),
+        profile: this._str(item.profile || "default"),
+        idleTimeout: this._str(item["idle-timeout"]),
+        keepaliveTimeout: this._str(item["keepalive-timeout"]),
+        addressesPerMac: this._str(item["addresses-per-mac"]),
+        comment: this._str(item.comment),
+        disabled: this._bool(item.disabled)
+      })).filter(item => item.name);
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async createHotspotServer(data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const name = this._str(data?.name).trim();
+    const iface = this._str(data?.interface).trim();
+    if (!name || !iface) throw Object.assign(new Error("Hotspot server name and interface are required."), { statusCode: 400 });
+    return this._withConnection("Hotspot server create", async (connection) => {
+      const params = this._writeParams({
+        name,
+        interface: iface,
+        "address-pool": this._str(data?.addressPool || data?.address_pool || "none").trim(),
+        profile: this._str(data?.profile || "default").trim(),
+        "idle-timeout": this._str(data?.idleTimeout || data?.idle_timeout).trim() || undefined,
+        "keepalive-timeout": this._str(data?.keepaliveTimeout || data?.keepalive_timeout).trim() || undefined,
+        "addresses-per-mac": this._str(data?.addressesPerMac || data?.addresses_per_mac).trim() || undefined,
+        comment: this._str(data?.comment).trim() || undefined,
+        disabled: data?.disabled === true ? "yes" : "no"
+      });
+      await connection.write("/ip/hotspot/add", params);
+      return { name, interface: iface };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updateHotspotServer(idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Hotspot server");
+    return this._withConnection("Hotspot server update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        name: data?.name,
+        interface: data?.interface,
+        "address-pool": data?.addressPool ?? data?.address_pool,
+        profile: data?.profile,
+        "idle-timeout": data?.idleTimeout ?? data?.idle_timeout,
+        "keepalive-timeout": data?.keepaliveTimeout ?? data?.keepalive_timeout,
+        "addresses-per-mac": data?.addressesPerMac ?? data?.addresses_per_mac,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment"])];
+      await connection.write("/ip/hotspot/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async toggleHotspotServer(idValue, disabled, options) {
+    return this.updateHotspotServer(idValue, { disabled: Boolean(disabled) }, options);
+  }
+
+  async deleteHotspotServer(idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Hotspot server");
+    return this._withConnection("Hotspot server remove", async (connection) => {
+      await connection.write("/ip/hotspot/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // --- VLANs CRUD (/interface/vlan) ---
+  async getVlans(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("VLAN list", async (connection) => {
+      const rows = await connection.write("/interface/vlan/print");
+      return (Array.isArray(rows) ? rows : []).map(v => ({
+        id: this._str(v[".id"]),
+        name: this._str(v.name),
+        vlanId: this._number(v["vlan-id"]),
+        interface: this._str(v.interface),
+        mtu: this._str(v.mtu),
+        running: this._bool(v.running),
+        disabled: this._bool(v.disabled),
+        comment: this._str(v.comment)
+      })).filter(v => v.name);
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async createVlan(data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const name = this._str(data?.name).trim();
+    const iface = this._str(data?.interface).trim();
+    const vlanId = Number(data?.vlanId ?? data?.vlan_id);
+    if (!name || !iface) throw Object.assign(new Error("VLAN name and parent interface are required."), { statusCode: 400 });
+    if (!Number.isInteger(vlanId) || vlanId < 1 || vlanId > 4094) {
+      throw Object.assign(new Error("VLAN ID must be an integer between 1 and 4094."), { statusCode: 400 });
+    }
+    return this._withConnection("VLAN create", async (connection) => {
+      const params = this._writeParams({
+        name,
+        "vlan-id": String(vlanId),
+        interface: iface,
+        mtu: this._str(data?.mtu).trim() || undefined,
+        comment: this._str(data?.comment).trim() || undefined,
+        disabled: data?.disabled === true ? "yes" : "no"
+      });
+      await connection.write("/interface/vlan/add", params);
+      return { name, vlanId, interface: iface };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updateVlan(idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "VLAN");
+    const vlanRaw = data?.vlanId ?? data?.vlan_id;
+    let vlanStr;
+    if (vlanRaw !== undefined && vlanRaw !== null && String(vlanRaw).trim() !== "") {
+      const parsed = Number(vlanRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 4094) {
+        throw Object.assign(new Error("VLAN ID must be an integer between 1 and 4094."), { statusCode: 400 });
+      }
+      vlanStr = String(parsed);
+    }
+    return this._withConnection("VLAN update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        name: data?.name,
+        "vlan-id": vlanStr,
+        interface: data?.interface,
+        mtu: data?.mtu,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment"])];
+      await connection.write("/interface/vlan/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async toggleVlan(idValue, disabled, options) {
+    return this.updateVlan(idValue, { disabled: Boolean(disabled) }, options);
+  }
+
+  async deleteVlan(idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "VLAN");
+    return this._withConnection("VLAN remove", async (connection) => {
+      await connection.write("/interface/vlan/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // --- Bridges & Bridge Ports CRUD (/interface/bridge, /interface/bridge/port) ---
+  async getBridges(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("Bridge list", async (connection) => {
+      const rows = await connection.write("/interface/bridge/print");
+      return (Array.isArray(rows) ? rows : []).map(b => ({
+        id: this._str(b[".id"]),
+        name: this._str(b.name),
+        protocolMode: this._str(b["protocol-mode"] || "rstp"),
+        vlanFiltering: this._bool(b["vlan-filtering"]),
+        pvid: this._number(b.pvid) || 1,
+        mtu: this._str(b.mtu || b["actual-mtu"]),
+        running: this._bool(b.running),
+        disabled: this._bool(b.disabled),
+        comment: this._str(b.comment)
+      })).filter(b => b.name);
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async createBridge(data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const name = this._str(data?.name).trim();
+    if (!name) throw Object.assign(new Error("Bridge name is required."), { statusCode: 400 });
+    return this._withConnection("Bridge create", async (connection) => {
+      const params = this._writeParams({
+        name,
+        "protocol-mode": this._str(data?.protocolMode || data?.protocol_mode || "rstp").trim(),
+        "vlan-filtering": data?.vlanFiltering === true || data?.vlan_filtering === true ? "yes" : "no",
+        pvid: data?.pvid ? String(Number(data.pvid)) : undefined,
+        comment: this._str(data?.comment).trim() || undefined
+      });
+      await connection.write("/interface/bridge/add", params);
+      return { name };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updateBridge(idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Bridge");
+    return this._withConnection("Bridge update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        name: data?.name,
+        "protocol-mode": data?.protocolMode ?? data?.protocol_mode,
+        "vlan-filtering": data?.vlanFiltering !== undefined || data?.vlan_filtering !== undefined
+          ? ((data.vlanFiltering === true || data.vlan_filtering === true) ? "yes" : "no")
+          : undefined,
+        pvid: data?.pvid !== undefined && data?.pvid !== "" ? String(Number(data.pvid)) : undefined,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment"])];
+      await connection.write("/interface/bridge/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async deleteBridge(idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Bridge");
+    return this._withConnection("Bridge remove", async (connection) => {
+      await connection.write("/interface/bridge/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async getBridgePorts(options) {
+    const timeouts = resolveProbeTimeouts(options);
+    return this._withConnection("Bridge port list", async (connection) => {
+      const rows = await connection.write("/interface/bridge/port/print");
+      return (Array.isArray(rows) ? rows : []).map(p => ({
+        id: this._str(p[".id"]),
+        bridge: this._str(p.bridge),
+        interface: this._str(p.interface),
+        pvid: this._number(p.pvid) || 1,
+        hw: this._bool(p.hw),
+        disabled: this._bool(p.disabled),
+        dynamic: this._bool(p.dynamic),
+        comment: this._str(p.comment)
+      })).filter(p => p.bridge && p.interface);
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async addBridgePort(data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const bridge = this._str(data?.bridge).trim();
+    const iface = this._str(data?.interface).trim();
+    if (!bridge || !iface) throw Object.assign(new Error("Bridge and interface are required."), { statusCode: 400 });
+    return this._withConnection("Bridge port add", async (connection) => {
+      const params = this._writeParams({
+        bridge,
+        interface: iface,
+        pvid: data?.pvid ? String(Number(data.pvid)) : undefined,
+        comment: this._str(data?.comment).trim() || undefined
+      });
+      await connection.write("/interface/bridge/port/add", params);
+      return { bridge, interface: iface };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updateBridgePort(idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Bridge port");
+    return this._withConnection("Bridge port update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        bridge: data?.bridge,
+        interface: data?.interface,
+        pvid: data?.pvid !== undefined && data?.pvid !== "" ? String(Number(data.pvid)) : undefined,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment"])];
+      await connection.write("/interface/bridge/port/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async removeBridgePort(idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const id = this._requireRouterIdParam(idValue, "Bridge port");
+    return this._withConnection("Bridge port remove", async (connection) => {
+      await connection.write("/interface/bridge/port/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // --- Firewall Filter / NAT / Mangle CRUD (/ip/firewall/{filter,nat,mangle}) ---
+  async getFirewallRules(tableValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const base = this._firewallBasePath(tableValue);
+    const table = String(tableValue).trim().toLowerCase();
+    return this._withConnection("Firewall " + table + " list", async (connection) => {
+      const rows = await connection.write(base + "/print");
+      return (Array.isArray(rows) ? rows : []).map((item, idx) => this._mapFirewallRule(item, idx, table));
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async addFirewallRule(tableValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const base = this._firewallBasePath(tableValue);
+    const chain = this._str(data?.chain).trim();
+    const action = this._str(data?.action).trim();
+    if (!chain || !action) throw Object.assign(new Error("Firewall rule chain and action are required."), { statusCode: 400 });
+    return this._withConnection("Firewall " + tableValue + " add", async (connection) => {
+      const params = this._writeParams({
+        chain,
+        action,
+        protocol: this._str(data?.protocol).trim() || undefined,
+        "src-address": this._str(data?.srcAddress ?? data?.src_address).trim() || undefined,
+        "dst-address": this._str(data?.dstAddress ?? data?.dst_address).trim() || undefined,
+        "src-address-list": this._str(data?.srcAddressList ?? data?.src_address_list).trim() || undefined,
+        "dst-address-list": this._str(data?.dstAddressList ?? data?.dst_address_list).trim() || undefined,
+        "src-port": this._str(data?.srcPort ?? data?.src_port).trim() || undefined,
+        "dst-port": this._str(data?.dstPort ?? data?.dst_port).trim() || undefined,
+        "in-interface": this._str(data?.inInterface ?? data?.in_interface).trim() || undefined,
+        "out-interface": this._str(data?.outInterface ?? data?.out_interface).trim() || undefined,
+        "in-interface-list": this._str(data?.inInterfaceList ?? data?.in_interface_list).trim() || undefined,
+        "out-interface-list": this._str(data?.outInterfaceList ?? data?.out_interface_list).trim() || undefined,
+        "connection-state": this._str(data?.connectionState ?? data?.connection_state).trim() || undefined,
+        "to-addresses": this._str(data?.toAddresses ?? data?.to_addresses).trim() || undefined,
+        "to-ports": this._str(data?.toPorts ?? data?.to_ports).trim() || undefined,
+        "new-packet-mark": this._str(data?.newPacketMark ?? data?.new_packet_mark).trim() || undefined,
+        "new-connection-mark": this._str(data?.newConnectionMark ?? data?.new_connection_mark).trim() || undefined,
+        "new-routing-mark": this._str(data?.newRoutingMark ?? data?.new_routing_mark).trim() || undefined,
+        passthrough: data?.passthrough !== undefined && data?.passthrough !== null && data?.passthrough !== ""
+          ? (data.passthrough === true || data.passthrough === "yes" ? "yes" : "no")
+          : undefined,
+        "place-before": this._str(data?.placeBefore ?? data?.place_before).trim() || undefined,
+        comment: this._str(data?.comment).trim() || undefined,
+        disabled: data?.disabled === true ? "yes" : "no"
+      });
+      await connection.write(base + "/add", params);
+      return { chain, action };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async updateFirewallRule(tableValue, idValue, data, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const base = this._firewallBasePath(tableValue);
+    const id = this._requireRouterIdParam(idValue, "firewall rule");
+    return this._withConnection("Firewall " + tableValue + " update", async (connection) => {
+      const params = ["=.id=" + id, ...this._writeParamsWithOptionalEmpty({
+        chain: data?.chain,
+        action: data?.action,
+        protocol: data?.protocol,
+        "src-address": data?.srcAddress ?? data?.src_address,
+        "dst-address": data?.dstAddress ?? data?.dst_address,
+        "src-address-list": data?.srcAddressList ?? data?.src_address_list,
+        "dst-address-list": data?.dstAddressList ?? data?.dst_address_list,
+        "src-port": data?.srcPort ?? data?.src_port,
+        "dst-port": data?.dstPort ?? data?.dst_port,
+        "in-interface": data?.inInterface ?? data?.in_interface,
+        "out-interface": data?.outInterface ?? data?.out_interface,
+        "in-interface-list": data?.inInterfaceList ?? data?.in_interface_list,
+        "out-interface-list": data?.outInterfaceList ?? data?.out_interface_list,
+        "connection-state": data?.connectionState ?? data?.connection_state,
+        "to-addresses": data?.toAddresses ?? data?.to_addresses,
+        "to-ports": data?.toPorts ?? data?.to_ports,
+        "new-packet-mark": data?.newPacketMark ?? data?.new_packet_mark,
+        "new-connection-mark": data?.newConnectionMark ?? data?.new_connection_mark,
+        "new-routing-mark": data?.newRoutingMark ?? data?.new_routing_mark,
+        passthrough: data?.passthrough !== undefined && data?.passthrough !== null && data?.passthrough !== ""
+          ? (data.passthrough === true || data.passthrough === "yes" ? "yes" : "no")
+          : undefined,
+        comment: data?.comment,
+        disabled: data?.disabled !== undefined ? (data.disabled === true ? "yes" : "no") : undefined
+      }, ["comment", "src-address", "dst-address", "src-port", "dst-port", "in-interface", "out-interface", "to-addresses", "to-ports"])];
+      await connection.write(base + "/set", params);
+      return { id };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  async toggleFirewallRule(tableValue, idValue, disabled, options) {
+    return this.updateFirewallRule(tableValue, idValue, { disabled: Boolean(disabled) }, options);
+  }
+
+  async deleteFirewallRule(tableValue, idValue, options) {
+    const timeouts = resolveProbeTimeouts(options);
+    const base = this._firewallBasePath(tableValue);
+    const id = this._requireRouterIdParam(idValue, "firewall rule");
+    return this._withConnection("Firewall " + tableValue + " remove", async (connection) => {
+      await connection.write(base + "/remove", ["=.id=" + id]);
+      return { id, deleted: true };
+    }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
   async close() {
     await this._operationQueue;
     const pendingConnection = this._connectionPromise;

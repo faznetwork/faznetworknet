@@ -233,7 +233,19 @@ exports.listDevices = async (_req, res) => {
   try {
     const result = await db.query(
       "SELECT id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
-      "last_synced,board_model,ros_version,cpu_load,identity,is_active,public_access_host,temp_forward_port_range " +
+      "last_synced,board_model,ros_version,cpu_load,identity,is_active,public_access_host,temp_forward_port_range," +
+      "COALESCE(to_jsonb(router_devices)->'telemetry_json','{}'::jsonb) AS telemetry_json," +
+      "(to_jsonb(router_devices)->>'telemetry_cached_at')::timestamptz AS telemetry_cached_at," +
+      "(to_jsonb(router_devices)->>'resource_cached_at')::timestamptz AS resource_cached_at," +
+      "jsonb_build_object(" +
+        "'pppoeServers', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'pppoeServers','[]'::jsonb)),0)," +
+        "'hotspotServers', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'hotspotServers','[]'::jsonb)),0)," +
+        "'vlans', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'vlans','[]'::jsonb)),0)," +
+        "'bridges', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'bridges','[]'::jsonb)),0)," +
+        "'firewallFilter', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'firewall'->'filter','[]'::jsonb)),0)," +
+        "'firewallNat', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'firewall'->'nat','[]'::jsonb)),0)," +
+        "'firewallMangle', COALESCE(jsonb_array_length(COALESCE(to_jsonb(router_devices)->'resource_cache_json'->'firewall'->'mangle','[]'::jsonb)),0)" +
+      ") AS resource_summary " +
       "FROM router_devices ORDER BY is_active DESC,id ASC"
     );
     return res.json({ success: true, devices: result.rows || [] });
@@ -718,6 +730,42 @@ exports.downloadDeviceBackup = async (req, res) => {
     return res.status(error?.statusCode || 500).set('Cache-Control', 'no-store').json({
       success: false,
       message: error?.message || 'Unable to download router backup.'
+    });
+  }
+};
+
+exports.getDeviceTelemetry = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const data = await cacheService.getLiveTelemetry({ tenantId, routerId: id, force });
+    return res.set('Cache-Control', 'no-store').json({ success: true, ...data });
+  } catch (error) {
+    return publicError(res, error);
+  }
+};
+
+exports.syncDeviceResources = async (req, res) => {
+  try {
+    const id = positiveId(req.params.id);
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
+    const data = await cacheService.syncAndCacheResources({ tenantId, routerId: id });
+    await cacheService.logNetworkAudit(req, 'MIKROTIK_RESOURCE_SYNC', { tenantId, routerId: id, syncedAt: data.cachedAt });
+    return res.set('Cache-Control', 'no-store').json({
+      success: true,
+      ...data,
+      message: 'Synced interfaces, VLANs, bridges, PPPoE/Hotspot servers, pools, and firewall rules from MikroTik.'
+    });
+  } catch (error) {
+    return res.status(error?.statusCode || 503).set('Cache-Control', 'no-store').json({
+      success: false,
+      offline: true,
+      message: error?.message || 'Unable to sync resources from MikroTik. Check router connectivity.'
     });
   }
 };

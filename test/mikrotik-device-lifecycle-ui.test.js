@@ -45,7 +45,7 @@ test('saved routers can be edited through the existing lifecycle API without UI 
 
 test('gateway summary cards appear above the saved router table', () => {
   const summaryAt = devicesView.indexOf('aria-label="MikroTik gateway summary"');
-  const tableAt = devicesView.indexOf("mt('mikrotik_col_ip', 'IP & API Port')");
+  const tableAt = devicesView.indexOf('Live Health (CPU / RAM / Sessions)');
   assert.ok(summaryAt >= 0 && tableAt > summaryAt, 'gateway counters should sit above the table');
   assert.ok(devicesView.includes("'Saved routers'"));
   assert.ok(devicesView.includes("'Active gateway'"));
@@ -91,7 +91,9 @@ test('MikroTik rows expose test, activate, edit, and safe delete actions with cl
   assert.ok(devicesView.includes('window.confirm('));
   assert.ok(devicesView.includes('Primary'));
   assert.ok(devicesView.includes('Standby'));
-  assert.ok(devicesView.includes('Last check: Online'));
+  assert.ok(devicesView.includes("mt('mikrotik_last_online', 'Online')"));
+  assert.ok(devicesView.includes('data-router-refresh-live'));
+  assert.ok(devicesView.includes('data-router-sync'));
   assert.ok(devicesView.includes('aria-busy'));
   assert.ok(routerRoutes.includes("router.post('/devices/:id/test-connection', controller.testSavedDevice);"));
   assert.ok(routerRoutes.includes("router.delete('/devices/:id', controller.deleteDevice);"));

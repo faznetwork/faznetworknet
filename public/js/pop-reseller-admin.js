@@ -481,7 +481,7 @@
         '<div class="row g-3">' +
           '<div class="col-12 col-md-6"><label class="form-label" for="fprPopName">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
           '<div class="col-12 col-md-6"><label class="form-label" for="fprPopAreaZone">Default Area / Zone</label><input class="form-control" id="fprPopAreaZone" name="area_zone" maxlength="150" placeholder="e.g. Uttara, Sector 10"></div>' +
-          '<div class="col-12 col-md-6"><label class="form-label" for="fprPopType">Ownership</label><select class="form-select" id="fprPopType" name="pop_type"><option value="own">Own Company POP</option><option value="reseller">Reseller POP</option></select></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label" for="fprPopType">Ownership</label><select class="form-select" id="fprPopType" name="pop_type"><option value="own">Company Own (Direct)</option><option value="reseller">Assigned to Reseller</option></select><div class="form-text" id="fprPopTypeHelp">Managed directly by your ISP without a reseller.</div></div>' +
           '<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap"><label class="form-label" for="fprPopReseller">Assign Reseller</label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Select reseller (optional)</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
           '<div class="col-12"><div class="border rounded-3 p-3 bg-light-subtle"><div class="small fw-semibold text-muted text-uppercase mb-2">Enabled Services</div><div class="d-flex flex-wrap gap-4">' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label fw-medium" for="fprPppoeEnabled">PPPoE Broadband</label></div>' +
@@ -498,25 +498,22 @@
               '<i class="bi bi-chevron-down" id="fprPopAdvancedChevron"></i>' +
             '</button>' +
             '<div class="collapse mt-2" id="fprPopAdvancedCollapse"><div class="border rounded-3 p-3 bg-white">' +
-              '<div id="fprPopAdvancedStatus" class="small text-muted mb-2 d-none"></div>' +
-              '<div class="row g-3 mb-3">' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopOlt">OLT Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="olt_id" id="fprPopOlt"><option value="">None / Unassigned</option></select></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopRouter">MikroTik Router <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="router_id" id="fprPopRouter"><option value="">Default active router</option></select></div>' +
+              '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">' +
+                '<div id="fprPopAdvancedStatus" class="small text-muted">Options load from DB cache — works even when router is offline.</div>' +
+                '<button type="button" class="btn btn-sm btn-outline-success" id="fprPopRouterSyncBtn" title="Refresh PPPoE servers, Hotspot servers, VLANs &amp; pools live from the selected MikroTik router"><i class="bi bi-arrow-repeat me-1"></i>Sync from Router</button>' +
               '</div>' +
-              '<div class="border rounded-3 p-3 mb-3"><div class="small fw-semibold text-uppercase text-muted mb-2">PPPoE Overrides (Optional)</div>' +
-                '<div class="row g-3">' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeIpPool">PPPoE IP Pool</label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Unassigned</option></select><div class="form-text">Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile.</div></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeServer">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeInterface">PPPoE Interface</label><input class="form-control" name="pppoe_interface" id="fprPppoeInterface" maxlength="100" placeholder="e.g. ether1"></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprPopVlan">PPPoE VLAN ID</label><input class="form-control" type="number" name="vlan_id" id="fprPopVlan" min="1" max="4094" placeholder="1–4094 (optional)"></div>' +
-                '</div></div>' +
-              '<div class="border rounded-3 p-3"><div class="small fw-semibold text-uppercase text-muted mb-2">Hotspot Overrides (Optional)</div>' +
-                '<div class="row g-3">' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotServer">Hotspot Server</label><input class="form-control" name="hotspot_server" id="fprHotspotServer" maxlength="100" placeholder="all (default)"></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotIpPool">Hotspot IP Pool</label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotInterface">Hotspot Interface</label><input class="form-control" name="hotspot_interface" id="fprHotspotInterface" maxlength="100" placeholder="e.g. bridge-hotspot"></div>' +
-                  '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotVlan">Hotspot VLAN ID</label><input class="form-control" type="number" name="hotspot_vlan_id" id="fprHotspotVlan" min="1" max="4094" placeholder="1–4094 (optional)"></div>' +
-                '</div><div class="form-text mt-2">Hotspot pool is stored on the POP Hotspot binding and is never reused for PPPoE.</div></div>' +
+              '<input type="hidden" name="pppoe_interface" id="fprPppoeInterface">' +
+              '<input type="hidden" name="hotspot_interface" id="fprHotspotInterface">' +
+              '<input type="hidden" name="hotspot_vlan_id" id="fprHotspotVlan">' +
+              '<div class="row g-3">' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopRouter">MikroTik Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="router_id" id="fprPopRouter"><option value="">Default active router</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopOlt">OLT Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="olt_id" id="fprPopOlt"><option value="">None / Unassigned</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeServer">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text" id="fprPppoeIfaceHint">Interface auto-derived from the selected PPPoE server.</div></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotServer">Hotspot Server</label><select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopVlan">VLAN <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="vlan_id" id="fprPopVlan"><option value="">None / No VLAN</option></select><div class="form-text">Populated dynamically from MikroTik <code>/interface/vlan</code>.</div></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeIpPool">PPPoE IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Inherit from Package</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotIpPool">Hotspot IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
+              '</div>' +
             '</div></div>' +
           '</div>' +
         '</div>' +
@@ -1808,18 +1805,16 @@
     select.value = val;
   }
 
-  async function loadAdvancedHardwareAndPools(form, pop) {
+  async function loadAdvancedHardwareAndPools(form, pop, forceRefresh) {
     const statusEl = form && form.querySelector('#fprPopAdvancedStatus');
     if (statusEl) {
       statusEl.classList.remove('d-none');
-      statusEl.textContent = 'Loading optional OLT, Router, and MikroTik pool options…';
+      statusEl.textContent = forceRefresh ? 'Syncing live PPPoE, Hotspot, VLAN & pool options from MikroTik…' : 'Loading MikroTik, OLT & cached router options…';
     }
-    await Promise.all([
-      loadPopIpPools(form, pop),
-      loadPppoeServers(form, pop),
-      loadPopOltAndRouters(form, pop)
-    ]);
-    if (statusEl) statusEl.classList.add('d-none');
+    await loadPopOltAndRouters(form, pop);
+    const routerSelect = form && form.querySelector('#fprPopRouter');
+    const selectedRouterId = (routerSelect && routerSelect.value) || (pop && pop.router_id ? String(pop.router_id) : '');
+    await loadPopRouterResources(form, pop, selectedRouterId, Boolean(forceRefresh));
     const saveBtn = form && form.querySelector('#fprPopSave');
     if (saveBtn && saveBtn._fazDirtySaveApi && form.dataset.advFirstLoad !== 'done') {
       form.dataset.advFirstLoad = 'done';
@@ -1831,7 +1826,7 @@
     const oltSelect = form && form.querySelector('#fprPopOlt');
     const routerSelect = form && form.querySelector('#fprPopRouter');
     if (oltSelect) {
-      const curOlt = pop && pop.olt_id ? String(pop.olt_id) : '';
+      const curOlt = String(oltSelect.value || (pop && pop.olt_id ? String(pop.olt_id) : ''));
       const res = await apiRequest('/devices?type=olt').catch(function () { return null; });
       const list = Array.isArray(res && res.devices) ? res.devices : (Array.isArray(res) ? res : []);
       const olts = list.filter(function (d) { return d && (!d.device_type || String(d.device_type).toLowerCase() === 'olt'); });
@@ -1842,20 +1837,146 @@
         opt.textContent = String(d.name || ('OLT #' + d.id)) + (d.ip_address ? ' (' + d.ip_address + ')' : '');
         oltSelect.appendChild(opt);
       });
-      ensureSelectOption(oltSelect, curOlt, pop && pop.olt_name ? (pop.olt_name + ' (current)') : ('OLT #' + curOlt));
+      ensureSelectOption(oltSelect, curOlt, pop && pop.olt_name ? (pop.olt_name + ' (current)') : (curOlt ? 'OLT #' + curOlt : ''));
     }
     if (routerSelect) {
-      const curRouter = pop && pop.router_id ? String(pop.router_id) : '';
-      const res = await apiRequest('/mikrotik').catch(function () { return null; });
-      const routers = Array.isArray(res && res.routers) ? res.routers : (Array.isArray(res && res.devices) ? res.devices : (Array.isArray(res) ? res : []));
+      const curRouter = String(routerSelect.value || (pop && pop.router_id ? String(pop.router_id) : ''));
+      const res = await apiRequest('/mikrotik/devices').catch(function () { return null; });
+      const routers = Array.isArray(res && res.devices) ? res.devices : (Array.isArray(res && res.routers) ? res.routers : (Array.isArray(res) ? res : []));
       routerSelect.innerHTML = '<option value="">Default active router</option>';
       routers.forEach(function (r) {
         const opt = document.createElement('option');
         opt.value = String(r.id);
-        opt.textContent = String(r.router_name || r.name || ('Router #' + r.id)) + (r.host ? ' (' + r.host + ')' : '');
+        opt.textContent = String(r.router_name || r.name || ('Router #' + r.id)) + (r.host ? ' (' + r.host + ')' : '') + (r.is_active ? ' ★ Primary' : '');
         routerSelect.appendChild(opt);
       });
-      ensureSelectOption(routerSelect, curRouter, pop && pop.router_name ? (pop.router_name + ' (current)') : ('Router #' + curRouter));
+      ensureSelectOption(routerSelect, curRouter, pop && pop.router_name ? (pop.router_name + ' (current)') : (curRouter ? 'Router #' + curRouter : ''));
+    }
+  }
+
+  async function loadPopRouterResources(form, pop, routerId, forceRefresh) {
+    const statusEl = form && form.querySelector('#fprPopAdvancedStatus');
+    const pppoeSelect = form && form.querySelector('#fprPppoeServer');
+    const pppoeIface = form && form.querySelector('#fprPppoeInterface');
+    const pppoeIfaceHint = form && form.querySelector('#fprPppoeIfaceHint');
+    const hsSelect = form && form.querySelector('#fprHotspotServer');
+    const hsIface = form && form.querySelector('#fprHotspotInterface');
+    const vlanSelect = form && form.querySelector('#fprPopVlan');
+    const pppoePoolSelect = form && form.querySelector('#fprPppoeIpPool');
+    const hsPoolSelect = form && form.querySelector('#fprHotspotIpPool');
+
+    const curPppoe = String((pppoeSelect && pppoeSelect.value) || (pop && pop.pppoe_server) || '').trim();
+    const curHs = String((hsSelect && hsSelect.value) || (pop && pop.hotspot_server) || 'all').trim() || 'all';
+    const curVlan = String((vlanSelect && vlanSelect.value) || (pop && pop.vlan_id ? String(pop.vlan_id) : '')).trim();
+    const curPppoePool = String((pppoePoolSelect && pppoePoolSelect.value) || (pop && pop.pppoe_ip_pool) || '').trim();
+    const curHsPool = String((hsPoolSelect && hsPoolSelect.value) || (pop && pop.hotspot_ip_pool) || '').trim();
+
+    const qs = [];
+    if (routerId) qs.push('routerId=' + encodeURIComponent(routerId));
+    if (forceRefresh) qs.push('refresh=1');
+    const endpoint = '/pops/router-resources' + (qs.length ? '?' + qs.join('&') : '');
+
+    let data = null;
+    try {
+      data = await apiRequest(endpoint);
+    } catch (error) {
+      console.warn('[POP Admin UI] Optional router resources lookup failed.', {
+        event: 'pop_router_resources_lookup_failed',
+        endpoint: '/api' + endpoint,
+        message: error && error.message ? error.message : String(error)
+      });
+      data = { offline: true, cached: true, pppoeServers: [], hotspotServers: [], vlans: [], ipPools: [], warning: error && error.message ? error.message : 'Router resources unavailable.' };
+    }
+
+    const pppoeServers = Array.isArray(data && data.pppoeServers) ? data.pppoeServers : [];
+    const hotspotServers = Array.isArray(data && data.hotspotServers) ? data.hotspotServers : [];
+    const vlans = Array.isArray(data && data.vlans) ? data.vlans : [];
+    const ipPools = Array.isArray(data && data.ipPools) ? data.ipPools : [];
+    state.ipPools = ipPools;
+
+    if (pppoeSelect) {
+      pppoeSelect.innerHTML = '<option value="">Shared server (none)</option>';
+      pppoeServers.forEach(function (s) {
+        const opt = document.createElement('option');
+        opt.value = String(s.serviceName);
+        opt.textContent = String(s.serviceName) + (s.interface ? ' — ' + String(s.interface) : '') + (s.disabled ? ' (disabled)' : '');
+        opt.dataset.interface = String(s.interface || '');
+        pppoeSelect.appendChild(opt);
+      });
+      ensureSelectOption(pppoeSelect, curPppoe, curPppoe + ' (current assignment)');
+      pppoeSelect.disabled = !form.elements.pppoe_enabled.checked;
+      pppoeSelect.onchange = function () {
+        const chosen = pppoeSelect.options[pppoeSelect.selectedIndex];
+        const derived = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
+        if (pppoeIface) pppoeIface.value = derived;
+        if (pppoeIfaceHint) pppoeIfaceHint.textContent = derived ? ('Bound interface: ' + derived) : 'Interface auto-derived from the selected PPPoE server.';
+      };
+    }
+
+    if (hsSelect) {
+      hsSelect.innerHTML = '<option value="all">all (default)</option>';
+      hotspotServers.forEach(function (h) {
+        const opt = document.createElement('option');
+        opt.value = String(h.name);
+        opt.textContent = String(h.name) + (h.interface ? ' — ' + String(h.interface) : '') + (h.disabled ? ' (disabled)' : '');
+        opt.dataset.interface = String(h.interface || '');
+        hsSelect.appendChild(opt);
+      });
+      ensureSelectOption(hsSelect, curHs, curHs + ' (current assignment)');
+      hsSelect.disabled = !form.elements.hotspot_enabled.checked;
+      hsSelect.onchange = function () {
+        const chosen = hsSelect.options[hsSelect.selectedIndex];
+        if (hsIface) hsIface.value = (chosen && chosen.dataset && chosen.dataset.interface) ? chosen.dataset.interface : '';
+      };
+    }
+
+    if (vlanSelect) {
+      vlanSelect.innerHTML = '<option value="">None / No VLAN</option>';
+      const seenVlan = new Set();
+      vlans.forEach(function (v) {
+        const vid = String(v.vlanId);
+        if (!vid || seenVlan.has(vid)) return;
+        seenVlan.add(vid);
+        const opt = document.createElement('option');
+        opt.value = vid;
+        opt.textContent = 'VLAN ' + vid + (v.name ? ' — ' + String(v.name) : '') + (v.interface ? ' (' + String(v.interface) + ')' : '');
+        vlanSelect.appendChild(opt);
+      });
+      ensureSelectOption(vlanSelect, curVlan, curVlan ? ('VLAN ' + curVlan + ' (current)') : '');
+    }
+
+    if (pppoePoolSelect) {
+      pppoePoolSelect.innerHTML = '<option value="">None / Inherit from Package</option>';
+      ipPools.forEach(function (pool) {
+        const opt = document.createElement('option');
+        opt.value = String(pool.name);
+        opt.textContent = String(pool.name) + (pool.ranges ? ' — ' + String(pool.ranges) : '');
+        pppoePoolSelect.appendChild(opt);
+      });
+      ensureSelectOption(pppoePoolSelect, curPppoePool, curPppoePool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
+      pppoePoolSelect.disabled = !form.elements.pppoe_enabled.checked;
+    }
+
+    if (hsPoolSelect) {
+      hsPoolSelect.innerHTML = '<option value="">None / Inherit from Profile</option>';
+      ipPools.forEach(function (pool) {
+        const opt = document.createElement('option');
+        opt.value = String(pool.name);
+        opt.textContent = String(pool.name) + (pool.ranges ? ' — ' + String(pool.ranges) : '');
+        hsPoolSelect.appendChild(opt);
+      });
+      ensureSelectOption(hsPoolSelect, curHsPool, curHsPool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
+      hsPoolSelect.disabled = !form.elements.hotspot_enabled.checked;
+    }
+
+    if (statusEl) {
+      if (data && data.offline) {
+        statusEl.innerHTML = '<span class="badge text-bg-warning me-1">Cached / Offline</span>' + escapeHtml(data.warning || 'Router unreachable; showing saved/cached options.');
+      } else if (data && data.cached) {
+        statusEl.innerHTML = '<span class="badge text-bg-light border text-secondary me-1">DB Cached</span>Loaded instantly without hitting MikroTik. Click <strong>Sync from Router</strong> to refresh live.';
+      } else {
+        statusEl.innerHTML = '<span class="badge text-bg-success me-1">Live Synced</span>Loaded fresh PPPoE, Hotspot, VLAN &amp; pool options from MikroTik.';
+      }
     }
   }
 
@@ -1883,10 +2004,8 @@
       owner.appendChild(option);
     }
     owner.value = pop && pop.reseller_id ? String(pop.reseller_id) : '';
-    form.elements.vlan_id.value = pop && pop.vlan_id ? pop.vlan_id : '';
     form.elements.pppoe_enabled.checked = pop ? pop.pppoe_enabled !== false : true;
     form.elements.hotspot_enabled.checked = Boolean(pop && pop.hotspot_enabled);
-    form.elements.hotspot_server.value = pop ? pop.hotspot_server || '' : '';
     form.elements.hotspot_interface.value = pop ? pop.hotspot_interface || '' : '';
     form.elements.hotspot_vlan_id.value = pop && pop.hotspot_vlan_id ? pop.hotspot_vlan_id : '';
     form.elements.pppoe_interface.value = pop ? pop.pppoe_interface || '' : '';
@@ -1897,6 +2016,8 @@
     ensureSelectOption(form.querySelector('#fprPppoeIpPool'), pop ? pop.pppoe_ip_pool || '' : '', pop && pop.pppoe_ip_pool ? pop.pppoe_ip_pool : '');
     ensureSelectOption(form.querySelector('#fprHotspotIpPool'), pop ? pop.hotspot_ip_pool || '' : '', pop && pop.hotspot_ip_pool ? pop.hotspot_ip_pool : '');
     ensureSelectOption(form.querySelector('#fprPppoeServer'), pop ? pop.pppoe_server || '' : '', pop && pop.pppoe_server ? pop.pppoe_server : '');
+    ensureSelectOption(form.querySelector('#fprHotspotServer'), pop && pop.hotspot_server ? pop.hotspot_server : 'all', pop && pop.hotspot_server ? pop.hotspot_server : 'all (default)');
+    ensureSelectOption(form.querySelector('#fprPopVlan'), pop && pop.vlan_id ? String(pop.vlan_id) : '', pop && pop.vlan_id ? ('VLAN ' + pop.vlan_id) : '');
     ensureSelectOption(form.querySelector('#fprPopOlt'), pop && pop.olt_id ? String(pop.olt_id) : '', pop && pop.olt_name ? pop.olt_name : (pop && pop.olt_id ? 'OLT #' + pop.olt_id : ''));
     ensureSelectOption(form.querySelector('#fprPopRouter'), pop && pop.router_id ? String(pop.router_id) : '', pop && pop.router_name ? pop.router_name : (pop && pop.router_id ? 'Router #' + pop.router_id : ''));
 
@@ -1920,13 +2041,14 @@
       const showReseller = form.elements.pop_type.value === 'reseller';
       form.querySelector('#fprPopResellerWrap').classList.toggle('d-none', !showReseller);
       form.querySelector('#fprPopCommissionWrap').classList.toggle('d-none', !showReseller);
+      const help = form.querySelector('#fprPopTypeHelp');
+      if (help) help.textContent = showReseller ? 'Managed by an assigned reseller partner with wholesale/commission billing.' : 'Managed directly by your ISP without a reseller.';
     };
     const syncServiceFields = function () {
       form.elements.pppoe_ip_pool.disabled = !form.elements.pppoe_enabled.checked;
       form.elements.pppoe_server.disabled = !form.elements.pppoe_enabled.checked;
-      form.elements.pppoe_interface.disabled = !form.elements.pppoe_enabled.checked;
-      ['hotspot_server', 'hotspot_interface', 'hotspot_vlan_id', 'hotspot_ip_pool'].forEach(function (name) {
-        form.elements[name].disabled = !form.elements.hotspot_enabled.checked;
+      ['hotspot_server', 'hotspot_ip_pool'].forEach(function (name) {
+        if (form.elements[name]) form.elements[name].disabled = !form.elements.hotspot_enabled.checked;
       });
     };
     form.elements.pop_type.onchange = syncOwnershipVisibility;
@@ -1934,6 +2056,27 @@
     form.elements.hotspot_enabled.onchange = syncServiceFields;
     syncOwnershipVisibility();
     syncServiceFields();
+
+    // Dynamic router change reactivity + 1-click Sync from Router button
+    const routerSelectEl = form.querySelector('#fprPopRouter');
+    if (routerSelectEl) {
+      routerSelectEl.onchange = function () {
+        loadPopRouterResources(form, pop, routerSelectEl.value, false).catch(function () {});
+      };
+    }
+    const syncRouterBtn = form.querySelector('#fprPopRouterSyncBtn');
+    if (syncRouterBtn) {
+      syncRouterBtn.onclick = function () {
+        const exec = function () {
+          return loadPopRouterResources(form, pop, routerSelectEl ? routerSelectEl.value : '', true);
+        };
+        if (window.FazDirtySave && window.FazDirtySave.runAction) {
+          window.FazDirtySave.runAction(syncRouterBtn, exec, { busyLabel: 'Syncing…' }).catch(function () {});
+        } else {
+          exec().catch(function () {});
+        }
+      };
+    }
 
     // Collapse Advanced section by default and lazily load router/hardware options ONLY when expanded.
     const advEl = form.querySelector('#fprPopAdvancedCollapse');

@@ -1924,6 +1924,19 @@ async function syncResellerPhase2Tables() {
   return result;
 }
 
+async function syncRouterResourceCacheColumns() {
+  const result = { error: null };
+  try {
+    for (const sql of [
+      "ALTER TABLE public.router_devices ADD COLUMN IF NOT EXISTS resource_cache_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+      "ALTER TABLE public.router_devices ADD COLUMN IF NOT EXISTS resource_cached_at TIMESTAMPTZ NULL",
+      "ALTER TABLE public.router_devices ADD COLUMN IF NOT EXISTS telemetry_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+      "ALTER TABLE public.router_devices ADD COLUMN IF NOT EXISTS telemetry_cached_at TIMESTAMPTZ NULL"
+    ]) await db.query(sql);
+  } catch (error) { result.error = error.message; console.warn("[Database] Router resource cache columns sync failed:", error.message); }
+  return result;
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1958,6 +1971,7 @@ async function initializeDatabase() {
     await syncHotspotServerProfilesTable();
     await syncZonesAndPopModernization();
     await syncResellerPhase2Tables();
+    await syncRouterResourceCacheColumns();
     const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
     await db.query(schema);
     await syncMultiTenantUniqueConstraints();
@@ -1977,4 +1991,4 @@ async function initializeDatabase() {
     return { skipped: false, connected: true };
   });
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };

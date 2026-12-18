@@ -8,6 +8,8 @@ const router = express.Router();
 const superAdminOnly = requireRole(['super_admin']);
 
 router.get('/devices', controller.listDevices);
+router.get('/devices/:id/telemetry', controller.getDeviceTelemetry);
+router.post('/devices/:id/sync-resources', controller.syncDeviceResources);
 router.get('/devices/:id/discovery', controller.discoverSavedDevice);
 router.post('/devices/:id/backup', superAdminOnly, controller.backupSavedDevice);
 router.get('/devices/:id/backups', superAdminOnly, controller.listSavedDeviceBackups);

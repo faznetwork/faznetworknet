@@ -28,7 +28,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-phase2-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=mikrotik-winbox-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -168,7 +168,7 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-phase2-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=mikrotik-winbox-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
@@ -219,15 +219,15 @@ test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expa
   assert.ok(ui.includes('pop.pppoe_ip_pool'));
   assert.ok(ui.includes('pop.hotspot_enabled'));
   assert.ok(ui.includes('pop.pppoe_enabled'));
-  assert.ok(admin.includes('user-access-20261218'));
+  assert.ok(admin.includes('mikrotik-winbox-20261218'));
 });
 
 
 test('POP service pools remain segregated and legacy pool is not rendered as a shared assignment', () => {
   assert.ok(ui.includes('PPPoE IP Pool'));
   assert.ok(ui.includes('Hotspot IP Pool'));
-  assert.ok(ui.includes('Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile'));
-  assert.ok(ui.includes('is never reused for PPPoE.'));
+  assert.ok(ui.includes('None / Inherit from Package'));
+  assert.ok(ui.includes('None / Inherit from Profile'));
   assert.ok(!ui.includes('pop.mikrotik_ip_pool'));
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(controller.includes('pppoe_ip_pool'));
@@ -388,7 +388,7 @@ test('PPPoE IP Pool is optional: PPPoE can be enabled with None / Unassigned and
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(!controller.includes('Select a PPPoE IP Pool or disable the PPPoE service for this POP.'));
   assert.ok(controller.includes('PPPoE IP Pool is optional'));
-  assert.ok(ui.includes('Optional. When None / Unassigned, the POP inherits the IP pool from each Package MikroTik Profile'));
+  assert.ok(ui.includes('None / Inherit from Package'));
   assert.ok(ui.includes("pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null"));
   const customerController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'customerController.js'), 'utf8');
   assert.ok(customerController.includes("if (isReseller && selectedPop.pppoe_enabled !== true) return { kind: \"pppoe_not_configured\" };"));
@@ -402,7 +402,8 @@ test('POP editor exposes optional PPPoE Server / Interface populated from the ac
   assert.ok(ui.includes('async function loadPppoeServers(form, pop)'));
   assert.ok(ui.includes("apiRequest('/pops/pppoe-servers')"));
   assert.ok(ui.includes("event: 'pop_pppoe_server_lookup_failed'"));
-  assert.ok(ui.includes('PPPoE VLAN ID'));
+  assert.ok(ui.includes('id="fprPopVlan"'));
+  assert.ok(ui.includes('/pops/router-resources'));
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(controller.includes('pppoe_server'));
   assert.ok(controller.includes('pppoe_interface'));

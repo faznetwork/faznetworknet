@@ -472,6 +472,73 @@ async function updateStatus(req, res) {
   }
 }
 
+async function routerResources(req, res) {
+  try {
+    const cacheService = require('../services/routerResourceCacheService');
+    const tenantId = cacheService.parseTenantId(req);
+    if (!tenantId) {
+      return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
+    }
+    const routerId = req.query.routerId ? String(req.query.routerId).trim() : null;
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    // Always include panel DB ip_pools so dropdowns work even when MikroTik is offline or uncached.
+    const dbPoolsResult = await db.query(
+      'SELECT name, ranges, local_address, subnet FROM ip_pools WHERE tenant_id=$1 ORDER BY name ASC',
+      [tenantId]
+    ).catch(() => ({ rows: [] }));
+    const dbPools = (dbPoolsResult.rows || [])
+      .filter(p => p && String(p.name || '').trim() && !/^default(?:[-_].*)?$/i.test(String(p.name).trim()))
+      .map(p => ({ name: String(p.name).trim(), ranges: String(p.ranges || '').trim() }));
+
+    let cachedBundle = null;
+    try {
+      cachedBundle = await cacheService.getCachedResources({ tenantId, routerId, refresh });
+    } catch (err) {
+      if (err?.code === 'ROUTER_NOT_FOUND') {
+        return res.json({
+          success: true,
+          router: null,
+          cached: true,
+          offline: true,
+          cachedAt: null,
+          warning: err.message,
+          pppoeServers: [],
+          hotspotServers: [],
+          vlans: [],
+          ipPools: dbPools
+        });
+      }
+      throw err;
+    }
+
+    const r = cachedBundle.resources || {};
+    // Merge panel DB pools + router cached pools (deduplicated by lowercase name)
+    const poolMap = new Map();
+    for (const p of dbPools) poolMap.set(p.name.toLowerCase(), p);
+    for (const p of (Array.isArray(r.ipPools) ? r.ipPools : [])) {
+      const name = String(p?.name || '').trim();
+      if (!name || /^default(?:[-_].*)?$/i.test(name)) continue;
+      if (!poolMap.has(name.toLowerCase())) poolMap.set(name.toLowerCase(), { name, ranges: String(p.ranges || '') });
+    }
+
+    return res.set('Cache-Control', 'no-store').json({
+      success: true,
+      router: cachedBundle.router,
+      cached: Boolean(cachedBundle.cached),
+      offline: Boolean(cachedBundle.offline),
+      cachedAt: cachedBundle.cachedAt || null,
+      warning: cachedBundle.warning || null,
+      pppoeServers: (Array.isArray(r.pppoeServers) ? r.pppoeServers : []).filter(s => s && s.serviceName),
+      hotspotServers: (Array.isArray(r.hotspotServers) ? r.hotspotServers : []).filter(h => h && h.name),
+      vlans: (Array.isArray(r.vlans) ? r.vlans : []).filter(v => v && Number(v.vlanId) >= 1 && Number(v.vlanId) <= 4094),
+      ipPools: [...poolMap.values()].sort((a, b) => a.name.localeCompare(b.name))
+    });
+  } catch (error) {
+    return fail(res, error, 'Router resources');
+  }
+}
+
 // Live PPPoE servers for the POP editor dropdown. Read-only and best-effort:
 // a slow or offline router returns an empty list with available:false so the
 // form stays usable (server/interface are nullable for a shared server).
@@ -639,4 +706,4 @@ async function overview(req, res) {
   }
 }
 
-module.exports = { options, list, overview, create, update, updateStatus, remove, pppoeServers };
+module.exports = { options, list, overview, create, update, updateStatus, remove, pppoeServers, routerResources };

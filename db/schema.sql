@@ -1293,6 +1293,10 @@ CREATE TABLE IF NOT EXISTS router_devices (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS resource_cache_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS resource_cached_at TIMESTAMPTZ NULL;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS telemetry_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS telemetry_cached_at TIMESTAMPTZ NULL;
 CREATE INDEX IF NOT EXISTS idx_router_devices_status ON router_devices(status);
 CREATE INDEX IF NOT EXISTS idx_router_devices_host ON router_devices(lower(host));
 CREATE INDEX IF NOT EXISTS idx_router_devices_active_native ON router_devices(id) WHERE is_active=TRUE AND api_type='native_api';

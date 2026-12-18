@@ -398,10 +398,44 @@
                 const savedRouters = Array.isArray(routerResponse.devices) ? routerResponse.devices : [];
                 const isActive = router => router.is_active === true || String(router.is_active).toLowerCase() === 'true';
 
+                const renderTelemetryCell = (router, tel, offlineFlag) => {
+                    const t = tel && typeof tel === 'object' ? tel : {};
+                    const cpu = t.cpuLoad != null ? Number(t.cpuLoad) : (router.cpu_load != null ? Number(router.cpu_load) : null);
+                    const memPct = t.memoryUsagePercent != null ? Number(t.memoryUsagePercent) : null;
+                    const memUsed = t.usedMemoryMb != null ? Number(t.usedMemoryMb) : null;
+                    const memTotal = t.totalMemoryMb != null ? Number(t.totalMemoryMb) : null;
+                    const uptime = t.uptime || '—';
+                    const rosVer = t.version || router.ros_version || '';
+                    const board = t.boardName || router.board_model || '';
+                    const pppoeCount = t.activePppoeSessions != null ? Number(t.activePppoeSessions) : null;
+                    const hsCount = t.activeHotspotSessions != null ? Number(t.activeHotspotSessions) : null;
+
+                    const cpuBar = cpu != null
+                        ? '<div class="d-flex justify-content-between small"><span>CPU</span><strong>' + cpu + '%</strong></div>' +
+                          '<div class="progress mb-1" style="height:5px"><div class="progress-bar ' + (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') + '" style="width:' + Math.min(100, Math.max(0, cpu)) + '%"></div></div>'
+                        : '<div class="small text-muted">CPU: —</div>';
+                    const ramBar = memPct != null
+                        ? '<div class="d-flex justify-content-between small"><span>RAM' + (memTotal ? ' (' + memUsed + '/' + memTotal + ' MB)' : '') + '</span><strong>' + memPct + '%</strong></div>' +
+                          '<div class="progress" style="height:5px"><div class="progress-bar ' + (memPct >= 85 ? 'bg-danger' : memPct >= 65 ? 'bg-warning' : 'bg-primary') + '" style="width:' + Math.min(100, Math.max(0, memPct)) + '%"></div></div>'
+                        : '<div class="small text-muted">RAM: —</div>';
+                    const metaHtml = '<div class="small text-muted mt-1">' +
+                        (board ? esc(board) : 'RouterOS') + (rosVer ? ' · v' + esc(rosVer) : '') +
+                        (uptime && uptime !== '—' ? ' · <i class="bi bi-clock"></i> ' + esc(uptime) : '') +
+                        '</div>';
+                    const sessHtml = (pppoeCount != null || hsCount != null)
+                        ? '<div class="d-flex flex-wrap gap-1 mt-1">' +
+                            '<span class="badge text-bg-success-subtle text-success-emphasis border">PPPoE: ' + Number(pppoeCount || 0) + '</span>' +
+                            '<span class="badge text-bg-primary-subtle text-primary-emphasis border">Hotspot: ' + Number(hsCount || 0) + '</span>' +
+                            (offlineFlag ? '<span class="badge text-bg-warning">Cached</span>' : '') +
+                          '</div>'
+                        : '';
+                    return '<div style="min-width:190px">' + cpuBar + ramBar + metaHtml + sessHtml + '</div>';
+                };
+
                 const routerRows = savedRouters.map(router => {
                     const active = isActive(router);
                     const savedStatus = String(router.status || '').toLowerCase();
-                    const statusLabel = savedStatus === 'online' ? mt('mikrotik_last_online', 'Last check: Online') : savedStatus === 'auth_failed' ? mt('mikrotik_auth_failed', 'Auth failed') : savedStatus === 'offline' ? mt('mikrotik_unreachable', 'Unreachable') : mt('mikrotik_not_tested', 'Not tested');
+                    const statusLabel = savedStatus === 'online' ? mt('mikrotik_last_online', 'Online') : savedStatus === 'auth_failed' ? mt('mikrotik_auth_failed', 'Auth failed') : savedStatus === 'offline' ? mt('mikrotik_unreachable', 'Offline') : mt('mikrotik_not_tested', 'Not tested');
                     const statusClass = savedStatus === 'online' ? 'text-bg-success' : savedStatus === 'auth_failed' ? 'text-bg-warning' : savedStatus === 'offline' ? 'text-bg-danger' : 'text-bg-secondary';
                     const stateBadge = active
                         ? '<span class="badge rounded-pill text-bg-success"><i class="bi bi-broadcast-pin me-1"></i>' + esc(mt('mikrotik_primary', 'Primary')) + '</span>'
@@ -412,12 +446,21 @@
                     const deleteAction = active
                         ? '<button type="button" class="btn btn-sm btn-outline-danger" data-router-delete="' + esc(router.id) + '" disabled title="Activate another router or deactivate this gateway first" aria-label="Cannot delete active gateway"><i class="bi bi-trash3 me-1"></i>' + esc(mt('mikrotik_delete', 'Delete')) + '</button>'
                         : '<button type="button" class="btn btn-sm btn-outline-danger" data-router-delete="' + esc(router.id) + '"><i class="bi bi-trash3 me-1"></i>' + esc(mt('mikrotik_delete', 'Delete')) + '</button>';
-                    return '<tr>' +
-                        '<td><div class="d-flex align-items-center gap-2"><span class="rounded-circle bg-success-subtle text-success d-inline-flex align-items-center justify-content-center" style="width:2.25rem;height:2.25rem"><i class="bi bi-router-fill"></i></span><div><strong>' + esc(router.router_name) + '</strong><div class="small text-muted">' + esc(router.identity || 'MikroTik') + (router.board_model ? ' · ' + esc(router.board_model) : '') + '</div></div></div></td>' +
-                        '<td><code class="d-inline-block px-2 py-1 rounded bg-light text-dark">' + esc(router.host) + ':' + esc(router.api_port) + '</code><div class="small text-muted mt-1">' + esc(router.api_type || 'native_api') + '</div></td>' +
-                        '<td>' + stateBadge + '</td>' +
-                        '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span></td>' +
-                        '<td><div class="d-flex flex-wrap justify-content-end gap-1"><button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button><button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button><button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-1"></i>' + esc(mt('mikrotik_test', 'Test')) + '</button>' + activateAction + '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>' + esc(mt('mikrotik_edit', 'Edit')) + '</button>' + deleteAction + '</div></td>' +
+                    return '<tr data-router-row="' + esc(router.id) + '">' +
+                        '<td><div class="d-flex align-items-center gap-2"><span class="rounded-circle bg-success-subtle text-success d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:2.25rem;height:2.25rem"><i class="bi bi-router-fill"></i></span><div><strong>' + esc(router.router_name) + '</strong><div class="small text-muted">' + esc(router.identity || 'MikroTik') + (router.board_model ? ' · ' + esc(router.board_model) : '') + '</div><div class="mt-1"><code class="px-2 py-0 rounded bg-light text-dark small">' + esc(router.host) + ':' + esc(router.api_port) + '</code> ' + stateBadge + '</div></div></div></td>' +
+                        '<td data-router-telemetry="' + esc(router.id) + '">' + renderTelemetryCell(router, router.telemetry_json, false) + '</td>' +
+                        '<td><span data-router-status class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span>' + (router.resource_cached_at ? '<div class="small text-muted mt-1" style="font-size:11px">Synced</div>' : '<div class="small text-muted mt-1" style="font-size:11px">Not synced</div>') + '</td>' +
+                        '<td><div class="d-flex flex-wrap justify-content-end gap-1">' +
+                          '<a class="btn btn-sm btn-success" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
+                          '<button type="button" class="btn btn-sm btn-outline-primary" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime &amp; Sessions"><i class="bi bi-activity me-1"></i>Refresh Live</button>' +
+                          '<button type="button" class="btn btn-sm btn-outline-teal btn-outline-success" data-router-sync="' + esc(router.id) + '" title="Sync Interfaces, VLANs, Bridges, Servers &amp; Firewall into DB Cache"><i class="bi bi-arrow-repeat me-1"></i>Sync</button>' +
+                          '<button type="button" class="btn btn-sm btn-outline-success" data-router-discover="' + esc(router.id) + '" title="Open Digital Network Flow & A-to-Z Router Discovery"><i class="bi bi-diagram-3 me-1"></i><span data-key="mikrotik_discovery">Discovery</span></button>' +
+                          '<button type="button" class="btn btn-sm btn-outline-dark" data-router-backups="' + esc(router.id) + '" title="View & download encrypted .rsc backups"><i class="bi bi-cloud-download me-1"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button>' +
+                          '<button type="button" class="btn btn-sm btn-outline-primary" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-1"></i>' + esc(mt('mikrotik_test', 'Test')) + '</button>' +
+                          activateAction +
+                          '<button type="button" class="btn btn-sm btn-outline-secondary" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-1"></i>' + esc(mt('mikrotik_edit', 'Edit')) + '</button>' +
+                          deleteAction +
+                        '</div></td>' +
                         '</tr>';
                 }).join('');
 
@@ -437,8 +480,8 @@
                         '<div class="card border-0 shadow-sm mb-3">' +
                             '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2"><strong>' + esc(mt('mikrotik_saved_gateways', 'Saved MikroTik Gateways')) + '</strong><span class="small text-muted ms-auto">' + esc(mt('mikrotik_one_active_note', 'Exactly one router should be Active.')) + ' Click <strong>Discovery</strong> on any router for its Digital Network Flow &amp; A-to-Z inspection.</span></div>' +
                             '<div id="routerLifecycleFeedback" class="px-3 pt-3" role="status" aria-live="polite"></div>' +
-                            '<div class="table-responsive"><table class="table table-hover align-middle mb-0" style="min-width: 860px"><colgroup><col style="width:24%"><col style="width:19%"><col style="width:11%"><col style="width:14%"><col style="width:32%"></colgroup><thead class="table-light"><tr><th>' + esc(mt('mikrotik_col_router', 'Router & Identity')) + '</th><th>' + esc(mt('mikrotik_col_ip', 'IP & API Port')) + '</th><th>' + esc(mt('mikrotik_col_role', 'Role / Mode')) + '</th><th>' + esc(mt('mikrotik_col_status', 'Connection Status')) + '</th><th class="text-end">' + esc(mt('mikrotik_col_actions', 'Actions')) + '</th></tr></thead><tbody>' +
-                                (routerRows || '<tr><td colspan="5" class="text-center text-muted py-5">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</td></tr>') +
+                            '<div class="table-responsive"><table class="table table-hover align-middle mb-0" style="min-width: 920px"><thead class="table-light"><tr><th>' + esc(mt('mikrotik_col_router', 'Router & Endpoint')) + '</th><th>Live Health (CPU / RAM / Sessions)</th><th>' + esc(mt('mikrotik_col_status', 'Status')) + '</th><th class="text-end">' + esc(mt('mikrotik_col_actions', 'Actions')) + '</th></tr></thead><tbody>' +
+                                (routerRows || '<tr><td colspan="4" class="text-center text-muted py-5">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</td></tr>') +
                             '</tbody></table></div>' +
                         '</div>' +
                         '<div id="mikrotikDiscoveryPanel" class="d-none"></div>' +
@@ -454,6 +497,20 @@
                     feedback.className = 'px-3 pt-3 small text-' + (kind === 'success' ? 'success' : kind === 'danger' ? 'danger' : 'secondary');
                     feedback.textContent = message || '';
                 };
+
+                // Non-blocking background live telemetry hydrate for the Primary router (short 15s TTL on server).
+                const primaryRouter = savedRouters.find(isActive);
+                if (primaryRouter && lifecyclePanel) {
+                    const cachedAt = primaryRouter.telemetry_cached_at ? new Date(primaryRouter.telemetry_cached_at).getTime() : 0;
+                    const hasTelemetry = primaryRouter.telemetry_json && Object.keys(primaryRouter.telemetry_json).length > 0;
+                    if (!hasTelemetry || !cachedAt || (Date.now() - cachedAt > 60000)) {
+                        jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(primaryRouter.id) + '/telemetry', { timeout: 15000, silent: true }).then(data => {
+                            if (!data || data.success === false) return;
+                            const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + primaryRouter.id + '"]');
+                            if (cell && data.telemetry) cell.innerHTML = renderTelemetryCell(data.router || primaryRouter, data.telemetry, Boolean(data.offline));
+                        }).catch(() => {});
+                    }
+                }
 
                 document.getElementById('devicesAddBtn')?.addEventListener('click', () => {
                     const form = document.getElementById('mikrotikAddRouterForm');
@@ -703,6 +760,45 @@
                 };
 
                 lifecyclePanel?.addEventListener('click', async event => {
+                    const refreshLiveBtn = event.target.closest('[data-router-refresh-live]');
+                    if (refreshLiveBtn) {
+                        const router = savedRouters.find(item => String(item.id) === String(refreshLiveBtn.dataset.routerRefreshLive));
+                        if (!router) return;
+                        const run = async () => {
+                            const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/telemetry?force=1', { timeout: 25000 });
+                            const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + router.id + '"]');
+                            if (cell && data.telemetry) cell.innerHTML = renderTelemetryCell(data.router || router, data.telemetry, Boolean(data.offline));
+                            const badge = refreshLiveBtn.closest('tr')?.querySelector('[data-router-status]');
+                            if (badge) {
+                                badge.className = 'badge rounded-pill ' + (data.offline ? 'text-bg-danger' : 'text-bg-success');
+                                badge.textContent = data.offline ? 'Offline' : 'Online';
+                            }
+                            showFeedback(data.offline ? (data.warning || 'Router unreachable; showing cached telemetry.') : ('Live telemetry refreshed for ' + router.router_name + '.'), data.offline ? 'danger' : 'success');
+                        };
+                        try {
+                            if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(refreshLiveBtn, run, { busyLabel: 'Refreshing…' });
+                            else await run();
+                        } catch (err) {
+                            showFeedback(err.message || 'Telemetry refresh failed.', 'danger');
+                        }
+                        return;
+                    }
+                    const syncBtn = event.target.closest('[data-router-sync]');
+                    if (syncBtn) {
+                        const router = savedRouters.find(item => String(item.id) === String(syncBtn.dataset.routerSync));
+                        if (!router) return;
+                        const run = async () => {
+                            const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/sync-resources', { method: 'POST', timeout: 35000 });
+                            showFeedback(data.message || ('Resources synced for ' + router.router_name + '.'), 'success');
+                        };
+                        try {
+                            if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(syncBtn, run, { busyLabel: 'Syncing…' });
+                            else await run();
+                        } catch (err) {
+                            showFeedback(err.message || 'Resource sync failed.', 'danger');
+                        }
+                        return;
+                    }
                     const discoverButton = event.target.closest('[data-router-discover]');
                     if (discoverButton) {
                         const router = savedRouters.find(item => String(item.id) === String(discoverButton.dataset.routerDiscover));
@@ -10095,6 +10191,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     return { view: 'hr', section };
                 }
                 if (route.view === 'network-diagram') return { view: 'network-diagram' };
+                if (route.view === 'network-servers') return { view: 'network-servers' };
+                if (route.view === 'network-vlans-bridges') return { view: 'network-vlans-bridges' };
+                if (route.view === 'network-firewall') return { view: 'network-firewall' };
                 if (route.view === 'live-logs') {
                     return isSuperAdminRole(document.body.dataset.userRole)
                         ? { view: 'live-logs' }
@@ -10150,6 +10249,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/hotspot/vouchers/cleanup': { view: 'hotspot', section: 'vouchers', filter: 'cleanup' },
                     '/admin/hotspot/sales': { view: 'hotspot', section: 'sales' },
                     '/admin/network/mikrotik-devices': { view: 'devices' },
+                    '/admin/network/servers': { view: 'network-servers' },
+                    '/admin/network/vlans-bridges': { view: 'network-vlans-bridges' },
+                    '/admin/network/firewall': { view: 'network-firewall' },
                     '/admin/packages': { view: 'packages' },
                     '/admin/network/ip-pools': { view: 'ip-pools' },
                     '/admin/olt': { view: 'olt', mode: 'overview' },
@@ -10272,6 +10374,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     if (normalized.section === 'sales') return '/admin/hotspot/sales';
                 }
                 if (normalized.view === 'devices') return '/admin/network/mikrotik-devices';
+                if (normalized.view === 'network-servers') return '/admin/network/servers';
+                if (normalized.view === 'network-vlans-bridges') return '/admin/network/vlans-bridges';
+                if (normalized.view === 'network-firewall') return '/admin/network/firewall';
                 if (normalized.view === 'packages') return '/admin/packages';
                 if (normalized.view === 'ip-pools') return '/admin/network/ip-pools';
                 if (normalized.view === 'olt') {
@@ -10364,6 +10469,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                         if (r.section === 'sales') return callIfAvailable('loadHotspotVoucherSales');
                         break;
                     case 'devices': return callIfAvailable('loadDevices');
+                    case 'network-servers': return callIfAvailable('loadNetworkServers');
+                    case 'network-vlans-bridges': return callIfAvailable('loadNetworkVlansBridges');
+                    case 'network-firewall': return callIfAvailable('loadNetworkFirewall');
                     case 'packages': return callIfAvailable('loadPlanPackages');
                     case 'ip-pools': return callIfAvailable('loadIpPools');
                     case 'olt': return callIfAvailable('loadOltManagement', [r.mode]);
