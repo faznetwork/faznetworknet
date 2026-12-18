@@ -58,8 +58,9 @@ async function list(req, res) {
   try {
     const tenantId = requireTenantId(req);
     const popIdParam = req.query?.pop_id ?? req.query?.popId;
-    const popId = popIdParam != null && String(popIdParam).trim() !== '' ? validId(popIdParam) : null;
-    if (popIdParam != null && String(popIdParam).trim() !== '' && !popId) {
+    const directOnly = String(popIdParam || '').trim().toLowerCase() === 'direct';
+    const popId = popIdParam != null && String(popIdParam).trim() !== '' && !directOnly ? validId(popIdParam) : null;
+    if (popIdParam != null && String(popIdParam).trim() !== '' && !directOnly && !popId) {
       return res.status(400).json({ success: false, message: 'Invalid pop_id filter.' });
     }
     const activeOnly = ['1', 'true', 'yes'].includes(String(req.query?.active_only || req.query?.activeOnly || '').toLowerCase());
@@ -74,7 +75,9 @@ async function list(req, res) {
       params.push(resellerId);
       where.push(`z.pop_id IN (SELECT id FROM public.pops WHERE reseller_id=$${params.length} AND tenant_id=$1)`);
     }
-    if (popId) {
+    if (directOnly) {
+      where.push("(z.pop_id IS NULL OR z.pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=z.tenant_id))");
+    } else if (popId) {
       params.push(popId);
       where.push(`z.pop_id=$${params.length}`);
     }
@@ -87,7 +90,7 @@ async function list(req, res) {
          z.id, z.tenant_id, z.pop_id, z.name, z.code, z.notes, z.is_active,
          to_jsonb(z)->>'sub_zone' AS sub_zone, to_jsonb(z)->>'fiber_box' AS fiber_box,
          z.created_at, z.updated_at,
-         p.name AS pop_name,
+         CASE WHEN z.pop_id IS NULL OR (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') THEN 'Direct' ELSE p.name END AS pop_name,
          COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''), CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
          COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived'))::int AS customer_count,
          COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
@@ -139,9 +142,6 @@ async function create(req, res) {
     const popId = popIdRaw == null || String(popIdRaw).trim() === '' ? null : validId(popIdRaw);
     if (popIdRaw != null && String(popIdRaw).trim() !== '' && !popId) {
       return res.status(400).json({ success: false, code: 'INVALID_POP_ID', message: 'Invalid parent POP.' });
-    }
-    if (!popId) {
-      return res.status(400).json({ success: false, code: 'ZONE_POP_REQUIRED', message: 'POP assignment is required for a zone.' });
     }
     await assertPopInTenant(popId, tenantId);
     const code = cleanText(body.code, 32);

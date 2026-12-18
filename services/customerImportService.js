@@ -103,7 +103,6 @@ async function validateRows(rows, options = {}) {
     if (p.profile_name) packages.set(String(p.profile_name).toLowerCase(), def);
   }
   const pops = new Map((popRes.rows || []).map(p => [String(p.name).toLowerCase(), p]));
-  const directPop = (popRes.rows || []).find(p => String(p.name) === "FAZ Main (Direct)") || null;
 
   const usernames = normalized.map(r => r.username.toLowerCase()).filter(Boolean);
   const phones = normalized.map(r => r.phone).filter(Boolean);
@@ -151,10 +150,8 @@ async function validateRows(rows, options = {}) {
     if (r.popName) {
       pop = pops.get(r.popName.toLowerCase()) || null;
       if (!pop) errors.push("pop_not_found");
-    } else {
-      pop = directPop;
-      if (!pop) errors.push("pop_not_found");
     }
+    // No POP named in the file = Direct customer (pop_id NULL).
 
     const connectionDate = r.connectionDateRaw ? parseDate(r.connectionDateRaw) : today;
     if (connectionDate === null) errors.push("connection_date_invalid");

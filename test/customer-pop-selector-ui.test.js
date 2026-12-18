@@ -31,8 +31,8 @@ test('administrator role normalization recognizes all supported spellings', () =
 test('administrator Add Customer selector offers reseller POPs without exposing the core/direct POP', () => {
   assert.match(adminView, /id="customerPopAdminControls"/);
   assert.match(adminView, /fetch\('\/api\/pops\/options'/);
-  assert.match(adminView, /Choose a reseller-owned POP to assign this customer/);
-  assert.match(adminView, /leave the selection empty to use the core\/direct default/i);
+  assert.match(adminView, /Direct \(No POP\) is the company default/);
+  assert.match(adminView, /Direct \(No POP\) is the company default/);
   assert.doesNotMatch(adminView, /toLowerCase\(\) === 'faz main \(direct\)'/);
   assert.match(adminView, /loadCustomerPopOptions\('', false\)/);
   assert.match(adminView, /adminControls\?\.classList\.remove\('d-none'\)/);
@@ -41,7 +41,7 @@ test('administrator Add Customer selector offers reseller POPs without exposing 
 test('shared customer edit omits unchanged POP and reseller payloads omit pop_id', () => {
   assert.match(adminView, /const isCustomerAdmin = \['super_admin', 'admin'\]\.includes\(customerActorRole\)/);
   assert.match(adminView, /!editId \|\| String\(valueOf\('customerPopSelect'\)\)\.trim\(\) !== String\(document\.getElementById\('customerPopSelect'\)\?\.dataset\.initialValue \|\| ''\)\.trim\(\)/);
-  assert.match(adminView, /\.\.\.\(isCustomerAdmin && String\(valueOf\('customerPopSelect'\)\)\.trim\(\)/);
+  assert.match(adminView, /\.\.\.\(isCustomerAdmin && \(!editId/);
 });
 
 test('Customer 360 Edit Info modal renders POP assignment immediately after Area / Zone', () => {

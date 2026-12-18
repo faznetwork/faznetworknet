@@ -455,8 +455,8 @@ test('Pillar 1-3 UI & route contract wiring', () => {
   assert.ok(routesJs.includes('/devices/:id/sync-from-panel/preview'));
   assert.ok(routesJs.includes('/devices/:id/sync-from-panel/apply'));
   assert.ok(routesJs.includes('/devices/:id/backups/:backupId/download'));
-  assert.ok(adminEjs.includes('admin-app.js?v=pop-zones2-20261218'));
-  assert.ok(adminEjs.includes('pop-reseller-admin.js?v=pop-zones2-20261218'));
+  assert.ok(adminEjs.includes('admin-app.js?v=direct-pop-20261218'));
+  assert.ok(adminEjs.includes('pop-reseller-admin.js?v=direct-pop-20261218'));
   assert.ok(adminEjs.includes('mikrotik-network.js?v=mikrotik-resilience-20261218'));
 });
 
@@ -596,5 +596,5 @@ test('IP Pools sync UI: runAction spinner, toast summary, red Overlap Conflict b
   assert.ok(adminJs.includes('showCustomerActionToast(summary)'), 'inline toast summary');
   assert.ok(adminJs.includes('text-bg-danger'), 'overlap badge is red');
   assert.ok(adminJs.includes('Overlap Conflict: '), 'Overlap Conflict badge label');
-  assert.ok(adminEjs.includes('admin-app.js?v=pop-zones2-20261218'), 'cache buster bumped');
+  assert.ok(adminEjs.includes('admin-app.js?v=direct-pop-20261218'), 'cache buster bumped');
 });

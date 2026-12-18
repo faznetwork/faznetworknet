@@ -276,7 +276,8 @@
     const q = String(state.zoneSearch || '').trim().toLowerCase();
     const popId = String(state.zoneFilterPop || '');
     return state.zones.filter(function (z) {
-      if (popId && String(z.pop_id || '') !== popId) return false;
+      if (popId === 'direct') { if (z.pop_id && z.pop_name !== 'Direct') return false; }
+      else if (popId && String(z.pop_id || '') !== popId) return false;
       if (!q) return true;
       const hay = [z.name, z.code, z.pop_name, z.notes].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
@@ -354,7 +355,7 @@
         '<td class="text-secondary">' + (index + 1) + '</td>' +
         '<td><strong>' + escapeHtml(z.name) + '</strong>' + (z.sub_zone ? '<div class="small fpr-muted">Sub-Zone: ' + escapeHtml(z.sub_zone) + '</div>' : '') + (z.fiber_box ? '<div class="small fpr-muted">TJ / Splitter: ' + escapeHtml(z.fiber_box) + '</div>' : '') + (z.notes ? '<div class="small fpr-muted">' + escapeHtml(z.notes) + '</div>' : '') + '</td>' +
         '<td>' + (z.code ? '<span class="badge text-bg-light border text-dark font-monospace">' + escapeHtml(z.code) + '</span>' : '<span class="fpr-muted">—</span>') + '</td>' +
-        '<td>' + (z.pop_name ? '<span class="fpr-pill ' + (z.pop_type === 'reseller' ? 'fpr-pill--reseller' : 'fpr-pill--own') + '">' + escapeHtml(z.pop_name) + '</span>' : '<span class="small fpr-muted">Unassigned / Global</span>') + '</td>' +
+        '<td>' + (z.pop_name ? '<span class="fpr-pill ' + (z.pop_type === 'reseller' ? 'fpr-pill--reseller' : 'fpr-pill--own') + '">' + escapeHtml(z.pop_name) + '</span>' : '<span class="small fpr-muted">Direct</span>') + '</td>' +
         '<td><a class="badge rounded-pill text-bg-light border text-dark text-decoration-none" href="/admin/customers/all?zone_id=' + escapeHtml(z.id) + '" title="View customers in this zone">' + count.toLocaleString('en-BD') + ' total</a>' +
           '<div class="small mt-1"><span class="text-success me-2">' + Number(z.online_count || 0) + ' online</span><span class="text-danger">' + Number(z.expired_count || 0) + ' expired</span></div>' +
           '<div class="small fpr-muted">Due ৳' + Number(z.total_due || 0).toLocaleString('en-BD') + '</div></td>' +
@@ -371,7 +372,7 @@
       '<div class="fpr-card-head">' +
         '<div class="fpr-filter-group">' +
           '<input type="search" id="fprZoneSearchInput" class="form-control form-control-sm" style="min-height:34px;width:220px" placeholder="Search zone name or code…" value="' + escapeHtml(state.zoneSearch) + '">' +
-          '<select id="fprZonePopFilter" class="form-select form-select-sm" style="min-height:34px;width:200px"><option value="">All POPs</option>' + popOptions + '</select>' +
+          '<select id="fprZonePopFilter" class="form-select form-select-sm" style="min-height:34px;width:200px"><option value="">All POPs</option><option value="direct">Direct Only</option>' + popOptions + '</select>' +
         '</div>' +
         '<div class="d-flex gap-2">' +
           '<button class="btn btn-sm btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-1"></i>Add Zone</button>' +
@@ -529,7 +530,7 @@
       '<div class="modal-header"><h5 class="modal-title fw-bold" id="fprZoneModalTitle">Add Zone / Area</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprZoneFormError"></div><input type="hidden" name="id">' +
         '<div class="mb-3"><label class="form-label fpr-select-label">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
-        '<div class="mb-3"><label class="form-label fpr-select-label">Parent POP <span class="text-danger">*</span></label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP" required><option value="">Select POP</option>' + popOptions + '</select></div>' +
+        '<div class="mb-3"><label class="form-label fpr-select-label">Parent POP</label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP"><option value="">Direct (No POP)</option>' + popOptions + '</select></div>' +
         '<div class="mb-3"><label class="form-label" for="fprZoneSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="150" placeholder="e.g. Para / Road / Block"></div>' +
         '<div class="mb-3"><label class="form-label" for="fprZoneFiberBox">Fiber TJ / Splitter Box <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneFiberBox" name="fiber_box" maxlength="150" placeholder="e.g. TJ-01 / 1:8 Splitter"></div>' +
         '<div class="mb-3"><label class="form-label fpr-select-label">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
@@ -1641,11 +1642,6 @@
       if (errorHost) errorHost.innerHTML = errorBanner('Zone name is required.');
       return false;
     }
-    if (!form.elements.pop_id.value) {
-      form.elements.pop_id.classList.add('is-invalid');
-      if (errorHost) errorHost.innerHTML = errorBanner('POP assignment is required for a zone.');
-      return false;
-    }
     const id = form.elements.id.value;
     const payload = {
       name: name,
@@ -2420,7 +2416,7 @@
     const section = rootView('view-zones-areas', 'Zones & Areas');
     section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading zones and areas…</div>';
     try {
-      const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops?includeSystem=true')]);
+      const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops')]);
       state.zones = Array.isArray(results[0].zones) ? results[0].zones : [];
       state.pops = Array.isArray(results[1].pops) ? results[1].pops : [];
       renderZonesAreas(section, '');

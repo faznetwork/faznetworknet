@@ -125,7 +125,7 @@ async function listCustomers(req, res) {
       `SELECT c.id, c.full_name, c.username, c.phone, c.photo_url,
               c.phone_verified_at, c.package_name,
               c.status, c.expiration_date, c.monthly_bill, c.pop_id,
-              c.billing_status, p.name AS pop_name
+              c.billing_status, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name
        FROM customers c
        INNER JOIN pops p ON p.id = c.pop_id
        WHERE c.pop_id = ANY($1::bigint[])
@@ -228,7 +228,7 @@ async function getCustomer(req, res) {
               c.photo_url, c.phone_verified_at, c.area_zone,
               c.package_name, c.profile, c.status, c.expiration_date,
               c.monthly_bill, c.connection_date, c.installation_address,
-              c.pop_id, p.name AS pop_name, p.area_zone AS pop_area_zone
+              c.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name, p.area_zone AS pop_area_zone
        FROM customers c
        INNER JOIN pops p ON p.id = c.pop_id
        WHERE (c.id::text = $1 OR LOWER(c.username) = LOWER($1))
@@ -544,7 +544,7 @@ async function listZones(req, res) {
     if (popFilter && !popIds.includes(popFilter)) return res.json({ success: true, zones: [] });
     const params = popFilter ? [tenantId, [popFilter]] : [tenantId, popIds];
     const result = await db.query(
-      `SELECT z.id, z.pop_id, z.name, z.code, p.name AS pop_name
+      `SELECT z.id, z.pop_id, z.name, z.code, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name
        FROM public.zones z
        INNER JOIN public.pops p ON p.id=z.pop_id AND p.tenant_id=z.tenant_id
        WHERE z.tenant_id=$1 AND z.is_active=TRUE AND z.pop_id=ANY($2::bigint[])

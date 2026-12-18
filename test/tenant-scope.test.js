@@ -46,12 +46,11 @@ test('ownership middleware rejects mismatched route and body customer identifier
  const routes=fs.readFileSync(path.join(root,'routes/customerRoutes.js'),'utf8');
  assert.match(routes,/CUSTOMER_DELETE_IDENTITY_MISMATCH/);
 });
-test('customer creation remains administrator-only and assigns the canonical direct POP by default',()=>{
+test('customer creation remains administrator-only and direct customers save pop_id NULL by default',()=>{
  const routes=fs.readFileSync(path.join(root,'routes/customerRoutes.js'),'utf8');
  const controller=fs.readFileSync(path.join(root,'controllers/customerController.js'),'utf8');
  assert.match(routes,/router\.post\('\/',requireAdminOnly,controller\.createCustomer\)/);
- assert.match(controller,/name='FAZ Main \(Direct\)' AND status='active'/);
- assert.match(controller,/customer\.popId = selectedPop\.id/);
+ assert.match(controller,/customer\.popId = selectedPop \? selectedPop\.id : null/);
  assert.match(controller,/facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, sub_zone, created_at/);
 });
 test('POP lifecycle is soft-only while safe reseller deletion unassigns POPs first',()=>{

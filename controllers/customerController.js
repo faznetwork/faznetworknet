@@ -553,18 +553,22 @@ async function createCustomer(req, res) {
         customer.areaZone = String(zoneRes.rows[0].name || "").slice(0, 150);
       }
       const effectivePopId = requestedPopId !== null ? requestedPopId : (!isReseller && zonePopId ? zonePopId : null);
-      const selectedPopResult = effectivePopId === null
-        ? await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND status='active' ORDER BY id ASC LIMIT 1 FOR UPDATE")
-        : await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [effectivePopId]);
-      if (!selectedPopResult.rows.length) return { kind: "inactive_pop" };
-      const selectedPop = selectedPopResult.rows[0];
-      if (String(selectedPop.status).toLowerCase() !== 'active') return { kind: "inactive_pop" };
-      if (isReseller && Number(selectedPop.reseller_id) !== Number(req.auth.resellerId)) return { kind: "forbidden_pop" };
+      // Direct company customers save pop_id=NULL; the legacy internal
+      // direct POP row is never auto-assigned to new customers.
+      let selectedPop = null;
+      if (effectivePopId !== null) {
+        const selectedPopResult = await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [effectivePopId]);
+        if (!selectedPopResult.rows.length) return { kind: "inactive_pop" };
+        selectedPop = selectedPopResult.rows[0];
+        if (selectedPop.reseller_id == null && selectedPop.name === 'FAZ Main (Direct)') selectedPop = null;
+        else if (String(selectedPop.status).toLowerCase() !== 'active') return { kind: "inactive_pop" };
+        else if (isReseller && Number(selectedPop.reseller_id) !== Number(req.auth.resellerId)) return { kind: "forbidden_pop" };
+      }
       // PPPoE IP Pool is optional: a pool-less POP inherits the IP pool from the
       // Package's own MikroTik Profile (the RouterOS secret only carries the
       // profile; the profile remote-address is the pool). Only PPPoE enablement gates.
-      if (isReseller && selectedPop.pppoe_enabled !== true) return { kind: "pppoe_not_configured" };
-      customer.popId = selectedPop.id;
+      if (isReseller && (!selectedPop || selectedPop.pppoe_enabled !== true)) return { kind: "pppoe_not_configured" };
+      customer.popId = selectedPop ? selectedPop.id : null;
       customer.zoneId = resolvedZoneId;
       const existing = await client.query(
         `SELECT id, username, phone, full_name, pop_id FROM customers
@@ -655,7 +659,7 @@ async function createCustomer(req, res) {
           actorUserId: req.auth.resellerId
         });
       }
-      const popMeta = (selectedPop.reseller_id || (selectedPop.name && selectedPop.name !== 'FAZ Main (Direct)'))
+      const popMeta = selectedPop
         ? { popName: selectedPop.name, resellerId: selectedPop.reseller_id || null }
         : null;
       return { kind: "created", inserted: inserted.rows[0], billing, resellerWholesaleCharge, popMeta };
@@ -679,9 +683,7 @@ async function createCustomer(req, res) {
     if (creation.kind === "inactive_pop") {
       return res.status(400).json({
         success: false,
-        message: requestedPopId === null
-          ? "Canonical active POP FAZ Main (Direct) is unavailable. No customer was created."
-          : "Selected POP does not exist or is inactive."
+        message: "Selected POP does not exist or is inactive."
       });
     }
     if (creation.kind === "forbidden_pop") return res.status(403).json({ success: false, message: "The selected POP is not assigned to your reseller account." });
@@ -1117,7 +1119,9 @@ async function listCustomers(req,res){
     const filterZoneId = zoneFilterRaw != null && String(zoneFilterRaw).trim() !== "" ? Number(zoneFilterRaw) : null;
     const listParams = [req.tenantScope?.global ? null : (req.tenantScope?.popIds || [])];
     const extraWhere = [];
-    if (Number.isSafeInteger(filterPopId) && filterPopId > 0) {
+    if (String(popFilterRaw || "").trim().toLowerCase() === "direct") {
+      extraWhere.push(chr(34)+DC+chr(34));
+    } else if (Number.isSafeInteger(filterPopId) && filterPopId > 0) {
       listParams.push(filterPopId);
       extraWhere.push("c.pop_id = $" + listParams.length);
     }
@@ -1129,7 +1133,7 @@ async function listCustomers(req,res){
       SELECT c.*,u.disabled AS pppoe_disabled,u.remote_address AS pppoe_remote_address,
              u.caller_id AS pppoe_caller_id,u.comment AS pppoe_comment,u.expiry_date AS pppoe_expiry_date,
              u.profile AS pppoe_profile,
-             pop.name AS pop_name,pop.area_zone AS pop_area_zone,pop.vlan_id,
+             CASE WHEN c.pop_id IS NULL OR (pop.reseller_id IS NULL AND pop.name='FAZ Main (Direct)') THEN 'Direct' ELSE pop.name END AS pop_name,pop.area_zone AS pop_area_zone,pop.vlan_id,
              pop.mikrotik_ip_pool,pop.commission_type,pop.commission_rate,
              z.name AS zone_name,
              reseller.id AS reseller_id,reseller.name AS reseller_name
@@ -1258,7 +1262,7 @@ async function profile(req,res){
     let networkDetails=null;
     if(dbUser?.pop_id!=null){
       const networkResult=await db.query(
-        `SELECT p.name AS pop_name,r.name AS reseller_name,p.vlan_id,p.mikrotik_ip_pool,
+        `SELECT CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,r.name AS reseller_name,p.vlan_id,p.mikrotik_ip_pool,
                 p.commission_type,p.commission_rate
          FROM pops p LEFT JOIN resellers r ON r.id=p.reseller_id
          WHERE p.id=$1 LIMIT 1`,[dbUser.pop_id]
@@ -1742,7 +1746,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
   if(isReseller&&hasPopAssignment)return res.status(403).json({success:false,message:'Resellers cannot change a customer POP assignment.'});
   if(hasPopAssignment&&!['super_admin','tenant_admin','admin'].includes(role))return res.status(403).json({success:false,message:'Only administrators can change customer POP assignments.'});
   const requestedPopId=hasPopAssignment?parseRequestedPopId(body.pop_id):null;
-  if(requestedPopId?.invalid||(hasPopAssignment&&requestedPopId===null))return res.status(400).json({success:false,message:'A valid positive integer POP ID is required.'});
+  if(requestedPopId?.invalid)return res.status(400).json({success:false,message:'A valid positive integer POP ID is required.'});
   if(!id)return res.status(400).json({success:false,message:"Customer ID or username is required."});
   try{
     const companyName=await require("../services/tenantBrand").getTenantCompanyName();
@@ -1812,7 +1816,9 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
     if(hasBodyKey("phone")&&clean(body.phone,40)&&!normalizeVerificationPhone(body.phone))return res.status(400).json({success:false,message:"Enter a valid Bangladesh mobile number (01XXXXXXXXX)."});
     const fullName=clean(body.fullName||body.name||row.full_name,200),phone=clean(body.phone||row.phone,40);
     let nextPopId=row.pop_id;
-    if(hasPopAssignment){
+    if(hasPopAssignment&&requestedPopId===null){
+      nextPopId=null;
+    }else if(hasPopAssignment){
       const targetPop=await db.query("SELECT id,status FROM pops WHERE id=$1 LIMIT 1",[requestedPopId]);
       if(!targetPop.rows.length)return res.status(400).json({success:false,message:'Selected POP does not exist.'});
       if(String(targetPop.rows[0].status).toLowerCase()!=='active')return res.status(400).json({success:false,message:'An inactive POP cannot be assigned to a customer.'});

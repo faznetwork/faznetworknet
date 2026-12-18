@@ -54,7 +54,8 @@ function normalizeLeftFilters(filters={}){
 async function queryAudience(group,filters={},queryFn){
  const run=queryFn||db.query.bind(db);
  const expiredOnly=group==="expired_due";
- const popId=Number(filters.popId||filters.pop_id)>0?Number(filters.popId||filters.pop_id):null;
+ const popRaw=filters.popId||filters.pop_id;
+ const popId=String(popRaw||'').toLowerCase()==='direct'?'direct':(Number(popRaw)>0?Number(popRaw):null);
  const zoneId=Number(filters.zoneId||filters.zone_id)>0?Number(filters.zoneId||filters.zone_id):null;
  const pppoeSql="SELECT id AS customer_id, 'pppoe' AS user_type, COALESCE(NULLIF(BTRIM(full_name),''),username) AS name, username, package_name AS package, phone, COALESCE(expiration_date::text,'') AS expiry_date, monthly_bill AS amount FROM customers WHERE phone IS NOT NULL AND BTRIM(phone)<>''";
  const hotspotSql="SELECT NULL::bigint AS customer_id, 'hotspot' AS user_type, COALESCE(NULLIF(BTRIM(phone),''),username) AS name, username, profile AS package, phone, COALESCE(expires_at::date::text,'') AS expiry_date, price AS amount FROM hotspot_vouchers WHERE phone IS NOT NULL AND BTRIM(phone)<>''";
@@ -62,7 +63,8 @@ async function queryAudience(group,filters={},queryFn){
  const hotspotExpiry=" AND (LOWER(COALESCE(status,'')) IN ('expired','inactive','due','unpaid') OR expires_at <= NOW())";
  const buildPppoeQuery=(extra="")=>{
   const params=[];let sql=pppoeSql+extra;
-  if(popId){params.push(popId);sql+=" AND pop_id=$"+params.length;}
+  if(popId==="direct"){sql+=" AND (pop_id IS NULL OR pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=customers.tenant_id))";}
+  else if(popId){params.push(popId);sql+=" AND pop_id=$"+params.length;}
   if(zoneId){params.push(zoneId);sql+=" AND zone_id=$"+params.length;}
   return params.length?run(sql,params):run(sql);
  };

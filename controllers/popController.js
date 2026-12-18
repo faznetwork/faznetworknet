@@ -135,7 +135,7 @@ async function options(req, res) {
            to_jsonb(p)->>'pppoe_interface' AS pppoe_interface
          FROM public.pops p
          LEFT JOIN public.resellers r ON r.id=p.reseller_id AND r.deleted_at IS NULL
-         WHERE (p.reseller_id IS NULL OR r.id IS NOT NULL) AND p.status='active' AND p.pppoe_enabled=TRUE
+         WHERE (p.reseller_id IS NULL OR r.id IS NOT NULL) AND p.status='active' AND p.pppoe_enabled=TRUE AND NOT (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)')
          ORDER BY p.name ASC,p.id ASC`
       );
     }
@@ -254,7 +254,7 @@ async function list(req, res) {
          WHERE b.pop_id=p.id AND b.status='issued'
        ) voucher_status ON TRUE
        WHERE ${reseller ? 'p.reseller_id=$1' : '(p.reseller_id IS NULL OR r.id IS NOT NULL)'}
-         ${req.query?.includeSystem === 'true' ? '' : "AND NOT (p.reseller_id IS NULL AND p.name = 'FAZ Main (Direct)')"}
+         AND NOT (p.reseller_id IS NULL AND p.name = 'FAZ Main (Direct)')
        GROUP BY p.id,r.id,olt.id,rd.id,hb.data,zone_stats.zone_count,online_stats.online_count,voucher_sales.issued_count,voucher_sales.gross_value,
          voucher_sales.owner_income,voucher_sales.reseller_commission,
          voucher_sales.owner_income_month,voucher_sales.owner_income_week,voucher_status.active_count
@@ -617,7 +617,7 @@ async function remove(req, res) {
       // The canonical direct POP is the fallback for owner-created customers;
       // it is deactivated, never deleted.
       if (pop.reseller_id == null && String(pop.name) === 'FAZ Main (Direct)') {
-        throw serviceError('The direct POP "FAZ Main (Direct)" cannot be deleted. Deactivate it instead.', 409, 'POP_DELETE_PROTECTED');
+        throw serviceError('The internal direct POP cannot be deleted.', 409, 'POP_DELETE_PROTECTED');
       }
       // Immutable voucher batches are financial history: they must never be
       // orphaned or deleted, so a POP with issued batches cannot be deleted.

@@ -221,7 +221,7 @@ test("deleted/inactive POPs never appear in Usage Analytics POP options", async 
   // Orphaned POPs of a deleted reseller (reseller_id NULL, preserved rows)
   // must not show: only a live reseller's POPs or the canonical direct POP.
   assert.match(USAGE_POPS_SQL, /r\.deleted_at IS NULL/);
-  assert.match(USAGE_POPS_SQL, /r\.id IS NOT NULL OR \(p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'\)/);
+  assert.match(USAGE_POPS_SQL, /NOT \(p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'\)/);
   const fs = require("node:fs");
   const path = require("node:path");
   const resellerSource = fs.readFileSync(path.join(__dirname, "..", "controllers", "resellerController.js"), "utf8");

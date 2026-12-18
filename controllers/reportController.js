@@ -42,7 +42,8 @@ function buildCollectionQueries({tenantId,from=null,to=null,method="all",categor
  if(category&&category!=="all"){params.push(category);where.push("("+categorySql+") = $"+params.length);}
  if(service==="hotspot"){where.push(IS_HOTSPOT_SQL);}
  else if(service==="pppoe"){where.push("NOT "+IS_HOTSPOT_SQL);}
- if(Number.isSafeInteger(Number(popId))&&Number(popId)>0){params.push(Number(popId));where.push("c.pop_id = $"+params.length);}
+ if(String(popId).toLowerCase()==="direct"){where.push("(c.pop_id IS NULL OR c.pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=c.tenant_id))");}
+ else if(Number.isSafeInteger(Number(popId))&&Number(popId)>0){params.push(Number(popId));where.push("c.pop_id = $"+params.length);}
  if(Number.isSafeInteger(Number(zoneId))&&Number(zoneId)>0){params.push(Number(zoneId));where.push("COALESCE(c.zone_id, hv.zone_id) = $"+params.length);}
  const filter=where.join(" AND ");
  const fromClause="FROM transactions t "+COLLECTION_JOINS_SQL+" WHERE "+filter;
@@ -76,7 +77,7 @@ async function collection(req,res){try{
  const category=normalizeSalesCategory(req.query.category||"all");
  if(!ALLOWED_CATEGORIES.includes(category))return res.status(400).json({success:false,message:"Invalid sales category."});
  const popIdRaw=req.query.pop_id??req.query.popId,zoneIdRaw=req.query.zone_id??req.query.zoneId;
- const popId=Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0?Number(popIdRaw):null;
+ const popId=String(popIdRaw||'').toLowerCase()==='direct'?'direct':(Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0?Number(popIdRaw):null);
  const zoneId=Number.isSafeInteger(Number(zoneIdRaw))&&Number(zoneIdRaw)>0?Number(zoneIdRaw):null;
  const q=buildCollectionQueries({tenantId:glTenantId(req),from,to,method,category,service,popId,zoneId});
  const [rows,summary,breakdown]=await Promise.all([
@@ -91,12 +92,13 @@ async function due(req,res){try{
  const where=["c.tenant_id=$1","c.status NOT IN ('left','inactive')","(c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,'')) IN ('overdue','expired','unpaid'))"];
  if(req.query.package){params.push(clean(req.query.package));where.push(`c.package_name=$${params.length}`)}
  const popIdRaw=req.query.pop_id??req.query.popId,zoneIdRaw=req.query.zone_id??req.query.zoneId;
- if(Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0){params.push(Number(popIdRaw));where.push(`c.pop_id=$${params.length}`);}
+ if(String(popIdRaw||"").toLowerCase()==="direct"){where.push("(c.pop_id IS NULL OR c.pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=c.tenant_id))");}
+ else if(Number.isSafeInteger(Number(popIdRaw))&&Number(popIdRaw)>0){params.push(Number(popIdRaw));where.push(`c.pop_id=$${params.length}`);}
  if(Number.isSafeInteger(Number(zoneIdRaw))&&Number(zoneIdRaw)>0){params.push(Number(zoneIdRaw));where.push(`c.zone_id=$${params.length}`);}
  if(status==="expired")where.push("(c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,''))='expired')");
  if(status==="overdue")where.push("(LOWER(COALESCE(c.billing_status,'')) IN ('overdue','unpaid') OR c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date)");
  const [result,summary,packages]=await Promise.all([
- db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.pop_id,c.zone_id,p.name AS pop_name,z.name AS zone_name,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))::numeric(14,2) due_amount,c.billing_status FROM customers c LEFT JOIN public.pops p ON p.id=c.pop_id LEFT JOIN public.zones z ON z.id=c.zone_id WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
+ db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.pop_id,c.zone_id,CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,z.name AS zone_name,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))::numeric(14,2) due_amount,c.billing_status FROM customers c LEFT JOIN public.pops p ON p.id=c.pop_id LEFT JOIN public.zones z ON z.id=c.zone_id WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
  db.query(`SELECT COALESCE(SUM(GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
  db.query("SELECT DISTINCT package_name FROM customers WHERE tenant_id=$1 AND package_name IS NOT NULL ORDER BY package_name",[glTenantId(req)])]);
  res.json({success:true,summary:summary.rows[0],packages:packages.rows.map(r=>r.package_name),rows:result.rows});
@@ -473,8 +475,7 @@ function resolveUsageRange(query={},now=new Date()){
 function normalizeUsageQuery(query={},tenantId){
  const type=clean(query.type).toLowerCase()==="hotspot"?"hotspot":"pppoe";
  const range=resolveUsageRange(query);
- const popRaw=Number(query.popId);
- const popId=Number.isSafeInteger(popRaw)&&popRaw>=1?popRaw:null;
+ const popId=String(query.popId||'').toLowerCase()==='direct'?'direct':(Number.isSafeInteger(Number(query.popId))&&Number(query.popId)>=1?Number(query.popId):null);
  const sort=clean(query.sort).toLowerCase()==="asc"?"asc":"desc";
  const format=clean(query.format).toLowerCase()==="csv"?"csv":"json";
  const pageRaw=Number(query.page);
@@ -498,7 +499,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   if(opts.popId){params.push(opts.popId);where.push("hb.pop_id=$"+params.length);}
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(v.username ILIKE $"+params.length+" OR COALESCE(v.customer_name,'') ILIKE $"+params.length+" OR COALESCE(v.phone,'') ILIKE $"+params.length+")");}
   sql=`SELECT v.id AS voucher_id, v.username, v.customer_name, v.phone, v.profile, v.server, v.mac_address,
-        v.status AS account_status, v.expires_at, hb.pop_id, p.name AS pop_name,
+        v.status AS account_status, v.expires_at, hb.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,
         CASE WHEN COALESCE(v.data_limit,'') ~ '^[0-9]+$' THEN v.data_limit::bigint ELSE 0 END AS quota_bytes,
         COALESCE(SUM(u.download_bytes),0)::bigint AS download_bytes,
         COALESCE(SUM(u.upload_bytes),0)::bigint AS upload_bytes,
@@ -517,7 +518,8 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
       ORDER BY total_bytes ${dir}, v.username ASC`;
  }else{
   const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
-  if(opts.popId){params.push(opts.popId);where.push("c.pop_id=$"+params.length);}
+  if(opts.popId==="direct"){where.push("(c.pop_id IS NULL OR c.pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)' AND tenant_id=c.tenant_id))");}
+  else if(opts.popId){params.push(opts.popId);where.push("c.pop_id=$"+params.length);}
   if(opts.search){params.push("%"+opts.search.replace(/[%_\\]/g,"\\$&")+"%");where.push("(c.full_name ILIKE $"+params.length+" OR c.username ILIKE $"+params.length+" OR COALESCE(c.phone,'') ILIKE $"+params.length+")");}
   params.push(opts.today||dhakaTodayIso());
   const todayParam="$"+params.length;
@@ -530,7 +532,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
   // cycles, no payment row). The lateral aggregate sums the existing
   // daily table from cycle_start to LEAST(today Dhaka, expiry).
   sql=`SELECT c.id AS customer_id, c.full_name, c.username, c.phone, c.package_name, c.profile,
-        c.pop_id, p.name AS pop_name, pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
+        c.pop_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name, pkg.plan_name AS package_plan_name, pkg.rate_limit AS package_rate_limit,
         c.status AS account_status, c.fup_throttled, c.fup_cycle_bytes,
         pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
         cyc.cycle_start_date, cyc.cycle_end_date, cyc.cycle_start_source,
@@ -651,7 +653,7 @@ function buildUsageCsv(rows,type){
 // customers/history kept) and POP Management hides them via its reseller
 // INNER JOIN — so an orphaned POP must stay out of this filter too. Only the
 // canonical direct POP and POPs owned by a live (non-deleted) reseller show.
-const USAGE_POPS_SQL="SELECT p.id,p.name FROM pops p LEFT JOIN resellers r ON r.id=p.reseller_id AND r.tenant_id=p.tenant_id AND r.deleted_at IS NULL WHERE p.tenant_id=$1 AND p.status='active' AND (r.id IS NOT NULL OR (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)')) ORDER BY p.name ASC,p.id ASC";
+const USAGE_POPS_SQL="SELECT p.id,p.name FROM pops p LEFT JOIN resellers r ON r.id=p.reseller_id AND r.tenant_id=p.tenant_id AND r.deleted_at IS NULL WHERE p.tenant_id=$1 AND p.status='active' AND (p.reseller_id IS NULL OR r.id IS NOT NULL) AND NOT (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') ORDER BY p.name ASC,p.id ASC";
 async function fetchUsagePops(queryFn,tenantId){
  const result=await queryFn(USAGE_POPS_SQL,[tenantId]);
  return (result.rows||[]).map(p=>({id:Number(p.id),name:p.name}));

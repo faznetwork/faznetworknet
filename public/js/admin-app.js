@@ -2885,7 +2885,7 @@ async function deletePlan(id,name,btn){
             ]);
             if(popSel&&popSel.tagName==='SELECT'){
               const prev=popSel.value;
-              popSel.innerHTML='<option value="">All POPs</option>'+pops.map(p=>'<option value="'+broadcastEscape(p.id)+'">'+broadcastEscape(p.name||('POP #'+p.id))+'</option>').join('');
+              popSel.innerHTML='<option value="">All POPs</option><option value="direct">Direct Only</option>'+pops.map(p=>'<option value="'+broadcastEscape(p.id)+'">'+broadcastEscape(p.name||('POP #'+p.id))+'</option>').join('');
               if(prev)popSel.value=prev;
             }
             if(zoneSel&&zoneSel.tagName==='SELECT'){
@@ -4748,7 +4748,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   </div>
                   <div class="ms-md-auto d-flex flex-wrap gap-2">
                     <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:210px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
-                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:150px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option></select>
+                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:150px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
                     <select class="form-select form-select-sm" id="uaSort" style="min-width:140px" aria-label="Sort">
                       <option value="desc">${esc(tr('usage_sort_highest', 'Highest first'))}</option>
                       <option value="asc">${esc(tr('usage_sort_lowest', 'Lowest first'))}</option>
@@ -6763,7 +6763,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const searchIndex = String(row.dataset.search || row.innerText || '').toLowerCase();
                 const matchesSearch = !q || searchIndex.includes(q);
                 const selectedPop=String(document.getElementById('customerPopFilter')?.value||'');
-                const matchesPop=!selectedPop||String(row.dataset.popId||'')===selectedPop;
+                const matchesPop=!selectedPop||(selectedPop==='direct'?(!row.dataset.popId||row.dataset.popName==='Direct'):String(row.dataset.popId||'')===selectedPop);
                 const selectedZone=String(document.getElementById('customerZoneFilter')?.value||'');
                 const matchesZone=!selectedZone||String(row.dataset.zoneId||'')===selectedZone;
                 row.style.display=matchesStatus&&matchesSearch&&matchesPop&&matchesZone?'':'none';
@@ -7334,7 +7334,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             <button type="button" class="btn btn-sm btn-outline-secondary customer-offline-filter" data-billing-filter="offline" aria-pressed="false" onclick="setCustomerBillingFilter('offline',this)">Offline <span class="customer-filter-count customer-filter-count-offline">${counts.offline}</span></button>
                             <button type="button" class="btn btn-sm btn-outline-success customer-online-filter" data-billing-filter="online" aria-pressed="false" onclick="setCustomerBillingFilter('online',this)">Online <span class="customer-filter-count customer-filter-count-online">${counts.online}</span></button>
                             <div class="d-flex flex-wrap gap-2 ms-md-auto px-3 pb-2 pb-md-0" role="group" aria-label="Filter customers by POP and zone">
-                <select id="customerPopFilter" class="form-select form-select-sm" style="min-width:170px;max-width:240px" aria-label="Filter by assigned POP"><option value="">All POPs</option>
+                <select id="customerPopFilter" class="form-select form-select-sm" style="min-width:170px;max-width:240px" aria-label="Filter by assigned POP"><option value="">All POPs</option><option value="direct">Direct Only</option>
                                     ${(Array.isArray(customerFilterPopOptions)&&customerFilterPopOptions.length?customerFilterPopOptions.map(pop=>[String(pop.id),String(pop.name||('POP #'+pop.id))]):Array.from(new Map(visibleUsers.filter(user=>user.pop_id!=null&&user.pop_name).map(user=>[String(user.pop_id),String(user.pop_name)])).entries())).sort((x,y)=>x[1].localeCompare(y[1])).map(([id,label])=>'<option value="'+escapeHtml(id)+'">'+escapeHtml(label)+'</option>').join('')}
                                 </select>
                 <select id="customerZoneFilter" class="form-select form-select-sm" style="min-width:160px;max-width:220px" aria-label="Filter by assigned Zone"><option value="">All Zones</option>
@@ -7453,10 +7453,10 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const statusClass = isExpired ? 'status-expired' : 'status-paid';
             const customerId = user.customer_id || user.id || '';
             const popId=user.pop_id==null?'':String(user.pop_id),zoneId=user.zone_id==null?'':String(user.zone_id),resellerId=user.reseller_id==null?'':String(user.reseller_id);
-            const popName=String(user.pop_name||'Unassigned POP'),zoneName=String(user.zone_name||''),resellerName=String(user.reseller_name||'Direct / No reseller');
+            const popName=String(user.pop_name||'Direct'),zoneName=String(user.zone_name||''),resellerName=String(user.reseller_name||'Direct / No reseller');
             const zoneBadgeHtml=zoneName?' <span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis mt-1"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'';
             const networkBadges='<div class="d-flex flex-wrap gap-1 mt-2"><span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis"><i class="bi bi-diagram-3 me-1"></i>'+escapeHtml(popName)+'</span>'+(zoneName?'<span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'')+'<span class="badge rounded-pill text-bg-primary-subtle border border-primary-subtle text-primary-emphasis"><i class="bi bi-person-check me-1"></i>'+escapeHtml(resellerName)+'</span></div>';
-            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,zoneName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (networkStatus.online ? 'true' : 'false') + '" data-pop-id="'+escapeHtml(popId)+'" data-zone-id="'+escapeHtml(zoneId)+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
+            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,zoneName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (networkStatus.online ? 'true' : 'false') + '" data-pop-id="'+escapeHtml(popId)+'" data-pop-name="'+escapeHtml(popName)+'" data-zone-id="'+escapeHtml(zoneId)+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
                 '<td class="ps-3 px-4 py-4 customer-serial-cell"><span class="customer-serial">#' + String(serial).padStart(2, '0') + '</span></td>' +
                 '<td class="customer-identity-cell px-4 py-4"><div class="d-flex align-items-center gap-2"><span class="customer-avatar" aria-hidden="true">' + avatarImg + '<span' + (photoUrl ? ' style="display:none"' : '') + '>' + escapeHtml(initials) + '</span></span><div class="min-w-0">' +
                     '<a href="/admin/customers/' + encodeURIComponent(user.username || customerId) + '" class="customer-profile-link fw-semibold text-decoration-none d-inline-flex align-items-center" data-customer-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' + escapeHtml(metadata.displayName) + verifiedBadge + walletBadge + '</a>' +
@@ -7680,7 +7680,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const cpNidThumb=(imgId,linkId,emptyId,url)=>{const img=modalEl.querySelector('#'+imgId),link=modalEl.querySelector('#'+linkId),empty=modalEl.querySelector('#'+emptyId);if(!img||!link||!empty)return;const u=String(url||'').trim();img.onerror=()=>{img.removeAttribute('src');link.classList.add('d-none');empty.classList.remove('d-none');};if(u){img.src=u;link.href=u;link.classList.remove('d-none');empty.classList.add('d-none');}else{img.onerror=null;img.removeAttribute('src');link.classList.add('d-none');empty.classList.remove('d-none');}};
                 cpNidThumb('cpNidFrontImg','cpNidFrontLink','cpNidFrontEmpty',customer.nid_front_url);
                 cpNidThumb('cpNidBackImg','cpNidBackLink','cpNidBackEmpty',customer.nid_back_url);
-                setText('cpPopName',customer.pop_name||'Unassigned POP');setText('cpResellerName',customer.reseller_name||'Direct / No reseller');
+                setText('cpPopName',customer.pop_name||'Direct');setText('cpResellerName',customer.reseller_name||'Direct / No reseller');
                 setText('cpVlanId',customer.vlan_id==null?'—':String(customer.vlan_id));setText('cpMikrotikPool',customer.mikrotik_ip_pool||'—');
                 const commissionType=String(customer.commission_type||'').toLowerCase();setText('cpCommissionType',commissionType==='percentage'?'Percentage':commissionType==='fixed'?'Fixed':'—');
                 const commissionRate=customer.commission_rate;setText('cpCommissionRate',commissionRate==null?'—':commissionType==='percentage'?Number(commissionRate).toLocaleString('en-US')+'%':commissionType==='fixed'?'৳'+Number(commissionRate).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):String(commissionRate));
@@ -8511,11 +8511,11 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (!select) return;
             const selected = selectedId == null ? '' : String(selectedId);
             const sorted = [...customerPopOptions].sort((a,b) => String(a.name || '').localeCompare(String(b.name || '')));
-            select.replaceChildren(new Option('Select an active POP…', ''));
+            select.replaceChildren(new Option('Direct (No POP)', ''));
             sorted.forEach(pop => select.add(new Option(String(pop.name || ('POP #' + pop.id)) + (pop.area_zone ? ' · ' + pop.area_zone : ''), String(pop.id))));
             if (selected && sorted.some(pop => String(pop.id) === selected)) select.value = selected;
             else if (!isEdit) {
-                setCustomerPopStatus('Choose a reseller-owned POP to assign this customer. Leave the selection empty to use the core/direct default.', 'success');
+                setCustomerPopStatus('Direct (No POP) is the company default. Choose a POP only for sub-station / reseller customers.', 'success');
             } else if (selected) {
                 select.add(new Option('Current assignment · POP #' + selected, selected, true, true));
                 setCustomerPopStatus('Current POP is not in the active options list; its assignment is preserved unless an administrator selects another POP.', 'error');
@@ -8557,7 +8557,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (!customerFilterPopOptionsPromise) {
                 customerFilterPopOptionsPromise = (async () => {
                     try {
-                        const response = await fetch('/api/pops?includeSystem=true', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
+                        const response = await fetch('/api/pops', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
                         const data = await response.json();
                         if (!response.ok || data.success === false || !Array.isArray(data.pops)) throw new Error(data.message || 'POP filter list is unavailable.');
                         customerFilterPopOptions = data.pops;
@@ -8668,7 +8668,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     if (!name) { if (quickStatus) { quickStatus.className = 'small mt-1 text-danger'; quickStatus.textContent = 'Enter a zone name.'; } return; }
                     const run = async () => {
                         const popIdVal = popSel && popSel.value ? Number(popSel.value) : null;
-                        if (!popIdVal) throw new Error('Select a POP first — every zone belongs to a POP.');
                         const resp = await fetch('/api/zones', {
                             method: 'POST', credentials: 'include',
                             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -8768,7 +8767,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const editId = String(valueOf('customerEditId')).trim();
 
                 const payload = {
-                    ...(isCustomerAdmin && String(valueOf('customerPopSelect')).trim() && (!editId || String(valueOf('customerPopSelect')).trim() !== String(document.getElementById('customerPopSelect')?.dataset.initialValue || '').trim()) ? { pop_id: String(valueOf('customerPopSelect')).trim() } : {}),
+                    ...(isCustomerAdmin && (!editId || String(valueOf('customerPopSelect')).trim() !== String(document.getElementById('customerPopSelect')?.dataset.initialValue || '').trim()) ? { pop_id: String(valueOf('customerPopSelect')).trim() || null } : {}),
                     ...(document.getElementById('customerZoneSelect') ? { zone_id: String(valueOf('customerZoneSelect')).trim() || null } : {}),
                     name: String(valueOf('fullName')).trim(),
                     fullName: String(valueOf('fullName')).trim(),

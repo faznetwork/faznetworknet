@@ -25,7 +25,7 @@ test('customer directory displays POP and reseller names supplied by the custome
  const admin=(fs.readFileSync(path.join(root,'views/admin.ejs'),'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
  assert.match(controller,/LEFT JOIN pops pop ON pop\.id=c\.pop_id/);
  assert.match(controller,/LEFT JOIN resellers reseller ON reseller\.id=pop\.reseller_id/);
- assert.match(controller,/pop\.name AS pop_name/);
+ assert.match(controller,/THEN 'Direct' ELSE pop\.name END AS pop_name/);
  assert.match(controller,/reseller\.name AS reseller_name/);
  assert.match(admin,/<th>POP<\/th>\s*<th>Reseller<\/th>/);
  assert.match(admin,/escapeHtml\(popName\)[\s\S]*escapeHtml\(resellerName\)/);

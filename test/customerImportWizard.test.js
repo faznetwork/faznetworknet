@@ -61,8 +61,8 @@ test("dry-run flags in-file and DB duplicates, unknown package/POP, bad dates", 
   assert.ok(result.rows[7].errors.includes("expiry_date_invalid"));
   assert.ok(result.rows[8].errors.includes("name_required"));
   assert.ok(result.rows[8].errors.includes("phone_invalid"));
-  // Defaults: direct POP + expiry = connection + package duration.
-  assert.equal(result.rows[0].popId, 10);
+  // Defaults: Direct (pop_id NULL) + expiry = connection + package duration.
+  assert.equal(result.rows[0].popId, null);
   assert.ok(result.rows[0].expirationDate > result.rows[0].connectionDate);
 });
 

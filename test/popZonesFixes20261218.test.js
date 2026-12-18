@@ -119,7 +119,7 @@ test('Zones & Areas standalone + sub_zone/fiber_box + single customer zone dropd
   assert.match(schema,/customers ADD COLUMN IF NOT EXISTS sub_zone/);
   assert.match(init,/public\.zones ADD COLUMN IF NOT EXISTS sub_zone/);
   const zone=read('controllers/zoneController.js');
-  assert.match(zone,/ZONE_POP_REQUIRED/);
+  assert.doesNotMatch(zone,/ZONE_POP_REQUIRED/);
   assert.match(zone,/total_due/);
   assert.match(zone,/online_count/);
   const popUi=read('public/js/pop-reseller-admin.js');
@@ -133,7 +133,7 @@ test('Zones & Areas standalone + sub_zone/fiber_box + single customer zone dropd
   assert.match(early,/getElementById\('pageTitle'\)/);
 });
 
-test('zone create requires POP and stores sub_zone/fiber_box', async () => {
+test('zone create POP optional (Direct) and stores sub_zone/fiber_box', async () => {
   const {controller,calls}=load('controllers/zoneController.js',(sql)=>{
     if(/FROM public\.pops/.test(sql))return{rows:[{id:3,name:'POP'}]};
     if(/INSERT INTO public\.zones/.test(sql))return{rows:[{id:7,pop_id:3,name:'Z',sub_zone:'S',fiber_box:'TJ-1'}]};
@@ -141,14 +141,14 @@ test('zone create requires POP and stores sub_zone/fiber_box', async () => {
   });
   const noPop=recorder();
   await controller.create({tenantId:1,auth:{role:'admin'},body:{name:'Z'}},noPop);
-  assert.equal(noPop.statusCode,400);
+  assert.equal(noPop.statusCode,201); // Direct zone: pop_id NULL
   const ok=recorder();
   await controller.create({tenantId:1,auth:{role:'admin'},body:{name:'Z',pop_id:3,sub_zone:'S',fiber_box:'TJ-1'}},ok);
   assert.equal(ok.statusCode,201,JSON.stringify(ok.body));
   assert.ok(calls.some(c=>/sub_zone, fiber_box/.test(c.sql)));
 });
 
-test('FAZ Main (Direct) hidden from POP list by default, includeSystem opts in', async () => {
+test('FAZ Main (Direct) hidden from POP list always', async () => {
   const {controller,calls}=load('controllers/popController.js',(sql)=>{
     if(/to_regclass/.test(sql))return{rows:[{available:true}]};
     return{rows:[{id:2,name:'Real POP',online_count:0,customer_usernames:['u1']}]};
@@ -157,11 +157,8 @@ test('FAZ Main (Direct) hidden from POP list by default, includeSystem opts in',
   await controller.list({auth:{role:'admin'},query:{}},res);
   assert.match(calls.map(c=>c.sql).join('\n'),/AND NOT \(p\.reseller_id IS NULL AND p\.name = 'FAZ Main \(Direct\)'\)/);
   assert.equal(res.body.pops[0].customer_usernames,undefined);
-  const res2=recorder();
-  await controller.list({auth:{role:'admin'},query:{includeSystem:'true'}},res2);
-  assert.doesNotMatch(calls[calls.length-1].sql,/AND NOT \(p\.reseller_id IS NULL/);
   const ui=read('public/js/pop-reseller-admin.js');
-  assert.match(ui,/\/pops\?includeSystem=true/);
+  assert.doesNotMatch(ui,/includeSystem/);
 });
 
 test('online counts use prober live sessions with stored fallback', () => {
