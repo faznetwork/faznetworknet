@@ -93,7 +93,7 @@ test('POP create requires MikroTik + OLT devices for tenant', async () => {
 test('PPPoE server never overwrites pool; hint resets; OLT filter camelCase', () => {
   const src=read('public/js/pop-reseller-admin.js');
   assert.doesNotMatch(src,/ensureSelectOption\(pppoePoolSelect, match\.suggestedPool/);
-  assert.match(src,/Never overwrite PPPoE IP Pool/);
+  assert.match(src,/pppoe_ip_pool: null/);
   assert.match(src,/ifaceHintReset/);
   assert.match(src,/d\.deviceType \|\| d\.device_type/);
   assert.match(src,/d\.managementIp \|\| d\.ip_address/);

@@ -339,9 +339,9 @@ test('POP Network & Hardware UI uses 100% dynamic dropdowns, fixes /mikrotik/dev
   assert.match(popJs, /Assigned Reseller/);
   assert.match(popJs, /Assign this POP to an active reseller account/);
   assert.match(popJs, /\/pops\/router-resources/);
-  assert.match(popJs, /<select class="form-select" name="vlan_id" id="fprPopVlan"/, 'VLAN must be a dynamic dropdown');
+  assert.doesNotMatch(popJs, /id="fprPopVlan"/, 'Manual/shared VLAN dropdown must be removed from POP modal');
   assert.match(popJs, /<select class="form-select" name="hotspot_server" id="fprHotspotServer"/, 'Hotspot Server must be a dynamic dropdown');
-  assert.doesNotMatch(popJs, /<input[^>]+id="fprPopVlan"/, 'Manual numeric VLAN input must be removed');
+  assert.match(popJs, /<select class="form-select" name="pppoe_server" id="fprPppoeServer"/, 'PPPoE Server must be a dynamic dropdown');
   assert.doesNotMatch(popJs, /<input[^>]+id="fprHotspotServer"/, 'Manual text Hotspot Server input must be removed');
   assert.match(popJs, /id="fprPopRouterSyncBtn"/, 'Must provide 1-click Sync from Router button');
   assert.match(popJs, /routerSelectEl\.onchange/, 'Changing MikroTik Device must reload router resources dynamically');

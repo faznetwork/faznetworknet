@@ -28,7 +28,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-modal-clean-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-service-cards-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -168,12 +168,12 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-modal-clean-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-service-cards-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
 test('POP click handler reads controls directly and dispatches create or update without page reload', () => {
-  for (const selector of ["[name=\"name\"]", "[name=\"reseller_id\"]", "[name=\"vlan_id\"]", "[name=\"id\"]"]) {
+  for (const selector of ["[name=\"name\"]", "[name=\"reseller_id\"]", "[name=\"id\"]"]) {
     assert.ok(ui.includes("container.querySelector('" + selector + "')"), selector + ' is read from the resolved editor container');
   }
   assert.ok(ui.includes("const endpoint = '/pops' + (popId ? '/' + encodeURIComponent(popId) : '');"));
@@ -398,7 +398,7 @@ test('POP editor exposes optional PPPoE Server / Interface populated from the ac
   assert.ok(ui.includes('async function loadPppoeServers(form, pop)'));
   assert.ok(ui.includes("apiRequest('/pops/pppoe-servers')"));
   assert.ok(ui.includes("event: 'pop_pppoe_server_lookup_failed'"));
-  assert.ok(ui.includes('id="fprPopVlan"'));
+  assert.ok(!ui.includes('id="fprPopVlan"'));
   assert.ok(ui.includes('/pops/router-resources'));
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(controller.includes('pppoe_server'));

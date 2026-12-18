@@ -94,12 +94,23 @@ function parse(body = {}, partial = false) {
   return data;
 }
 
-function fail(res, error, operation) {
-  console.error('[POP API] ' + operation + ' failed:', error.code || '', error.message || error);
-  return res.status(error.statusCode || 503).json({
+function fail(res, error, operation, req) {
+  const isSuperAdmin = String(req?.auth?.role || req?.session?.role || '').trim().toLowerCase().replace(/[\s-]+/g, '_') === 'super_admin';
+  console.error('[POP API] ' + operation + ' failed:', {
+    code: error.code || '',
+    table: error?.table || null,
+    constraint: error?.constraint || null,
+    message: error?.message || String(error)
+  });
+  return res.status(error?.statusCode || 503).json({
     success: false,
-    code: error.code || (error.statusCode ? 'POP_VALIDATION_FAILED' : 'POP_OPERATION_FAILED'),
-    message: error.statusCode ? error.message : 'POP operation failed.'
+    code: error?.code || (error?.statusCode ? 'POP_VALIDATION_FAILED' : 'POP_OPERATION_FAILED'),
+    message: error?.statusCode ? error.message : 'POP operation failed.',
+    ...(isSuperAdmin && !error?.statusCode ? {
+      pgCode: error?.code || null,
+      table: error?.table || null,
+      constraint: error?.constraint || null
+    } : {})
   });
 }
 
@@ -655,19 +666,57 @@ async function remove(req, res) {
       if (packagesAvailable.rows?.[0]?.available === true) {
         await client.query('DELETE FROM public.pop_hotspot_packages WHERE pop_id=$1', [id]);
       }
+      // 2b. Dynamically detach any other referencing tables on public.pops (nullable FKs)
+      // so production DBs with extra history/telemetry tables never fail with 23503.
+      const fkRefs = await client.query(
+        `SELECT c.conrelid::regclass::text AS table_name, a.attname AS column_name, a.attnotnull AS is_not_null
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+         WHERE c.contype = 'f' AND c.confrelid = 'public.pops'::regclass`
+      );
+      const handledTables = new Set([
+        'customers', 'public.customers',
+        'zones', 'public.zones',
+        'reseller_voucher_batches', 'public.reseller_voucher_batches',
+        'pop_hotspot_bindings', 'public.pop_hotspot_bindings',
+        'pop_hotspot_packages', 'public.pop_hotspot_packages'
+      ]);
+      for (const ref of fkRefs.rows || []) {
+        const tbl = String(ref.table_name || '').trim();
+        const col = String(ref.column_name || '').trim();
+        if (!tbl || !col || handledTables.has(tbl.toLowerCase()) || ref.is_not_null) continue;
+        if (!/^(public\.)?[a-z_][a-z0-9_]*$/i.test(tbl) || !/^[a-z_][a-z0-9_]*$/i.test(col)) continue;
+        const safeTbl = tbl.includes('.') ? tbl : 'public.' + tbl;
+        await client.query(`UPDATE ${safeTbl} SET ${col} = NULL WHERE ${col} = $1`, [id]);
+      }
       // 3. Delete the POP itself.
       await client.query('DELETE FROM public.pops WHERE id=$1 AND tenant_id=$2', [id, tenantId]);
-      // 4. Audit log (schema-valid audit_logs columns only).
-      await client.query(
-        'INSERT INTO audit_logs (customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5)',
-        [null, adminId, 'POP_DELETED', JSON.stringify({ popId: id, name: pop.name, resellerId: pop.reseller_id, unassignedCustomers: unassigned.rows.length, tenantId }), ipAddress]
-      );
+      // 4. Audit log (SAVEPOINT fallback for schemas without audit_logs.tenant_id).
+      const auditDetails = JSON.stringify({ popId: id, name: pop.name, resellerId: pop.reseller_id, unassignedCustomers: unassigned.rows.length, tenantId });
+      await client.query('SAVEPOINT pop_delete_audit');
+      try {
+        await client.query(
+          'INSERT INTO audit_logs (tenant_id, customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5,$6)',
+          [tenantId, null, adminId, 'POP_DELETED', auditDetails, ipAddress]
+        );
+        await client.query('RELEASE SAVEPOINT pop_delete_audit');
+      } catch (auditErr) {
+        if (auditErr && auditErr.code === '42703') {
+          await client.query('ROLLBACK TO SAVEPOINT pop_delete_audit');
+          await client.query(
+            'INSERT INTO audit_logs (customer_id, admin_id, action, details, ip_address) VALUES ($1,$2,$3,$4,$5)',
+            [null, adminId, 'POP_DELETED', auditDetails, ipAddress]
+          );
+        } else {
+          throw auditErr;
+        }
+      }
       return { pop, unassignedCustomers: unassigned.rows.length };
     });
     if (!deleted) return res.status(404).json({ success: false, message: 'POP not found.' });
     return res.json({ success: true, deleted: { id: deleted.pop.id, name: deleted.pop.name }, unassignedCustomers: deleted.unassignedCustomers, message: 'POP "' + deleted.pop.name + '" deleted. ' + deleted.unassignedCustomers + ' customer(s) were unassigned and preserved.' });
   } catch (error) {
-    return fail(res, error, 'Delete');
+    return fail(res, error, 'Delete', req);
   }
 }
 
