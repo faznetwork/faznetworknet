@@ -194,7 +194,7 @@ test('schema/init/collector/UI wiring + i18n parity', () => {
   assert.ok(adminApp.includes('cpFupBox'));
   assert.ok(adminApp.includes('fup_throttled_badge'));
   assert.ok(read('views/admin.ejs').includes('cpFupBox'));
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=pop-zones-20261218'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=pop-zones2-20261218'));
   assert.ok(!read('views/customer-dashboard.ejs').includes('fupHtml'), 'self-care dashboard no longer renders FUP cap/speed UI');
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));

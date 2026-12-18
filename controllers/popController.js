@@ -3,6 +3,7 @@
 const db = require('../db');
 const tenantContext = require('../services/tenantContext');
 const hotspotPackageSync = require('../services/resellerHotspotPackageSyncService');
+const { countLiveOnline, liveOnlineUsernameSet } = require('../services/liveOnlineUsernames');
 
 function validId(value) {
   const id = Number(value);
@@ -197,6 +198,10 @@ async function list(req, res) {
               OR (c.expiration_date IS NOT NULL AND c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date))
          )::int AS expired_count,
          COALESCE(online_stats.online_count,0)::int AS online_count,
+         COALESCE(array_agg(DISTINCT LOWER(c.username)) FILTER (
+           WHERE c.username IS NOT NULL
+             AND LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+         ), '{}') AS customer_usernames,
          COALESCE(zone_stats.zone_count,0)::int AS zone_count,
          COALESCE(NULLIF(hb.data->>'status','')='active',(hb.data->>'is_active')::boolean,FALSE) AS hotspot_enabled,
          hb.data->>'hotspot_server' AS hotspot_server,
@@ -249,12 +254,18 @@ async function list(req, res) {
          WHERE b.pop_id=p.id AND b.status='issued'
        ) voucher_status ON TRUE
        WHERE ${reseller ? 'p.reseller_id=$1' : '(p.reseller_id IS NULL OR r.id IS NOT NULL)'}
+         ${req.query?.includeSystem === 'true' ? '' : "AND NOT (p.reseller_id IS NULL AND p.name = 'FAZ Main (Direct)')"}
        GROUP BY p.id,r.id,olt.id,rd.id,hb.data,zone_stats.zone_count,online_stats.online_count,voucher_sales.issued_count,voucher_sales.gross_value,
          voucher_sales.owner_income,voucher_sales.reseller_commission,
          voucher_sales.owner_income_month,voucher_sales.owner_income_week,voucher_status.active_count
        ORDER BY p.name ASC,p.id ASC`;
     const result = await db.query(sql, reseller ? [req.auth.resellerId] : []);
-    return res.json({ success: true, pops: result.rows });
+    const pops = result.rows.map(row => {
+      const liveCount = countLiveOnline(row.customer_usernames);
+      const { customer_usernames, ...rest } = row;
+      return { ...rest, online_count: liveCount === null ? row.online_count : liveCount };
+    });
+    return res.json({ success: true, pops });
   } catch (error) {
     return fail(res, error, 'List');
   }
@@ -718,7 +729,9 @@ async function overview(req, res) {
     const customers = customersResult.rows || [];
     const todayDhaka = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     let onlineCount = 0, expiredCount = 0, activeCount = 0;
+    const liveSet = liveOnlineUsernameSet();
     for (const c of customers) {
+      c.is_online = liveSet ? liveSet.has(String(c.username || '').trim().toLowerCase()) : Boolean(c.is_online);
       if (c.is_online) onlineCount++;
       const isExp = String(c.status || '').toLowerCase() === 'expired' ||
         String(c.billing_status || '').toLowerCase() === 'expired' ||

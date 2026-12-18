@@ -2420,7 +2420,7 @@
     const section = rootView('view-zones-areas', 'Zones & Areas');
     section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading zones and areas…</div>';
     try {
-      const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops')]);
+      const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops?includeSystem=true')]);
       state.zones = Array.isArray(results[0].zones) ? results[0].zones : [];
       state.pops = Array.isArray(results[1].pops) ? results[1].pops : [];
       renderZonesAreas(section, '');

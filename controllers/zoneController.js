@@ -2,6 +2,7 @@
 
 const db = require('../db');
 const tenantContext = require('../services/tenantContext');
+const { countLiveOnline } = require('../services/liveOnlineUsernames');
 
 function requireTenantId(req) {
   const tid = tenantContext.parseValidTenantId(
@@ -93,6 +94,10 @@ async function list(req, res) {
            AND (LOWER(COALESCE(c.status,''))='expired' OR LOWER(COALESCE(c.billing_status,''))='expired'
              OR (c.expiration_date IS NOT NULL AND c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date)))::int AS expired_count,
          COALESCE(online_stats.online_count,0)::int AS online_count,
+         COALESCE(array_agg(DISTINCT LOWER(c.username)) FILTER (
+           WHERE c.username IS NOT NULL
+             AND LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+         ), '{}') AS customer_usernames,
          COALESCE(SUM(c.monthly_bill) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
            AND LOWER(COALESCE(c.billing_status,'unpaid')) <> 'paid'),0)::numeric(14,2) AS total_due
        FROM public.zones z
@@ -111,7 +116,12 @@ async function list(req, res) {
        ORDER BY z.is_active DESC, LOWER(z.name) ASC, z.id ASC`,
       params
     );
-    return res.json({ success: true, zones: result.rows || [] });
+    const zones = (result.rows || []).map(row => {
+      const liveCount = countLiveOnline(row.customer_usernames);
+      const { customer_usernames, ...rest } = row;
+      return { ...rest, online_count: liveCount === null ? row.online_count : liveCount };
+    });
+    return res.json({ success: true, zones });
   } catch (error) {
     return fail(res, error, 'List');
   }

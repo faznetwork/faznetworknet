@@ -4,7 +4,13 @@
             try { document.title = title || (document.body.dataset.voucherBrand || 'FAZ NETWORK'); } catch (e) {}
             try {
                 const el = document.getElementById('pageTitle') || document.querySelector('.page-title');
-                if (el && title) el.innerText = title;
+                if (el && title) {
+                    // i18n reapplies [data-key] text (default 'dashboard') via
+                    // MutationObserver; dropping the key keeps the real title.
+                    el.removeAttribute('data-key');
+                    el.setAttribute('title', title);
+                    el.innerText = title;
+                }
             } catch (e) {}
         };
         window.currentHotspotMode = window.currentHotspotMode || 'seamless';

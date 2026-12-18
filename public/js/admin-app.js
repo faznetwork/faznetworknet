@@ -8557,7 +8557,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (!customerFilterPopOptionsPromise) {
                 customerFilterPopOptionsPromise = (async () => {
                     try {
-                        const response = await fetch('/api/pops', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
+                        const response = await fetch('/api/pops?includeSystem=true', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
                         const data = await response.json();
                         if (!response.ok || data.success === false || !Array.isArray(data.pops)) throw new Error(data.message || 'POP filter list is unavailable.');
                         customerFilterPopOptions = data.pops;

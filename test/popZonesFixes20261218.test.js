@@ -147,3 +147,39 @@ test('zone create requires POP and stores sub_zone/fiber_box', async () => {
   assert.equal(ok.statusCode,201,JSON.stringify(ok.body));
   assert.ok(calls.some(c=>/sub_zone, fiber_box/.test(c.sql)));
 });
+
+test('FAZ Main (Direct) hidden from POP list by default, includeSystem opts in', async () => {
+  const {controller,calls}=load('controllers/popController.js',(sql)=>{
+    if(/to_regclass/.test(sql))return{rows:[{available:true}]};
+    return{rows:[{id:2,name:'Real POP',online_count:0,customer_usernames:['u1']}]};
+  });
+  const res=recorder();
+  await controller.list({auth:{role:'admin'},query:{}},res);
+  assert.match(calls.map(c=>c.sql).join('\n'),/AND NOT \(p\.reseller_id IS NULL AND p\.name = 'FAZ Main \(Direct\)'\)/);
+  assert.equal(res.body.pops[0].customer_usernames,undefined);
+  const res2=recorder();
+  await controller.list({auth:{role:'admin'},query:{includeSystem:'true'}},res2);
+  assert.doesNotMatch(calls[calls.length-1].sql,/AND NOT \(p\.reseller_id IS NULL/);
+  const ui=read('public/js/pop-reseller-admin.js');
+  assert.match(ui,/\/pops\?includeSystem=true/);
+});
+
+test('online counts use prober live sessions with stored fallback', () => {
+  const helper=read('services/liveOnlineUsernames.js');
+  assert.match(helper,/getRouterStatusSnapshot/);
+  assert.match(helper,/state === 'online'/);
+  const {countLiveOnline}=require('../services/liveOnlineUsernames');
+  assert.equal(countLiveOnline(['nobody']),null,'no live snapshot in tests -> fallback');
+  for(const rel of ['controllers/popController.js','controllers/zoneController.js']){
+    const src=read(rel);
+    assert.match(src,/countLiveOnline\(row\.customer_usernames\)/);
+    assert.match(src,/customer_usernames/);
+  }
+  assert.match(read('controllers/popController.js'),/liveOnlineUsernameSet\(\)/);
+});
+
+test('header title survives i18n data-key reapply', () => {
+  const early=read('public/js/admin-app-early.js');
+  assert.match(early,/el\.removeAttribute\('data-key'\)/);
+  assert.match(early,/el\.innerText = title/);
+});
