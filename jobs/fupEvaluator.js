@@ -31,7 +31,7 @@ async function runFupEvaluation(deps = {}) {
     // Atomic TTL lease row in `job_leases` (never session-level advisory lock,
     // which permanently orphans on Supavisor transaction pooling port 6543).
     try {
-      lease = await acquireLease(database, FUP_EVALUATOR_LOCK_KEY, { ttlMs: FUP_EVALUATOR_LEASE_TTL_MS });
+      lease = await acquireLease(database, FUP_EVALUATOR_LOCK_KEY, { jobName: 'fup_evaluator', ttlMs: FUP_EVALUATOR_LEASE_TTL_MS });
       if (!lease || !lease.acquired) {
         console.log('[FUP] tick skipped: another instance holds the lease.');
         return { skipped: true, reason: 'lock-held' };

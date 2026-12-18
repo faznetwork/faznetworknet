@@ -10,30 +10,26 @@
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
 const { normalizeProfileValidity, buildHotspotOnLoginScript } = require("../services/hotspotProfileConfig");
+const { acquireJobLease } = require("../services/jobLeaseService");
 
 const AUTO_HEAL_INTERVAL_MS = 15 * 60 * 1000;
 const HOTSPOT_AUTO_HEAL_LOCK_KEY = 20261214;
+const HOTSPOT_AUTO_HEAL_LEASE_TTL_MS = 300000;
 async function withJobLock(fn) {
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   try {
     try {
-      lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [HOTSPOT_AUTO_HEAL_LOCK_KEY]);
-      lockHeld = lockRes.rows?.[0]?.locked === true;
-      if (!lockHeld) {
-        console.log("[HOTSPOT AUTO-HEAL] Skipped: another instance holds the lock.");
+      lease = await acquireJobLease(db, HOTSPOT_AUTO_HEAL_LOCK_KEY, { jobName: "hotspot_auto_heal", ttlMs: HOTSPOT_AUTO_HEAL_LEASE_TTL_MS });
+      if (!lease.acquired) {
+        console.log("[HOTSPOT AUTO-HEAL] Skipped: another instance holds the lease.");
         return { skipped: true, reason: "lock-held" };
       }
     } catch (lockErr) {
-      console.warn("[HOTSPOT AUTO-HEAL] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+      console.warn("[HOTSPOT AUTO-HEAL] Lease unavailable (" + lockErr.message + "); running without it.");
     }
     return await fn();
   } finally {
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [HOTSPOT_AUTO_HEAL_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

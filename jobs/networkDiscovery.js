@@ -1,28 +1,24 @@
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
+const { acquireJobLease } = require("../services/jobLeaseService");
 
 const NETWORK_DISCOVERY_LOCK_KEY = 20261216;
+const NETWORK_DISCOVERY_LEASE_TTL_MS = 300000;
 async function withJobLock(fn) {
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   try {
     try {
-      lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [NETWORK_DISCOVERY_LOCK_KEY]);
-      lockHeld = lockRes.rows?.[0]?.locked === true;
-      if (!lockHeld) {
-        console.log("[NETWORK DISCOVERY] Skipped: another instance holds the lock.");
+      lease = await acquireJobLease(db, NETWORK_DISCOVERY_LOCK_KEY, { jobName: "network_discovery", ttlMs: NETWORK_DISCOVERY_LEASE_TTL_MS });
+      if (!lease.acquired) {
+        console.log("[NETWORK DISCOVERY] Skipped: another instance holds the lease.");
         return { skipped: true, reason: "lock-held" };
       }
     } catch (lockErr) {
-      console.warn("[NETWORK DISCOVERY] Advisory lock unavailable (" + lockErr.message + "); running without it.");
+      console.warn("[NETWORK DISCOVERY] Lease unavailable (" + lockErr.message + "); running without it.");
     }
     return await fn();
   } finally {
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [NETWORK_DISCOVERY_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

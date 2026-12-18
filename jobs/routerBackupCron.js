@@ -4,34 +4,33 @@ const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
 const routerBackupService = require("../services/routerBackupService");
 const tenantContext = require("../services/tenantContext");
+const { acquireJobLease } = require("../services/jobLeaseService");
 
 const ROUTER_BACKUP_LOCK_KEY = 20261210;
+const ROUTER_BACKUP_LEASE_TTL_MS = 600000;
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // Check hourly; runs once per 23h per router
 let running = false;
 
 async function runScheduledRouterBackups({ force = false } = {}) {
   if (running) return { skipped: true, reason: "already-running" };
   running = true;
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   let backedUp = 0;
   let unchanged = 0;
   let failed = 0;
 
   try {
     try {
-      lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [ROUTER_BACKUP_LOCK_KEY]);
-      lockHeld = lockRes.rows?.[0]?.locked === true;
-      if (!lockHeld) {
+      lease = await acquireJobLease(db, ROUTER_BACKUP_LOCK_KEY, { jobName: "router_backup", ttlMs: ROUTER_BACKUP_LEASE_TTL_MS });
+      if (!lease.acquired) {
         return { skipped: true, reason: "lock-held" };
       }
     } catch (lockErr) {
-      console.warn("[ROUTER BACKUP] Advisory lock unavailable:", lockErr.message);
+      console.warn("[ROUTER BACKUP] Lease unavailable:", lockErr.message);
     }
 
     let totalPruned = 0;
-    await tenantContext.forEachActiveTenant(async () => {
+    await tenantContext.forEachActiveTenant(async (tenantId) => {
       const routersRes = await db.query(
         `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status
            FROM router_devices
@@ -58,7 +57,7 @@ async function runScheduledRouterBackups({ force = false } = {}) {
             runtime,
             backupType: "scheduled",
             createdBy: "nightly-cron",
-            tenantId: tenantContext.getCurrentTenantId(),
+            tenantId,
             companyName: String(brand.company_name || "").trim()
           });
           if (result.skipped) unchanged += 1;
@@ -69,7 +68,7 @@ async function runScheduledRouterBackups({ force = false } = {}) {
         }
       }
 
-      const pruned = await routerBackupService.pruneOldBackups({ tenantId: tenantContext.getCurrentTenantId() }).catch(() => ({ deleted: 0, retentionDays: 30 }));
+      const pruned = await routerBackupService.pruneOldBackups({ tenantId }).catch(() => ({ deleted: 0, retentionDays: 30 }));
       totalPruned += Number(pruned.deleted || 0);
     });
 
@@ -82,10 +81,7 @@ async function runScheduledRouterBackups({ force = false } = {}) {
     return { backedUp, unchanged, failed: failed + 1, error: err.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [ROUTER_BACKUP_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

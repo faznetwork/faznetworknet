@@ -2,32 +2,28 @@ const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
 const {logAuditAction}=require("../utils/auditLogger");
 const churnService=require("../services/churnService");
+const {acquireJobLease}=require("../services/jobLeaseService");
 
 const EXPIRED_PROFILE="EXPIRED-PROFILE";
 const BILLING_EXPIRY_LOCK_KEY=20261213;
 const EXPIRY_WARNING_LOCK_KEY=20261217;
+const BILLING_LEASE_TTL_MS=300000;
 
-async function withBillingLock(lockKey,label,fn){
-  let lockClient=null;
-  let lockHeld=false;
+async function withBillingLock(lockKey,label,fn,jobName){
+  let lease=null;
   try{
     try{
-      lockClient=await db.getPool().connect();
-      const lockRes=await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked",[lockKey]);
-      lockHeld=lockRes.rows?.[0]?.locked===true;
-      if(!lockHeld){
-        console.log("["+label+"] Skipped: another instance holds the lock.");
+      lease=await acquireJobLease(db,lockKey,{jobName:jobName||("billing:"+lockKey),ttlMs:BILLING_LEASE_TTL_MS});
+      if(!lease.acquired){
+        console.log("["+label+"] Skipped: another instance holds the lease.");
         return {skipped:true,reason:"lock-held"};
       }
     }catch(lockErr){
-      console.warn("["+label+"] Advisory lock unavailable ("+lockErr.message+"); running without it.");
+      console.warn("["+label+"] Lease unavailable ("+lockErr.message+"); running without it.");
     }
     return await fn();
   }finally{
-    if(lockClient){
-      try{if(lockHeld)await lockClient.query("SELECT pg_advisory_unlock($1)",[lockKey]);}catch(_){}
-      lockClient.release();
-    }
+    if(lease&&typeof lease.release==="function")await lease.release();
   }
 }
 let expiryWarningInterval=null;
@@ -293,8 +289,8 @@ async function runBillingExpiration(){
 
 function startBillingCron(){
   const tenantContext=require("../services/tenantContext");
-  const runAllBilling=()=>withBillingLock(BILLING_EXPIRY_LOCK_KEY,"BILLING EXPIRATION",()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration()));
-  const runAllWarnings=()=>withBillingLock(EXPIRY_WARNING_LOCK_KEY,"EXPIRY WARNINGS",()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings()));
+  const runAllBilling=()=>withBillingLock(BILLING_EXPIRY_LOCK_KEY,"BILLING EXPIRATION",()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration()),"billing_expiration");
+  const runAllWarnings=()=>withBillingLock(EXPIRY_WARNING_LOCK_KEY,"EXPIRY WARNINGS",()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings()),"billing_expiry_warnings");
   runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Initial run failed:",error.message));
   if(expiryWarningInterval)clearInterval(expiryWarningInterval);
   expiryWarningInterval=setInterval(()=>runAllWarnings().catch(error=>console.error("[Notification Hub] Expiry warning retry scan failed:",error.message)),15*60*1000);

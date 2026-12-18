@@ -22,7 +22,7 @@ async function collectCustomerUsage(){
     // session-level pg_try_advisory_lock(), because Supavisor transaction mode
     // (port 6543) orphans session advisory locks across pooled backends.
     try{
-      lease=await acquireJobLease(db,USAGE_COLLECTOR_LOCK_KEY,{ttlMs:USAGE_COLLECTOR_LEASE_TTL_MS});
+      lease=await acquireJobLease(db,USAGE_COLLECTOR_LOCK_KEY,{jobName:"customer_usage_collector",ttlMs:USAGE_COLLECTOR_LEASE_TTL_MS});
       if(!lease.acquired){console.log("[USAGE RECORD] Skipped: another collector holds the lease.");return {skipped:true,reason:"lock-held"};}
     }catch(lockError){console.warn("[USAGE RECORD] Lease unavailable ("+lockError.message+"); sampling without it.");}
     const customers=await db.query("SELECT id,username FROM customers WHERE COALESCE(username,'')<> '' AND LOWER(COALESCE(status,'')) NOT IN ('left') ORDER BY id");

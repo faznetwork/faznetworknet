@@ -70,7 +70,9 @@ test("advisory lock keys are unique across jobs and required jobs are locked", (
     seen.set(key, file);
   }
   for (const file of ["billingCron.js", "hotspotAutoHeal.js", "hotspotExpirationCleanup.js", "networkDiscovery.js", "routerBackupCron.js", "vpnExpirationCron.js"]) {
-    assert.match(read(path.join("jobs", file)), /pg_try_advisory_lock/, `${file} must take an advisory lock`);
+    const src = read(path.join("jobs", file));
+    assert.match(src, /acquireJobLease/, `${file} must take a Supavisor-safe job lease`);
+    assert.doesNotMatch(src, /pg_try_advisory_lock|pg_advisory_unlock/, `${file} must not use session-level advisory locks`);
   }
 });
 

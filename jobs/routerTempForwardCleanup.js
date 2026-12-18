@@ -7,8 +7,10 @@
 const db = require("../db");
 const tenantContext = require("../services/tenantContext");
 const { cleanupExpiredForTenant } = require("../services/routerRemoteService");
+const { acquireJobLease } = require("../services/jobLeaseService");
 
-const CLEANUP_LOCK_KEY = 20261220; // unique advisory lock (see other jobs)
+const CLEANUP_LOCK_KEY = 20261220; // unique job lease key (see other jobs)
+const CLEANUP_LEASE_TTL_MS = 55000;
 let running = false;
 
 async function runRouterTempForwardCleanup(options = {}) {
@@ -17,15 +19,13 @@ async function runRouterTempForwardCleanup(options = {}) {
   const query = options.query || db.query.bind(db);
   const forEach = options.forEachActiveTenant || tenantContext.forEachActiveTenant;
   const mikrotik = options.mikrotik || require("../services/mikrotikService");
-  let lockClient = null, lockHeld = false;
+  let lease = null;
   try {
-    if (!options.skipLock && typeof db.getPool === "function") {
+    if (!options.skipLock && typeof db.query === "function") {
       try {
-        lockClient = await db.getPool().connect();
-        const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [CLEANUP_LOCK_KEY]);
-        lockHeld = lockRes.rows?.[0]?.locked === true;
-        if (!lockHeld) return { skipped: true, reason: "lock-held" };
-      } catch (e) { console.warn("[ROUTER-TEMP-FORWARD] Advisory lock unavailable:", e.message); }
+        lease = await acquireJobLease(db, CLEANUP_LOCK_KEY, { jobName: "router_temp_forward_cleanup", ttlMs: CLEANUP_LEASE_TTL_MS });
+        if (!lease.acquired) return { skipped: true, reason: "lock-held" };
+      } catch (e) { console.warn("[ROUTER-TEMP-FORWARD] Lease unavailable:", e.message); }
     }
     const results = await forEach((tenantId) =>
       cleanupExpiredForTenant({ query, tenantId, mikrotik, now: options.now || new Date() }));
@@ -37,10 +37,7 @@ async function runRouterTempForwardCleanup(options = {}) {
     return { tenants: 0, removed: 0, failed: 0, error: e.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [CLEANUP_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

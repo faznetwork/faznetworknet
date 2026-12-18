@@ -6,24 +6,23 @@
 
 const db = require("../db");
 const billing = require("../services/saasBillingService");
+const { acquireJobLease } = require("../services/jobLeaseService");
 
 const METERING_LOCK_KEY = 20261221;
+const METERING_LEASE_TTL_MS = 300000;
 let running = false;
 
 async function runTenantUsageMetering({ query = db.query.bind(db), skipLock = false, now = new Date() } = {}) {
   if (running) return { skipped: true };
   running = true;
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   try {
-    if (!skipLock && typeof db.getPool === "function") {
+    if (!skipLock && typeof db.query === "function") {
       try {
-        lockClient = await db.getPool().connect();
-        const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [METERING_LOCK_KEY]);
-        lockHeld = lockRes.rows?.[0]?.locked === true;
-        if (!lockHeld) return { skipped: true, reason: "lock-held" };
+        lease = await acquireJobLease(db, METERING_LOCK_KEY, { jobName: "tenant_usage_metering", ttlMs: METERING_LEASE_TTL_MS });
+        if (!lease.acquired) return { skipped: true, reason: "lock-held" };
       } catch (lockErr) {
-        console.warn("[TENANT METERING] Advisory lock unavailable:", lockErr.message);
+        console.warn("[TENANT METERING] Lease unavailable:", lockErr.message);
       }
     }
     const tenantContext = require("../services/tenantContext");
@@ -34,12 +33,7 @@ async function runTenantUsageMetering({ query = db.query.bind(db), skipLock = fa
     return { skipped: false, error: error.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try {
-        if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [METERING_LOCK_KEY]);
-      } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

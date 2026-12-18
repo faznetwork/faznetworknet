@@ -2,39 +2,36 @@
 
 const db = require("../db");
 const mikrotikService = require("../services/mikrotikService");
+const { acquireJobLease } = require("../services/jobLeaseService");
 const HOTSPOT_EXPIRY_LOCK_KEY = 20261215;
 const HOTSPOT_RETENTION_LOCK_KEY = 20261223;
+const HOTSPOT_EXPIRY_LEASE_TTL_MS = 240000;
+const HOTSPOT_RETENTION_LEASE_TTL_MS = 600000;
 
-async function withAdvisoryLock(lockKey, label, fn) {
-  let lockClient = null;
-  let lockHeld = false;
+async function withJobLeaseLock(lockKey, label, jobName, ttlMs, fn) {
+  let lease = null;
   try {
     try {
-      lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [lockKey]);
-      lockHeld = lockRes.rows?.[0]?.locked === true;
-      if (!lockHeld) {
-        console.log(label + " Skipped: another instance holds the lock.");
+      lease = await acquireJobLease(db, lockKey, { jobName, ttlMs });
+      if (!lease.acquired) {
+        console.log(label + " Skipped: another instance holds the lease.");
         return { skipped: true, reason: "lock-held" };
       }
     } catch (lockErr) {
-      console.warn(label + " Advisory lock unavailable (" + lockErr.message + "); running without it.");
+      console.warn(label + " Lease unavailable (" + lockErr.message + "); running without it.");
     }
     return await fn();
   } finally {
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [lockKey]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 
 async function withExpiryLock(fn) {
-  return withAdvisoryLock(HOTSPOT_EXPIRY_LOCK_KEY, "[HOTSPOT EXPIRY]", fn);
+  return withJobLeaseLock(HOTSPOT_EXPIRY_LOCK_KEY, "[HOTSPOT EXPIRY]", "hotspot_expiration_cleanup", HOTSPOT_EXPIRY_LEASE_TTL_MS, fn);
 }
 
 async function withRetentionLock(fn) {
-  return withAdvisoryLock(HOTSPOT_RETENTION_LOCK_KEY, "[HOTSPOT RETENTION]", fn);
+  return withJobLeaseLock(HOTSPOT_RETENTION_LOCK_KEY, "[HOTSPOT RETENTION]", "hotspot_retention_cleanup", HOTSPOT_RETENTION_LEASE_TTL_MS, fn);
 }
 
 async function reconcileUnrecordedHotspotSales(database, logger = console) {

@@ -4,7 +4,9 @@ const db = require("../db");
 const tenantContext = require("../services/tenantContext");
 const { isDue, dhakaParts, buildDigestMessage, collectDigestStats, DEFAULT_SECTIONS } = require("../services/dailyDigestService");
 
-const DIGEST_LOCK_KEY = 20261218; // unique advisory lock (see other jobs)
+const { acquireJobLease } = require("../services/jobLeaseService");
+const DIGEST_LOCK_KEY = 20261218; // unique job lease key (see other jobs)
+const DIGEST_LEASE_TTL_MS = 180000;
 let running = false;
 
 async function sendForTenant(tenantId, deps) {
@@ -84,15 +86,13 @@ async function runDailyOwnerDigest(options = {}) {
     now: options.now instanceof Date ? options.now : new Date()
   };
   const forEach = options.forEachActiveTenant || tenantContext.forEachActiveTenant;
-  let lockClient = null, lockHeld = false;
+  let lease = null;
   try {
-    if (!options.skipLock && typeof db.getPool === "function") {
+    if (!options.skipLock && typeof db.query === "function") {
       try {
-        lockClient = await db.getPool().connect();
-        const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [DIGEST_LOCK_KEY]);
-        lockHeld = lockRes.rows?.[0]?.locked === true;
-        if (!lockHeld) return { skipped: true, reason: "lock-held" };
-      } catch (e) { console.warn("[DIGEST] Advisory lock unavailable:", e.message); }
+        lease = await acquireJobLease(db, DIGEST_LOCK_KEY, { jobName: "daily_owner_digest", ttlMs: DIGEST_LEASE_TTL_MS });
+        if (!lease.acquired) return { skipped: true, reason: "lock-held" };
+      } catch (e) { console.warn("[DIGEST] Lease unavailable:", e.message); }
     }
     const results = await forEach((tenantId) => sendForTenant(tenantId, deps));
     const sent = (results || []).reduce((sum, r) => sum + (r.ok ? Number(r.value?.sent || 0) : 0), 0);
@@ -103,10 +103,7 @@ async function runDailyOwnerDigest(options = {}) {
     return { sent: 0, error: e.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [DIGEST_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 

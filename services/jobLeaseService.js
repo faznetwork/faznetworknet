@@ -24,11 +24,13 @@ const ensuredDatabases = new WeakSet();
 const CREATE_TABLE_SQL = `
 CREATE TABLE IF NOT EXISTS job_leases (
   lock_key BIGINT PRIMARY KEY,
+  job_name TEXT,
   owner_pid INTEGER NOT NULL,
   owner_token TEXT NOT NULL,
   acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at TIMESTAMPTZ NOT NULL
-)`;
+);
+ALTER TABLE job_leases ADD COLUMN IF NOT EXISTS job_name TEXT`;
 
 async function ensureJobLeaseTable(database = defaultDb) {
   if (!database || typeof database.query !== "function") return;
@@ -43,19 +45,21 @@ async function acquireJobLease(database = defaultDb, lockKey, options = {}) {
     throw new Error("A valid numeric lockKey is required for acquireJobLease.");
   }
   const ttlMs = Math.max(15_000, Math.min(3_600_000, Math.trunc(Number(options.ttlMs || 180_000))));
+  const jobName = String(options.jobName || ("job:" + key)).trim().slice(0, 120);
   await ensureJobLeaseTable(database);
   const ownerToken = options.ownerToken || crypto.randomUUID();
   const claimed = await database.query(
-    `INSERT INTO job_leases(lock_key, owner_pid, owner_token, acquired_at, expires_at)
-     VALUES ($1, $2, $3, NOW(), NOW() + ($4::bigint * INTERVAL '1 millisecond'))
+    `INSERT INTO job_leases(lock_key, owner_pid, owner_token, acquired_at, expires_at, job_name)
+     VALUES ($1, $2, $3, NOW(), NOW() + ($4::bigint * INTERVAL '1 millisecond'), $5)
      ON CONFLICT (lock_key) DO UPDATE
        SET owner_pid = EXCLUDED.owner_pid,
            owner_token = EXCLUDED.owner_token,
            acquired_at = NOW(),
-           expires_at = EXCLUDED.expires_at
+           expires_at = EXCLUDED.expires_at,
+           job_name = COALESCE(EXCLUDED.job_name, job_leases.job_name)
      WHERE job_leases.expires_at < NOW()
      RETURNING owner_token`,
-    [key, process.pid, ownerToken, ttlMs]
+    [key, process.pid, ownerToken, ttlMs, jobName]
   );
   const acquired = claimed?.rows?.[0]?.owner_token === ownerToken;
   if (!acquired) {

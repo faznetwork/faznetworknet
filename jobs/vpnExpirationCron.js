@@ -7,27 +7,26 @@
  */
 const db = require('../db');
 const vpnChrService = require('../services/vpnChrService');
+const { acquireJobLease } = require('../services/jobLeaseService');
 
 const VPN_EXPIRY_LOCK_KEY = 20261212;
+const VPN_EXPIRY_LEASE_TTL_MS = 300000;
 let running = false;
 
 async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChrService, skipLock = false } = {}) {
   if (running) return { skipped: true };
   running = true;
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   let expired = 0;
   let suspendedOnChr = 0;
   let failed = 0;
   try {
-    if (!skipLock && typeof db.getPool === 'function') {
+    if (!skipLock && typeof db.query === 'function') {
       try {
-        lockClient = await db.getPool().connect();
-        const lockRes = await lockClient.query('SELECT pg_try_advisory_lock($1) AS locked', [VPN_EXPIRY_LOCK_KEY]);
-        lockHeld = lockRes.rows?.[0]?.locked === true;
-        if (!lockHeld) return { skipped: true, reason: 'lock-held' };
+        lease = await acquireJobLease(db, VPN_EXPIRY_LOCK_KEY, { jobName: 'vpn_expiration', ttlMs: VPN_EXPIRY_LEASE_TTL_MS });
+        if (!lease.acquired) return { skipped: true, reason: 'lock-held' };
       } catch (lockErr) {
-        console.warn('[VPN EXPIRY] Advisory lock unavailable:', lockErr.message);
+        console.warn('[VPN EXPIRY] Lease unavailable:', lockErr.message);
       }
     }
 
@@ -71,10 +70,7 @@ async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChr
     return { expired, suspendedOnChr, failed: failed + 1, error: error.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query('SELECT pg_advisory_unlock($1)', [VPN_EXPIRY_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === 'function') await lease.release();
   }
 }
 

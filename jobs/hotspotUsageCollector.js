@@ -5,8 +5,10 @@ const mikrotikService = require('../services/mikrotikService');
 const { recordHotspotSample } = require('../services/hotspotUsageService');
 const { dhakaToday } = require('../services/customerUsageService');
 const ipdrService = require('../services/ipdrService');
+const { acquireJobLease } = require('../services/jobLeaseService');
 
 const HOTSPOT_USAGE_LOCK_KEY = 20261209;
+const HOTSPOT_USAGE_LEASE_TTL_MS = 180000;
 let running = false;
 
 function normalizeKey(value) {
@@ -27,19 +29,16 @@ async function collectHotspotUsage() {
   running = true;
   let sampled = 0;
   let failed = 0;
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   try {
     try {
-      lockClient = await db.getPool().connect();
-      const lockRes = await lockClient.query('SELECT pg_try_advisory_lock($1) AS locked', [HOTSPOT_USAGE_LOCK_KEY]);
-      lockHeld = lockRes.rows?.[0]?.locked === true;
-      if (!lockHeld) {
-        console.log('[HOTSPOT USAGE] Skipped: another collector holds the lock.');
+      lease = await acquireJobLease(db, HOTSPOT_USAGE_LOCK_KEY, { jobName: 'hotspot_usage_collector', ttlMs: HOTSPOT_USAGE_LEASE_TTL_MS });
+      if (!lease.acquired) {
+        console.log('[HOTSPOT USAGE] Skipped: another collector holds the lease.');
         return { skipped: true, reason: 'lock-held' };
       }
     } catch (lockErr) {
-      console.warn('[HOTSPOT USAGE] Advisory lock unavailable (' + lockErr.message + '); sampling without it.');
+      console.warn('[HOTSPOT USAGE] Lease unavailable (' + lockErr.message + '); sampling without it.');
     }
 
     const [vouchersRes, routerUsers, activeSessions] = await Promise.all([
@@ -129,10 +128,7 @@ async function collectHotspotUsage() {
     return { sampled, failed: failed + 1, error: error.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try { if (lockHeld) await lockClient.query('SELECT pg_advisory_unlock($1)', [HOTSPOT_USAGE_LOCK_KEY]); } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === 'function') await lease.release();
   }
 }
 

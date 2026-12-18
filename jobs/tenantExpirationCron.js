@@ -11,7 +11,9 @@ const tenantContext = require("../services/tenantContext");
 const billing = require("../services/saasBillingService");
 const { invalidateTenantCache } = require("../middleware/tenantResolver");
 
+const { acquireJobLease } = require("../services/jobLeaseService");
 const TENANT_EXPIRY_LOCK_KEY = 20261211;
+const TENANT_EXPIRY_LEASE_TTL_MS = 300000;
 let running = false;
 
 const STAGE_TEXT = {
@@ -38,23 +40,18 @@ async function runTenantExpiration({
 } = {}) {
   if (running) return { skipped: true };
   running = true;
-  let lockClient = null;
-  let lockHeld = false;
+  let lease = null;
   let warned = 0;
   let suspended = 0;
   let failed = 0;
 
   try {
-    if (!skipLock && typeof db.getPool === "function") {
+    if (!skipLock && typeof db.query === "function") {
       try {
-        lockClient = await db.getPool().connect();
-        const lockRes = await lockClient.query("SELECT pg_try_advisory_lock($1) AS locked", [
-          TENANT_EXPIRY_LOCK_KEY
-        ]);
-        lockHeld = lockRes.rows?.[0]?.locked === true;
-        if (!lockHeld) return { skipped: true, reason: "lock-held" };
+        lease = await acquireJobLease(db, TENANT_EXPIRY_LOCK_KEY, { jobName: "tenant_expiration", ttlMs: TENANT_EXPIRY_LEASE_TTL_MS });
+        if (!lease.acquired) return { skipped: true, reason: "lock-held" };
       } catch (lockErr) {
-        console.warn("[TENANT EXPIRY] Advisory lock unavailable:", lockErr.message);
+        console.warn("[TENANT EXPIRY] Lease unavailable:", lockErr.message);
       }
     }
 
@@ -134,12 +131,7 @@ async function runTenantExpiration({
     return { warned, suspended, failed: failed + 1, error: error.message };
   } finally {
     running = false;
-    if (lockClient) {
-      try {
-        if (lockHeld) await lockClient.query("SELECT pg_advisory_unlock($1)", [TENANT_EXPIRY_LOCK_KEY]);
-      } catch (_) {}
-      lockClient.release();
-    }
+    if (lease && typeof lease.release === "function") await lease.release();
   }
 }
 
