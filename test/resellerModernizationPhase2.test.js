@@ -192,11 +192,12 @@ test('Phase 2 Part 1: acceptInvite accepts unified 8-char password without 12-ch
   db.withTransaction = async (fn) => {
     const client = {
       async query(sql) {
-        if (/SELECT\s+id,email,invite_expires_at(?:,activated_at)?\s+FROM\s+resellers/i.test(sql)) {
+        if (/SELECT\s+id,email,tenant_id,invite_expires_at(?:,activated_at)?\s+FROM\s+resellers/i.test(sql)) {
           return {
             rows: [{
               id: 44,
               email: 'r44@isp.test',
+              tenant_id: 1,
               invite_expires_at: new Date(Date.now() + 3600_000).toISOString()
             }]
           };

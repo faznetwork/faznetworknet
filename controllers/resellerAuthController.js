@@ -330,20 +330,21 @@ async function acceptInvite(req, res) {
   if (!validPassword(password)) return res.status(400).json({ success: false, message: 'Password must be 8–128 characters.' });
   if (password !== confirmPassword) return res.status(400).json({ success: false, message: 'Passwords do not match.' });
   try {
-    const outcome = await db.withTransaction(async client => {
+    const tenantContext = require('../services/tenantContext');
+    const outcome = await tenantContext.runUnscoped(() => db.withTransaction(async client => {
       const found = await client.query(
-        'SELECT id,email,invite_expires_at,activated_at FROM resellers WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\'inactive\' AND activated_at IS NULL FOR UPDATE',
+        'SELECT id,email,tenant_id,invite_expires_at,activated_at FROM resellers WHERE invite_token_hash=$1 AND deleted_at IS NULL AND status=\'inactive\' AND activated_at IS NULL FOR UPDATE',
         [tokenHash(token)]
       );
       const reseller = found.rows[0];
       if (!reseller || reseller.activated_at != null || !reseller.invite_expires_at || new Date(reseller.invite_expires_at).getTime() <= Date.now()) return null;
       const passwordHash = await bcrypt.hash(password, 12);
       const activated = await client.query(
-        'UPDATE resellers SET password_hash=$1,status=\'active\',activated_at=NOW(),invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$2 AND deleted_at IS NULL AND status=\'inactive\' AND activated_at IS NULL RETURNING id,name,email',
-        [passwordHash, reseller.id]
+        'UPDATE resellers SET password_hash=$1,status=\'active\',activated_at=NOW(),invite_token_hash=NULL,invite_expires_at=NULL,updated_at=NOW() WHERE id=$2 AND tenant_id=$3 AND deleted_at IS NULL AND status=\'inactive\' AND activated_at IS NULL RETURNING id,name,email',
+        [passwordHash, reseller.id, reseller.tenant_id]
       );
       return activated.rows[0] || null;
-    });
+    }));
     if (!outcome) return res.status(410).json({ success: false, message: 'This invitation has expired, was cancelled, or has already been accepted.' });
     return res.json({ success: true, message: 'Your reseller account is active. Sign in using your email and new password.' });
   } catch (error) {
@@ -352,9 +353,9 @@ async function acceptInvite(req, res) {
 }
 
 async function login(req, res) {
-  const identifier = String(req.body?.email || req.body?.username || '').trim();
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.username || req.body?.phone || '').trim();
   const password = String(req.body?.password || '');
-  if (!identifier || !password) return res.status(400).json({ success: false, message: 'Email/username and password are required.' });
+  if (!identifier || !password) return res.status(400).json({ success: false, message: 'Email, phone, or username and password are required.' });
   try {
     const tenantContext = require('../services/tenantContext');
     const activeTenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
@@ -371,10 +372,19 @@ async function login(req, res) {
       'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
       [identifier, activeTenantId]
     );
-    const result = byEmail.rows[0] ? byEmail : await db.query(
-      'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
-      [identifier, activeTenantId]
-    );
+    let result = byEmail;
+    if (!result.rows[0] && identifier.replace(/\D/g, '').length >= 11) {
+      result = await db.query(
+        "SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),11)=right(regexp_replace($1,'[^0-9]','','g'),11) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1",
+        [identifier, activeTenantId]
+      );
+    }
+    if (!result.rows[0]) {
+      result = await db.query(
+        'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
+        [identifier, activeTenantId]
+      );
+    }
     const reseller = result.rows[0];
     if (!reseller || Number(reseller.tenant_id) !== activeTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
       return res.status(401).json({ success: false, message: 'Invalid credentials or inactive reseller account.' });

@@ -136,9 +136,9 @@ test('accept invite activates the reseller and consumes the token atomically', a
   t.mock.method(db, 'withTransaction', async callback => callback({
     async query(sql, values) {
       statements.push(sql);
-      if (sql.startsWith('SELECT id,email,invite_expires_at')) {
+      if (sql.startsWith('SELECT id,email,tenant_id,invite_expires_at')) {
         assert.equal(values[0], generated.tokenHash);
-        return { rows: [{ id: 703, email: 'accepted@example.com', invite_expires_at: new Date(Date.now() + 60000) }] };
+        return { rows: [{ id: 703, email: 'accepted@example.com', tenant_id: 1, invite_expires_at: new Date(Date.now() + 60000) }] };
       }
       assert.match(sql, /UPDATE resellers SET password_hash/);
       assert.equal(values[1], 703);
@@ -371,4 +371,26 @@ test('POP assignment locks customer writes and accepts only an empty active unas
   assert.match(statements[2], /FOR UPDATE/);
   assert.match(statements[3], /FROM customers/);
   assert.match(statements[4], /UPDATE pops SET reseller_id/);
+});
+
+test('login accepts phone identifier and rejects suspended/unactivated accounts', async t => {
+  const password = strongPassword();
+  const passwordHash = await bcrypt.hash(password, 4);
+  let status = 'active';
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('reseller_billing_accounts')) return { rows: [{ id: 1, reseller_id: 900, account_status: 'active' }] };
+    if (sql.includes('lower(email)')) return { rows: [] };
+    if (sql.includes('regexp_replace')) {
+      return { rows: [{ id: 900, name: 'Phone Partner', email: 'phone@example.com', username: null, password_hash: passwordHash, status, tenant_id: 1 }] };
+    }
+    return { rows: [] };
+  });
+  const session = { regenerate(cb) { cb(null); }, save(cb) { cb(null); } };
+  const ok = responseRecorder();
+  await controller.login({ tenantId: 1, body: { identifier: '+8801710415717', password }, session }, ok);
+  assert.equal(ok.statusCode, 200);
+  status = 'inactive';
+  const blocked = responseRecorder();
+  await controller.login({ tenantId: 1, body: { identifier: '01710415717', password }, session }, blocked);
+  assert.equal(blocked.statusCode, 401);
 });
