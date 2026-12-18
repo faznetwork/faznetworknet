@@ -115,7 +115,7 @@ test("panel delete removes the router pool AND the saved panel record",async()=>
   assert.equal(calls.deleteIpPool.length,1);
   assert.equal(calls.deleteIpPool[0].name,"Expire_Pool");
   assert.equal(calls.dbDelete.length,1);
-  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","Expire_Pool"]);
+  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","Expire_Pool",1]);
 });
 
 test("panel delete still succeeds when the panel-record cleanup fails",async()=>{

@@ -97,7 +97,7 @@ test("(a) delete of a DB-only pool succeeds and the row is gone from the databas
   assert.match(res.body.message,/not on MikroTik/i);
   assert.equal(calls.deleteIpPool.length,1);
   assert.equal(calls.dbDelete.length,1);
-  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","400_Hotspot"]);
+  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","400_Hotspot",1]);
 });
 
 test("(a2) DB-only delete falls back to a name-only delete when the device-scoped delete removes nothing",async()=>{
@@ -109,8 +109,8 @@ test("(a2) DB-only delete falls back to a name-only delete when the device-scope
   assert.equal(res.body.success,true);
   assert.equal(res.body.deletedFrom,"database");
   assert.equal(calls.dbDelete.length,2);
-  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","400_Hotspot"]);
-  assert.deepEqual(calls.dbDelete[1].params,["400_Hotspot"]);
+  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","400_Hotspot",1]);
+  assert.deepEqual(calls.dbDelete[1].params,["400_Hotspot",1]);
 });
 
 test("(b) delete of a router pool still deletes from both",async()=>{
@@ -123,7 +123,7 @@ test("(b) delete of a router pool still deletes from both",async()=>{
   assert.match(res.body.message,/MikroTik/);
   assert.equal(calls.deleteIpPool.length,1);
   assert.equal(calls.dbDelete.length,1);
-  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","100 Mbps"]);
+  assert.deepEqual(calls.dbDelete[0].params,["Tp-link","100 Mbps",1]);
 });
 
 test("(c) delete when the router is unreachable errors and does NOT delete the DB row",async()=>{

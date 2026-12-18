@@ -88,6 +88,54 @@ function findPoolWithSameRanges(ranges,livePools){
   }
   return null;
 }
+// Parse pool ranges into numeric [start,end] intervals so partial overlaps
+// (not only identical ranges) are detected. CIDR, a-b and bare IPs accepted.
+function parsePoolRangeIntervals(ranges){
+  const intervals=[];
+  for(const part of String(ranges||"").split(",").map(x=>x.trim()).filter(Boolean)){
+    const cidr=part.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*\/\s*(\d{1,2})$/);
+    if(cidr){
+      const ip=ipv4ToNumber(cidr[1]),prefix=Number(cidr[2]);
+      if(ip===null||prefix>32)continue;
+      const size=Math.pow(2,32-prefix);
+      const network=Math.floor(ip/size)*size;
+      intervals.push([network,network+size-1]);
+      continue;
+    }
+    const range=part.match(/^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if(range){
+      const start=ipv4ToNumber(range[1]),end=ipv4ToNumber(range[2]);
+      if(start!==null&&end!==null&&start<=end)intervals.push([start,end]);
+      continue;
+    }
+    const single=ipv4ToNumber(part);
+    if(single!==null)intervals.push([single,single]);
+  }
+  return intervals;
+}
+function poolRangesOverlap(rangesA,rangesB){
+  const a=parsePoolRangeIntervals(rangesA),b=parsePoolRangeIntervals(rangesB);
+  return a.some(([aStart,aEnd])=>b.some(([bStart,bEnd])=>aStart<=bEnd&&bStart<=aEnd));
+}
+// Names of other pools whose ranges overlap this pool (exact or partial).
+function findPoolOverlaps(name,ranges,otherPools){
+  const self=String(name||"").toLowerCase();
+  const names=[];
+  for(const pool of Array.isArray(otherPools)?otherPools:[]){
+    const otherName=clean(pool?.name,100);
+    if(!otherName||otherName.toLowerCase()===self)continue;
+    if(/^default(?:[-_].*)?$/i.test(otherName))continue;
+    if(poolRangesOverlap(ranges,pool.ranges))names.push(otherName);
+  }
+  return names;
+}
+// Fail-closed tenant resolution for pool writes: request tenant first, then
+// the active tenant context. Never a silent fallback tenant.
+function resolvePoolTenantId(req){
+  const fromReq=tenantContext.parseValidTenantId?tenantContext.parseValidTenantId(req?.tenantId??req?.tenant?.id):null;
+  if(fromReq)return fromReq;
+  try{return tenantContext.parseValidTenantId(tenantContext.getCurrentTenantId());}catch(_){return null;}
+}
 // Derive the subnet (CIDR) + gateway from a pool's ranges when no saved
 // panel record matches it. Only for a single range that exactly fills the
 // usable space of one CIDR block (start = network+2, end = broadcast-1 —
@@ -262,6 +310,8 @@ async function remove(req,res){
   try{
     const identifier=clean(req.params.id,100);
     if(!identifier||/^default(?:[-_].*)?$/i.test(identifier))return res.status(400).json({success:false,message:"The default system IP pool cannot be deleted."});
+    const tenantId=resolvePoolTenantId(req);
+    if(!tenantId)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
     // A pool the router reports as "not found" (renamed/deleted there) is a
     // stale panel record: the router side is already gone, so the panel row
     // must still be deleted instead of erroring out and leaving it behind.
@@ -283,12 +333,12 @@ async function remove(req,res){
     let deletedRows=0;
     try{
       const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
-      const deleted=await db.query("DELETE FROM ip_pools WHERE lower(device_name)=lower($1) AND lower(name)=lower($2)",[device,identifier]);
+      const deleted=await db.query("DELETE FROM ip_pools WHERE tenant_id=$3 AND lower(device_name)=lower($1) AND lower(name)=lower($2)",[device,identifier,tenantId]);
       deletedRows=deleted.rowCount||0;
     }catch(dbErr){console.warn("[DB ip_pools warning]:",dbErr.message);}
     if(deletedRows===0){
       try{
-        const deleted=await db.query("DELETE FROM ip_pools WHERE lower(name)=lower($1)",[identifier]);
+        const deleted=await db.query("DELETE FROM ip_pools WHERE tenant_id=$2 AND lower(name)=lower($1)",[identifier,tenantId]);
         deletedRows=deleted.rowCount||0;
       }catch(dbErr){console.warn("[DB ip_pools warning]:",dbErr.message);}
     }
@@ -338,16 +388,16 @@ async function syncPanelToMikrotik(req,res){
 // never become a second row with the same name. renameFrom renames a saved
 // row whose ranges match the live pool instead (the live name flip-flops
 // between "100 Mbps" and "PPPoE_Pool" for the same ranges).
-async function savePoolRow({name,ranges,localAddress,subnet,device,nextPool,renameFrom}){
+async function savePoolRow({name,ranges,localAddress,subnet,device,nextPool,renameFrom,tenantId}){
+  const syncTenantId=tenantContext.parseValidTenantId?tenantContext.parseValidTenantId(tenantId):null;
+  if(!syncTenantId)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
   let updated;
   if(renameFrom){
-    updated=await db.query("UPDATE ip_pools SET name=$1,ranges=$2,local_address=$3,subnet=$4,device_name=$5,next_pool=$6,updated_at=NOW() WHERE lower(name)=lower($7)",[name,ranges,localAddress,subnet,device,nextPool,renameFrom]);
+    updated=await db.query("UPDATE ip_pools SET name=$1,ranges=$2,local_address=$3,subnet=$4,device_name=$5,next_pool=$6,updated_at=NOW() WHERE tenant_id=$8 AND lower(name)=lower($7)",[name,ranges,localAddress,subnet,device,nextPool,renameFrom,syncTenantId]);
   }else{
-    updated=await db.query("UPDATE ip_pools SET ranges=$1,local_address=$2,subnet=$3,device_name=$4,next_pool=$5,updated_at=NOW() WHERE lower(name)=lower($6)",[ranges,localAddress,subnet,device,nextPool,name]);
+    updated=await db.query("UPDATE ip_pools SET ranges=$1,local_address=$2,subnet=$3,device_name=$4,next_pool=$5,updated_at=NOW() WHERE tenant_id=$7 AND lower(name)=lower($6)",[ranges,localAddress,subnet,device,nextPool,name,syncTenantId]);
   }
   if(updated&&updated.rowCount>0)return;
-  const syncTenantId=Number(tenantContext.getCurrentTenantId());
-  if(!Number.isSafeInteger(syncTenantId)||syncTenantId<1)throw Object.assign(new Error("tenant_id is required."),{statusCode:400});
   await db.query("INSERT INTO ip_pools(tenant_id,name,ranges,local_address,subnet,device_name,next_pool,updated_at) VALUES($7,$1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(tenant_id,device_name,name) DO UPDATE SET ranges=EXCLUDED.ranges,local_address=EXCLUDED.local_address,subnet=EXCLUDED.subnet,next_pool=EXCLUDED.next_pool,updated_at=NOW()",[name,ranges,localAddress,subnet,device,nextPool,syncTenantId]);
 }
 // One-way import, run only when the admin clicks "Sync from MikroTik".
@@ -358,9 +408,11 @@ async function savePoolRow({name,ranges,localAddress,subnet,device,nextPool,rena
 // are never deleted here.
 async function syncFromMikrotik(req,res){
   try{
+    const tenantId=resolvePoolTenantId(req);
+    if(!tenantId)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
     const live=await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
     const device=await mikrotikService.getRouterIdentity(SLOW_ROUTER_TIMEOUTS);
-    const saved=await db.query("SELECT id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip FROM ip_pools ORDER BY name ASC");
+    const saved=await db.query("SELECT id,name,ranges,local_address,subnet,device_name,next_pool,auto_assign_static_ip FROM ip_pools WHERE tenant_id=$1 ORDER BY name ASC",[tenantId]);
     const rows=saved.rows||[];
     const byName=new Map(rows.map(row=>[String(row.name||"").toLowerCase(),row]));
     const byRanges=new Map();
@@ -368,6 +420,10 @@ async function syncFromMikrotik(req,res){
       const key=normalizePoolRanges(row.ranges);
       if(key&&!byRanges.has(key))byRanges.set(key,row);
     }
+    // Every non-default pool name that really exists on the router right
+    // now. A saved row whose name is in this set is a live pool, not a
+    // stale rename candidate.
+    const liveNames=new Set((live||[]).map(pool=>clean(pool.name,100).toLowerCase()).filter(name=>name&&!/^default(?:[-_].*)?$/i.test(name)));
     const results=[];
     const handled=new Set();
     for(const pool of live||[]){
@@ -379,54 +435,84 @@ async function syncFromMikrotik(req,res){
         // bare single IP (normalizePoolRanges accepts all three).
         if(!ranges||normalizePoolRanges(ranges)===null)throw new Error("Invalid IPv4 range.");
         const derived=deriveSubnetAndGateway(ranges);
+        const overlapsWith=findPoolOverlaps(name,ranges,live);
         const existing=byName.get(name.toLowerCase());
         if(existing){
           // Same name already saved: refresh its ranges/subnet/gateway.
           const localAddress=existing.local_address||(derived?derived.localAddress:"")||null;
           const subnet=existing.subnet||(derived?derived.subnet:"")||null;
-          await savePoolRow({name,ranges,localAddress,subnet,device,nextPool});
+          await savePoolRow({name,ranges,localAddress,subnet,device,nextPool,tenantId});
           handled.add(name.toLowerCase());
-          results.push({name,status:"updated"});
+          results.push({name,status:"updated",...(overlapsWith.length?{overlapsWith}:{})});
           continue;
         }
-        // No saved row with this name: the live pool may be a renamed saved
-        // pool. Rename the saved row instead of inserting a second pool
-        // that hands out the same addresses.
+        // No saved row with this name. If a saved row has identical ranges
+        // AND that saved name no longer exists on the router, the pool was
+        // renamed on the router: rename the saved row instead of inserting
+        // a duplicate. But if the same-ranges saved pool is ALSO live on
+        // the router (e.g. "Hotspot" and a second unmanaged "dhcp_pool8"
+        // with the same range), this is a genuine second router pool: it
+        // must be imported with its real name/range so the admin can see
+        // it, get the Overlap Conflict badge, and delete it from the panel.
+        // Silently skipping it hid real router state.
         const sameRanges=byRanges.get(normalizePoolRanges(ranges));
-        if(sameRanges){
+        if(sameRanges&&!liveNames.has(String(sameRanges.name||"").toLowerCase())&&!handled.has(String(sameRanges.name||"").toLowerCase())){
           const oldName=String(sameRanges.name||"");
-          if(handled.has(oldName.toLowerCase())){
-            results.push({name,status:"skipped",message:`Pool "${name}" was not imported: its ranges ${ranges} already exist on saved pool "${oldName}".`});
-            continue;
-          }
           const localAddress=sameRanges.local_address||(derived?derived.localAddress:"")||null;
           const subnet=sameRanges.subnet||(derived?derived.subnet:"")||null;
-          await savePoolRow({name,ranges,localAddress,subnet,device,nextPool,renameFrom:oldName});
+          await savePoolRow({name,ranges,localAddress,subnet,device,nextPool,renameFrom:oldName,tenantId});
           handled.add(oldName.toLowerCase());
           handled.add(name.toLowerCase());
-          results.push({name,status:"updated",message:`Renamed saved pool "${oldName}" to "${name}" (same ranges).`});
+          results.push({name,status:"updated",message:`Renamed saved pool "${oldName}" to "${name}" (same ranges).`,...(overlapsWith.length?{overlapsWith}:{})});
           continue;
         }
-        // Genuinely new pool: insert it.
+        // Genuinely new/unmanaged router pool: insert it, overlap or not.
         const localAddress=derived?derived.localAddress:null;
         const subnet=derived?derived.subnet:null;
-        await savePoolRow({name,ranges,localAddress,subnet,device,nextPool});
+        await savePoolRow({name,ranges,localAddress,subnet,device,nextPool,tenantId});
         handled.add(name.toLowerCase());
-        results.push({name,status:"created"});
+        results.push({name,status:"created",...(overlapsWith.length?{overlapsWith,message:`Overlap Conflict: ranges ${ranges} overlap with ${overlapsWith.join(", ")}.`}:{})});
       }catch(error){
         results.push({name,status:"failed",message:error?.message||"IP pool import failed."});
       }
     }
-    const created=results.filter(x=>x.status==="created").length,updated=results.filter(x=>x.status==="updated").length,failed=results.filter(x=>x.status==="failed").length,skipped=results.filter(x=>x.status==="skipped").length;
+    // Refresh the cached router topology pools from the same live fetch so
+    // the Topology Map / overlap badges reflect real router state. Only the
+    // ipPools slice is replaced; cache timestamps are left untouched so a
+    // pool-only refresh never claims the whole resource cache is fresh.
+    let cacheRefreshed=false,cacheWarning=null;
+    try{
+      const cachePools=(live||[]).map(pool=>({id:String(pool.id||""),name:clean(pool.name,100),ranges:clean(pool.ranges,1000),nextPool:clean(pool.nextPool||"none",100)||"none"})).filter(pool=>pool.name);
+      const cacheUpdate=await db.query(
+        "UPDATE router_devices SET resource_cache_json=jsonb_set(COALESCE(resource_cache_json,'{}'::jsonb),'{ipPools}',$1::jsonb,true),updated_at=NOW() WHERE tenant_id=$2 AND id=(SELECT id FROM router_devices WHERE tenant_id=$2 ORDER BY is_active DESC,id ASC LIMIT 1)",
+        [JSON.stringify(cachePools),tenantId]
+      );
+      cacheRefreshed=(cacheUpdate.rowCount||0)>0;
+      if(!cacheRefreshed)cacheWarning="No saved router device row for this tenant; topology cache pools were not refreshed.";
+    }catch(cacheError){
+      cacheWarning="Topology cache refresh failed: "+(cacheError?.message||cacheError);
+      console.warn("[IP POOL sync cache warning]:",cacheWarning);
+    }
+    const importedNames=results.filter(x=>x.status==="created").map(x=>x.name);
+    const imported=importedNames.length,updated=results.filter(x=>x.status==="updated").length,failed=results.filter(x=>x.status==="failed").length,skipped=results.filter(x=>x.status==="skipped").length;
+    const overlaps=results.filter(x=>Array.isArray(x.overlapsWith)&&x.overlapsWith.length).map(x=>({name:x.name,overlapsWith:x.overlapsWith}));
     const notes=results.filter(x=>x.status==="skipped"||x.status==="failed").map(x=>x.name+": "+(x.message||x.status));
-    return res.json({success:true,total:results.length,created,updated,failed,skipped,results,message:"MikroTik-to-panel IP pool sync finished: "+created+" created, "+updated+" updated, "+failed+" failed."+(skipped?" "+skipped+" skipped.":"")+(notes.length?"\n\nNotes:\n"+notes.join("\n"):"")});
+    let message;
+    if(imported===0&&failed===0&&skipped===0){
+      message="Synced from Router — All "+updated+" pools up to date (Updated: "+updated+").";
+    }else{
+      message="Synced from Router — Imported: "+imported+(importedNames.length?" ("+importedNames.join(", ")+")":"")+", Updated: "+updated+(skipped?", Skipped: "+skipped:"")+(failed?", Failed: "+failed:"")+".";
+    }
+    if(overlaps.length)message+=" Overlap Conflict: "+overlaps.map(x=>x.name+" overlaps "+x.overlapsWith.join(", ")).join("; ")+".";
+    if(notes.length)message+="\n\nNotes:\n"+notes.join("\n");
+    if(cacheWarning)message+="\n"+cacheWarning;
+    return res.json({success:true,total:results.length,imported,created:imported,updated,failed,skipped,importedNames,overlaps,cacheRefreshed,...(cacheWarning?{cacheWarning}:{}),results,message});
   }catch(error){return errorResponse(res,error);}
 }
-
 
 async function setAutoAssignStaticIp(req,res){try{const tid=tenantContext.parseValidTenantId?tenantContext.parseValidTenantId(req.tenantId):Number(req.tenantId);if(!tid)return res.status(400).json({success:false,message:"tenant_id is required."});
 const r=await db.query("UPDATE ip_pools SET auto_assign_static_ip=$1,updated_at=NOW() WHERE tenant_id=$2 AND lower(name)=lower($3) RETURNING name,auto_assign_static_ip",[Boolean(req.body?.enabled),tid,String(req.params.name||req.body?.name||"")]);
 if(!r.rows[0])return res.status(404).json({success:false,message:"IP pool not found."});
 return res.json({success:true,pool:r.rows[0]});}catch(e){return errorResponse(res,e);}}
 
-module.exports={setAutoAssignStaticIp,list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError};
+module.exports={setAutoAssignStaticIp,list,create,update,saveOrUpdateIpPool,remove,syncPanelToMikrotik,syncFromMikrotik,normalizePoolRanges,findPoolWithSameRanges,deriveSubnetAndGateway,isPoolNotFoundError,parsePoolRangeIntervals,poolRangesOverlap,findPoolOverlaps};

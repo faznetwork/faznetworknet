@@ -449,13 +449,152 @@ test('Pillar 1-3 UI & route contract wiring', () => {
   assert.ok(adminJs.includes('mkBackupFormatSelect'), 'Backups format selector wired');
   assert.ok(adminJs.includes('mkDrSyncModal'), 'Sync from Panel 2-step modal wired');
   assert.ok(adminJs.includes('data-router-dr-sync'), 'Sync from Panel menu action wired');
-  assert.ok(adminJs.includes('Overlap: '), 'IP Pools overlap conflict badge wired');
+  assert.ok(adminJs.includes('Overlap Conflict: '), 'IP Pools overlap conflict badge wired');
   assert.ok(netJs.includes('Topology Mapping'), 'VLANs table shows topology mapping column');
   assert.ok(popJs.includes('fprPopTopologyWarn'), 'POP Advanced topology mismatch guard wired');
   assert.ok(routesJs.includes('/devices/:id/sync-from-panel/preview'));
   assert.ok(routesJs.includes('/devices/:id/sync-from-panel/apply'));
   assert.ok(routesJs.includes('/devices/:id/backups/:backupId/download'));
-  assert.ok(adminEjs.includes('admin-app.js?v=mikrotik-resilience-20261218'));
+  assert.ok(adminEjs.includes('admin-app.js?v=ip-pool-sync-20261218'));
   assert.ok(adminEjs.includes('pop-reseller-admin.js?v=mikrotik-resilience-20261218'));
   assert.ok(adminEjs.includes('mikrotik-network.js?v=mikrotik-resilience-20261218'));
+});
+
+// =============================================================================
+// IP Pools -> Sync from Router: unmanaged/overlapping router pools import
+// =============================================================================
+
+function loadIpPoolController(fixture) {
+  const Module = require('node:module');
+  const file = path.resolve(__dirname, '../controllers/ipPoolController.js');
+  const original = Module._load;
+  const f = fixture || {};
+  const calls = { dbInsert: [], dbUpdate: [], dbRename: [], dbDelete: [], cacheUpdate: [], routerWrites: [] };
+  const db = { async query(sql, params) {
+    if (/UPDATE router_devices/i.test(sql)) { calls.cacheUpdate.push({ sql, params }); return { rowCount: 1 }; }
+    if (/UPDATE ip_pools SET name=/i.test(sql)) { calls.dbRename.push({ sql, params }); return { rowCount: 1 }; }
+    if (/UPDATE ip_pools SET ranges=/i.test(sql)) {
+      const exists = (f.savedPools || []).some(r => String(r.name || '').toLowerCase() === String(params[5] || '').toLowerCase());
+      calls.dbUpdate.push({ sql, params, rowCount: exists ? 1 : 0 });
+      return { rowCount: exists ? 1 : 0 };
+    }
+    if (/INSERT INTO ip_pools/i.test(sql)) { calls.dbInsert.push({ sql, params }); return { rowCount: 1 }; }
+    if (/DELETE FROM ip_pools/i.test(sql)) { calls.dbDelete.push({ sql, params }); return { rowCount: 1 }; }
+    if (sql.includes('FROM ip_pools')) return { rows: f.savedPools || [] };
+    return { rows: [] };
+  } };
+  const mikrotik = {
+    async getIpPools() { return f.livePools || []; },
+    async getUsedIpPools() { return []; },
+    async getRouterIdentity() { return f.identity || 'RB4011'; },
+    async createIpPool(data) { calls.routerWrites.push({ op: 'create', data }); return data; },
+    async updateIpPool(id, data) { calls.routerWrites.push({ op: 'update', id, data }); return { id, ...data }; },
+    async deleteIpPool(name) { calls.routerWrites.push({ op: 'delete', name }); return { name }; }
+  };
+  delete require.cache[file];
+  Module._load = function (request, parent, isMain) {
+    if (parent && parent.filename === file && request === '../db') return db;
+    if (parent && parent.filename === file && request === '../services/mikrotikService') return mikrotik;
+    return original.call(this, request, parent, isMain);
+  };
+  try { return { controller: require(file), calls }; }
+  finally { Module._load = original; }
+}
+function poolRecorder() {
+  return { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+}
+
+test('Sync from Router imports unmanaged overlapping dhcp_pool8 instead of skipping it', async () => {
+  const savedPools = [
+    { name: 'Hotspot', ranges: '10.71.0.2-10.71.0.254', local_address: '10.71.0.1', subnet: '10.71.0.0/24', device_name: 'RB4011', next_pool: 'none' },
+    { name: '100 Mbps', ranges: '10.20.0.2-10.20.0.254', local_address: '10.20.0.1', subnet: '10.20.0.0/24', device_name: 'RB4011', next_pool: 'none' }
+  ];
+  // dhcp_pool8 first on purpose: import must not depend on router list order.
+  const livePools = [
+    { id: '*8', name: 'dhcp_pool8', ranges: '10.71.0.2-10.71.0.254', nextPool: 'none' },
+    { id: '*2', name: 'Hotspot', ranges: '10.71.0.2-10.71.0.254', nextPool: 'none' },
+    { id: '*3', name: '100 Mbps', ranges: '10.20.0.2-10.20.0.254', nextPool: 'none' }
+  ];
+  const { controller, calls } = loadIpPoolController({ livePools, savedPools });
+  const res = poolRecorder();
+  await controller.syncFromMikrotik({ tenantId: 1 }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.imported, 1);
+  assert.deepEqual(res.body.importedNames, ['dhcp_pool8']);
+  assert.equal(res.body.updated, 2);
+  assert.equal(res.body.skipped, 0);
+  assert.equal(res.body.failed, 0);
+  assert.deepEqual(res.body.overlaps, [
+    { name: 'dhcp_pool8', overlapsWith: ['Hotspot'] },
+    { name: 'Hotspot', overlapsWith: ['dhcp_pool8'] }
+  ]);
+  assert.match(res.body.message, /Imported: 1 \(dhcp_pool8\), Updated: 2\./);
+  assert.match(res.body.message, /Overlap Conflict: dhcp_pool8 overlaps Hotspot/);
+  // Imported with its real name/range/device, tenant-scoped.
+  assert.equal(calls.dbInsert.length, 1);
+  assert.equal(calls.dbInsert[0].params[0], 'dhcp_pool8');
+  assert.equal(calls.dbInsert[0].params[1], '10.71.0.2-10.71.0.254');
+  assert.equal(calls.dbInsert[0].params[4], 'RB4011');
+  assert.equal(calls.dbInsert[0].params[6], 1);
+  // No rename of Hotspot, no router writes, no deletes.
+  assert.equal(calls.dbRename.length, 0);
+  assert.equal(calls.routerWrites.length, 0);
+  assert.equal(calls.dbDelete.length, 0);
+  // Topology cache ipPools slice refreshed from the same live fetch.
+  assert.equal(res.body.cacheRefreshed, true);
+  assert.equal(calls.cacheUpdate.length, 1);
+  assert.match(calls.cacheUpdate[0].sql, /resource_cache_json=jsonb_set/);
+  assert.match(calls.cacheUpdate[0].sql, /tenant_id=\$2/);
+  assert.deepEqual(JSON.parse(calls.cacheUpdate[0].params[0]).map(p => p.name), ['dhcp_pool8', 'Hotspot', '100 Mbps']);
+  assert.equal(calls.cacheUpdate[0].params[1], 1);
+});
+
+test('Sync from Router flags partial overlaps and reports all-up-to-date honestly', async () => {
+  const savedPools = [
+    { name: 'Hotspot', ranges: '10.71.0.2-10.71.0.254', local_address: '10.71.0.1', subnet: '10.71.0.0/24', device_name: 'RB4011', next_pool: 'none' }
+  ];
+  const livePools = [
+    { id: '*2', name: 'Hotspot', ranges: '10.71.0.2-10.71.0.254', nextPool: 'none' },
+    { id: '*9', name: 'dhcp_pool9', ranges: '10.71.0.100-10.71.0.150', nextPool: 'none' }
+  ];
+  const first = loadIpPoolController({ livePools, savedPools });
+  const res1 = poolRecorder();
+  await first.controller.syncFromMikrotik({ tenantId: 1 }, res1);
+  assert.equal(res1.body.imported, 1);
+  assert.deepEqual(res1.body.overlaps[0], { name: 'Hotspot', overlapsWith: ['dhcp_pool9'] });
+  assert.equal(first.controller.poolRangesOverlap('10.71.0.2-10.71.0.254', '10.71.1.0/24'), false);
+
+  const second = loadIpPoolController({ livePools: [livePools[0]], savedPools });
+  const res2 = poolRecorder();
+  await second.controller.syncFromMikrotik({ tenantId: 1 }, res2);
+  assert.equal(res2.body.imported, 0);
+  assert.equal(res2.body.updated, 1);
+  assert.match(res2.body.message, /All 1 pools up to date \(Updated: 1\)\./);
+});
+
+test('Delete removes only the target overlapping pool from router and panel', async () => {
+  const { controller, calls } = loadIpPoolController({});
+  const res = poolRecorder();
+  await controller.remove({ tenantId: 1, params: { id: 'dhcp_pool8' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.deletedFrom, 'both');
+  assert.deepEqual(calls.routerWrites, [{ op: 'delete', name: 'dhcp_pool8' }]);
+  assert.equal(calls.dbDelete.length, 1);
+  assert.deepEqual(calls.dbDelete[0].params, ['RB4011', 'dhcp_pool8', 1]);
+  assert.match(calls.dbDelete[0].sql, /tenant_id=\$3/);
+  assert.ok(!JSON.stringify(calls).includes('Hotspot'), 'Hotspot untouched');
+});
+
+test('IP Pools sync UI: runAction spinner, toast summary, red Overlap Conflict badge', () => {
+  const adminJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
+  const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  assert.ok(adminJs.includes("window.jsonFetchStrict('/api/ip-pools/sync'"), 'sync uses strict fetch');
+  assert.ok(adminJs.includes("FazDirtySave.runAction(button,run,{busyLabel:'Syncing…'})"), 'sync button spinner via runAction');
+  assert.ok(adminJs.includes('Imported: '), 'toast shows imported count');
+  assert.ok(adminJs.includes('showCustomerActionToast(summary)'), 'inline toast summary');
+  assert.ok(adminJs.includes('text-bg-danger'), 'overlap badge is red');
+  assert.ok(adminJs.includes('Overlap Conflict: '), 'Overlap Conflict badge label');
+  assert.ok(adminEjs.includes('admin-app.js?v=ip-pool-sync-20261218'), 'cache buster bumped');
 });

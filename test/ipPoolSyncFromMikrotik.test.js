@@ -72,7 +72,9 @@ test("imports missing pools as new rows and updates the saved ones",async()=>{
   // No router writes: the import only reads the router.
   assert.equal(calls.routerWrites.length,0);
   assert.equal(calls.dbDelete.length,0);
-  assert.match(res.body.message,/3 created, 2 updated, 0 failed/);
+  assert.equal(res.body.imported,3);
+  assert.deepEqual(res.body.importedNames.sort(),["150 Mbps","EXPIRED-PROFILE","PC_Pool"]);
+  assert.match(res.body.message,/Imported: 3 \(EXPIRED-PROFILE, PC_Pool, 150 Mbps\), Updated: 2\./);
   // PC_Pool is a /31: no meaningful gateway, so subnet/localAddress stay null.
   const pc=calls.dbInsert.find(x=>x.params[0]==="PC_Pool");
   assert.equal(pc.params[2],null);
@@ -93,7 +95,7 @@ test("updates an existing pool by name when its ranges changed",async()=>{
   assert.equal(res.body.created,0);
   assert.equal(res.body.updated,1);
   assert.equal(calls.dbUpdate.length,1);
-  assert.deepEqual(calls.dbUpdate[0].params,["10.71.0.2-10.71.0.254","10.71.0.1","10.71.0.1/24","Tp-link","none","400_Hotspot"]);
+  assert.deepEqual(calls.dbUpdate[0].params,["10.71.0.2-10.71.0.254","10.71.0.1","10.71.0.1/24","Tp-link","none","400_Hotspot",1]);
   assert.equal(calls.dbInsert.length,0);
   assert.equal(calls.routerWrites.length,0);
 });
@@ -107,7 +109,7 @@ test("renames a saved pool by matching ranges instead of inserting a duplicate",
   assert.equal(res.body.created,0);
   assert.equal(res.body.updated,1);
   assert.equal(calls.dbRename.length,1);
-  assert.deepEqual(calls.dbRename[0].params,["100 Mbps","10.20.0.2-10.20.0.254","10.20.0.1","10.20.0.0/24","Tp-link","none","PPPoE_Pool"]);
+  assert.deepEqual(calls.dbRename[0].params,["100 Mbps","10.20.0.2-10.20.0.254","10.20.0.1","10.20.0.0/24","Tp-link","none","PPPoE_Pool",1]);
   assert.equal(calls.dbInsert.length,0);
   assert.match(res.body.results[0].message,/Renamed saved pool "PPPoE_Pool" to "100 Mbps"/);
   assert.equal(calls.routerWrites.length,0);
@@ -154,7 +156,8 @@ test("returns correct summary counts for a mixed run",async()=>{
   assert.equal(res.body.updated,1);
   assert.equal(res.body.failed,1);
   assert.equal(res.body.skipped,1);
-  assert.match(res.body.message,/1 created, 1 updated, 1 failed\. 1 skipped\./);
+  assert.equal(res.body.imported,1);
+  assert.match(res.body.message,/Imported: 1 \(150 Mbps\), Updated: 1, Skipped: 1, Failed: 1\./);
   assert.match(res.body.message,/Bad_Pool/);
 });
 
