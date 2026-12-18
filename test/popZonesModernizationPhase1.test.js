@@ -229,7 +229,7 @@ test('Part 1: Modern POP & Zone UI removes legacy dark KPIs/16-col table/window.
   assert.ok(ui.includes('fpr-kpis'), '4 compact modern KPI cards present');
   assert.ok(ui.includes('POP Management'), 'POP Management heading present');
   assert.ok(ui.includes('Zones &amp; Areas'), 'standalone Zones & Areas present');
-  assert.ok(ui.includes('Own POP') && ui.includes('Reseller POP'), 'Own/Reseller pills present');
+  assert.ok(ui.includes('Reseller POP'), 'Reseller pill present');
   assert.ok(ui.includes('fprPopAdvancedCollapse'), 'collapsible Advanced Network & Hardware present');
   assert.ok(ui.includes('show.bs.collapse'), 'router/OLT options load lazily on expand');
   assert.ok(ui.includes('fprPopDetailDrawer'), 'POP detail drawer present');

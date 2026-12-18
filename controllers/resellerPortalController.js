@@ -259,7 +259,7 @@ async function renewCustomer(req, res) {
       const result = await client.query(
         `SELECT c.id,c.tenant_id,c.full_name,c.username,c.password,c.phone,c.package_name,c.profile,c.monthly_bill,
                 c.expiration_date,c.billing_cycle,c.billing_duration_days,c.router_id,c.status,
-                c.provisioning_status,c.pop_id,
+                c.provisioning_status,c.pop_id,p.router_id AS pop_router_id,
                 COALESCE(pkg.price,c.monthly_bill) AS charge,
                 COALESCE(pkg.profile_name,pkg.plan_name,c.profile) AS router_profile,
                 pu.caller_id
@@ -307,9 +307,12 @@ async function renewCustomer(req, res) {
       // Record of Payment shows it like any other cash renewal. The trx_id
       // derives from the idempotency key, so a replayed request can never
       // create a second row.
+      if (!pricingTenantId) {
+        throw Object.assign(new Error('Valid tenant context is required for renewal.'), { statusCode: 400, code: 'TENANT_CONTEXT_REQUIRED' });
+      }
       await client.query(
-        "INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES('cash',$1,$2,'PAID',$3,$4,TRUE) ON CONFLICT (trx_id) DO NOTHING",
-        ['CASH-RESELLER-' + idempotencyKey, price, customer.username, customer.phone]
+        "INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE) ON CONFLICT (trx_id) DO NOTHING",
+        [pricingTenantId, 'CASH-RESELLER-' + idempotencyKey, price, customer.username, customer.phone]
       );
       await client.query(
         `UPDATE customers SET expiration_date=$1::date,paid_until=$1::date,billing_status='paid',
@@ -338,7 +341,7 @@ async function renewCustomer(req, res) {
       })();
     }
     try {
-      const router = await customerController.getCustomerRouterService(customer);
+      const router = await customerController.getCustomerRouterService({ ...customer, router_id: customer.pop_router_id ?? customer.router_id });
       const comment = customerController.buildExpirationComment(customer.full_name, customer.phone, expirationDate);
       await router.updateSecret(customer.username, {
         password:customer.password, profile:customer.router_profile || customer.profile,
@@ -470,7 +473,7 @@ async function updateCustomerPassword(req, res) {
 
     let routerSynced = false;
     try {
-      const router = await customerController.getCustomerRouterService(customer);
+      const router = await customerController.getCustomerRouterService({ ...customer, router_id: customer.pop_router_id ?? customer.router_id });
       await router.updateSecret(customer.username, { password: rawPassword });
       await router.kickActiveUser(customer.username).catch(() => null);
       routerSynced = true;

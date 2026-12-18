@@ -33,7 +33,7 @@ test('VLAN and IP Pool are removed from reseller UI and browser-supplied values 
   assert.match(portalController, /delete body\.vlan_id/);
   assert.match(portalController, /delete body\.mikrotik_ip_pool/);
   assert.match(portalController, /delete body\.pppoe_ip_pool/);
-  assert.match(customerController, /SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=\$1 AND status='active' FOR UPDATE/);
+  assert.match(customerController, /SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool,router_id FROM pops WHERE id=\$1 AND status='active' FOR UPDATE/);
   assert.match(customerController, /PPPOE_SERVICE_NOT_CONFIGURED/);
   assert.match(customerController, /Number\(selectedPop\.reseller_id\) !== Number\(req\.auth\.resellerId\)/);
 });

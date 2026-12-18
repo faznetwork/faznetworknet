@@ -251,10 +251,11 @@ test("reseller renew inserts a cash transactions row (idempotent on replay)", as
   const tx = clientCalls.find((c) => c.sql.startsWith("INSERT INTO transactions"));
   assert.ok(tx, "reseller renew must insert a transactions row for 360");
   assert.match(tx.sql, /ON CONFLICT \(trx_id\) DO NOTHING/);
-  assert.equal(tx.params[0], "CASH-RESELLER-key-123");
-  assert.equal(tx.params[1], 500);
-  assert.equal(tx.params[2], "user1");
-  assert.equal(tx.params[3], "01712345678");
+  assert.equal(tx.params[0], 1);
+  assert.equal(tx.params[1], "CASH-RESELLER-key-123");
+  assert.equal(tx.params[2], 500);
+  assert.equal(tx.params[3], "user1");
+  assert.equal(tx.params[4], "01712345678");
   // Replay with the same key: charge already exists, no second row.
   clientCalls.length = 0;
   existingCharge = { existing: { id: 9, description: "Manual renewal for customer user1 through 2027-01-15", account_type: "wallet" } };

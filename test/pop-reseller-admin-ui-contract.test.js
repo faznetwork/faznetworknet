@@ -28,12 +28,12 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-delete-batches-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-pop-simplify-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
   assert.ok(ui.includes('Total POPs'));
-  assert.ok(ui.includes('Own POPs'));
+  assert.ok(ui.includes('Active POPs'));
   assert.ok(ui.includes('Reseller POPs'));
   assert.ok(ui.includes('Total Zones'));
   assert.ok(ui.includes('Number(pop.customer_count || 0)'));
@@ -168,12 +168,12 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-delete-batches-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-pop-simplify-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
 test('POP click handler reads controls directly and dispatches create or update without page reload', () => {
-  for (const selector of ["[name=\"name\"]", "[name=\"area_zone\"]", "[name=\"reseller_id\"]", "[name=\"vlan_id\"]", "[name=\"pppoe_ip_pool\"]", "[name=\"commission_type\"]", "[name=\"commission_rate\"]", "[name=\"id\"]"]) {
+  for (const selector of ["[name=\"name\"]", "[name=\"reseller_id\"]", "[name=\"vlan_id\"]", "[name=\"commission_type\"]", "[name=\"commission_rate\"]", "[name=\"id\"]"]) {
     assert.ok(ui.includes("container.querySelector('" + selector + "')"), selector + ' is read from the resolved editor container');
   }
   assert.ok(ui.includes("const endpoint = '/pops' + (popId ? '/' + encodeURIComponent(popId) : '');"));
@@ -197,9 +197,8 @@ test('POP save resolves a form from the clicked button and falls back to open mo
   assert.ok(ui.includes('mapPopFieldErrors(error, container)'));
 });
 
-test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expand and preserves the current assignment', () => {
-  assert.ok(ui.includes('id="fprPppoeIpPool"'));
-  assert.ok(ui.includes('name="pppoe_ip_pool" id="fprPppoeIpPool"'));
+test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expand and omits unused PPPoE IP Pool', () => {
+  assert.ok(!ui.includes('id="fprPppoeIpPool"'));
   assert.ok(ui.includes('name="hotspot_ip_pool" id="fprHotspotIpPool"'));
   assert.ok(ui.includes('name="pppoe_enabled" id="fprPppoeEnabled"'));
   assert.ok(ui.includes('name="hotspot_enabled" id="fprHotspotEnabled"'));
@@ -210,7 +209,7 @@ test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expa
   assert.ok(ui.includes('item.element.value = item.value;'));
   assert.ok(ui.includes('current assignment (not in active pool list)'));
   assert.ok(ui.includes('state.ipPools = [];'));
-  assert.ok(ui.includes('pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null'));
+  assert.ok(ui.includes('pppoe_ip_pool: null'));
   assert.ok(ui.includes('payload.hotspot_ip_pool = currentHotspot.pool;'));
   assert.ok(ui.includes('payload.hotspot_server = currentHotspot.server;'));
   assert.ok(ui.includes('payload.hotspot_interface = currentHotspot.interface;'));
@@ -292,7 +291,7 @@ test('POP directory uses a dedicated 1-based serial column and modern responsive
   assert.ok(ui.includes(`'<td class="text-secondary">' + (index + 1) + '</td>' +`));
   assert.ok(!ui.includes(`'<td class="text-secondary fw-semibold">' + escapeHtml(pop.id) + '</td>' +`));
   assert.ok(ui.includes('fpr-pop-link'));
-  assert.ok(ui.includes('<th>#</th><th>POP Name &amp; Area</th>'));
+  assert.ok(ui.includes('<th>#</th><th>POP Name &amp; Hardware</th>'));
   assert.ok(ui.includes('colspan="8"'));
   assert.ok(ui.includes('fpr-kpis'));
   assert.ok(!ui.includes('min-width:1440px'));
@@ -366,7 +365,7 @@ test('Admin POP summary cards use 4 bright modern SaaS KPI cards and 1-based ser
   const renderStart = ui.indexOf('function renderPopManagement');
   const renderEnd = ui.indexOf('function bindPopControls', renderStart);
   const render = ui.slice(renderStart, renderEnd);
-  for (const label of ['Total POPs', 'Own POPs', 'Reseller POPs', 'Total Zones']) assert.ok(render.includes(label));
+  for (const label of ['Total POPs', 'Active POPs', 'Reseller POPs', 'Total Zones']) assert.ok(render.includes(label));
   assert.ok(ui.includes("'<td class=\"text-secondary\">' + (index + 1) + '</td>'"));
   assert.ok(!ui.includes("'<td class=\"text-secondary\">' + index + '</td>'"));
 });
@@ -384,12 +383,11 @@ test('Reseller workspace uses one shared panel gutter and consolidated Inter typ
   assert.ok(workspaceCss.includes('font-family:var(--reseller-font);font-size:var(--reseller-body-size)'));
 });
 
-test('PPPoE IP Pool is optional: PPPoE can be enabled with None / Unassigned and inherits from the package profile', () => {
+test('PPPoE IP Pool is optional: PPPoE can be enabled without PPPoE IP Pool and inherits from the package profile', () => {
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(!controller.includes('Select a PPPoE IP Pool or disable the PPPoE service for this POP.'));
   assert.ok(controller.includes('PPPoE IP Pool is optional'));
-  assert.ok(ui.includes('None / Inherit from Package'));
-  assert.ok(ui.includes("pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null"));
+  assert.ok(ui.includes('pppoe_ip_pool: null'));
   const customerController = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'customerController.js'), 'utf8');
   assert.ok(customerController.includes("if (isReseller && (!selectedPop || selectedPop.pppoe_enabled !== true)) return { kind: \"pppoe_not_configured\" };"));
   assert.ok(!customerController.includes("The selected POP does not have an active PPPoE service and PPPoE IP Pool."));

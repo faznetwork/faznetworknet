@@ -137,10 +137,23 @@ function resolveCustomerRouterId(customer) {
   return /^[1-9]\d*$/.test(value) ? value : "";
 }
 
-async function getCustomerRouterService() {
-  // Customer accounts belong to the currently selected core gateway. Do not pin
-  // customer operations to a device ID that may be deleted or replaced.
-  return require("../services/mikrotikService").getMikroTikService();
+async function getCustomerRouterService(target) {
+  const mikrotik = require("../services/mikrotikService");
+  let routerId = resolveCustomerRouterId(target);
+  if (!routerId && target && target.pop_id != null) {
+    const popId = Number(target.pop_id);
+    if (Number.isSafeInteger(popId) && popId > 0) {
+      const popRow = await db.query(
+        "SELECT router_id FROM public.pops WHERE id=$1 LIMIT 1",
+        [popId]
+      ).catch(() => ({ rows: [] }));
+      routerId = resolveCustomerRouterId(popRow.rows?.[0]);
+    }
+  }
+  if (routerId && typeof mikrotik.getMikroTikService === "function") {
+    return mikrotik.getMikroTikService(routerId);
+  }
+  return mikrotik.getMikroTikService();
 }
 
 // Canonical 0-form BD mobile (017...) for payment matching. The 360 query
@@ -557,7 +570,7 @@ async function createCustomer(req, res) {
       // direct POP row is never auto-assigned to new customers.
       let selectedPop = null;
       if (effectivePopId !== null) {
-        const selectedPopResult = await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [effectivePopId]);
+        const selectedPopResult = await client.query("SELECT id,name,reseller_id,status,pppoe_enabled,pppoe_ip_pool,router_id FROM pops WHERE id=$1 AND status='active' FOR UPDATE", [effectivePopId]);
         if (!selectedPopResult.rows.length) return { kind: "inactive_pop" };
         selectedPop = selectedPopResult.rows[0];
         if (selectedPop.reseller_id == null && selectedPop.name === 'FAZ Main (Direct)') selectedPop = null;
@@ -569,6 +582,7 @@ async function createCustomer(req, res) {
       // profile; the profile remote-address is the pool). Only PPPoE enablement gates.
       if (isReseller && (!selectedPop || selectedPop.pppoe_enabled !== true)) return { kind: "pppoe_not_configured" };
       customer.popId = selectedPop ? selectedPop.id : null;
+      customer.popRouterId = selectedPop && selectedPop.router_id != null ? String(selectedPop.router_id) : null;
       customer.zoneId = resolvedZoneId;
       const existing = await client.query(
         `SELECT id, username, phone, full_name, pop_id FROM customers
@@ -742,11 +756,16 @@ async function createCustomer(req, res) {
     let provisioning = "pending";
 
     try {
-      const routerService = await getCustomerRouterService();
+      const targetRouterId = customer.popRouterId || null;
+      const routerService = await getCustomerRouterService(targetRouterId ? { router_id: targetRouterId } : (customer.popId ? { pop_id: customer.popId } : null));
       const routerReady = await routerService.testConnection();
       if(routerReady){
-        const activeRouter=await db.query("SELECT id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC LIMIT 2");
-        customer.routerId=activeRouter.rows.length===1?String(activeRouter.rows[0].id):null;
+        if (targetRouterId) {
+          customer.routerId = targetRouterId;
+        } else {
+          const activeRouter=await db.query("SELECT id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC LIMIT 2");
+          customer.routerId=activeRouter.rows.length===1?String(activeRouter.rows[0].id):null;
+        }
       }
       if (routerReady) {
         const isExpiredOnCreate = dateStatus(customer.expirationDate) === "expired" && !customer.billingExpiryOverride;

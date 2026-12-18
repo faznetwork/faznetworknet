@@ -68,7 +68,7 @@ function mockCronDb(t, customer) {
   const query = async (sql, params = []) => {
     seen.push({ sql: String(sql), params });
     if (String(sql).includes("key='grace_period_days'")) return { rows: [{ key: 'grace_period_days', value: '0' }] };
-    if (String(sql).includes('FROM customers WHERE expiration_date IS NOT NULL')) return { rows: [customer] };
+    if (String(sql).includes('FROM customers') && String(sql).includes('expiration_date IS NOT NULL')) return { rows: [customer] };
     if (String(sql).includes('FROM customers WHERE expiration_date=')) return { rows: [] };
     if (String(sql).includes('FROM hotspot_vouchers WHERE expires_at IS NOT NULL')) return { rows: [] };
     if (String(sql).includes('SELECT email FROM customers WHERE username=$1')) return { rows: [] };

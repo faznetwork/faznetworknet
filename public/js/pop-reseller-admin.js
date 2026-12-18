@@ -326,17 +326,12 @@
     return '<section class="fpr-card">' +
       '<div class="fpr-card-head">' +
         '<div class="fpr-filter-group">' +
-          '<input type="search" id="fprPopSearchInput" class="form-control form-control-sm" style="min-height:34px;width:230px" placeholder="Search POPs, areas, OLTs…" value="' + escapeHtml(state.popSearch) + '">' +
-          '<div class="btn-group btn-group-sm" role="group" aria-label="Filter POP ownership">' +
-            '<button type="button" class="btn ' + (state.popFilterType === 'all' ? 'btn-success' : 'btn-outline-secondary') + '" data-action="filter-pop-type" data-type="all">All (' + state.pops.length + ')</button>' +
-            '<button type="button" class="btn ' + (state.popFilterType === 'own' ? 'btn-success' : 'btn-outline-secondary') + '" data-action="filter-pop-type" data-type="own">Own POP</button>' +
-            '<button type="button" class="btn ' + (state.popFilterType === 'reseller' ? 'btn-success' : 'btn-outline-secondary') + '" data-action="filter-pop-type" data-type="reseller">Reseller POP</button>' +
-          '</div>' +
+          '<input type="search" id="fprPopSearchInput" class="form-control form-control-sm" style="min-height:34px;width:230px" placeholder="Search POPs, resellers, OLTs…" value="' + escapeHtml(state.popSearch) + '">' +
         '</div>' +
         '<button class="btn btn-sm btn-outline-secondary" type="button" data-action="refresh-pops"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
       '</div>' +
       '<div class="table-responsive"><table class="table table-hover fpr-table"><thead><tr>' +
-        '<th>#</th><th>POP Name &amp; Area</th><th>Ownership</th><th>Services</th><th>Zones</th><th>Customers</th><th>Status</th><th class="text-end">Actions</th>' +
+        '<th>#</th><th>POP Name &amp; Hardware</th><th>Ownership</th><th>Services</th><th>Zones</th><th>Customers</th><th>Status</th><th class="text-end">Actions</th>' +
       '</tr></thead><tbody>' +
         (rows || '<tr><td colspan="8" class="text-center text-muted py-5">No POP sub-stations match your filter. Click <strong>Create POP</strong> to add one.</td></tr>') +
       '</tbody></table></div></section>';
@@ -399,19 +394,19 @@
       });
     });
 
-    const ownCount = state.pops.filter(function (p) { return !(String(p.pop_type || '').toLowerCase() === 'reseller' || Boolean(p.reseller_id)); }).length;
-    const resellerCount = state.pops.length - ownCount;
+    const activePopCount = state.pops.filter(function (p) { return String(p.status || 'active').toLowerCase() === 'active'; }).length;
+    const resellerCount = state.pops.filter(function (p) { return String(p.pop_type || '').toLowerCase() === 'reseller' || Boolean(p.reseller_id); }).length;
     const activeZoneCount = state.zones.filter(function (z) { return z.is_active !== false; }).length;
 
     const primaryAction = '<button class="btn btn-success" type="button" data-action="new-pop"><i class="bi bi-plus-lg me-2"></i>Create POP</button>';
 
     section.innerHTML = sharedStyles() +
-      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Network &amp; Coverage</div><h1 class="h4 fw-bold mb-1">POP Management</h1><p class="text-muted small mb-0">Company sub-stations and reseller POPs. Zones live under Zones &amp; Areas.</p></div>' +
+      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Network &amp; Coverage</div><h1 class="h4 fw-bold mb-1">POP Management</h1><p class="text-muted small mb-0">Reseller POP sub-stations and hardware bindings. Direct company areas live under Zones &amp; Areas.</p></div>' +
       '<div class="d-flex gap-2">' + primaryAction + '</div></div>' +
       (error ? errorBanner(error) : '') +
       '<div class="fpr-kpis">' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total POPs</div><div class="fpr-kpi-value">' + state.pops.length.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--emerald"><i class="bi bi-diagram-3"></i></div></article>' +
-        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Own POPs</div><div class="fpr-kpi-value">' + ownCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--teal"><i class="bi bi-building-check"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Active POPs</div><div class="fpr-kpi-value">' + activePopCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--teal"><i class="bi bi-check-circle"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Reseller POPs</div><div class="fpr-kpi-value">' + resellerCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--indigo"><i class="bi bi-people"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + activeZoneCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-geo-alt"></i></div></article>' +
       '</div>' +
@@ -479,21 +474,19 @@
       '<div class="modal-body"><div id="fprPopFormError"></div><input type="hidden" name="id">' +
         '<div class="row g-3">' +
           '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
-          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Default Area / Zone</label><input class="form-control" id="fprPopAreaZone" name="area_zone" maxlength="150" placeholder="e.g. Uttara, Sector 10"></div>' +
-          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Ownership</label><select class="form-select" id="fprPopType" name="pop_type"><option value="own">Company Own (Direct)</option><option value="reseller">Assigned to Reseller</option></select><div class="form-text" id="fprPopTypeHelp">Managed directly by your ISP without a reseller.</div></div>' +
-          '<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assign Reseller</label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Select reseller (optional)</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
+          '<div class="col-12 col-md-6" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assigned Reseller <span class="text-danger">*</span></label><select class="form-select" name="reseller_id" id="fprPopReseller" required><option value="">Select reseller</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
           '<div class="col-12"><div class="border rounded-3 p-3 bg-light-subtle"><div class="small fw-semibold text-muted text-uppercase mb-2">Enabled Services</div><div class="d-flex flex-wrap gap-4">' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label fw-medium" for="fprPppoeEnabled">PPPoE Broadband</label></div>' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="hotspot_enabled" id="fprHotspotEnabled"><label class="form-check-label fw-medium" for="fprHotspotEnabled">Hotspot Wireless / Vouchers</label></div>' +
           '</div></div></div>' +
-          '<div class="col-12 d-none" id="fprPopCommissionWrap"><div class="row g-3">' +
+          '<div class="col-12" id="fprPopCommissionWrap"><div class="row g-3">' +
             '<div class="col-6"><label class="form-label fpr-select-label">Commission Type</label><select class="form-select" id="fprPopCommType" name="commission_type"><option value="percentage">Percentage (%)</option><option value="fixed">Fixed (৳)</option></select></div>' +
             '<div class="col-6"><label class="form-label fpr-select-label">Commission Rate</label><input class="form-control" id="fprPopCommRate" type="number" name="commission_rate" min="0" step="0.01" value="0"></div>' +
             '<div class="col-12"><div class="form-text mt-0">For reseller voucher batches, rate &gt; 0 sets reseller margin per voucher; at 0, package wholesale pricing applies.</div></div>' +
           '</div></div>' +
           '<div class="col-12">' +
             '<button type="button" class="fpr-adv-toggle" id="fprPopAdvancedToggle" data-bs-toggle="collapse" data-bs-target="#fprPopAdvancedCollapse" aria-expanded="false" aria-controls="fprPopAdvancedCollapse">' +
-              '<span><i class="bi bi-sliders2 me-2 text-success"></i>Advanced Network &amp; Hardware <span class="text-muted fw-normal">(Optional)</span></span>' +
+              '<span><i class="bi bi-sliders2 me-2 text-success"></i>Network &amp; Hardware</span>' +
               '<i class="bi bi-chevron-down" id="fprPopAdvancedChevron"></i>' +
             '</button>' +
             '<div class="collapse mt-2" id="fprPopAdvancedCollapse"><div class="border rounded-3 p-3 bg-white">' +
@@ -510,7 +503,6 @@
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text" id="fprPppoeIfaceHint">Interface auto-derived from the selected PPPoE server.</div></div>' +
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot Server</label><select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select></div>' +
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">VLAN <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="vlan_id" id="fprPopVlan"><option value="">None / No VLAN</option></select><div class="form-text">Populated dynamically from MikroTik <code>/interface/vlan</code>.</div></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">PPPoE IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Inherit from Package</option></select></div>' +
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
               '</div>' +
             '</div></div>' +
@@ -1523,14 +1515,11 @@
       showToast(missing + ' is required', 'danger');
       return;
     }
-    const areaInput = container.querySelector('[name="area_zone"]');
-    const popTypeSelect = container.querySelector('[name="pop_type"]');
     const resellerSelect = container.querySelector('[name="reseller_id"]');
     const oltSelect = container.querySelector('[name="olt_id"]');
     const routerSelect = container.querySelector('[name="router_id"]');
     const vlanInput = container.querySelector('[name="vlan_id"]');
     const pppoeEnabledInput = container.querySelector('[name="pppoe_enabled"]');
-    const pppoePoolInput = container.querySelector('[name="pppoe_ip_pool"]');
     const pppoeServerInput = container.querySelector('[name="pppoe_server"]');
     const pppoeInterfaceInput = container.querySelector('[name="pppoe_interface"]');
     const hotspotEnabledInput = container.querySelector('[name="hotspot_enabled"]');
@@ -1543,8 +1532,19 @@
     const idInput = container.querySelector('[name="id"]');
     const popId = idInput ? idInput.value : '';
     const current = popId ? state.pops.find(function (item) { return String(item.id) === String(popId); }) : null;
-    const popType = popTypeSelect && popTypeSelect.value === 'reseller' ? 'reseller' : 'own';
-    const resellerId = popType === 'reseller' && resellerSelect && resellerSelect.value ? resellerSelect.value : null;
+    const resellerId = resellerSelect && resellerSelect.value ? resellerSelect.value : null;
+    if (!resellerId) {
+      const msg = 'Assigned Reseller is required.';
+      if (resellerSelect) {
+        resellerSelect.classList.add('is-invalid');
+        resellerSelect.setAttribute('aria-invalid', 'true');
+        resellerSelect.focus();
+      }
+      if (errorHost) errorHost.innerHTML = errorBanner(msg);
+      showToast(msg, 'danger');
+      return;
+    }
+    const popType = 'reseller';
 
     if (current && Number(current.customer_count || 0) > 0 && String(current.reseller_id || '') !== String(resellerId || '')) {
       const message = 'Ownership cannot be changed while this POP has customer records.';
@@ -1559,18 +1559,18 @@
 
     const payload = {
       name: name,
-      area_zone: areaInput ? areaInput.value.trim() : '',
+      area_zone: current ? (current.area_zone || '') : '',
       pop_type: popType,
       reseller_id: resellerId,
       olt_id: oltSelect && oltSelect.value ? Number(oltSelect.value) : null,
       router_id: routerSelect && routerSelect.value ? Number(routerSelect.value) : null,
       vlan_id: vlanInput && vlanInput.value ? Number(vlanInput.value) : null,
       pppoe_enabled: Boolean(pppoeEnabledInput && pppoeEnabledInput.checked),
-      pppoe_ip_pool: pppoePoolInput && pppoePoolInput.value ? pppoePoolInput.value : null,
+      pppoe_ip_pool: null,
       pppoe_server: pppoeServerInput && pppoeServerInput.value ? pppoeServerInput.value : null,
       pppoe_interface: pppoeInterfaceInput && pppoeInterfaceInput.value ? pppoeInterfaceInput.value.trim() : null,
-      commission_type: popType === 'reseller' && commTypeSelect ? commTypeSelect.value : 'percentage',
-      commission_rate: popType === 'reseller' && commRateInput ? Number(commRateInput.value || 0) : 0
+      commission_type: commTypeSelect ? commTypeSelect.value : 'percentage',
+      commission_rate: commRateInput ? Number(commRateInput.value || 0) : 0
     };
     const currentHotspot = {
       enabled: Boolean(hotspotEnabledInput && hotspotEnabledInput.checked),
@@ -2056,13 +2056,11 @@
     const hsSelect = form && form.querySelector('#fprHotspotServer');
     const hsIface = form && form.querySelector('#fprHotspotInterface');
     const vlanSelect = form && form.querySelector('#fprPopVlan');
-    const pppoePoolSelect = form && form.querySelector('#fprPppoeIpPool');
     const hsPoolSelect = form && form.querySelector('#fprHotspotIpPool');
 
     const curPppoe = String((pppoeSelect && pppoeSelect.value) || (pop && pop.pppoe_server) || '').trim();
     const curHs = String((hsSelect && hsSelect.value) || (pop && pop.hotspot_server) || 'all').trim() || 'all';
     const curVlan = String((vlanSelect && vlanSelect.value) || (pop && pop.vlan_id ? String(pop.vlan_id) : '')).trim();
-    const curPppoePool = String((pppoePoolSelect && pppoePoolSelect.value) || (pop && pop.pppoe_ip_pool) || '').trim();
     const curHsPool = String((hsPoolSelect && hsPoolSelect.value) || (pop && pop.hotspot_ip_pool) || '').trim();
 
     const qs = [];
@@ -2276,11 +2274,8 @@
     delete form.dataset.advLoaded;
     delete form.dataset.advFirstLoad;
 
-    const isReseller = Boolean(pop && (String(pop.pop_type || '').toLowerCase() === 'reseller' || pop.reseller_id));
     form.elements.id.value = pop ? pop.id : '';
     form.elements.name.value = pop ? pop.name || '' : '';
-    form.elements.area_zone.value = pop ? pop.area_zone || '' : '';
-    form.elements.pop_type.value = isReseller ? 'reseller' : 'own';
 
     const owner = form.querySelector('#fprPopReseller');
     if (pop && pop.reseller_id && !Array.from(owner.options).some(function (option) { return option.value === String(pop.reseller_id); })) {
@@ -2299,8 +2294,7 @@
     form.elements.commission_type.value = pop ? pop.commission_type || 'percentage' : 'percentage';
     form.elements.commission_rate.value = pop ? pop.commission_rate || 0 : 0;
 
-    // Seed stored values into optional advanced selects without firing live MikroTik calls on modal open.
-    ensureSelectOption(form.querySelector('#fprPppoeIpPool'), pop ? pop.pppoe_ip_pool || '' : '', pop && pop.pppoe_ip_pool ? pop.pppoe_ip_pool : '');
+    // Seed stored values into network selects without firing live MikroTik calls on modal open.
     ensureSelectOption(form.querySelector('#fprHotspotIpPool'), pop ? pop.hotspot_ip_pool || '' : '', pop && pop.hotspot_ip_pool ? pop.hotspot_ip_pool : '');
     ensureSelectOption(form.querySelector('#fprPppoeServer'), pop ? pop.pppoe_server || '' : '', pop && pop.pppoe_server ? pop.pppoe_server : '');
     ensureSelectOption(form.querySelector('#fprHotspotServer'), pop && pop.hotspot_server ? pop.hotspot_server : 'all', pop && pop.hotspot_server ? pop.hotspot_server : 'all (default)');
@@ -2310,7 +2304,6 @@
 
     const hasCustomers = Boolean(pop && Number(pop.customer_count || 0) > 0);
     owner.disabled = hasCustomers;
-    form.elements.pop_type.disabled = hasCustomers;
     form.querySelector('#fprPopOwnerHelp').textContent = hasCustomers
       ? 'Ownership is locked because this POP already has customer records.'
       : 'Assign this POP to an active reseller account.';
@@ -2324,24 +2317,14 @@
       pool: pop ? pop.hotspot_ip_pool || null : null
     });
 
-    const syncOwnershipVisibility = function () {
-      const showReseller = form.elements.pop_type.value === 'reseller';
-      form.querySelector('#fprPopResellerWrap').classList.toggle('d-none', !showReseller);
-      form.querySelector('#fprPopCommissionWrap').classList.toggle('d-none', !showReseller);
-      const help = form.querySelector('#fprPopTypeHelp');
-      if (help) help.textContent = showReseller ? 'Managed by an assigned reseller partner with wholesale/commission billing.' : 'Managed directly by your ISP without a reseller.';
-    };
     const syncServiceFields = function () {
-      form.elements.pppoe_ip_pool.disabled = !form.elements.pppoe_enabled.checked;
       form.elements.pppoe_server.disabled = !form.elements.pppoe_enabled.checked;
       ['hotspot_server', 'hotspot_ip_pool'].forEach(function (name) {
         if (form.elements[name]) form.elements[name].disabled = !form.elements.hotspot_enabled.checked;
       });
     };
-    form.elements.pop_type.onchange = syncOwnershipVisibility;
     form.elements.pppoe_enabled.onchange = syncServiceFields;
     form.elements.hotspot_enabled.onchange = syncServiceFields;
-    syncOwnershipVisibility();
     syncServiceFields();
 
     // Dynamic router change reactivity + 1-click Sync from Router button
@@ -2444,7 +2427,6 @@
 
   async function loadPopIpPools(form, pop) {
     const selectors = [
-      { element: form && form.querySelector('#fprPppoeIpPool'), value: String((form && form.elements.pppoe_ip_pool && form.elements.pppoe_ip_pool.value) || (pop && pop.pppoe_ip_pool) || '').trim(), emptyLabel: 'None / Unassigned', disabledCheck: function () { return !form.elements.pppoe_enabled.checked; } },
       { element: form && form.querySelector('#fprHotspotIpPool'), value: String((form && form.elements.hotspot_ip_pool && form.elements.hotspot_ip_pool.value) || (pop && pop.hotspot_ip_pool) || '').trim(), emptyLabel: 'None / Inherit from Profile', disabledCheck: function () { return !form.elements.hotspot_enabled.checked; } }
     ];
     if (selectors.some(function (item) { return !item.element; })) return;

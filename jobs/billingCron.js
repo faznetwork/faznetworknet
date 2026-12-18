@@ -173,7 +173,7 @@ async function runBillingExpiration(){
     // Expiration dates are Bangladesh calendar dates. An explicit migration
     // override allows billing to be marked expired without changing live service.
     const q=await db.query(
-      "SELECT id,tenant_id,username,full_name,package_name,phone,expiration_date,status,billing_expiry_override,wallet_balance,wallet_auto_renew,monthly_bill,email,profile,billing_status FROM customers WHERE expiration_date IS NOT NULL AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY expiration_date ASC,id ASC",
+      "SELECT customers.id,customers.tenant_id,customers.username,customers.full_name,customers.package_name,customers.phone,customers.expiration_date,customers.status,customers.billing_expiry_override,customers.wallet_balance,customers.wallet_auto_renew,customers.monthly_bill,customers.email,customers.profile,customers.billing_status,COALESCE(p.router_id,customers.router_id) AS target_router_id FROM customers LEFT JOIN public.pops p ON p.id=customers.pop_id AND p.tenant_id=customers.tenant_id WHERE customers.expiration_date IS NOT NULL AND customers.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int AND LOWER(COALESCE(customers.status,'')) NOT IN ('suspended','inactive','left') AND (LOWER(COALESCE(customers.status,'')) <> 'expired' OR NOT EXISTS (SELECT 1 FROM pppoe_users u WHERE LOWER(u.username)=LOWER(customers.username) AND LOWER(COALESCE(u.profile,''))=LOWER($1))) ORDER BY customers.expiration_date ASC,customers.id ASC",
       [EXPIRED_PROFILE,graceDays]
     );
     if(!q.rows.length){
@@ -181,11 +181,14 @@ async function runBillingExpiration(){
       return {checked:0,expired:0,failed:0};
     }
 
-    // The quarantine profile is only needed for subscribers without an explicit
-    // migration override. Never touch MikroTik for override customers.
-    if(q.rows.some(customer=>customer.billing_expiry_override!==true)){
-      await mikrotikService.ensureExpiredProfile();
-    }
+    const ensuredRouters=new Set();
+    const resolveCustomerRouter=async(customer)=>{
+      const rid=customer?.target_router_id!=null?String(customer.target_router_id).trim():"";
+      if(/^[1-9]\d*$/.test(rid)&&typeof mikrotikService.getMikroTikService==="function"){
+        return mikrotikService.getMikroTikService(rid);
+      }
+      return mikrotikService;
+    };
     let expired=0,failed=0,renewed=0;
     for(const customer of q.rows){
       try{
@@ -198,15 +201,21 @@ async function runBillingExpiration(){
         const overridden=customer.billing_expiry_override===true;
         let disconnected=false;
         if(!overridden){
+          const routerSvc=await resolveCustomerRouter(customer);
+          const routerKey=String(customer.target_router_id||"default");
+          if(!ensuredRouters.has(routerKey)&&typeof routerSvc.ensureExpiredProfile==="function"){
+            await routerSvc.ensureExpiredProfile();
+            ensuredRouters.add(routerKey);
+          }
           // Quarantine only: the secret stays enabled and MAC binding intact
           // while the expired profile limits the line. Secrets are never
           // disabled here (disabled secrets flood MikroTik logs with
           // repeated authentication failures).
-          await mikrotikService.toggleSecret(customer.username,false);
-          await mikrotikService.changeSecretProfile(customer.username,EXPIRED_PROFILE);
+          await routerSvc.toggleSecret(customer.username,false);
+          await routerSvc.changeSecretProfile(customer.username,EXPIRED_PROFILE);
           // Do not mark billing expiry complete when RouterOS session removal fails.
           // A confirmed empty active-session list is also a successful disconnect outcome.
-          const result=await mikrotikService.kickActiveUser(customer.username);
+          const result=await routerSvc.kickActiveUser(customer.username);
           if(result?.kicked===true){
             disconnected=true;
           }else if(result?.count===0 && /already offline|no active pppoe session/i.test(String(result?.message||""))){

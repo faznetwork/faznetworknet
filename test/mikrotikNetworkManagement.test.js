@@ -331,13 +331,13 @@ test('GET /api/pops/router-resources serves DB-cached router options + DB ip_poo
   }
 });
 
-test('POP Advanced UI uses 100% dynamic dropdowns, fixes /mikrotik/devices bug, and renames ownership labels cleanly', () => {
+test('POP Network & Hardware UI uses 100% dynamic dropdowns, fixes /mikrotik/devices bug, and focuses on Reseller POPs', () => {
   const popJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'pop-reseller-admin.js'), 'utf8');
   assert.match(popJs, /apiRequest\('\/mikrotik\/devices'\)/, 'Must use /api/mikrotik/devices (not broken /api/mikrotik)');
   assert.doesNotMatch(popJs, /apiRequest\('\/mikrotik'\)/, 'Broken /api/mikrotik call must be gone');
-  assert.match(popJs, /Company Own \(Direct\)/);
-  assert.match(popJs, /Assigned to Reseller/);
-  assert.match(popJs, /Managed directly by your ISP without a reseller/);
+  assert.doesNotMatch(popJs, /Company Own \(Direct\)/);
+  assert.match(popJs, /Assigned Reseller/);
+  assert.match(popJs, /Assign this POP to an active reseller account/);
   assert.match(popJs, /\/pops\/router-resources/);
   assert.match(popJs, /<select class="form-select" name="vlan_id" id="fprPopVlan"/, 'VLAN must be a dynamic dropdown');
   assert.match(popJs, /<select class="form-select" name="hotspot_server" id="fprHotspotServer"/, 'Hotspot Server must be a dynamic dropdown');
