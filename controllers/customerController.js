@@ -559,17 +559,50 @@ async function createCustomer(req, res) {
       // other format (017... vs 88017...). Compare canonical 880 forms.
       const phoneMatch = await findCustomerByPhone(client, customer.phone, null);
       if (phoneMatch) return { kind: "duplicate_phone", match: phoneMatch };
-      // Mandatory verification: the phone must be verified before any
-      // customer is created, and an email (when entered) must be verified
-      // too. Tokens are single-use and bound to this exact phone/email.
+      // Mandatory verification for admin creates. For resellers, WhatsApp phone OTP
+      // is optional (configurable via app_settings.reseller_require_whatsapp_otp) so
+      // reseller customer onboarding never hard-stalls when WhatsApp is offline/disabled.
       const phoneTarget = normalizeVerificationPhone(customer.phone);
       const emailTarget = customer.email ? normalizeVerificationEmail(customer.email) : null;
-      const phoneVerifiedAt = phoneTarget && (await consumeVerificationToken(client, { channel: "whatsapp", target: phoneTarget, token: req.body?.phoneVerificationToken })) ? new Date() : null;
-      if (!phoneVerifiedAt) return { kind: "verification_required", field: "phone" };
+      const hasPhoneToken = Boolean(String(req.body?.phoneVerificationToken || "").trim());
+      let phoneVerifiedAt = phoneTarget && hasPhoneToken && (await consumeVerificationToken(client, { channel: "whatsapp", target: phoneTarget, token: req.body?.phoneVerificationToken })) ? new Date() : null;
+      if (!phoneVerifiedAt) {
+        if (!isReseller) return { kind: "verification_required", field: "phone" };
+        // If reseller explicitly configured mandatory OTP, enforce it; otherwise allow optional.
+        let requireResellerOtp = false;
+        try {
+          const otpSetting = await client.query("SELECT value FROM app_settings WHERE key='reseller_require_whatsapp_otp' LIMIT 1");
+          requireResellerOtp = ["true", "1", "yes"].includes(String(otpSetting.rows?.[0]?.value || "").toLowerCase());
+        } catch (_) {}
+        if (requireResellerOtp) return { kind: "verification_required", field: "phone" };
+      }
       let emailVerifiedAt = null;
       if (emailTarget) {
-        emailVerifiedAt = (await consumeVerificationToken(client, { channel: "email", target: emailTarget, token: req.body?.emailVerificationToken })) ? new Date() : null;
-        if (!emailVerifiedAt) return { kind: "verification_required", field: "email" };
+        const hasEmailToken = Boolean(String(req.body?.emailVerificationToken || "").trim());
+        if (hasEmailToken) {
+          emailVerifiedAt = (await consumeVerificationToken(client, { channel: "email", target: emailTarget, token: req.body?.emailVerificationToken })) ? new Date() : null;
+          if (!emailVerifiedAt) return { kind: "verification_required", field: "email" };
+        } else if (!isReseller) {
+          return { kind: "verification_required", field: "email" };
+        }
+      }
+
+      // Per-reseller allowed PPPoE packages & wholesale rate enforcement
+      let resellerWholesaleCharge = Number(packageDefinition.price || 0);
+      if (isReseller) {
+        const tenantContextMod = require("../services/tenantContext");
+        const pkgTenantId = tenantContextMod.parseValidTenantId(req.tenantId ?? tenantContextMod.getTenantContext()?.tenantId ?? tenantContextMod.getCurrentTenantId());
+        const allowedPkgSvc = require("../services/resellerAllowedPackagesService");
+        const pricing = await allowedPkgSvc.resolveResellerPppoePackagePricing(client.query.bind(client), {
+          tenantId: pkgTenantId,
+          resellerId: req.auth.resellerId,
+          popId: selectedPop.id,
+          packageDef: packageDefinition
+        });
+        if (!pricing.allowed) {
+          return { kind: "package_not_allowed", code: pricing.code, message: pricing.message };
+        }
+        resellerWholesaleCharge = Number(pricing.wholesalePrice);
       }
 
 
@@ -595,11 +628,11 @@ async function createCustomer(req, res) {
       );
       if (!inserted.rows.length) throw new Error("Customer insert did not return the created record.");
       let billing = null;
-      if (isReseller) {
+      if (isReseller && resellerWholesaleCharge > 0) {
         billing = await resellerFinanceService.chargeCustomer(client, {
           resellerId: req.auth.resellerId,
           customerId: inserted.rows[0].id,
-          amount: packageDefinition.price,
+          amount: resellerWholesaleCharge.toFixed(2),
           idempotencyKey: 'reseller-customer-initial:' + String(inserted.rows[0].id),
           description: 'Initial activation for customer ' + customer.username,
           actorUserId: req.auth.resellerId
@@ -608,9 +641,12 @@ async function createCustomer(req, res) {
       const popMeta = (selectedPop.reseller_id || (selectedPop.name && selectedPop.name !== 'FAZ Main (Direct)'))
         ? { popName: selectedPop.name, resellerId: selectedPop.reseller_id || null }
         : null;
-      return { kind: "created", inserted: inserted.rows[0], billing, popMeta };
+      return { kind: "created", inserted: inserted.rows[0], billing, resellerWholesaleCharge, popMeta };
     });
 
+    if (creation.kind === "package_not_allowed") {
+      return res.status(403).json({ success: false, code: creation.code || "PACKAGE_NOT_ALLOWED_FOR_RESELLER", message: creation.message });
+    }
     if (creation.kind === "invalid_zone") {
       return res.status(400).json({ success: false, message: "Selected Zone / Area does not exist." });
     }
@@ -752,8 +788,8 @@ async function createCustomer(req, res) {
     // (NEVER DR 1000 Cash which would double-count cash alongside the reseller top-up).
     const tenantContext = require("../services/tenantContext");
     const createTenantId = tenantContext.parseValidTenantId(req.tenantId ?? inserted.rows[0].tenant_id ?? tenantContext.getCurrentTenantId());
-    if (isReseller && Number(customer.monthlyBill) > 0 && createTenantId) {
-      const amount = Number(customer.monthlyBill);
+    if (isReseller && Number(creation.resellerWholesaleCharge || 0) > 0 && createTenantId) {
+      const amount = Number(creation.resellerWholesaleCharge);
       const billingMode = String(creation.billing?.billingMode || "prepaid").toLowerCase() === "postpaid" ? "postpaid" : "prepaid";
       const sourceId = "reseller-customer-initial:" + customerId;
       void require("../services/invoiceService").issueInvoiceSafe({ tenantId: createTenantId, customer: { ...inserted.rows[0], id: customerId, tenant_id: createTenantId }, amount, paidAmount: amount, sourceType: "transaction", sourceId });

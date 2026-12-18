@@ -22,6 +22,7 @@ function handleError(res, error, operation) {
   console.error('[Reseller Portal] ' + operation + ' failed:', error);
   return res.status(error.statusCode || 503).json({
     success: false,
+    ...(error.statusCode && error.code ? { code: error.code } : {}),
     message: error.statusCode ? error.message : 'Reseller portal data is temporarily unavailable.'
   });
 }
@@ -139,9 +140,13 @@ async function listCustomers(req, res) {
   }
 }
 
+const allowedPackagesService = require('../services/resellerAllowedPackagesService');
+
 async function packages(req, res) {
   try {
     // Read-only catalog: do not open MikroTik connections while rendering the form.
+    const resellerId = Number(req.auth?.resellerId);
+    const tid = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId ?? tenantContext.getCurrentTenantId());
     const result = await db.query(`SELECT id, plan_name AS name,
       COALESCE(profile_name, plan_name) AS profile_name, price, duration_months
       FROM packages
@@ -151,10 +156,30 @@ async function packages(req, res) {
         AND LOWER(COALESCE(profile_name, plan_name, '')) NOT LIKE 'internal%'
         AND LOWER(COALESCE(profile_name, plan_name, '')) NOT LIKE 'system%'
       ORDER BY plan_name ASC, id ASC`);
-    return res.json({ success: true, packages: result.rows.map(row => ({
-      id: String(row.id), name: row.name, profileName: row.profile_name,
-      price: Number(row.price || 0), durationMonths: Number(row.duration_months || 1)
-    })) });
+    const rows = result.rows || [];
+    const allowedInfo = resellerId && tid
+      ? await allowedPackagesService.getResellerAllowedPackages(db.query.bind(db), { tenantId: tid, resellerId }).catch(() => null)
+      : null;
+    const allowedMap = allowedInfo && Array.isArray(allowedInfo.pppoe)
+      ? new Map(allowedInfo.pppoe.map(item => [String(item.id), item]))
+      : null;
+
+    const list = [];
+    for (const row of rows) {
+      const rule = allowedMap ? allowedMap.get(String(row.id)) : null;
+      if (allowedInfo && allowedInfo.hasCustomPppoe && (!rule || rule.is_enabled !== true)) continue;
+      const retail = Number(row.price || 0);
+      const wholesale = rule ? Number(rule.effective_wholesale_price ?? retail) : retail;
+      list.push({
+        id: String(row.id),
+        name: row.name,
+        profileName: row.profile_name,
+        price: retail,
+        wholesalePrice: wholesale,
+        durationMonths: Number(row.duration_months || 1)
+      });
+    }
+    return res.json({ success: true, packages: list });
   } catch (error) { return handleError(res, error, 'Package catalog'); }
 }
 async function createCustomer(req, res) {
@@ -255,8 +280,20 @@ async function renewCustomer(req, res) {
         if (!dateMatch) throw Object.assign(new Error('The previous renewal charge is missing its expiration record.'), { statusCode:409, code:'RENEWAL_REPLAY_INCOMPLETE' });
         return { kind:'renewal', customer, expirationDate:dateMatch[1], billing:{ replayed:true, ledgerEntryId:String(existing.existing.id), billingMode:existing.existing.account_type==='wallet'?'prepaid':'postpaid' } };
       }
-      const price = Number(customer.charge || 0);
-      if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('This customer has no positive package price configured.'), { statusCode:409, code:'ZERO_PACKAGE_PRICE' });
+      const retailPrice = Number(customer.charge || 0);
+      if (!Number.isFinite(retailPrice) || retailPrice <= 0) throw Object.assign(new Error('This customer has no positive package price configured.'), { statusCode:409, code:'ZERO_PACKAGE_PRICE' });
+      const pricingTenantId = tenantContext.parseValidTenantId(customer.tenant_id ?? req.tenantId ?? tenantContext.getTenantContext()?.tenantId ?? tenantContext.getCurrentTenantId());
+      const pricing = await allowedPackagesService.resolveResellerPppoePackagePricing(client.query.bind(client), {
+        tenantId: pricingTenantId,
+        resellerId,
+        popId: customer.pop_id,
+        packageDef: { name: customer.package_name, profileName: customer.router_profile || customer.profile, price: retailPrice }
+      });
+      if (!pricing.allowed) {
+        throw Object.assign(new Error(pricing.message), { statusCode: 403, code: pricing.code || 'PACKAGE_NOT_ALLOWED_FOR_RESELLER' });
+      }
+      const price = Number(pricing.wholesalePrice);
+      if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('This customer has no positive chargeable wholesale price configured.'), { statusCode:409, code:'ZERO_PACKAGE_PRICE' });
       const expirationDate = customerController.nextBillingExpiryDate(customer.expiration_date, customer.billing_cycle, customer.billing_duration_days);
       const billingInput = {
         resellerId, customerId:customer.id, amount:String(price.toFixed(2)), idempotencyKey,
@@ -265,6 +302,7 @@ async function renewCustomer(req, res) {
       };
       const prepared = await resellerFinanceService.prepareCustomerCharge(client, billingInput);
       const billing = await resellerFinanceService.postCustomerCharge(client, billingInput, prepared);
+      billing.amount = price;
       // Record the renewal in the shared payment history so Customer 360's
       // Record of Payment shows it like any other cash renewal. The trx_id
       // derives from the idempotency key, so a replayed request can never
@@ -495,10 +533,208 @@ async function downloadReceiptPdf(req, res) {
   return customerController.downloadTransactionReceiptPdf(req, res);
 }
 
+async function listZones(req, res) {
+  try {
+    const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+    const resellerId = Number(req.auth?.resellerId);
+    if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+    if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+    const popIds = resellerPopIds(req);
+    const popFilter = req.query?.pop_id ? Number(req.query.pop_id) : null;
+    if (popFilter && !popIds.includes(popFilter)) return res.json({ success: true, zones: [] });
+    const params = popFilter ? [tenantId, [popFilter]] : [tenantId, popIds];
+    const result = await db.query(
+      `SELECT z.id, z.pop_id, z.name, z.code, p.name AS pop_name
+       FROM public.zones z
+       INNER JOIN public.pops p ON p.id=z.pop_id AND p.tenant_id=z.tenant_id
+       WHERE z.tenant_id=$1 AND z.is_active=TRUE AND z.pop_id=ANY($2::bigint[])
+       ORDER BY LOWER(z.name) ASC, z.id ASC`,
+      params
+    );
+    return res.json({ success: true, zones: result.rows || [] });
+  } catch (error) {
+    return handleError(res, error, 'List reseller zones');
+  }
+}
+
+async function updateCustomerContact(req, res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const key = customerKey(req.params.id);
+  const resellerId = Number(req.auth?.resellerId);
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!key) return res.status(400).json({ success: false, message: 'Customer identifier is required.' });
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+
+  const body = req.body || {};
+  const hasOwn = k => Object.prototype.hasOwnProperty.call(body, k);
+  try {
+    const popIds = resellerPopIds(req);
+    const found = await db.query(
+      `SELECT c.id, c.full_name, c.phone, c.email, c.installation_address, c.zone_id, c.area_zone, c.pop_id
+       FROM customers c
+       INNER JOIN pops p ON p.id=c.pop_id
+       WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1))
+         AND c.pop_id=ANY($2::bigint[])
+         AND p.reseller_id=$3
+         AND c.tenant_id=$4
+       LIMIT 1`,
+      [key, popIds, resellerId, tenantId]
+    );
+    const current = found.rows?.[0];
+    if (!current) return res.status(404).json({ success: false, message: 'Customer not found.' });
+
+    const fullName = (hasOwn('full_name') || hasOwn('fullName')) ? String(body.full_name ?? body.fullName ?? '').trim().slice(0, 200) : current.full_name;
+    const phone = hasOwn('phone') ? String(body.phone || '').trim().slice(0, 40) : current.phone;
+    const email = hasOwn('email') ? String(body.email || '').trim().slice(0, 254) : (current.email || '');
+    const address = (hasOwn('installation_address') || hasOwn('installationAddress') || hasOwn('address'))
+      ? String(body.installation_address ?? body.installationAddress ?? body.address ?? '').trim().slice(0, 1000)
+      : (current.installation_address || '');
+    let zoneId = current.zone_id ?? null;
+    let areaZone = (hasOwn('area_zone') || hasOwn('areaZone'))
+      ? String(body.area_zone ?? body.areaZone ?? '').trim().slice(0, 150)
+      : (current.area_zone || '');
+
+    if (!fullName) return res.status(400).json({ success: false, message: 'Full name is required.' });
+    if (!phone) return res.status(400).json({ success: false, message: 'Phone number is required.' });
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+
+    if (hasOwn('zone_id') || hasOwn('zoneId')) {
+      const rawZ = body.zone_id !== undefined ? body.zone_id : body.zoneId;
+      if (rawZ === null || String(rawZ).trim() === '') {
+        zoneId = null;
+      } else {
+        const parsedZ = Number(rawZ);
+        if (!Number.isSafeInteger(parsedZ) || parsedZ < 1) return res.status(400).json({ success: false, message: 'Invalid zone_id.' });
+        const zRes = await db.query('SELECT id, name FROM public.zones WHERE id=$1 AND tenant_id=$2 AND pop_id=ANY($3::bigint[]) LIMIT 1', [parsedZ, tenantId, popIds]);
+        if (!zRes.rows?.length) return res.status(400).json({ success: false, message: 'Selected zone is not assigned to your POPs.' });
+        zoneId = zRes.rows[0].id;
+        if (!hasOwn('area_zone') && !hasOwn('areaZone')) areaZone = String(zRes.rows[0].name || '').slice(0, 150);
+      }
+    }
+
+    if (phone !== current.phone) {
+      const dup = await db.query('SELECT id FROM customers WHERE id<>$1 AND phone=$2 AND tenant_id=$3 LIMIT 1', [current.id, phone, tenantId]);
+      if (dup.rows?.length) {
+        return res.status(409).json({ success: false, message: 'This phone number or username is already registered.' });
+      }
+    }
+
+    const updated = await db.query(
+      `UPDATE customers
+       SET full_name=$1, phone=$2, email=$3, installation_address=$4, zone_id=$5, area_zone=$6, updated_at=NOW()
+       WHERE id=$7 AND pop_id=ANY($8::bigint[]) AND tenant_id=$9
+       RETURNING id, full_name, username, phone, email, installation_address, zone_id, area_zone, pop_id`,
+      [fullName, phone, email || null, address || null, zoneId, areaZone || null, current.id, popIds, tenantId]
+    );
+    return res.json({ success: true, customer: updated.rows[0], message: 'Customer contact details updated.' });
+  } catch (error) {
+    return handleError(res, error, 'Update customer contact');
+  }
+}
+
+async function kickCustomerSession(req, res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const key = customerKey(req.params.id);
+  const resellerId = Number(req.auth?.resellerId);
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!key) return res.status(400).json({ success: false, message: 'Customer identifier is required.' });
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+
+  try {
+    const popIds = resellerPopIds(req);
+    const found = await db.query(
+      `SELECT c.id, c.username, c.router_id, c.pop_id
+       FROM customers c
+       INNER JOIN pops p ON p.id=c.pop_id
+       WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1))
+         AND c.pop_id=ANY($2::bigint[])
+         AND p.reseller_id=$3
+         AND c.tenant_id=$4
+       LIMIT 1`,
+      [key, popIds, resellerId, tenantId]
+    );
+    const customer = found.rows?.[0];
+    if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
+
+    const router = await customerController.getCustomerRouterService(customer);
+    const result = await router.kickActiveUser(customer.username);
+    return res.json({
+      success: true,
+      username: customer.username,
+      kicked: Boolean(result !== false),
+      message: 'Session disconnect command sent for ' + customer.username + '. Their router will reconnect shortly.'
+    });
+  } catch (error) {
+    return handleError(res, error, 'Kick customer session');
+  }
+}
+
+async function walletLedger(req, res) {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const resellerId = Number(req.auth?.resellerId);
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+  try {
+    const billingAccount = await ensureBillingAccount(resellerId);
+    const [financeData, topupRequests] = await Promise.all([
+      resellerFinanceService.inspect(resellerId),
+      resellerFinanceService.listTopupRequests({ tenantId, resellerId })
+    ]);
+    return res.json({
+      success: true,
+      billingAccount,
+      ledgerEntries: financeData?.ledgerEntries || [],
+      settlements: financeData?.settlements || [],
+      topupRequests
+    });
+  } catch (error) {
+    return handleError(res, error, 'Reseller wallet ledger');
+  }
+}
+
+async function listTopupRequests(req, res) {
+  const resellerId = Number(req.auth?.resellerId);
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+  try {
+    const requests = await resellerFinanceService.listTopupRequests({ tenantId, resellerId });
+    return res.set('Cache-Control', 'no-store').json({ success: true, requests });
+  } catch (error) {
+    return handleError(res, error, 'List reseller top-up requests');
+  }
+}
+
+async function createTopupRequest(req, res) {
+  const resellerId = Number(req.auth?.resellerId);
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!Number.isSafeInteger(resellerId) || resellerId < 1) return res.status(403).json({ success: false, message: 'Verified reseller identity is required.' });
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+  try {
+    const b = req.body || {};
+    const request = await resellerFinanceService.createTopupRequest({
+      tenantId,
+      resellerId,
+      amount: b.amount,
+      paymentMethod: b.payment_method ?? b.paymentMethod,
+      referenceCode: b.reference_code ?? b.referenceCode ?? b.externalReference,
+      notes: b.notes,
+      requestType: b.request_type ?? b.requestType
+    });
+    return res.status(201).json({ success: true, request, message: 'Top-up request submitted. An administrator will verify and credit your account shortly.' });
+  } catch (error) {
+    return handleError(res, error, 'Create reseller top-up request');
+  }
+}
+
 module.exports = {
   overview,
   renderDashboard,
   listCustomers,
+  listZones,
   packages,
   createCustomer,
   getCustomer,
@@ -506,6 +742,11 @@ module.exports = {
   liveSession,
   paymentHistory,
   updateCustomerPassword,
+  updateCustomerContact,
+  kickCustomerSession,
+  walletLedger,
+  listTopupRequests,
+  createTopupRequest,
   forbidCustomerDelete,
   oltDevices,
   downloadInvoicePdf,

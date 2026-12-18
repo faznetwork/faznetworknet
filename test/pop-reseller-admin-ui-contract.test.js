@@ -27,7 +27,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-zones-phase1-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-phase2-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -167,7 +167,7 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-zones-phase1-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-phase2-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
@@ -460,12 +460,15 @@ test('Reseller workspace typography loads Bengali fonts and uses JetBrains Mono 
   assert.ok(invite.includes('brand-name-text'));
 });
 
-test('Reseller Add Customer form matches admin parity: auto-serial, email, OLT, quick duration, live columns', () => {
+test('Reseller Add Customer form is modern and clutter-free: auto-serial, email, zones, wholesale rate, quick duration, live columns', () => {
   const view = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-customers.ejs'), 'utf8');
   assert.ok(view.includes('id="newCustomerEmail"'));
   assert.ok(view.includes('id="resellerEmailVerifyBtn"'));
   assert.ok(view.includes('id="resellerEmailVerifyBox"'));
-  assert.ok(view.includes('id="newCustomerOltDevice"'));
+  assert.ok(view.includes('id="newCustomerZone"'));
+  assert.ok(!view.includes('id="newCustomerOltDevice"'), 'Phase 2 removes unused OLT selector clutter');
+  assert.ok(!view.includes('id="newCustomerHotspot"'), 'Phase 2 removes unused Hotspot read-only box');
+  assert.ok(!view.includes('id="newCustomerPppoeServer"'), 'Phase 2 removes unused PPPoE server read-only box');
   assert.ok(view.includes('id="resellerQuickDuration"'));
   assert.ok(view.includes('data-months="1"'));
   assert.ok(view.includes('data-months="12"'));
@@ -476,12 +479,11 @@ test('Reseller Add Customer form matches admin parity: auto-serial, email, OLT, 
   assert.ok(view.includes('id="customerFilterPills"'));
   assert.ok(view.includes('<th>IP</th><th>MAC</th><th>Uptime</th>'));
   assert.ok(view.includes('colspan="10"'));
-  assert.ok(view.includes('id="newCustomerHotspot"'));
-  assert.ok(view.includes('id="newCustomerPppoeServer"'));
   assert.ok(!view.includes('name="routerId"'));
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'reseller-customers.js'), 'utf8');
   assert.ok(js.includes("api+'/next-username'"));
-  assert.ok(js.includes("api+'/olt-devices'"));
+  assert.ok(js.includes("api+'/zones'"));
+  assert.ok(js.includes('wholesalePrice'));
   assert.ok(js.includes('resellerEmailVerification'));
   assert.ok(js.includes('emailVerificationToken'));
   assert.ok(js.includes('renderFilterPills'));
@@ -489,16 +491,18 @@ test('Reseller Add Customer form matches admin parity: auto-serial, email, OLT, 
   assert.ok(js.includes('validityPill'));
   assert.ok(js.includes('liveCache'));
   assert.ok(js.includes("invoice/pdf"));
-  assert.ok(js.includes('Inherit from Package Profile'));
   assert.ok(!js.includes("String(pop.pppoe_ip_pool||'').trim())"));
   const routes = fs.readFileSync(path.join(__dirname, '..', 'routes', 'resellerPortalRoutes.js'), 'utf8');
   assert.ok(routes.includes("router.get('/next-username'"));
+  assert.ok(routes.includes("router.get('/zones'"));
   assert.ok(routes.includes("router.get('/olt-devices'"));
   assert.ok(routes.includes("router.get('/customers/:id/invoice/pdf'"));
   assert.ok(routes.includes("router.get('/customers/:id/payments/:txId/receipt/pdf'"));
   const profile = fs.readFileSync(path.join(__dirname, '..', 'views', 'reseller-customer-profile.ejs'), 'utf8');
   assert.ok(profile.includes('id="liveDetails"'));
   assert.ok(profile.includes('id="renewProfileCustomer"'));
+  assert.ok(profile.includes('id="kickProfileCustomer"'));
+  assert.ok(profile.includes('id="resellerEditContactForm"'));
   assert.ok(profile.includes('id="profileInvoicePdf"'));
   assert.ok(profile.includes('<th>Receipt</th>'));
   assert.ok(profile.includes('receipt/pdf'));

@@ -6,6 +6,7 @@
     pops: [],
     zones: [],
     resellers: [],
+    topupRequests: [],
     ipPools: [],
     pppoeServers: [],
     oltDevices: [],
@@ -459,8 +460,11 @@
 
   function popModalHtml() {
     const resellerOptions = state.resellers
-      .filter(function (r) { return r.status === 'active'; })
-      .map(function (r) { return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + ' — ' + escapeHtml(r.email || r.username || '') + '</option>'; })
+      .filter(function (r) { return r.status === 'active' || String(r.invite_status || '').toLowerCase() === 'pending'; })
+      .map(function (r) {
+        const suffix = r.status !== 'active' ? ' (Pending Invite)' : '';
+        return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.name) + ' — ' + escapeHtml(r.email || r.username || '') + suffix + '</option>';
+      })
       .join('');
 
     return '<div class="modal fade" id="fprPopModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">' +
@@ -608,44 +612,523 @@
     }
   }
 
+  function showInviteLinkModal(inviteUrl, resellerName, whatsappSent) {
+    let modal = document.getElementById('fprInviteLinkModal');
+    if (!modal) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = '<div class="modal fade" id="fprInviteLinkModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+        '<div class="modal-header"><h5 class="modal-title fw-bold"><i class="bi bi-link-45deg text-success me-1"></i>Reseller Invitation Ready</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+        '<div class="modal-body">' +
+          '<p class="small text-muted mb-2" id="fprInviteLinkSub"></p>' +
+          '<div class="input-group"><input type="text" class="form-control font-monospace small" id="fprInviteLinkInput" readonly><button type="button" class="btn btn-success" id="fprInviteLinkCopyBtn"><i class="bi bi-clipboard me-1"></i>Copy Link</button></div>' +
+          '<div class="small text-muted mt-2">Share this one-time link with the reseller so they can set their password and activate immediately.</div>' +
+        '</div>' +
+        '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Done</button></div>' +
+      '</div></div></div>';
+      document.body.appendChild(wrap.firstChild);
+      modal = document.getElementById('fprInviteLinkModal');
+    }
+    const input = modal.querySelector('#fprInviteLinkInput');
+    const sub = modal.querySelector('#fprInviteLinkSub');
+    const copyBtn = modal.querySelector('#fprInviteLinkCopyBtn');
+    if (input) input.value = String(inviteUrl || '');
+    if (sub) {
+      sub.textContent = 'Invitation link for ' + (resellerName || 'reseller') + (whatsappSent ? ' (sent via WhatsApp & email queued).' : ' (email queued — copy & share directly anytime).');
+    }
+    if (copyBtn) {
+      copyBtn.onclick = function () {
+        const val = input ? input.value : '';
+        if (!val) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(function () { showToast('Invite link copied to clipboard.', 'success'); }).catch(function () { input.select(); });
+        } else {
+          input.select();
+        }
+      };
+    }
+    modalInstance('fprInviteLinkModal').show();
+  }
+
+  function renderPendingTopupRequestsHtml() {
+    const pending = (state.topupRequests || []).filter(function (req) { return String(req.status || '').toLowerCase() === 'pending'; });
+    if (!pending.length) return '';
+    const rows = pending.map(function (r) {
+      const typePill = r.request_type === 'receivable_settlement'
+        ? '<span class="fpr-pill fpr-pill--reseller">Postpaid Settlement</span>'
+        : '<span class="fpr-pill fpr-pill--own">Wallet Top-Up</span>';
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(r.reseller_name || ('Reseller #' + r.reseller_id)) + '</strong><div class="small fpr-muted">' + escapeHtml(r.reseller_phone || r.reseller_email || '') + '</div></td>' +
+        '<td>' + typePill + '</td>' +
+        '<td class="fw-bold text-success">' + formatMoney(r.amount, 'fixed') + '</td>' +
+        '<td><div>' + escapeHtml(r.payment_method || '—') + '</div><div class="small font-monospace fpr-muted">' + escapeHtml(r.reference_code || 'No TxID') + '</div></td>' +
+        '<td class="small fpr-muted">' + escapeHtml(r.notes || '—') + '</td>' +
+        '<td><div class="fpr-actions">' +
+          '<button type="button" class="btn btn-sm btn-success" data-action="approve-topup-req" data-id="' + escapeHtml(r.id) + '"><i class="bi bi-check2 me-1"></i>Approve &amp; Credit</button>' +
+          '<button type="button" class="btn btn-sm btn-outline-danger" data-action="reject-topup-req" data-id="' + escapeHtml(r.id) + '"><i class="bi bi-x-lg me-1"></i>Reject</button>' +
+        '</div></td></tr>';
+    }).join('');
+    return '<section class="fpr-card mb-4 border-warning-subtle"><div class="fpr-card-head bg-warning-subtle">' +
+      '<div class="fw-semibold text-warning-emphasis"><i class="bi bi-bell-fill me-2"></i>Pending Reseller Top-Up Requests (' + pending.length + ')</div>' +
+      '<span class="small text-warning-emphasis">Approve to immediately credit wallet / settle receivable &amp; post GL</span>' +
+    '</div><div class="table-responsive"><table class="table table-hover fpr-table"><thead><tr><th>Reseller</th><th>Type</th><th>Amount</th><th>Method &amp; Ref</th><th>Notes</th><th class="text-end">Action</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>';
+  }
+
   function renderResellerAccess(section, error) {
+    ['#fprResellerModal', '#fprDirectResellerModal', '#fprWalletTopupModal', '#fprSettlementModal', '#fprResetPwdModal', '#fprResellerDetailDrawer'].forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (el) {
+        const m = window.bootstrap && window.bootstrap.Modal && window.bootstrap.Modal.getInstance(el);
+        if (m) m.dispose();
+        const o = window.bootstrap && window.bootstrap.Offcanvas && window.bootstrap.Offcanvas.getInstance(el);
+        if (o) o.dispose();
+        el.remove();
+      });
+    });
+
+    const activeCount = state.resellers.filter(function (r) { return String(r.status || '').toLowerCase() === 'active'; }).length;
+    const pendingInvites = state.resellers.filter(function (r) { return String(r.invite_status || '').toLowerCase() === 'pending'; }).length;
+    const pendingTopups = (state.topupRequests || []).filter(function (r) { return String(r.status || '').toLowerCase() === 'pending'; }).length;
+
     const rows = state.resellers.map(function (reseller) {
       const pops = Array.isArray(reseller.assigned_pops) ? reseller.assigned_pops : [];
       const badges = pops.length ? pops.map(function (pop) { return '<span class="fpr-badge">' + escapeHtml(pop.name) + '</span>'; }).join('') : '<span class="small fpr-muted">No POP assigned</span>';
       const status = String(reseller.invite_status || 'inactive').toLowerCase();
-      const resend = reseller.status !== 'active' ? '<button type="button" class="btn btn-sm btn-outline-primary" data-action="resend-invite" data-id="' + escapeHtml(reseller.id) + '">Resend Invite</button>' : '';
+      const isPostpaid = String(reseller.billing_mode || 'prepaid').toLowerCase() === 'postpaid';
+      const billingCell = isPostpaid
+        ? '<div><span class="fpr-pill fpr-pill--reseller">Postpaid</span></div><div class="small mt-1">Due: <strong>' + formatMoney(reseller.receivable_balance, 'fixed') + '</strong></div><div class="small fpr-muted">Limit: ' + formatMoney(reseller.credit_limit, 'fixed') + '</div>'
+        : '<div><span class="fpr-pill fpr-pill--own">Prepaid</span></div><div class="small mt-1">Wallet: <strong class="text-success">' + formatMoney(reseller.wallet_balance, 'fixed') + '</strong></div>';
+      const financeBtn = isPostpaid
+        ? '<button type="button" class="btn btn-sm btn-outline-primary" data-action="receivable-settlement" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-cash-coin me-1"></i>Settle</button>'
+        : '<button type="button" class="btn btn-sm btn-outline-success" data-action="wallet-topup" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-wallet2 me-1"></i>Top-up</button>';
+      const resend = reseller.status !== 'active' ? '<button type="button" class="btn btn-sm btn-outline-primary" data-action="resend-invite" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '"><i class="bi bi-link-45deg me-1"></i>Resend / Link</button>' : '';
       const cancel = (status === 'pending' || status === 'expired') ? '<button type="button" class="btn btn-sm btn-outline-danger" data-action="cancel-invite" data-id="' + escapeHtml(reseller.id) + '">Cancel Invite</button>' : '';
-      const resetPwdBtn = '<button type="button" class="btn btn-sm btn-outline-secondary" data-action="reset-reseller-password" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '" data-email="' + escapeHtml(reseller.email || '') + '"><i class="bi bi-key me-1"></i>Reset Password</button>';
-      const deleteBtn = '<button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-reseller" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '"><i class="bi bi-trash3 me-1"></i>Delete</button>';
-      return '<tr><td><span class="fw-semibold">' + escapeHtml(reseller.name) + '</span><div class="small fpr-muted">#' + escapeHtml(reseller.id) + '</div></td>' +
-        '<td><div>' + escapeHtml(reseller.email || reseller.username || '—') + '</div><div class="small fpr-muted">' + escapeHtml(reseller.phone || '') + '</div></td>' +
-        '<td><div class="fpr-badges">' + badges + '</div></td><td>' + statusPill(status) + '</td>' +
-        '<td><div class="fpr-actions"><button type="button" class="btn btn-sm btn-outline-success" data-action="wallet-topup" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-wallet2 me-1"></i>Top-up Wallet</button>' + resetPwdBtn + resend + cancel + statusButton(reseller.status, reseller.id, 'reseller', status === 'pending' || status === 'expired') + deleteBtn + '</div></td></tr>';
+      const deleteBtn = '<button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-reseller" data-id="' + escapeHtml(reseller.id) + '" data-name="' + escapeHtml(reseller.name) + '" title="Delete reseller"><i class="bi bi-trash3"></i></button>';
+      const topupBadge = Number(reseller.pending_topup_count || 0) > 0 ? ' <span class="badge rounded-pill text-bg-warning">' + Number(reseller.pending_topup_count) + ' req</span>' : '';
+      return '<tr>' +
+        '<td><button type="button" class="fpr-pop-link" data-action="manage-reseller" data-id="' + escapeHtml(reseller.id) + '">' + escapeHtml(reseller.name) + '</button>' + topupBadge +
+          '<div class="small fpr-muted">' + escapeHtml(reseller.email || reseller.username || '—') + (reseller.phone ? ' · ' + escapeHtml(reseller.phone) : '') + '</div></td>' +
+        '<td>' + billingCell + '</td>' +
+        '<td><div class="fpr-badges">' + badges + '</div></td>' +
+        '<td><span class="badge rounded-pill text-bg-light border text-dark">' + Number(reseller.customer_count || 0).toLocaleString('en-BD') + '</span></td>' +
+        '<td>' + statusPill(status) + '</td>' +
+        '<td><div class="fpr-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="manage-reseller" data-id="' + escapeHtml(reseller.id) + '"><i class="bi bi-sliders me-1"></i>Manage</button>' +
+          financeBtn + resend + cancel +
+          statusButton(reseller.status, reseller.id, 'reseller', status === 'pending' || status === 'expired') +
+          deleteBtn +
+        '</div></td></tr>';
     }).join('');
+
     section.innerHTML = sharedStyles() +
-      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Access &amp; Invitations</div><h1 class="h4 fw-bold mb-1">Reseller Accounts &amp; Access</h1><p class="text-muted small mb-0">Review reseller access, assigned POPs and invitation lifecycle.</p></div>' +
-      '<button class="btn btn-success" type="button" data-action="new-reseller"><i class="bi bi-person-plus me-2"></i>Invite Reseller</button></div>' +
+      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Partner Management</div><h1 class="h4 fw-bold mb-1">Reseller Accounts &amp; Access</h1><p class="text-muted small mb-0">Create or invite resellers, manage prepaid/postpaid billing, approve top-up requests, and configure per-reseller wholesale rates.</p></div>' +
+      '<div class="d-flex flex-wrap gap-2">' +
+        '<button class="btn btn-success" type="button" data-action="direct-create-reseller"><i class="bi bi-person-check-fill me-2"></i>Add Reseller (Direct)</button>' +
+        '<button class="btn btn-outline-success" type="button" data-action="new-reseller"><i class="bi bi-envelope-paper me-2"></i>Invite via Link</button>' +
+      '</div></div>' +
       (error ? errorBanner(error) : '') +
+      '<div class="fpr-kpis">' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Resellers</div><div class="fpr-kpi-value">' + state.resellers.length.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--indigo"><i class="bi bi-people"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Active Partners</div><div class="fpr-kpi-value">' + activeCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--emerald"><i class="bi bi-person-check"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Pending Invites</div><div class="fpr-kpi-value">' + pendingInvites.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--teal"><i class="bi bi-hourglass-split"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Top-Up Requests</div><div class="fpr-kpi-value">' + pendingTopups.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-wallet2"></i></div></article>' +
+      '</div>' +
+      renderPendingTopupRequestsHtml() +
       '<section class="fpr-card"><div class="fpr-card-head"><div class="fw-semibold">Reseller Directory</div><button class="btn btn-sm btn-outline-secondary" type="button" data-action="refresh-resellers"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>' +
-      '<div class="table-responsive"><table class="table table-hover fpr-table"><thead><tr><th>Name</th><th>Email / Login ID &amp; Phone</th><th>Assigned POPs</th><th>Invite Status</th><th class="text-end">Actions</th></tr></thead><tbody>' +
-      (rows || '<tr><td colspan="5" class="text-center text-muted py-4">No reseller accounts found.</td></tr>') +
-      '</tbody></table></div></section>' + resellerModalHtml() + walletTopupModalHtml() + resetResellerPasswordModalHtml();
+      '<div class="table-responsive"><table class="table table-hover fpr-table"><thead><tr><th>Reseller</th><th>Billing &amp; Balance</th><th>Assigned POPs</th><th>Customers</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="6" class="text-center text-muted py-5">No reseller accounts yet. Click <strong>Add Reseller (Direct)</strong> or <strong>Invite via Link</strong> to get started.</td></tr>') +
+      '</tbody></table></div></section>' +
+      resellerModalHtml() +
+      directCreateResellerModalHtml() +
+      walletTopupModalHtml() +
+      settlementModalHtml() +
+      resetResellerPasswordModalHtml() +
+      resellerDetailDrawerHtml();
     bindSection(section, 'reseller');
   }
 
+  function directCreateResellerModalHtml() {
+    const eligible = state.pops.filter(function (pop) {
+      return pop.status === 'active' && pop.reseller_id == null && !isDirectPop(pop) && Number(pop.customer_count || 0) === 0;
+    });
+    return '<div class="modal fade" id="fprDirectResellerModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">' +
+      '<form id="fprDirectResellerForm" novalidate><div class="modal-header"><h5 class="modal-title fw-bold">Add Reseller (Direct Active Account)</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+      '<div class="modal-body"><div id="fprDirectResellerError"></div>' +
+        '<div class="row g-3">' +
+          '<div class="col-12 col-md-6"><label class="form-label">Full Name <span class="text-danger">*</span></label><input class="form-control" name="name" maxlength="100" required placeholder="e.g. Rahim Telecom"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label">Phone Number <span class="text-danger">*</span></label><input class="form-control" name="phone" maxlength="40" required placeholder="017XXXXXXXX"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label">Email <span class="text-muted fw-normal">(Optional if username set)</span></label><input class="form-control" type="email" name="email" maxlength="254" placeholder="partner@example.com"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label">Login Username <span class="text-muted fw-normal">(Optional if email set)</span></label><input class="form-control" name="username" maxlength="50" placeholder="e.g. rahim_pop"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label">Password (8+ chars) <span class="text-danger">*</span></label><input class="form-control" type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="Min 8 characters"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label">Billing Mode</label><select class="form-select" name="billing_mode" id="fprDirectBillingMode"><option value="prepaid">Prepaid Wallet</option><option value="postpaid">Postpaid (Credit Limit)</option></select></div>' +
+          '<div class="col-12 col-md-6 d-none" id="fprDirectCreditLimitWrap"><label class="form-label">Postpaid Credit Limit (৳)</label><input class="form-control" type="number" name="credit_limit" min="0" step="0.01" value="0"></div>' +
+          '<div class="col-12"><label class="form-label">Assign Existing Unassigned POP(s) <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="assigned_pop_ids" id="fprDirectPops" multiple size="3">' +
+            eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
+          '</select></div>' +
+          '<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprDirectAutoPop" name="auto_create_pop" checked><label class="form-check-label" for="fprDirectAutoPop">Auto-create an active Reseller POP if no POP is selected above</label></div></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprDirectResellerSave">Create Active Reseller</button></div>' +
+      '</form></div></div></div>';
+  }
+
+  function settlementModalHtml() {
+    return '<div class="modal fade" id="fprSettlementModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+      '<form id="fprSettlementForm" novalidate><div class="modal-header"><h5 class="modal-title fw-bold">Record Postpaid Receivable Settlement</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+      '<div class="modal-body"><div id="fprSettlementError" aria-live="polite"></div><div id="fprSettlementAccount" class="small text-secondary mb-3"></div><input type="hidden" name="resellerId"><input type="hidden" name="idempotencyKey">' +
+        '<div class="mb-3"><label class="form-label">Settlement Amount (BDT) *</label><input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></div>' +
+        '<div class="mb-3"><label class="form-label">Payment Method *</label><select class="form-select" name="paymentProvider" required><option value="Bank">Bank</option><option value="bKash">bKash</option><option value="Nagad">Nagad</option><option value="Cash">Cash</option></select></div>' +
+        '<div class="mb-3"><label class="form-label">TxID / Reference</label><input class="form-control" name="externalReference" maxlength="120"></div>' +
+        '<div class="mb-2"><label class="form-label">Notes</label><textarea class="form-control" name="notes" rows="2" maxlength="2000"></textarea></div>' +
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary" id="fprSettlementSubmit">Post Settlement (CR 1100)</button></div>' +
+      '</form></div></div></div>';
+  }
+
+  function resellerDetailDrawerHtml() {
+    return '<div class="offcanvas offcanvas-end" tabindex="-1" id="fprResellerDetailDrawer" style="width:min(780px,96vw)" aria-labelledby="fprResellerDetailTitle">' +
+      '<div class="offcanvas-header border-bottom bg-light-subtle">' +
+        '<div><div class="small text-success fw-semibold text-uppercase">Reseller Workspace</div><h5 class="offcanvas-title fw-bold mb-0" id="fprResellerDetailTitle">Manage Reseller</h5></div>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>' +
+      '</div>' +
+      '<div class="offcanvas-body" id="fprResellerDetailBody"><div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2"></span>Loading reseller details…</div></div>' +
+    '</div>';
+  }
+
+  async function openResellerDetail(resellerId, activeTab) {
+    const drawerEl = document.getElementById('fprResellerDetailDrawer');
+    const titleEl = document.getElementById('fprResellerDetailTitle');
+    const bodyEl = document.getElementById('fprResellerDetailBody');
+    if (!drawerEl || !bodyEl) return;
+    const reseller = state.resellers.find(function (r) { return String(r.id) === String(resellerId); });
+    if (!reseller) return;
+    const tab = activeTab || 'profile';
+    titleEl.textContent = reseller.name || ('Reseller #' + resellerId);
+    bodyEl.innerHTML = '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2"></span>Loading profile, wallet ledger &amp; allowed packages…</div>';
+    if (window.bootstrap && window.bootstrap.Offcanvas) {
+      window.bootstrap.Offcanvas.getOrCreateInstance(drawerEl).show();
+    }
+    try {
+      const results = await Promise.all([
+        apiRequest('/admin/reseller-finance/accounts/' + encodeURIComponent(resellerId)).catch(function () { return null; }),
+        apiRequest('/resellers/' + encodeURIComponent(resellerId) + '/allowed-packages').catch(function () { return null; }),
+        apiRequest('/admin/reseller-finance/topup-requests?resellerId=' + encodeURIComponent(resellerId)).catch(function () { return { requests: [] }; })
+      ]);
+      const finance = results[0] || {};
+      const account = finance.account || {};
+      const ledger = Array.isArray(finance.ledgerEntries) ? finance.ledgerEntries : [];
+      const pkgData = results[1] || { pppoe: [], hotspot: [] };
+      const topups = Array.isArray(results[2] && results[2].requests) ? results[2].requests : [];
+      renderResellerDetailBody(bodyEl, reseller, account, ledger, pkgData, topups, tab);
+    } catch (error) {
+      bodyEl.innerHTML = errorBanner(error.message || 'Unable to load reseller details.');
+    }
+  }
+
+  function renderResellerDetailBody(bodyEl, reseller, account, ledger, pkgData, topups, tab) {
+    const isPostpaid = String(account.billing_mode || reseller.billing_mode || 'prepaid').toLowerCase() === 'postpaid';
+    const pops = Array.isArray(reseller.assigned_pops) ? reseller.assigned_pops : [];
+    const tabsHtml =
+      '<div class="fpr-tabs mb-3" role="tablist">' +
+        '<button type="button" class="fpr-tab' + (tab === 'profile' ? ' active' : '') + '" data-rd-tab="profile"><i class="bi bi-person-vcard"></i>Profile &amp; Access</button>' +
+        '<button type="button" class="fpr-tab' + (tab === 'billing' ? ' active' : '') + '" data-rd-tab="billing"><i class="bi bi-wallet2"></i>Wallet &amp; Billing</button>' +
+        '<button type="button" class="fpr-tab' + (tab === 'packages' ? ' active' : '') + '" data-rd-tab="packages"><i class="bi bi-box-seam"></i>Allowed Packages &amp; Rates</button>' +
+      '</div>';
+
+    const profilePane =
+      '<div class="fpr-rd-pane' + (tab === 'profile' ? '' : ' d-none') + '" data-rd-pane="profile">' +
+        '<form id="fprEditResellerForm" novalidate>' +
+          '<input type="hidden" name="id" value="' + escapeHtml(reseller.id) + '">' +
+          '<div id="fprEditResellerError"></div>' +
+          '<div class="row g-3">' +
+            '<div class="col-md-6"><label class="form-label">Name *</label><input class="form-control" name="name" value="' + escapeHtml(reseller.name || '') + '" maxlength="100" required></div>' +
+            '<div class="col-md-6"><label class="form-label">Phone *</label><input class="form-control" name="phone" value="' + escapeHtml(reseller.phone || '') + '" maxlength="40" required></div>' +
+            '<div class="col-md-6"><label class="form-label">Email</label><input class="form-control" type="email" name="email" value="' + escapeHtml(reseller.email || '') + '" maxlength="254"></div>' +
+            '<div class="col-md-6"><label class="form-label">Username</label><input class="form-control" name="username" value="' + escapeHtml(reseller.username || '') + '" maxlength="50"></div>' +
+          '</div>' +
+          '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="fprDrawerResetPwdBtn"><i class="bi bi-key me-1"></i>Reset Password</button>' +
+            '<button type="button" class="btn btn-success" id="fprEditResellerSaveBtn">Save Profile</button>' +
+          '</div>' +
+        '</form>' +
+        '<hr class="my-4">' +
+        '<div><div class="small fw-semibold text-uppercase text-muted mb-2">Assigned POPs (' + pops.length + ')</div>' +
+          '<div class="d-flex flex-wrap gap-2">' + (pops.length ? pops.map(function (p) { return '<span class="fpr-badge">' + escapeHtml(p.name) + '</span>'; }).join('') : '<span class="small text-muted">No POP assigned yet. Assign a POP from POP &amp; Zone Management.</span>') + '</div></div>' +
+      '</div>';
+
+    const ledgerRows = ledger.length
+      ? ledger.slice(0, 40).map(function (entry) {
+          const isCredit = ['wallet_topup', 'receivable_settlement'].includes(String(entry.entry_type || ''));
+          return '<tr><td class="small text-nowrap">' + escapeHtml(entry.created_at ? new Date(entry.created_at).toLocaleString() : '—') + '</td>' +
+            '<td><span class="badge rounded-pill ' + (isCredit ? 'text-bg-success' : 'text-bg-secondary') + '">' + escapeHtml(entry.entry_type || '') + '</span></td>' +
+            '<td class="fw-semibold ' + (isCredit ? 'text-success' : 'text-danger') + '">' + (isCredit ? '+' : '-') + formatMoney(entry.amount, 'fixed') + '</td>' +
+            '<td class="small">' + escapeHtml(entry.description || '—') + '</td></tr>';
+        }).join('')
+      : '<tr><td colspan="4" class="text-center text-muted py-3">No ledger entries recorded yet.</td></tr>';
+
+    const billingPane =
+      '<div class="fpr-rd-pane' + (tab === 'billing' ? '' : ' d-none') + '" data-rd-pane="billing">' +
+        '<div class="row g-2 mb-3">' +
+          '<div class="col-4"><div class="fpr-stat-mini"><small>Mode</small><strong class="text-capitalize">' + escapeHtml(account.billing_mode || 'prepaid') + '</strong></div></div>' +
+          '<div class="col-4"><div class="fpr-stat-mini"><small>' + (isPostpaid ? 'Receivable Due' : 'Wallet Balance') + '</small><strong class="' + (isPostpaid ? 'text-danger' : 'text-success') + '">' + formatMoney(isPostpaid ? account.receivable_balance : account.wallet_balance, 'fixed') + '</strong></div></div>' +
+          '<div class="col-4"><div class="fpr-stat-mini"><small>Credit Limit</small><strong>' + formatMoney(account.credit_limit, 'fixed') + '</strong></div></div>' +
+        '</div>' +
+        '<div class="d-flex flex-wrap gap-2 mb-3">' +
+          (isPostpaid
+            ? '<button type="button" class="btn btn-sm btn-primary" id="fprDrawerSettleBtn"><i class="bi bi-cash-coin me-1"></i>Record Receivable Settlement</button>'
+            : '<button type="button" class="btn btn-sm btn-success" id="fprDrawerTopupBtn"><i class="bi bi-wallet2 me-1"></i>Top-up Wallet</button>') +
+        '</div>' +
+        '<div class="border rounded-3 p-3 bg-light-subtle mb-3">' +
+          '<div class="small fw-semibold text-uppercase text-muted mb-2">Billing Mode &amp; Credit Limit</div>' +
+          '<div id="fprBillingModeError"></div>' +
+          '<form id="fprBillingModeForm" class="row g-2 align-items-end" novalidate>' +
+            '<div class="col-md-4"><label class="form-label small mb-1">Billing Mode</label><select class="form-select form-select-sm" name="billing_mode" id="fprDrawerBillingMode">' +
+              '<option value="prepaid"' + (!isPostpaid ? ' selected' : '') + '>Prepaid Wallet</option>' +
+              '<option value="postpaid"' + (isPostpaid ? ' selected' : '') + '>Postpaid Credit</option>' +
+            '</select></div>' +
+            '<div class="col-md-4"><label class="form-label small mb-1">Postpaid Credit Limit (৳)</label><input class="form-control form-control-sm" type="number" name="credit_limit" min="0" step="0.01" value="' + escapeHtml(account.credit_limit || 0) + '"></div>' +
+            '<div class="col-md-4"><button type="button" class="btn btn-sm btn-success w-100" id="fprBillingModeSaveBtn">Save Billing Mode</button></div>' +
+          '</form>' +
+        '</div>' +
+        '<h6 class="fw-bold mb-2">Wallet Ledger &amp; History</h6>' +
+        '<div class="table-responsive border rounded-3"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th>Date</th><th>Type</th><th>Amount</th><th>Description</th></tr></thead><tbody>' + ledgerRows + '</tbody></table></div>' +
+      '</div>';
+
+    const pppoeRows = (pkgData.pppoe || []).map(function (p) {
+      return '<tr data-pkg-row="pppoe" data-pkg-key="' + escapeHtml(p.package_key) + '">' +
+        '<td><input type="checkbox" class="form-check-input fpr-pkg-enabled"' + (p.is_enabled ? ' checked' : '') + '></td>' +
+        '<td><strong>' + escapeHtml(p.display_name) + '</strong><div class="small fpr-muted font-monospace">' + escapeHtml(p.package_key) + '</div></td>' +
+        '<td>' + formatMoney(p.retail_price, 'fixed') + '</td>' +
+        '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm fpr-pkg-wholesale" placeholder="Auto (' + escapeHtml(p.effective_wholesale_price) + ')" value="' + (p.wholesale_price != null ? escapeHtml(p.wholesale_price) : '') + '"></td>' +
+      '</tr>';
+    }).join('');
+
+    const hotspotRows = (pkgData.hotspot || []).map(function (p) {
+      return '<tr data-pkg-row="hotspot" data-pkg-key="' + escapeHtml(p.package_key) + '">' +
+        '<td><input type="checkbox" class="form-check-input fpr-pkg-enabled"' + (p.is_enabled ? ' checked' : '') + '></td>' +
+        '<td><strong>' + escapeHtml(p.display_name) + '</strong></td>' +
+        '<td>' + formatMoney(p.retail_price, 'fixed') + '</td>' +
+        '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm fpr-pkg-wholesale" placeholder="Auto (' + escapeHtml(p.effective_wholesale_price) + ')" value="' + (p.wholesale_price != null ? escapeHtml(p.wholesale_price) : '') + '"></td>' +
+      '</tr>';
+    }).join('');
+
+    const packagesPane =
+      '<div class="fpr-rd-pane' + (tab === 'packages' ? '' : ' d-none') + '" data-rd-pane="packages">' +
+        '<form id="fprAllowedPackagesForm" novalidate>' +
+          '<div id="fprAllowedPkgError"></div>' +
+          '<p class="small text-muted mb-3">Toggle which packages this reseller can sell and optionally set a custom wholesale price (leave blank to inherit POP commission % / retail price).</p>' +
+          '<h6 class="fw-bold mb-2">PPPoE Broadband Packages</h6>' +
+          '<div class="table-responsive border rounded-3 mb-3"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th style="width:46px">Allow</th><th>Package</th><th>Retail</th><th style="width:165px">Wholesale Rate (৳)</th></tr></thead><tbody>' +
+            (pppoeRows || '<tr><td colspan="4" class="text-center text-muted py-3">No PPPoE packages configured.</td></tr>') +
+          '</tbody></table></div>' +
+          '<h6 class="fw-bold mb-2">Hotspot Profiles</h6>' +
+          '<div class="table-responsive border rounded-3 mb-3"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th style="width:46px">Allow</th><th>Profile</th><th>Retail</th><th style="width:165px">Wholesale Rate (৳)</th></tr></thead><tbody>' +
+            (hotspotRows || '<tr><td colspan="4" class="text-center text-muted py-3">No Hotspot profiles configured.</td></tr>') +
+          '</tbody></table></div>' +
+          '<div class="d-flex justify-content-end"><button type="button" class="btn btn-success" id="fprAllowedPkgSaveBtn">Save Package Rates</button></div>' +
+        '</form>' +
+      '</div>';
+
+    bodyEl.innerHTML = tabsHtml + profilePane + billingPane + packagesPane;
+
+    bodyEl.querySelectorAll('[data-rd-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const next = btn.dataset.rdTab;
+        bodyEl.querySelectorAll('[data-rd-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.rdTab === next); });
+        bodyEl.querySelectorAll('[data-rd-pane]').forEach(function (p) { p.classList.toggle('d-none', p.dataset.rdPane !== next); });
+      });
+    });
+
+    // Wire Profile Edit with FazDirtySave.attach
+    const editForm = bodyEl.querySelector('#fprEditResellerForm');
+    const editBtn = bodyEl.querySelector('#fprEditResellerSaveBtn');
+    const saveProfile = async function () {
+      const err = bodyEl.querySelector('#fprEditResellerError');
+      if (err) err.innerHTML = '';
+      const payload = {
+        name: String(editForm.elements.name.value || '').trim(),
+        phone: String(editForm.elements.phone.value || '').trim(),
+        email: String(editForm.elements.email.value || '').trim(),
+        username: String(editForm.elements.username.value || '').trim()
+      };
+      try {
+        await apiRequest('/resellers/' + encodeURIComponent(reseller.id), { method: 'PUT', body: payload });
+        showToast('Reseller profile updated.', 'success');
+        await window.loadResellerAccess();
+      } catch (e) {
+        if (err) err.innerHTML = errorBanner(e.message || 'Unable to update reseller.');
+        showToast(e.message || 'Unable to update reseller.', 'danger');
+        throw e;
+      }
+    };
+    if (window.FazDirtySave && editForm && editBtn) {
+      const api = window.FazDirtySave.attach({ container: editForm, button: editBtn, mode: 'edit', onSave: saveProfile });
+      if (api) api.refreshBaseline();
+    } else if (editBtn) {
+      editBtn.onclick = function () { saveProfile().catch(function () {}); };
+    }
+
+    const resetBtn = bodyEl.querySelector('#fprDrawerResetPwdBtn');
+    if (resetBtn) resetBtn.onclick = function () { openResetPasswordModal(reseller.id, reseller.name, reseller.email || ''); };
+    const topupBtn = bodyEl.querySelector('#fprDrawerTopupBtn');
+    if (topupBtn) topupBtn.onclick = function () { openWalletTopupModal(reseller.id).catch(function (e) { showToast(e.message, 'danger'); }); };
+    const settleBtn = bodyEl.querySelector('#fprDrawerSettleBtn');
+    if (settleBtn) settleBtn.onclick = function () { openSettlementModal(reseller.id).catch(function (e) { showToast(e.message, 'danger'); }); };
+
+    // Wire Billing Mode & Credit Limit with FazDirtySave.attach
+    const modeForm = bodyEl.querySelector('#fprBillingModeForm');
+    const modeBtn = bodyEl.querySelector('#fprBillingModeSaveBtn');
+    const saveBillingMode = async function () {
+      const err = bodyEl.querySelector('#fprBillingModeError');
+      if (err) err.innerHTML = '';
+      const billingMode = modeForm.elements.billing_mode.value;
+      const creditLimit = modeForm.elements.credit_limit.value;
+      try {
+        const resp = await apiRequest('/admin/reseller-finance/accounts/' + encodeURIComponent(reseller.id) + '/billing-mode', {
+          method: 'PATCH',
+          body: { billingMode: billingMode, creditLimit: creditLimit }
+        });
+        showToast(resp.message || 'Billing mode updated.', 'success');
+        await window.loadResellerAccess();
+        await openResellerDetail(reseller.id, 'billing');
+      } catch (e) {
+        if (err) err.innerHTML = errorBanner(e.message || 'Unable to update billing mode.');
+        showToast(e.message || 'Unable to update billing mode.', 'danger');
+        throw e;
+      }
+    };
+    if (window.FazDirtySave && modeForm && modeBtn) {
+      const api = window.FazDirtySave.attach({ container: modeForm, button: modeBtn, mode: 'edit', onSave: saveBillingMode });
+      if (api) api.refreshBaseline();
+    } else if (modeBtn) {
+      modeBtn.onclick = function () { saveBillingMode().catch(function () {}); };
+    }
+
+    // Wire Allowed Packages & Wholesale Rates with FazDirtySave.attach
+    const pkgForm = bodyEl.querySelector('#fprAllowedPackagesForm');
+    const pkgBtn = bodyEl.querySelector('#fprAllowedPkgSaveBtn');
+    const savePackages = async function () {
+      const err = bodyEl.querySelector('#fprAllowedPkgError');
+      if (err) err.innerHTML = '';
+      const items = Array.from(pkgForm.querySelectorAll('tr[data-pkg-row]')).map(function (tr) {
+        const wp = tr.querySelector('.fpr-pkg-wholesale')?.value;
+        return {
+          service_type: tr.dataset.pkgRow,
+          package_key: tr.dataset.pkgKey,
+          is_enabled: Boolean(tr.querySelector('.fpr-pkg-enabled')?.checked),
+          wholesale_price: wp !== '' && wp != null ? wp : null
+        };
+      });
+      try {
+        const resp = await apiRequest('/resellers/' + encodeURIComponent(reseller.id) + '/allowed-packages', {
+          method: 'PUT',
+          body: { items: items }
+        });
+        showToast(resp.message || 'Allowed packages & wholesale rates saved.', 'success');
+      } catch (e) {
+        if (err) err.innerHTML = errorBanner(e.message || 'Unable to save allowed packages.');
+        showToast(e.message || 'Unable to save allowed packages.', 'danger');
+        throw e;
+      }
+    };
+    if (window.FazDirtySave && pkgForm && pkgBtn) {
+      const api = window.FazDirtySave.attach({ container: pkgForm, button: pkgBtn, mode: 'edit', onSave: savePackages });
+      if (api) api.refreshBaseline();
+    } else if (pkgBtn) {
+      pkgBtn.onclick = function () { savePackages().catch(function () {}); };
+    }
+  }
+
+  async function openSettlementModal(resellerId) {
+    const form = document.getElementById('fprSettlementForm');
+    if (!form) throw new Error('Settlement form is unavailable.');
+    form.reset();
+    form.elements.resellerId.value = String(resellerId);
+    form.elements.idempotencyKey.value = newIdempotencyKey();
+    form.querySelector('#fprSettlementError').innerHTML = '';
+    const result = await apiRequest('/admin/reseller-finance/accounts/' + encodeURIComponent(resellerId), { method: 'GET' });
+    const account = result.account || null;
+    if (!account || account.billing_mode !== 'postpaid') throw new Error('Receivable settlement applies only to postpaid reseller accounts.');
+    form.querySelector('#fprSettlementAccount').textContent = 'Postpaid account · Outstanding due: ' + formatMoney(account.receivable_balance, 'fixed') + ' · Credit limit: ' + formatMoney(account.credit_limit, 'fixed');
+    modalInstance('fprSettlementModal').show();
+  }
+
+  document.addEventListener('submit', async function (event) {
+    const form = event.target;
+    if (!form) return;
+    if (form.id === 'fprDirectResellerForm') {
+      event.preventDefault();
+      const submitBtn = form.querySelector('#fprDirectResellerSave');
+      const errHost = form.querySelector('#fprDirectResellerError');
+      if (errHost) errHost.innerHTML = '';
+      const payload = {
+        name: String(form.elements.name.value || '').trim(),
+        phone: String(form.elements.phone.value || '').trim(),
+        email: String(form.elements.email.value || '').trim(),
+        username: String(form.elements.username.value || '').trim(),
+        password: String(form.elements.password.value || ''),
+        billing_mode: form.elements.billing_mode.value,
+        credit_limit: form.elements.credit_limit ? form.elements.credit_limit.value : 0,
+        assigned_pop_ids: Array.from(form.querySelector('#fprDirectPops').selectedOptions).map(function (o) { return Number(o.value); }),
+        auto_create_pop: Boolean(form.elements.auto_create_pop && form.elements.auto_create_pop.checked)
+      };
+      const run = async function () {
+        const resp = await apiRequest('/resellers/direct-create', { method: 'POST', body: payload });
+        closeModal('fprDirectResellerModal');
+        showToast(resp.message || 'Active reseller created.', 'success');
+        await window.loadResellerAccess();
+      };
+      try {
+        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(submitBtn, run, { busyLabel: 'Creating…' });
+        else await run();
+      } catch (e) {
+        if (errHost) errHost.innerHTML = errorBanner(e.message || 'Unable to create reseller.');
+        showToast(e.message || 'Unable to create reseller.', 'danger');
+      }
+      return;
+    }
+    if (form.id === 'fprSettlementForm') {
+      event.preventDefault();
+      const submitBtn = form.querySelector('#fprSettlementSubmit');
+      const errHost = form.querySelector('#fprSettlementError');
+      if (errHost) errHost.innerHTML = '';
+      const payload = {
+        amount: String(form.elements.amount.value || '').trim(),
+        paymentProvider: form.elements.paymentProvider.value,
+        externalReference: String(form.elements.externalReference.value || '').trim(),
+        notes: String(form.elements.notes.value || '').trim()
+      };
+      const run = async function () {
+        const resp = await apiRequest('/admin/reseller-finance/accounts/' + encodeURIComponent(form.elements.resellerId.value) + '/receivable-settlements', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': form.elements.idempotencyKey.value },
+          body: payload
+        });
+        closeModal('fprSettlementModal');
+        showToast(resp.message || 'Postpaid receivable settlement posted.', 'success');
+        await window.loadResellerAccess();
+      };
+      try {
+        if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(submitBtn, run, { busyLabel: 'Posting…' });
+        else await run();
+      } catch (e) {
+        if (errHost) errHost.innerHTML = errorBanner(e.message || 'Settlement failed.');
+        showToast(e.message || 'Settlement failed.', 'danger');
+      }
+    }
+  });
+
   function resellerModalHtml() {
     const eligible = state.pops.filter(function (pop) {
-      return pop.status === 'active' && pop.reseller_id == null && Number(pop.customer_count || 0) === 0;
+      return pop.status === 'active' && pop.reseller_id == null && !isDirectPop(pop) && Number(pop.customer_count || 0) === 0;
     });
     return '<div class="modal fade" id="fprResellerModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
-      '<form id="fprResellerForm"><div class="modal-header"><h5 class="modal-title fw-bold">Invite Reseller</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+      '<form id="fprResellerForm"><div class="modal-header"><h5 class="modal-title fw-bold">Invite Reseller via Link</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprResellerFormError"></div><div class="mb-3"><label class="form-label">Name *</label><input class="form-control" name="name" maxlength="100" required></div>' +
       '<div class="mb-3"><label class="form-label">Email *</label><input class="form-control" type="email" name="email" maxlength="254" required></div>' +
       '<div class="mb-3"><label class="form-label">Phone *</label><input class="form-control" name="phone" maxlength="40" required></div>' +
-      '<div class="mb-2"><label class="form-label">Assign POP(s)</label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops" multiple size="5">' +
+      '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprInviteWhatsapp" name="send_whatsapp" checked><label class="form-check-label small" for="fprInviteWhatsapp">Also send invite link via WhatsApp (when connected)</label></div></div>' +
+      '<div class="mb-2"><label class="form-label">Assign POP(s)</label><select class="form-select" name="assigned_pop_ids" id="fprInvitePops" multiple size="4">' +
       eligible.map(function (pop) { return '<option value="' + escapeHtml(pop.id) + '">' + escapeHtml(pop.name) + (pop.area_zone ? ' — ' + escapeHtml(pop.area_zone) : '') + '</option>'; }).join('') +
-      '</select><div class="form-text">Only eligible unassigned POPs can be attached to an invitation. If none are available, leave this empty and assign a reseller-owned POP after the account is created.</div></div></div>' +
-      '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprResellerSave">Queue Invitation</button></div></form></div></div></div>';
+      '</select><div class="form-text">A 1-click copyable invite link is always returned immediately after saving.</div></div></div>' +
+      '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="fprResellerSave">Create &amp; Copy Invite Link</button></div></form></div></div></div>';
   }
 
   function walletTopupModalHtml() {
@@ -883,16 +1366,56 @@
             : await run();
         }
         if (action === 'new-reseller') return openResellerModal();
+        if (action === 'direct-create-reseller') {
+          const dForm = document.getElementById('fprDirectResellerForm');
+          if (dForm) {
+            dForm.reset();
+            dForm.querySelector('#fprDirectResellerError').innerHTML = '';
+            const modeSel = dForm.querySelector('#fprDirectBillingMode');
+            const limitWrap = dForm.querySelector('#fprDirectCreditLimitWrap');
+            if (modeSel && limitWrap) {
+              limitWrap.classList.toggle('d-none', modeSel.value !== 'postpaid');
+              modeSel.onchange = function () { limitWrap.classList.toggle('d-none', modeSel.value !== 'postpaid'); };
+            }
+            modalInstance('fprDirectResellerModal').show();
+          }
+          return;
+        }
+        if (action === 'manage-reseller') return await openResellerDetail(id, 'profile');
         if (action === 'wallet-topup') return await openWalletTopupModal(id);
+        if (action === 'receivable-settlement') return await openSettlementModal(id);
+        if (action === 'approve-topup-req') {
+          if (!window.confirm('Approve this top-up request and immediately credit the reseller account & GL?')) return;
+          const run = async function () {
+            const resp = await apiRequest('/admin/reseller-finance/topup-requests/' + encodeURIComponent(id) + '/approve', { method: 'POST', body: {} });
+            showToast(resp.message || 'Top-up request approved.', 'success');
+            await window.loadResellerAccess();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Approving…' })
+            : await run();
+        }
+        if (action === 'reject-topup-req') {
+          if (!window.confirm('Reject this top-up request?')) return;
+          const run = async function () {
+            const resp = await apiRequest('/admin/reseller-finance/topup-requests/' + encodeURIComponent(id) + '/reject', { method: 'POST', body: {} });
+            showToast(resp.message || 'Top-up request rejected.', 'success');
+            await window.loadResellerAccess();
+          };
+          return window.FazDirtySave && window.FazDirtySave.runAction
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Rejecting…' })
+            : await run();
+        }
         if (action === 'refresh-pops') return window.loadPopManagement();
         if (action === 'refresh-resellers') return window.loadResellerAccess();
         if (action === 'toggle-pop') return await toggleRecord('pop', id, button.dataset.status, button);
         if (action === 'toggle-reseller') return await toggleRecord('reseller', id, button.dataset.status, button);
         if (action === 'resend-invite') {
-          if (!window.confirm('Send a replacement invitation? The previous invitation link will be invalidated.')) return;
+          if (!window.confirm('Generate a fresh invitation link? The previous invitation link will be invalidated.')) return;
           const run = async function () {
-            await apiRequest('/resellers/' + encodeURIComponent(id) + '/resend-invite', { method: 'POST', body: {} });
+            const resp = await apiRequest('/resellers/' + encodeURIComponent(id) + '/resend-invite', { method: 'POST', body: {} });
             await window.loadResellerAccess();
+            if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, button.dataset.name || ('Reseller #' + id), resp.whatsappSent);
           };
           return window.FazDirtySave && window.FazDirtySave.runAction
             ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Sending…' })
@@ -1235,11 +1758,13 @@
         name: String(data.get('name') || '').trim(),
         email: String(data.get('email') || '').trim(),
         phone: String(data.get('phone') || '').trim(),
+        send_whatsapp: Boolean(form.querySelector('#fprInviteWhatsapp')?.checked),
         assigned_pop_ids: Array.from(form.querySelector('#fprInvitePops').selectedOptions).map(function (option) { return Number(option.value); })
       };
-      await apiRequest('/resellers/invite', { method: 'POST', body: payload });
+      const resp = await apiRequest('/resellers/invite', { method: 'POST', body: payload });
       closeModal('fprResellerModal');
       await window.loadResellerAccess();
+      if (resp && resp.inviteUrl) showInviteLinkModal(resp.inviteUrl, payload.name, resp.whatsappSent);
     } catch (error) {
       if (errorHost) errorHost.innerHTML = errorBanner(error.message || 'Unable to save changes.');
       showToast(error.message || 'Unable to save changes.', 'danger');
@@ -1582,11 +2107,16 @@
 
   async function loadResellerAccess() {
     const section = rootView('view-reseller-accounts', 'Reseller Accounts & Access');
-    section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading reseller and POP data…</div>';
+    section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading reseller accounts, balances &amp; top-up requests…</div>';
     try {
-      const results = await Promise.all([apiRequest('/resellers'), apiRequest('/pops')]);
+      const results = await Promise.all([
+        apiRequest('/resellers'),
+        apiRequest('/pops'),
+        apiRequest('/admin/reseller-finance/topup-requests?status=pending').catch(function () { return { requests: [] }; })
+      ]);
       state.resellers = Array.isArray(results[0].resellers) ? results[0].resellers : [];
       state.pops = Array.isArray(results[1].pops) ? results[1].pops : [];
+      state.topupRequests = Array.isArray(results[2] && results[2].requests) ? results[2].requests : [];
       renderResellerAccess(section, '');
     } catch (error) {
       renderResellerAccess(section, error.message || 'Unable to load reseller data.');

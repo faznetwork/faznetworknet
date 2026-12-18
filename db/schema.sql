@@ -2340,3 +2340,41 @@ BEGIN
     ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN hotspot_server SET DEFAULT 'all';
   END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS reseller_allowed_packages (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL,
+  reseller_id INTEGER NOT NULL,
+  service_type VARCHAR(16) NOT NULL CHECK (service_type IN ('pppoe', 'hotspot')),
+  package_key VARCHAR(120) NOT NULL,
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  wholesale_price NUMERIC(14,2) NULL CHECK (wholesale_price IS NULL OR wholesale_price >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reseller_allowed_packages_key
+  ON reseller_allowed_packages (tenant_id, reseller_id, service_type, LOWER(package_key));
+CREATE INDEX IF NOT EXISTS idx_reseller_allowed_packages_lookup
+  ON reseller_allowed_packages (tenant_id, reseller_id, service_type, is_enabled);
+
+CREATE TABLE IF NOT EXISTS reseller_topup_requests (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL,
+  reseller_id INTEGER NOT NULL,
+  request_type VARCHAR(24) NOT NULL DEFAULT 'wallet_topup' CHECK (request_type IN ('wallet_topup', 'receivable_settlement')),
+  amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  payment_method VARCHAR(60) NOT NULL,
+  reference_code VARCHAR(120) NULL,
+  notes TEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  admin_note TEXT NULL,
+  reviewed_by VARCHAR(100) NULL,
+  reviewed_at TIMESTAMPTZ NULL,
+  ledger_entry_id BIGINT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_reseller_topup_requests_tenant_status
+  ON reseller_topup_requests (tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reseller_topup_requests_reseller
+  ON reseller_topup_requests (tenant_id, reseller_id, created_at DESC);

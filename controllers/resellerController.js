@@ -16,6 +16,12 @@ async function list(req,res){
       r.updated_at,
       COUNT(DISTINCT p.id)::int AS pop_count,
       COUNT(DISTINCT c.id)::int AS customer_count,
+      COALESCE(ba.billing_mode,'prepaid') AS billing_mode,
+      COALESCE(ba.wallet_balance,0)::numeric(14,2) AS wallet_balance,
+      COALESCE(ba.receivable_balance,0)::numeric(14,2) AS receivable_balance,
+      COALESCE(ba.credit_limit,0)::numeric(14,2) AS credit_limit,
+      COALESCE(ba.account_status,'active') AS billing_account_status,
+      COALESCE(tr_counts.pending_topup_count,0)::int AS pending_topup_count,
       COALESCE(
         jsonb_agg(
           DISTINCT jsonb_build_object('id',p.id,'name',p.name)
@@ -31,8 +37,14 @@ async function list(req,res){
     FROM resellers r
     LEFT JOIN pops p ON p.reseller_id=r.id
     LEFT JOIN customers c ON c.pop_id=p.id
+    LEFT JOIN public.reseller_billing_accounts ba ON ba.reseller_id=r.id
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int AS pending_topup_count
+      FROM public.reseller_topup_requests tr
+      WHERE tr.reseller_id=r.id AND tr.status='pending'
+    ) tr_counts ON TRUE
     WHERE r.deleted_at IS NULL
-    GROUP BY r.id
+    GROUP BY r.id, ba.id, tr_counts.pending_topup_count
     ORDER BY r.name ASC,r.id ASC`
   );
   return res.json({success:true,resellers:r.rows});
@@ -41,17 +53,30 @@ async function list(req,res){
 }
 async function update(req,res){
  const id=validId(req.params.id);if(!id)return res.status(400).json({success:false,message:'Invalid reseller ID.'});
- const b=req.body||{},d={};for(const k of ['name','username','phone'])if(Object.prototype.hasOwnProperty.call(b,k))d[k]=String(b[k]||'').trim();
+ const b=req.body||{},d={};
+ for(const k of ['name','username','email','phone','status'])if(Object.prototype.hasOwnProperty.call(b,k))d[k]=String(b[k]||'').trim();
  const keys=Object.keys(d);if(!keys.length)return res.status(400).json({success:false,message:'Provide at least one profile/contact field.'});
  if(d.name!==undefined&&(!d.name||d.name.length>100))return res.status(400).json({success:false,message:'Name is required and limited to 100 characters.'});
- if(d.username!==undefined&&!/^[A-Za-z0-9._-]{3,50}$/.test(d.username))return res.status(400).json({success:false,message:'Username must be 3-50 valid characters.'});
+ if(d.username!==undefined){
+  if(d.username===''){d.username=null;}
+  else if(!/^[A-Za-z0-9._-]{3,50}$/.test(d.username))return res.status(400).json({success:false,message:'Username must be 3-50 valid characters.'});
+ }
+ if(d.email!==undefined){
+  if(d.email===''){d.email=null;}
+  else if(d.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email))return res.status(400).json({success:false,message:'Enter a valid email address.'});
+  else d.email=d.email.toLowerCase();
+ }
  if(d.phone!==undefined&&(!d.phone||d.phone.length>40))return res.status(400).json({success:false,message:'Phone is required and limited to 40 characters.'});
+ if(d.status!==undefined){
+  d.status=d.status.toLowerCase();
+  if(!['active','inactive'].includes(d.status))return res.status(400).json({success:false,message:'Status must be active or inactive.'});
+ }
  try{
-  const cols={name:'name',username:'username',phone:'phone'},values=keys.map(k=>d[k]),sets=keys.map((k,i)=>cols[k]+'=$'+(i+1));values.push(id);
-  const r=await db.query('UPDATE resellers SET '+sets.join(',')+',updated_at=NOW() WHERE id=$'+values.length+' AND deleted_at IS NULL RETURNING id,name,username,phone,status,updated_at',values);
+  const cols={name:'name',username:'username',email:'email',phone:'phone',status:'status'},values=keys.map(k=>d[k]),sets=keys.map((k,i)=>cols[k]+'=$'+(i+1));values.push(id);
+  const r=await db.query('UPDATE resellers SET '+sets.join(',')+',updated_at=NOW() WHERE id=$'+values.length+' AND deleted_at IS NULL RETURNING id,name,email,username,phone,status,updated_at',values);
   if(!r.rows.length)return res.status(404).json({success:false,message:'Reseller not found.'});
   return res.json({success:true,reseller:r.rows[0]});
- }catch(e){if(e.code==='23505')return res.status(409).json({success:false,message:'This reseller username is already in use.'});return fail(res,e,'Update');}
+ }catch(e){if(e.code==='23505')return res.status(409).json({success:false,message:'This reseller email or username is already in use.'});return fail(res,e,'Update');}
 }
 async function updateStatus(req,res){
  const id=validId(req.params.id),status=String(req.body?.status||'').toLowerCase();
@@ -214,4 +239,26 @@ async function deleteReseller(req,res){
  }catch(e){return fail(res,e,'Delete');}
 }
 
-module.exports={list,update,updateStatus,adminResetPassword,deleteReseller};
+const allowedPackagesService=require('../services/resellerAllowedPackagesService');
+
+async function getAllowedPackages(req,res){
+ const id=validId(req.params.id);if(!id)return res.status(400).json({success:false,message:'Invalid reseller ID.'});
+ const tid=tenantContext.parseValidTenantId(req.tenantId??req.tenant?.id??tenantContext.getTenantContext()?.tenantId);
+ if(!tid)return res.status(400).json({success:false,message:'Valid tenant context is required.'});
+ try{
+  const data=await allowedPackagesService.getResellerAllowedPackages(db.query.bind(db),{tenantId:tid,resellerId:id});
+  return res.set('Cache-Control','no-store').json({success:true,...data});
+ }catch(e){return fail(res,e,'Get allowed packages');}
+}
+
+async function saveAllowedPackages(req,res){
+ const id=validId(req.params.id);if(!id)return res.status(400).json({success:false,message:'Invalid reseller ID.'});
+ const tid=tenantContext.parseValidTenantId(req.tenantId??req.tenant?.id??tenantContext.getTenantContext()?.tenantId);
+ if(!tid)return res.status(400).json({success:false,message:'Valid tenant context is required.'});
+ try{
+  const data=await allowedPackagesService.saveResellerAllowedPackages({tenantId:tid,resellerId:id,items:req.body?.items});
+  return res.json({success:true,...data,message:'Reseller allowed packages and wholesale rates saved.'});
+ }catch(e){return fail(res,e,'Save allowed packages');}
+}
+
+module.exports={list,update,updateStatus,adminResetPassword,deleteReseller,getAllowedPackages,saveAllowedPackages};

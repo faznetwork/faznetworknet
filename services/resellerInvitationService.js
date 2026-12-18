@@ -17,20 +17,52 @@ function escapeHtml(value) {
 }
 
 function invitationUrl(token, baseUrl) {
-  // The invite link MUST be built on the tenant's own host: the accept
-  // lookup is tenant-scoped, so a root-host link for a tenant-2 invite
-  // resolves to tenant 1 and always 410s. Callers pass the request host
-  // (same model as the reseller reset flow's buildResetBaseUrl); the env
-  // vars remain as the fallback when the request host is not a public
-  // HTTPS origin (e.g. localhost in development).
-  let configured = String(baseUrl || '').trim().replace(/\/+$/, '');
-  if (!/^https:\/\//i.test(configured)) {
-    configured = String(process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
-  }
-  if (!/^https:\/\//i.test(configured)) {
-    throw new Error('APP_BASE_URL or PUBLIC_APP_URL must be configured with the HTTPS application origin.');
+  // Build invite link on the tenant's own origin. Prefer HTTPS in production,
+  // while cleanly supporting http://localhost / configured HTTP origins in local/LAN dev
+  // instead of crashing with HTTP 503.
+  const rawBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const envBase = String(process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+  let configured = '';
+  if (/^https:\/\//i.test(rawBase)) {
+    configured = rawBase;
+  } else if (/^https:\/\//i.test(envBase)) {
+    configured = envBase;
+  } else if (/^http:\/\//i.test(rawBase)) {
+    configured = rawBase;
+  } else if (/^http:\/\//i.test(envBase)) {
+    configured = envBase;
+  } else {
+    configured = 'http://localhost:' + String(process.env.PORT || 3000);
   }
   return configured + '/reseller/accept-invite?token=' + encodeURIComponent(token);
+}
+
+async function sendWhatsAppInvite({ reseller, inviteUrl, expiresAt }) {
+  try {
+    const phone = String(reseller?.phone || '').replace(/\D/g, '');
+    if (!phone) return { sent: false, reason: 'no_phone' };
+    const whatsappService = require('./whatsappService');
+    const companyName = await require('./tenantBrand').getTenantCompanyName().catch(() => '');
+    const expiry = new Date(expiresAt).toLocaleString('en-GB', {
+      timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short'
+    });
+    const message = [
+      (companyName ? companyName + ' — ' : '') + 'Reseller Portal Invitation',
+      'Hello ' + String(reseller.name || 'Partner') + ',',
+      'Activate your reseller account & set your password using this link:',
+      inviteUrl,
+      'Valid until: ' + expiry + ' (Asia/Dhaka)'
+    ].join('\n');
+    const result = await whatsappService.sendMessage({
+      to: phone,
+      message,
+      event: 'reseller_invitation',
+      userType: 'reseller'
+    });
+    return { sent: Boolean(result && result.success !== false && !result.skipped), reason: result?.reason || result?.error || null };
+  } catch (error) {
+    return { sent: false, reason: error?.message || 'whatsapp_unavailable' };
+  }
 }
 
 async function queueInvitation({ reseller, token, client, expiresAt, baseUrl }) {
@@ -57,20 +89,26 @@ async function queueInvitation({ reseller, token, client, expiresAt, baseUrl }) 
     '<p><a href="' + escapeHtml(url) + '">Accept invitation</a></p>' +
     '<p>This link expires on ' + escapeHtml(expiry) + ' (Asia/Dhaka).</p>' +
     '<p>If you were not expecting this invitation, you can ignore this email.</p></div>';
-  return emailOutboxService.enqueueEmail({
-    event: 'reseller_invitation',
-    to: reseller.email,
-    subject,
-    text,
-    html,
-    sensitive: true,
-    expiresAt,
-    client
-  });
+  let emailResult = null;
+  if (reseller.email) {
+    emailResult = await emailOutboxService.enqueueEmail({
+      event: 'reseller_invitation',
+      to: reseller.email,
+      subject,
+      text,
+      html,
+      sensitive: true,
+      expiresAt,
+      client
+    });
+  }
+  return { ...(emailResult && typeof emailResult === 'object' ? emailResult : {}), inviteUrl: url };
 }
 
 module.exports = {
   INVITATION_TTL_MS,
   createInvitationToken,
+  invitationUrl,
+  sendWhatsAppInvite,
   queueInvitation
 };

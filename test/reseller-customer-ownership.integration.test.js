@@ -145,7 +145,7 @@ test('reseller package catalog is read-only and returns the customer form contra
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.equal(payload.success, true);
-  assert.deepEqual(payload.packages, [{ id: '7', name: 'Home 30 Mbps', profileName: 'HOME_30', price: 525, durationMonths: 1 }]);
+  assert.deepEqual(payload.packages, [{ id: '7', name: 'Home 30 Mbps', profileName: 'HOME_30', price: 525, wholesalePrice: 525, durationMonths: 1 }]);
 });
 
 test('reseller package catalog rejects unauthenticated requests', async t => {

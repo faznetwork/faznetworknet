@@ -133,9 +133,14 @@ async function getCatalog(resellerIdValue) {
     }
 
     packageResult = await readPackages();
+    const tenantId = require('./tenantContext').getCurrentTenantId();
+    const allowedPkgService = require('./resellerAllowedPackagesService');
+    const filteredRows = await allowedPkgService.filterHotspotPackagesForReseller(
+      client.query.bind(client),
+      { tenantId, resellerId, packages: (packageResult.rows || []).filter(row => row.is_active === true) }
+    );
     const popById = new Map(pops.map(pop => [String(pop.id), pop]));
-    for (const row of packageResult.rows || []) {
-      if (row.is_active !== true) continue;
+    for (const row of filteredRows) {
       const pop = popById.get(String(row.pop_id));
       if (pop && pop.bindingConfigured) pop.packages.push(packageFromRow(row));
     }

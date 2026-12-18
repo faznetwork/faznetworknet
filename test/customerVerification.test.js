@@ -546,7 +546,6 @@ test("reseller form and profile page have the same Verify UI", () => {
   assert.ok(resellerEjs.includes('id="resellerPhoneVerifyBox"'));
   assert.ok(resellerEjs.includes('id="resellerPhoneVerifiedBadge"'));
   const resellerJs = fs.readFileSync(path.join(__dirname, "..", "public", "js", "reseller-customers.js"), "utf8");
-  assert.match(resellerJs, /Verify the phone number first/);
   assert.match(resellerJs, /customers\/verify\/send/);
   assert.match(resellerJs, /phoneVerificationToken/);
   const profile = fs.readFileSync(path.join(__dirname, "..", "views", "customer-profile.ejs"), "utf8");

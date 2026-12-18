@@ -311,11 +311,12 @@ test('reseller cannot self-topup its own wallet: reseller finance is admin-only'
   const financeMount = readFile('server.js');
   assert.match(
     financeMount,
-    /app\.use\("\/api\/admin\/reseller-finance",requireAdmin,requireRole\(\["super_admin","admin"\]\),resellerFinanceRoutes\)/,
+    /app\.use\("\/api\/admin\/reseller-finance",requireAdmin,requireRole\(\["super_admin","tenant_admin","admin"\]\),resellerFinanceRoutes\)/,
     'reseller finance mount stays admin-only'
   );
   const portalRoutes = readFile('routes/resellerPortalRoutes.js');
-  assert.doesNotMatch(portalRoutes, /topup/i, 'reseller portal exposes no topup route');
+  assert.doesNotMatch(portalRoutes, /\/approve/i, 'reseller portal cannot self-approve top-up requests');
+  assert.match(portalRoutes, /router\.post\('\/topup-requests', controller\.createTopupRequest\)/, 'reseller portal can submit admin-reviewed top-up requests only');
   assert.doesNotMatch(portalRoutes, /wallet-topup/i, 'reseller portal exposes no wallet topup route');
   assert.match(
     portalRoutes,
@@ -803,7 +804,7 @@ test('POP assign dropdowns never offer a soft-deleted reseller', async t => {
   assert.ok(captured.some(sql => sql.includes('LEFT JOIN public.resellers r') && sql.includes('r.deleted_at IS NULL')), 'POP options must exclude deleted resellers');
   // Assigning a POP to a deleted reseller is refused at the owner check too.
   const popSrc = readFile('controllers/popController.js');
-  assert.ok(popSrc.includes("WHERE id=$1 AND deleted_at IS NULL AND status='active'"), 'validateResellerOwner must filter deleted_at');
+  assert.ok(popSrc.includes('WHERE id=$1 AND deleted_at IS NULL'), 'validateResellerOwner must filter deleted_at');
 });
 
 test('a soft-deleted reseller cannot log in, and its released email can be re-invited', async t => {

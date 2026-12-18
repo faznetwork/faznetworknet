@@ -15,13 +15,16 @@ test('Account & Balance metric uses a solid teal theme and cache-busted styleshe
   assert.match(view, /reseller-workspace\.css\?v=20261101-7/);
 });
 
-test('reseller dashboard exposes guidance without claiming a request was submitted', () => {
+test('reseller dashboard exposes working top-up request modal and wallet ledger', () => {
   const view = source('views/reseller-dashboard.ejs');
   const script = source('public/js/reseller-dashboard.js');
   assert.match(view, /id="resellerBalanceGuidance"/);
   assert.match(view, /id="resellerBalanceGuidanceModal"/);
-  assert.match(script, /trigger.dataset.billingMode === 'postpaid'/);
-  assert.match(script, /does not submit a payment or create a request/);
+  assert.match(view, /id="resellerTopupRequestForm"/);
+  assert.match(view, /id="resellerWalletSection"/);
+  assert.match(script, /billingMode === 'postpaid'/);
+  assert.match(script, /\/topup-requests/);
+  assert.match(script, /\/wallet/);
 });
 
 test('admin top-up is delegated from the existing reseller directory', () => {

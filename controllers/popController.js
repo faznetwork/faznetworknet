@@ -255,7 +255,10 @@ async function list(req, res) {
 
 async function validateResellerOwner(resellerId) {
   if (resellerId == null) return;
-  const owner = await db.query("SELECT id FROM public.resellers WHERE id=$1 AND deleted_at IS NULL AND status='active' LIMIT 1", [resellerId]);
+  const owner = await db.query(
+    "SELECT id FROM public.resellers WHERE id=$1 AND deleted_at IS NULL AND (status='active' OR (invite_token_hash IS NOT NULL AND invite_expires_at > NOW())) LIMIT 1",
+    [resellerId]
+  );
   if (!owner.rows.length) throw serviceError('Selected reseller does not exist or is inactive.');
 }
 

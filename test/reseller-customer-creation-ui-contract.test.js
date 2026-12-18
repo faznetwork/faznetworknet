@@ -24,12 +24,11 @@ test('reseller form sends connection and expiry dates using the existing custome
   assert.match(customerController, /normalizeDate\(body\.expirationDate \|\| body\.expiration_date\)/);
 });
 
-test('VLAN and IP Pool are display-only and browser-supplied values are removed server-side', () => {
-  assert.match(view, /id="newCustomerVlan"[^>]*readonly/);
-  assert.match(view, /id="newCustomerIpPool"[^>]*readonly/);
-  assert.match(view, /Inherited PPPoE IP Pool/);
+test('VLAN and IP Pool are removed from reseller UI and browser-supplied values are removed server-side', () => {
+  assert.doesNotMatch(view, /id="newCustomerVlan"/);
+  assert.doesNotMatch(view, /id="newCustomerIpPool"/);
+  assert.match(view, /id="newCustomerZone"/);
   assert.doesNotMatch(script, /payload\.(vlan_id|mikrotik_ip_pool|pppoe_ip_pool)\s*=/);
-  assert.match(script, /p\?\.pppoe_ip_pool/);
   assert.match(script, /pppoe_enabled===true/);
   assert.match(portalController, /delete body\.vlan_id/);
   assert.match(portalController, /delete body\.mikrotik_ip_pool/);
@@ -82,7 +81,7 @@ test('customer onboarding wires submit dispatch and clears stale catalogue failu
   assert.match(script, /function catalogReady\(\)\{return activePops\(\)\.length>0&&state\.packages\.length>0;\}/);
   assert.match(script, /if\(catalogReady\(\)\)[\s\S]*?state\.catalogStatus='ready'[\s\S]*?state\.catalogErrors=\[\]/);
   assert.match(script, /if\(retry\)retry\.hidden=ready/);
-  assert.match(script, /newCustomerPackage'\)\.addEventListener\('change',updateExpiryPreview\)/);
+  assert.match(script, /newCustomerPackage'\)\.addEventListener\('change',\(\)=>\{updatePackageRateHint\(\);updateExpiryPreview\(\);\}\)/);
   assert.match(script, /byId\('newCustomerExpiryDate'\)\.value=expiry/);
   assert.match(script, /payload\.expirationDate=expiry/);
 });

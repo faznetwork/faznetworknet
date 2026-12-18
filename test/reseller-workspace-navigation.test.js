@@ -54,8 +54,9 @@ test('voucher and customer views remain separated and preserve existing API cont
   assert.match(customers, /newCustomerExpiryPreview/);
   assert.ok(read('public/js/reseller-customers.js').includes('data-duration-months'));
   assert.ok(read('public/js/reseller-customers.js').includes('addCalendarMonths(connection,months)'));
-  assert.match(customers, /id="newCustomerVlan"[^>]*readonly/);
-  assert.match(customers, /id="newCustomerIpPool"[^>]*readonly/);
+  assert.doesNotMatch(customers, /id="newCustomerVlan"/);
+  assert.doesNotMatch(customers, /id="newCustomerIpPool"/);
+  assert.match(customers, /id="newCustomerZone"/);
   assert.match(read('public/js/reseller-customers.js'), /api\+'\/packages'/);
   assert.match(read('public/js/reseller-customers.js'), /api\+'\/customers'/);
   assert.match(read('routes/resellerPortalRoutes.js'), /router\.post\('\/customers', controller\.createCustomer\)/);

@@ -55,14 +55,29 @@
     <section class="hero mb-4">
       <div class="d-flex justify-content-between gap-3 profile-heading">
         <div class="d-flex align-items-center gap-3 min-w-0"><div style="display:grid;place-items:center;width:56px;height:56px;flex:0 0 56px;border-radius:16px;background:#eff6ff;border:1px solid #bfdbfe;font-weight:800;font-size:16px;color:#1d4ed8;overflow:hidden"><img id="resellerCustomerPhoto" alt="" style="width:100%;height:100%;object-fit:cover;display:none" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display=''"><span id="resellerCustomerInitials">?</span></div><div class="min-w-0"><div class="small muted fw-semibold mb-1">CUSTOMER 360 · SCOPED TO YOUR POP</div><h1 id="customerName" class="h3 mb-1 text-dark">Loading customer…</h1><div id="customerIdentity" class="muted small">Retrieving assigned customer profile</div><div id="resellerCustomerBadge" class="mt-1"></div></div></div>
-        <div class="text-md-end"><span id="accountStatus" class="badge bg-light text-dark border">Loading</span><div id="liveStatus" class="small muted mt-2">Live status checking…</div><div id="liveDetails" class="small muted mt-1"></div><div class="d-flex gap-2 mt-3 justify-content-md-end flex-wrap"><button id="renewProfileCustomer" class="btn btn-sm btn-fzn" type="button">Renew</button><a id="profileInvoicePdf" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">PDF Invoice</a></div></div>
+        <div class="text-md-end"><span id="accountStatus" class="badge bg-light text-dark border">Loading</span><div id="liveStatus" class="small muted mt-2">Live status checking…</div><div id="liveDetails" class="small muted mt-1"></div><div class="d-flex gap-2 mt-3 justify-content-md-end flex-wrap"><button id="renewProfileCustomer" class="btn btn-sm btn-fzn" type="button">Renew</button><button id="kickProfileCustomer" class="btn btn-sm btn-outline-warning" type="button"><i class="bi bi-arrow-repeat me-1"></i>Kick / Restart Session</button><a id="profileInvoicePdf" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">PDF Invoice</a></div></div>
       </div>
     </section>
 
     <section class="panel mb-4">
-      <div class="mb-3"><h2 class="section-title" data-key="customer_information">Customer information</h2><div class="section-subtitle">Account and service details scoped to your assigned POP</div></div>
+      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
+        <div><h2 class="section-title" data-key="customer_information">Customer information</h2><div class="section-subtitle">Account and service details scoped to your assigned POP</div></div>
+        <button id="toggleResellerContactEdit" class="btn btn-sm btn-outline-primary" type="button" aria-expanded="false"><i class="bi bi-pencil me-1"></i>Edit Contact</button>
+      </div>
+      <div id="profileActionStatus" class="alert d-none py-2 px-3 small mb-3" role="status" aria-live="polite"></div>
       <div class="row g-3" id="customerDetails">
         <div class="col-12 text-secondary small">Loading customer information…</div>
+      </div>
+      <div id="resellerEditContactWrap" class="mt-3 p-3 rounded-3 border bg-white d-none" style="border-color:#e2e8f0!important">
+        <form id="resellerEditContactForm" class="row g-3" novalidate>
+          <div class="col-12 col-md-4"><label class="form-label small fw-medium mb-1" for="editContactName">Full Name *</label><input id="editContactName" name="full_name" class="form-control form-control-sm" maxlength="200" required></div>
+          <div class="col-12 col-md-4"><label class="form-label small fw-medium mb-1" for="editContactPhone">Phone *</label><input id="editContactPhone" name="phone" class="form-control form-control-sm" maxlength="40" required></div>
+          <div class="col-12 col-md-4"><label class="form-label small fw-medium mb-1" for="editContactEmail">Email</label><input id="editContactEmail" name="email" type="email" class="form-control form-control-sm" maxlength="254"></div>
+          <div class="col-12 col-md-4"><label class="form-label small fw-medium mb-1" for="editContactZone">Zone / Area</label><select id="editContactZone" name="zone_id" class="form-select form-select-sm"><option value="">No specific zone</option></select></div>
+          <div class="col-12 col-md-8"><label class="form-label small fw-medium mb-1" for="editContactAddress">Installation Address</label><input id="editContactAddress" name="installation_address" class="form-control form-control-sm" maxlength="500"></div>
+          <div class="col-12 d-flex justify-content-end gap-2"><button type="button" id="cancelResellerContactEdit" class="btn btn-sm btn-light">Cancel</button><button type="submit" id="saveResellerContactBtn" class="btn btn-sm btn-fzn">Save Contact</button></div>
+        </form>
+        <div id="resellerContactStatus" class="small mt-2 d-none" role="status" aria-live="polite"></div>
       </div>
     </section>
 
@@ -149,7 +164,14 @@
         const liveDetails=document.getElementById('liveDetails');
         if(liveDetails){const lv=live.live||{};liveDetails.textContent=live.liveStatusAvailable&&lv.online?('IP '+(lv.ip||'—')+' · MAC '+(lv.mac||'—')+' · Uptime '+(lv.uptime||'—')):'';}
         const renewBtn=document.getElementById('renewProfileCustomer');
-        if(renewBtn){renewBtn.textContent='Renew · '+money(c.monthly_bill);renewBtn.onclick=async()=>{if(!window.confirm('Renew '+(c.username||'Customer')+' for '+money(c.monthly_bill)+'? The amount will be deducted from your reseller wallet.'))return;const keyName='reseller-customer-renewal:'+c.id;let key=sessionStorage.getItem(keyName);if(!key){key='reseller-renewal:'+((crypto.randomUUID&&crypto.randomUUID())||Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem(keyName,key);}renewBtn.disabled=true;try{const resp=await fetch(api+'/customers/'+encodeURIComponent(c.id)+'/renew',{method:'POST',headers:{Accept:'application/json','Idempotency-Key':key}});const data=await resp.json().catch(()=>({}));if(!resp.ok||!data.success)throw new Error(data.message||'Renewal failed.');sessionStorage.removeItem(keyName);window.alert('Renewal successful. New expiration: '+date(data.expirationDate));await loadProfile();}catch(err){showError(err.message||'Renewal failed.');}finally{renewBtn.disabled=false;}};}
+        const setProfileNotice=(msg,kind)=>{const el=document.getElementById('profileActionStatus');if(!el)return;el.className='alert py-2 px-3 small mb-3 alert-'+kind;el.textContent=msg;};
+        if(renewBtn){renewBtn.textContent='Renew · '+money(c.monthly_bill);renewBtn.onclick=async()=>{if(!window.confirm('Renew '+(c.username||'Customer')+'? Your reseller wholesale rate will be deducted from your account.'))return;const keyName='reseller-customer-renewal:'+c.id;let key=sessionStorage.getItem(keyName);if(!key){key='reseller-renewal:'+((crypto.randomUUID&&crypto.randomUUID())||Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem(keyName,key);}renewBtn.disabled=true;try{const resp=await fetch(api+'/customers/'+encodeURIComponent(c.id)+'/renew',{method:'POST',headers:{Accept:'application/json','Idempotency-Key':key}});const data=await resp.json().catch(()=>({}));if(!resp.ok||!data.success)throw new Error(data.message||'Renewal failed.');sessionStorage.removeItem(keyName);setProfileNotice('Renewal successful. New expiration: '+date(data.expirationDate),'success');await loadProfile();}catch(err){showError(err.message||'Renewal failed.');}finally{renewBtn.disabled=false;}};}
+        const kickBtn=document.getElementById('kickProfileCustomer');
+        if(kickBtn){kickBtn.onclick=async()=>{if(!window.confirm('Disconnect active PPPoE session for '+(c.username||'this customer')+'? Their router will automatically reconnect.'))return;kickBtn.disabled=true;try{const resp=await fetch(api+'/customers/'+encodeURIComponent(c.id)+'/kick',{method:'POST',headers:{Accept:'application/json'}});const data=await resp.json().catch(()=>({}));if(!resp.ok||!data.success)throw new Error(data.message||'Session kick failed.');setProfileNotice(data.message||'Session disconnect sent.','success');await loadProfile();}catch(err){setProfileNotice(err.message||'Session kick failed.','danger');}finally{kickBtn.disabled=false;}};}
+        // Hydrate edit contact form + scoped zones
+        const setVal=(id,val)=>{const el=document.getElementById(id);if(el)el.value=val??'';};
+        setVal('editContactName',c.full_name||'');setVal('editContactPhone',c.phone||'');setVal('editContactEmail',c.email||'');setVal('editContactAddress',c.installation_address||'');
+        getJson(api+'/zones'+(c.pop_id?'?pop_id='+encodeURIComponent(c.pop_id):'')).then(zr=>{const zSel=document.getElementById('editContactZone');if(!zSel)return;const zones=Array.isArray(zr.zones)?zr.zones:[];zSel.innerHTML='<option value="">No specific zone</option>'+zones.map(z=>'<option value="'+escapeHtml(z.id)+'">'+escapeHtml(z.name)+'</option>').join('');if(c.zone_id)zSel.value=String(c.zone_id);}).catch(()=>{});
         const invoiceLink=document.getElementById('profileInvoicePdf');
         if(invoiceLink)invoiceLink.href=api+'/customers/'+encodeURIComponent(c.id)+'/invoice/pdf';
         renderPayments(payments.payments||[]);
@@ -203,6 +225,35 @@
       }finally{
         submitBtn.disabled=false;
       }
+    });
+    document.getElementById('toggleResellerContactEdit')?.addEventListener('click',function(){
+      const wrap=document.getElementById('resellerEditContactWrap');if(!wrap)return;
+      const open=wrap.classList.contains('d-none');wrap.classList.toggle('d-none',!open);this.setAttribute('aria-expanded',String(open));
+    });
+    document.getElementById('cancelResellerContactEdit')?.addEventListener('click',function(){
+      document.getElementById('resellerEditContactWrap')?.classList.add('d-none');
+    });
+    document.getElementById('resellerEditContactForm')?.addEventListener('submit',async function(event){
+      event.preventDefault();
+      const btn=document.getElementById('saveResellerContactBtn'),st=document.getElementById('resellerContactStatus');
+      const setSt=(msg,kind)=>{if(!st)return;st.className='alert py-2 px-3 small mt-2 mb-0 alert-'+kind;st.textContent=msg;};
+      btn.disabled=true;
+      try{
+        const payload={
+          full_name:document.getElementById('editContactName').value.trim(),
+          phone:document.getElementById('editContactPhone').value.trim(),
+          email:document.getElementById('editContactEmail').value.trim(),
+          zone_id:document.getElementById('editContactZone').value||null,
+          installation_address:document.getElementById('editContactAddress').value.trim()
+        };
+        const resp=await fetch(api+'/customers/'+encodeURIComponent(customerKey)+'/contact',{method:'PATCH',headers:{'Content-Type':'application/json',Accept:'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});
+        const data=await resp.json().catch(()=>({}));
+        if(!resp.ok||!data.success)throw new Error(data.message||'Unable to update contact.');
+        setSt(data.message||'Contact updated.','success');
+        document.getElementById('resellerEditContactWrap')?.classList.add('d-none');
+        await loadProfile();
+      }catch(err){setSt(err.message||'Unable to update contact.','danger');}
+      finally{btn.disabled=false;}
     });
     loadProfile();
   </script>

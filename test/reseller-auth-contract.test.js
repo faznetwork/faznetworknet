@@ -30,7 +30,7 @@ test('public reseller auth routes are declared before the administrator-only rou
   const routes = read('routes/resellerRoutes.js');
   const publicAccept = routes.indexOf("router.post('/accept-invite'");
   const publicLogin = routes.indexOf("router.post('/login'");
-  const adminGuard = routes.indexOf("router.use(requireRole(['super_admin', 'admin']))");
+  const adminGuard = routes.indexOf("router.use(requireRole(['super_admin', 'tenant_admin', 'admin']))");
   assert.ok(publicAccept >= 0 && publicLogin >= 0 && adminGuard > publicLogin);
   assert.match(routes, /router\.post\('\/invite',\s*requireRole/);
   assert.match(routes, /resend-invite/);

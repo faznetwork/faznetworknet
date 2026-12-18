@@ -322,7 +322,7 @@ test('reseller dashboard renders assigned POPs as a full-width responsive SaaS c
   assert.match(css, /font-size:1\.25rem;font-weight:600/);
   assert.match(css, /font-size:\.9375rem/);
   assert.match(script, /pop-status-badge/);
-  assert.match(script, /pop\.pppoe_ip_pool \|\| pop\.mikrotik_ip_pool/);
+  assert.match(script, /pop\.area_zone/);
 });
 
 test('reseller dashboard contains bounded generation and read-only reprint controls', () => {

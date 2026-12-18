@@ -327,4 +327,152 @@ async function inspect(resellerIdValue) {
   ]);
   return { account, ledgerEntries: ledger.rows || [], settlements: settlements.rows || [] };
 }
-module.exports = { walletTopup, receivableSettlement, updateCreditLimit, inspect, amountCents, idempotencyKey, prepareCustomerCharge, postCustomerCharge, chargeCustomer, findCustomerCharge };
+async function updateBillingMode(input) {
+  const resellerId = Number(positiveId(input.resellerId, 'reseller'));
+  const actor = actorId(input.actorUserId);
+  const billingMode = String(input.billingMode ?? input.billing_mode ?? '').trim().toLowerCase();
+  if (!['prepaid', 'postpaid'].includes(billingMode)) {
+    throw financeError('Billing mode must be prepaid or postpaid.', 400, 'INVALID_BILLING_MODE');
+  }
+  const hasCreditLimit = input.creditLimit !== undefined && input.creditLimit !== null && String(input.creditLimit).trim() !== '';
+  const limitCents = hasCreditLimit ? nonNegativeCents(input.creditLimit, 'Credit limit') : null;
+
+  return db.withTransaction(async client => {
+    const account = await lockedAccount(client, resellerId);
+    const currentReceivable = nonNegativeCents(account.receivable_balance, 'Receivable balance');
+    if (billingMode === 'prepaid' && currentReceivable > 0n) {
+      throw financeError('Settle the outstanding postpaid receivable balance before switching to prepaid mode.', 409, 'OUTSTANDING_RECEIVABLE_EXISTS');
+    }
+    const nextCreditLimit = billingMode === 'postpaid'
+      ? (limitCents !== null ? decimal(limitCents) : String(account.credit_limit || '0.00'))
+      : '0.00';
+    if (billingMode === 'postpaid' && limitCents !== null && limitCents < currentReceivable) {
+      throw financeError('Credit limit cannot be lower than the current receivable balance.', 409, 'CREDIT_LIMIT_BELOW_RECEIVABLE');
+    }
+    const result = await client.query(
+      `UPDATE public.reseller_billing_accounts
+       SET billing_mode=$1, credit_limit=$2::numeric, updated_at=NOW()
+       WHERE id=$3 AND reseller_id=$4
+       RETURNING id, reseller_id, billing_mode, wallet_balance, receivable_balance, credit_limit, currency, account_status`,
+      [billingMode, nextCreditLimit, account.id, resellerId]
+    );
+    return { account: result.rows[0], updatedBy: actor };
+  });
+}
+
+async function listTopupRequests({ tenantId, resellerId = null, status = null } = {}) {
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw financeError('Valid tenant context is required.', 400, 'TENANT_CONTEXT_REQUIRED');
+  const params = [tid];
+  const where = ['tr.tenant_id=$1'];
+  if (resellerId != null) {
+    params.push(Number(positiveId(resellerId, 'reseller')));
+    where.push('tr.reseller_id=$' + params.length);
+  }
+  if (status && ['pending', 'approved', 'rejected'].includes(String(status).toLowerCase())) {
+    params.push(String(status).toLowerCase());
+    where.push('tr.status=$' + params.length);
+  }
+  const result = await db.query(
+    `SELECT tr.id, tr.tenant_id, tr.reseller_id, tr.request_type, tr.amount, tr.payment_method,
+            tr.reference_code, tr.notes, tr.status, tr.admin_note, tr.reviewed_by, tr.reviewed_at,
+            tr.ledger_entry_id, tr.created_at, tr.updated_at,
+            r.name AS reseller_name, r.email AS reseller_email, r.phone AS reseller_phone
+     FROM public.reseller_topup_requests tr
+     LEFT JOIN public.resellers r ON r.id=tr.reseller_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY CASE WHEN tr.status='pending' THEN 0 ELSE 1 END, tr.created_at DESC, tr.id DESC
+     LIMIT 200`,
+    params
+  );
+  return result.rows || [];
+}
+
+async function createTopupRequest({ tenantId, resellerId, amount, paymentMethod, referenceCode, notes, requestType }) {
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw financeError('Valid tenant context is required.', 400, 'TENANT_CONTEXT_REQUIRED');
+  const rid = Number(positiveId(resellerId, 'reseller'));
+  const cents = amountCents(amount);
+  const method = normalizeProvider(paymentMethod);
+  const ref = normalizeOptional(referenceCode, 'reference code', 120);
+  const cleanNotes = normalizeOptional(notes, 'notes', 1000);
+
+  const accRes = await db.query(
+    'SELECT billing_mode, account_status FROM public.reseller_billing_accounts WHERE reseller_id=$1 LIMIT 1',
+    [rid]
+  );
+  const account = accRes.rows?.[0];
+  if (!account || account.account_status !== 'active') {
+    throw financeError('Your reseller billing account is not active.', 409, 'BILLING_ACCOUNT_INACTIVE');
+  }
+  const normalizedType = requestType && ['wallet_topup', 'receivable_settlement'].includes(String(requestType))
+    ? String(requestType)
+    : (account.billing_mode === 'postpaid' ? 'receivable_settlement' : 'wallet_topup');
+
+  const inserted = await db.query(
+    `INSERT INTO public.reseller_topup_requests
+       (tenant_id, reseller_id, request_type, amount, payment_method, reference_code, notes, status)
+     VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, 'pending')
+     RETURNING id, tenant_id, reseller_id, request_type, amount, payment_method, reference_code, notes, status, created_at`,
+    [tid, rid, normalizedType, decimal(cents), method, ref, cleanNotes]
+  );
+  return inserted.rows[0];
+}
+
+async function approveTopupRequest({ tenantId, requestId, adminNote = null, actorUserId, actorLabel = 'admin' }) {
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw financeError('Valid tenant context is required.', 400, 'TENANT_CONTEXT_REQUIRED');
+  const reqId = Number(positiveId(requestId, 'top-up request'));
+  const actor = actorId(actorUserId, true);
+
+  const found = await db.query(
+    'SELECT id, reseller_id, request_type, amount, payment_method, reference_code, notes, status FROM public.reseller_topup_requests WHERE id=$1 AND tenant_id=$2 LIMIT 1',
+    [reqId, tid]
+  );
+  const request = found.rows?.[0];
+  if (!request) throw financeError('Top-up request not found.', 404, 'TOPUP_REQUEST_NOT_FOUND');
+  if (request.status !== 'pending') throw financeError('This top-up request has already been ' + request.status + '.', 409, 'TOPUP_REQUEST_ALREADY_PROCESSED');
+
+  const postInput = {
+    resellerId: request.reseller_id,
+    amount: String(request.amount),
+    paymentProvider: request.payment_method,
+    externalReference: request.reference_code,
+    notes: adminNote ? String(adminNote).slice(0, 500) : (request.notes || ('Approved top-up request #' + request.id)),
+    actorUserId: actor,
+    idempotencyKey: 'topup-req:' + String(request.id)
+  };
+  const financeOutcome = request.request_type === 'receivable_settlement'
+    ? await receivableSettlement(postInput)
+    : await walletTopup(postInput);
+
+  const updated = await db.query(
+    `UPDATE public.reseller_topup_requests
+     SET status='approved', admin_note=$1, reviewed_by=$2, reviewed_at=NOW(), ledger_entry_id=$3, updated_at=NOW()
+     WHERE id=$4 AND tenant_id=$5 AND status='pending'
+     RETURNING *`,
+    [normalizeOptional(adminNote, 'admin note', 500), String(actorLabel || actor).slice(0, 100), Number(financeOutcome.ledgerEntryId) || null, reqId, tid]
+  );
+  return { request: updated.rows[0] || { ...request, status: 'approved' }, finance: financeOutcome };
+}
+
+async function rejectTopupRequest({ tenantId, requestId, adminNote = null, actorLabel = 'admin' }) {
+  const tid = Number(tenantId);
+  if (!Number.isSafeInteger(tid) || tid < 1) throw financeError('Valid tenant context is required.', 400, 'TENANT_CONTEXT_REQUIRED');
+  const reqId = Number(positiveId(requestId, 'top-up request'));
+  const updated = await db.query(
+    `UPDATE public.reseller_topup_requests
+     SET status='rejected', admin_note=$1, reviewed_by=$2, reviewed_at=NOW(), updated_at=NOW()
+     WHERE id=$3 AND tenant_id=$4 AND status='pending'
+     RETURNING *`,
+    [normalizeOptional(adminNote, 'admin note', 500), String(actorLabel || 'admin').slice(0, 100), reqId, tid]
+  );
+  if (!updated.rows?.length) {
+    const check = await db.query('SELECT status FROM public.reseller_topup_requests WHERE id=$1 AND tenant_id=$2 LIMIT 1', [reqId, tid]);
+    if (!check.rows?.length) throw financeError('Top-up request not found.', 404, 'TOPUP_REQUEST_NOT_FOUND');
+    throw financeError('This top-up request has already been ' + check.rows[0].status + '.', 409, 'TOPUP_REQUEST_ALREADY_PROCESSED');
+  }
+  return { request: updated.rows[0] };
+}
+
+module.exports = { walletTopup, receivableSettlement, updateCreditLimit, updateBillingMode, listTopupRequests, createTopupRequest, approveTopupRequest, rejectTopupRequest, inspect, amountCents, idempotencyKey, prepareCustomerCharge, postCustomerCharge, chargeCustomer, findCustomerCharge };

@@ -272,11 +272,24 @@ async function issueBatch(input) {
 
     const validitySeconds = BigInt(eligible.validity_seconds || 0);
     const validity = formatValiditySeconds(validitySeconds);
-    const retailUnitCents = toCents(eligible.retail_price, 'retail price');
+    // Enforce per-reseller allowed Hotspot profiles & custom wholesale price override when configured.
+    const tenantIdForPkg = require('./tenantContext').getCurrentTenantId();
+    const allowedPkgService = require('./resellerAllowedPackagesService');
+    const filteredCheck = await allowedPkgService.filterHotspotPackagesForReseller(
+      client.query.bind(client),
+      { tenantId: tenantIdForPkg, resellerId, packages: [eligible] }
+    );
+    if (!filteredCheck.length) {
+      throw serviceError('This Hotspot package is not enabled for your reseller account. Contact your administrator.', 403, 'PACKAGE_NOT_ALLOWED_FOR_RESELLER');
+    }
+    const effectiveEligible = filteredCheck[0];
+    const hasCustomWholesale = String(effectiveEligible.wholesale_price) !== String(eligible.wholesale_price);
+
+    const retailUnitCents = toCents(effectiveEligible.retail_price, 'retail price');
     const configuredCommissionCents = toCents(eligible.commission_rate || 0, 'POP commission rate');
-    let resellerCommissionUnitCents = retailUnitCents - toCents(eligible.wholesale_price, 'wholesale cost');
-    let wholesaleUnitCents = toCents(eligible.wholesale_price, 'wholesale cost');
-    if (configuredCommissionCents > 0n) {
+    let resellerCommissionUnitCents = retailUnitCents - toCents(effectiveEligible.wholesale_price, 'wholesale cost');
+    let wholesaleUnitCents = toCents(effectiveEligible.wholesale_price, 'wholesale cost');
+    if (!hasCustomWholesale && configuredCommissionCents > 0n) {
       resellerCommissionUnitCents = eligible.commission_type === 'percentage'
         ? (retailUnitCents * configuredCommissionCents + 5000n) / 10000n
         : configuredCommissionCents;

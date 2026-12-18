@@ -268,7 +268,7 @@ test('Part 2 GL Fix #1 & #2 & #3: glService entries post exact balanced DR/CR fo
 
   // Verify customerController createCustomer never calls gl.paymentEntry({ channel: "cash" }) for resellers
   const customerSrc = read('controllers/customerController.js');
-  assert.ok(customerSrc.includes('if (isReseller && Number(customer.monthlyBill) > 0 && createTenantId)'));
+  assert.ok(customerSrc.includes('if (isReseller && Number(creation.resellerWholesaleCharge || 0) > 0 && createTenantId)'));
   assert.ok(customerSrc.includes('gl.resellerPppoeChargeEntry'));
   assert.ok(customerSrc.includes('else if (!isReseller && String(customer.billingStatus || "").toLowerCase() === "paid"'));
 

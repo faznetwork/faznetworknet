@@ -27,8 +27,8 @@ test('reseller login and invitation acceptance routes use independent PostgreSQL
   const routes = read('routes/resellerRoutes.js');
   assert.match(routes, /router\.post\('\/login',\s*rateLimiter\.resellerLogin,\s*resellerAuthController\.login\)/);
   assert.match(routes, /router\.post\('\/accept-invite',\s*rateLimiter\.resellerAcceptInvite,\s*resellerAuthController\.acceptInvite\)/);
-  assert.match(routes, /router\.post\('\/invite',\s*requireRole\(\['super_admin', 'admin'\]\),\s*rateLimiter\.resellerAdminInvite/);
-  assert.match(routes, /router\.post\('\/:id\/resend-invite',\s*requireRole\(\['super_admin', 'admin'\]\),\s*rateLimiter\.resellerAdminResend/);
+  assert.match(routes, /router\.post\('\/invite',\s*requireRole\(\['super_admin', 'tenant_admin', 'admin'\]\),\s*rateLimiter\.resellerAdminInvite/);
+  assert.match(routes, /router\.post\('\/:id\/resend-invite',\s*requireRole\(\['super_admin', 'tenant_admin', 'admin'\]\),\s*rateLimiter\.resellerAdminResend/);
 });
 
 test('PostgreSQL rate limiter allows requests through the configured limit and rejects the next request', async t => {

@@ -7,7 +7,7 @@ const invitationService = require('../services/resellerInvitationService');
 const { isResellerSession } = require('../middleware/rbac');
 const { ensureBillingAccount } = require('../services/resellerBillingAccountService');
 
-const PASSWORD_MIN = 12;
+const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
 
 function validId(value) {
@@ -22,12 +22,9 @@ function normalizeEmail(value) {
 }
 
 function validPassword(password) {
-  return password.length >= PASSWORD_MIN &&
-    password.length <= PASSWORD_MAX &&
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /\d/.test(password) &&
-    /[^A-Za-z0-9]/.test(password);
+  return typeof password === 'string' &&
+    password.length >= PASSWORD_MIN &&
+    password.length <= PASSWORD_MAX;
 }
 
 function sendFailure(res, error, operation) {
@@ -84,15 +81,29 @@ async function invite(req, res) {
       );
       if (assignedPopIds.length) {
         const assigned = await client.query(
-          'UPDATE pops SET reseller_id=$1,updated_at=NOW() WHERE id=ANY($2::bigint[]) AND reseller_id IS NULL RETURNING id',
+          "UPDATE pops SET reseller_id=$1,pop_type='reseller',updated_at=NOW() WHERE id=ANY($2::bigint[]) AND reseller_id IS NULL RETURNING id",
           [inserted.rows[0].id, assignedPopIds]
         );
         if (assigned.rows.length !== assignedPopIds.length) throw new Error('POP assignment changed during invitation creation; transaction rolled back.');
       }
-      await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
-      return inserted.rows[0];
+      const queued = await invitationService.queueInvitation({ reseller: inserted.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
+      const inviteUrl = (queued && queued.inviteUrl) || invitationService.invitationUrl(token, buildResetBaseUrl(req));
+      return { reseller: inserted.rows[0], inviteUrl };
     });
-    return res.status(201).json({ success: true, reseller: { id: reseller.id, name: reseller.name, email: reseller.email, phone: reseller.phone, status: reseller.status }, message: 'Invitation email queued. The reseller account remains inactive until acceptance.' });
+    let whatsappSent = false;
+    if (req.body?.send_whatsapp !== false && typeof invitationService.sendWhatsAppInvite === 'function') {
+      const wa = await invitationService.sendWhatsAppInvite({ reseller: reseller.reseller, inviteUrl: reseller.inviteUrl, expiresAt }).catch(() => ({ sent: false }));
+      whatsappSent = Boolean(wa && wa.sent);
+    }
+    return res.status(201).json({
+      success: true,
+      reseller: { id: reseller.reseller.id, name: reseller.reseller.name, email: reseller.reseller.email, phone: reseller.reseller.phone, status: reseller.reseller.status },
+      inviteUrl: reseller.inviteUrl,
+      whatsappSent,
+      message: whatsappSent
+        ? 'Invitation created, emailed, and sent via WhatsApp. You can also copy the invite link below.'
+        : 'Invitation created. Copy and share the invite link below (email also queued).'
+    });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     if (error.code === '23505') return res.status(409).json({ success: false, message: 'A reseller account already uses this email address.' });
@@ -120,8 +131,9 @@ async function resendInvite(req, res) {
         'UPDATE resellers SET invite_token_hash=$1,invite_expires_at=$2,invited_at=NOW(),updated_at=NOW() WHERE id=$3 AND deleted_at IS NULL AND status=\'inactive\' RETURNING id,name,email,phone,status',
         [hash, expiresAt, id]
       );
-      await invitationService.queueInvitation({ reseller: updated.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
-      return { kind: 'queued' };
+      const queued = await invitationService.queueInvitation({ reseller: updated.rows[0], token, client, expiresAt, baseUrl: buildResetBaseUrl(req) });
+      const inviteUrl = (queued && queued.inviteUrl) || invitationService.invitationUrl(token, buildResetBaseUrl(req));
+      return { kind: 'queued', reseller: updated.rows[0], inviteUrl };
     });
     if (outcome.kind === 'missing') return res.status(404).json({ success: false, message: 'Reseller not found.' });
     if (outcome.kind === 'not_pending') return res.status(409).json({ success: false, message: 'Only inactive email-based reseller accounts can receive a replacement invitation.' });
@@ -129,7 +141,17 @@ async function resendInvite(req, res) {
       res.set('Retry-After', String(outcome.retryAfter));
       return res.status(429).json({ success: false, code: 'INVITATION_COOLDOWN', retryAfter: outcome.retryAfter, message: 'Please wait before sending another invitation.' });
     }
-    return res.json({ success: true, message: 'Replacement invitation queued; the previous link is invalidated.' });
+    let whatsappSent = false;
+    if (req.body?.send_whatsapp !== false && typeof invitationService.sendWhatsAppInvite === 'function') {
+      const wa = await invitationService.sendWhatsAppInvite({ reseller: outcome.reseller, inviteUrl: outcome.inviteUrl, expiresAt }).catch(() => ({ sent: false }));
+      whatsappSent = Boolean(wa && wa.sent);
+    }
+    return res.json({
+      success: true,
+      inviteUrl: outcome.inviteUrl,
+      whatsappSent,
+      message: 'Replacement invitation generated; the previous link is invalidated.'
+    });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ success: false, message: 'A conflicting reseller invitation exists. Refresh and retry.' });
     return sendFailure(res, error, 'Invitation resend');
@@ -180,7 +202,7 @@ async function acceptInvite(req, res) {
   const password = String(req.body?.password || '');
   const confirmPassword = String(req.body?.confirm_password || '');
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return res.status(400).json({ success: false, message: 'Invalid invitation link.' });
-  if (!validPassword(password)) return res.status(400).json({ success: false, message: 'Password must be 12–128 characters and include uppercase, lowercase, number, and symbol.' });
+  if (!validPassword(password)) return res.status(400).json({ success: false, message: 'Password must be 8–128 characters.' });
   if (password !== confirmPassword) return res.status(400).json({ success: false, message: 'Passwords do not match.' });
   try {
     const outcome = await db.withTransaction(async client => {
@@ -372,11 +394,14 @@ const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const RESET_PASSWORD_MIN = 8;
 
 function buildResetBaseUrl(req) {
-  const proto = String(req?.headers?.['x-forwarded-proto'] || req?.protocol || 'https').split(',')[0].trim();
-  const safeProto = proto === 'http' ? 'http' : 'https';
   const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
-  if (host) return `${safeProto}://${host}`;
-  const fallback = String(process.env.PUBLIC_BASE_URL || process.env.APP_BASE_URL || process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const proto = String(req?.headers?.['x-forwarded-proto'] || req?.protocol || '').split(',')[0].trim().toLowerCase();
+  if (host) {
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.|10\.)/i.test(host);
+    const safeProto = proto === 'http' || (isLocal && proto !== 'https') ? 'http' : 'https';
+    return `${safeProto}://${host}`;
+  }
+  const fallback = String(process.env.PUBLIC_BASE_URL || process.env.APP_BASE_URL || process.env.BASE_URL || ('http://localhost:' + String(process.env.PORT || 3000))).replace(/\/+$/, '');
   return fallback;
 }
 
@@ -562,4 +587,103 @@ async function resetPassword(req, res) {
   }
 }
 
-module.exports = { invite, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword, issueResellerResetToken, forgotPassword, showResetPassword, resetPassword };
+async function directCreate(req, res) {
+  const tenantContext = require('../services/tenantContext');
+  const tenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!tenantId) return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
+
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const phone = String(body.phone || '').trim();
+  const emailRaw = String(body.email || '').trim();
+  const email = emailRaw ? normalizeEmail(emailRaw) : null;
+  const usernameRaw = String(body.username || '').trim();
+  const username = usernameRaw || null;
+  const password = String(body.password || '');
+  const billingMode = String(body.billing_mode || body.billingMode || 'prepaid').trim().toLowerCase();
+  const creditLimitRaw = body.credit_limit ?? body.creditLimit ?? 0;
+  const creditLimit = Number(creditLimitRaw || 0);
+  const autoCreatePop = body.auto_create_pop === true || body.autoCreatePop === true;
+  const rawAssignedPopIds = body.assigned_pop_ids ?? body.assignedPopIds;
+
+  if (!name || name.length > 100) return res.status(400).json({ success: false, message: 'Reseller name is required (max 100 characters).' });
+  if (!phone || phone.length > 40) return res.status(400).json({ success: false, message: 'Phone number is required (max 40 characters).' });
+  if (emailRaw && !email) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+  if (username && !/^[A-Za-z0-9._-]{3,50}$/.test(username)) return res.status(400).json({ success: false, message: 'Username must be 3–50 letters, numbers, dots, underscores or hyphens.' });
+  if (!email && !username) return res.status(400).json({ success: false, message: 'Provide an email address or a login username.' });
+  if (!validPassword(password)) return res.status(400).json({ success: false, message: 'Password must be 8–128 characters.' });
+  if (!['prepaid', 'postpaid'].includes(billingMode)) return res.status(400).json({ success: false, message: 'Billing mode must be prepaid or postpaid.' });
+  if (!Number.isFinite(creditLimit) || creditLimit < 0) return res.status(400).json({ success: false, message: 'Credit limit must be a non-negative number.' });
+  if (rawAssignedPopIds !== undefined && rawAssignedPopIds !== null && !Array.isArray(rawAssignedPopIds)) {
+    return res.status(400).json({ success: false, message: 'assigned_pop_ids must be an array of POP IDs.' });
+  }
+  const assignedPopIds = Array.isArray(rawAssignedPopIds) ? [...new Set(rawAssignedPopIds.map(validId))] : [];
+  if (assignedPopIds.some(id => id === null)) {
+    return res.status(400).json({ success: false, message: 'assigned_pop_ids contains an invalid POP ID.' });
+  }
+
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const created = await db.withTransaction(async client => {
+      if (assignedPopIds.length) {
+        const pops = await client.query(
+          'SELECT p.id,p.name,p.reseller_id,p.status,EXISTS(SELECT 1 FROM customers c WHERE c.pop_id=p.id) AS has_customers FROM pops p WHERE p.id=ANY($1::bigint[]) AND p.tenant_id=$2 FOR UPDATE',
+          [assignedPopIds, tenantId]
+        );
+        if (pops.rows.length !== assignedPopIds.length ||
+            pops.rows.some(pop => pop.reseller_id !== null || pop.status !== 'active' || pop.name === 'FAZ Main (Direct)' || pop.has_customers)) {
+          throw Object.assign(new Error('Selected POPs are not eligible for safe reseller assignment.'), { statusCode: 409 });
+        }
+      }
+      const inserted = await client.query(
+        `INSERT INTO resellers (tenant_id, name, email, username, password_hash, phone, status, activated_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'active', NOW(), NOW(), NOW())
+         RETURNING id, name, email, username, phone, status`,
+        [tenantId, name, email, username, passwordHash, phone]
+      );
+      const reseller = inserted.rows?.[0];
+      if (!reseller) throw new Error('Reseller record was not created.');
+      const effectiveCreditLimit = billingMode === 'postpaid' ? creditLimit.toFixed(2) : '0.00';
+      await client.query(
+        `INSERT INTO public.reseller_billing_accounts
+           (tenant_id, reseller_id, billing_mode, wallet_balance, receivable_balance, credit_limit, currency, account_status, created_at, updated_at)
+         VALUES ($1, $2, $3, 0.00, 0.00, $4::numeric, 'BDT', 'active', NOW(), NOW())
+         ON CONFLICT (reseller_id) DO NOTHING`,
+        [tenantId, reseller.id, billingMode, effectiveCreditLimit]
+      );
+      const assignedPops = [];
+      if (assignedPopIds.length) {
+        const upd = await client.query(
+          "UPDATE pops SET reseller_id=$1, pop_type='reseller', updated_at=NOW() WHERE id=ANY($2::bigint[]) AND tenant_id=$3 AND reseller_id IS NULL RETURNING id, name",
+          [reseller.id, assignedPopIds, tenantId]
+        );
+        if (upd.rows.length !== assignedPopIds.length) throw new Error('POP assignment changed during reseller creation.');
+        assignedPops.push(...upd.rows);
+      } else if (autoCreatePop) {
+        const popName = (name + ' POP').slice(0, 100);
+        const popRes = await client.query(
+          `INSERT INTO public.pops (tenant_id, name, area_zone, pop_type, reseller_id, pppoe_enabled, status, created_at, updated_at)
+           VALUES ($1, $2, $3, 'reseller', $4, TRUE, 'active', NOW(), NOW())
+           RETURNING id, name`,
+          [tenantId, popName, String(body.area_zone || '').trim().slice(0, 150), reseller.id]
+        );
+        if (popRes.rows?.[0]) assignedPops.push(popRes.rows[0]);
+      }
+      return { reseller, billingMode, creditLimit: effectiveCreditLimit, assignedPops };
+    });
+    return res.status(201).json({
+      success: true,
+      reseller: created.reseller,
+      billingMode: created.billingMode,
+      creditLimit: created.creditLimit,
+      assignedPops: created.assignedPops,
+      message: 'Reseller account "' + created.reseller.name + '" created and activated immediately.'
+    });
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+    if (error.code === '23505') return res.status(409).json({ success: false, message: 'A reseller with this email or username already exists.' });
+    return sendFailure(res, error, 'Direct create');
+  }
+}
+
+module.exports = { invite, directCreate, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword, issueResellerResetToken, forgotPassword, showResetPassword, resetPassword };
