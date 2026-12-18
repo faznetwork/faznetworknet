@@ -525,17 +525,44 @@
     const popOptions = state.pops.map(function (p) {
       return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name) + '</option>';
     }).join('');
-    return '<div class="modal fade" id="fprZoneModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+    return '<div class="modal fade" id="fprZoneModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">' +
       '<form id="fprZoneForm" novalidate>' +
       '<div class="modal-header"><h5 class="modal-title fw-bold" id="fprZoneModalTitle">Add Zone / Area</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprZoneFormError"></div><input type="hidden" name="id">' +
-        '<div class="mb-3"><label class="form-label fpr-select-label">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
-        '<div class="mb-3"><label class="form-label fpr-select-label">Parent POP</label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP"><option value="">Direct (No POP)</option>' + popOptions + '</select></div>' +
-        '<div class="mb-3"><label class="form-label" for="fprZoneSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="150" placeholder="e.g. Para / Road / Block"></div>' +
-        '<div class="mb-3"><label class="form-label" for="fprZoneFiberBox">Fiber TJ / Splitter Box <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneFiberBox" name="fiber_box" maxlength="150" placeholder="e.g. TJ-01 / 1:8 Splitter"></div>' +
-        '<div class="mb-3"><label class="form-label fpr-select-label">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
-        '<div class="mb-3"><label class="form-label fpr-select-label">Notes <span class="text-muted fw-normal">(Optional)</span></label><textarea class="form-control" id="fprZoneNotes" name="notes" rows="2" maxlength="500" placeholder="Coverage landmarks, TJ box info…"></textarea></div>' +
-        '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprZoneActive" name="is_active" checked><label class="form-check-label" for="fprZoneActive">Active zone (visible in dropdowns)</label></div>' +
+        '<div class="row g-3">' +
+          '<div class="col-md-6"><label class="form-label fpr-select-label">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
+          '<div class="col-md-6"><label class="form-label fpr-select-label">Parent POP</label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP"><option value="">Direct (No POP)</option>' + popOptions + '</select></div>' +
+          '<div class="col-md-4"><label class="form-label" for="fprZoneSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="150" placeholder="e.g. Para / Road / Block"></div>' +
+          '<div class="col-md-4"><label class="form-label" for="fprZoneFiberBox">Fiber TJ / Splitter Box <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneFiberBox" name="fiber_box" maxlength="150" placeholder="e.g. TJ-01 / 1:8 Splitter"></div>' +
+          '<div class="col-md-4"><label class="form-label fpr-select-label">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
+          '<div class="col-12"><label class="form-label fpr-select-label">Notes <span class="text-muted fw-normal">(Optional)</span></label><textarea class="form-control" id="fprZoneNotes" name="notes" rows="2" maxlength="500" placeholder="Coverage landmarks, TJ box info…"></textarea></div>' +
+          '<div class="col-12" id="fprZoneCustomersSection">' +
+            '<div class="border rounded-3 p-3 bg-light-subtle">' +
+              '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +
+                '<div class="fw-semibold">Select Customers <span class="text-muted fw-normal">(Optional)</span></div>' +
+                '<span id="fprZoneCustomerCountBadge" class="badge rounded-pill text-bg-success">0 selected</span>' +
+              '</div>' +
+              '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+                '<input type="search" id="fprZoneCustomerSearch" class="form-control form-control-sm flex-grow-1" style="min-width:180px" placeholder="Search by name, username, or phone…" autocomplete="off">' +
+                '<div class="btn-group btn-group-sm" role="group" aria-label="Filter assignable customers">' +
+                  '<button type="button" class="btn btn-outline-secondary active" data-zone-cust-filter="all">All</button>' +
+                  '<button type="button" class="btn btn-outline-secondary" data-zone-cust-filter="unassigned">Unassigned Only</button>' +
+                  '<button type="button" class="btn btn-outline-secondary" data-zone-cust-filter="selected">Selected (<span id="fprZoneCustomerSelectedTabCount">0</span>)</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="d-flex align-items-center justify-content-between gap-2 mb-2 small">' +
+                '<span class="text-muted" id="fprZoneCustomerVisibleHint">Loading customers…</span>' +
+                '<div class="d-flex gap-2">' +
+                  '<button type="button" id="fprZoneCustomerSelectAllBtn" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-success">Select all visible</button>' +
+                  '<span class="text-muted">·</span>' +
+                  '<button type="button" id="fprZoneCustomerClearBtn" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-secondary">Clear</button>' +
+                '</div>' +
+              '</div>' +
+              '<div id="fprZoneCustomerList" class="border rounded-2 bg-white p-2" style="max-height:220px;overflow-y:auto"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprZoneActive" name="is_active" checked><label class="form-check-label" for="fprZoneActive">Active zone (visible in dropdowns)</label></div></div>' +
+        '</div>' +
       '</div>' +
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" id="fprZoneSave">Save Zone</button></div>' +
       '</form></div></div></div>';
@@ -1631,6 +1658,149 @@
     }
   }
 
+  const zoneCustomerPicker = {
+    customers: [],
+    selectedIds: new Set(),
+    filter: 'all',
+    search: '',
+    currentZoneId: '',
+    loaded: false,
+    loading: false,
+    error: ''
+  };
+  let zoneDirtyApi = null;
+
+  function getFilteredZoneCustomers() {
+    const q = String(zoneCustomerPicker.search || '').trim().toLowerCase();
+    return zoneCustomerPicker.customers.filter(function (c) {
+      const idStr = String(c.id);
+      if (zoneCustomerPicker.filter === 'unassigned' && c.zone_id != null) return false;
+      if (zoneCustomerPicker.filter === 'selected' && !zoneCustomerPicker.selectedIds.has(idStr)) return false;
+      if (!q) return true;
+      const hay = [c.name, c.username, c.phone, c.zone_name].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderZoneCustomerPicker() {
+    const listEl = document.getElementById('fprZoneCustomerList');
+    const badgeEl = document.getElementById('fprZoneCustomerCountBadge');
+    const tabCountEl = document.getElementById('fprZoneCustomerSelectedTabCount');
+    const hintEl = document.getElementById('fprZoneCustomerVisibleHint');
+    if (badgeEl) badgeEl.textContent = zoneCustomerPicker.selectedIds.size + ' selected';
+    if (tabCountEl) tabCountEl.textContent = String(zoneCustomerPicker.selectedIds.size);
+    document.querySelectorAll('[data-zone-cust-filter]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.zoneCustFilter === zoneCustomerPicker.filter);
+    });
+    if (!listEl) return;
+    if (zoneCustomerPicker.loading) {
+      if (hintEl) hintEl.textContent = 'Loading customers…';
+      listEl.innerHTML = '<div class="text-center text-muted small py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading customers…</div>';
+      return;
+    }
+    if (zoneCustomerPicker.error) {
+      if (hintEl) hintEl.textContent = 'Customer list unavailable';
+      listEl.innerHTML = '<div class="text-danger small py-2 px-1">' + escapeHtml(zoneCustomerPicker.error) + '</div>';
+      return;
+    }
+    const visible = getFilteredZoneCustomers();
+    if (hintEl) hintEl.textContent = 'Showing ' + visible.length + ' of ' + zoneCustomerPicker.customers.length + ' active customer(s)';
+    if (!visible.length) {
+      listEl.innerHTML = '<div class="text-center text-muted small py-3">No matching customers found.</div>';
+      return;
+    }
+    listEl.innerHTML = visible.map(function (c) {
+      const idStr = String(c.id);
+      const checked = zoneCustomerPicker.selectedIds.has(idStr) ? ' checked' : '';
+      const otherZone = c.zone_id != null && String(c.zone_id) !== String(zoneCustomerPicker.currentZoneId || '');
+      const zonePill = otherZone && c.zone_name
+        ? '<span class="badge text-bg-light border text-muted ms-auto">In: ' + escapeHtml(c.zone_name) + '</span>'
+        : '';
+      const sub = [c.username, c.phone].filter(Boolean).join(' · ');
+      return '<label class="d-flex align-items-center gap-2 py-1 px-2 rounded hover-bg-light" style="cursor:pointer">' +
+        '<input type="checkbox" class="form-check-input mt-0 flex-shrink-0" data-zone-customer-id="' + escapeHtml(idStr) + '"' + checked + '>' +
+        '<div class="min-w-0 flex-grow-1">' +
+          '<div class="fw-semibold small text-truncate">' + escapeHtml(c.name || c.username || ('Customer #' + idStr)) + '</div>' +
+          (sub ? '<div class="text-muted" style="font-size:11.5px">' + escapeHtml(sub) + '</div>' : '') +
+        '</div>' +
+        zonePill +
+      '</label>';
+    }).join('');
+  }
+
+  function bindZoneCustomerPickerEvents() {
+    const form = document.getElementById('fprZoneForm');
+    if (!form || form.dataset.zoneCustBound) return;
+    form.dataset.zoneCustBound = '1';
+    const searchInput = document.getElementById('fprZoneCustomerSearch');
+    if (searchInput) {
+      searchInput.addEventListener('input', function () {
+        zoneCustomerPicker.search = searchInput.value || '';
+        renderZoneCustomerPicker();
+      });
+    }
+    form.addEventListener('click', function (event) {
+      const filterBtn = event.target.closest('[data-zone-cust-filter]');
+      if (filterBtn) {
+        zoneCustomerPicker.filter = filterBtn.dataset.zoneCustFilter || 'all';
+        renderZoneCustomerPicker();
+        return;
+      }
+      if (event.target.closest('#fprZoneCustomerSelectAllBtn')) {
+        getFilteredZoneCustomers().forEach(function (c) { zoneCustomerPicker.selectedIds.add(String(c.id)); });
+        renderZoneCustomerPicker();
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+      if (event.target.closest('#fprZoneCustomerClearBtn')) {
+        zoneCustomerPicker.selectedIds.clear();
+        renderZoneCustomerPicker();
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    form.addEventListener('change', function (event) {
+      const cb = event.target.closest('[data-zone-customer-id]');
+      if (!cb) return;
+      const cid = String(cb.dataset.zoneCustomerId || '');
+      if (!cid) return;
+      if (cb.checked) zoneCustomerPicker.selectedIds.add(cid);
+      else zoneCustomerPicker.selectedIds.delete(cid);
+      renderZoneCustomerPicker();
+    });
+  }
+
+  async function loadZoneAssignableCustomers(zoneId) {
+    zoneCustomerPicker.customers = [];
+    zoneCustomerPicker.selectedIds = new Set();
+    zoneCustomerPicker.filter = 'all';
+    zoneCustomerPicker.search = '';
+    zoneCustomerPicker.currentZoneId = zoneId ? String(zoneId) : '';
+    zoneCustomerPicker.loaded = false;
+    zoneCustomerPicker.loading = true;
+    zoneCustomerPicker.error = '';
+    const searchInput = document.getElementById('fprZoneCustomerSearch');
+    if (searchInput) searchInput.value = '';
+    renderZoneCustomerPicker();
+    try {
+      const resp = await apiRequest('/zones/assignable-customers' + (zoneId ? '?zone_id=' + encodeURIComponent(zoneId) : ''));
+      zoneCustomerPicker.customers = Array.isArray(resp.customers) ? resp.customers : [];
+      if (zoneId) {
+        zoneCustomerPicker.customers.forEach(function (c) {
+          if (c.zone_id != null && String(c.zone_id) === String(zoneId)) {
+            zoneCustomerPicker.selectedIds.add(String(c.id));
+          }
+        });
+      }
+      zoneCustomerPicker.loaded = true;
+    } catch (error) {
+      zoneCustomerPicker.error = error.message || 'Could not load assignable customers.';
+    } finally {
+      zoneCustomerPicker.loading = false;
+      renderZoneCustomerPicker();
+      if (zoneDirtyApi) zoneDirtyApi.refreshBaseline();
+    }
+  }
+
   async function saveZoneForm(form, saveBtn) {
     const errorHost = form.querySelector('#fprZoneFormError');
     if (errorHost) errorHost.innerHTML = '';
@@ -1652,6 +1822,9 @@
       notes: String(form.elements.notes.value || '').trim() || null,
       is_active: Boolean(form.elements.is_active.checked)
     };
+    if (zoneCustomerPicker.loaded) {
+      payload.customer_ids = Array.from(zoneCustomerPicker.selectedIds).map(function (v) { return Number(v); }).filter(Boolean);
+    }
     try {
       const resp = await apiRequest('/zones' + (id ? '/' + encodeURIComponent(id) : ''), {
         method: id ? 'PUT' : 'POST',
@@ -1676,6 +1849,7 @@
     if (!form) return;
     form.reset();
     clearFieldErrors(form);
+    bindZoneCustomerPickerEvents();
     form.querySelector('#fprZoneFormError').innerHTML = '';
     form.elements.id.value = zone ? String(zone.id) : '';
     form.elements.name.value = zone ? (zone.name || '') : '';
@@ -1689,19 +1863,21 @@
     if (titleEl) titleEl.textContent = zone ? 'Edit Zone / Area' : 'Add Zone / Area';
     const saveBtn = form.querySelector('#fprZoneSave');
     if (window.FazDirtySave && saveBtn) {
-      const api = window.FazDirtySave.attach({
+      zoneDirtyApi = window.FazDirtySave.attach({
         container: form,
         button: saveBtn,
         mode: zone ? 'edit' : 'create',
         createLabel: 'Save Zone',
+        excludeIds: ['fprZoneCustomerSearch'],
         onSave: function () { return saveZoneForm(form, saveBtn); }
       });
-      if (api) {
-        api.setMode(zone ? 'edit' : 'create', 'Save Zone');
-        api.refreshBaseline();
+      if (zoneDirtyApi) {
+        zoneDirtyApi.setMode(zone ? 'edit' : 'create', 'Save Zone');
+        zoneDirtyApi.refreshBaseline();
       }
     }
     modalInstance('fprZoneModal').show();
+    void loadZoneAssignableCustomers(zone ? zone.id : null);
   }
 
   document.addEventListener('submit', function (event) {

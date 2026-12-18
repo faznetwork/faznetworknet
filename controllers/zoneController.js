@@ -24,6 +24,40 @@ function cleanText(value, max) {
   return s ? s.slice(0, max) : null;
 }
 
+function parseCustomerIds(body) {
+  const hasKey = Object.prototype.hasOwnProperty.call(body, 'customer_ids') || Object.prototype.hasOwnProperty.call(body, 'customerIds');
+  if (!hasKey) return { provided: false, ids: [] };
+  const raw = body.customer_ids !== undefined ? body.customer_ids : body.customerIds;
+  if (!Array.isArray(raw)) {
+    throw Object.assign(new Error('customer_ids must be an array of positive integer customer IDs.'), { statusCode: 400, code: 'INVALID_CUSTOMER_IDS' });
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const id = validId(item);
+    if (!id) {
+      throw Object.assign(new Error('customer_ids must contain valid positive integer customer IDs.'), { statusCode: 400, code: 'INVALID_CUSTOMER_IDS' });
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      unique.push(id);
+    }
+  }
+  return { provided: true, ids: unique };
+}
+
+async function validateCustomersInTenant(client, customerIds, tenantId) {
+  if (!customerIds.length) return;
+  const check = await client.query(
+    'SELECT id FROM public.customers WHERE id = ANY($1::bigint[]) AND tenant_id = $2',
+    [customerIds, tenantId]
+  );
+  const foundSet = new Set((check.rows || []).map(r => Number(r.id)));
+  if (foundSet.size !== customerIds.length) {
+    throw Object.assign(new Error('One or more selected customers were not found for this tenant.'), { statusCode: 400, code: 'INVALID_CUSTOMER_IDS' });
+  }
+}
+
 function fail(res, error, operation) {
   if (error?.code === '23505') {
     return res.status(409).json({
@@ -130,6 +164,31 @@ async function list(req, res) {
   }
 }
 
+async function assignableCustomers(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneIdRaw = req.query?.zone_id ?? req.query?.zoneId;
+    const zoneId = zoneIdRaw != null && String(zoneIdRaw).trim() !== '' ? validId(zoneIdRaw) : null;
+    if (zoneIdRaw != null && String(zoneIdRaw).trim() !== '' && !zoneId) {
+      return res.status(400).json({ success: false, message: 'Invalid zone_id filter.' });
+    }
+    const result = await db.query(
+      `SELECT c.id, c.full_name AS name, c.username, c.phone, c.zone_id, z.name AS zone_name, c.pop_id
+       FROM public.customers c
+       LEFT JOIN public.zones z ON z.id = c.zone_id AND z.tenant_id = c.tenant_id
+       WHERE c.tenant_id = $1
+         AND LOWER(COALESCE(c.status, 'active')) NOT IN ('inactive', 'left', 'deleted', 'archived')
+       ORDER BY CASE WHEN $2::bigint IS NOT NULL AND c.zone_id = $2::bigint THEN 0 ELSE 1 END,
+                LOWER(COALESCE(c.full_name, c.username, '')) ASC,
+                c.id ASC`,
+      [tenantId, zoneId]
+    );
+    return res.json({ success: true, customers: result.rows || [] });
+  } catch (error) {
+    return fail(res, error, 'AssignableCustomers');
+  }
+}
+
 async function create(req, res) {
   try {
     const tenantId = requireTenantId(req);
@@ -144,24 +203,41 @@ async function create(req, res) {
       return res.status(400).json({ success: false, code: 'INVALID_POP_ID', message: 'Invalid parent POP.' });
     }
     await assertPopInTenant(popId, tenantId);
+    const customerSelection = parseCustomerIds(body);
     const code = cleanText(body.code, 32);
     const subZone = cleanText(body.sub_zone ?? body.subZone, 150);
     const fiberBox = cleanText(body.fiber_box ?? body.fiberBox, 150);
     const notes = cleanText(body.notes, 500);
     const isActive = body.is_active === undefined ? true : Boolean(body.is_active);
 
-    const inserted = await db.query(
-      `INSERT INTO public.zones (tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
-      [tenantId, popId, name, code, notes, isActive, subZone, fiberBox]
-    );
-    const zone = inserted.rows?.[0];
-    if (zone && zone.pop_id) {
-      const pop = await db.query('SELECT name FROM public.pops WHERE id=$1 AND tenant_id=$2 LIMIT 1', [zone.pop_id, tenantId]);
-      zone.pop_name = pop.rows?.[0]?.name || null;
-    }
-    return res.status(201).json({ success: true, zone: { ...zone, customer_count: 0 } });
+    const runCreate = async (client) => {
+      const inserted = await client.query(
+        `INSERT INTO public.zones (tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
+        [tenantId, popId, name, code, notes, isActive, subZone, fiberBox]
+      );
+      const zone = inserted.rows?.[0];
+      if (zone && zone.pop_id) {
+        const pop = await client.query('SELECT name FROM public.pops WHERE id=$1 AND tenant_id=$2 LIMIT 1', [zone.pop_id, tenantId]);
+        zone.pop_name = pop.rows?.[0]?.name || null;
+      }
+      if (zone && customerSelection.provided && customerSelection.ids.length) {
+        await validateCustomersInTenant(client, customerSelection.ids, tenantId);
+        await client.query(
+          `UPDATE public.customers
+           SET zone_id = $1, area_zone = $2, updated_at = NOW()
+           WHERE tenant_id = $3 AND id = ANY($4::bigint[])`,
+          [zone.id, zone.name, tenantId, customerSelection.ids]
+        );
+      }
+      return { ...zone, customer_count: customerSelection.provided ? customerSelection.ids.length : 0 };
+    };
+
+    const zone = customerSelection.provided
+      ? await db.withTransaction(runCreate)
+      : await runCreate(db);
+    return res.status(201).json({ success: true, zone });
   } catch (error) {
     return fail(res, error, 'Create');
   }
@@ -190,6 +266,7 @@ async function update(req, res) {
       await assertPopInTenant(popId, tenantId);
     }
 
+    const customerSelection = parseCustomerIds(body);
     const code = Object.prototype.hasOwnProperty.call(body, 'code') ? cleanText(body.code, 32) : current.code;
     const subZone = (Object.prototype.hasOwnProperty.call(body, 'sub_zone') || Object.prototype.hasOwnProperty.call(body, 'subZone'))
       ? cleanText(body.sub_zone ?? body.subZone, 150) : (current.sub_zone ?? null);
@@ -198,14 +275,46 @@ async function update(req, res) {
     const notes = Object.prototype.hasOwnProperty.call(body, 'notes') ? cleanText(body.notes, 500) : current.notes;
     const isActive = Object.prototype.hasOwnProperty.call(body, 'is_active') ? Boolean(body.is_active) : current.is_active;
 
-    const updated = await db.query(
-      `UPDATE public.zones
-       SET name=$1, pop_id=$2, code=$3, notes=$4, is_active=$5, sub_zone=$6, fiber_box=$7, updated_at=NOW()
-       WHERE id=$8 AND tenant_id=$9
-       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
-      [name, popId, code, notes, isActive, subZone, fiberBox, id, tenantId]
-    );
-    return res.json({ success: true, zone: updated.rows?.[0] });
+    const runUpdate = async (client) => {
+      const updated = await client.query(
+        `UPDATE public.zones
+         SET name=$1, pop_id=$2, code=$3, notes=$4, is_active=$5, sub_zone=$6, fiber_box=$7, updated_at=NOW()
+         WHERE id=$8 AND tenant_id=$9
+         RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
+        [name, popId, code, notes, isActive, subZone, fiberBox, id, tenantId]
+      );
+      const zone = updated.rows?.[0];
+      if (zone && customerSelection.provided) {
+        await validateCustomersInTenant(client, customerSelection.ids, tenantId);
+        if (customerSelection.ids.length) {
+          await client.query(
+            `UPDATE public.customers
+             SET zone_id = NULL, area_zone = NULL, updated_at = NOW()
+             WHERE tenant_id = $1 AND zone_id = $2 AND NOT (id = ANY($3::bigint[]))`,
+            [tenantId, id, customerSelection.ids]
+          );
+          await client.query(
+            `UPDATE public.customers
+             SET zone_id = $1, area_zone = $2, updated_at = NOW()
+             WHERE tenant_id = $3 AND id = ANY($4::bigint[])`,
+            [id, zone.name, tenantId, customerSelection.ids]
+          );
+        } else {
+          await client.query(
+            `UPDATE public.customers
+             SET zone_id = NULL, area_zone = NULL, updated_at = NOW()
+             WHERE tenant_id = $1 AND zone_id = $2`,
+            [tenantId, id]
+          );
+        }
+      }
+      return zone;
+    };
+
+    const zone = customerSelection.provided
+      ? await db.withTransaction(runUpdate)
+      : await runUpdate(db);
+    return res.json({ success: true, zone });
   } catch (error) {
     return fail(res, error, 'Update');
   }
@@ -284,4 +393,4 @@ async function remove(req, res) {
   }
 }
 
-module.exports = { list, create, update, updateStatus, remove };
+module.exports = { list, assignableCustomers, create, update, updateStatus, remove };
