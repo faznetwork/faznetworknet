@@ -74,7 +74,7 @@ test('POP delete schema columns match real migration definitions',()=>{
   assert.doesNotMatch(remove,/hotspot_voucher_id/);
   const init=read('db/init.js');
   assert.match(init,/DECLARE fk RECORD/);
-  assert.match(init,/a\.attname = 'pop_id'/);
+  assert.match(init,/a\.attname IN \('pop_id', 'binding_id', 'package_id'\)/);
   assert.match(init,/DROP CONSTRAINT %I/);
   assert.match(remove,/error\.code \|\| ''/);
 });

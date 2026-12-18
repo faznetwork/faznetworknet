@@ -658,12 +658,22 @@ async function remove(req, res) {
       // 1. Preserve every customer by unassigning them from the POP.
       const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 RETURNING id', [id]);
       // 2. Clean POP bindings/packages (config only, safe to remove).
+      // Detach reseller_voucher_batches.binding_id / package_id first so
+      // historical batch/voucher/ledger rows are 100% preserved.
       const bindingsAvailable = await client.query("SELECT to_regclass('public.pop_hotspot_bindings') IS NOT NULL AS available");
       if (bindingsAvailable.rows?.[0]?.available === true) {
+        await client.query(
+          'UPDATE public.reseller_voucher_batches SET binding_id = NULL WHERE binding_id IN (SELECT id FROM public.pop_hotspot_bindings WHERE pop_id = $1)',
+          [id]
+        );
         await client.query('DELETE FROM public.pop_hotspot_bindings WHERE pop_id=$1', [id]);
       }
       const packagesAvailable = await client.query("SELECT to_regclass('public.pop_hotspot_packages') IS NOT NULL AS available");
       if (packagesAvailable.rows?.[0]?.available === true) {
+        await client.query(
+          'UPDATE public.reseller_voucher_batches SET package_id = NULL WHERE package_id IN (SELECT id FROM public.pop_hotspot_packages WHERE pop_id = $1)',
+          [id]
+        );
         await client.query('DELETE FROM public.pop_hotspot_packages WHERE pop_id=$1', [id]);
       }
       // 2b. Dynamically detach any other referencing tables on public.pops (nullable FKs)

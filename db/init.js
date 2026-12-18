@@ -1889,20 +1889,31 @@ async function syncZonesAndPopModernization() {
         END IF;
         IF to_regclass('public.reseller_voucher_batches') IS NOT NULL THEN
           ALTER TABLE public.reseller_voucher_batches ALTER COLUMN pop_id DROP NOT NULL;
-          -- Drop EVERY existing FK on pop_id (legacy RESTRICT
-          -- reseller_voucher_batches_pop_id_fkey included), discovered
-          -- dynamically, then add exactly one ON DELETE SET NULL FK.
+          ALTER TABLE public.reseller_voucher_batches ALTER COLUMN binding_id DROP NOT NULL;
+          ALTER TABLE public.reseller_voucher_batches ALTER COLUMN package_id DROP NOT NULL;
+          -- Drop EVERY existing FK on pop_id, binding_id, and package_id
+          -- (legacy RESTRICT constraints included), then add ON DELETE SET NULL.
           FOR fk IN
             SELECT c.conname FROM pg_constraint c
             JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
             WHERE c.conrelid = 'public.reseller_voucher_batches'::regclass
-              AND c.contype = 'f' AND a.attname = 'pop_id'
+              AND c.contype = 'f' AND a.attname IN ('pop_id', 'binding_id', 'package_id')
           LOOP
             EXECUTE format('ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT %I', fk.conname);
           END LOOP;
           ALTER TABLE public.reseller_voucher_batches
             ADD CONSTRAINT reseller_voucher_batches_pop_fk
             FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
+          IF to_regclass('public.pop_hotspot_bindings') IS NOT NULL THEN
+            ALTER TABLE public.reseller_voucher_batches
+              ADD CONSTRAINT reseller_voucher_batches_binding_fk
+              FOREIGN KEY (binding_id) REFERENCES public.pop_hotspot_bindings(id) ON DELETE SET NULL;
+          END IF;
+          IF to_regclass('public.pop_hotspot_packages') IS NOT NULL THEN
+            ALTER TABLE public.reseller_voucher_batches
+              ADD CONSTRAINT reseller_voucher_batches_package_fk
+              FOREIGN KEY (package_id) REFERENCES public.pop_hotspot_packages(id) ON DELETE SET NULL;
+          END IF;
         END IF;
       END $$`
     ]) await db.query(sql);

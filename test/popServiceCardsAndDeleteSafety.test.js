@@ -73,8 +73,20 @@ test('popController.remove dynamically detaches nullable FK references on public
   }, res);
 
   assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
+  const detachBindingIdx = txQueries.findIndex(q => q.sql.includes('UPDATE public.reseller_voucher_batches SET binding_id = NULL'));
+  const deleteBindingIdx = txQueries.findIndex(q => q.sql.includes('DELETE FROM public.pop_hotspot_bindings WHERE pop_id=$1'));
+  const detachPkgIdx = txQueries.findIndex(q => q.sql.includes('UPDATE public.reseller_voucher_batches SET package_id = NULL'));
+  const deletePkgIdx = txQueries.findIndex(q => q.sql.includes('DELETE FROM public.pop_hotspot_packages WHERE pop_id=$1'));
+  assert.ok(detachBindingIdx >= 0 && deleteBindingIdx > detachBindingIdx, 'must detach binding_id before deleting pop_hotspot_bindings');
+  assert.ok(detachPkgIdx >= 0 && deletePkgIdx > detachPkgIdx, 'must detach package_id before deleting pop_hotspot_packages');
   assert.ok(txQueries.some(q => q.sql.includes('UPDATE public.connection_requests SET pop_id = NULL WHERE pop_id = $1') && q.params[0] === 4));
   assert.ok(txQueries.some(q => q.sql.includes('INSERT INTO audit_logs (tenant_id, customer_id, admin_id, action, details, ip_address)') && q.params[0] === 2));
+
+  const initJs = fs.readFileSync(path.join(root, 'db', 'init.js'), 'utf8');
+  assert.match(initJs, /ALTER TABLE public\.reseller_voucher_batches ALTER COLUMN binding_id DROP NOT NULL/);
+  assert.match(initJs, /ALTER TABLE public\.reseller_voucher_batches ALTER COLUMN package_id DROP NOT NULL/);
+  assert.match(initJs, /reseller_voucher_batches_binding_fk/);
+  assert.match(initJs, /reseller_voucher_batches_package_fk/);
 });
 
 test('popController.fail includes safe pgCode/table/constraint diagnostics on 503 for super_admin only', async (t) => {
