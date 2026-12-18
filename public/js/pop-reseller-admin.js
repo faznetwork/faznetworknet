@@ -479,11 +479,6 @@
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label fw-medium" for="fprPppoeEnabled">PPPoE Broadband</label></div>' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="hotspot_enabled" id="fprHotspotEnabled"><label class="form-check-label fw-medium" for="fprHotspotEnabled">Hotspot Wireless / Vouchers</label></div>' +
           '</div></div></div>' +
-          '<div class="col-12" id="fprPopCommissionWrap"><div class="row g-3">' +
-            '<div class="col-6"><label class="form-label fpr-select-label">Commission Type</label><select class="form-select" id="fprPopCommType" name="commission_type"><option value="percentage">Percentage (%)</option><option value="fixed">Fixed (৳)</option></select></div>' +
-            '<div class="col-6"><label class="form-label fpr-select-label">Commission Rate</label><input class="form-control" id="fprPopCommRate" type="number" name="commission_rate" min="0" step="0.01" value="0"></div>' +
-            '<div class="col-12"><div class="form-text mt-0">For reseller voucher batches, rate &gt; 0 sets reseller margin per voucher; at 0, package wholesale pricing applies.</div></div>' +
-          '</div></div>' +
           '<div class="col-12">' +
             '<button type="button" class="fpr-adv-toggle" id="fprPopAdvancedToggle" data-bs-toggle="collapse" data-bs-target="#fprPopAdvancedCollapse" aria-expanded="false" aria-controls="fprPopAdvancedCollapse">' +
               '<span><i class="bi bi-sliders2 me-2 text-success"></i>Network &amp; Hardware</span>' +
@@ -503,7 +498,6 @@
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text" id="fprPppoeIfaceHint">Interface auto-derived from the selected PPPoE server.</div></div>' +
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot Server</label><select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select></div>' +
                 '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">VLAN <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="vlan_id" id="fprPopVlan"><option value="">None / No VLAN</option></select><div class="form-text">Populated dynamically from MikroTik <code>/interface/vlan</code>.</div></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
               '</div>' +
             '</div></div>' +
           '</div>' +
@@ -1526,9 +1520,6 @@
     const hotspotServerInput = container.querySelector('[name="hotspot_server"]');
     const hotspotInterfaceInput = container.querySelector('[name="hotspot_interface"]');
     const hotspotVlanInput = container.querySelector('[name="hotspot_vlan_id"]');
-    const hotspotPoolInput = container.querySelector('[name="hotspot_ip_pool"]');
-    const commTypeSelect = container.querySelector('[name="commission_type"]');
-    const commRateInput = container.querySelector('[name="commission_rate"]');
     const idInput = container.querySelector('[name="id"]');
     const popId = idInput ? idInput.value : '';
     const current = popId ? state.pops.find(function (item) { return String(item.id) === String(popId); }) : null;
@@ -1569,15 +1560,15 @@
       pppoe_ip_pool: null,
       pppoe_server: pppoeServerInput && pppoeServerInput.value ? pppoeServerInput.value : null,
       pppoe_interface: pppoeInterfaceInput && pppoeInterfaceInput.value ? pppoeInterfaceInput.value.trim() : null,
-      commission_type: commTypeSelect ? commTypeSelect.value : 'percentage',
-      commission_rate: commRateInput ? Number(commRateInput.value || 0) : 0
+      commission_type: 'percentage',
+      commission_rate: 0
     };
     const currentHotspot = {
       enabled: Boolean(hotspotEnabledInput && hotspotEnabledInput.checked),
       server: hotspotServerInput ? hotspotServerInput.value.trim() : '',
       interface: hotspotInterfaceInput ? hotspotInterfaceInput.value.trim() : '',
       vlanId: hotspotVlanInput && hotspotVlanInput.value ? Number(hotspotVlanInput.value) : null,
-      pool: hotspotPoolInput && hotspotPoolInput.value ? hotspotPoolInput.value : null
+      pool: null
     };
     if (!popId) {
       payload.hotspot_enabled = currentHotspot.enabled;
@@ -2056,12 +2047,10 @@
     const hsSelect = form && form.querySelector('#fprHotspotServer');
     const hsIface = form && form.querySelector('#fprHotspotInterface');
     const vlanSelect = form && form.querySelector('#fprPopVlan');
-    const hsPoolSelect = form && form.querySelector('#fprHotspotIpPool');
 
     const curPppoe = String((pppoeSelect && pppoeSelect.value) || (pop && pop.pppoe_server) || '').trim();
     const curHs = String((hsSelect && hsSelect.value) || (pop && pop.hotspot_server) || 'all').trim() || 'all';
     const curVlan = String((vlanSelect && vlanSelect.value) || (pop && pop.vlan_id ? String(pop.vlan_id) : '')).trim();
-    const curHsPool = String((hsPoolSelect && hsPoolSelect.value) || (pop && pop.hotspot_ip_pool) || '').trim();
 
     const qs = [];
     if (routerId) qs.push('routerId=' + encodeURIComponent(routerId));
@@ -2103,17 +2092,12 @@
       const chosenPppoe = String(pppoeSelect && pppoeSelect.value || '').trim().toLowerCase();
       const chosenHs = String(hsSelect && hsSelect.value || '').trim().toLowerCase();
       const chosenVlan = String(vlanSelect && vlanSelect.value || '').trim();
-      const chosenPppoePool = String(pppoePoolSelect && pppoePoolSelect.value || '').trim().toLowerCase();
-      const chosenHsPool = String(hsPoolSelect && hsPoolSelect.value || '').trim().toLowerCase();
 
       if (chosenPppoe) {
         const srv = (topology.pppoeServers || []).find(function (s) { return String(s.serviceName || '').toLowerCase() === chosenPppoe; });
         if (srv) {
           if (chosenVlan && srv.vlanId && String(srv.vlanId) !== chosenVlan) {
             warnings.push('PPPoE server "' + srv.serviceName + '" runs on VLAN ' + srv.vlanId + ' (' + srv.vlanName + '), which conflicts with selected VLAN ' + chosenVlan + '.');
-          }
-          if (chosenPppoePool && Array.isArray(srv.suggestedPools) && srv.suggestedPools.length && !srv.suggestedPools.some(function (p) { return String(p).toLowerCase() === chosenPppoePool; })) {
-            warnings.push('Selected PPPoE pool "' + pppoePoolSelect.value + '" is not bound to PPP profiles on this router (expected: ' + srv.suggestedPools.join(', ') + ').');
           }
         }
       }
@@ -2122,9 +2106,6 @@
         if (hs) {
           if (chosenVlan && hs.vlanId && String(hs.vlanId) !== chosenVlan) {
             warnings.push('Hotspot server "' + hs.name + '" runs on VLAN ' + hs.vlanId + ' (' + hs.vlanName + '), which conflicts with selected VLAN ' + chosenVlan + '.');
-          }
-          if (chosenHsPool && hs.suggestedPool && String(hs.suggestedPool).toLowerCase() !== chosenHsPool) {
-            warnings.push('Hotspot server "' + hs.name + '" uses pool "' + hs.suggestedPool + '", which differs from selected pool "' + hsPoolSelect.value + '".');
           }
         }
       }
@@ -2191,10 +2172,6 @@
             ensureSelectOption(vlanSelect, String(match.vlanId), 'VLAN ' + match.vlanId + (match.vlanName ? ' — ' + match.vlanName : ''));
             vlanSelect.dataset.autoMatched = '1';
           }
-          if (hsPoolSelect && match.suggestedPool && (!hsPoolSelect.value || hsPoolSelect.dataset.autoMatched === '1')) {
-            ensureSelectOption(hsPoolSelect, match.suggestedPool, match.suggestedPool);
-            hsPoolSelect.dataset.autoMatched = '1';
-          }
         }
         evaluatePopTopologyGuard();
       };
@@ -2214,32 +2191,6 @@
       });
       ensureSelectOption(vlanSelect, curVlan, curVlan ? ('VLAN ' + curVlan + ' (current)') : '');
       vlanSelect.onchange = function () { delete vlanSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
-    }
-
-    if (pppoePoolSelect) {
-      pppoePoolSelect.innerHTML = '<option value="">None / Inherit from Package</option>';
-      ipPools.forEach(function (pool) {
-        const opt = document.createElement('option');
-        opt.value = String(pool.name);
-        opt.textContent = String(pool.name) + (pool.ranges ? ' — ' + String(pool.ranges) : '');
-        pppoePoolSelect.appendChild(opt);
-      });
-      ensureSelectOption(pppoePoolSelect, curPppoePool, curPppoePool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
-      pppoePoolSelect.disabled = !form.elements.pppoe_enabled.checked;
-      pppoePoolSelect.onchange = function () { delete pppoePoolSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
-    }
-
-    if (hsPoolSelect) {
-      hsPoolSelect.innerHTML = '<option value="">None / Inherit from Profile</option>';
-      ipPools.forEach(function (pool) {
-        const opt = document.createElement('option');
-        opt.value = String(pool.name);
-        opt.textContent = String(pool.name) + (pool.ranges ? ' — ' + String(pool.ranges) : '');
-        hsPoolSelect.appendChild(opt);
-      });
-      ensureSelectOption(hsPoolSelect, curHsPool, curHsPool + (data && data.offline ? ' — current assignment (offline cache)' : ' — current assignment'));
-      hsPoolSelect.disabled = !form.elements.hotspot_enabled.checked;
-      hsPoolSelect.onchange = function () { delete hsPoolSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
     }
     evaluatePopTopologyGuard();
     if (pppoeIfaceHint) {
@@ -2291,11 +2242,8 @@
     form.elements.hotspot_interface.value = pop ? pop.hotspot_interface || '' : '';
     form.elements.hotspot_vlan_id.value = pop && pop.hotspot_vlan_id ? pop.hotspot_vlan_id : '';
     form.elements.pppoe_interface.value = pop ? pop.pppoe_interface || '' : '';
-    form.elements.commission_type.value = pop ? pop.commission_type || 'percentage' : 'percentage';
-    form.elements.commission_rate.value = pop ? pop.commission_rate || 0 : 0;
 
     // Seed stored values into network selects without firing live MikroTik calls on modal open.
-    ensureSelectOption(form.querySelector('#fprHotspotIpPool'), pop ? pop.hotspot_ip_pool || '' : '', pop && pop.hotspot_ip_pool ? pop.hotspot_ip_pool : '');
     ensureSelectOption(form.querySelector('#fprPppoeServer'), pop ? pop.pppoe_server || '' : '', pop && pop.pppoe_server ? pop.pppoe_server : '');
     ensureSelectOption(form.querySelector('#fprHotspotServer'), pop && pop.hotspot_server ? pop.hotspot_server : 'all', pop && pop.hotspot_server ? pop.hotspot_server : 'all (default)');
     ensureSelectOption(form.querySelector('#fprPopVlan'), pop && pop.vlan_id ? String(pop.vlan_id) : '', pop && pop.vlan_id ? ('VLAN ' + pop.vlan_id) : '');
@@ -2319,9 +2267,7 @@
 
     const syncServiceFields = function () {
       form.elements.pppoe_server.disabled = !form.elements.pppoe_enabled.checked;
-      ['hotspot_server', 'hotspot_ip_pool'].forEach(function (name) {
-        if (form.elements[name]) form.elements[name].disabled = !form.elements.hotspot_enabled.checked;
-      });
+      if (form.elements.hotspot_server) form.elements.hotspot_server.disabled = !form.elements.hotspot_enabled.checked;
     };
     form.elements.pppoe_enabled.onchange = syncServiceFields;
     form.elements.hotspot_enabled.onchange = syncServiceFields;

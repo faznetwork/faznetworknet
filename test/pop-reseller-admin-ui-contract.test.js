@@ -28,7 +28,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-pop-simplify-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-modal-clean-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -168,12 +168,12 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=reseller-pop-simplify-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-modal-clean-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
 test('POP click handler reads controls directly and dispatches create or update without page reload', () => {
-  for (const selector of ["[name=\"name\"]", "[name=\"reseller_id\"]", "[name=\"vlan_id\"]", "[name=\"commission_type\"]", "[name=\"commission_rate\"]", "[name=\"id\"]"]) {
+  for (const selector of ["[name=\"name\"]", "[name=\"reseller_id\"]", "[name=\"vlan_id\"]", "[name=\"id\"]"]) {
     assert.ok(ui.includes("container.querySelector('" + selector + "')"), selector + ' is read from the resolved editor container');
   }
   assert.ok(ui.includes("const endpoint = '/pops' + (popId ? '/' + encodeURIComponent(popId) : '');"));
@@ -197,9 +197,9 @@ test('POP save resolves a form from the clicked button and falls back to open mo
   assert.ok(ui.includes('mapPopFieldErrors(error, container)'));
 });
 
-test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expand and omits unused PPPoE IP Pool', () => {
+test('POP IP Pool editor omits unused PPPoE and Hotspot IP Pool dropdowns from modal', () => {
   assert.ok(!ui.includes('id="fprPppoeIpPool"'));
-  assert.ok(ui.includes('name="hotspot_ip_pool" id="fprHotspotIpPool"'));
+  assert.ok(!ui.includes('id="fprHotspotIpPool"'));
   assert.ok(ui.includes('name="pppoe_enabled" id="fprPppoeEnabled"'));
   assert.ok(ui.includes('name="hotspot_enabled" id="fprHotspotEnabled"'));
   assert.ok(!ui.includes('name="mikrotik_ip_pool" id="fprPopIpPool"'));
@@ -222,11 +222,9 @@ test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expa
 });
 
 
-test('POP service pools remain segregated and legacy pool is not rendered as a shared assignment', () => {
-  assert.ok(ui.includes('PPPoE IP Pool'));
-  assert.ok(ui.includes('Hotspot IP Pool'));
-  assert.ok(ui.includes('None / Inherit from Package'));
-  assert.ok(ui.includes('None / Inherit from Profile'));
+test('POP service pools remain segregated in backend and legacy pool is not rendered in modal', () => {
+  assert.ok(!ui.includes('id="fprPppoeIpPool"'));
+  assert.ok(!ui.includes('id="fprHotspotIpPool"'));
   assert.ok(!ui.includes('pop.mikrotik_ip_pool'));
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(controller.includes('pppoe_ip_pool'));

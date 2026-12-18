@@ -23,11 +23,15 @@ function mockRes() {
   };
 }
 
-test('POP Management UI is simplified for Reseller POPs (no Company Own, no #fprPopType, no #fprPppoeIpPool, no Own POPs KPI)', () => {
+test('POP Management UI is simplified for Reseller POPs (no Company Own, no #fprPopType, no IP Pools, no Commission inputs, no stale pppoePoolSelect)', () => {
   const ui = fs.readFileSync(path.join(root, 'public', 'js', 'pop-reseller-admin.js'), 'utf8');
   assert.doesNotMatch(ui, /Company Own \(Direct\)/);
   assert.doesNotMatch(ui, /id="fprPopType"/);
   assert.doesNotMatch(ui, /id="fprPppoeIpPool"/);
+  assert.doesNotMatch(ui, /id="fprHotspotIpPool"/);
+  assert.doesNotMatch(ui, /id="fprPopCommType"/);
+  assert.doesNotMatch(ui, /id="fprPopCommRate"/);
+  assert.doesNotMatch(ui, /\bpppoePoolSelect\b/);
   assert.doesNotMatch(ui, /id="fprPopAreaZone"/);
   assert.doesNotMatch(ui, /Own POPs/);
   assert.doesNotMatch(ui, /data-action="filter-pop-type"/);
