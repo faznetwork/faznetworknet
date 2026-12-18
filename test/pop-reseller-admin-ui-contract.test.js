@@ -10,12 +10,13 @@ const modulePath = path.join(__dirname, '..', 'public', 'js', 'pop-reseller-admi
 const admin = [adminPath, path.join(__dirname, '..', 'public', 'css', 'admin-app.css'), path.join(__dirname, '..', 'public', 'js', 'admin-app.js')].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 const ui = fs.readFileSync(modulePath, 'utf8');
 
-test('Sub-Staff navigation remains intact and separate from POP/reseller navigation', () => {
-  assert.ok(admin.includes('data-key="user_access"'), 'Sub-Staff lives under User Access');
-  assert.ok(admin.includes('href="/admin/resellers/sub-staff"'));
+test('Users navigation remains intact and separate from POP/reseller navigation', () => {
+  assert.ok(admin.includes('data-key="user_access"'), 'Users lives under User Access');
+  assert.ok(admin.includes('data-key="users">Users</span>'));
+  assert.ok(!admin.includes('href="/admin/resellers/sub-staff"'), 'no separate Sub-Staff menu');
   assert.ok(admin.includes('href="/admin/network/pop-management"'));
   assert.ok(admin.includes('href="/admin/resellers/accounts"'));
-  assert.ok(admin.indexOf('href="/admin/resellers/sub-staff"') > admin.indexOf('href="/admin/network/pop-management"'));
+  assert.ok(admin.indexOf('data-key="users"') > admin.indexOf('href="/admin/network/pop-management"'));
 });
 
 test('POP and reseller routes are registered in the existing SPA route lifecycle', () => {

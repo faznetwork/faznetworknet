@@ -12,18 +12,19 @@ test('staff and HR loaders use jsonFetchStrict (errors never render as empty)', 
   }
 });
 
-test('User Access sidebar parity: All Accounts + Sub-Staff in both files', () => {
+test('User Access sidebar parity: single Users entry in both files', () => {
   for (const f of ['views/admin.ejs', 'views/partials/admin-shell-open.ejs']) {
     const html = read(f);
-    assert.ok(html.includes('href="/admin/account/manage"'), f + ' All Accounts link');
-    assert.ok(html.includes('data-key="all_accounts"'), f + ' all_accounts key');
-    assert.ok(html.includes('href="/admin/resellers/sub-staff"'), f + ' Sub-Staff link');
-    assert.ok(html.indexOf('/admin/account/manage') < html.indexOf('/admin/resellers/sub-staff') || html.includes('user_access'), f);
+    assert.ok(html.includes('href="/admin/account/manage"><i class="bi bi-people me-2"></i><span data-key="users">Users</span>'), f + ' Users link');
+    assert.ok(!html.includes('data-key="all_accounts"'), f + ' no All Accounts');
+    assert.ok(!html.includes('href="/admin/resellers/sub-staff"'), f + ' no separate Sub-Staff menu');
   }
   const en = JSON.parse(read('public/locales/en.json'));
   const bn = JSON.parse(read('public/locales/bn.json'));
-  assert.equal(en.all_accounts, 'All Accounts');
-  assert.ok(bn.all_accounts && bn.all_accounts !== en.all_accounts, 'bn all_accounts translated');
+  assert.equal(en.users, 'Users');
+  assert.ok(bn.users && bn.users !== en.users, 'bn users translated');
+  assert.equal(en.all_accounts, undefined);
+  assert.equal(bn.all_accounts, undefined);
 });
 
 test('HR employees cross-link to panel login by email with Invite as Sub-Staff', () => {
