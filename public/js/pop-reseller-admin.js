@@ -204,7 +204,8 @@
 
   function sharedStyles() {
     return '<style id="fazPopResellerStyles">' +
-      '.faz-pop-reseller-view{min-width:0;width:100%;max-width:100%;overflow-x:clip;color:#0f172a;font-family:var(--reseller-font,Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif);font-size:var(--reseller-body-size,14px);font-weight:400;line-height:1.55}' +
+      '.faz-pop-reseller-view{min-width:0;width:100%;max-width:100%;overflow-x:clip;padding:20px;box-sizing:border-box;color:#0f172a;font-family:var(--reseller-font,Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif);font-size:var(--reseller-body-size,14px);font-weight:400;line-height:1.55}' +
+      '.faz-pop-reseller-view .fpr-select-label{pointer-events:none}' +
       '.faz-pop-reseller-view .fpr-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}' +
       '.faz-pop-reseller-view .fpr-heading h1,.faz-pop-reseller-view .modal-title{font-size:1.25rem;line-height:1.35;font-weight:700;letter-spacing:-.02em;color:#0f172a}' +
       '.faz-pop-reseller-view .fpr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}' +
@@ -314,8 +315,8 @@
           (expiredC > 0 ? '<span class="text-danger">' + expiredC + ' expired</span>' : '<span class="fpr-muted">0 expired</span>') + '</div></td>' +
         '<td>' + statusPill(pop.status) + '</td>' +
         '<td><div class="fpr-actions">' +
-          '<button class="btn btn-sm btn-outline-success" type="button" data-action="view-pop" data-id="' + escapeHtml(pop.id) + '" title="View POP customers & zones"><i class="bi bi-eye me-1"></i>View</button>' +
-          '<button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-pop" data-id="' + escapeHtml(pop.id) + '"><i class="bi bi-pencil me-1"></i>Edit</button>' +
+          '<button class="btn btn-sm btn-outline-success" type="button" data-action="view-pop" data-id="' + escapeHtml(pop.id) + '" title="View POP customers & zones" aria-label="View POP"><i class="bi bi-eye"></i></button>' +
+          '<button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-pop" data-id="' + escapeHtml(pop.id) + '" title="Edit POP" aria-label="Edit POP"><i class="bi bi-pencil"></i></button>' +
           statusButton(pop.status, pop.id, 'pop') +
           '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-pop" data-id="' + escapeHtml(pop.id) + '" data-name="' + escapeHtml(pop.name) + '" title="Delete POP"><i class="bi bi-trash3"></i></button>' +
         '</div></td></tr>';
@@ -351,14 +352,17 @@
       const count = Number(z.customer_count || 0);
       return '<tr>' +
         '<td class="text-secondary">' + (index + 1) + '</td>' +
-        '<td><strong>' + escapeHtml(z.name) + '</strong>' + (z.notes ? '<div class="small fpr-muted">' + escapeHtml(z.notes) + '</div>' : '') + '</td>' +
+        '<td><strong>' + escapeHtml(z.name) + '</strong>' + (z.sub_zone ? '<div class="small fpr-muted">Sub-Zone: ' + escapeHtml(z.sub_zone) + '</div>' : '') + (z.fiber_box ? '<div class="small fpr-muted">TJ / Splitter: ' + escapeHtml(z.fiber_box) + '</div>' : '') + (z.notes ? '<div class="small fpr-muted">' + escapeHtml(z.notes) + '</div>' : '') + '</td>' +
         '<td>' + (z.code ? '<span class="badge text-bg-light border text-dark font-monospace">' + escapeHtml(z.code) + '</span>' : '<span class="fpr-muted">—</span>') + '</td>' +
         '<td>' + (z.pop_name ? '<span class="fpr-pill ' + (z.pop_type === 'reseller' ? 'fpr-pill--reseller' : 'fpr-pill--own') + '">' + escapeHtml(z.pop_name) + '</span>' : '<span class="small fpr-muted">Unassigned / Global</span>') + '</td>' +
-        '<td><span class="badge rounded-pill text-bg-light border text-dark">' + count.toLocaleString('en-BD') + ' customer' + (count === 1 ? '' : 's') + '</span></td>' +
+        '<td><a class="badge rounded-pill text-bg-light border text-dark text-decoration-none" href="/admin/customers/all?zone_id=' + escapeHtml(z.id) + '" title="View customers in this zone">' + count.toLocaleString('en-BD') + ' total</a>' +
+          '<div class="small mt-1"><span class="text-success me-2">' + Number(z.online_count || 0) + ' online</span><span class="text-danger">' + Number(z.expired_count || 0) + ' expired</span></div>' +
+          '<div class="small fpr-muted">Due ৳' + Number(z.total_due || 0).toLocaleString('en-BD') + '</div></td>' +
         '<td>' + statusPill(active ? 'active' : 'archived') + '</td>' +
         '<td><div class="fpr-actions">' +
           '<button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-zone" data-id="' + escapeHtml(z.id) + '"><i class="bi bi-pencil me-1"></i>Edit</button>' +
           '<button class="btn btn-sm ' + (active ? 'btn-outline-warning' : 'btn-outline-success') + '" type="button" data-action="toggle-zone" data-id="' + escapeHtml(z.id) + '" data-active="' + (active ? 'false' : 'true') + '">' + (active ? 'Archive' : 'Restore') + '</button>' +
+          '<a class="btn btn-sm btn-outline-success" href="/admin/settings/sms-alerts?zone_id=' + escapeHtml(z.id) + '" title="Broadcast to this zone" aria-label="Broadcast to zone"><i class="bi bi-megaphone"></i></a>' +
           '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '" data-count="' + count + '" title="Delete Zone"><i class="bi bi-trash3"></i></button>' +
         '</div></td></tr>';
     }).join('');
@@ -375,7 +379,7 @@
         '</div>' +
       '</div>' +
       '<div class="table-responsive"><table class="table table-hover fpr-table"><thead><tr>' +
-        '<th>#</th><th>Zone / Area Name</th><th>Code</th><th>Parent POP</th><th>Customers</th><th>Status</th><th class="text-end">Actions</th>' +
+        '<th>#</th><th>Zone / Area Name</th><th>Code</th><th>Parent POP</th><th>Customers / Due</th><th>Status</th><th class="text-end">Actions</th>' +
       '</tr></thead><tbody>' +
         (rows || '<tr><td colspan="7" class="text-center text-muted py-5">No zones configured yet. Click <strong>Add Zone</strong> to organize your coverage areas.</td></tr>') +
       '</tbody></table></div></section>';
@@ -398,12 +402,10 @@
     const resellerCount = state.pops.length - ownCount;
     const activeZoneCount = state.zones.filter(function (z) { return z.is_active !== false; }).length;
 
-    const primaryAction = state.activeTab === 'zones'
-      ? '<button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button>'
-      : '<button class="btn btn-success" type="button" data-action="new-pop"><i class="bi bi-plus-lg me-2"></i>Create POP</button>';
+    const primaryAction = '<button class="btn btn-success" type="button" data-action="new-pop"><i class="bi bi-plus-lg me-2"></i>Create POP</button>';
 
     section.innerHTML = sharedStyles() +
-      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Network &amp; Coverage</div><h1 class="h4 fw-bold mb-1">POP &amp; Zone Management</h1><p class="text-muted small mb-0">Organize company sub-stations, reseller POPs, and service coverage zones in one clean workspace.</p></div>' +
+      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Network &amp; Coverage</div><h1 class="h4 fw-bold mb-1">POP Management</h1><p class="text-muted small mb-0">Company sub-stations and reseller POPs. Zones live under Zones &amp; Areas.</p></div>' +
       '<div class="d-flex gap-2">' + primaryAction + '</div></div>' +
       (error ? errorBanner(error) : '') +
       '<div class="fpr-kpis">' +
@@ -412,11 +414,7 @@
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Reseller POPs</div><div class="fpr-kpi-value">' + resellerCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--indigo"><i class="bi bi-people"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + activeZoneCount.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-geo-alt"></i></div></article>' +
       '</div>' +
-      '<div class="fpr-tabs" role="tablist">' +
-        '<button type="button" class="fpr-tab' + (state.activeTab === 'pops' ? ' active' : '') + '" data-action="switch-tab" data-tab="pops"><i class="bi bi-diagram-3"></i><span>POPs (Sub-Stations)</span><span class="badge rounded-pill text-bg-light border text-dark">' + state.pops.length + '</span></button>' +
-        '<button type="button" class="fpr-tab' + (state.activeTab === 'zones' ? ' active' : '') + '" data-action="switch-tab" data-tab="zones"><i class="bi bi-geo-alt"></i><span>Zones / Areas</span><span class="badge rounded-pill text-bg-light border text-dark">' + state.zones.length + '</span></button>' +
-      '</div>' +
-      '<div id="fprTabContent">' + (state.activeTab === 'zones' ? renderZonesTabHtml() : renderPopsTabHtml()) + '</div>' +
+      '<div id="fprTabContent">' + renderPopsTabHtml() + '</div>' +
       popModalHtml() +
       zoneModalHtml() +
       popDetailDrawerHtml();
@@ -444,7 +442,7 @@
       zoneSearch.addEventListener('input', function () {
         state.zoneSearch = zoneSearch.value;
         const host = section.querySelector('#fprTabContent');
-        if (host && state.activeTab === 'zones') {
+        if (host && (state.activeTab === 'zones' || state.activeView === 'view-zones-areas')) {
           host.innerHTML = renderZonesTabHtml();
           bindPopControls(section);
           const nextInput = section.querySelector('#fprZoneSearchInput');
@@ -457,7 +455,7 @@
       zonePopFilter.addEventListener('change', function () {
         state.zoneFilterPop = zonePopFilter.value;
         const host = section.querySelector('#fprTabContent');
-        if (host && state.activeTab === 'zones') {
+        if (host && (state.activeTab === 'zones' || state.activeView === 'view-zones-areas')) {
           host.innerHTML = renderZonesTabHtml();
           bindPopControls(section);
         }
@@ -479,17 +477,17 @@
       '<div class="modal-header"><h5 class="modal-title fw-bold" id="fprPopModalTitle">Create POP</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprPopFormError"></div><input type="hidden" name="id">' +
         '<div class="row g-3">' +
-          '<div class="col-12 col-md-6"><label class="form-label" for="fprPopName">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
-          '<div class="col-12 col-md-6"><label class="form-label" for="fprPopAreaZone">Default Area / Zone</label><input class="form-control" id="fprPopAreaZone" name="area_zone" maxlength="150" placeholder="e.g. Uttara, Sector 10"></div>' +
-          '<div class="col-12 col-md-6"><label class="form-label" for="fprPopType">Ownership</label><select class="form-select" id="fprPopType" name="pop_type"><option value="own">Company Own (Direct)</option><option value="reseller">Assigned to Reseller</option></select><div class="form-text" id="fprPopTypeHelp">Managed directly by your ISP without a reseller.</div></div>' +
-          '<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap"><label class="form-label" for="fprPopReseller">Assign Reseller</label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Select reseller (optional)</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">POP Name <span class="text-danger">*</span></label><input class="form-control" id="fprPopName" name="name" maxlength="100" placeholder="e.g. Uttara Sector 10 POP" required></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Default Area / Zone</label><input class="form-control" id="fprPopAreaZone" name="area_zone" maxlength="150" placeholder="e.g. Uttara, Sector 10"></div>' +
+          '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Ownership</label><select class="form-select" id="fprPopType" name="pop_type"><option value="own">Company Own (Direct)</option><option value="reseller">Assigned to Reseller</option></select><div class="form-text" id="fprPopTypeHelp">Managed directly by your ISP without a reseller.</div></div>' +
+          '<div class="col-12 col-md-6 d-none" id="fprPopResellerWrap"><label class="form-label fpr-select-label">Assign Reseller</label><select class="form-select" name="reseller_id" id="fprPopReseller"><option value="">Select reseller (optional)</option>' + resellerOptions + '</select><div class="form-text" id="fprPopOwnerHelp">Assign this POP to an active reseller account.</div></div>' +
           '<div class="col-12"><div class="border rounded-3 p-3 bg-light-subtle"><div class="small fw-semibold text-muted text-uppercase mb-2">Enabled Services</div><div class="d-flex flex-wrap gap-4">' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="pppoe_enabled" id="fprPppoeEnabled" checked><label class="form-check-label fw-medium" for="fprPppoeEnabled">PPPoE Broadband</label></div>' +
             '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="hotspot_enabled" id="fprHotspotEnabled"><label class="form-check-label fw-medium" for="fprHotspotEnabled">Hotspot Wireless / Vouchers</label></div>' +
           '</div></div></div>' +
           '<div class="col-12 d-none" id="fprPopCommissionWrap"><div class="row g-3">' +
-            '<div class="col-6"><label class="form-label" for="fprPopCommType">Commission Type</label><select class="form-select" id="fprPopCommType" name="commission_type"><option value="percentage">Percentage (%)</option><option value="fixed">Fixed (৳)</option></select></div>' +
-            '<div class="col-6"><label class="form-label" for="fprPopCommRate">Commission Rate</label><input class="form-control" id="fprPopCommRate" type="number" name="commission_rate" min="0" step="0.01" value="0"></div>' +
+            '<div class="col-6"><label class="form-label fpr-select-label">Commission Type</label><select class="form-select" id="fprPopCommType" name="commission_type"><option value="percentage">Percentage (%)</option><option value="fixed">Fixed (৳)</option></select></div>' +
+            '<div class="col-6"><label class="form-label fpr-select-label">Commission Rate</label><input class="form-control" id="fprPopCommRate" type="number" name="commission_rate" min="0" step="0.01" value="0"></div>' +
             '<div class="col-12"><div class="form-text mt-0">For reseller voucher batches, rate &gt; 0 sets reseller margin per voucher; at 0, package wholesale pricing applies.</div></div>' +
           '</div></div>' +
           '<div class="col-12">' +
@@ -506,13 +504,13 @@
               '<input type="hidden" name="hotspot_interface" id="fprHotspotInterface">' +
               '<input type="hidden" name="hotspot_vlan_id" id="fprHotspotVlan">' +
               '<div class="row g-3">' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopRouter">MikroTik Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="router_id" id="fprPopRouter"><option value="">Default active router</option></select></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopOlt">OLT Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="olt_id" id="fprPopOlt"><option value="">None / Unassigned</option></select></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeServer">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text" id="fprPppoeIfaceHint">Interface auto-derived from the selected PPPoE server.</div></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotServer">Hotspot Server</label><select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPopVlan">VLAN <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="vlan_id" id="fprPopVlan"><option value="">None / No VLAN</option></select><div class="form-text">Populated dynamically from MikroTik <code>/interface/vlan</code>.</div></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprPppoeIpPool">PPPoE IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Inherit from Package</option></select></div>' +
-                '<div class="col-12 col-md-6"><label class="form-label" for="fprHotspotIpPool">Hotspot IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">MikroTik Device <span class="text-danger">*</span></label><select class="form-select" name="router_id" id="fprPopRouter" aria-label="MikroTik Device" required><option value="">Select MikroTik Device</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">OLT Device <span class="text-danger">*</span></label><select class="form-select" name="olt_id" id="fprPopOlt" aria-label="OLT Device" required><option value="">Select OLT Device</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">PPPoE Server</label><select class="form-select" name="pppoe_server" id="fprPppoeServer"><option value="">Shared server (none)</option></select><div class="form-text" id="fprPppoeIfaceHint">Interface auto-derived from the selected PPPoE server.</div></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot Server</label><select class="form-select" name="hotspot_server" id="fprHotspotServer"><option value="all">all (default)</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">VLAN <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="vlan_id" id="fprPopVlan"><option value="">None / No VLAN</option></select><div class="form-text">Populated dynamically from MikroTik <code>/interface/vlan</code>.</div></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">PPPoE IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="pppoe_ip_pool" id="fprPppoeIpPool"><option value="">None / Inherit from Package</option></select></div>' +
+                '<div class="col-12 col-md-6"><label class="form-label fpr-select-label">Hotspot IP Pool <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" name="hotspot_ip_pool" id="fprHotspotIpPool"><option value="">None / Inherit from Profile</option></select></div>' +
               '</div>' +
             '</div></div>' +
           '</div>' +
@@ -530,10 +528,12 @@
       '<form id="fprZoneForm" novalidate>' +
       '<div class="modal-header"><h5 class="modal-title fw-bold" id="fprZoneModalTitle">Add Zone / Area</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
       '<div class="modal-body"><div id="fprZoneFormError"></div><input type="hidden" name="id">' +
-        '<div class="mb-3"><label class="form-label" for="fprZoneName">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
-        '<div class="mb-3"><label class="form-label" for="fprZonePop">Parent POP <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="fprZonePop" name="pop_id"><option value="">No Parent POP / Global</option>' + popOptions + '</select></div>' +
-        '<div class="mb-3"><label class="form-label" for="fprZoneCode">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
-        '<div class="mb-3"><label class="form-label" for="fprZoneNotes">Notes <span class="text-muted fw-normal">(Optional)</span></label><textarea class="form-control" id="fprZoneNotes" name="notes" rows="2" maxlength="500" placeholder="Coverage landmarks, TJ box info…"></textarea></div>' +
+        '<div class="mb-3"><label class="form-label fpr-select-label">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
+        '<div class="mb-3"><label class="form-label fpr-select-label">Parent POP <span class="text-danger">*</span></label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP" required><option value="">Select POP</option>' + popOptions + '</select></div>' +
+        '<div class="mb-3"><label class="form-label" for="fprZoneSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="150" placeholder="e.g. Para / Road / Block"></div>' +
+        '<div class="mb-3"><label class="form-label" for="fprZoneFiberBox">Fiber TJ / Splitter Box <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneFiberBox" name="fiber_box" maxlength="150" placeholder="e.g. TJ-01 / 1:8 Splitter"></div>' +
+        '<div class="mb-3"><label class="form-label fpr-select-label">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
+        '<div class="mb-3"><label class="form-label fpr-select-label">Notes <span class="text-muted fw-normal">(Optional)</span></label><textarea class="form-control" id="fprZoneNotes" name="notes" rows="2" maxlength="500" placeholder="Coverage landmarks, TJ box info…"></textarea></div>' +
         '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="fprZoneActive" name="is_active" checked><label class="form-check-label" for="fprZoneActive">Active zone (visible in dropdowns)</label></div>' +
       '</div>' +
       '<div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" id="fprZoneSave">Save Zone</button></div>' +
@@ -1332,7 +1332,7 @@
           const run = async function () {
             await apiRequest('/zones/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { is_active: nextActive } });
             showToast(nextActive ? 'Zone restored.' : 'Zone archived.', 'success');
-            await window.loadPopManagement();
+            if (state.activeView === 'view-zones-areas') await window.loadZonesAreas(); else await window.loadPopManagement();
           };
           return window.FazDirtySave && window.FazDirtySave.runAction
             ? await window.FazDirtySave.runAction(button, run, { busyLabel: nextActive ? 'Restoring…' : 'Archiving…' })
@@ -1349,7 +1349,7 @@
           const run = async function () {
             const resp = await apiRequest('/zones/' + encodeURIComponent(id) + (count > 0 ? '?archive=1' : ''), { method: 'DELETE' });
             showToast(resp.message || 'Zone updated.', 'success');
-            await window.loadPopManagement();
+            if (state.activeView === 'view-zones-areas') await window.loadZonesAreas(); else await window.loadPopManagement();
           };
           return window.FazDirtySave && window.FazDirtySave.runAction
             ? await window.FazDirtySave.runAction(button, run, { busyLabel: count > 0 ? 'Archiving…' : 'Deleting…' })
@@ -1410,7 +1410,7 @@
             ? await window.FazDirtySave.runAction(button, run, { busyLabel: 'Rejecting…' })
             : await run();
         }
-        if (action === 'refresh-pops') return window.loadPopManagement();
+        if (action === 'refresh-pops') return state.activeView === 'view-zones-areas' ? window.loadZonesAreas() : window.loadPopManagement();
         if (action === 'refresh-resellers') return window.loadResellerAccess();
         if (action === 'toggle-pop') return await toggleRecord('pop', id, button.dataset.status, button);
         if (action === 'toggle-reseller') return await toggleRecord('reseller', id, button.dataset.status, button);
@@ -1483,6 +1483,17 @@
       return;
     }
 
+    const routerReq = container.querySelector('[name="router_id"]');
+    const oltReq = container.querySelector('[name="olt_id"]');
+    if (!routerReq || !routerReq.value || !oltReq || !oltReq.value) {
+      const missing = !routerReq || !routerReq.value ? 'MikroTik Device' : 'OLT Device';
+      const advToggle = container.querySelector('#fprPopAdvancedToggle');
+      const advEl = container.querySelector('#fprPopAdvancedCollapse');
+      if (advEl && !advEl.classList.contains('show') && advToggle) advToggle.click();
+      if (errorHost) errorHost.innerHTML = errorBanner(missing + ' is required. Select it under Advanced Network & Hardware.');
+      showToast(missing + ' is required', 'danger');
+      return;
+    }
     const areaInput = container.querySelector('[name="area_zone"]');
     const popTypeSelect = container.querySelector('[name="pop_type"]');
     const resellerSelect = container.querySelector('[name="reseller_id"]');
@@ -1630,10 +1641,17 @@
       if (errorHost) errorHost.innerHTML = errorBanner('Zone name is required.');
       return false;
     }
+    if (!form.elements.pop_id.value) {
+      form.elements.pop_id.classList.add('is-invalid');
+      if (errorHost) errorHost.innerHTML = errorBanner('POP assignment is required for a zone.');
+      return false;
+    }
     const id = form.elements.id.value;
     const payload = {
       name: name,
       pop_id: form.elements.pop_id.value ? Number(form.elements.pop_id.value) : null,
+      sub_zone: String(form.elements.sub_zone.value || '').trim() || null,
+      fiber_box: String(form.elements.fiber_box.value || '').trim() || null,
       code: String(form.elements.code.value || '').trim() || null,
       notes: String(form.elements.notes.value || '').trim() || null,
       is_active: Boolean(form.elements.is_active.checked)
@@ -1647,7 +1665,8 @@
       closeModal('fprZoneModal');
       showToast(id ? 'Zone updated successfully.' : 'Zone created successfully.', 'success');
       if (typeof window.invalidateCustomerZonesCache === 'function') window.invalidateCustomerZonesCache();
-      await window.loadPopManagement();
+      if (state.activeView === 'view-zones-areas') await window.loadZonesAreas();
+      else await window.loadPopManagement();
       return true;
     } catch (error) {
       if (errorHost) errorHost.innerHTML = errorBanner(error.message || 'Unable to save zone.');
@@ -1666,6 +1685,8 @@
     form.elements.name.value = zone ? (zone.name || '') : '';
     form.elements.pop_id.value = zone && zone.pop_id ? String(zone.pop_id) : (defaultPopId ? String(defaultPopId) : '');
     form.elements.code.value = zone ? (zone.code || '') : '';
+    form.elements.sub_zone.value = zone ? (zone.sub_zone || '') : '';
+    form.elements.fiber_box.value = zone ? (zone.fiber_box || '') : '';
     form.elements.notes.value = zone ? (zone.notes || '') : '';
     form.elements.is_active.checked = zone ? zone.is_active !== false : true;
     const titleEl = document.getElementById('fprZoneModalTitle');
@@ -1829,12 +1850,12 @@
       const curOlt = String(oltSelect.value || (pop && pop.olt_id ? String(pop.olt_id) : ''));
       const res = await apiRequest('/devices?type=olt').catch(function () { return null; });
       const list = Array.isArray(res && res.devices) ? res.devices : (Array.isArray(res) ? res : []);
-      const olts = list.filter(function (d) { return d && (!d.device_type || String(d.device_type).toLowerCase() === 'olt'); });
-      oltSelect.innerHTML = '<option value="">None / Unassigned</option>';
+      const olts = list.filter(function (d) { return d && String(d.deviceType || d.device_type || '').toLowerCase() === 'olt'; });
+      oltSelect.innerHTML = '<option value="">Select OLT Device</option>';
       olts.forEach(function (d) {
         const opt = document.createElement('option');
         opt.value = String(d.id);
-        opt.textContent = String(d.name || ('OLT #' + d.id)) + (d.ip_address ? ' (' + d.ip_address + ')' : '');
+        const oltIp = d.managementIp || d.ip_address || ''; opt.textContent = String(d.name || ('OLT #' + d.id)) + (oltIp ? ' (' + oltIp + ')' : '');
         oltSelect.appendChild(opt);
       });
       ensureSelectOption(oltSelect, curOlt, pop && pop.olt_name ? (pop.olt_name + ' (current)') : (curOlt ? 'OLT #' + curOlt : ''));
@@ -1843,7 +1864,7 @@
       const curRouter = String(routerSelect.value || (pop && pop.router_id ? String(pop.router_id) : ''));
       const res = await apiRequest('/mikrotik/devices').catch(function () { return null; });
       const routers = Array.isArray(res && res.devices) ? res.devices : (Array.isArray(res && res.routers) ? res.routers : (Array.isArray(res) ? res : []));
-      routerSelect.innerHTML = '<option value="">Default active router</option>';
+      routerSelect.innerHTML = '<option value="">Select MikroTik Device</option>';
       routers.forEach(function (r) {
         const opt = document.createElement('option');
         opt.value = String(r.id);
@@ -1967,15 +1988,13 @@
             ensureSelectOption(vlanSelect, String(match.vlanId), 'VLAN ' + match.vlanId + (match.vlanName ? ' — ' + match.vlanName : ''));
             vlanSelect.dataset.autoMatched = '1';
           }
-          if (pppoePoolSelect && match.suggestedPool && (!pppoePoolSelect.value || pppoePoolSelect.dataset.autoMatched === '1')) {
-            ensureSelectOption(pppoePoolSelect, match.suggestedPool, match.suggestedPool);
-            pppoePoolSelect.dataset.autoMatched = '1';
-          }
+          // Never overwrite PPPoE IP Pool: pools are package-based, so
+          // None / Inherit from Package stays unless admin picks a pool.
         }
         if (pppoeIfaceHint) {
           pppoeIfaceHint.textContent = derived
-            ? ('Bound interface: ' + derived + (match && match.suggestedPool ? (' · Matched pool: ' + match.suggestedPool) : ''))
-            : 'Interface auto-derived from the selected PPPoE server.';
+            ? ('Bound interface: ' + derived + (match && match.suggestedPool ? (' · Package profiles use pool: ' + match.suggestedPool + ' (informational only)') : ''))
+            : 'Shared server: interface and pool come from each package profile.';
         }
         evaluatePopTopologyGuard();
       };
@@ -2052,6 +2071,13 @@
       hsPoolSelect.onchange = function () { delete hsPoolSelect.dataset.autoMatched; evaluatePopTopologyGuard(); };
     }
     evaluatePopTopologyGuard();
+    if (pppoeIfaceHint) {
+      const chosenOpt = pppoeSelect && pppoeSelect.options[pppoeSelect.selectedIndex];
+      const boundIface = (chosenOpt && chosenOpt.dataset && chosenOpt.dataset.interface) || (curPppoe ? (pop && pop.pppoe_interface) || '' : '');
+      pppoeIfaceHint.textContent = curPppoe && boundIface
+        ? ('Bound interface: ' + boundIface)
+        : 'Shared server: interface and pool come from each package profile.';
+    }
 
     if (statusEl) {
       if (data && data.offline) {
@@ -2070,6 +2096,10 @@
     if (!form) throw new Error('POP editor is not ready. Refresh the view and try again.');
     form.reset();
     clearFieldErrors(form);
+    const ifaceHintReset = form.querySelector('#fprPppoeIfaceHint');
+    if (ifaceHintReset) ifaceHintReset.textContent = pop && pop.pppoe_server
+      ? ('Bound interface: ' + (pop.pppoe_interface || 'auto-derived from the selected PPPoE server'))
+      : 'Shared server: interface and pool come from each package profile.';
     delete form.dataset.advLoaded;
     delete form.dataset.advFirstLoad;
 
@@ -2320,7 +2350,7 @@
   }
 
   async function loadPopManagement() {
-    const section = rootView('view-pop-management', 'POP & Zone Management');
+    const section = rootView('view-pop-management', 'POP Management');
     section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading POPs and coverage zones…</div>';
     try {
       const results = await Promise.all([
@@ -2358,6 +2388,50 @@
     return true;
   }
 
+  function renderZonesAreas(section, error) {
+    ['#fprZoneModal'].forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (element) {
+        const Modal = window.bootstrap && window.bootstrap.Modal;
+        const mInst = Modal && Modal.getInstance(element);
+        if (mInst) mInst.dispose();
+        element.remove();
+      });
+    });
+    const totalCustomers = state.zones.reduce(function (sum, z) { return sum + Number(z.customer_count || 0); }, 0);
+    const totalOnline = state.zones.reduce(function (sum, z) { return sum + Number(z.online_count || 0); }, 0);
+    const totalDue = state.zones.reduce(function (sum, z) { return sum + Number(z.total_due || 0); }, 0);
+    section.innerHTML = sharedStyles() +
+      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Coverage Areas</div><h1 class="h4 fw-bold mb-1">Zones &amp; Areas</h1><p class="text-muted small mb-0">Every zone belongs to a POP. Sub-Zone and Fiber TJ / Splitter Box are optional.</p></div>' +
+      '<div class="d-flex gap-2"><button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button></div></div>' +
+      (error ? errorBanner(error) : '') +
+      '<div class="fpr-kpis">' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + state.zones.length.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-map"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Zone Customers</div><div class="fpr-kpi-value">' + totalCustomers.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--emerald"><i class="bi bi-people"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Online Now</div><div class="fpr-kpi-value">' + totalOnline.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--teal"><i class="bi bi-wifi"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Due</div><div class="fpr-kpi-value">৳' + totalDue.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--indigo"><i class="bi bi-cash-stack"></i></div></article>' +
+      '</div>' +
+      '<div id="fprTabContent">' + renderZonesTabHtml() + '</div>' +
+      zoneModalHtml();
+    bindPopControls(section);
+    bindSection(section, 'pop');
+  }
+
+  async function loadZonesAreas() {
+    const section = rootView('view-zones-areas', 'Zones & Areas');
+    section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading zones and areas…</div>';
+    try {
+      const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops')]);
+      state.zones = Array.isArray(results[0].zones) ? results[0].zones : [];
+      state.pops = Array.isArray(results[1].pops) ? results[1].pops : [];
+      renderZonesAreas(section, '');
+    } catch (error) {
+      renderZonesAreas(section, error.message || 'Unable to load zones.');
+      return false;
+    }
+    return true;
+  }
+
+  window.loadZonesAreas = loadZonesAreas;
   window.loadPopManagement = loadPopManagement;
   window.loadResellerAccess = loadResellerAccess;
 })();

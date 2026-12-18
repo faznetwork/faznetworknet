@@ -10,6 +10,8 @@ function sendError(res, error) {
 }
 exports.list = async (req, res) => {
   try {
+    const type = clean(req.query?.type, 24).toLowerCase();
+    if (type && !TYPES.has(type)) return res.status(400).json({ success: false, message: "Select a supported device type." });
     const result = await db.query(`
       SELECT id, device_type AS "deviceType", name, vendor, model,
              host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
@@ -18,8 +20,8 @@ exports.list = async (req, res) => {
              connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
              (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
              last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
-      FROM network_devices ORDER BY device_type, lower(name), id
-    `);
+      FROM network_devices ${type ? "WHERE device_type=$1" : ""} ORDER BY device_type, lower(name), id
+    `, type ? [type] : []);
     res.json({ success: true, devices: result.rows });
   } catch (error) { sendError(res, error); }
 };

@@ -52,7 +52,7 @@ test('customer creation remains administrator-only and assigns the canonical dir
  assert.match(routes,/router\.post\('\/',requireAdminOnly,controller\.createCustomer\)/);
  assert.match(controller,/name='FAZ Main \(Direct\)' AND status='active'/);
  assert.match(controller,/customer\.popId = selectedPop\.id/);
- assert.match(controller,/facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, created_at/);
+ assert.match(controller,/facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, sub_zone, created_at/);
 });
 test('POP lifecycle is soft-only while safe reseller deletion unassigns POPs first',()=>{
  const pop=fs.readFileSync(path.join(root,'controllers/popController.js'),'utf8');

@@ -1382,7 +1382,8 @@ async function syncDirectPopPerTenant() {
     // and history are preserved.
     await db.query(
       `UPDATE pops SET status='inactive', updated_at=NOW()
-        WHERE reseller_id IS NULL AND name <> 'FAZ Main (Direct)' AND status='active'`
+        WHERE reseller_id IS NULL AND name <> 'FAZ Main (Direct)' AND status='active'
+          AND COALESCE(NULLIF(pop_type,''),'own') <> 'own'`
     );
   } catch (error) {
     result.error = error.message;
@@ -1849,6 +1850,9 @@ async function syncZonesAndPopModernization() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      "ALTER TABLE public.zones ADD COLUMN IF NOT EXISTS sub_zone TEXT NULL",
+      "ALTER TABLE public.zones ADD COLUMN IF NOT EXISTS fiber_box TEXT NULL",
+      "ALTER TABLE public.customers ADD COLUMN IF NOT EXISTS sub_zone TEXT NULL",
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_zones_tenant_lower_name ON public.zones (tenant_id, LOWER(name))",
       "CREATE INDEX IF NOT EXISTS idx_zones_tenant_pop ON public.zones (tenant_id, pop_id)",
       "CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON public.zones (tenant_id, is_active, name)",

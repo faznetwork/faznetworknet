@@ -88,10 +88,10 @@ test("360 modal and 360 page show the Unverified badge", () => {
   assert.ok(customerProfileEjs.includes("phone2UnverifiedBadge"), "360 page phone row must have the Unverified badge");
 });
 
-test("360 modal has an editable Area/Zone field", () => {
-  assert.ok(adminEjs.includes('id="cpAreaZone"'), "360 modal must have the Area/Zone input");
-  assert.ok(adminEjs.includes("setVal('cpAreaZone',customer.area_zone||'')"), "360 modal must fill Area/Zone from profile()");
-  assert.ok(adminEjs.includes("areaZone:m.querySelector('#cpAreaZone').value.trim()"), "360 modal save must send Area/Zone");
+test("360 modal has Zone dropdown + Sub-Zone (no free-text Area/Zone)", () => {
+  assert.ok(adminEjs.includes('id="cpZoneSelect"'), "360 modal must have the Zone dropdown");
+  assert.ok(!adminEjs.includes('id="cpAreaZone"'), "360 modal must not have free-text Area/Zone");
+  assert.ok(adminEjs.includes("zone_id:m.querySelector('#cpZoneSelect')"), "360 modal save must send zone_id");
 });
 
 test("Self-Care and reseller profile heroes use the unified light theme", () => {

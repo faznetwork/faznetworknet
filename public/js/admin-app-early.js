@@ -1,7 +1,11 @@
 /* Extracted from views/admin.ejs inline script (pre-Bootstrap block). */
 // Keep core admin helpers available before any dependent UI code executes.
-        window.setPageTitleSafe = window.setPageTitleSafe || function(title) {
+        window.setPageTitleSafe = function(title) {
             try { document.title = title || (document.body.dataset.voucherBrand || 'FAZ NETWORK'); } catch (e) {}
+            try {
+                const el = document.getElementById('pageTitle') || document.querySelector('.page-title');
+                if (el && title) el.innerText = title;
+            } catch (e) {}
         };
         window.currentHotspotMode = window.currentHotspotMode || 'seamless';
         window.jsonFetch = window.jsonFetch || async function(url, opts) {
@@ -96,10 +100,7 @@
             }
         }
 
-        function setPageTitleSafe(title) {
-            const el = document.getElementById('pageTitle') || document.querySelector('.page-title') || document.querySelector('h1, h2, h3');
-            if (el) el.innerText = title;
-        }
+        function setPageTitleSafe(title) { window.setPageTitleSafe(title); }
 
         function setMobilePageLoading(isLoading, label) {
             const nav = document.getElementById('adminTopBar');

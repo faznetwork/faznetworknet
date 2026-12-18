@@ -146,5 +146,5 @@ test('assignPoolStaticIps never pins the gateway IP', async () => {
 });
 
 test('cache buster bumped for the frontend change', () => {
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=ip-pool-cidr-20261218'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=pop-zones-20261218'));
 });

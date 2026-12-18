@@ -46,8 +46,9 @@ function parse(body = {}, partial = false) {
         data.pop_type = normalized;
       }
     } else if (field === 'reseller_id' || field === 'olt_id' || field === 'router_id') {
-      data[field] = value == null || value === '' ? null : validId(value);
-      if (value != null && value !== '' && data[field] === null) throw serviceError('Invalid ' + field + '.');
+      const raw = field === 'router_id' && (value == null || value === '') ? body.router_device_id : value;
+      data[field] = raw == null || raw === '' ? null : validId(raw);
+      if (raw != null && raw !== '' && data[field] === null) throw serviceError('Invalid ' + field + '.');
     } else if (field === 'vlan_id' || field === 'hotspot_vlan_id') {
       data[field] = value == null || value === '' ? null : Number(value);
       if (data[field] !== null && (!Number.isInteger(data[field]) || data[field] < 1 || data[field] > 4094)) {
@@ -186,10 +187,14 @@ async function list(req, res) {
          p.updated_at,
          r.name AS reseller_name,
          r.username AS reseller_username,
-         COUNT(DISTINCT c.id)::int AS customer_count,
          COUNT(DISTINCT c.id) FILTER (
-           WHERE LOWER(COALESCE(c.billing_status,'')) IN ('expired','overdue','unpaid')
-              OR (c.expiration_date IS NOT NULL AND c.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)
+           WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+         )::int AS customer_count,
+         COUNT(DISTINCT c.id) FILTER (
+           WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+             AND (LOWER(COALESCE(c.status,'')) = 'expired'
+              OR LOWER(COALESCE(c.billing_status,'')) = 'expired'
+              OR (c.expiration_date IS NOT NULL AND c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date))
          )::int AS expired_count,
          COALESCE(online_stats.online_count,0)::int AS online_count,
          COALESCE(zone_stats.zone_count,0)::int AS zone_count,
@@ -222,7 +227,9 @@ async function list(req, res) {
          SELECT COUNT(DISTINCT s.username)::int AS online_count
          FROM public.customers oc
          INNER JOIN public.pppoe_live_sessions s ON LOWER(s.username)=LOWER(oc.username)
+           AND s.received_at >= NOW() - INTERVAL '3 minutes'
          WHERE oc.pop_id=p.id
+           AND LOWER(COALESCE(oc.status,'active')) NOT IN ('inactive','left','deleted','archived')
        ) online_stats ON TRUE
        LEFT JOIN LATERAL (
          SELECT COALESCE(SUM(b.quantity),0) AS issued_count,
@@ -260,6 +267,25 @@ async function validateResellerOwner(resellerId) {
     [resellerId]
   );
   if (!owner.rows.length) throw serviceError('Selected reseller does not exist or is inactive.');
+}
+
+function requireTenantId(req) {
+  const tenantId = tenantContext.parseValidTenantId(req?.tenantId ?? req?.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+  if (!tenantId) throw serviceError('Valid tenant context is required.', 400, 'TENANT_CONTEXT_REQUIRED');
+  return tenantId;
+}
+
+// MikroTik Device + OLT Device are required on every POP create/edit and
+// must belong to this tenant (OLT must really be device_type='olt').
+async function validatePopDevices(tenantId, routerId, oltId) {
+  if (!routerId) throw serviceError('MikroTik Device is required.', 400, 'POP_ROUTER_REQUIRED');
+  if (!oltId) throw serviceError('OLT Device is required.', 400, 'POP_OLT_REQUIRED');
+  const router = await db.query(
+    'SELECT id FROM public.router_devices WHERE id=$1 AND tenant_id=$2 LIMIT 1', [routerId, tenantId]);
+  if (!router.rows.length) throw serviceError('Selected MikroTik Device was not found for this tenant.', 400, 'POP_ROUTER_INVALID');
+  const olt = await db.query(
+    "SELECT id FROM public.network_devices WHERE id=$1 AND tenant_id=$2 AND device_type='olt' LIMIT 1", [oltId, tenantId]);
+  if (!olt.rows.length) throw serviceError('Selected OLT Device was not found for this tenant.', 400, 'POP_OLT_INVALID');
 }
 
 async function upsertHotspotBinding(client, popId, config) {
@@ -324,7 +350,9 @@ async function readPop(client, id) {
 async function create(req, res) {
   try {
     const data = parse(req.body);
+    const tenantId = requireTenantId(req);
     await validateResellerOwner(data.reseller_id);
+    await validatePopDevices(tenantId, data.router_id, data.olt_id);
     // PPPoE IP Pool is optional: when it is None / Unassigned the POP inherits
     // the IP pool from each Package's own MikroTik Profile, so package upgrades
     // and Expired profiles keep working without a POP-level pool.
@@ -332,11 +360,11 @@ async function create(req, res) {
     const pop = await db.withTransaction(async client => {
       const inserted = await client.query(
         `INSERT INTO public.pops
-           (name,area_zone,pop_type,reseller_id,olt_id,router_id,vlan_id,pppoe_enabled,pppoe_ip_pool,pppoe_server,pppoe_interface,commission_type,commission_rate)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           (tenant_id,name,area_zone,pop_type,reseller_id,olt_id,router_id,vlan_id,pppoe_enabled,pppoe_ip_pool,pppoe_server,pppoe_interface,commission_type,commission_rate)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          RETURNING id`,
-        [data.name,data.area_zone || '',data.pop_type || (data.reseller_id ? 'reseller' : 'own'),data.reseller_id,
-          data.olt_id ?? null,data.router_id ?? null,data.vlan_id,data.pppoe_enabled ?? true,
+        [tenantId,data.name,data.area_zone || '',data.pop_type || (data.reseller_id ? 'reseller' : 'own'),data.reseller_id,
+          data.olt_id,data.router_id,data.vlan_id,data.pppoe_enabled ?? true,
           data.pppoe_ip_pool,data.pppoe_server ?? null,data.pppoe_interface ?? null,data.commission_type ?? 'percentage',data.commission_rate ?? 0]
       );
       const id = inserted.rows[0]?.id;
@@ -361,11 +389,15 @@ async function update(req, res) {
   if (!id) return res.status(400).json({ success: false, message: 'Invalid POP ID.' });
   try {
     const data = parse(req.body, true);
+    const tenantId = requireTenantId(req);
     await validateResellerOwner(data.reseller_id);
     const result = await db.withTransaction(async client => {
       const currentResult = await client.query('SELECT * FROM public.pops WHERE id=$1 FOR UPDATE',[id]);
       const current = currentResult.rows[0];
       if (!current) return null;
+      await validatePopDevices(tenantId,
+        Object.prototype.hasOwnProperty.call(data, 'router_id') ? data.router_id : current.router_id,
+        Object.prototype.hasOwnProperty.call(data, 'olt_id') ? data.olt_id : current.olt_id);
 
       // PPPoE IP Pool is optional: a pool-less POP inherits the IP pool from each
       // Package's own MikroTik Profile. Enabling PPPoE never requires a pool.
@@ -625,7 +657,7 @@ async function overview(req, res) {
               COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''), CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
               (to_jsonb(p)->>'olt_id')::bigint AS olt_id,
               (to_jsonb(p)->>'router_id')::bigint AS router_id,
-              olt.name AS olt_name, olt.ip_address AS olt_ip,
+              olt.name AS olt_name, host(olt.management_ip) AS olt_ip,
               rd.router_name AS router_name, rd.host AS router_host,
               p.name, p.area_zone, p.status,
               (to_jsonb(p)->>'vlan_id')::integer AS vlan_id,
@@ -671,11 +703,13 @@ async function overview(req, res) {
                 c.status, c.billing_status, to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,
                 c.zone_id, z.name AS zone_name, c.area_zone,
                 (s.username IS NOT NULL) AS is_online,
-                s.ip_address AS session_ip
+                s.address AS session_ip
          FROM public.customers c
          LEFT JOIN public.zones z ON z.id=c.zone_id AND z.tenant_id=c.tenant_id
          LEFT JOIN public.pppoe_live_sessions s ON LOWER(s.username)=LOWER(c.username) AND s.tenant_id=c.tenant_id
+           AND s.received_at >= NOW() - INTERVAL '3 minutes'
          WHERE c.pop_id=$1 AND c.tenant_id=$2
+           AND LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
          ORDER BY c.id DESC`,
         [id, tenantId]
       )
@@ -686,8 +720,9 @@ async function overview(req, res) {
     let onlineCount = 0, expiredCount = 0, activeCount = 0;
     for (const c of customers) {
       if (c.is_online) onlineCount++;
-      const isExp = ['expired', 'overdue', 'unpaid'].includes(String(c.billing_status || '').toLowerCase()) ||
-        (c.expiration_date && String(c.expiration_date) <= todayDhaka);
+      const isExp = String(c.status || '').toLowerCase() === 'expired' ||
+        String(c.billing_status || '').toLowerCase() === 'expired' ||
+        (c.expiration_date && String(c.expiration_date) < todayDhaka);
       if (isExp) expiredCount++;
       else activeCount++;
     }

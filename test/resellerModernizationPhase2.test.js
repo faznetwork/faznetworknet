@@ -226,6 +226,7 @@ test('Phase 2 Part 1: POP creation allows assigning a pending invited reseller',
   const origWithTx = db.withTransaction;
   const origQuery = db.query;
   const mockQuery = async (sql) => {
+    if (/router_devices|network_devices/i.test(sql)) return { rows: [{ id: 1 }] };
     if (/FROM\s+(?:public\.)?resellers\b/i.test(sql)) {
       return { rows: [{ id: 12, status: 'inactive', invite_token_hash: 'hash123', invite_expires_at: new Date(Date.now() + 3600_000).toISOString() }] };
     }
@@ -240,7 +241,7 @@ test('Phase 2 Part 1: POP creation allows assigning a pending invited reseller',
     const req = {
       tenantId: 3,
       session: { userId: 1, role: 'admin', tenantId: 3 },
-      body: { name: 'Pending Partner POP', pop_type: 'reseller', reseller_id: 12, commission_rate: 20 }
+      body: { name: 'Pending Partner POP', pop_type: 'reseller', reseller_id: 12, commission_rate: 20, router_id: 2, olt_id: 3 }
     };
     const res = makeRes();
     await tenantContext.runWithTenant({ tenantId: 3, slug: 't3' }, () => popController.create(req, res));

@@ -176,8 +176,12 @@ test('Part 1: Shared-router Hotspot binding allows null ip_pool and defaults hot
     }
   };
   t.mock.method(db, 'withTransaction', async cb => cb(client));
+  t.mock.method(db, 'query', async (sql) => {
+    if (String(sql).includes('router_devices') || String(sql).includes('network_devices')) return { rows: [{ id: 1 }] };
+    return { rows: [] };
+  });
   const res = resMock();
-  await popController.create({ body: { name: 'Shared HS POP', hotspot_enabled: true } }, res);
+  await popController.create({ tenantId: 1, body: { name: 'Shared HS POP', hotspot_enabled: true, router_id: 2, olt_id: 3 } }, res);
   assert.equal(res.statusCode, 201);
   const upsert = calls.find(c => c.sql.includes('INSERT INTO public.pop_hotspot_bindings'));
   assert.ok(upsert);
@@ -223,8 +227,8 @@ test('Part 1: Modern POP & Zone UI removes legacy dark KPIs/16-col table/window.
   assert.ok(!ui.includes('min-width:1440px'), 'old 16-col horizontal scroll table must be removed');
   assert.ok(!ui.includes('fpr-metric--issued'), 'old 11 dark KPI cards must be removed');
   assert.ok(ui.includes('fpr-kpis'), '4 compact modern KPI cards present');
-  assert.ok(ui.includes('POPs (Sub-Stations)'), 'POPs tab present');
-  assert.ok(ui.includes('Zones / Areas'), 'Zones tab present');
+  assert.ok(ui.includes('POP Management'), 'POP Management heading present');
+  assert.ok(ui.includes('Zones &amp; Areas'), 'standalone Zones & Areas present');
   assert.ok(ui.includes('Own POP') && ui.includes('Reseller POP'), 'Own/Reseller pills present');
   assert.ok(ui.includes('fprPopAdvancedCollapse'), 'collapsible Advanced Network & Hardware present');
   assert.ok(ui.includes('show.bs.collapse'), 'router/OLT options load lazily on expand');
@@ -233,8 +237,8 @@ test('Part 1: Modern POP & Zone UI removes legacy dark KPIs/16-col table/window.
 
   const adminEjs = read('views/admin.ejs');
   const shellOpen = read('views/partials/admin-shell-open.ejs');
-  assert.ok(adminEjs.includes('POP &amp; Zone Management'), 'sidebar updated in admin.ejs');
-  assert.ok(shellOpen.includes('POP &amp; Zone Management'), 'sidebar parity in admin-shell-open.ejs');
+  assert.ok(adminEjs.includes('POP Management') && adminEjs.includes('Zones &amp; Areas'), 'sidebar updated in admin.ejs');
+  assert.ok(shellOpen.includes('POP Management') && shellOpen.includes('Zones &amp; Areas'), 'sidebar parity in admin-shell-open.ejs');
   assert.ok(adminEjs.includes('id="customerZoneSelect"') && adminEjs.includes('id="customerQuickAddZoneBtn"'));
   assert.ok(adminEjs.includes('id="broadcastZoneFilter"'));
 });

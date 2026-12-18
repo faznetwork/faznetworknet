@@ -2312,6 +2312,9 @@ CREATE TABLE IF NOT EXISTS zones (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE zones ADD COLUMN IF NOT EXISTS sub_zone TEXT NULL;
+ALTER TABLE zones ADD COLUMN IF NOT EXISTS fiber_box TEXT NULL;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS sub_zone TEXT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_zones_tenant_lower_name ON zones (tenant_id, LOWER(name));
 CREATE INDEX IF NOT EXISTS idx_zones_tenant_pop ON zones (tenant_id, pop_id);
 CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON zones (tenant_id, is_active, name);

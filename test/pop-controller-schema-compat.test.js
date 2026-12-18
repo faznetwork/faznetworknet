@@ -88,7 +88,7 @@ test('admin POP directory includes all tenant POPs (Own, Unassigned, Reseller) w
   const directorySql = calls[1].sql;
   assert.match(directorySql, /LEFT JOIN public\.resellers r ON r\.id=p\.reseller_id AND r\.deleted_at IS NULL/);
   assert.match(directorySql, /\(p\.reseller_id IS NULL OR r\.id IS NOT NULL\)/);
-  assert.match(directorySql, /COUNT\(DISTINCT c\.id\)::int AS customer_count/);
+  assert.match(directorySql, /COUNT\(DISTINCT c\.id\) FILTER \([\s\S]*?\)::int AS customer_count/);
 });
 
 test('admin customer POP options expose all active Own and Reseller PPPoE POPs while excluding deleted resellers', async t => {
@@ -126,12 +126,14 @@ test('POP Hotspot enablement materializes core profiles before the POP transacti
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   const res = responseRecorder();
   await controller.create({
+    tenantId: 1,
     body: {
       name: 'New Hotspot POP', area_zone: 'North', reseller_id: null,
       pppoe_enabled: false, hotspot_enabled: true, hotspot_server: 'hs1',
-      hotspot_interface: 'bridge-hotspot', hotspot_ip_pool: 'hs-pool'
+      hotspot_interface: 'bridge-hotspot', hotspot_ip_pool: 'hs-pool', router_id: 2, olt_id: 3
     }
   }, res);
   assert.equal(res.statusCode, 201);
@@ -158,9 +160,11 @@ test('POP update executes the deterministic Hotspot upsert and returns the assoc
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   const res = responseRecorder();
 
   await controller.update({
+    tenantId: 1,
     params: { id: '4' },
     body: {
       name: 'Updated POP',
@@ -168,7 +172,7 @@ test('POP update executes the deterministic Hotspot upsert and returns the assoc
       hotspot_server: 'hs1',
       hotspot_interface: 'ether3',
       hotspot_vlan_id: 30,
-      hotspot_ip_pool: 'HotspotPool'
+      hotspot_ip_pool: 'HotspotPool', router_id: 2, olt_id: 3
     }
   }, res);
 
@@ -211,12 +215,14 @@ test('POP update reports genuine Hotspot database constraint failures without hi
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   t.mock.method(console, 'error', (...args) => errors.push(args));
   const res = responseRecorder();
 
   await controller.update({
+    tenantId: 1,
     params: { id: '9' },
-    body: { name: 'Updated POP', hotspot_enabled: true, hotspot_server: 'bad-server', hotspot_ip_pool: 'bad-pool' }
+    body: { name: 'Updated POP', hotspot_enabled: true, hotspot_server: 'bad-server', hotspot_ip_pool: 'bad-pool', router_id: 2, olt_id: 3 }
   }, res);
 
   assert.equal(res.statusCode, 200);
@@ -244,9 +250,10 @@ test('POP update disables an existing Hotspot binding with a direct parameterize
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   const res = responseRecorder();
 
-  await controller.update({ params: { id: '11' }, body: { hotspot_enabled: false } }, res);
+  await controller.update({ tenantId: 1, params: { id: '11' }, body: { hotspot_enabled: false, router_id: 2, olt_id: 3 } }, res);
 
   assert.equal(res.payload.hotspot_persisted, true);
   const disable = calls.find(call => call.sql.startsWith("UPDATE public.pop_hotspot_bindings SET status='inactive'"));
@@ -283,8 +290,9 @@ test('unrelated POP edits never write or deactivate an established Hotspot bindi
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   const res = responseRecorder();
-  await controller.update({ params: { id: '25' }, body: { name: 'After' } }, res);
+  await controller.update({ tenantId: 1, params: { id: '25' }, body: { name: 'After', router_id: 2, olt_id: 3 } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.equal(calls.some(call => call.sql.includes('SELECT to_jsonb(hb) AS data') && call.sql.includes('FOR UPDATE')), false);
@@ -310,8 +318,9 @@ test('editing fields on a legacy is_active binding preserves its enabled state',
     }
   };
   t.mock.method(db, 'withTransaction', async callback => callback(client));
+  t.mock.method(db, 'query', async sql => (String(sql).includes('router_devices') || String(sql).includes('network_devices')) ? { rows: [{ id: 1 }] } : { rows: [] });
   const res = responseRecorder();
-  await controller.update({ params: { id: '26' }, body: { hotspot_server: 'hs-new' } }, res);
+  await controller.update({ tenantId: 1, params: { id: '26' }, body: { hotspot_server: 'hs-new', router_id: 2, olt_id: 3 } }, res);
   assert.equal(res.statusCode, 200);
   const upsert = calls.find(call => call.sql.includes('INSERT INTO public.pop_hotspot_bindings'));
   assert.ok(upsert);

@@ -84,15 +84,30 @@ async function list(req, res) {
     const result = await db.query(
       `SELECT
          z.id, z.tenant_id, z.pop_id, z.name, z.code, z.notes, z.is_active,
+         to_jsonb(z)->>'sub_zone' AS sub_zone, to_jsonb(z)->>'fiber_box' AS fiber_box,
          z.created_at, z.updated_at,
          p.name AS pop_name,
          COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''), CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
-         COUNT(DISTINCT c.id)::int AS customer_count
+         COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived'))::int AS customer_count,
+         COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+           AND (LOWER(COALESCE(c.status,''))='expired' OR LOWER(COALESCE(c.billing_status,''))='expired'
+             OR (c.expiration_date IS NOT NULL AND c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date)))::int AS expired_count,
+         COALESCE(online_stats.online_count,0)::int AS online_count,
+         COALESCE(SUM(c.monthly_bill) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+           AND LOWER(COALESCE(c.billing_status,'unpaid')) <> 'paid'),0)::numeric(14,2) AS total_due
        FROM public.zones z
        LEFT JOIN public.pops p ON p.id=z.pop_id AND p.tenant_id=z.tenant_id
        LEFT JOIN public.customers c ON c.zone_id=z.id AND c.tenant_id=z.tenant_id
+       LEFT JOIN LATERAL (
+         SELECT COUNT(DISTINCT s.username)::int AS online_count
+         FROM public.customers oc
+         INNER JOIN public.pppoe_live_sessions s ON LOWER(s.username)=LOWER(oc.username)
+           AND s.tenant_id=oc.tenant_id AND s.received_at >= NOW() - INTERVAL '3 minutes'
+         WHERE oc.zone_id=z.id AND oc.tenant_id=z.tenant_id
+           AND LOWER(COALESCE(oc.status,'active')) NOT IN ('inactive','left','deleted','archived')
+       ) online_stats ON TRUE
        WHERE ${where.join(' AND ')}
-       GROUP BY z.id, p.id
+       GROUP BY z.id, p.id, online_stats.online_count
        ORDER BY z.is_active DESC, LOWER(z.name) ASC, z.id ASC`,
       params
     );
@@ -115,16 +130,21 @@ async function create(req, res) {
     if (popIdRaw != null && String(popIdRaw).trim() !== '' && !popId) {
       return res.status(400).json({ success: false, code: 'INVALID_POP_ID', message: 'Invalid parent POP.' });
     }
+    if (!popId) {
+      return res.status(400).json({ success: false, code: 'ZONE_POP_REQUIRED', message: 'POP assignment is required for a zone.' });
+    }
     await assertPopInTenant(popId, tenantId);
     const code = cleanText(body.code, 32);
+    const subZone = cleanText(body.sub_zone ?? body.subZone, 150);
+    const fiberBox = cleanText(body.fiber_box ?? body.fiberBox, 150);
     const notes = cleanText(body.notes, 500);
     const isActive = body.is_active === undefined ? true : Boolean(body.is_active);
 
     const inserted = await db.query(
-      `INSERT INTO public.zones (tenant_id, pop_id, name, code, notes, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, created_at, updated_at`,
-      [tenantId, popId, name, code, notes, isActive]
+      `INSERT INTO public.zones (tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
+      [tenantId, popId, name, code, notes, isActive, subZone, fiberBox]
     );
     const zone = inserted.rows?.[0];
     if (zone && zone.pop_id) {
@@ -161,15 +181,19 @@ async function update(req, res) {
     }
 
     const code = Object.prototype.hasOwnProperty.call(body, 'code') ? cleanText(body.code, 32) : current.code;
+    const subZone = (Object.prototype.hasOwnProperty.call(body, 'sub_zone') || Object.prototype.hasOwnProperty.call(body, 'subZone'))
+      ? cleanText(body.sub_zone ?? body.subZone, 150) : (current.sub_zone ?? null);
+    const fiberBox = (Object.prototype.hasOwnProperty.call(body, 'fiber_box') || Object.prototype.hasOwnProperty.call(body, 'fiberBox'))
+      ? cleanText(body.fiber_box ?? body.fiberBox, 150) : (current.fiber_box ?? null);
     const notes = Object.prototype.hasOwnProperty.call(body, 'notes') ? cleanText(body.notes, 500) : current.notes;
     const isActive = Object.prototype.hasOwnProperty.call(body, 'is_active') ? Boolean(body.is_active) : current.is_active;
 
     const updated = await db.query(
       `UPDATE public.zones
-       SET name=$1, pop_id=$2, code=$3, notes=$4, is_active=$5, updated_at=NOW()
-       WHERE id=$6 AND tenant_id=$7
-       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, created_at, updated_at`,
-      [name, popId, code, notes, isActive, id, tenantId]
+       SET name=$1, pop_id=$2, code=$3, notes=$4, is_active=$5, sub_zone=$6, fiber_box=$7, updated_at=NOW()
+       WHERE id=$8 AND tenant_id=$9
+       RETURNING id, tenant_id, pop_id, name, code, notes, is_active, sub_zone, fiber_box, created_at, updated_at`,
+      [name, popId, code, notes, isActive, subZone, fiberBox, id, tenantId]
     );
     return res.json({ success: true, zone: updated.rows?.[0] });
   } catch (error) {

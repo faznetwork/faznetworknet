@@ -214,6 +214,8 @@
             'general-settings': 'General Settings',
             'package-change-requests': 'Package Change Requests',
             'mac-reset-requests': 'MAC Reset Requests',
+            'pop-management': 'POP Management',
+            'zones-areas': 'Zones & Areas',
         };
 
         let currentIpPoolEdit = null; let ipPoolCache = {};
@@ -2890,7 +2892,9 @@ async function deletePlan(id,name,btn){
               const prevZ=zoneSel.value,selectedPop=String(popSel?.value||'');
               const visibleZones=selectedPop?zones.filter(z=>!z.pop_id||String(z.pop_id)===selectedPop):zones;
               zoneSel.innerHTML='<option value="">All Zones</option>'+visibleZones.filter(z=>z.is_active!==false).map(z=>'<option value="'+broadcastEscape(z.id)+'">'+broadcastEscape(z.name)+(z.pop_name?' ('+broadcastEscape(z.pop_name)+')':'')+'</option>').join('');
-              if(prevZ)zoneSel.value=prevZ;
+              const presetZone=new URLSearchParams(window.location.search).get('zone_id')||'';
+              if(presetZone&&Array.from(zoneSel.options).some(o=>o.value===presetZone))zoneSel.value=presetZone;
+              else if(prevZ)zoneSel.value=prevZ;
             }
           }catch(_){}
         }
@@ -7406,6 +7410,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             }
             document.getElementById('customerPopFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
             document.getElementById('customerZoneFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
+            const presetZoneId=new URLSearchParams(window.location.search).get('zone_id')||'';
+            if(presetZoneId){const zf=document.getElementById('customerZoneFilter');if(zf&&Array.from(zf.options).some(o=>o.value===presetZoneId)){zf.value=presetZoneId;filterCustomerRows('');}}
             updateLanguage(lang);
         }
 
@@ -7688,7 +7694,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const accountStatus=modalEl.querySelector('#cpAccountStatus');if(accountStatus)accountStatus.value=['active','suspended','expired','left'].includes(String(customer.status||'').toLowerCase())?String(customer.status).toLowerCase():(disabled?'suspended':(safeDate&&safeDate<today?'expired':'active'));const leftWrap=modalEl.querySelector('#cpLeftReasonWrap');if(leftWrap)leftWrap.classList.toggle('d-none',accountStatus.value!=='left');const leftReasonEl=modalEl.querySelector('#cpLeftReason');if(leftReasonEl)leftReasonEl.value=customer.leftReason||customer.left_reason||'';const leftNoteEl=modalEl.querySelector('#cpLeftNote');if(leftNoteEl)leftNoteEl.value=customer.leftNote||customer.left_note||'';
                 setVal('cpFullName',customer.fullName||customer.full_name||'');setVal('cpPhone',customer.phone||'');setVal('cpEmail',customer.email||'');setVal('cpWhatsappNumber',customer.whatsapp_phone||customer.whatsappPhone||'');hubPhoneVerification.setOriginal(customer.phone||'',customer.phone_verified_at);hubEmailVerification.setOriginal(customer.email||'',customer.email_verified_at);setVal('cpAltPhone',customer.alternative_phone||'');
                 const contactStatus=modalEl.querySelector('#cpNotificationReadiness');if(contactStatus){const validPhone=/^(?:\+?8801[3-9]\d{8}|01[3-9]\d{8})$/.test(String(customer.whatsapp_phone||customer.phone||'').replace(/[\s()-]/g,''));contactStatus.className='alert '+((customer.email||validPhone)?'alert-success':'alert-info')+' py-2 mb-0 small';contactStatus.innerHTML='<i class="bi '+((customer.email||validPhone)?'bi-check-circle':'bi-info-circle')+' me-1"></i>'+((customer.email||validPhone)?'Contact details saved. Actual delivery still depends on the corresponding sender being configured.':'Add a valid email or phone number. Sender configuration is managed separately.');}
-                setVal('cpAddress',customer.installation_address||'');setVal('cpAreaZone',customer.area_zone||'');renderCustomer360MapLink(customer);setVal('cpOltPon',customer.olt_pon_port||'');setVal('cpDistribution',customer.distribution_box||'');
+                setVal('cpAddress',customer.installation_address||'');setVal('cpSubZone',customer.sub_zone||customer.subZone||'');
+                ensureCustomerZoneOptions().then(zones=>{const zsel=document.getElementById('cpZoneSelect');if(zsel){zsel.replaceChildren(new Option('No zone assigned',''));(zones||[]).filter(z=>z.is_active!==false||String(z.id)===String(customer.zone_id||'')).forEach(z=>zsel.add(new Option(String(z.name||('Zone #'+z.id))+(z.pop_name?' · '+z.pop_name:''),String(z.id))));zsel.value=customer.zone_id==null?'':String(customer.zone_id);}}).catch(()=>{});renderCustomer360MapLink(customer);setVal('cpOltPon',customer.olt_pon_port||'');setVal('cpDistribution',customer.distribution_box||'');
                 setVal('cpOnuMac',customer.onu_mac||'');setVal('cpOnuSerial',customer.onu_serial||'');setVal('cpFiberCore',customer.fiber_drop_core||'');
                 setVal('cpUsername',customer.username||name);const savedRemoteAddress=String(customer.remoteAddress||customer.remote_address||'');setVal('cpRemoteAddress',/^(?:\d{1,3}\.){3}\d{1,3}$/.test(savedRemoteAddress)?savedRemoteAddress:'');setVal('cpPassword',customer.password||'');setVal('cpRemarks',customer.remarks||'');
                 setVal('cpExpiration',formatDateForInput(safeDate));
@@ -7771,7 +7778,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             set('connectionDate',formatDateForInput(connectionIso));set('activationDate',formatDateForInput(activationIso));
             set('expirationDate',formatDateForInput(expirationIso));
             set('password',customer.password||'');set('nidNumber',customer.nid||'');setIdentityPhotos(customer);
-            set('installationAddress',customer.installationAddress||customer.installation_address||'');set('areaZone',customer.areaZone||customer.area_zone||'');
+            set('installationAddress',customer.installationAddress||customer.installation_address||'');set('subZone',customer.subZone||customer.sub_zone||'');
             setCustomerLocationFromCustomer(customer);
             set('fiberBox',customer.distributionBox||customer.distribution_box||customer.fiberBox||customer.fiber_box||customer.splitterBox||'');
             set('customerEmail',customer.email||'');phoneVerification.setOriginal(customer.phone||customer.rawPhone||'',customer.phone_verified_at);emailVerification.setOriginal(customer.email||'',customer.email_verified_at);
@@ -7815,7 +7822,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             expiryInput?.addEventListener('change',()=>{if(autoExpire&&expiryInput.value!==expiryInput.dataset.initialValue)autoExpire.checked=false;});
             daysInput?.addEventListener('input',()=>{if(autoExpire&&daysInput.value!==daysInput.dataset.initialValue)autoExpire.checked=false;});
             hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Syncing…'});else await run();});
-            const saveCpProfile=async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)throw new Error('Customer username is missing.');const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),areaZone:m.querySelector('#cpAreaZone').value.trim(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000}));if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();};
+            const saveCpProfile=async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)throw new Error('Customer username is missing.');const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),zone_id:m.querySelector('#cpZoneSelect')?.value||null,subZone:m.querySelector('#cpSubZone')?.value.trim()||'',oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000}));if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();};
             const cpSaveBtn=hub()?.querySelector('#cpSaveBtn');
             if(hub()&&cpSaveBtn&&window.FazDirtySave&&window.FazDirtySave.attach){
                 window.__cpDirtyApi=window.FazDirtySave.attach({
@@ -8638,10 +8645,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             popSel.value = opt.dataset.popId;
                         }
                     }
-                    const areaInput = document.getElementById('areaZone');
-                    if (areaInput && opt && opt.dataset && opt.dataset.zoneName && !areaInput.value.trim()) {
-                        areaInput.value = opt.dataset.zoneName;
-                    }
                 });
             }
             const quickBtn = document.getElementById('customerQuickAddZoneBtn');
@@ -8665,6 +8668,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     if (!name) { if (quickStatus) { quickStatus.className = 'small mt-1 text-danger'; quickStatus.textContent = 'Enter a zone name.'; } return; }
                     const run = async () => {
                         const popIdVal = popSel && popSel.value ? Number(popSel.value) : null;
+                        if (!popIdVal) throw new Error('Select a POP first — every zone belongs to a POP.');
                         const resp = await fetch('/api/zones', {
                             method: 'POST', credentials: 'include',
                             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -8675,8 +8679,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         window.invalidateCustomerZonesCache();
                         await ensureCustomerZoneOptions();
                         renderCustomerZoneOptions(String(data.zone.id), popSel ? popSel.value : '');
-                        const areaInput = document.getElementById('areaZone');
-                        if (areaInput && !areaInput.value.trim()) areaInput.value = data.zone.name;
                         if (quickName) quickName.value = '';
                         if (quickStatus) { quickStatus.className = 'small mt-1 text-success'; quickStatus.textContent = 'Zone "' + data.zone.name + '" added & selected.'; }
                         setTimeout(() => { if (quickBox) quickBox.classList.add('d-none'); if (quickStatus) quickStatus.textContent = ''; }, 900);
@@ -8788,7 +8790,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     latitude: String(valueOf('customerLatitude')).trim(),
                     longitude: String(valueOf('customerLongitude')).trim(),
                     locationUrl: String(valueOf('customerLocationUrl')).trim(),
-                    areaZone: String(valueOf('areaZone')).trim(),
+                    subZone: String(valueOf('subZone')).trim(),
                     fiberBox: String(valueOf('fiberBox')).trim(),
                     alternativePhone: String(valueOf('alternativePhone')).trim(),
                     oltDeviceId: String(valueOf('customerOltDevice')).trim() || undefined,
@@ -10497,6 +10499,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 }
                 if (route.view === 'sub-staff') return { view: 'sub-staff' };
                 if (route.view === 'pop-management') return { view: 'pop-management' };
+                if (route.view === 'zones-areas') return { view: 'zones-areas' };
                 if (route.view === 'reseller-accounts') return { view: 'reseller-accounts' };
                 if (route.view === 'account-dashboard') return { view: 'account-dashboard' };
                 if (route.view === 'account-manage') return { view: 'account-manage' };
@@ -10592,6 +10595,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/hr/employees/added': { view: 'hr', section: 'added' },
                     '/admin/resellers/sub-staff': { view: 'sub-staff' },
                     '/admin/network/pop-management': { view: 'pop-management' },
+                    '/admin/network/zones-areas': { view: 'zones-areas' },
                     '/admin/resellers/accounts': { view: 'reseller-accounts' },
                     '/admin/reports/ipdr': { view: 'ipdr-reports' },
                     '/admin/reports/cash-handovers': { view: 'cash-handovers' },
@@ -10693,6 +10697,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'network-diagram') return '/admin/network/diagram';
                 if (normalized.view === 'sub-staff') return '/admin/resellers/sub-staff';
                 if (normalized.view === 'pop-management') return '/admin/network/pop-management';
+                if (normalized.view === 'zones-areas') return '/admin/network/zones-areas';
                 if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';
                 if (normalized.view === 'account-dashboard') return '/admin/account/dashboard';
                 if (normalized.view === 'account-manage') return '/admin/account/manage';
@@ -10774,6 +10779,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'staff': return callIfAvailable('loadStaffManagement', ['all']);
                     case 'sub-staff': return callIfAvailable('loadStaffManagement', ['sub-staff']);
                     case 'pop-management': return callIfAvailable('loadPopManagement');
+                    case 'zones-areas': return callIfAvailable('loadZonesAreas');
                     case 'reseller-accounts': return callIfAvailable('loadResellerAccess');
                     case 'account-dashboard': return callIfAvailable('loadAccountDashboard');
                     case 'account-manage': return callIfAvailable('loadStaffManagement', ['account-manage']);
