@@ -748,3 +748,163 @@ test('Phase 2 Tenant Scope + Modern UI Contracts (Admin & Reseller Portal)', () 
   assert.match(acceptEjs, /minlength="8"/);
   assert.doesNotMatch(acceptEjs, /minlength="12"/);
 });
+
+test('Phase 2 Hotfix Runtime: pop-reseller-admin.js executes loadPopManagement & loadResellerAccess cleanly with zero ReferenceError/TypeError', async () => {
+  const vm = require('node:vm');
+  const scriptSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'pop-reseller-admin.js'), 'utf8');
+
+  const elementsById = new Map();
+  function makeEl(tag, id) {
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      id: id || '',
+      className: '',
+      innerHTML: '',
+      textContent: '',
+      style: {},
+      dataset: {},
+      children: [],
+      attributes: {},
+      classList: {
+        add() {},
+        remove() {},
+        toggle() {},
+        contains() { return false; }
+      },
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k] ?? null; },
+      removeAttribute(k) { delete this.attributes[k]; },
+      appendChild(child) {
+        this.children.push(child);
+        if (child && child.id) elementsById.set(child.id, child);
+        return child;
+      },
+      remove() {
+        if (this.id) elementsById.delete(this.id);
+      },
+      addEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      closest() { return null; },
+      insertAdjacentElement() {}
+    };
+    if (el.id) elementsById.set(el.id, el);
+    return el;
+  }
+
+  const dynamicHost = makeEl('div', 'dynamicPageContent');
+  const body = makeEl('body', '');
+
+  const documentStub = {
+    body,
+    getElementById(id) { return elementsById.get(id) || null; },
+    createElement(tag) { return makeEl(tag, ''); },
+    querySelector(sel) {
+      if (sel && sel.startsWith('#')) return elementsById.get(sel.slice(1)) || null;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    addEventListener() {}
+  };
+
+  const samplePops = [
+    { id: 1, name: 'FAZ Main (Direct)', pop_type: 'own', reseller_id: null, status: 'active', area_zone: 'Central', customer_count: 0, online_count: 0, expired_count: 0, zone_count: 1, pppoe_enabled: true, hotspot_enabled: false },
+    { id: 2, name: 'Uttara Spare POP', pop_type: 'own', reseller_id: null, status: 'active', area_zone: 'Uttara', customer_count: 0, online_count: 0, expired_count: 0, zone_count: 1, pppoe_enabled: true, hotspot_enabled: false },
+    { id: 3, name: 'Mirpur Partner POP', pop_type: 'reseller', reseller_id: 10, reseller_name: 'Mirpur Telecom', status: 'active', area_zone: 'Mirpur 10', customer_count: 14, online_count: 11, expired_count: 2, zone_count: 2, pppoe_enabled: true, hotspot_enabled: true, commission_type: 'percentage', commission_rate: 20 }
+  ];
+  const sampleZones = [
+    { id: 101, pop_id: 2, pop_name: 'Uttara Spare POP', pop_type: 'own', name: 'Sector 7', code: 'U-07', notes: 'Main road', is_active: true, customer_count: 0 },
+    { id: 102, pop_id: 3, pop_name: 'Mirpur Partner POP', pop_type: 'reseller', name: 'Block C', code: 'M-C', notes: '', is_active: true, customer_count: 9 }
+  ];
+  const sampleResellers = [
+    {
+      id: 10, name: 'Mirpur Telecom', email: 'mirpur@isp.test', username: 'mirpur_tel', phone: '01711112222',
+      status: 'active', invite_status: 'active', billing_mode: 'prepaid',
+      wallet_balance: '4500.00', receivable_balance: '0.00', credit_limit: '0.00',
+      billing_account_status: 'active', customer_count: 14, pending_topup_count: 1,
+      assigned_pops: [{ id: 3, name: 'Mirpur Partner POP' }]
+    },
+    {
+      id: 11, name: 'Banani Pending', email: 'banani@isp.test', username: null, phone: '01822223333',
+      status: 'inactive', invite_status: 'pending', billing_mode: 'postpaid',
+      wallet_balance: '0.00', receivable_balance: '1200.00', credit_limit: '15000.00',
+      billing_account_status: 'active', customer_count: 0, pending_topup_count: 0,
+      assigned_pops: []
+    }
+  ];
+  const sampleTopups = [
+    {
+      id: 501, reseller_id: 10, reseller_name: 'Mirpur Telecom', request_type: 'wallet_topup',
+      amount: '3000.00', payment_method: 'bKash', reference_code: 'TRX8899', notes: 'Bkash merchant', status: 'pending'
+    }
+  ];
+
+  const fetchStub = async (url) => {
+    const u = String(url);
+    let data = { success: true };
+    if (u.includes('/api/pops')) data = { success: true, pops: samplePops };
+    else if (u.includes('/api/zones')) data = { success: true, zones: sampleZones };
+    else if (u.includes('/api/resellers')) data = { success: true, resellers: sampleResellers };
+    else if (u.includes('/api/admin/reseller-finance/topup-requests')) data = { success: true, requests: sampleTopups };
+    return {
+      ok: true,
+      status: 200,
+      async json() { return data; }
+    };
+  };
+
+  const sandbox = {
+    window: null,
+    document: documentStub,
+    fetch: fetchStub,
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    decodeURIComponent,
+    Number, String, Boolean, Array, Object, Date, Math, JSON, Error, Promise, Set, Map, RegExp
+  };
+  sandbox.window = sandbox;
+  sandbox.switchView = () => {};
+  sandbox.setPageTitleSafe = () => {};
+  sandbox.FazDirtySave = { attach() {}, runAction: (_btn, fn) => fn() };
+
+  vm.createContext(sandbox);
+  vm.runInContext(scriptSrc, sandbox, { filename: 'public/js/pop-reseller-admin.js' });
+
+  assert.equal(typeof sandbox.loadPopManagement, 'function');
+  assert.equal(typeof sandbox.loadResellerAccess, 'function');
+
+  // Execute POP Management load + render (must not throw ReferenceError/TypeError)
+  await sandbox.loadPopManagement();
+  const popView = elementsById.get('view-pop-management');
+  assert.ok(popView && popView.innerHTML.length > 200, 'POP Management view must render HTML');
+  assert.match(popView.innerHTML, /Uttara Spare POP/);
+  assert.match(popView.innerHTML, /Mirpur Partner POP/);
+  assert.match(popView.innerHTML, /Own POP/);
+  assert.match(popView.innerHTML, /Reseller POP/);
+
+  // Execute Reseller Access load + render (runs renderResellerAccess + resellerModalHtml + directCreateResellerModalHtml + all modals/drawer)
+  await sandbox.loadResellerAccess();
+  const resellerView = elementsById.get('view-reseller-accounts');
+  assert.ok(resellerView && resellerView.innerHTML.length > 200, 'Reseller Management view must render HTML');
+  assert.match(resellerView.innerHTML, /Mirpur Telecom/);
+  assert.match(resellerView.innerHTML, /Banani Pending/);
+  assert.match(resellerView.innerHTML, /TRX8899/, 'Pending Top-Up Request card must render');
+  assert.match(resellerView.innerHTML, /id="fprResellerModal"/);
+  assert.match(resellerView.innerHTML, /id="fprDirectResellerModal"/);
+  assert.match(resellerView.innerHTML, /id="fprResellerDetailDrawer"/);
+
+  // Verify Direct POP ("FAZ Main (Direct)") is excluded from eligible POP dropdowns while "Uttara Spare POP" IS offered
+  const inviteSelectMatch = resellerView.innerHTML.match(/id="fprInvitePops"[\s\S]*?<\/select>/);
+  assert.ok(inviteSelectMatch, 'Invite POP dropdown must render');
+  assert.match(inviteSelectMatch[0], /Uttara Spare POP/);
+  assert.doesNotMatch(inviteSelectMatch[0], /FAZ Main \(Direct\)/);
+
+  const directSelectMatch = resellerView.innerHTML.match(/id="fprDirectPops"[\s\S]*?<\/select>/);
+  assert.ok(directSelectMatch, 'Direct Create POP dropdown must render');
+  assert.match(directSelectMatch[0], /Uttara Spare POP/);
+  assert.doesNotMatch(directSelectMatch[0], /FAZ Main \(Direct\)/);
+});

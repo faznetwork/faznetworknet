@@ -70,6 +70,13 @@
     return '<span class="badge rounded-pill text-bg-' + item[0] + '">' + item[1] + '</span>';
   }
 
+  function isDirectPop(pop) {
+    if (!pop || pop.reseller_id != null) return false;
+    if (pop.is_direct === true || pop.is_default === true) return true;
+    const name = String(pop.name || '').trim().toLowerCase();
+    return /\bmain\s*\(direct\)$/i.test(name);
+  }
+
   function popTypePill(pop) {
     const isReseller = String(pop && pop.pop_type || '').toLowerCase() === 'reseller' || Boolean(pop && pop.reseller_id);
     if (isReseller) {

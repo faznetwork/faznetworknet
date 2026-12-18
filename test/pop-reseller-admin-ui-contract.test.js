@@ -218,7 +218,7 @@ test('POP IP Pool editor loads configured MikroTik pools lazily on Advanced expa
   assert.ok(ui.includes('pop.pppoe_ip_pool'));
   assert.ok(ui.includes('pop.hotspot_enabled'));
   assert.ok(ui.includes('pop.pppoe_enabled'));
-  assert.ok(admin.includes('pop-zones-phase1-20261218'));
+  assert.ok(admin.includes('user-access-20261218'));
 });
 
 
