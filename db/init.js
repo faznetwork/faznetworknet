@@ -1868,7 +1868,7 @@ async function syncZonesAndPopModernization() {
       "CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_zone ON public.hotspot_vouchers (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
       "ALTER TABLE public.connection_requests ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
       "CREATE INDEX IF NOT EXISTS idx_connection_requests_tenant_zone ON public.connection_requests (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
-      `DO $$ BEGIN
+      `DO $$ DECLARE fk RECORD; BEGIN
         IF to_regclass('public.pops') IS NOT NULL THEN
           ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pop_type VARCHAR(20) NOT NULL DEFAULT 'own';
           IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pops_pop_type_check' AND conrelid = 'public.pops'::regclass) THEN
@@ -1889,23 +1889,20 @@ async function syncZonesAndPopModernization() {
         END IF;
         IF to_regclass('public.reseller_voucher_batches') IS NOT NULL THEN
           ALTER TABLE public.reseller_voucher_batches ALTER COLUMN pop_id DROP NOT NULL;
-          IF EXISTS (
-            SELECT 1 FROM pg_constraint
-            WHERE conname = 'reseller_voucher_batches_pop_fk'
-              AND conrelid = 'public.reseller_voucher_batches'::regclass
-              AND confdeltype <> 'n'
-          ) THEN
-            ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT reseller_voucher_batches_pop_fk;
-          END IF;
-          IF NOT EXISTS (
-            SELECT 1 FROM pg_constraint
-            WHERE conname = 'reseller_voucher_batches_pop_fk'
-              AND conrelid = 'public.reseller_voucher_batches'::regclass
-          ) THEN
-            ALTER TABLE public.reseller_voucher_batches
-              ADD CONSTRAINT reseller_voucher_batches_pop_fk
-              FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
-          END IF;
+          -- Drop EVERY existing FK on pop_id (legacy RESTRICT
+          -- reseller_voucher_batches_pop_id_fkey included), discovered
+          -- dynamically, then add exactly one ON DELETE SET NULL FK.
+          FOR fk IN
+            SELECT c.conname FROM pg_constraint c
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+            WHERE c.conrelid = 'public.reseller_voucher_batches'::regclass
+              AND c.contype = 'f' AND a.attname = 'pop_id'
+          LOOP
+            EXECUTE format('ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT %I', fk.conname);
+          END LOOP;
+          ALTER TABLE public.reseller_voucher_batches
+            ADD CONSTRAINT reseller_voucher_batches_pop_fk
+            FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
         END IF;
       END $$`
     ]) await db.query(sql);

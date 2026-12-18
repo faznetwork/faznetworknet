@@ -66,9 +66,9 @@ test('DELETE /api/pops/:id succeeds when all linked vouchers are status=deleted,
   assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
   assert.equal(res.payload.success, true);
 
-  const detach = txQueries.find(q => q.sql.includes('UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2'));
+  const detach = txQueries.find(q => q.sql.includes('UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1'));
   assert.ok(detach, 'must detach reseller_voucher_batches with pop_id = NULL');
-  assert.deepEqual(detach.params, [4, 2]);
+  assert.deepEqual(detach.params, [4]);
 
   const popDelete = txQueries.find(q => q.sql.includes('DELETE FROM public.pops WHERE id=$1 AND tenant_id=$2'));
   assert.ok(popDelete, 'must delete the POP after detaching batches');

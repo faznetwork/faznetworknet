@@ -420,7 +420,7 @@ test('POP editor exposes optional PPPoE Server / Interface populated from the ac
 test('Safe Delete POP unassigns customers, cleans bindings, writes an audit entry, and blocks protected POPs', () => {
   const controller = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'popController.js'), 'utf8');
   assert.ok(controller.includes('async function remove(req, res)'));
-  assert.ok(controller.includes('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id'));
+  assert.ok(controller.includes('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 RETURNING id'));
   assert.ok(controller.includes("'POP_DELETED'"));
   assert.ok(controller.includes('POP_DELETE_PROTECTED'));
   assert.ok(controller.includes('POP_DELETE_BLOCKED_ACTIVE_VOUCHERS'));

@@ -95,7 +95,7 @@ function parse(body = {}, partial = false) {
 }
 
 function fail(res, error, operation) {
-  console.error('[POP API] ' + operation + ':', error);
+  console.error('[POP API] ' + operation + ' failed:', error.code || '', error.message || error);
   return res.status(error.statusCode || 503).json({
     success: false,
     code: error.code || (error.statusCode ? 'POP_VALIDATION_FAILED' : 'POP_OPERATION_FAILED'),
@@ -626,8 +626,8 @@ async function remove(req, res) {
          FROM public.reseller_voucher_batches b
          INNER JOIN public.reseller_voucher_issuance_items i ON i.batch_id = b.id
          INNER JOIN public.hotspot_vouchers v ON v.id = i.voucher_id
-         WHERE b.pop_id = $1 AND b.tenant_id = $2 AND COALESCE(v.status, '') <> 'deleted'`,
-        [id, tenantId]
+         WHERE b.pop_id = $1 AND COALESCE(v.status, '') <> 'deleted'`,
+        [id]
       );
       if (Number(activeVouchers.rows?.[0]?.n || 0) > 0) {
         throw serviceError(
@@ -637,11 +637,12 @@ async function remove(req, res) {
         );
       }
       await client.query(
-        'UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2',
-        [id, tenantId]
+        'UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1',
+        [id]
       );
+      await client.query('UPDATE public.zones SET pop_id = NULL WHERE pop_id = $1', [id]).catch(() => {});
       // 1. Preserve every customer by unassigning them from the POP.
-      const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id', [id, tenantId]);
+      const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 RETURNING id', [id]);
       // 2. Clean POP bindings/packages (config only, safe to remove).
       const bindingsAvailable = await client.query("SELECT to_regclass('public.pop_hotspot_bindings') IS NOT NULL AS available");
       if (bindingsAvailable.rows?.[0]?.available === true) {

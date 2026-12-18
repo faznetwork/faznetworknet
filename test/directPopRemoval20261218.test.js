@@ -63,3 +63,18 @@ test('direct customer API normalizes pop_id null and UI selects Direct',()=>{
   assert.doesNotMatch(ui,/Current assignment|Current Customer POP/);
   assert.match(ui,/Direct \(No POP\)/);
 });
+
+test('POP delete schema columns match real migration definitions',()=>{
+  const remove=read('controllers/popController.js');
+  // Real columns verified against local DB information_schema 2026-12-18:
+  // batches(id,pop_id,tenant_id), items(batch_id,voucher_id), vouchers(id,status)
+  assert.match(remove,/i\.batch_id = b\.id/);
+  assert.match(remove,/v\.id = i\.voucher_id/);
+  assert.match(remove,/UPDATE public\.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = \$1/);
+  assert.doesNotMatch(remove,/hotspot_voucher_id/);
+  const init=read('db/init.js');
+  assert.match(init,/DECLARE fk RECORD/);
+  assert.match(init,/a\.attname = 'pop_id'/);
+  assert.match(init,/DROP CONSTRAINT %I/);
+  assert.match(remove,/error\.code \|\| ''/);
+});
