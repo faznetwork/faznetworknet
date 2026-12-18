@@ -197,9 +197,13 @@ async function invite(req, res) {
       return { reseller: inserted.rows[0], inviteUrl, assignedPops, emailQueued };
     });
     let whatsappSent = false;
+    let whatsappReason = sendWhatsapp ? null : 'skipped_by_channel';
     if (sendWhatsapp && typeof invitationService.sendWhatsAppInvite === 'function') {
-      const wa = await invitationService.sendWhatsAppInvite({ reseller: reseller.reseller, inviteUrl: reseller.inviteUrl, expiresAt }).catch(() => ({ sent: false }));
+      const wa = await invitationService.sendWhatsAppInvite({ reseller: reseller.reseller, inviteUrl: reseller.inviteUrl, expiresAt, tenantId })
+        .catch(error => ({ sent: false, reason: error?.message || 'whatsapp_unavailable' }));
       whatsappSent = Boolean(wa && wa.sent);
+      whatsappReason = whatsappSent ? null : (wa?.reason || 'whatsapp_unavailable');
+      if (!whatsappSent) console.error('[RESELLER INVITE] WhatsApp not sent:', whatsappReason);
     }
     let message = 'Invitation created. Copy and share the invite link below.';
     if (inviteChannel === 'whatsapp') {
@@ -223,6 +227,7 @@ async function invite(req, res) {
       invite_channel: inviteChannel,
       email_queued: reseller.emailQueued,
       whatsapp_sent: whatsappSent,
+      whatsapp_reason: whatsappReason,
       whatsappSent,
       message
     });
@@ -267,13 +272,19 @@ async function resendInvite(req, res) {
       return res.status(429).json({ success: false, code: 'INVITATION_COOLDOWN', retryAfter: outcome.retryAfter, message: 'Please wait before sending another invitation.' });
     }
     let whatsappSent = false;
+    let whatsappReason = null;
     if (req.body?.send_whatsapp !== false && typeof invitationService.sendWhatsAppInvite === 'function') {
-      const wa = await invitationService.sendWhatsAppInvite({ reseller: outcome.reseller, inviteUrl: outcome.inviteUrl, expiresAt }).catch(() => ({ sent: false }));
+      const wa = await invitationService.sendWhatsAppInvite({ reseller: outcome.reseller, inviteUrl: outcome.inviteUrl, expiresAt, tenantId })
+        .catch(error => ({ sent: false, reason: error?.message || 'whatsapp_unavailable' }));
       whatsappSent = Boolean(wa && wa.sent);
+      whatsappReason = whatsappSent ? null : (wa?.reason || 'whatsapp_unavailable');
+      if (!whatsappSent) console.error('[RESELLER INVITE] WhatsApp resend not sent:', whatsappReason);
     }
     return res.json({
       success: true,
       inviteUrl: outcome.inviteUrl,
+      whatsapp_sent: whatsappSent,
+      whatsapp_reason: whatsappReason,
       whatsappSent,
       message: 'Replacement invitation generated; the previous link is invalidated.'
     });

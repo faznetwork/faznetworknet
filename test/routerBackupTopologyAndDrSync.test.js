@@ -456,7 +456,7 @@ test('Pillar 1-3 UI & route contract wiring', () => {
   assert.ok(routesJs.includes('/devices/:id/sync-from-panel/apply'));
   assert.ok(routesJs.includes('/devices/:id/backups/:backupId/download'));
   assert.ok(adminEjs.includes('admin-app.js?v=direct-pop2-20261218'));
-  assert.ok(adminEjs.includes('pop-reseller-admin.js?v=pop-reseller-invite-channel-20261218'));
+  assert.ok(adminEjs.includes('pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218'));
   assert.ok(adminEjs.includes('mikrotik-network.js?v=mikrotik-resilience-20261218'));
 });
 

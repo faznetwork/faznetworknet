@@ -1133,8 +1133,8 @@ function normalizeWhatsAppJid(value) {
 // 1's socket, and never an exception that would fail the whole notification
 // (the dispatcher maps `skipped` to a skipped channel result). A real
 // delivery failure from the socket still throws, exactly as before.
-async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false } = {}) {
-  const tenantId = resolveTenantId();
+async function sendMessage({ to, message, event = "manual", userType = null, sensitive = false, tenantId: explicitTenantId = null } = {}) {
+  const tenantId = resolveTenantId(explicitTenantId);
   const session = peekSession(tenantId);
   const history = require("./messageHistoryService");
   let result = null, failure = null;

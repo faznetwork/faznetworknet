@@ -37,11 +37,15 @@ function invitationUrl(token, baseUrl) {
   return configured + '/reseller/accept-invite?token=' + encodeURIComponent(token);
 }
 
-async function sendWhatsAppInvite({ reseller, inviteUrl, expiresAt }) {
+async function sendWhatsAppInvite({ reseller, inviteUrl, expiresAt, tenantId }) {
   try {
-    const phone = String(reseller?.phone || '').replace(/\D/g, '');
-    if (!phone) return { sent: false, reason: 'no_phone' };
     const whatsappService = require('./whatsappService');
+    let phone;
+    try {
+      phone = whatsappService.normalizePhone(reseller?.phone || '');
+    } catch (phoneError) {
+      return { sent: false, reason: phoneError.message || 'invalid_phone' };
+    }
     const companyName = await require('./tenantBrand').getTenantCompanyName().catch(() => '');
     const expiry = new Date(expiresAt).toLocaleString('en-GB', {
       timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short'
@@ -57,10 +61,13 @@ async function sendWhatsAppInvite({ reseller, inviteUrl, expiresAt }) {
       to: phone,
       message,
       event: 'reseller_invitation',
-      userType: 'reseller'
+      userType: 'reseller',
+      sensitive: true,
+      tenantId
     });
     return { sent: Boolean(result && result.success !== false && !result.skipped), reason: result?.reason || result?.error || null };
   } catch (error) {
+    console.error('[RESELLER INVITE] WhatsApp delivery failed:', error?.message || String(error));
     return { sent: false, reason: error?.message || 'whatsapp_unavailable' };
   }
 }
