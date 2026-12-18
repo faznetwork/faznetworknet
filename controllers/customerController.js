@@ -1133,7 +1133,7 @@ async function listCustomers(req,res){
       SELECT c.*,u.disabled AS pppoe_disabled,u.remote_address AS pppoe_remote_address,
              u.caller_id AS pppoe_caller_id,u.comment AS pppoe_comment,u.expiry_date AS pppoe_expiry_date,
              u.profile AS pppoe_profile,
-             CASE WHEN c.pop_id IS NULL OR (pop.reseller_id IS NULL AND pop.name='FAZ Main (Direct)') THEN 'Direct' ELSE pop.name END AS pop_name,pop.area_zone AS pop_area_zone,pop.vlan_id,
+             CASE WHEN pop.reseller_id IS NULL AND pop.name='FAZ Main (Direct)' THEN NULL ELSE c.pop_id END AS pop_id,CASE WHEN c.pop_id IS NULL OR (pop.reseller_id IS NULL AND pop.name='FAZ Main (Direct)') THEN 'Direct' ELSE pop.name END AS pop_name,pop.area_zone AS pop_area_zone,pop.vlan_id,
              pop.mikrotik_ip_pool,pop.commission_type,pop.commission_rate,
              z.name AS zone_name,
              reseller.id AS reseller_id,reseller.name AS reseller_name
@@ -1223,7 +1223,12 @@ async function getCustomer(req, res) {
     const id = clean(req.params.id, 50);
     const result = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id,tenantPopIds(req)]);
     if (!result.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
-    return res.json({ success: true, customer: result.rows[0] });
+    const customer = result.rows[0];
+    if (customer.pop_id != null) {
+      const legacy = await db.query("SELECT 1 FROM public.pops WHERE id=$1 AND reseller_id IS NULL AND name='FAZ Main (Direct)' LIMIT 1", [customer.pop_id]).catch(() => ({ rows: [] }));
+      if (legacy.rows.length) { customer.pop_id = null; customer.pop_name = 'Direct'; }
+    }
+    return res.json({ success: true, customer });
   } catch (error) { return errorResponse(res, error); }
 }
 
@@ -1305,7 +1310,7 @@ async function profile(req,res){
       service:clean(mtSecret?.service||"pppoe",30),installation_address:dbUser?.installation_address||"",area_zone:clean(dbUser?.area_zone,150)||"",
       distribution_box:dbUser?.distribution_box||dbUser?.fiber_box||"",onu_serial:dbUser?.onu_serial||"",olt_pon_port:clean(dbUser?.olt_pon_port,100)||"",onu_mac:clean(dbUser?.onu_mac,100)||"",router_mac:clean(dbUser?.router_mac,100)||"",
       fiber_drop_core:dbUser?.fiber_drop_core||"",remarks:dbUser?.remarks||"",connection_date:dbUser?.connection_date||null,
-      pop_name:clean(networkDetails?.pop_name,100),reseller_name:clean(networkDetails?.reseller_name,100),
+      pop_id:(networkDetails?.pop_name==='Direct'?null:(dbUser?.pop_id??null)),pop_name:clean(networkDetails?.pop_name,100)||'Direct',reseller_name:clean(networkDetails?.reseller_name,100),
       vlan_id:networkDetails?.vlan_id??null,mikrotik_ip_pool:clean(networkDetails?.mikrotik_ip_pool,100),
       commission_type:clean(networkDetails?.commission_type,20),commission_rate:networkDetails?.commission_rate==null?null:Number(networkDetails.commission_rate),latitude:dbUser?.latitude==null?null:Number(dbUser.latitude),longitude:dbUser?.longitude==null?null:Number(dbUser.longitude),location_url:clean(dbUser?.location_url,1000)||null
     };

@@ -289,10 +289,8 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
     { db: fakeDb, emailService: fakeEmail }
   );
   assert.equal(created.emailSent, true);
-  // Tenant creation seeds that tenant's own canonical direct POP.
-  assert.equal(state.pops.length, 1);
-  assert.equal(state.pops[0].tenant_id, created.tenant.id);
-  assert.equal(state.pops[0].name, "FAZ Main (Direct)");
+  // Direct customers use pop_id=NULL; tenant creation seeds no direct POP.
+  assert.equal(state.pops.length, 0);
   // ...and defaults its public base URL to its own subdomain, so PGW
   // callbacks and signed links resolve to this tenant's host, not root.
   const seededBase = state.settings.find((s) => s.key === "public_base_url");
@@ -331,16 +329,16 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
   assert.equal(state.payments[0].days_added, 30);
 });
 
-test("direct POP identity is per-tenant: boot sync replaces the global index and the no-POP fallback scopes by tenant", () => {
+test("legacy direct POP boot migration clears references and never re-seeds", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const { scopeSqlForTenant } = require("../services/tenantSqlScope");
   const init = require("../db/init");
   assert.equal(typeof init.syncDirectPopPerTenant, "function", "boot sync must export syncDirectPopPerTenant");
   const initSrc = fs.readFileSync(path.join(__dirname, "../db/init.js"), "utf8");
-  assert.match(initSrc, /DROP INDEX IF EXISTS uq_pops_primary_direct_name/);
-  assert.match(initSrc, /CREATE UNIQUE INDEX IF NOT EXISTS uq_pops_direct_name_per_tenant\s+ON pops \(tenant_id, name\)/);
-  assert.match(initSrc, /SELECT t\.id, 'FAZ Main \(Direct\)'[^;]*FROM tenants t/);
+  assert.match(initSrc, /SET pop_id=NULL/);
+  assert.match(initSrc, /DELETE FROM public\.pops p WHERE p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'/);
+  assert.doesNotMatch(initSrc, /SELECT t\.id, 'FAZ Main \(Direct\)'/);
   assert.match(initSrc, /await syncDirectPopPerTenant\(\);/);
   const migration = fs.readFileSync(path.join(__dirname, "../db/migrations/20261030_pop_reseller_architecture.sql"), "utf8");
   assert.match(migration, /uq_pops_direct_name_per_tenant/);

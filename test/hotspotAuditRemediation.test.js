@@ -355,7 +355,7 @@ test("5. Audit fixes: portal-settings role guard, zero || 1 tenant fallbacks, aw
 
   // Cache-busters bumped on edited frontend files
   const adminEjs = read("views/admin.ejs");
-  assert.match(adminEjs, /admin-app-early\.js\?v=direct-pop-20261218/);
+  assert.match(adminEjs, /admin-app-early\.js\?v=direct-pop2-20261218/);
   assert.match(adminEjs, /hotspot-users-clean\.js\?v=hotspot-audit-20261217/);
   assert.match(adminEjs, /hotspot-server-profiles\.js\?v=hotspot-audit-20261217/);
 });

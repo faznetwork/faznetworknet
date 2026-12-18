@@ -45,3 +45,21 @@ test('pop_name normalized to Direct for null and legacy rows',()=>{
     assert.match(read(rel),/THEN 'Direct' ELSE/,rel);
   }
 });
+
+test('boot migration clears legacy direct references and never re-seeds',()=>{
+  const init=read('db/init.js');
+  assert.doesNotMatch(init,/INSERT INTO pops \(tenant_id, name[^\n]*\n\s*SELECT t\.id, 'FAZ Main/);
+  assert.match(init,/SET pop_id=NULL/);
+  assert.match(init,/DELETE FROM public\.pops p WHERE p\.reseller_id IS NULL AND p\.name='FAZ Main \(Direct\)'/);
+  assert.match(init,/NOT EXISTS \(SELECT 1 FROM public\.customers c WHERE c\.pop_id=p\.id\)/);
+  assert.doesNotMatch(read('services/saasTenantService.js'),/INSERT INTO pops/);
+});
+
+test('direct customer API normalizes pop_id null and UI selects Direct',()=>{
+  const customer=read('controllers/customerController.js');
+  assert.match(customer,/customer\.pop_id = null; customer\.pop_name = 'Direct'/);
+  assert.match(customer,/THEN NULL ELSE c\.pop_id END AS pop_id/);
+  const ui=read('public/js/admin-app.js');
+  assert.doesNotMatch(ui,/Current assignment|Current Customer POP/);
+  assert.match(ui,/Direct \(No POP\)/);
+});

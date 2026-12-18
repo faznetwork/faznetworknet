@@ -8517,8 +8517,11 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             else if (!isEdit) {
                 setCustomerPopStatus('Direct (No POP) is the company default. Choose a POP only for sub-station / reseller customers.', 'success');
             } else if (selected) {
-                select.add(new Option('Current assignment · POP #' + selected, selected, true, true));
-                setCustomerPopStatus('Current POP is not in the active options list; its assignment is preserved unless an administrator selects another POP.', 'error');
+                // Legacy/inactive POP not in options = Direct; never render POP #id.
+                select.value = '';
+                select.dataset.initialValue = '';
+                setCustomerPopStatus('Direct (No POP). Choose a POP only for sub-station / reseller customers.', 'success');
+                return;
             }
             select.dataset.initialValue = selected;
         }

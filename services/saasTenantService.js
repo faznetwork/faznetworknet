@@ -262,15 +262,7 @@ async function createAndInviteTenant(input = {}, req = null, deps = {}) {
     );
     const tenant = tRes.rows[0];
 
-    // Every tenant gets its own canonical direct POP ("FAZ Main (Direct)"):
-    // the fallback for owner-created customers without a POP. Its identity
-    // is (tenant_id, name), so the seed must carry this tenant's id.
-    await client.query(
-      `INSERT INTO pops (tenant_id, name, area_zone, commission_type, commission_rate, status)
-       VALUES ($1, 'FAZ Main (Direct)', 'Central', 'percentage', 0.00, 'active')
-       ON CONFLICT (tenant_id, name) WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)' DO NOTHING`,
-      [tenant.id]
-    );
+    // Direct customers use pop_id=NULL; no internal direct POP is seeded.
 
     await client.query(
       `INSERT INTO tenant_settings (tenant_id, key, value, updated_at)

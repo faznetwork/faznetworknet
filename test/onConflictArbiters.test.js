@@ -77,7 +77,6 @@ test("partial-index arbiters carry matching WHERE predicates", () => {
     ["services/invoiceService.js", /ON CONFLICT \(tenant_id, source_type, source_id\) WHERE source_id IS NOT NULL/],
     ["services/glService.js", /ON CONFLICT \(tenant_id, source_type, source_id\) WHERE source_id IS NOT NULL/],
     ["services/saasBillingService.js", /ON CONFLICT \(tenant_id, event_type, stage, channel, period_key\)\s+WHERE stage IS NOT NULL AND period_key IS NOT NULL/],
-    ["services/saasTenantService.js", /ON CONFLICT \(tenant_id, name\) WHERE reseller_id IS NULL AND name = 'FAZ Main \(Direct\)'/],
   ];
   for (const [f, re] of cases) assert.match(read(f), re, f);
 });

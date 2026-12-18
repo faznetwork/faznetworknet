@@ -87,7 +87,7 @@ async function list(req, res) {
 
     const result = await db.query(
       `SELECT
-         z.id, z.tenant_id, z.pop_id, z.name, z.code, z.notes, z.is_active,
+         z.id, z.tenant_id, CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN NULL ELSE z.pop_id END AS pop_id, z.name, z.code, z.notes, z.is_active,
          to_jsonb(z)->>'sub_zone' AS sub_zone, to_jsonb(z)->>'fiber_box' AS fiber_box,
          z.created_at, z.updated_at,
          CASE WHEN z.pop_id IS NULL OR (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') THEN 'Direct' ELSE p.name END AS pop_name,

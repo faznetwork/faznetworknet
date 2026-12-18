@@ -141,5 +141,5 @@ test('frontend edit binding: id fallback, double-submit guard, modal reset, cach
   assert.ok(adminJs.includes('planSaveInFlight'), 'save in-flight lock');
   assert.ok(adminJs.includes("form.id === 'planForm' && document.getElementById('planSaveBtn')?.dataset?.fazDirtySave"), 'no double submit vs FazDirtySave');
   assert.ok(adminJs.includes("el.addEventListener('hidden.bs.modal'"), 'editing state reset on modal close');
-  assert.ok(adminEjs.includes('admin-app.js?v=direct-pop-20261218'), 'cache buster bumped');
+  assert.ok(adminEjs.includes('admin-app.js?v=direct-pop2-20261218'), 'cache buster bumped');
 });
