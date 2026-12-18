@@ -58,11 +58,12 @@ function loadController() {
   }
 }
 
-test('package save with FUP enabled upserts on (tenant_id, plan_name)', async () => {
+test('package create with FUP enabled inserts with explicit tenant_id (no upsert duplicate)', async () => {
   const { controller, queries } = loadController();
   const res = recorder();
   await controller.savePlan(
     {
+      tenantId: 1,
       body: {
         id: null,
         planName: '45 Mbps',
@@ -80,11 +81,12 @@ test('package save with FUP enabled upserts on (tenant_id, plan_name)', async ()
   assert.equal(res.body.success, true, JSON.stringify(res.body));
   const insert = queries.find((q) => q.sql.includes('INSERT INTO packages'));
   assert.ok(insert, 'expected a packages INSERT');
-  assert.match(insert.sql, /ON CONFLICT\(tenant_id,plan_name\) DO UPDATE/);
-  assert.doesNotMatch(insert.sql, /ON CONFLICT\(plan_name\)/);
-  // FUP fields ride along in the same upsert.
-  assert.match(insert.sql, /fup_enabled=EXCLUDED\.fup_enabled/);
-  assert.match(insert.sql, /fup_cap_bytes=EXCLUDED\.fup_cap_bytes/);
+  assert.match(insert.sql, /INSERT INTO packages\(tenant_id,plan_name/);
+  assert.doesNotMatch(insert.sql, /ON CONFLICT/);
+  assert.equal(insert.params[16], 1); // tenant_id
+  // FUP fields ride along in the same insert.
+  assert.match(insert.sql, /fup_enabled/);
+  assert.match(insert.sql, /fup_cap_bytes/);
   assert.equal(insert.params[9], true); // fup_enabled
   assert.equal(insert.params[10], 300 * 1024 ** 3); // fup_cap_bytes
 });
@@ -102,7 +104,7 @@ test('tenant SQL scoping injects tenant_id and keeps the arbiter target', () => 
 test('no stale single-column packages arbiter remains; migration guarantees the index', () => {
   const controller = read('controllers/packageController.js');
   assert.doesNotMatch(controller, /ON CONFLICT\s*\(\s*plan_name\s*\)/);
-  assert.equal((controller.match(/ON CONFLICT\(tenant_id,plan_name\)/g) || []).length, 2);
+  assert.equal((controller.match(/ON CONFLICT\(tenant_id,plan_name\)/g) || []).length, 1); // sync-from-MikroTik import only
 
   const init = read('db/init.js');
   // Dedupe exact (tenant_id, plan_name) rows, repointing FK references,

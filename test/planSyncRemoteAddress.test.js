@@ -143,7 +143,7 @@ test("bulk sync: missing pool with no panel record and no usable local address f
 test("savePlan rejects a plan whose pool does not exist on the router",async()=>{
   const {controller,calls}=loadController({pools:LIVE_POOLS,profiles:[]});
   const res=recorder();
-  await controller.savePlan({body:{planName:"Test Plan",price:100,durationMonths:1,rateLimit:"",localAddress:"10.99.0.1",remoteAddress:"NoSuchPool",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res);
+  await controller.savePlan({tenantId:1,body:{planName:"Test Plan",price:100,durationMonths:1,rateLimit:"",localAddress:"10.99.0.1",remoteAddress:"NoSuchPool",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res);
   assert.equal(res.statusCode,400);
   assert.match(res.body.message,/NoSuchPool/);
   assert.match(res.body.message,/does not exist on the router/);
@@ -154,7 +154,7 @@ test("savePlan rejects a plan whose pool does not exist on the router",async()=>
 test("savePlan accepts a static IPv4 remote-address and canonicalizes an existing pool name",async()=>{
   const {controller,calls}=loadController({pools:LIVE_POOLS,profiles:[]});
   const res=recorder();
-  await controller.savePlan({body:{planName:"Test Plan",price:100,durationMonths:1,rateLimit:"",localAddress:"10.99.0.1",remoteAddress:"10.99.0.5",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res);
+  await controller.savePlan({tenantId:1,body:{planName:"Test Plan",price:100,durationMonths:1,rateLimit:"",localAddress:"10.99.0.1",remoteAddress:"10.99.0.5",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res);
   assert.equal(res.statusCode,200);
   assert.equal(res.body.success,true);
   assert.equal(calls.createProfile.length,1);
@@ -162,7 +162,7 @@ test("savePlan accepts a static IPv4 remote-address and canonicalizes an existin
 
   const second=loadController({pools:LIVE_POOLS,profiles:[]});
   const res2=recorder();
-  await second.controller.savePlan({body:{planName:"Test Plan 2",price:100,durationMonths:1,rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"200 mbps",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res2);
+  await second.controller.savePlan({tenantId:1,body:{planName:"Test Plan 2",price:100,durationMonths:1,rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"200 mbps",dnsServer:"8.8.8.8",changeTcpMss:"default"}},res2);
   assert.equal(res2.statusCode,200);
   assert.equal(second.calls.createProfile[0].data.remoteAddress,"200 Mbps");
 });

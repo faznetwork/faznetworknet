@@ -1,5 +1,6 @@
 const db=require("../db");
 const mikrotikService=require("../services/mikrotikService");
+const tenantContext=require("../services/tenantContext");
 
 // Same slow-tunnel budget as the IP pool controller: the RouterOS handshake
 // alone can exceed the service's 10s defaults, so plan saves/syncs use a
@@ -8,7 +9,7 @@ const mikrotikService=require("../services/mikrotikService");
 const SLOW_ROUTER_TIMEOUTS = Object.freeze({ operationTimeoutMs: 30000, handshakeTimeoutMs: 30000 });
 
 const clean=(v,m=255)=>String(v??"").trim().slice(0,m);
-const isSystemProfile=(value)=>{const name=String(value??"").trim().toLowerCase();return !name||name.includes("default")||name==="vpn"||/^(?:template|internal|system)(?:[-_\\s].*)?$/.test(name);};
+const isSystemProfile=(value)=>{const name=String(value??"").trim().toLowerCase();return !name||name.includes("default")||name==="vpn"||/^(?:template|internal|system)(?:[-_\s].*)?$/.test(name);};
 const routerError=(e)=>String(e?.message||e||"Package operation failed.");
 
 // --- remote-address resolution (plan sync) ---
@@ -185,6 +186,11 @@ async function findProfileByName(name){
 async function syncMikrotikProfile(value,previousProfileName="",context={}){
   const target=context.target||await findProfileByName(value.planName);
   const oldName=clean(previousProfileName,120);
+  // Renaming a plan onto a DIFFERENT existing MikroTik profile must never
+  // silently overwrite that profile (or leave a duplicate behind).
+  if(oldName&&target&&String(target.name||"").toLowerCase()!==oldName.toLowerCase()){
+    throw new Error(`MikroTik profile "${value.planName}" already exists. Choose a different plan name, or edit that profile instead.`);
+  }
   const previous=(target||(!target&&oldName&&oldName.toLowerCase()!==value.planName.toLowerCase()?await findProfileByName(oldName):null));
   const livePools=context.livePools||await mikrotikService.getIpPools(SLOW_ROUTER_TIMEOUTS);
   const resolved=resolveRemoteAddress(value.remoteAddress,livePools);
@@ -238,14 +244,26 @@ async function syncMikrotikProfile(value,previousProfileName="",context={}){
 function normalizePlanId(rawId){
   const raw=String(rawId??"").trim();
   if(!raw||/^(undefined|null)$/i.test(raw))return null;
-  if(!/^\\d+$/.test(raw))return null;
+  if(!/^\d+$/.test(raw))return null;
   const id=Number(raw);
   return Number.isSafeInteger(id)&&id>0?id:null;
+}
+// Fail-closed tenant resolution for plan writes: explicit request tenant or
+// the active tenant context only. No context and no request tenant means
+// the write is refused, never silently filed under a fallback tenant.
+function resolvePlanTenantId(req){
+  const fromReq=tenantContext.parseValidTenantId(req?.tenantId??req?.tenant?.id);
+  if(fromReq)return fromReq;
+  const ctx=tenantContext.getTenantContext();
+  if(ctx&&ctx.unscoped!==true)return tenantContext.parseValidTenantId(ctx.tenantId);
+  return null;
 }
 
 async function savePlan(req,res){
   try{
     const body=req.body||{};
+    const tenantId=resolvePlanTenantId(req);
+    if(!tenantId)return errorResponse(res,new Error("tenant_id is required."),400);
     const planId=normalizePlanId(body.id);
     const n=await normalize({
       planName:body.planName??body.name,
@@ -269,9 +287,20 @@ async function savePlan(req,res){
 
     let existing=null;
     if(planId!==null){
-      const result=await db.query("SELECT * FROM packages WHERE id=$1::bigint",[planId]);
+      const result=await db.query("SELECT * FROM packages WHERE id=$1::bigint AND tenant_id=$2",[planId,tenantId]);
       if(!result.rows.length)return errorResponse(res,new Error("Plan not found."),404);
       existing=result.rows[0];
+    }
+    // Duplicate guard, checked BEFORE any MikroTik write: another package
+    // in this tenant already using this plan/profile name means this save
+    // would create (or rename onto) a duplicate. Editing the same row with
+    // its name unchanged is fine.
+    const conflict=await db.query(
+      "SELECT id,plan_name,profile_name FROM packages WHERE tenant_id=$1 AND (LOWER(plan_name)=LOWER($2) OR LOWER(COALESCE(profile_name,''))=LOWER($2)) AND ($3::bigint IS NULL OR id<>$3::bigint) LIMIT 1",
+      [tenantId,n.value.planName,planId]
+    );
+    if(conflict.rows.length){
+      return errorResponse(res,new Error(`A package named "${conflict.rows[0].plan_name}" already exists. Edit that package instead of creating a duplicate.`),409);
     }
 
     // MikroTik is provisioned first. Database is only changed after RouterOS accepts the profile.
@@ -307,13 +336,13 @@ async function savePlan(req,res){
     let result;
     if(planId!==null){
       result=await db.query(
-        "UPDATE packages SET plan_name=$1,pool_name=$2,profile_name=$1,rate_limit=$3,price=$4,duration_months=$5,local_address=$6,remote_address=$7,dns_server=$8,change_tcp_mss=$9,fup_enabled=$10,fup_cap_bytes=$11,fup_rate_limit=$12,fup_throttle_profile=$13,fup_reset_mode=$14,fup_warn_percent=$15,fup_action_mode=$16,updated_at=NOW() WHERE id=$17::bigint RETURNING *",
-        [...values,planId]
+        "UPDATE packages SET plan_name=$1,pool_name=$2,profile_name=$1,rate_limit=$3,price=$4,duration_months=$5,local_address=$6,remote_address=$7,dns_server=$8,change_tcp_mss=$9,fup_enabled=$10,fup_cap_bytes=$11,fup_rate_limit=$12,fup_throttle_profile=$13,fup_reset_mode=$14,fup_warn_percent=$15,fup_action_mode=$16,updated_at=NOW() WHERE id=$17::bigint AND tenant_id=$18 RETURNING *",
+        [...values,planId,tenantId]
       );
     }else{
       result=await db.query(
-        "INSERT INTO packages(plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent,fup_action_mode) VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(tenant_id,plan_name) DO UPDATE SET pool_name=EXCLUDED.pool_name,profile_name=EXCLUDED.profile_name,rate_limit=EXCLUDED.rate_limit,price=EXCLUDED.price,duration_months=EXCLUDED.duration_months,local_address=EXCLUDED.local_address,remote_address=EXCLUDED.remote_address,dns_server=EXCLUDED.dns_server,change_tcp_mss=EXCLUDED.change_tcp_mss,fup_enabled=EXCLUDED.fup_enabled,fup_cap_bytes=EXCLUDED.fup_cap_bytes,fup_rate_limit=EXCLUDED.fup_rate_limit,fup_throttle_profile=EXCLUDED.fup_throttle_profile,fup_reset_mode=EXCLUDED.fup_reset_mode,fup_warn_percent=EXCLUDED.fup_warn_percent,fup_action_mode=EXCLUDED.fup_action_mode,updated_at=NOW() RETURNING *",
-        values
+        "INSERT INTO packages(tenant_id,plan_name,pool_name,profile_name,rate_limit,price,duration_months,local_address,remote_address,dns_server,change_tcp_mss,fup_enabled,fup_cap_bytes,fup_rate_limit,fup_throttle_profile,fup_reset_mode,fup_warn_percent,fup_action_mode) VALUES($17,$1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *",
+        [...values,tenantId]
       );
     }
 
@@ -517,4 +546,4 @@ async function sync(req,res){
   }
 }
 
-module.exports={list,pools,create,update,savePlan,remove,deletePlan,sync,syncPanelToMikrotik,syncMikrotikProfile,normalize,isSystemProfile,isValidIpv4,isValidPoolRanges,resolveRemoteAddress,derivePoolRangeFromLocalAddress};
+module.exports={list,pools,create,update,savePlan,remove,deletePlan,sync,syncPanelToMikrotik,syncMikrotikProfile,normalize,isSystemProfile,isValidIpv4,isValidPoolRanges,resolveRemoteAddress,derivePoolRangeFromLocalAddress,normalizePlanId,resolvePlanTenantId};

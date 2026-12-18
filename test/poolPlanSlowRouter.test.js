@@ -127,7 +127,7 @@ test("pool sync from MikroTik passes the 30s budget",async()=>{
 test("plan save succeeds on a slow router (3.5s) and passes the 30s budget",async()=>{
   const {controller,calls}=load("controllers/packageController.js",{livePools:LIVE_POOLS,liveProfiles:LIVE_PROFILES,existingPackage:{id:40,plan_name:"45 Mbps",profile_name:"45 Mbps"},delayMs:3500});
   const res=recorder();
-  await controller.savePlan({body:{id:"40",planName:"45 Mbps",price:"500",durationMonths:"1",rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"100 Mbps",dnsServer:"",changeTcpMss:"default"}},res);
+  await controller.savePlan({tenantId:1,body:{id:"40",planName:"45 Mbps",price:"500",durationMonths:"1",rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"100 Mbps",dnsServer:"",changeTcpMss:"default"}},res);
   assert.equal(res.statusCode,200);
   assert.equal(res.body.success,true);
   assert.match(res.body.message,/successfully saved/);
@@ -138,12 +138,11 @@ test("plan save succeeds on a slow router (3.5s) and passes the 30s budget",asyn
   assert.deepEqual(calls.fetchProfiles[0],SLOW);
   assert.equal(calls.updateProfile.length,1);
   assert.deepEqual(calls.updateProfile[0].options,SLOW);
-  // The save still writes the DB row, via the INSERT ... ON CONFLICT
-  // upsert path: normalizePlanId's digit check is written with a doubled
-  // backslash, so a numeric id returns null and the save takes the insert
-  // path. That is a pre-existing quirk (out of scope here); the upsert
-  // still saves the plan correctly.
-  assert.equal(calls.db.some(x=>/INSERT INTO packages/i.test(x.sql)),true);
+  // Editing id 40 updates the same DB row (id + tenant_id scoped); it must
+  // never take the INSERT path and create a duplicate package.
+  assert.equal(calls.db.some(x=>/UPDATE packages/i.test(x.sql)),true);
+  assert.equal(calls.db.some(x=>/INSERT INTO packages/i.test(x.sql)),false);
+  assert.equal(calls.createProfile.length,0);
 });
 
 test("plan panel-to-MikroTik sync passes the 30s budget",async()=>{
@@ -194,6 +193,6 @@ test("fast router still works for pool and plan saves",async()=>{
   assert.equal(poolRes.body.success,true);
   const pkgCtl=load("controllers/packageController.js",{livePools:LIVE_POOLS,liveProfiles:LIVE_PROFILES,existingPackage:{id:40,plan_name:"45 Mbps",profile_name:"45 Mbps"},delayMs:0});
   const planRes=recorder();
-  await pkgCtl.controller.savePlan({body:{id:"40",planName:"45 Mbps",price:"500",durationMonths:"1",rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"100 Mbps",dnsServer:"",changeTcpMss:"default"}},planRes);
+  await pkgCtl.controller.savePlan({tenantId:1,body:{id:"40",planName:"45 Mbps",price:"500",durationMonths:"1",rateLimit:"",localAddress:"10.20.0.1",remoteAddress:"100 Mbps",dnsServer:"",changeTcpMss:"default"}},planRes);
   assert.equal(planRes.body.success,true);
 });

@@ -2322,6 +2322,11 @@
                 '</form></div></div></div>'
             );
             el=document.getElementById('planModal');
+            el.addEventListener('hidden.bs.modal',function(){
+                currentPackageEdit=null;
+                const idEl=document.getElementById('planId');
+                if(idEl)idEl.value='';
+            });
             const pf=document.getElementById('planForm'),pb=document.getElementById('planSaveBtn');
             if(window.FazDirtySave&&pf&&pb&&!pb.dataset.fazDirtySaveBound){
                 window.FazDirtySave.attach({container:pf,button:pb,mode:'create',createLabel:'Save &amp; Sync to MikroTik',onSave:()=>savePlan()});
@@ -2376,14 +2381,18 @@
             bootstrap.Modal.getOrCreateInstance(el).show();
         }
 
+        let planSaveInFlight=false;
         async function savePlan(e){
             if(e)e.preventDefault();
+            if(planSaveInFlight)return;
+            planSaveInFlight=true;
             const button=document.getElementById('planSaveBtn');
             const helperOwned=Boolean(button?.dataset?.fazDirtySave);
             const old=button?.innerHTML;
             if(button&&!helperOwned){button.disabled=true;button.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Saving & Syncing...';}
             try{
-                const rawId=document.getElementById('planId')?.value ?? currentPackageEdit?.id ?? null;
+                const hiddenId=document.getElementById('planId')?.value;
+                const rawId=(hiddenId&&String(hiddenId).trim()!=='')?hiddenId:(currentPackageEdit?.id ?? null);
                 const cleanId=(rawId && rawId!=='undefined' && rawId!=='null' && String(rawId).trim()!=='') ? String(rawId).trim() : null;
                 const payload={
                     id:cleanId,
@@ -2420,6 +2429,7 @@
                 if(helperOwned)throw error;
                 alert(error.message||'Failed to save plan.');
             }finally{
+                planSaveInFlight=false;
                 if(button&&!helperOwned){button.disabled=false;button.innerHTML=old;}
             }
         }
@@ -2555,6 +2565,9 @@ async function deletePlan(id,name,btn){
                 const form = e.target.closest('#planForm, #createPlanForm');
                 if (!form) return;
                 e.preventDefault();
+                // FazDirtySave already owns #planForm submit (dirty tracking +
+                // saving lock); firing savePlan here too double-submitted.
+                if (form.id === 'planForm' && document.getElementById('planSaveBtn')?.dataset?.fazDirtySave) return;
                 savePlan(e);
             });
 
