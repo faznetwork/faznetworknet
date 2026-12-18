@@ -1887,6 +1887,26 @@ async function syncZonesAndPopModernization() {
           ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN ip_pool DROP NOT NULL;
           ALTER TABLE public.pop_hotspot_bindings ALTER COLUMN hotspot_server SET DEFAULT 'all';
         END IF;
+        IF to_regclass('public.reseller_voucher_batches') IS NOT NULL THEN
+          ALTER TABLE public.reseller_voucher_batches ALTER COLUMN pop_id DROP NOT NULL;
+          IF EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conname = 'reseller_voucher_batches_pop_fk'
+              AND conrelid = 'public.reseller_voucher_batches'::regclass
+              AND confdeltype <> 'n'
+          ) THEN
+            ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT reseller_voucher_batches_pop_fk;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conname = 'reseller_voucher_batches_pop_fk'
+              AND conrelid = 'public.reseller_voucher_batches'::regclass
+          ) THEN
+            ALTER TABLE public.reseller_voucher_batches
+              ADD CONSTRAINT reseller_voucher_batches_pop_fk
+              FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
+          END IF;
+        END IF;
       END $$`
     ]) await db.query(sql);
   } catch (error) { result.error = error.message; console.warn("[Database] Zones & POP modernization sync failed:", error.message); }

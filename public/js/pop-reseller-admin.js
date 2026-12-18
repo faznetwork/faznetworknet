@@ -1480,7 +1480,8 @@
         }
       } catch (error) {
         const alertHost = section.querySelector('.fpr-heading');
-        if (alertHost) alertHost.insertAdjacentHTML('afterend', errorBanner(error.message || 'The requested action failed.'));
+        section.querySelectorAll('[data-fpr-action-alert]').forEach(function (el) { el.remove(); });
+        if (alertHost) alertHost.insertAdjacentHTML('afterend', '<div data-fpr-action-alert="1">' + errorBanner(error.message || 'The requested action failed.') + '</div>');
         showToast(error.message || 'The requested action failed.', 'danger');
       }
     });

@@ -606,7 +606,7 @@ async function pppoeServers(req, res) {
 async function remove(req, res) {
   const id = validId(req.params.id);
   if (!id) return res.status(400).json({ success: false, message: 'Invalid POP ID.' });
-  const tenantId = tenantContext.getCurrentTenantId();
+  const tenantId = requireTenantId(req);
   const adminId = String(req.session?.adminUser || req.auth?.username || 'admin').slice(0, 100);
   const ipAddress = String((req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '').slice(0, 50) || null;
   try {
@@ -619,12 +619,27 @@ async function remove(req, res) {
       if (pop.reseller_id == null && String(pop.name) === 'FAZ Main (Direct)') {
         throw serviceError('The internal direct POP cannot be deleted.', 409, 'POP_DELETE_PROTECTED');
       }
-      // Immutable voucher batches are financial history: they must never be
-      // orphaned or deleted, so a POP with issued batches cannot be deleted.
-      const batches = await client.query('SELECT COUNT(*)::int AS n FROM public.reseller_voucher_batches WHERE pop_id=$1', [id]);
-      if (Number(batches.rows?.[0]?.n || 0) > 0) {
-        throw serviceError('This POP has issued voucher batches and cannot be deleted. Deactivate it instead to preserve voucher history.', 409, 'POP_DELETE_BLOCKED_BATCHES');
+      // Preserve all voucher/batch/ledger history: block only if any linked
+      // voucher is not deleted; otherwise detach historical batches (pop_id = NULL).
+      const activeVouchers = await client.query(
+        `SELECT COUNT(*)::int AS n
+         FROM public.reseller_voucher_batches b
+         INNER JOIN public.reseller_voucher_issuance_items i ON i.batch_id = b.id
+         INNER JOIN public.hotspot_vouchers v ON v.id = i.voucher_id
+         WHERE b.pop_id = $1 AND b.tenant_id = $2 AND COALESCE(v.status, '') <> 'deleted'`,
+        [id, tenantId]
+      );
+      if (Number(activeVouchers.rows?.[0]?.n || 0) > 0) {
+        throw serviceError(
+          'This POP still has active or unused vouchers. Delete those vouchers first or deactivate the POP.',
+          409,
+          'POP_DELETE_BLOCKED_ACTIVE_VOUCHERS'
+        );
       }
+      await client.query(
+        'UPDATE public.reseller_voucher_batches SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2',
+        [id, tenantId]
+      );
       // 1. Preserve every customer by unassigning them from the POP.
       const unassigned = await client.query('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id', [id, tenantId]);
       // 2. Clean POP bindings/packages (config only, safe to remove).

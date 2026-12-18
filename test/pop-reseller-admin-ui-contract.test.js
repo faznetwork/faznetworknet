@@ -28,7 +28,7 @@ test('POP and reseller routes are registered in the existing SPA route lifecycle
   assert.ok(admin.includes("if (normalized.view === 'reseller-accounts') return '/admin/resellers/accounts';"));
   assert.ok(admin.includes("case 'pop-management': return callIfAvailable('loadPopManagement');"));
   assert.ok(admin.includes("case 'reseller-accounts': return callIfAvailable('loadResellerAccess');"));
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=zone-bulk-customers-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-delete-batches-20261218"></script>'));
 });
 
 test('POP UI uses modern KPIs, ownership pills, direct POP protection and safe delete/status toggles', () => {
@@ -168,7 +168,7 @@ test('POP modal disables native focus-blocking validation and validates its requ
 });
 
 test('POP admin asset uses the bumped Phase 1 cache version without production console.log banners', () => {
-  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=zone-bulk-customers-20261218"></script>'));
+  assert.ok(admin.includes('<script src="/js/pop-reseller-admin.js?v=pop-delete-batches-20261218"></script>'));
   assert.ok(!ui.includes('console.log('));
 });
 
@@ -423,7 +423,7 @@ test('Safe Delete POP unassigns customers, cleans bindings, writes an audit entr
   assert.ok(controller.includes('UPDATE customers SET pop_id = NULL WHERE pop_id = $1 AND tenant_id = $2 RETURNING id'));
   assert.ok(controller.includes("'POP_DELETED'"));
   assert.ok(controller.includes('POP_DELETE_PROTECTED'));
-  assert.ok(controller.includes('POP_DELETE_BLOCKED_BATCHES'));
+  assert.ok(controller.includes('POP_DELETE_BLOCKED_ACTIVE_VOUCHERS'));
   assert.ok(controller.includes('FAZ Main (Direct)'));
   assert.ok(controller.includes('reseller_voucher_batches'));
   assert.ok(controller.includes('pop_hotspot_bindings'));
