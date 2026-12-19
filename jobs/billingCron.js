@@ -420,7 +420,19 @@ function startBillingCron(){
   const tenantContext=require("../services/tenantContext");
   const runAllBilling=()=>withBillingLock(BILLING_EXPIRY_LOCK_KEY,"BILLING EXPIRATION",()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration()),"billing_expiration");
   const retryPgw=()=>tenantContext.forEachActiveTenant(()=>require("../services/pgwProvisioning").retry())
+    .then(results=>{for(const r of results||[])if(r&&r.ok===false)console.error("[PGW] Retry failed for tenant "+r.tenantId+":",r.error?.message||r.error);})
     .catch(error=>console.error("[PGW] Retry scan failed:",error.message));
+  const sweepOutbox=()=>tenantContext.forEachActiveTenant(async()=>{
+    const tid=tenantContext.getCurrentTenantId();
+    const outbox=require("../services/notificationOutboxService");
+    const whatsappService=require("../services/whatsappService");
+    const smsService=require("../services/smsService");
+    return outbox.flush({tenantId:tid,send:row=>row.channel==="whatsapp"
+      ? whatsappService.sendMessage({to:row.recipient,message:row.message,event:row.event_key,tenantId:tid})
+      : smsService.sendSms({to:row.recipient,message:row.message,event:row.event_key})});
+  }).then(results=>{for(const r of results||[])if(r&&r.ok===false)console.error("[Notification Outbox] Sweep failed for tenant "+r.tenantId+":",r.error?.message||r.error);})
+    .catch(error=>console.error("[Notification Outbox] Sweep failed:",error.message));
+  setInterval(sweepOutbox,60000).unref?.();
   retryPgw();
   setInterval(retryPgw, 60000).unref?.();
   const runAllWarnings=()=>withBillingLock(EXPIRY_WARNING_LOCK_KEY,"EXPIRY WARNINGS",()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings()),"billing_expiry_warnings");

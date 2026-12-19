@@ -119,11 +119,11 @@ async function runNetworkDiscovery() {
       const inserted = await db.query(
         `INSERT INTO network_observations
           (discovery_run_id,source_device_id,customer_id,observation_type,identity_type,identity_value,observed_value,match_status,match_confidence,evidence)
-         SELECT $1,$2,$3,'pppoe_session','pppoe_username',$4,$5::jsonb,$6,$7,$8::jsonb
+         SELECT $1,$2,$3,'pppoe_session','pppoe_username',$4::varchar,$5::jsonb,$6,$7,$8::jsonb
           WHERE NOT EXISTS (
             SELECT 1 FROM network_observations
              WHERE observation_type='pppoe_session'
-               AND LOWER(identity_value)=LOWER($4)
+               AND LOWER(identity_value)=LOWER($4::varchar)
                AND observed_value->>'ip' IS NOT DISTINCT FROM $5::jsonb->>'ip'
                AND observed_value->>'routerMac' IS NOT DISTINCT FROM $5::jsonb->>'routerMac'
                AND observed_at > NOW() - INTERVAL '1 hour')`,

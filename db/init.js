@@ -2186,6 +2186,14 @@ async function initializeDatabase() {
     // on network_devices are added as individual statements, so they exist
     // even if the single all-or-nothing schema query later fails and rolls
     // back (which is what left `protocol` missing on live after PR #313).
+    try { await db.query(`CREATE TABLE IF NOT EXISTS notification_delivery_outbox (
+      id BIGSERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL, channel VARCHAR(20) NOT NULL CHECK (channel IN ('whatsapp','sms')),
+      recipient VARCHAR(40) NOT NULL, message TEXT NOT NULL, event_key VARCHAR(80) NOT NULL,
+      idempotency_key VARCHAR(200) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      retry_count INTEGER NOT NULL DEFAULT 0, next_retry_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_error TEXT, sent_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (tenant_id, idempotency_key))`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_notif_outbox_due ON notification_delivery_outbox (tenant_id,status,next_retry_at)"); } catch (e) { console.warn("[Database] Notification outbox sync skipped:", e.message); }
     await syncOltDeviceColumns();
     await syncRemoteRouterSessions();
     // DB-01: Ensure prerequisite tables altered/referenced by db/schema.sql

@@ -155,6 +155,16 @@ async function dispatchNow({userType="pppoe",event="payment",to,recipient,phone,
   }]);
  }
  const settled=await Promise.allSettled(jobs.map(([,run])=>Promise.resolve().then(run)));
+ // Durable retry: transient whatsapp/sms failures go to outbox (disabled rules never reach jobs).
+ try{
+  const tid=require("./tenantContext").getCurrentTenantId();
+  if(tid)for(let i=0;i<settled.length;i++){
+   const ch=jobs[i][0]; if(ch!=="whatsapp"&&ch!=="sms")continue;
+   const r=settled[i]; const failed=r.status!=="fulfilled"||r.value?.success===false;
+   if(!failed)continue;
+   await require("./notificationOutboxService").enqueue({tenantId:tid,channel:ch,recipient:ch==="sms"?smsPhone:recipientPhone,message:await textFor(ch),event:rawEvent||eventName,idempotencyKey:(variables.email_idempotency_key||rawEvent+":"+customerUsername+":"+(context.expiry_date||''))+":"+ch});
+  }
+ }catch(e){console.warn("[Notification Outbox] Enqueue failed:",e.message);}
  const channelResults=settled.map((r,i)=>{const value=r.status==="fulfilled"?r.value:null;const status=r.status!=="fulfilled"?"failed":value?.skipped?"skipped":value?.success===false?"failed":jobs[i][0]==="email"&&value?.accepted?"queued":"sent";return {channel:jobs[i][0],status,...(r.status==="fulfilled"?{result:value}:{error:String(r.reason?.message||r.reason).slice(0,300)})};});
  for(let i=0;i<settled.length;i++){const item=settled[i],channel=jobs[i][0];if(channel==="email"&&(item.status==="rejected"||(item.status==="fulfilled"&&item.value?.success===false)))await history.recordMessage({channel:"email",to:recipientEmail,message:String(message||((settings.company_name?settings.company_name+" ":"")+"notification: "+eventName)),event:rawEvent||eventName,status:"failed",error:String(item.status==="rejected"?(item.reason?.message||item.reason):(item.value?.error||"Email enqueue failed")).slice(0,1000),gateway:settings.email_provider_mode||"outbox",userType:type});}
  if(type==="hotspot"&&eventName==="renewal"){
