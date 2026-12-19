@@ -412,7 +412,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     async function request(path, tenantId, status = 200, method = 'GET', data) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`, {
         method, body: JSON.stringify(data),
-        headers: tenantId ? { 'X-Test-Tenant': String(tenantId), 'Content-Type': 'application/json' } : {}
+        signal: AbortSignal.timeout(15000), headers: tenantId ? { 'X-Test-Tenant': String(tenantId), 'Content-Type': 'application/json' } : {}
       });
       const body = await response.json();
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body));
