@@ -137,7 +137,7 @@ async function recordAddress(tenantId, body, { query = db.query.bind(db) } = {})
   const status = ["assigned", "reserved", "released"].includes(body.status) ? body.status : "assigned";
   const res = await query(
     `INSERT INTO ipam_address_history (tenant_id, subnet_id, ip_address, customer_id, status, assigned_at, released_at)
-     VALUES ($1,$2,$3::inet,$4,$5, CASE WHEN $5='released' THEN NULL ELSE NOW() END, CASE WHEN $5='released' THEN NOW() ELSE NULL END)
+     VALUES ($1,$2,$3::inet,$4,$5::varchar, CASE WHEN $5::varchar='released' THEN NULL ELSE NOW() END, CASE WHEN $5::varchar='released' THEN NOW() ELSE NULL END)
      RETURNING id, tenant_id, subnet_id, ip_address::text AS ip_address, customer_id, status, assigned_at, released_at, created_at`,
     [tenantId, Number(body.subnetId ?? body.subnet_id) || null, ip,
      Number.isSafeInteger(Number(body.customerId ?? body.customer_id)) && Number(body.customerId ?? body.customer_id) > 0 ? Number(body.customerId ?? body.customer_id) : null, status]

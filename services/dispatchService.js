@@ -107,22 +107,22 @@ async function updateDispatch({
     ? `UPDATE connection_requests
           SET assigned_to_user_id = COALESCE($2, assigned_to_user_id),
               assigned_staff_name = COALESCE($3, assigned_staff_name),
-              dispatch_status = $4,
-              assigned_at = CASE WHEN $4 IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
-              completed_at = CASE WHEN $4 = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
+              dispatch_status = $4::varchar,
+              assigned_at = CASE WHEN $4::varchar IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
+              completed_at = CASE WHEN $4::varchar = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
               completion_note = COALESCE($5, completion_note),
-              status = CASE WHEN $4 = 'completed' THEN 'installed' WHEN $4 IN ('assigned','on_the_way') AND status = 'pending' THEN 'contacted' ELSE status END,
+              status = CASE WHEN $4::varchar = 'completed' THEN 'installed' WHEN $4::varchar IN ('assigned','on_the_way') AND status = 'pending' THEN 'contacted' ELSE status END,
               updated_at = NOW()
         WHERE id = $1
         RETURNING *`
     : `UPDATE support_tickets
           SET assigned_to_user_id = COALESCE($2, assigned_to_user_id),
               assigned_staff_name = COALESCE($3, assigned_staff_name),
-              dispatch_status = $4,
-              assigned_at = CASE WHEN $4 IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
-              completed_at = CASE WHEN $4 = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
+              dispatch_status = $4::varchar,
+              assigned_at = CASE WHEN $4::varchar IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
+              completed_at = CASE WHEN $4::varchar = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
               completion_note = COALESCE($5, completion_note),
-              status = CASE WHEN $4 = 'completed' THEN 'resolved' WHEN $4 IN ('assigned','on_the_way') AND status = 'open' THEN 'in_progress' ELSE status END,
+              status = CASE WHEN $4::varchar = 'completed' THEN 'resolved' WHEN $4::varchar IN ('assigned','on_the_way') AND status = 'open' THEN 'in_progress' ELSE status END,
               updated_at = NOW()
         WHERE id = $1
         RETURNING *`;

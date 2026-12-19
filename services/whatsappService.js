@@ -748,7 +748,11 @@ process.on("unhandledRejection", (reason) => {
   const isBaileysTimeout = /Timed Out|Request Time-out/i.test(message)
     && stack.includes("@whiskeysockets/baileys/lib/Utils/generics.js")
     && (statusCode === 408 || /statusCode: 408/.test(stack));
-  if (!isBaileysTimeout || (reason && typeof reason === "object" && handledBaileysTimeouts.has(reason))) return;
+  if (!isBaileysTimeout) {
+    console.error("[UnhandledRejection] Unrelated application rejection (not swallowed):", reason?.stack || reason);
+    return;
+  }
+  if (reason && typeof reason === "object" && handledBaileysTimeouts.has(reason)) return;
   if (reason && typeof reason === "object") handledBaileysTimeouts.add(reason);
   console.warn("[WhatsApp] Contained transient Baileys 408 timeout; scheduling reconnect.");
   for (const session of sessions.values()) {
@@ -924,6 +928,7 @@ async function connect(options = {}) {
             session.connection = "connected";
             session.lastError = null;
             recordConnectionEvent("connected", null, null, null, database, tenantId);
+            require("./notificationOutboxService").flush({ tenantId, send: row => row.channel === "whatsapp" ? sendMessage({ to: row.recipient, message: row.message, event: row.event_key, tenantId }) : Promise.resolve({ success: false, reason: "sms sweep" }) }).catch(e => console.warn("[Notification Outbox] Flush failed:", e.message));
             try {
               await persistConnectedAccount(connectedSocket.user, database, tenantId, session);
             } catch (error) {
