@@ -191,7 +191,11 @@ test("(a) one failing ALTER does not stop the other columns, and never fails the
       if (String(sql).startsWith("INSERT INTO mfs_sms_inbox") || String(sql).startsWith("DELETE FROM transactions")) {
         return { rows: [], rowCount: 0 };
       }
-      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions")) return { rows: [] };
+      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
+          String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.brand_assets") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS wallet_topup_requests")) return { rows: [] };
       if (String(sql).includes("CREATE TABLE IF NOT EXISTS transactions")) return { rows: [] };
       return fake.query(sql);
     };
@@ -225,7 +229,11 @@ test("(a) a sync probe failure never fails the boot", async () => {
       if (String(sql).includes("to_regclass('public.network_devices')")) {
         throw new Error("connection reset during probe");
       }
-      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions")) return { rows: [] };
+      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
+          String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.brand_assets") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS wallet_topup_requests")) return { rows: [] };
       if (String(sql).includes("CREATE TABLE IF NOT EXISTS transactions")) return { rows: [] };
       throw new Error("Unexpected SQL: " + String(sql).slice(0, 80));
     };
@@ -256,7 +264,11 @@ test("(c) initializeDatabase runs cleanup, then the OLT column sync, then the sc
       if (String(sql).startsWith("INSERT INTO mfs_sms_inbox") || String(sql).startsWith("DELETE FROM transactions")) {
         return { rows: [], rowCount: 0 };
       }
-      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions")) return { rows: [] };
+      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
+          String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.brand_assets") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS wallet_topup_requests")) return { rows: [] };
       if (String(sql).includes("CREATE TABLE IF NOT EXISTS transactions")) return { rows: [] };
       return fake.query(sql);
     };

@@ -184,7 +184,11 @@ test("(a) initializeDatabase runs the cleanup BEFORE applying the schema", async
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
-      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions")) return { rows: [] };
+      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
+          String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.brand_assets") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS wallet_topup_requests")) return { rows: [] };
       if (String(sql).includes("CREATE TABLE IF NOT EXISTS transactions")) return { rows: [] };
       return fake.query(sql);
     };
@@ -219,8 +223,12 @@ test("(a) a cleanup failure never fails the boot", async () => {
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
+      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
+          String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS public.brand_assets") ||
+          String(sql).includes("CREATE TABLE IF NOT EXISTS wallet_topup_requests")) return { rows: [] };
       if (String(sql).includes("to_regclass")) throw new Error("connection reset during probe");
-      if (String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions")) return { rows: [] };
       if (String(sql).includes("CREATE TABLE IF NOT EXISTS transactions")) return { rows: [] };
       throw new Error("Unexpected SQL: " + String(sql).slice(0, 80));
     };

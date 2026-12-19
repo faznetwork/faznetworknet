@@ -1,0 +1,63 @@
+name: PostgreSQL 16 Integration CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+jobs:
+  postgres-integration:
+    name: Real PostgreSQL 16 Bootstrap & Core Flows
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: faz_ci
+          POSTGRES_PASSWORD: faz_ci_password
+          POSTGRES_DB: faz_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U faz_ci -d faz_ci_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://faz_ci:faz_ci_password@localhost:5432/faz_ci_test
+      TEST_DATABASE_URL: postgresql://faz_ci:faz_ci_password@localhost:5432/faz_ci_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify build
+        run: npm run build
+
+      - name: Run PostgreSQL integration suites (fail on any skip)
+        run: |
+          set -euo pipefail
+          OUTPUT_FILE=$(mktemp)
+          node --test --test-concurrency=1 \
+            test/admin-invitation-username-schema.test.js \
+            test/reseller-rate-limit-pop-atomic.test.js \
+            test/postgresBootstrapAndCoreFlows.integration.test.js | tee "$OUTPUT_FILE"
+          if grep -qE '^(ℹ|i) skipped [1-9]|# SKIP' "$OUTPUT_FILE"; then
+            echo "::error::PostgreSQL integration tests must not be skipped in CI."
+            exit 1
+          fi

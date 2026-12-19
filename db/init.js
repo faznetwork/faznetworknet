@@ -1351,11 +1351,101 @@ async function syncResellerDeletedAtColumn() {
   return result;
 }
 
+async function syncCoreResellerAndPopTables() {
+  // DB-01: Prerequisite tables altered or referenced by db/schema.sql (resellers, pops)
+  // must exist before db/schema.sql runs on a fresh database. Every statement is
+  // idempotent and additive so existing production schemas are preserved intact.
+  const result = { skipped: false, error: null };
+  try {
+    const statements = [
+      `CREATE TABLE IF NOT EXISTS public.resellers (
+        id BIGSERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL DEFAULT 1,
+        name VARCHAR(100) NOT NULL,
+        username VARCHAR(50) UNIQUE,
+        password_hash VARCHAR(255),
+        phone VARCHAR(40) NOT NULL,
+        email VARCHAR(254),
+        status VARCHAR(20) NOT NULL DEFAULT 'inactive' CHECK (status IN ('active', 'inactive')),
+        invite_token_hash CHAR(64),
+        invite_expires_at TIMESTAMPTZ,
+        invited_at TIMESTAMPTZ,
+        activated_at TIMESTAMPTZ,
+        deleted_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS email VARCHAR(254)",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'inactive'",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS invite_token_hash CHAR(64)",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS invited_at TIMESTAMPTZ",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ",
+      "ALTER TABLE public.resellers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "ALTER TABLE public.resellers ALTER COLUMN username DROP NOT NULL",
+      "ALTER TABLE public.resellers ALTER COLUMN password_hash DROP NOT NULL",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_resellers_email_ci ON public.resellers (LOWER(email)) WHERE email IS NOT NULL",
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_resellers_invite_token_hash ON public.resellers (invite_token_hash) WHERE invite_token_hash IS NOT NULL",
+      "CREATE INDEX IF NOT EXISTS idx_resellers_invite_expiry ON public.resellers (invite_expires_at) WHERE invite_token_hash IS NOT NULL",
+      `CREATE TABLE IF NOT EXISTS public.pops (
+        id BIGSERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL DEFAULT 1,
+        reseller_id BIGINT NULL REFERENCES public.resellers(id) ON DELETE SET NULL,
+        name VARCHAR(100) NOT NULL,
+        area_zone VARCHAR(150) NOT NULL DEFAULT '',
+        commission_type VARCHAR(20) NOT NULL DEFAULT 'percentage' CHECK (commission_type IN ('percentage', 'fixed')),
+        commission_rate NUMERIC(12,2) NOT NULL DEFAULT 0.00 CHECK (commission_rate >= 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'inactive' CHECK (status IN ('active', 'inactive')),
+        vlan_id INTEGER NULL CHECK (vlan_id IS NULL OR vlan_id BETWEEN 1 AND 4094),
+        mikrotik_ip_pool VARCHAR(100) NULL,
+        pppoe_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        pppoe_ip_pool VARCHAR(100) NULL,
+        pppoe_server VARCHAR(100) NULL,
+        pppoe_interface VARCHAR(100) NULL,
+        pop_type VARCHAR(20) NOT NULL DEFAULT 'own' CHECK (pop_type IN ('own', 'reseller')),
+        olt_id BIGINT NULL,
+        router_id BIGINT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS reseller_id BIGINT",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS area_zone VARCHAR(150) NOT NULL DEFAULT ''",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS commission_type VARCHAR(20) NOT NULL DEFAULT 'percentage'",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS commission_rate NUMERIC(12,2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'inactive'",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS vlan_id INTEGER",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS mikrotik_ip_pool VARCHAR(100)",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pppoe_enabled BOOLEAN NOT NULL DEFAULT TRUE",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pppoe_ip_pool VARCHAR(100)",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pppoe_server VARCHAR(100)",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pppoe_interface VARCHAR(100)",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS pop_type VARCHAR(20) NOT NULL DEFAULT 'own'",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS olt_id BIGINT",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS router_id BIGINT",
+      "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      "CREATE INDEX IF NOT EXISTS idx_pops_reseller_id ON public.pops(reseller_id)",
+      "CREATE INDEX IF NOT EXISTS idx_pops_status ON public.pops(status)"
+    ];
+    for (const sql of statements) {
+      await db.query(sql);
+    }
+  } catch (error) {
+    result.error = error.message;
+    console.warn("[Database] Core reseller/POP prerequisite sync failed:", error.message);
+  }
+  return result;
+}
+
 async function syncDirectPopPerTenant() {
   // Direct company customers/zones use pop_id=NULL. Legacy internal
   // "FAZ Main (Direct)" rows are migrated away idempotently on boot:
-  // every pop_id reference to them is cleared to NULL, then the orphaned
-  // row is deleted FK-safely. Nothing is ever re-seeded.
+  // nullable pop_id references are cleared to NULL, non-nullable catalog
+  // rows (e.g. pop_hotspot_packages) are preserved/deactivated without
+  // deleting voucher/financial history, and only unreferenced legacy
+  // "FAZ Main (Direct)" rows are deleted FK-safely. Nothing is ever re-seeded.
   const result = { skipped: false, cleared: 0, deleted: 0, error: null };
   try {
     const probe = await db.query("SELECT to_regclass('public.pops') AS pops_table");
@@ -1364,27 +1454,55 @@ async function syncDirectPopPerTenant() {
       "SELECT id FROM public.pops WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)'"
     );
     if (legacy.rows.length) {
+      const legacyIds = legacy.rows.map(r => r.id);
       const cols = await db.query(
-        `SELECT table_name FROM information_schema.columns
-          WHERE table_schema='public' AND column_name='pop_id' AND table_name <> 'pops'`
+        `SELECT c.table_name, c.is_nullable,
+                EXISTS (
+                  SELECT 1 FROM information_schema.columns sc
+                   WHERE sc.table_schema = 'public' AND sc.table_name = c.table_name AND sc.column_name = 'status'
+                ) AS has_status
+           FROM information_schema.columns c
+          WHERE c.table_schema = 'public' AND c.column_name = 'pop_id' AND c.table_name <> 'pops'`
       );
-      for (const { table_name } of cols.rows) {
-        try {
-          const cleared = await db.query(
-            `UPDATE public."${table_name}" SET pop_id=NULL
-              WHERE pop_id IN (SELECT id FROM public.pops WHERE reseller_id IS NULL AND name='FAZ Main (Direct)')`
-          );
-          result.cleared += Number(cleared.rowCount || 0);
-        } catch (e) { console.warn(`[Database] Direct POP clear skipped for ${table_name}:`, e.message); }
+      const blockingTables = [];
+      for (const { table_name, is_nullable, has_status } of cols.rows) {
+        if (is_nullable === 'YES') {
+          try {
+            const cleared = await db.query(
+              `UPDATE public."${table_name}" SET pop_id=NULL WHERE pop_id = ANY($1::bigint[])`,
+              [legacyIds]
+            );
+            result.cleared += Number(cleared.rowCount || 0);
+          } catch (e) {
+            blockingTables.push(table_name);
+            console.warn(`[Database] Direct POP clear skipped for ${table_name}:`, e.message);
+          }
+        } else {
+          // Non-nullable pop_id (e.g. pop_hotspot_packages, pop_hotspot_bindings):
+          // never violate NOT NULL or delete voucher/package history; deactivate if possible.
+          if (has_status) {
+            await db.query(
+              `UPDATE public."${table_name}" SET status = 'inactive' WHERE pop_id = ANY($1::bigint[]) AND status <> 'inactive'`,
+              [legacyIds]
+            );
+          }
+          blockingTables.push(table_name);
+        }
       }
-      try {
-        const deleted = await db.query(
-          `DELETE FROM public.pops p WHERE p.reseller_id IS NULL AND p.name='FAZ Main (Direct)'
-             AND NOT EXISTS (SELECT 1 FROM public.customers c WHERE c.pop_id=p.id)
-             AND NOT EXISTS (SELECT 1 FROM public.zones z WHERE z.pop_id=p.id)`
-        );
-        result.deleted = Number(deleted.rowCount || 0);
-      } catch (e) { console.warn('[Database] Legacy direct POP delete skipped (still referenced):', e.message); }
+      const refClauses = [
+        "NOT EXISTS (SELECT 1 FROM public.customers c WHERE c.pop_id=p.id)",
+        "NOT EXISTS (SELECT 1 FROM public.zones z WHERE z.pop_id=p.id)",
+        ...blockingTables.map(t => `NOT EXISTS (SELECT 1 FROM public."${t}" ref WHERE ref.pop_id=p.id)`)
+      ];
+      const deleted = await db.query(
+        `DELETE FROM public.pops p WHERE p.reseller_id IS NULL AND p.name='FAZ Main (Direct)'
+            AND ${refClauses.join(" AND ")}`
+      );
+      result.deleted = Number(deleted.rowCount || 0);
+      await db.query(
+        `UPDATE public.pops SET status = 'inactive', updated_at = NOW()
+          WHERE reseller_id IS NULL AND name = 'FAZ Main (Direct)' AND status <> 'inactive'`
+      );
     }
     await db.query(
       `UPDATE pops SET status='inactive', updated_at=NOW()
@@ -2013,6 +2131,23 @@ async function initializeDatabase() {
     // even if the single all-or-nothing schema query later fails and rolls
     // back (which is what left `protocol` missing on live after PR #313).
     await syncOltDeviceColumns();
+    await syncRemoteRouterSessions();
+    // DB-01: Ensure prerequisite tables altered/referenced by db/schema.sql
+    // (resellers, pops) exist before db/schema.sql runs on a fresh database.
+    await syncCoreResellerAndPopTables();
+    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+    await db.query(schema);
+    // DB-01 & DB-04: Standalone idempotent migrations required by active runtime consumers.
+    for (const migrationFile of [
+      "20261030_reseller_voucher_billing_v1_3.sql",
+      "20261206_customer_wallet.sql",
+      "20261202_customer_last_seen_at.sql",
+      "20261204_brand_assets.sql",
+      "20261206_wallet_topup_requests.sql"
+    ]) {
+      await db.query(fs.readFileSync(path.join(__dirname, "..", "migrations", migrationFile), "utf8"));
+    }
+    await syncOltDeviceColumns();
     await syncPopPppoeServerColumns();
     await syncResellerDeletedAtColumn();
     await syncOltInventoryColumns();
@@ -2026,14 +2161,10 @@ async function initializeDatabase() {
     await syncPgwSchema();
     await syncMultiTenantSchema();
     await syncRateLimitsAndIndexes();
-    await syncRemoteRouterSessions();
     await syncHotspotServerProfilesTable();
     await syncZonesAndPopModernization();
     await syncResellerPhase2Tables();
     await syncRouterResourceCacheColumns();
-    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-    await db.query(schema);
-    await db.query(fs.readFileSync(path.join(__dirname, "..", "migrations", "20261206_customer_wallet.sql"), "utf8"));
     await syncMultiTenantUniqueConstraints();
     await syncHotPathIndexes();
     await syncDirectPopPerTenant();
@@ -2051,4 +2182,4 @@ async function initializeDatabase() {
     return { skipped: false, connected: true };
   });
 }
-module.exports = { initializeDatabase, normalizeCustomerStatuses, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, initDB: initializeDatabase, syncCoreResellerAndPopTables, normalizeCustomerStatuses, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };

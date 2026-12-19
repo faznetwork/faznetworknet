@@ -1,0 +1,273 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Client } = require('pg');
+
+const TEST_DB_URL = String(process.env.TEST_DATABASE_URL || '').trim();
+
+function buildTempDbUrl(baseUrl, dbName) {
+  const parsed = new URL(baseUrl);
+  parsed.pathname = '/' + dbName;
+  return parsed.toString();
+}
+
+function quoteIdent(name) {
+  return '"' + String(name).replace(/"/g, '""') + '"';
+}
+
+test('real PostgreSQL 16 bootstrap and core SQL flows', {
+  skip: !TEST_DB_URL && 'Set TEST_DATABASE_URL to run real PostgreSQL integration tests'
+}, async (t) => {
+  const tempDbName = `fzn_pg_bootstrap_${process.pid}_${Date.now()}`;
+  const adminClient = new Client({ connectionString: TEST_DB_URL });
+  await adminClient.connect();
+  await adminClient.query(`CREATE DATABASE ${quoteIdent(tempDbName)}`);
+
+  const prevDatabaseUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = buildTempDbUrl(TEST_DB_URL, tempDbName);
+
+  // Require db and services only after DATABASE_URL points to the isolated temp DB.
+  const db = require('../db');
+  const { initDB } = require('../db/init');
+  const tenantContext = require('../services/tenantContext');
+  const billingCron = require('../jobs/billingCron');
+  const resellerAuthController = require('../controllers/resellerAuthController');
+  const customerWalletService = require('../services/customerWalletService');
+  const mikrotikService = require('../services/mikrotikService');
+  const renewalService = require('../services/renewalService');
+  const notificationDispatcher = require('../services/notificationDispatcher');
+  const invoicePdfNotification = require('../services/invoicePdfNotification');
+  const whatsappService = require('../services/whatsappService');
+
+  t.after(async () => {
+    try {
+      await db.getPool().end();
+    } catch (_) {}
+    if (prevDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDatabaseUrl;
+    try {
+      await adminClient.query(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+        [tempDbName]
+      );
+      await adminClient.query(`DROP DATABASE IF EXISTS ${quoteIdent(tempDbName)}`);
+    } finally {
+      await adminClient.end();
+    }
+  });
+
+  await t.test('1. Empty DB bootstrap: initDB() returns connected=true and skipped=false', async () => {
+    const res = await initDB();
+    assert.equal(res.connected, true);
+    assert.equal(res.skipped, false);
+
+    // Verify DB-04 standalone migrations were applied on first boot
+    const cols = await db.query(
+      `SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema='public'
+          AND ((table_name='customers' AND column_name='last_seen_at')
+            OR (table_name='brand_assets' AND column_name='slot')
+            OR (table_name='wallet_topup_requests' AND column_name='trx_id'))`
+    );
+    assert.equal(cols.rows.length, 3);
+  });
+
+  await t.test('2. Idempotent 2nd boot: calling initDB() a second time succeeds with 0 errors', async () => {
+    const res = await initDB();
+    assert.equal(res.connected, true);
+    assert.equal(res.skipped, false);
+  });
+
+  await t.test('3. Legacy/dirty data survival: mixed-case status, Direct/POP customers, and static_ip survive initDB()', async () => {
+    await tenantContext.runUnscoped(async () => {
+      await db.query(
+        `INSERT INTO tenants (id, name, slug, status)
+         VALUES (1, 'Default ISP', 'default', 'active')
+         ON CONFLICT (id) DO NOTHING`
+      );
+      const routerRes = await db.query(
+        `INSERT INTO router_devices (tenant_id, name, host, api_port, username, password_enc, api_type, is_active)
+         VALUES (1, 'Core-RB4011', '10.255.0.1', 8728, 'api', 'enc', 'native_api', TRUE)
+         RETURNING id`
+      );
+      const routerId = routerRes.rows[0].id;
+
+      const popRes = await db.query(
+        `INSERT INTO public.pops (tenant_id, name, status, pop_type, router_id)
+         VALUES (1, 'Mirpur-POP', 'active', 'own', $1)
+         RETURNING id`,
+        [routerId]
+      );
+      const popId = popRes.rows[0].id;
+
+      await db.query(
+        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, pop_id, router_id, static_ip, expiration_date)
+         VALUES
+           (1, 'dirty_direct_1', 'Dirty Direct', '01700000001', '10Mbps', '10Mbps', '  Active  ', NULL, NULL, '10.10.10.11', CURRENT_DATE - 2),
+           (1, 'dirty_pop_1', 'Dirty POP', '01700000002', '10Mbps', '10Mbps', 'Disabled', $1, NULL, '10.10.10.12', CURRENT_DATE - 2)`,
+        [popId]
+      );
+    });
+
+    const reboot = await initDB();
+    assert.equal(reboot.connected, true);
+    assert.equal(reboot.skipped, false);
+
+    await tenantContext.runWithTenant(1, async () => {
+      const check = await db.query(
+        `SELECT c.username, c.status, c.pop_id, c.router_id, c.static_ip, p.router_id AS pop_router_id
+           FROM customers c
+           LEFT JOIN public.pops p ON p.id = c.pop_id AND p.tenant_id = c.tenant_id
+          WHERE c.username IN ('dirty_direct_1', 'dirty_pop_1')
+          ORDER BY c.username ASC`
+      );
+      assert.equal(check.rows.length, 2);
+      assert.equal(check.rows[0].username, 'dirty_direct_1');
+      assert.equal(check.rows[0].status, 'active');
+      assert.equal(check.rows[0].pop_id, null);
+      assert.equal(check.rows[0].router_id, null);
+      assert.equal(check.rows[0].static_ip, '10.10.10.11');
+
+      assert.equal(check.rows[1].username, 'dirty_pop_1');
+      assert.equal(check.rows[1].status, 'inactive');
+      assert.ok(check.rows[1].pop_id !== null);
+      assert.ok(check.rows[1].pop_router_id !== null);
+      assert.equal(check.rows[1].static_ip, '10.10.10.12');
+    });
+  });
+
+  await t.test('4. Real billingCron (runBillingExpiration): Direct + POP expired customers assert failed === 0', async (st) => {
+    await tenantContext.runUnscoped(async () => {
+      await db.query(
+        `UPDATE customers SET status = 'active', expiration_date = CURRENT_DATE - 3
+          WHERE tenant_id = 1 AND username IN ('dirty_direct_1', 'dirty_pop_1')`
+      );
+    });
+
+    const stubRouterSvc = {
+      fetchExistingSecrets: async () => [
+        { name: 'dirty_direct_1', profile: '10Mbps', remoteAddress: '10.10.10.11' },
+        { name: 'dirty_pop_1', profile: '10Mbps', remoteAddress: '10.10.10.12' }
+      ],
+      ensureExpiredProfile: async () => ({}),
+      setSecretRemoteAddress: async () => ({}),
+      toggleSecret: async () => ({}),
+      changeSecretProfile: async () => ({}),
+      kickActiveUser: async () => ({ kicked: true, count: 1 })
+    };
+    st.mock.method(mikrotikService, 'getMikroTikService', async () => stubRouterSvc);
+    st.mock.method(mikrotikService, 'fetchExistingSecrets', stubRouterSvc.fetchExistingSecrets);
+    st.mock.method(notificationDispatcher, 'dispatchNow', async () => ({ success: true, results: [] }));
+    st.mock.method(invoicePdfNotification, 'sendInvoicePdfNotification', async () => ({ sent: false }));
+    st.mock.method(whatsappService, 'sendMessage', async () => ({ success: true, skipped: true }));
+
+    const result = await tenantContext.runWithTenant(1, () => billingCron.runBillingExpiration());
+    assert.equal(result.failed, 0);
+    assert.ok(result.checked >= 2);
+    assert.ok(result.expired >= 2);
+
+    await tenantContext.runWithTenant(1, async () => {
+      const updated = await db.query(
+        `SELECT username, status, billing_status
+           FROM customers
+          WHERE username IN ('dirty_direct_1', 'dirty_pop_1')
+          ORDER BY username ASC`
+      );
+      assert.equal(updated.rows[0].status, 'expired');
+      assert.equal(updated.rows[0].billing_status, 'unpaid');
+      assert.equal(updated.rows[1].status, 'expired');
+      assert.equal(updated.rows[1].billing_status, 'unpaid');
+    });
+  });
+
+  await t.test('5. Real Reseller Invite SQL (resellerAuthController): POP lock + customer check + invite creation', async (st) => {
+    let eligiblePopId;
+    await tenantContext.runUnscoped(async () => {
+      const popInsert = await db.query(
+        `INSERT INTO public.pops (tenant_id, name, status, pop_type)
+         VALUES (1, 'Reseller-Eligible-POP', 'active', 'own')
+         RETURNING id`
+      );
+      eligiblePopId = Number(popInsert.rows[0].id);
+    });
+
+    st.mock.method(whatsappService, 'sendMessage', async () => ({ success: true, skipped: true }));
+
+    const req = {
+      tenantId: 1,
+      protocol: 'http',
+      get: () => 'localhost:3000',
+      body: {
+        name: 'Integration Reseller',
+        email: 'reseller-pg-int@example.invalid',
+        phone: '01711112222',
+        billing_mode: 'prepaid',
+        assigned_pop_ids: [eligiblePopId],
+        invite_channel: 'email'
+      }
+    };
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(code) { this.statusCode = code; return this; },
+      json(payload) { this.body = payload; return this; }
+    };
+
+    await tenantContext.runWithTenant(1, () => resellerAuthController.invite(req, res));
+    assert.equal(res.statusCode, 201, `Expected 201 from invite, got ${res.statusCode}: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.success, true);
+
+    await tenantContext.runWithTenant(1, async () => {
+      const popCheck = await db.query('SELECT reseller_id, pop_type FROM public.pops WHERE id = $1', [eligiblePopId]);
+      assert.ok(popCheck.rows[0].reseller_id !== null);
+      assert.equal(popCheck.rows[0].pop_type, 'reseller');
+    });
+  });
+
+  await t.test('6. Real Wallet Renewal & Replay (customerWalletService): locked renewal + idempotent replay', async (st) => {
+    let customerId;
+    await tenantContext.runUnscoped(async () => {
+      await db.query(
+        `INSERT INTO packages (tenant_id, plan_name, price, duration_months, profile_name, pool_name)
+         VALUES (1, 'Gold-10M', 800.00, 1, '10Mbps', 'pppoe-pool')
+         ON CONFLICT DO NOTHING`
+      );
+      const custRes = await db.query(
+        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, wallet_balance, expiration_date)
+         VALUES (1, 'wallet_cust_1', 'Wallet Customer', '01722223333', 'Gold-10M', '10Mbps', 'active', 1500.00, '2026-12-01')
+         RETURNING id`
+      );
+      customerId = custRes.rows[0].id;
+    });
+
+    st.mock.method(mikrotikService, 'getMikroTikService', async () => ({}));
+    st.mock.method(renewalService, 'applyRouterRenewal', async () => ({ updated: true }));
+
+    const key = 'wallet-renew-pg-int-0001';
+    const first = await tenantContext.runWithTenant(1, () =>
+      customerWalletService.renewWithWallet({ customerId, idempotencyKey: key, createdBy: 'ci-test' })
+    );
+    assert.equal(first.replayed, false);
+    assert.equal(first.balanceAfter, 700);
+    assert.equal(first.price, 800);
+
+    const replay = await tenantContext.runWithTenant(1, () =>
+      customerWalletService.renewWithWallet({ customerId, idempotencyKey: key, createdBy: 'ci-test' })
+    );
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.balanceAfter, 700);
+    assert.equal(replay.newExpiration, first.newExpiration);
+    assert.equal(replay.ledgerId, first.ledgerId);
+
+    await tenantContext.runWithTenant(1, async () => {
+      const cust = await db.query('SELECT wallet_balance, expiration_date FROM customers WHERE id = $1', [customerId]);
+      assert.equal(Number(cust.rows[0].wallet_balance), 700);
+      const ledger = await db.query(
+        'SELECT COUNT(*)::int AS cnt FROM customer_wallet_transactions WHERE customer_id = $1 AND idempotency_key = $2',
+        [customerId, key]
+      );
+      assert.equal(ledger.rows[0].cnt, 1);
+    });
+  });
+});
