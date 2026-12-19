@@ -1975,6 +1975,26 @@ async function syncRouterResourceCacheColumns() {
   return result;
 }
 
+
+// Normalize legacy customers.status before schema.sql adds
+// customers_status_check, so existing production rows (mixed case,
+// whitespace, NULL, legacy values like 'disabled'/'deleted') can never
+// crash startup initialization. Unknown values map to 'inactive'
+// (no customer data lost, service not silently reactivated).
+async function normalizeCustomerStatuses(database=db){
+  try{
+    await database.query(`UPDATE customers SET status=CASE
+      WHEN LOWER(BTRIM(COALESCE(status,''))) IN ('active','inactive','left','expired','suspended') THEN LOWER(BTRIM(status))
+      WHEN LOWER(BTRIM(COALESCE(status,''))) IN ('disabled','disable','deactivated','pending') THEN 'inactive'
+      WHEN LOWER(BTRIM(COALESCE(status,''))) IN ('deleted','removed','terminated','cancelled','canceled') THEN 'left'
+      WHEN LOWER(BTRIM(COALESCE(status,''))) IN ('expire','overdue','due') THEN 'expired'
+      ELSE 'inactive' END
+      WHERE status IS NULL OR status<>LOWER(BTRIM(status)) OR LOWER(BTRIM(status)) NOT IN ('active','inactive','left','expired','suspended')`);
+  }catch(error){
+    if(error?.code!=="42P01")console.error("[Database] customers.status normalization failed:",error.message);
+  }
+}
+
 async function initializeDatabase() {
   const connected = await db.testConnection();
   if (!connected) {
@@ -1986,6 +2006,7 @@ async function initializeDatabase() {
     // Runs BEFORE the schema query: the narrowed transactions status CHECK
     // in db/schema.sql only applies once every `unmatched`/`duplicate` row
     // is already gone.
+    await normalizeCustomerStatuses();
     await removeUnmatchedTransactions();
     // Runs BEFORE the schema query, AFTER the cleanup: the 13 OLT columns
     // on network_devices are added as individual statements, so they exist
@@ -2029,4 +2050,4 @@ async function initializeDatabase() {
     return { skipped: false, connected: true };
   });
 }
-module.exports = { initializeDatabase, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };
+module.exports = { initializeDatabase, normalizeCustomerStatuses, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };
