@@ -1427,7 +1427,63 @@ async function syncCoreResellerAndPopTables() {
       "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS router_id BIGINT",
       "ALTER TABLE public.pops ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
       "CREATE INDEX IF NOT EXISTS idx_pops_reseller_id ON public.pops(reseller_id)",
-      "CREATE INDEX IF NOT EXISTS idx_pops_status ON public.pops(status)"
+      "CREATE INDEX IF NOT EXISTS idx_pops_status ON public.pops(status)",
+      // schema.sql references these before their CREATE TABLE appears
+      // (ipdr_session_logs/router_config_backups -> router_devices at
+      // schema.sql:551/574, staff_cash_handovers -> admin_users at :593,
+      // referral ALTER -> connection_requests at :642), so on an empty
+      // database the all-or-nothing schema query failed with 42P01.
+      `CREATE TABLE IF NOT EXISTS public.router_devices (
+        id BIGSERIAL PRIMARY KEY,
+        router_name VARCHAR(120) NOT NULL,
+        host VARCHAR(253) NOT NULL,
+        api_type VARCHAR(20) NOT NULL CHECK (api_type IN ('native_api','rest_api')),
+        api_port INTEGER NOT NULL CHECK (api_port BETWEEN 1 AND 65535),
+        username VARCHAR(160) NOT NULL,
+        password_encrypted TEXT NOT NULL,
+        use_ssl BOOLEAN NOT NULL DEFAULT FALSE,
+        timeout_ms INTEGER NOT NULL DEFAULT 8000 CHECK (timeout_ms BETWEEN 1000 AND 30000),
+        is_active BOOLEAN NOT NULL DEFAULT FALSE,
+        status VARCHAR(20) NOT NULL DEFAULT 'offline' CHECK (status IN ('online','offline','auth_failed')),
+        last_synced TIMESTAMPTZ,
+        board_model VARCHAR(160),
+        ros_version VARCHAR(120),
+        cpu_load SMALLINT CHECK (cpu_load IS NULL OR cpu_load BETWEEN 0 AND 100),
+        identity VARCHAR(160),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS public.admin_users (
+        id BIGSERIAL PRIMARY KEY,
+        username VARCHAR(60) NOT NULL,
+        email VARCHAR(254) NOT NULL,
+        password_hash TEXT NOT NULL,
+        role VARCHAR(20) NOT NULL CHECK (role IN ('super_admin','tenant_admin','admin','staff')),
+        is_first_login BOOLEAN NOT NULL DEFAULT TRUE,
+        otp_code_hash CHAR(64),
+        otp_expires_at TIMESTAMPTZ,
+        otp_attempts INTEGER NOT NULL DEFAULT 0 CHECK (otp_attempts BETWEEN 0 AND 5),
+        status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+        created_by VARCHAR(100) NOT NULL DEFAULT 'admin',
+        last_login_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS public.connection_requests (
+        id BIGSERIAL PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        address TEXT NOT NULL,
+        area VARCHAR(150) NOT NULL,
+        package_id BIGINT,
+        package_name VARCHAR(120) NOT NULL,
+        package_speed VARCHAR(100),
+        package_price NUMERIC(12,2),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','contacted','installed','cancelled')),
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`
     ];
     for (const sql of statements) {
       await db.query(sql);
