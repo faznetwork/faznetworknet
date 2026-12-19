@@ -78,7 +78,7 @@ test("markPaid inserts a cash transactions row so the renewal shows in 360", asy
       calls.push({ sql, params });
       if (sql.includes("SELECT * FROM customers WHERE LOWER(username)")) return { rows: [customerRow] };
       if (sql.includes("SELECT * FROM pppoe_users WHERE LOWER(username)")) return { rows: [pppoeRow] };
-      if (sql.includes("SELECT profile_name FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
+      if (sql.includes("SELECT profile_name,duration_months FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
       return { rows: [] };
     };
     const res = responseRecorder();
@@ -118,7 +118,7 @@ test("markPaid for a router-only customer still records the payment row", async 
       calls.push({ sql, params });
       if (sql.includes("SELECT * FROM customers WHERE LOWER(username)")) return { rows: [] };
       if (sql.includes("SELECT * FROM pppoe_users WHERE LOWER(username)")) return { rows: [pppoeRow] };
-      if (sql.includes("SELECT profile_name FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
+      if (sql.includes("SELECT profile_name,duration_months FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
       return { rows: [] };
     };
     const res = responseRecorder();

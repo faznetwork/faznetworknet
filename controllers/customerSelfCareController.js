@@ -468,7 +468,8 @@ async function renewWallet(req,res){
   return res.json({success:true,replayed:result.replayed,newExpiration:result.newExpiration,balance:result.balanceAfter,price:result.price,planName:result.planName});
  }catch(e){
   console.error("[Customer self-care wallet renewal]",e);
-  if(e?.code==="ROUTER_PROVISIONING_PENDING")return res.status(503).json({success:false,code:"RENEWAL_PROVISIONING_PENDING",charged:true,newExpiration:e.newExpiration||null,balance:e.balanceAfter??null,message:"Wallet charged and renewal recorded. Router provisioning is pending; retry this request to finish without charging again."});
+  if(e?.code==="ROUTER_PROVISIONING_PENDING")return res.status(503).json({success:false,code:"RENEWAL_PROVISIONING_PENDING",charged:true,stage:e.stage,newExpiration:e.newExpiration||null,balance:e.balanceAfter??null,message:"Wallet charged and renewal recorded. Router provisioning is pending; retry this request to finish without charging again."});
+  if (["INSUFFICIENT_BALANCE","NO_PLAN_PRICE","WALLET_NOT_FOUND","INVALID_IDEMPOTENCY_KEY"].includes(e.code)) return res.status(WALLET_HTTP_STATUS[e.code] ?? 400).json({success:false,charged:false,message:e.message,code:e.code});
   return walletErrorResponse(res,e);
  }
 }

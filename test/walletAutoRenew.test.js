@@ -115,7 +115,7 @@ test('cron auto-renews an opted-in customer with enough balance and skips expiry
   }));
   const waCalls = stubWhatsApp(t);
 
-  const result = await billingCron.runBillingExpiration();
+  const result = await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
 
   assert.equal(result.renewed, 1);
   assert.equal(result.expired, 0);
@@ -148,7 +148,7 @@ test('cron expires normally when the wallet is short and never charges', async (
   const renewCalls = stubRenew(t, async () => { throw new Error('renewWithWallet must not be called for a short wallet'); });
   const waCalls = stubWhatsApp(t);
 
-  const result = await billingCron.runBillingExpiration();
+  const result = await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
 
   assert.equal(result.renewed, 0);
   assert.equal(result.expired, 1);
@@ -176,7 +176,7 @@ test('cron skips expiry when auto-renew charged but router provisioning is pendi
   });
   const waCalls = stubWhatsApp(t);
 
-  const result = await billingCron.runBillingExpiration();
+  const result = await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
 
   // The charge stands and the DB renewal is done: never expire a paying
   // customer, and never re-charge on the next run.
@@ -197,7 +197,7 @@ test('cron expires normally when auto-renew has no plan price', async (t) => {
   const router = stubMikrotik(t);
   const renewCalls = stubRenew(t, async () => { throw new Error('renewWithWallet must not be called without a plan price'); });
 
-  const result = await billingCron.runBillingExpiration();
+  const result = await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
 
   assert.equal(result.renewed, 0);
   assert.equal(result.expired, 1);

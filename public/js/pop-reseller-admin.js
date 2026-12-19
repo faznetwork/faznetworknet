@@ -360,7 +360,7 @@
           '<button class="btn btn-sm btn-outline-primary" type="button" data-action="edit-zone" data-id="' + escapeHtml(z.id) + '"><i class="bi bi-pencil me-1"></i>Edit</button>' +
           '<button class="btn btn-sm ' + (active ? 'btn-outline-warning' : 'btn-outline-success') + '" type="button" data-action="toggle-zone" data-id="' + escapeHtml(z.id) + '" data-active="' + (active ? 'false' : 'true') + '">' + (active ? 'Archive' : 'Restore') + '</button>' +
           '<a class="btn btn-sm btn-outline-success" href="/admin/settings/sms-alerts?zone_id=' + escapeHtml(z.id) + '" title="Broadcast to this zone" aria-label="Broadcast to zone"><i class="bi bi-megaphone"></i></a>' +
-          '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '" data-count="' + count + '" title="Delete Zone"><i class="bi bi-trash3"></i></button>' +
+          '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '" data-count="' + Number(z.total_customer_count ?? count) + '" title="Delete Zone"><i class="bi bi-trash3"></i></button>' +
         '</div></td></tr>';
     }).join('');
 

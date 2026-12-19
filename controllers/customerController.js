@@ -228,17 +228,10 @@ function addBangladeshCalendarMonth(dateString) {
   const lastDay=new Date(Date.UTC(targetYear,targetMonth+1,0)).getUTCDate();
   return [targetYear,String(targetMonth+1).padStart(2,"0"),String(Math.min(day,lastDay)).padStart(2,"0")].join("-");
 }
-function nextBillingExpiryDate(currentExpiry,cycleValue,durationDaysValue) {
-  const parsed=normalizeDate(currentExpiry),today=bangladeshToday(),base=parsed&&parsed>=today?parsed:today;
-  const cycle=String(cycleValue||"monthly").trim().toLowerCase();
-  const fixedDays=cycle==="15_days"?15:cycle==="30_days"?30:null;
-  if(cycle==="custom_days"||fixedDays!==null){
-    const days=fixedDays===null?Number.parseInt(durationDaysValue,10):fixedDays;
-    if(!Number.isInteger(days)||days<1||days>3650)throw new Error("Custom billing duration must be between 1 and 3650 days.");
-    const [year,month,day]=base.split("-").map(Number),next=new Date(Date.UTC(year,month-1,day+days));
-    return [next.getUTCFullYear(),String(next.getUTCMonth()+1).padStart(2,"0"),String(next.getUTCDate()).padStart(2,"0")].join("-");
-  }
-  return addBangladeshCalendarMonth(base);
+function nextBillingExpiryDate(currentExpiry,cycleValue,durationDaysValue,durationMonths=1) {
+  return require("../services/renewalService").cycleExpiry(normalizeDate(currentExpiry), {
+    billing_cycle:cycleValue,custom_billing_days:durationDaysValue,durationMonths
+  });
 }
 function validDateOnly(value) {
   const raw=clean(value,20);
@@ -1554,10 +1547,10 @@ async function markPaid(req,res){
     const customer=customerResult.rows[0]||null,routerUser=pppoeResult.rows[0]||null;
     if(!customer&&!routerUser)return res.status(404).json({success:false,message:"Customer not found."});
     const currentExp=normalizeDate(customer?.expiration_date||routerUser?.expiry_date);
-    const paidUntil=nextBillingExpiryDate(currentExp,customer?.billing_cycle,customer?.billing_duration_days);
     const packageResult=customer?.package_name
-      ? await db.query("SELECT profile_name FROM packages WHERE LOWER(plan_name)=LOWER($1) LIMIT 1",[customer.package_name])
+      ? await db.query("SELECT profile_name,duration_months FROM packages WHERE LOWER(plan_name)=LOWER($1) LIMIT 1",[customer.package_name])
       : {rows:[]};
+    const paidUntil=nextBillingExpiryDate(currentExp,customer?.billing_cycle,customer?.billing_duration_days,packageResult.rows[0]?.duration_months ?? 1);
     const activeProfile=clean(packageResult.rows[0]?.profile_name||customer?.profile||routerUser?.profile||"",100);
     if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
     const comment=buildExpirationComment(customer?.full_name||"",customer?.phone||routerUser?.phone||"",paidUntil,clean(customer?.remarks||routerUser?.comment||"",1000));
@@ -1589,12 +1582,12 @@ async function renew(req,res){
     const customer=customerResult.rows[0]||null, routerUser=pppoeResult.rows[0]||null;
     if(!customer&&!routerUser)return res.status(404).json({success:false,message:"Customer not found."});
     const currentExp=normalizeDate(customer?.expiration_date||routerUser?.expiry_date);
-    const newExpDate=nextBillingExpiryDate(currentExp,customer?.billing_cycle,customer?.billing_duration_days);
+    const packageProfileResult=customer?.package_name
+      ? await db.query("SELECT profile_name,duration_months FROM packages WHERE LOWER(plan_name)=LOWER($1) LIMIT 1",[customer.package_name])
+      : {rows:[]};
+    const newExpDate=nextBillingExpiryDate(currentExp,customer?.billing_cycle,customer?.billing_duration_days,packageProfileResult.rows[0]?.duration_months ?? 1);
     const phone=clean(customer?.phone||routerUser?.phone||"",40),fullName=clean(customer?.full_name||"",200);
     const comment=buildExpirationComment(fullName,phone,newExpDate,clean(customer?.remarks||"",1000));
-    const packageProfileResult=customer?.package_name
-      ? await db.query("SELECT profile_name FROM packages WHERE LOWER(plan_name)=LOWER($1) LIMIT 1",[customer.package_name])
-      : {rows:[]};
     const activeProfile=clean(packageProfileResult.rows[0]?.profile_name||customer?.profile||routerUser?.profile||"",100);
     if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
     await mikrotikService.updateSecret(username,{password:customer?.password||routerUser?.password||"",profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
@@ -2352,7 +2345,7 @@ async function unlockCustomerMac(req,res){
   }catch(error){return errorResponse(res,error);}
 }
 async function toggleCustomerStatus(req,res){try{const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1::text,left_at=CASE WHEN $1::text='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1::text='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1::text='active' THEN NULL ELSE left_note END,fup_throttled=CASE WHEN $3::boolean THEN FALSE ELSE fup_throttled END,fup_throttled_at=CASE WHEN $3::boolean THEN NULL ELSE fup_throttled_at END,fup_active_profile=CASE WHEN $3::boolean THEN NULL ELSE fup_active_profile END,fup_warned_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warned_at END,fup_warn_only_sent_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warn_only_sent_at END,fup_manual_forced=CASE WHEN $3::boolean THEN FALSE ELSE fup_manual_forced END,fup_cycle_bytes=CASE WHEN $3::boolean THEN 0 ELSE fup_cycle_bytes END,fup_cycle_start=CASE WHEN $3::boolean THEN NULL ELSE fup_cycle_start END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id,!suspend]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
-async function renewCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays);
+async function renewCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays,payload.package?.durationMonths ?? 1);
     // Always restore the configured package profile, never EXPIRED.
     const activeProfile=clean(payload.package?.profileName||payload.customer.profile,100);
     if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");

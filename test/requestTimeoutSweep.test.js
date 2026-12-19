@@ -157,7 +157,7 @@ function customerDb(fixture){
   return{async query(sql,params){
     if(/SELECT \* FROM customers WHERE LOWER\(username\)/i.test(sql))return{rows:fixture.customers||[]};
     if(/SELECT \* FROM pppoe_users WHERE LOWER\(username\)/i.test(sql))return{rows:fixture.pppoeUsers||[]};
-    if(/SELECT profile_name FROM packages/i.test(sql))return{rows:fixture.packages||[]};
+    if(/SELECT profile_name,duration_months FROM packages/i.test(sql))return{rows:fixture.packages||[]};
     if(/SELECT id,router_id FROM customers/i.test(sql))return{rows:fixture.customerIds||[]};
     return{rows:[],rowCount:1};
   }};

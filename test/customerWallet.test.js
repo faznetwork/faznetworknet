@@ -215,8 +215,10 @@ function createRenewFakeDb({ balanceCents }) {
   const client = {
     async query(sql, values) {
       if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
-      if (sql.includes('FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE')) {
-        return { rows: [{ id: CUSTOMER_ID, username: USERNAME, phone: '01700000000', wallet_balance: centsToDecimal(state.balanceCents) }] };
+      if (sql.includes('FROM packages WHERE tenant_id=')) return {rows:[{plan_name:RENEW_PKG.plan_name,price:RENEW_PKG.price,duration_months:1,profile_name:RENEW_PKG.profile_name}]};
+      if (sql.includes('FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1 FOR UPDATE')) {
+        assert.equal(values[1], 2);
+        return { rows: [{ ...RENEW_PKG, expiration_date: state.persistedCustomerExpiry ?? RENEW_PKG.expiration_date, phone: '01700000000', wallet_balance: centsToDecimal(state.balanceCents) }] };
       }
       if (sql.includes('FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2')) {
         const found = state.ledger.find((row) => row.customer_id === values[0] && row.idempotency_key === values[1]);
@@ -252,7 +254,7 @@ function createRenewFakeDb({ balanceCents }) {
           reference_trx_id: values[4],
           note: values[5],
           created_by: values[6],
-          idempotency_key: values[7]
+          idempotency_key: values[7], renewal_result: values[8]
         };
         state.ledger.push(row);
         return { rowCount: 1, rows: [{ id: row.id }] };
@@ -306,7 +308,7 @@ test('successful plan renewal from wallet', async (t) => {
   const fake = createRenewFakeDb({ balanceCents: 100000 });
   t.mock.method(db, 'withTransaction', fake.withTransaction);
   mockRenewReads(t);
-  const result = await wallet.renewWithWallet({ customerId: CUSTOMER_ID, idempotencyKey: RENEW_KEY, createdBy: 'self-care:' + USERNAME });
+  const result = await renewScoped({ customerId: CUSTOMER_ID, idempotencyKey: RENEW_KEY, createdBy: 'self-care:' + USERNAME });
   // Charge-first: ৳500 plan price deducted from the ৳1000 balance.
   assert.equal(result.replayed, false);
   assert.equal(result.price, 500);
@@ -325,7 +327,7 @@ test('successful plan renewal from wallet', async (t) => {
   assert.equal(fake.state.persistedCustomerExpiry, '2027-02-15');
   assert.equal(fake.state.persistedPppoeExpiry, '2027-02-15');
   assert.equal(fake.state.walletTransactions.length, 1);
-  assert.equal(fake.state.walletTransactions[0].trx_id, 'WALLET-' + RENEW_KEY);
+  assert.equal(fake.state.walletTransactions[0].trx_id, fake.state.ledger[0].renewal_result.walletTrxId);
   assert.equal(fake.state.walletTransactions[0].amount, '500.00');
   assert.equal(fake.state.walletTransactions[0].matched_username, USERNAME);
   // Router sync after commit: secret updated (EXP comment) then kicked.
@@ -335,7 +337,7 @@ test('successful plan renewal from wallet', async (t) => {
   assert.equal(routerCalls[0].opts.comment, 'EXP: 2027-02-15');
   // Replay with the same idempotency key: same ledger row, no second debit,
   // balance unchanged (the router step is re-attempted on replay).
-  const replay = await wallet.renewWithWallet({ customerId: CUSTOMER_ID, idempotencyKey: RENEW_KEY, createdBy: 'self-care:' + USERNAME });
+  const replay = await renewScoped({ customerId: CUSTOMER_ID, idempotencyKey: RENEW_KEY, createdBy: 'self-care:' + USERNAME });
   assert.equal(replay.replayed, true);
   assert.equal(replay.ledgerId, result.ledgerId);
   assert.equal(replay.balanceAfter, 500);
@@ -352,7 +354,7 @@ test('wallet renewal with insufficient balance charges nothing', async (t) => {
   t.mock.method(db, 'withTransaction', fake.withTransaction);
   mockRenewReads(t);
   await assert.rejects(
-    () => wallet.renewWithWallet({ customerId: CUSTOMER_ID, idempotencyKey: 'wallet-test-renew-poor', createdBy: 'self-care:' + USERNAME }),
+    () => renewScoped({ customerId: CUSTOMER_ID, idempotencyKey: 'wallet-test-renew-poor', createdBy: 'self-care:' + USERNAME }),
     (e) => e.code === 'INSUFFICIENT_BALANCE'
   );
   assert.equal(fake.state.ledger.length, 0);
@@ -409,4 +411,25 @@ test('admin manual credit and debit', async (t) => {
   );
   assert.equal(fake.state.ledger.length, 2);
   assert.equal(fake.state.balanceCents, 30000);
+});
+
+function renewScoped(args) { return require('../services/tenantContext').runWithTenant(2,()=>wallet.renewWithWallet(args)); }
+
+test('H-01/H-05 distinct concurrent keys extend two periods, replay preserves the first receipt',async t=>{
+  const calls=[];
+  stubMikrotik(calls);
+  const fake=createRenewFakeDb({balanceCents:100000});
+  t.mock.method(db,'withTransaction',fake.withTransaction);
+  mockRenewReads(t);
+  const pay=idempotencyKey=>renewScoped({customerId:CUSTOMER_ID,idempotencyKey});
+  const [first,second]=await Promise.all([pay('wallet-key-1'),pay('wallet-key-2')]);
+  assert.equal(first.newExpiration,'2027-02-15');
+  assert.equal(second.newExpiration,'2027-03-15');
+  assert.equal(fake.state.persistedCustomerExpiry,second.newExpiration);
+  const replay=await pay('wallet-key-1');
+  assert.equal(replay.newExpiration,first.newExpiration);
+  assert.equal(replay.balanceAfter,first.balanceAfter);
+  assert.equal(fake.state.walletTransactions.length,2);
+  assert.equal(fake.state.ledger.length,2);
+  assert.equal(fake.state.balanceCents,0);
 });

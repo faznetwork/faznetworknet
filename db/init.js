@@ -2033,6 +2033,7 @@ async function initializeDatabase() {
     await syncRouterResourceCacheColumns();
     const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
     await db.query(schema);
+    await db.query(fs.readFileSync(path.join(__dirname, "..", "migrations", "20261206_customer_wallet.sql"), "utf8"));
     await syncMultiTenantUniqueConstraints();
     await syncHotPathIndexes();
     await syncDirectPopPerTenant();

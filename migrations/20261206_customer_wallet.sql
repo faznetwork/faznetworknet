@@ -7,9 +7,9 @@
 
 CREATE TABLE IF NOT EXISTS customer_wallet_transactions (
   id BIGSERIAL PRIMARY KEY,
-  tenant_id INTEGER NOT NULL DEFAULT 1,
+  tenant_id INTEGER NOT NULL,
   customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-  type VARCHAR(20) NOT NULL CHECK (type IN ('topup', 'renewal_debit', 'admin_credit', 'admin_debit', 'refund')),
+  type VARCHAR(20) NOT NULL CHECK (type IN ('topup', 'renewal_debit', 'admin_credit', 'admin_debit', 'refund', 'referral_bonus')),
   amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
   balance_after NUMERIC(12,2) NOT NULL CHECK (balance_after >= 0),
   reference_trx_id VARCHAR(100) NULL,
@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS customer_wallet_transactions (
   idempotency_key VARCHAR(120) NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE customer_wallet_transactions ADD COLUMN IF NOT EXISTS renewal_result JSONB;
+ALTER TABLE customer_wallet_transactions ALTER COLUMN tenant_id DROP DEFAULT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS pending_pgw_sync TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS pgw_retry_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_pending_pgw_sync ON customers(tenant_id, pgw_retry_at)
+  WHERE pending_pgw_sync IS NOT NULL;
 
 -- One TrxID tops up one wallet row only (replay protection for topupWithTrx).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_wallet_tx_ref
@@ -37,6 +44,16 @@ CREATE INDEX IF NOT EXISTS idx_customer_wallet_tx_customer_created
 
 ALTER TABLE customers
   ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (wallet_balance >= 0);
+
+-- Also cover installations where an earlier migration created an unconstrained balance.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='customers'::regclass
+                 AND conname='customers_wallet_balance_check') THEN
+    ALTER TABLE customers ADD CONSTRAINT customers_wallet_balance_check CHECK (wallet_balance >= 0) NOT VALID;
+  END IF;
+END;
+$$;
 
 -- Append-only ledger: reject any UPDATE or DELETE (reseller ledger pattern).
 CREATE OR REPLACE FUNCTION customer_wallet_ledger_reject_mutation()

@@ -412,13 +412,14 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
   let billCustomerStatus = "expired";
   let billPaidUntil = null;
   const billDb = {
+    async query(sql) { assert.match(sql,/pending_pgw_sync=NULL/); return {rowCount:1}; },
     async withTransaction(fn) {
       return fn({
         async query(sql, params) {
           if (sql.includes("FROM pgw_checkout_sessions WHERE tran_id = $1 FOR UPDATE")) {
             return {
               rows: [{
-                id: 21,
+                id: 21, tenant_id: 2,
                 tran_id: "PGW-BILL-21",
                 provider: "bkash_tokenized",
                 purpose: "bill_payment",
@@ -439,7 +440,7 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
                 phone: "01811223344",
                 package_name: "20Mbps",
                 profile: "20Mbps",
-                expiration_date: "2025-01-10",
+                expiration_date: "2090-01-10", billing_cycle: "custom_days", billing_duration_days: 7,
                 duration_months: 1,
                 pkg_profile: "20Mbps"
               }]
@@ -447,6 +448,8 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
           }
           if (sql.startsWith("UPDATE customers")) {
             billCustomerStatus = "active";
+            assert.match(sql,/pending_pgw_sync = \$4/);
+            assert.equal(params[3],"PGW-BILL-21");
             billPaidUntil = params[2];
             return { rowCount: 1, rows: [] };
           }
@@ -472,7 +475,7 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
   };
 
   let routerSyncedUser = null;
-  const billRes = await fulfillVerifiedPgwSession(
+  const billRes = await require("../services/tenantContext").runWithTenant(2,()=>fulfillVerifiedPgwSession(
     "PGW-BILL-21",
     { verified: true, gatewayPaymentId: "PAY-21", gatewayTrxId: "BKTRX-21" },
     {
@@ -483,11 +486,12 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
         async kickActiveUser() {}
       }
     }
-  );
+  ));
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(billRes.alreadyFulfilled, false);
   assert.equal(billCustomerStatus, "active");
   assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(billPaidUntil));
+  assert.equal(billPaidUntil,"2090-01-17");
   assert.equal(routerSyncedUser, "cust99");
 
   // 2) hotspot_voucher

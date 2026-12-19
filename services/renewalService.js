@@ -1,11 +1,5 @@
 "use strict";
 
-// Single fixed billing policy for the whole system: Same-Date Monthly.
-// A recharge on day D expires at 00:00:00 Asia/Dhaka on day D of the next
-// month (month-end clamped: 31 Jan -> 28 Feb, 31 Mar -> 30 Apr). There is no
-// rolling-30 or calendar-1st cycle anymore, and no billing-cycle setting is
-// read here; do not reintroduce a policy lookup.
-
 const TIME_ZONE = "Asia/Dhaka";
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -65,33 +59,50 @@ function calculateSameDateExpiry(durationMonths = 1, currentExpiryDate = null, n
   return addCalendarMonths(baseDate, months);
 }
 
-async function calculateExpiry({ durationMonths, currentExpiryDate, now = new Date() }) {
-  // Same-date monthly only; no billing-cycle setting is consulted.
-  return calculateSameDateExpiry(durationMonths, currentExpiryDate, now);
+function cycleExpiry(currentExpiryDate, options = {}, now = new Date()) {
+  const cycle = String(options.billing_cycle ?? options.billingCycle ?? 'monthly').trim().toLowerCase();
+  if (cycle === 'monthly') return calculateSameDateExpiry(options.durationMonths ?? 1, currentExpiryDate, now);
+  const days = cycle === '15_days' ? 15 : cycle === '30_days' ? 30 :
+    cycle === 'custom_days' ? Number(options.custom_billing_days ?? options.billing_duration_days ?? options.billingDurationDays) : NaN;
+  if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error("Custom billing duration must be between 1 and 3650 days.");
+  const today = dhakaDate(now);
+  const current = normalizeDate(currentExpiryDate, now);
+  parseDateOnly(current > today ? current : today, 'current expiry');
+  const base = new Date((current > today ? current : today) + 'T00:00:00Z');
+  base.setUTCDate(base.getUTCDate() + days);
+  return base.toISOString().slice(0, 10);
+}
+
+async function calculateExpiry(options) {
+  return cycleExpiry(options.currentExpiryDate, options, options.now);
 }
 
 async function applyRouterRenewal(mikrotikService, username, { password, profile, comment, disabled = false, staticIp, onMutation = () => {} }) {
-  await mikrotikService.updateSecret(username, { password, profile, comment, disabled });
-  onMutation();
-  // Restore a saved static IP cleared during EXPIRED-PROFILE quarantine.
-  let restoreIp = String(staticIp || "").trim();
-  if (!restoreIp) {
-    try {
-      const db = require("../db");
-      const rows = await db.query("SELECT static_ip FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1", [username]);
-      restoreIp = String(rows.rows?.[0]?.static_ip || "").trim();
-    } catch (lookupError) {
-      console.error("[Renewal] static_ip lookup failed for " + username + ":", lookupError.message);
+  const stages = { profile: false, staticIp: false, kick: false };
+  let stage = "profile";
+  try {
+    await mikrotikService.updateSecret(username, { password, profile, comment, disabled });
+    stages.profile = true;
+    onMutation();
+    stage = "staticIp";
+    if (staticIp === undefined) {
+      const result = await require("../db").query("SELECT static_ip FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1", [username]);
+      staticIp = result.rows[0]?.static_ip;
     }
+    const ip = String(staticIp ?? "").trim();
+    if (ip) await mikrotikService.setSecretRemoteAddress(username, ip);
+    stages.staticIp = true;
+    stage = "kick";
+    await mikrotikService.kickActiveUser(username);
+    stages.kick = true;
+  } catch (error) {
+    throw Object.assign(error, { stage, stages });
   }
-  if (restoreIp && typeof mikrotikService.setSecretRemoteAddress === "function") {
-    await mikrotikService.setSecretRemoteAddress(username, restoreIp);
-  }
-  await mikrotikService.kickActiveUser(username);
-  return { username, profile, comment };
+  return { username, profile, comment, stages };
 }
 
 module.exports = {
+  cycleExpiry,
   TIME_ZONE,
   dhakaDate,
   normalizeDate,

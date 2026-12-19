@@ -36,7 +36,7 @@ const base={id:1,tenant_id:1,username:'drift-user',full_name:'Drift',package_nam
 test('already-expired mirror EXPIRED but live secret normal -> re-quarantined + kicked',async t=>{
   const calls=[];
   setup(t,{customer:{...base},routers:{1:routerSvc([{name:'drift-user',profile:'45 Mbps',disabled:false}],calls)}});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.failed,0);
   assert.equal(result.reconciled_from_drift,1);
   assert.deepEqual(calls,[['toggle','drift-user'],['change','drift-user','EXPIRED-PROFILE'],['kick','drift-user']]);
@@ -45,7 +45,7 @@ test('already-expired mirror EXPIRED but live secret normal -> re-quarantined + 
 test('already-expired live secret EXPIRED-PROFILE -> skipped zero writes',async t=>{
   const calls=[];
   const seen=setup(t,{customer:{...base},routers:{1:routerSvc([{name:'drift-user',profile:'EXPIRED-PROFILE',disabled:false}],calls)}});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.failed,0);
   assert.deepEqual(calls,[]);
   assert.equal(seen.some(q=>q.sql.includes("SET status='expired'")),false);
@@ -57,7 +57,7 @@ test('direct customer no router_id matched across 2 routers',async t=>{
     1:routerSvc([{name:'someone-else',profile:'45 Mbps',disabled:false}],[]),
     2:routerSvc([{name:'drift-user',profile:'45 Mbps',disabled:false}],calls)
   }});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.failed,0);
   assert.equal(result.router_unresolved,0);
   assert.deepEqual(calls.map(c=>c[0]),['toggle','change','kick']);
@@ -66,7 +66,7 @@ test('direct customer no router_id matched across 2 routers',async t=>{
 test('billing_expiry_override already expired skipped without router writes',async t=>{
   const calls=[];
   setup(t,{customer:{...base,billing_expiry_override:true},routers:{1:routerSvc([{name:'drift-user',profile:'45 Mbps',disabled:false}],calls)}});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.skipped_override,1);
   assert.deepEqual(calls,[]);
 });
@@ -83,7 +83,7 @@ test('static-IP expired: remote-address saved to DB, cleared, quarantined, kicke
   const svc=routerSvc([{name:'drift-user',profile:'45 Mbps',disabled:false,remoteAddress:'10.20.0.45'}],calls);
   svc.setSecretRemoteAddress=async(u,ip)=>{calls.push(['remote',u,ip]);};
   const seen=setup(t,{customer:{...base,static_ip:''},routers:{1:svc}});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.failed,0);
   assert.equal(seen.some(q=>q.sql.includes('SET static_ip=$1')&&q.params[0]==='10.20.0.45'),true);
   assert.deepEqual(calls,[['remote','drift-user',''],['toggle','drift-user'],['change','drift-user','EXPIRED-PROFILE'],['kick','drift-user']]);
@@ -94,7 +94,7 @@ test('EXPIRED-PROFILE but remote-address remains -> drift cleared + kicked',asyn
   const svc=routerSvc([{name:'drift-user',profile:'EXPIRED-PROFILE',disabled:false,remoteAddress:'10.20.0.45'}],calls);
   svc.setSecretRemoteAddress=async(u,ip)=>{calls.push(['remote',u,ip]);};
   setup(t,{customer:{...base,static_ip:'10.20.0.45'},routers:{1:svc}});
-  const result=await billingCron.runBillingExpiration();
+  const result=await require("../services/tenantContext").runWithTenant(1,()=>billingCron.runBillingExpiration());
   assert.equal(result.failed,0);
   assert.equal(result.already_quarantined,0);
   assert.deepEqual(calls.map(c=>c[0]),['remote','toggle','change','kick']);
@@ -117,4 +117,28 @@ test('reconcile-expired route is admin-mounted and returns structured counts',()
   assert.doesNotMatch(route,/\|\|\s*1/);
   const app=fs.readFileSync(path.join(__dirname,'..','public','js','admin-app.js'),'utf8');
   assert.doesNotMatch(app,/Sync Expired Now/);
+});
+
+test('H-03 concurrent renewal during quarantine restores profile and address without expiring mirror',async t=>{
+  const calls=[];
+  const svc=routerSvc([{name:base.username,profile:'HOME'}],calls);
+  svc.setSecretRemoteAddress=async(u,ip)=>calls.push(['restore',u,ip]);
+  setup(t,{customer:{...base,status:'active'},routers:{1:svc}});
+  const query=db.query;
+  db.query=async(sql,args)=>sql.includes('SELECT username,profile,static_ip')?
+    {rows:[{username:base.username,profile:'NEW',static_ip:'192.0.2.5'}]}:query(sql,args);
+  t.after(()=>{db.query=query;});
+  let updates=0;
+  db.withTransaction=async fn=>fn({query:async(sql,args)=>{
+    updates++;
+    assert.match(sql,/tenant_id=\$2.*expiration_date/s);
+    assert.match(sql,/billing_expiry_override IS NOT TRUE/);
+    assert.deepEqual(args,[base.id,1,0]);
+    return {rowCount:0};
+  }});
+  const result=await require('../services/tenantContext').runWithTenant(1,()=>billingCron.runBillingExpiration());
+  assert.equal(updates,1);
+  assert.equal(result.expired,0);
+  assert.equal(result.quarantined,0);
+  assert.deepEqual(calls.slice(-3),[['change',base.username,'NEW'],['restore',base.username,'192.0.2.5'],['kick',base.username]]);
 });
