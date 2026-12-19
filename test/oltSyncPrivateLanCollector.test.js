@@ -29,10 +29,10 @@ function install(t, { host = '172.21.21.2', inventory, lastSeenAt = null }) {
   t.mock.method(db, 'query', async (sql, params = []) => {
     calls.push({ sql, params });
     if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) {
-      return { rows: [{ id: 7, name: 'V-SOL', managementIp: host, snmpPort: 161, lastSeenAt }] };
+      return { rows: [{ id: 7, tenantId: 42, name: 'V-SOL', managementIp: host, snmpPort: 161, lastSeenAt }] };
     }
     if (sql.includes('FROM olt_onu_inventory')) return { rows: inventory };
-    if (sql.includes('FROM customers ORDER BY id')) return { rows: [] };
+    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) return { rows: [] };
     return { rows: [] };
   });
   return { calls, walks: () => walked };
@@ -77,7 +77,7 @@ test('sync of a public OLT still uses the SNMP poll', async (t) => {
 test('auto-match on collector-pushed ONUs returns 200 without SNMP walk', async (t) => {
   const ctx = install(t, { inventory: INVENTORY });
   const res = mockRes();
-  await oltController.autoMatch({ params: { id: '7' } }, res);
+  await oltController.autoMatch({ tenantId: 42, params: { id: '7' } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.counts.unmatched, 3);

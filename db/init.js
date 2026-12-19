@@ -2016,6 +2016,35 @@ async function syncHotspotServerProfilesTable() {
   return result;
 }
 
+async function syncOltAssignments() {
+  // These references cannot be created until routers, zones and POPs exist.
+  await db.query(`
+    ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS router_id BIGINT;
+    ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS zone_id INTEGER;
+    DO $olt$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='network_devices'::regclass AND conname='network_devices_router_id_fkey') THEN
+        ALTER TABLE network_devices ADD CONSTRAINT network_devices_router_id_fkey
+          FOREIGN KEY (router_id) REFERENCES router_devices(id) ON DELETE SET NULL;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='network_devices'::regclass AND conname='network_devices_zone_id_fkey') THEN
+        ALTER TABLE network_devices ADD CONSTRAINT network_devices_zone_id_fkey
+          FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE SET NULL;
+      END IF;
+    END $olt$;
+    CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_router ON network_devices (tenant_id, router_id);
+    UPDATE network_devices d SET router_id = p.router_id
+      FROM (
+        SELECT tenant_id, olt_id, MIN(router_id) AS router_id
+          FROM pops WHERE olt_id IS NOT NULL AND router_id IS NOT NULL
+         GROUP BY tenant_id, olt_id HAVING COUNT(DISTINCT router_id) = 1
+      ) p
+      JOIN router_devices r ON r.id = p.router_id AND r.tenant_id = p.tenant_id
+     WHERE d.tenant_id = p.tenant_id AND d.id = p.olt_id
+       AND d.device_type = 'olt' AND d.router_id IS NULL;
+  `);
+}
+
 async function syncZonesAndPopModernization() {
   const result = { skipped: false, error: null };
   try {
@@ -2238,6 +2267,7 @@ async function initializeDatabase() {
     await syncRateLimitsAndIndexes();
     await syncHotspotServerProfilesTable();
     await syncZonesAndPopModernization();
+    await syncOltAssignments();
     await syncResellerPhase2Tables();
     await syncRouterResourceCacheColumns();
     await syncMultiTenantUniqueConstraints();
@@ -2257,4 +2287,4 @@ async function initializeDatabase() {
     return { skipped: false, connected: true };
   });
 }
-module.exports = { initializeDatabase, initDB: initializeDatabase, syncCoreResellerAndPopTables, normalizeCustomerStatuses, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };
+module.exports = { syncOltAssignments, initializeDatabase, initDB: initializeDatabase, syncCoreResellerAndPopTables, normalizeCustomerStatuses, removeUnmatchedTransactions, syncOltDeviceColumns, syncPopPppoeServerColumns, syncResellerDeletedAtColumn, syncDirectPopPerTenant, syncOltInventoryColumns, syncHotspotUsageTables, syncVpnChrTables, syncOltOutageTable, syncIpdrTable, syncRouterBackupAndHandoverTables, syncInventoryAndDispatchSchema, syncReferralSchema, syncPgwSchema, syncMultiTenantSchema, syncMultiTenantUniqueConstraints, syncRateLimitsAndIndexes, syncHotPathIndexes, syncReportSubscriptionsTable, syncTotpAuditColumns, syncBackupHistoryTables, syncIpamTables, syncChurnTables, syncFupColumns, syncRouterRemoteAccess, syncInvoiceVatTables, syncGlTables, syncSaasBillingTables, syncRemoteRouterSessions, syncHotspotServerProfilesTable, syncZonesAndPopModernization, syncResellerPhase2Tables, syncRouterResourceCacheColumns, CREATE_INBOX_SQL };

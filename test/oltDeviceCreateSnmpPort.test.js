@@ -28,6 +28,7 @@ mockModule("../services/deviceCredentials", { encrypt: (value) => value, decrypt
 mockModule("../services/mikrotikService", {});
 
 const controller = require("../controllers/devicesController");
+const create = (...args) => require("../services/tenantContext").runWithTenant(42, () => controller.create(...args));
 
 function response() {
   return {
@@ -51,7 +52,7 @@ const oltBody = {
 
 test("create stores null (not 161) when the SNMP port is left blank", async () => {
   const res = response();
-  await controller.create({ body: { ...oltBody, snmpPort: "" } }, res);
+  await create({ body: { ...oltBody, snmpPort: "" } }, res);
   assert.equal(res.statusCode, 201, "create must succeed: " + JSON.stringify(res.body));
   assert.ok(Array.isArray(lastInsertParams), "INSERT params must be captured");
   // INSERT param order: $1 deviceType, $2 name, $3 vendor, $4 model, $5 ip,
@@ -65,14 +66,14 @@ test("create stores null (not 161) when the SNMP port is left blank", async () =
 
 test("create stores an explicitly set SNMP port as given", async () => {
   const res = response();
-  await controller.create({ body: { ...oltBody, snmpPort: 1102 } }, res);
+  await create({ body: { ...oltBody, snmpPort: 1102 } }, res);
   assert.equal(res.statusCode, 201, "create must succeed: " + JSON.stringify(res.body));
   assert.equal(lastInsertParams[15], 1102, "an explicit SNMP port must be stored as given");
 });
 
 test("create rejects an out-of-range SNMP port", async () => {
   const res = response();
-  await controller.create({ body: { ...oltBody, snmpPort: 70000 } }, res);
+  await create({ body: { ...oltBody, snmpPort: 70000 } }, res);
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /SNMP port must be from 1 to 65535/);
 });

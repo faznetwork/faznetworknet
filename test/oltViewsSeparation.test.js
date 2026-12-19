@@ -112,7 +112,9 @@ test('admin.ejs separates OLT Management, ONT Information, and Fiber Topology in
   const adminEjs = (fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8') + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/admin-app.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/css/faz-tokens.css"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app-early.js"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../public/js/admin-app.js"), "utf8"));
   assert.match(adminEjs, /async function renderOntInformationView\(dynamic\)/);
   assert.match(adminEjs, /async function renderFiberTopologyView\(dynamic\)/);
-  assert.match(adminEjs, /id="oltManagementView"/);
+  assert.doesNotMatch(adminEjs, /id="oltManagementView"/);
+  assert.match(adminEjs, /getElementById\('oltDetailPanel'\)/);
+  assert.match(adminEjs, /id="oltCreateWrap"/);
   assert.match(adminEjs, /id="ontInformationView"/);
   assert.match(adminEjs, /id="fiberTopologyView"/);
   for (const id of ['ontFilterOlt', 'ontFilterPon', 'ontFilterStatus', 'ontFilterHealth', 'ontSearch', 'ontTableBody']) {

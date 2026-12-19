@@ -56,5 +56,5 @@ test("OLT Delete confirms and calls DELETE /api/devices/:id", () => {
   assert.ok(adminEjs.includes("function oltDeleteDevice(id)"), "oltDeleteDevice must exist");
   assert.ok(adminEjs.includes("window.confirm('Delete OLT"), "delete must ask for confirmation first");
   assert.ok(adminEjs.includes("'/api/devices/'+encodeURIComponent(id),{method:'DELETE'}"), "delete must call DELETE /api/devices/:id");
-  assert.ok(adminEjs.includes("loadOltManagement('overview')"), "delete must reload the inventory after a successful delete");
+  assert.ok(adminEjs.includes("loadOltManagement('dashboard')"), "delete must reload the inventory after a successful delete");
 });

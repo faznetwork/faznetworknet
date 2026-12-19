@@ -1077,6 +1077,8 @@ CREATE TABLE IF NOT EXISTS network_devices (
   serial_number VARCHAR(160),
   location VARCHAR(240),
   parent_device_id BIGINT REFERENCES network_devices(id) ON DELETE SET NULL,
+  router_id BIGINT,
+  zone_id INTEGER,
   notes TEXT,
   last_seen_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

@@ -28,7 +28,7 @@ const { statusValue: vsolStatusValue } = require('../services/olt/vsol');
 const { logAuditAction, getAdminId, getIpAddress } = require('../utils/auditLogger');
 
 const DEVICE_COLUMNS = `
-  id, tenant_id AS "tenantId", device_type AS "deviceType", name, vendor, model,
+  id, tenant_id AS "tenantId", router_id AS "routerId", device_type AS "deviceType", name, vendor, model,
   host(management_ip) AS "managementIp",
   management_port AS "managementPort",
   management_username AS "managementUsername",
@@ -212,9 +212,10 @@ function deviceForPoll(row) {
   };
 }
 
-async function getLiveSessions() {
+async function getLiveSessions(routerId) {
   try {
-    const result = await mikrotikService.getActiveSessionsSafe();
+    const runtime = routerId == null ? mikrotikService : await mikrotikService.getMikroTikService(routerId);
+    const result = await runtime.getActiveSessionsSafe();
     return Array.isArray(result?.sessions) ? result.sessions : [];
   } catch (error) {
     // A router failure must never break OLT ingest / matching.
@@ -223,8 +224,15 @@ async function getLiveSessions() {
   }
 }
 
-async function loadCustomersForMatch() {
-  const result = await db.query('SELECT ' + CUSTOMER_MATCH_COLUMNS + ' FROM customers ORDER BY id');
+async function loadCustomersForMatch(device, tenantId) {
+  if (!tenantContext.parseValidTenantId(tenantId)) throw new Error('Missing OLT tenant_id.');
+  const result = await db.query(
+    `SELECT ${CUSTOMER_MATCH_COLUMNS} FROM customers
+      WHERE tenant_id=$1 AND ($2::text IS NULL OR router_id=$2::text OR router_id IS NULL)
+        AND (onu_rx_power_source_device_id IS NULL OR onu_rx_power_source_device_id=$3)
+      ORDER BY id`,
+    [tenantId, device.routerId ?? null, device.id]
+  );
   return result.rows;
 }
 
@@ -426,11 +434,12 @@ function overlayInventory(readings, rows) {
 }
 
 // Re-correlate customers against the saved inventory of one OLT.
-async function correlateInventory(deviceId) {
+async function correlateInventory(device) {
+  const deviceId = device.id;
   const rows = await loadLatestInventory(deviceId);
   const onus = rows.map(inventoryRowToOnu);
   const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
-  const cache = await rederiveCustomerCache(deviceId, onus, readingsByOnuId);
+  const cache = await rederiveCustomerCache(device, onus, readingsByOnuId);
   return { rows, onus, cache };
 }
 
@@ -502,7 +511,7 @@ function scheduleBackgroundWebuiRefresh(device, { now = Date.now(), tenantWebuiU
   state.last = now;
   webuiBackground.set(device.id, state);
   refreshFromWebui(device)
-    .then((result) => (result.ok ? correlateInventory(device.id) : null))
+    .then((result) => (result.ok ? correlateInventory(device) : null))
     .catch((error) => console.warn('[OLT] Background Web UI sync failed:', error?.message || error))
     .finally(() => { state.running = false; });
   return true;
@@ -515,24 +524,28 @@ function scheduleBackgroundWebuiRefresh(device, { now = Date.now(), tenantWebuiU
  * reading carries a real RX value, so an offline ONU never wipes the last
  * good optical reading.
  */
-async function rederiveCustomerCache(deviceId, onus, readingsByOnuId) {
-  const customers = await loadCustomersForMatch();
-  const sessions = await getLiveSessions();
+async function rederiveCustomerCache(device, onus, readingsByOnuId) {
+  const deviceId = device.id;
+  const customers = await loadCustomersForMatch(device, device.tenantId);
+  const sessions = await getLiveSessions(device.routerId);
   const result = oltService.matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
   let matched = 0;
   for (const entry of result.matched) {
     const reading = readingsByOnuId.get(entry.onuId) || null;
     if (!reading) continue;
     const rx = reading.rxPowerDbm ?? null;
-    await db.query(
-      `UPDATE customers SET
+    const update = await db.query(
+      `UPDATE customers AS c SET
          onu_mac=$2,
          onu_serial=COALESCE($3, onu_serial),
          olt_pon_port=$4,
          onu_rx_power_dbm=CASE WHEN $5::numeric IS NULL THEN onu_rx_power_dbm ELSE $5::numeric END,
          onu_rx_power_observed_at=CASE WHEN $5::numeric IS NULL THEN onu_rx_power_observed_at ELSE $6::timestamptz END,
          onu_rx_power_source_device_id=$7
-       WHERE id=$1`,
+       FROM network_devices d
+       WHERE c.id=$1 AND c.tenant_id=$8 AND d.id=$7 AND d.tenant_id=c.tenant_id
+         AND (c.onu_rx_power_source_device_id IS NULL OR c.onu_rx_power_source_device_id=d.id)
+         AND (d.router_id IS NULL OR c.router_id IS NULL OR c.router_id=d.router_id::text)`,
       [
         entry.customer.id,
         entry.onuMac,
@@ -540,9 +553,10 @@ async function rederiveCustomerCache(deviceId, onus, readingsByOnuId) {
         entry.ponPort,
         rx,
         reading.observedAt ? new Date(reading.observedAt) : new Date(),
-        deviceId
+        deviceId, device.tenantId
       ]
     );
+    if (update.rowCount === 0) continue;
     matched += 1;
   }
   return {
@@ -791,7 +805,7 @@ async function syncTelemetry(req, res) {
     try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
     const correlated = overlayInventory(normalized, inventoryRows);
     const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
-    const cache = await rederiveCustomerCache(device.id, correlated, readingsByOnuId);
+    const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
     // A successful collector push proves the device is reachable through
     // the RouterOS collector. Record it on the device row so the OLT card
     // shows a real "Inventory last seen" and the stale "Last test: failed —
@@ -945,7 +959,7 @@ async function syncOlt(req, res) {
       const onus = rows.map(inventoryRowToOnu);
       const pruned = onus.length ? await pruneStaleInventory(device.id, onus, { full: false }) : { migrated: 0, removed: 0 };
       const readingsByOnuId = new Map(onus.map((o) => [o.onuId, o]));
-      const cache = await rederiveCustomerCache(device.id, onus, readingsByOnuId);
+      const cache = await rederiveCustomerCache(device, onus, readingsByOnuId);
       const syncMsg = webui.ok
         ? 'Synced from RouterOS collector + OLT Web UI (' + webui.withRx + ' RX readings, ' + webui.learnedMacs + ' learned MACs)'
         : 'Synced from saved RouterOS collector telemetry';
@@ -987,7 +1001,7 @@ async function syncOlt(req, res) {
     try { inventoryRows = await loadLatestInventory(device.id); } catch (_) { inventoryRows = []; }
     const correlated = inventoryRows.length ? inventoryRows.map(inventoryRowToOnu) : normalized;
     const readingsByOnuId = new Map(correlated.map((r) => [r.onuId, r]));
-    const cache = await rederiveCustomerCache(device.id, correlated, readingsByOnuId);
+    const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
     require('../services/oltOutageService').evaluateOltOutages(device.id).catch((err) => {
       console.warn('[OLT Outage] Evaluation warning (sync direct):', err?.message || err);
     });
@@ -1009,14 +1023,15 @@ async function syncOlt(req, res) {
 // GET /api/olt/:id/auto-match — admin only.
 async function autoMatch(req, res) {
   try {
+    const tenantId = requireOltTenantId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
     const device = await loadOltDevice(id);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const rows = await loadLatestInventory(device.id);
     const onus = rows.map(inventoryRowToOnu);
-    const customers = await loadCustomersForMatch();
-    const sessions = await getLiveSessions();
+    const customers = await loadCustomersForMatch(device, tenantId);
+    const sessions = await getLiveSessions(device.routerId);
     const result = oltService.matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
     return res.json({
       success: true,
@@ -1033,9 +1048,17 @@ async function autoMatch(req, res) {
       checkedAt: new Date().toISOString()
     });
   } catch (error) {
+    if (error?.statusCode === 400) return sendError(res, 400, error.message);
     console.error('[OLT auto-match]', error?.message || error);
     return sendError(res, 503, 'OLT auto-match failed: ' + String(error?.message || error).slice(0, 240));
   }
+}
+
+function routerMismatch(res) {
+  return res.status(400).json({
+    success: false, code: 'ROUTER_MISMATCH',
+    message: 'ROUTER_MISMATCH: Customer belongs to a different MikroTik router than this OLT'
+  });
 }
 
 // POST /api/olt/bind — admin only. Binds an observed ONU to a customer.
@@ -1043,6 +1066,7 @@ async function autoMatch(req, res) {
 // The PPPoE secret and the router are never touched.
 async function bindOnu(req, res) {
   try {
+    const tenantId = requireOltTenantId(req);
     const body = req.body || {};
     // The Bind field promises "Customer username or ID". The old parseId
     // guard rejected every alphanumeric username with 400 before the
@@ -1073,12 +1097,16 @@ async function bindOnu(req, res) {
     const customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
     const onuMac = normalizeMac(onuRow.onuMac);
-    await db.query(
-      `UPDATE customers SET
+    // Check both current assignments in the write itself.
+    const update = await db.query(
+      `UPDATE customers AS c SET
          onu_mac=$2, onu_serial=$3, olt_pon_port=$4,
          onu_rx_power_dbm=$5, onu_rx_power_observed_at=$6,
          onu_rx_power_source_device_id=$7
-       WHERE id=$1`,
+       FROM network_devices d
+       WHERE c.id=$1 AND c.tenant_id=$8 AND d.tenant_id=c.tenant_id
+         AND d.id=$7 AND d.device_type='olt'
+         AND (d.router_id IS NULL OR c.router_id IS NULL OR c.router_id=d.router_id::text)`,
       [
         customer.id,
         onuMac,
@@ -1086,9 +1114,10 @@ async function bindOnu(req, res) {
         onuRow.ponPort || null,
         onuRow.rxPowerDbm === null || onuRow.rxPowerDbm === undefined ? null : Number(onuRow.rxPowerDbm),
         onuRow.observedAt || null,
-        onuRow.oltDeviceId
+        onuRow.oltDeviceId, tenantId
       ]
     );
+    if (update.rowCount === 0) return routerMismatch(res);
     await logAuditAction({
       customerId: customer.id,
       adminId: getAdminId(req),
@@ -1107,6 +1136,7 @@ async function bindOnu(req, res) {
       }
     });
   } catch (error) {
+    if (error?.statusCode === 400) return sendError(res, 400, error.message);
     console.error('[OLT bind]', error?.message || error);
     return sendError(res, 503, 'OLT bind failed: ' + String(error?.message || error).slice(0, 240));
   }
@@ -1191,7 +1221,7 @@ async function customerTelemetry(req, res) {
           if (isPrivateIp(device.managementIp)) {
             const webui = await refreshFromWebui(device, { timeoutMs: 5000 });
             if (webui.ok) {
-              await correlateInventory(device.id);
+              await correlateInventory(device);
               refreshed = true;
             }
           } else {
@@ -1205,7 +1235,7 @@ async function customerTelemetry(req, res) {
               await upsertReadings(device.id, poll.readings);
               const normalized = poll.readings.map(normalizeIncomingReading).filter(Boolean);
               const readingsByOnuId = new Map(normalized.map((r) => [r.onuId, r]));
-              await rederiveCustomerCache(device.id, normalized, readingsByOnuId);
+              await rederiveCustomerCache(device, normalized, readingsByOnuId);
               refreshed = true;
             }
           }
@@ -1558,7 +1588,7 @@ async function oltOnuDetail(req, res) {
   }
 }
 
-function hubWrite({ action, confirmWord, run, validate, auditDetails }) {
+function hubWrite({ action, confirmWord, run, validate, checkCustomer, auditDetails }) {
   return async (req, res) => {
     try {
       const device = await loadHubDevice(req, res);
@@ -1575,6 +1605,7 @@ function hubWrite({ action, confirmWord, run, validate, auditDetails }) {
         const problem = validate(body);
         if (problem) return sendError(res, 400, problem);
       }
+      if (checkCustomer && !await checkCustomer(device, body, requireOltTenantId(req))) return routerMismatch(res);
       const result = await hubCall(device, (d, o) => run(d, o, body, onuId));
       await logAuditAction({
         adminId: getAdminId(req),
@@ -1591,6 +1622,7 @@ function hubWrite({ action, confirmWord, run, validate, auditDetails }) {
       });
       return res.json({ success: true, result });
     } catch (error) {
+      if (error?.statusCode === 400) return sendError(res, 400, error.message);
       console.error('[OLT hub write]', error?.message || error);
       // Unsupported V-SOL actions are a clear 501, never a fake success;
       // OLT-rejected/unconfirmed writes surface the real OLT error.
@@ -1615,6 +1647,16 @@ const oltDeregisterOnu = hubWrite({
 });
 const oltSetupOnuPppoe = hubWrite({
   action: 'OLT_ONU_SETUP_PPPOE',
+  async checkCustomer(device, body, tenantId) {
+    if (device.routerId == null) return true;
+    const conflicts = await db.query(
+      `SELECT id FROM customers WHERE tenant_id=$1
+        AND (LOWER(username)=LOWER($2) OR id=$3)
+        AND router_id IS NOT NULL AND router_id <> $4::text LIMIT 1`,
+      [tenantId, String(body.pppoeUsername).trim(), parseId(body.customerId), device.routerId]
+    );
+    return conflicts.rows.length === 0;
+  },
   run: Object.assign((d, o, body, onuId) => vsolWebui.setupOnuPppoe(d, onuId, {
     pppoeUsername: body.pppoeUsername,
     pppoePassword: body.pppoePassword,
@@ -1691,20 +1733,37 @@ function requireOltTenantId(req) {
   return id;
 }
 
+// Legacy POPs may share an OLT. Only a single distinct router is a usable fallback.
+const OLT_ASSIGNMENT_JOINS = `
+  LEFT JOIN (
+    SELECT tenant_id, olt_id, MIN(router_id) AS router_id
+      FROM pops WHERE tenant_id=$1 AND olt_id IS NOT NULL AND router_id IS NOT NULL
+     GROUP BY tenant_id, olt_id HAVING COUNT(DISTINCT router_id)=1
+  ) p ON d.router_id IS NULL AND p.olt_id=d.id AND p.tenant_id=d.tenant_id
+  LEFT JOIN router_devices r ON r.id=COALESCE(d.router_id, p.router_id) AND r.tenant_id=d.tenant_id
+  LEFT JOIN zones z ON z.id=d.zone_id AND z.tenant_id=d.tenant_id`;
+
+const OLT_CUSTOMER_MATCH = `
+  c.tenant_id=i.tenant_id
+  AND (d.router_id IS NULL OR c.router_id IS NULL OR c.router_id=d.router_id::text)
+  AND (c.onu_rx_power_source_device_id IS NULL OR c.onu_rx_power_source_device_id=d.id)
+  AND (
+    (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text)=LOWER(i.onu_mac::text))
+    OR (NULLIF(c.onu_serial, '') IS NOT NULL AND LOWER(c.onu_serial)=LOWER(i.onu_serial))
+  )`;
+
 async function oltOverview(req, res) {
   try {
     const tenantId = requireOltTenantId(req);
     const [oltsRes, invRes, pppoeRes] = await Promise.all([
-      // A device can serve multiple POPs. Return one card and prefer a linked router.
       db.query(
-        `SELECT DISTINCT ON (d.id) d.id, d.tenant_id, d.name, d.vendor, d.model,
+        `SELECT d.id, d.tenant_id, d.name, d.vendor, d.model,
                 host(d.management_ip) AS management_ip, d.management_port,
-                d.last_seen_at, d.last_test_at, d.last_test_status, r.router_name
+                d.last_seen_at, d.last_test_at, d.last_test_status, r.id AS router_id, r.router_name, z.id AS zone_id, z.name AS zone_name
            FROM network_devices d
-           LEFT JOIN pops p ON p.olt_id = d.id AND p.tenant_id = d.tenant_id
-           LEFT JOIN router_devices r ON r.id = p.router_id AND r.tenant_id = d.tenant_id
+           ${OLT_ASSIGNMENT_JOINS}
           WHERE d.tenant_id = $1 AND LOWER(d.device_type) = 'olt'
-          ORDER BY d.id, r.id, p.id`,
+          ORDER BY d.id`,
         [tenantId]
       ),
       db.query(
@@ -1717,13 +1776,10 @@ async function oltOverview(req, res) {
       db.query(
         `SELECT i.olt_device_id, COUNT(DISTINCT c.id)::int AS pppoe_count
            FROM olt_onu_inventory i
+           JOIN network_devices d ON d.id=i.olt_device_id AND d.tenant_id=i.tenant_id AND d.device_type='olt'
            JOIN customers c
              ON c.tenant_id = $1
-            AND c.tenant_id = i.tenant_id
-            AND (
-              (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
-              OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
-            )
+            AND ${OLT_CUSTOMER_MATCH}
           WHERE i.tenant_id = $1
           GROUP BY i.olt_device_id`,
         [tenantId]
@@ -1779,7 +1835,10 @@ async function oltOverview(req, res) {
         management_port: dev.management_port || null,
         connected,
         last_fetched_at: lastFetchedAt,
+        router_id: dev.router_id ?? null,
         router_name: dev.router_name || null,
+        zone_id: dev.zone_id ?? null,
+        zone_name: dev.zone_name || null,
         pppoe_count: pppoeByOlt.get(oltId) || 0,
         total_onus: st.total_onus,
         buckets: st.buckets
@@ -1812,19 +1871,17 @@ async function oltSearch(req, res) {
       ),
       db.query(
         `SELECT i.olt_device_id, d.name AS olt_name, i.pon_port, i.onu_id,
+                r.id AS router_id, r.router_name, z.id AS zone_id, z.name AS zone_name,
                 i.onu_mac::text AS onu_mac, i.onu_serial AS serial,
                 i.status, i.rx_power_dbm,
                 c.username AS pppoe_username, c.full_name AS customer_name,
                 c.static_ip AS ip_address
            FROM olt_onu_inventory i
-           JOIN network_devices d ON d.id = i.olt_device_id AND d.tenant_id = $1
+           JOIN network_devices d ON d.id = i.olt_device_id AND d.tenant_id = $1 AND d.device_type='olt'
+           ${OLT_ASSIGNMENT_JOINS}
            LEFT JOIN customers c
              ON c.tenant_id = $1
-            AND c.tenant_id = i.tenant_id
-            AND (
-              (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
-              OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
-            )
+            AND ${OLT_CUSTOMER_MATCH}
           WHERE i.tenant_id = $1
             AND (
               d.name ILIKE $2
@@ -1850,6 +1907,10 @@ async function oltSearch(req, res) {
       return {
         olt_device_id: oltDeviceId,
         olt_name: r.olt_name || null,
+        router_id: r.router_id ?? null,
+        router_name: r.router_name || null,
+        zone_id: r.zone_id ?? null,
+        zone_name: r.zone_name || null,
         pon_port: r.pon_port || null,
         onu_id: r.onu_id || null,
         onu_mac: r.onu_mac || null,

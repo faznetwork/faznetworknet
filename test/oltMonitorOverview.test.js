@@ -175,7 +175,9 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
     const sub = src.slice(subStart, subEnd);
     const dashIdx = sub.indexOf('href="/admin/olt/dashboard"');
     const overIdx = sub.indexOf('href="/admin/olt/overview"');
-    assert.ok(dashIdx > 0 && overIdx > dashIdx, viewPath + ' must place OLT Dashboard first above Overview & System Info');
+    assert.ok(dashIdx > 0 && overIdx === -1);
+    assert.deepEqual([...sub.matchAll(/href="\/admin\/olt\/([^"]+)"/g)].map(m => m[1]),
+      ['dashboard', 'pon-ports', 'onus', 'alarms', 'topology']);
     assert.ok(sub.includes('data-key="olt_dashboard"'), viewPath + ' must use olt_dashboard locale key');
   }
 
@@ -184,14 +186,24 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
   assert.ok(adminEjs.includes('/js/olt-monitor.js'));
 
   const serverJs = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.ok(serverJs.includes('dashboard|overview|pon-ports|onus|alarms|topology'));
+  const redirect = serverJs.indexOf('app.get("/admin/olt/overview",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin/olt/dashboard"))');
+  assert.ok(redirect >= 0 && redirect < serverJs.indexOf('dashboard|pon-ports|onus|alarms|topology'));
+  for (const control of ['oltRouterFilter', 'oltZoneFilter', 'oltDetailPanel', 'System Info', 'oltGlobalSearch']) {
+    assert.ok(monitorJs.includes(control), control);
+  }
+  for (const script of ['olt-monitor', 'admin-app']) {
+    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-assignments-v2'));
+  }
 
   const adminApp = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
   assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
-  assert.ok(adminApp.includes("if(activeMode==='dashboard'){"));
+  assert.ok(adminApp.includes("onOpenDetail:openOltDetail"));
+  assert.ok(adminApp.includes("void oltHubLoad(device.id,'system')"));
+  assert.ok(!adminApp.includes("navigate('/admin/olt/overview')"));
+  for (const field of ['routerId', 'zoneId']) assert.ok(adminApp.includes('name="' + field + '"'));
 });
 
-test('admin routing restores OLT Dashboard and Overview separately without the 404 fallback', () => {
+test('admin routing canonicalizes legacy OLT links to the dashboard without the 404 fallback', () => {
   const vm = require('node:vm');
   const admin = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
@@ -202,9 +214,7 @@ test('admin routing restores OLT Dashboard and Overview separately without the 4
   assert.ok(monitor >= 0 && monitor < admin.indexOf('<script src="/js/admin-app.js?'));
 
   // Execute the real router, including cleanRoute and the history rewrite on page load.
-  for (const mode of ['dashboard', 'overview']) {
-    const pathname = '/admin/olt/' + mode;
-    assert.ok(admin.includes('href="' + pathname + '"'));
+  for (const pathname of ['/admin/olt/dashboard', '/admin/olt/overview', '/admin/network/olt', '/admin/olt']) {
     const calls = [];
     const content = { style: {}, innerHTML: '' };
     let canonicalUrl;
@@ -222,7 +232,7 @@ test('admin routing restores OLT Dashboard and Overview separately without the 4
     vm.runInNewContext(app.slice(start, end), { window, document });
     window.__fazRestoreAdminRoute();
     assert.doesNotMatch(content.innerHTML, /No admin view is registered for/);
-    assert.deepEqual(calls, [mode]);
-    assert.equal(canonicalUrl, pathname);
+    assert.deepEqual(calls, ['dashboard']);
+    assert.equal(canonicalUrl, '/admin/olt/dashboard');
   }
 });

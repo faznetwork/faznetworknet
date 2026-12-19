@@ -77,7 +77,7 @@ function installDbStub(t, inserts) {
     if (sql.includes("WHERE id=$1 AND device_type='olt'")) {
       return { rows: params[0] === 7 ? [DEVICE_ROW] : [] };
     }
-    if (sql.includes('FROM customers ORDER BY id')) return { rows: [] };
+    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) return { rows: [] };
     return { rows: [] };
   });
   t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
@@ -398,7 +398,7 @@ test('a successful push records last_seen_at and clears the stale test error on 
     calls.push({ sql, params });
     if (sql.includes('INSERT INTO olt_onu_inventory')) return { rows: [], rowCount: 1 };
     if (sql.includes("lower(name)=lower($1)")) return { rows: [DEVICE_ROW] };
-    if (sql.includes('FROM customers ORDER BY id')) return { rows: [] };
+    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) return { rows: [] };
     return { rows: [] };
   });
   t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
@@ -456,8 +456,8 @@ test('audit: one push with multiple readings processes and matches ALL customers
   t.mock.method(db, 'query', async (sql, params = []) => {
     if (sql.includes('INSERT INTO olt_onu_inventory')) { inserts.push(params); return { rows: [], rowCount: 1 }; }
     if (sql.includes('lower(name)=lower($1)')) return { rows: [DEVICE_ROW] };
-    if (sql.includes('FROM customers ORDER BY id')) return { rows: customers };
-    if (sql.includes('UPDATE customers SET')) { updates.push(params); return { rows: [], rowCount: 1 }; }
+    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) return { rows: customers };
+    if (sql.includes('UPDATE customers AS c SET')) { updates.push(params); return { rows: [], rowCount: 1 }; }
     return { rows: [] };
   });
   t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({ sessions: [] }));
