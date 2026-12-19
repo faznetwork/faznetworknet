@@ -1378,15 +1378,46 @@
                         +'</div></div>');
                 }else if(kind==='alarms'){
                     const rows=(d.alarms||[]).slice(0,50);
-                    oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_alarms','Alarms'))+'</div>'
-                        +(rows.length?'<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>'
-                            +rows.map(a=>'<tr><td class="text-nowrap small">'+escapeHtml(a.time||'—')+'</td><td>'+escapeHtml(a.type||'—')+'</td><td>'+escapeHtml(a.level||'—')+'</td><td>'+escapeHtml(a.source||'—')+'</td><td>'+escapeHtml(a.message||'—')+'</td></tr>').join('')
+                    const sevCounts={critical:0,warning:0,info:0};
+                    rows.forEach(a=>{
+                        const lv=String(a.level||a.type||'').toLowerCase();
+                        if(lv.includes('crit')||lv.includes('los')||lv.includes('err')||lv.includes('down'))sevCounts.critical++;
+                        else if(lv.includes('warn')||lv.includes('low'))sevCounts.warning++;
+                        else sevCounts.info++;
+                    });
+                    const sevBadge=(lv)=>{
+                        const s=String(lv||'').toLowerCase();
+                        if(s.includes('crit')||s.includes('los')||s.includes('err')||s.includes('down'))return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">'+escapeHtml(lv||'Critical')+'</span>';
+                        if(s.includes('warn')||s.includes('low'))return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">'+escapeHtml(lv||'Warning')+'</span>';
+                        return '<span class="badge bg-secondary-subtle text-secondary-emphasis border">'+escapeHtml(lv||'Info')+'</span>';
+                    };
+                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white">'
+                        +'<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">'
+                        +'<div class="fw-bold">'+escapeHtml(mt('olt_alarms','Alarms'))+'</div>'
+                        +'<div class="d-flex flex-wrap gap-1.5 small">'
+                        +'<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Critical: '+sevCounts.critical+'</span>'
+                        +'<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Warning: '+sevCounts.warning+'</span>'
+                        +'<span class="badge bg-secondary-subtle text-secondary-emphasis border">Info: '+sevCounts.info+'</span>'
+                        +'</div></div>'
+                        +(rows.length?'<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>'
+                            +rows.map(a=>'<tr><td class="text-nowrap small text-muted">'+escapeHtml(a.time||'—')+'</td><td class="small fw-semibold">'+escapeHtml(a.type||'—')+'</td><td>'+sevBadge(a.level)+'</td><td class="font-monospace small">'+escapeHtml(a.source||'—')+'</td><td class="small">'+escapeHtml(a.message||'—')+'</td></tr>').join('')
                             +'</tbody></table></div>':'<div class="text-muted">'+escapeHtml(mt('olt_no_alarms','No alarms reported.'))+'</div>')+'</div>');
                 }else{
                     const rows=d.ponPorts||[];
-                    oltHubSet(deviceId,'<div class="border rounded p-3"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div>'
-                        +(rows.length?'<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>PON</th><th>Temp</th><th>Voltage</th><th>Bias</th><th>TX dBm</th><th>Link</th></tr></thead><tbody>'
-                            +rows.map(p=>'<tr><td class="font-monospace">'+escapeHtml(p.ponPort)+'</td><td>'+escapeHtml(p.temperatureC!=null?p.temperatureC+' °C':'—')+'</td><td>'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</td><td>'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</td><td>'+escapeHtml(p.txPowerDbm!=null?p.txPowerDbm:'—')+'</td><td>'+escapeHtml(p.linkStatus||'—')+'</td></tr>').join('')
+                    const tempPill=(t)=>{
+                        if(t==null)return '—';
+                        const n=Number(t);
+                        const cls=n>=60?'bg-danger-subtle text-danger':n>=50?'bg-warning-subtle text-warning-emphasis':'bg-light text-dark border';
+                        return '<span class="badge '+cls+'">'+escapeHtml(n+' °C')+'</span>';
+                    };
+                    const linkPill=(st)=>{
+                        const s=String(st||'').toLowerCase();
+                        const up=s==='up'||s==='online'||s==='1';
+                        return '<span class="badge '+(up?'bg-success-subtle text-success border border-success-subtle':'bg-secondary-subtle text-secondary-emphasis border')+'">'+escapeHtml(st||'—')+'</span>';
+                    };
+                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div>'
+                        +(rows.length?'<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>PON</th><th>Temp</th><th>Voltage</th><th>Bias</th><th>TX dBm</th><th>Link</th><th></th></tr></thead><tbody>'
+                            +rows.map(p=>'<tr><td class="font-monospace fw-semibold">'+escapeHtml(p.ponPort)+'</td><td>'+tempPill(p.temperatureC)+'</td><td class="small">'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</td><td class="small">'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</td><td>'+(p.txPowerDbm!=null?'<span class="badge bg-primary-subtle text-primary-emphasis">'+escapeHtml(p.txPowerDbm+' dBm')+'</span>':'—')+'</td><td>'+linkPill(p.linkStatus)+'</td><td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-view-pon="'+escapeHtml(p.ponPort)+'" data-olt-id="'+escapeHtml(String(deviceId))+'">View ONUs</button></td></tr>').join('')
                             +'</tbody></table></div>':'<div class="text-muted">—</div>')
                         +'<hr><div class="fw-bold mb-2">'+escapeHtml(mt('olt_vlans','VLANs'))+'</div>'
                         +'<div id="oltVlanList-'+escapeHtml(String(deviceId))+'"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
@@ -1703,6 +1734,13 @@
                 if(action==='hub-reboot')return void oltHubWrite(id,'reboot',{},{title:mt('olt_reboot','Reboot OLT'),message:mt('olt_reboot_msg','All ONUs will disconnect until the OLT restarts.'),typedWord:'REBOOT',button:actionBtn});
                 return;
             }
+            const viewPonBtn=target.closest('[data-olt-view-pon]');
+            if(viewPonBtn){
+                window.__oltPresetFilter={oltId:String(viewPonBtn.dataset.oltId||''),ponPort:String(viewPonBtn.dataset.oltViewPon||'')};
+                if(window.FazAdminRouter&&typeof window.FazAdminRouter.navigate==='function')window.FazAdminRouter.navigate('/admin/olt/onus');
+                else void loadOltManagement('onts');
+                return;
+            }
             const detailBtn=target.closest('[data-olt-onu-detail]');
             if(detailBtn)return void oltOnuDrawer(detailBtn.dataset.oltId,detailBtn.dataset.oltOnuId,detailBtn.dataset.oltOnuMac,detailBtn.dataset.oltCustomer,detailBtn.dataset.oltCustomerId,detailBtn.dataset.oltCustomerUsername);
             const toggle=target.closest('[data-olt-bind-toggle]');
@@ -1858,13 +1896,13 @@
                 <button class="btn btn-outline-success" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
                 <button class="btn btn-outline-secondary" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
               </div>
-              <div class="d-flex flex-wrap gap-2 mb-3">
-                <span class="badge rounded-pill text-bg-dark fs-6 px-3 py-2">Total ONUs: ${total}</span>
-                <span class="badge rounded-pill text-bg-success fs-6 px-3 py-2">Online: ${online}</span>
-                <span class="badge rounded-pill text-bg-secondary fs-6 px-3 py-2">Offline: ${offline}</span>
-                <span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle fs-6 px-3 py-2">Good: ${goodCount}</span>
-                <span class="badge rounded-pill text-bg-warning text-dark fs-6 px-3 py-2">Warning: ${warnCount}</span>
-                <span class="badge rounded-pill text-bg-danger fs-6 px-3 py-2">Critical / Loss: ${critCount}</span>
+              <div class="d-flex flex-wrap gap-2 mb-3" id="ontTriageChips">
+                <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" data-ont-chip="all">All (${total})</button>
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" data-ont-chip="online">Online (${online})</button>
+                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" data-ont-chip="low_rx">Low RX</button>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" data-ont-chip="high_rx">High RX</button>
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" data-ont-chip="offline">Offline / LOS (${offline})</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-ont-chip="unbound">Unbound (${allOnus.filter(o=>!o.customer).length})</button>
               </div>
               <div class="card border-0 shadow-sm mb-3"><div class="card-body">
                 <div class="row g-2 align-items-end">
@@ -1883,6 +1921,21 @@
               </div></div>
             </section>`;
 
+            const bucketMeta=(rx,st)=>{
+                const key=(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyRxBucket==='function')?window.OltSignalHealth.classifyRxBucket(rx,st):'unknown';
+                const list=(window.OltSignalHealth&&Array.isArray(window.OltSignalHealth.RX_BUCKETS))?window.OltSignalHealth.RX_BUCKETS:[];
+                const found=list.find(b=>b.key===key)||{key,label:key,color:'#94a3b8'};
+                return {key,label:found.label,color:found.color};
+            };
+            let activeChip='all';
+            const preset=window.__oltPresetFilter||null;
+            if(preset){
+                window.__oltPresetFilter=null;
+                const oltEl=document.getElementById('ontFilterOlt');
+                const ponEl=document.getElementById('ontFilterPon');
+                if(oltEl&&preset.oltId)oltEl.value=preset.oltId;
+                if(ponEl&&preset.ponPort)ponEl.value=preset.ponPort;
+            }
             const renderRows=()=>{
                 const fOlt=document.getElementById('ontFilterOlt')?.value||'';
                 const fPon=document.getElementById('ontFilterPon')?.value||'';
@@ -1897,6 +1950,12 @@
                     if(fStatus==='offline'&&st==='online')return false;
                     const h=classify(o.rxPowerDbm,o.status);
                     if(fHealth&&h.tier!==fHealth)return false;
+                    const b=bucketMeta(o.rxPowerDbm,o.status);
+                    if(activeChip==='online'&&st!=='online')return false;
+                    if(activeChip==='offline'&&st==='online')return false;
+                    if(activeChip==='low_rx'&&b.key!=='low_rx')return false;
+                    if(activeChip==='high_rx'&&b.key!=='high_rx')return false;
+                    if(activeChip==='unbound'&&o.customer)return false;
                     if(q){
                         const hay=[o.onuId,o.onuMac,o.ponPort,o.oltDeviceName,o.customer?.fullName,o.customer?.username,o.customer?.id].filter(Boolean).join(' ').toLowerCase();
                         if(!hay.includes(q))return false;
@@ -1917,13 +1976,15 @@
                     const rxText=o.rxPowerDbm!=null?Number(o.rxPowerDbm).toFixed(1)+' dBm':'—';
                     const txText=o.txPowerDbm!=null?Number(o.txPowerDbm).toFixed(1)+' dBm':'—';
                     const seen=o.observedAt?new Date(o.observedAt).toLocaleString():'—';
+                    const bm=bucketMeta(o.rxPowerDbm,o.status);
+                    const rxPill='<span class="badge rounded-pill border text-dark bg-white"><span class="rounded-circle d-inline-block me-1" style="width:7px;height:7px;background:'+bm.color+'"></span>'+esc(rxText)+'</span>';
                     return '<tr>'
                         +'<td class="font-monospace fw-semibold">'+esc(o.onuId||'—')+'<div class="small text-muted fw-normal">'+esc(o.oltDeviceName||'')+'</div></td>'
                         +'<td class="font-monospace">'+esc(o.ponPort||'—')+'</td>'
                         +'<td class="font-monospace small">'+esc(o.onuMac||'—')+'</td>'
                         +'<td>'+custHtml+'</td>'
                         +'<td><span class="badge '+stCls+'">'+esc(oltStatusLabel(o.status))+'</span></td>'
-                        +'<td class="fw-semibold '+esc(h.textClass)+'">'+esc(rxText)+'</td>'
+                        +'<td>'+rxPill+'</td>'
                         +'<td class="text-muted">'+esc(txText)+'</td>'
                         +'<td><span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(h.label)+'</span></td>'
                         +'<td class="small text-muted text-nowrap">'+esc(seen)+'</td>'
@@ -1933,6 +1994,17 @@
                 }).join('');
             };
 
+            document.getElementById('ontTriageChips')?.addEventListener('click',ev=>{
+                const chip=ev.target.closest('[data-ont-chip]');
+                if(!chip)return;
+                activeChip=chip.dataset.ontChip||'all';
+                document.querySelectorAll('#ontTriageChips [data-ont-chip]').forEach(btn=>{
+                    const on=btn===chip;
+                    btn.classList.toggle('btn-dark',on);
+                    btn.classList.toggle('text-white',on);
+                });
+                renderRows();
+            });
             ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
             document.getElementById('ontSearch')?.addEventListener('input',renderRows);
             document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
@@ -1994,10 +2066,13 @@
                     }
                     const splitterBlocks=[...bySplitter.entries()].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([spName,spOnus])=>{
                         const spWorst=worstRxOf(spOnus);
-                        const spH=classify(spWorst,'online');
-                        return '<details open class="border rounded-3 ms-3 my-2 overflow-hidden">'
+                        const spOnline=spOnus.filter(o=>String(o.status||'').toLowerCase()==='online').length;
+                        const spOffline=spOnus.length-spOnline;
+                        const spH=classify(spWorst,spOnline===0&&spOnus.length>0?'offline':'online');
+                        const branchBorder=(spOffline>0||(spWorst!=null&&spWorst<-24))?'border-danger border-start border-4':(spWorst!=null&&spWorst<-19)?'border-warning border-start border-4':'';
+                        return '<details open class="border rounded-3 ms-3 my-2 overflow-hidden '+branchBorder+'">'
                             +'<summary class="px-3 py-2 bg-light d-flex flex-wrap align-items-center justify-content-between gap-2" style="cursor:pointer">'
-                            +'<span><i class="bi bi-box-seam text-success me-2"></i><strong>'+esc(spName)+'</strong> <span class="badge text-bg-light border ms-1">'+spOnus.length+' ONUs</span></span>'
+                            +'<span><i class="bi bi-box-seam text-success me-2"></i><strong>'+esc(spName)+'</strong> <span class="badge text-bg-light border ms-1">'+spOnus.length+' ONUs</span> <span class="badge bg-success-subtle text-success ms-1">'+spOnline+' online</span>'+(spOffline?' <span class="badge bg-danger-subtle text-danger ms-1">'+spOffline+' offline</span>':'')+'</span>'
                             +(spWorst!=null?'<span class="badge '+esc(spH.badgeClass)+'">Worst RX: '+spWorst.toFixed(1)+' dBm</span>':'')
                             +'</summary>'
                             +'<div>'+spOnus.map(renderOnuLeaf).join('')+'</div>'

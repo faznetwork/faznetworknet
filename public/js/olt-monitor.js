@@ -11,6 +11,14 @@
   ];
 
   const chartInstances = new Map();
+  let autoRefreshTimer = null;
+
+  function clearAutoRefresh() {
+    if (autoRefreshTimer) {
+      clearInterval(autoRefreshTimer);
+      autoRefreshTimer = null;
+    }
+  }
 
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -34,6 +42,7 @@
   }
 
   function destroyCharts() {
+    clearAutoRefresh();
     for (const chart of chartInstances.values()) {
       try { chart.destroy(); } catch (_) {}
     }
@@ -119,6 +128,20 @@
         <strong class="text-dark">${Number(b[m.key] || 0)}</strong>
       </div>`).join('');
 
+    const lowCount = Number(b.low_rx || 0);
+    const offCount = Number(b.offline || 0);
+    const highCount = Number(b.high_rx || 0);
+    const totalOnus = Number(dev.total_onus || 0);
+    const issueParts = [];
+    if (lowCount > 0) issueParts.push(`${lowCount} Low RX`);
+    if (offCount > 0) issueParts.push(`${offCount} Offline`);
+    if (highCount > 0) issueParts.push(`${highCount} High RX`);
+    const verdictBadge = totalOnus === 0
+      ? '<span class="badge bg-light text-muted border">Awaiting ONUs</span>'
+      : issueParts.length
+        ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-exclamation-triangle me-1"></i>${esc(issueParts.join(' · '))}</span>`
+        : '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle me-1"></i>All Healthy</span>';
+
     return `
       <div class="col-12 col-md-6 col-xl-4 olt-monitor-col" data-olt-card-id="${esc(dev.id)}" data-olt-search-text="${esc([dev.name, dev.ip_address, dev.vendor, dev.model, dev.router_name, dev.zone_name].filter(Boolean).join(' ').toLowerCase())}">
         <div class="card bg-white border rounded-3 shadow-sm h-100" data-olt-open-detail="${esc(dev.id)}" style="cursor:pointer">
@@ -136,6 +159,7 @@
             <div class="d-flex flex-wrap gap-2 mb-3">
               <span class="badge bg-primary-subtle text-primary text-wrap"><i class="bi bi-router me-1"></i>MikroTik Router · ${esc(dev.router_name || 'Unassigned')}</span>
               <span class="badge bg-light border text-dark text-wrap"><i class="bi bi-geo-alt me-1"></i>Zone · ${esc(dev.zone_name || 'No single zone')}</span>
+              ${verdictBadge}
             </div>
             <div class="d-flex align-items-center gap-3">
               <div class="flex-shrink-0" style="width:120px;height:120px">
@@ -214,6 +238,11 @@
             <div class="small text-primary fw-bold">FIBER OPERATIONS</div>
             <h3 class="mb-0">OLT Dashboard</h3>
           </div>
+          <select id="oltAutoRefreshSelect" class="form-select form-select-sm w-auto" aria-label="Auto refresh">
+            <option value="0">Auto: Off</option>
+            <option value="30">Auto: 30s</option>
+            <option value="60">Auto: 60s</option>
+          </select>
           <button class="btn btn-outline-secondary btn-sm" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
           <button class="btn btn-primary btn-sm" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
           <button class="btn btn-outline-secondary btn-sm" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
@@ -240,6 +269,31 @@
       </section>`;
 
     devices.forEach((dev) => renderDonut(dev.id, dev));
+
+    const autoSel = document.getElementById('oltAutoRefreshSelect');
+    const savedSec = Number(root.sessionStorage?.getItem('olt_auto_refresh_sec') || 0);
+    if (autoSel) {
+      autoSel.value = [30, 60].includes(savedSec) ? String(savedSec) : '0';
+      const applyAutoRefresh = (sec) => {
+        clearAutoRefresh();
+        if (sec > 0) {
+          autoRefreshTimer = setInterval(() => {
+            if (!document.getElementById('oltDashboardSection')) {
+              clearAutoRefresh();
+              return;
+            }
+            if (typeof opts.onRefresh === 'function') opts.onRefresh();
+            else renderOverview(dynamic, opts);
+          }, sec * 1000);
+        }
+      };
+      applyAutoRefresh(Number(autoSel.value || 0));
+      autoSel.addEventListener('change', () => {
+        const sec = Number(autoSel.value || 0);
+        try { root.sessionStorage?.setItem('olt_auto_refresh_sec', String(sec)); } catch (_) {}
+        applyAutoRefresh(sec);
+      });
+    }
 
     const section = document.getElementById('oltDashboardSection');
     const routerFilter = document.getElementById('oltRouterFilter');
