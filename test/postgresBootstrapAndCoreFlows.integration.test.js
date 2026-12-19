@@ -82,12 +82,12 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
   await t.test('3. Legacy/dirty data survival: mixed-case status, Direct/POP customers, and static_ip survive initDB()', async () => {
     await tenantContext.runUnscoped(async () => {
       await db.query(
-        `INSERT INTO tenants (id, name, slug, status)
-         VALUES (1, 'Default ISP', 'default', 'active')
+        `INSERT INTO tenants (id, name, slug, status, owner_email)
+         VALUES (1, 'Default ISP', 'default', 'active', 'owner@example.invalid')
          ON CONFLICT (id) DO NOTHING`
       );
       const routerRes = await db.query(
-        `INSERT INTO router_devices (tenant_id, name, host, api_port, username, password_enc, api_type, is_active)
+        `INSERT INTO router_devices (tenant_id, router_name, host, api_port, username, password_encrypted, api_type, is_active)
          VALUES (1, 'Core-RB4011', '10.255.0.1', 8728, 'api', 'enc', 'native_api', TRUE)
          RETURNING id`
       );
@@ -102,10 +102,10 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       const popId = popRes.rows[0].id;
 
       await db.query(
-        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, pop_id, router_id, static_ip, expiration_date)
+        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, pop_id, router_id, static_ip, expiration_date, connection_date, password, monthly_bill)
          VALUES
-           (1, 'dirty_direct_1', 'Dirty Direct', '01700000001', '10Mbps', '10Mbps', '  Active  ', NULL, NULL, '10.10.10.11', CURRENT_DATE - 2),
-           (1, 'dirty_pop_1', 'Dirty POP', '01700000002', '10Mbps', '10Mbps', 'Disabled', $1, NULL, '10.10.10.12', CURRENT_DATE - 2)`,
+           (1, 'dirty_direct_1', 'Dirty Direct', '01700000001', '10Mbps', '10Mbps', '  Active  ', NULL, NULL, '10.10.10.11', CURRENT_DATE - 2, CURRENT_DATE, 'secret', 500),
+           (1, 'dirty_pop_1', 'Dirty POP', '01700000002', '10Mbps', '10Mbps', 'Disabled', $1, NULL, '10.10.10.12', CURRENT_DATE - 2, CURRENT_DATE, 'secret', 500)`,
         [popId]
       );
     });
@@ -156,7 +156,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       changeSecretProfile: async () => ({}),
       kickActiveUser: async () => ({ kicked: true, count: 1 })
     };
-    st.mock.method(mikrotikService, 'getMikroTikService', async () => stubRouterSvc);
+    const origGetSvc=mikrotikService.getMikroTikService; mikrotikService.getMikroTikService=async () => stubRouterSvc; st.after(()=>{mikrotikService.getMikroTikService=origGetSvc;});
     st.mock.method(mikrotikService, 'fetchExistingSecrets', stubRouterSvc.fetchExistingSecrets);
     st.mock.method(notificationDispatcher, 'dispatchNow', async () => ({ success: true, results: [] }));
     st.mock.method(invoicePdfNotification, 'sendInvoicePdfNotification', async () => ({ sent: false }));
@@ -234,14 +234,14 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
          ON CONFLICT DO NOTHING`
       );
       const custRes = await db.query(
-        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, wallet_balance, expiration_date)
-         VALUES (1, 'wallet_cust_1', 'Wallet Customer', '01722223333', 'Gold-10M', '10Mbps', 'active', 1500.00, '2026-12-01')
+        `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, wallet_balance, expiration_date, connection_date, password, monthly_bill)
+         VALUES (1, 'wallet_cust_1', 'Wallet Customer', '01722223333', 'Gold-10M', '10Mbps', 'active', 1500.00, '2026-12-01', CURRENT_DATE, 'secret', 800)
          RETURNING id`
       );
       customerId = custRes.rows[0].id;
     });
 
-    st.mock.method(mikrotikService, 'getMikroTikService', async () => ({}));
+    const origGetSvc2=mikrotikService.getMikroTikService; mikrotikService.getMikroTikService=async () => ({}); st.after(()=>{mikrotikService.getMikroTikService=origGetSvc2;});
     st.mock.method(renewalService, 'applyRouterRenewal', async () => ({ updated: true }));
 
     const key = 'wallet-renew-pg-int-0001';
