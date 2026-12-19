@@ -175,12 +175,12 @@ async function runBillingExpiration(){
     // Select ALL past-grace customers including already-expired ones: the
     // pppoe_users mirror is never trusted alone, live router state decides.
     const q=await db.query(
-      "SELECT customers.id,customers.tenant_id,customers.username,customers.full_name,customers.package_name,customers.phone,customers.expiration_date,customers.status,customers.billing_expiry_override,customers.wallet_balance,customers.wallet_auto_renew,customers.monthly_bill,customers.email,customers.profile,customers.billing_status,COALESCE(p.router_id,customers.router_id) AS target_router_id,u.profile AS mirror_profile FROM customers LEFT JOIN public.pops p ON p.id=customers.pop_id AND p.tenant_id=customers.tenant_id LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(customers.username) AND u.tenant_id=customers.tenant_id WHERE customers.expiration_date IS NOT NULL AND customers.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int AND LOWER(COALESCE(customers.status,'')) NOT IN ('suspended','inactive','left') ORDER BY customers.expiration_date ASC,customers.id ASC",
+      "SELECT customers.id,customers.tenant_id,customers.username,customers.full_name,customers.package_name,customers.phone,customers.expiration_date,customers.status,customers.billing_expiry_override,customers.wallet_balance,customers.wallet_auto_renew,customers.monthly_bill,customers.email,customers.profile,customers.billing_status,customers.static_ip,COALESCE(p.router_id,customers.router_id) AS target_router_id,u.profile AS mirror_profile FROM customers LEFT JOIN public.pops p ON p.id=customers.pop_id AND p.tenant_id=customers.tenant_id LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(customers.username) AND u.tenant_id=customers.tenant_id WHERE customers.expiration_date IS NOT NULL AND customers.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int AND LOWER(COALESCE(customers.status,'')) NOT IN ('suspended','inactive','left') ORDER BY customers.expiration_date ASC,customers.id ASC",
       [graceDays]
     );
     if(!q.rows.length){
       console.log("[BILLING EXPIRATION] No overdue customers found.");
-      return {checked:0,expired:0,quarantined:0,reconciled_from_drift:0,skipped_override:0,router_unresolved:0,failed:0};
+      return {grace_period_days:graceDays,checked:0,expired:0,quarantined:0,reconciled_from_drift:0,already_quarantined:0,skipped_grace:0,skipped_override:0,router_unresolved:0,secret_not_found:0,failed:0,issues:[]};
     }
 
     const ensuredRouters=new Set();
@@ -214,7 +214,9 @@ async function runBillingExpiration(){
     }catch(routerListError){
       console.error("[BILLING EXPIRATION] Active router list failed:",routerListError.message);
     }
-    let expired=0,failed=0,renewed=0,reconciledFromDrift=0,skippedOverride=0,routerUnresolved=0;
+    let expired=0,failed=0,renewed=0,reconciledFromDrift=0,skippedOverride=0,routerUnresolved=0,alreadyQuarantined=0,secretNotFound=0;
+    const issues=[];
+    const addIssue=(customer,reason,liveSecret)=>{if(issues.length<50)issues.push({username:customer.username,expiration_date:String(customer.expiration_date||"").slice(0,10),status:customer.status,reason,live_profile:liveSecret?String(liveSecret.profile||""):null,live_remote_address:liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||""):null});};
     for(const customer of q.rows){
       try{
         // Opt-in auto-renew from wallet: if the customer opted in and the
@@ -227,6 +229,7 @@ async function runBillingExpiration(){
         const alreadyExpired=String(customer.status||"").trim().toLowerCase()==="expired";
         if(overridden){
           skippedOverride++;
+          addIssue(customer,"billing_expiry_override",null);
           if(alreadyExpired)continue;
         }
         // Live-router reconciliation: resolve router + live secret.
@@ -248,21 +251,25 @@ async function runBillingExpiration(){
               if(snap.index){snapshotKnown=true;resolvedRouterSvc=snap.svc;liveSecret=null;}
             }else{
               routerUnresolved++;
+              addIssue(customer,"router_unresolved",null);
               console.error("[BILLING EXPIRATION] router_unresolved for "+customer.username+": secret found on "+matches.length+" active routers, no target router_id.");
               continue;
             }
           }
           if(snapshotKnown&&!liveSecret){
-            routerUnresolved++;
-            console.error("[BILLING EXPIRATION] router_unresolved for "+customer.username+": no live PPPoE secret on resolved router.");
+            secretNotFound++;
+            addIssue(customer,"secret_not_found",null);
+            console.error("[BILLING EXPIRATION] secret_not_found for "+customer.username+": no live PPPoE secret on resolved router.");
             continue;
           }
           if(snapshotKnown&&liveSecret){
             const liveProfile=String(liveSecret.profile||"").trim().toLowerCase();
             const liveDisabled=liveSecret.disabled===true||String(liveSecret.disabled).trim().toLowerCase()==="true";
-            if(liveProfile===EXPIRED_PROFILE.toLowerCase()&&!liveDisabled){
+            const liveRemote=String(liveSecret.remoteAddress||liveSecret["remote-address"]||"").trim();
+            const hasStaticRemote=liveRemote!==""&&liveRemote!=="0.0.0.0";
+            if(liveProfile===EXPIRED_PROFILE.toLowerCase()&&!liveDisabled&&!hasStaticRemote){
               const mirrorProfile=String(customer.mirror_profile||"").trim().toLowerCase();
-              if(alreadyExpired&&mirrorProfile===EXPIRED_PROFILE.toLowerCase())continue;
+              if(alreadyExpired&&mirrorProfile===EXPIRED_PROFILE.toLowerCase()){alreadyQuarantined++;continue;}
               if(alreadyExpired){
                 await db.query("UPDATE pppoe_users SET profile=$1,status='expired',disabled=FALSE,billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[EXPIRED_PROFILE,customer.username]);
                 reconciledFromDrift++;
@@ -285,6 +292,13 @@ async function runBillingExpiration(){
           // while the expired profile limits the line. Secrets are never
           // disabled here (disabled secrets flood MikroTik logs with
           // repeated authentication failures).
+          const liveRemoteAddress=liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||"").trim():"";
+          if(liveRemoteAddress&&liveRemoteAddress!=="0.0.0.0"){
+            if(!String(customer.static_ip||"").trim()){
+              await db.query("UPDATE customers SET static_ip=$1,updated_at=NOW() WHERE id=$2 AND (static_ip IS NULL OR BTRIM(static_ip)='')",[liveRemoteAddress,customer.id]);
+            }
+            if(typeof routerSvc.setSecretRemoteAddress==="function")await routerSvc.setSecretRemoteAddress(customer.username,"");
+          }
           await routerSvc.toggleSecret(customer.username,false);
           await routerSvc.changeSecretProfile(customer.username,EXPIRED_PROFILE);
           // Do not mark billing expiry complete when RouterOS session removal fails.
@@ -358,12 +372,18 @@ async function runBillingExpiration(){
         expired++;
       }catch(error){
         failed++;
+        addIssue(customer,error.message,null);
         console.error("[BILLING EXPIRATION] Failed for "+customer.username+":",error.message);
       }
     }
 
+    let skippedGrace=0;
+    try{
+      const graceCount=await db.query("SELECT COUNT(*)::int AS count FROM customers WHERE LOWER(COALESCE(status,''))='expired' AND expiration_date IS NOT NULL AND expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int",[graceDays]);
+      skippedGrace=Number(graceCount.rows?.[0]?.count||0);
+    }catch(graceError){console.error("[BILLING EXPIRATION] skipped_grace count failed:",graceError.message);}
     console.log("[BILLING EXPIRATION] Completed. checked="+q.rows.length+" quarantined="+expired+" reconciled_from_drift="+reconciledFromDrift+" skipped_override="+skippedOverride+" router_unresolved="+routerUnresolved+" renewed="+renewed+" failed="+failed+" durationMs="+(Date.now()-startedAt));
-    return {checked:q.rows.length,expired,quarantined:expired,reconciled_from_drift:reconciledFromDrift,skipped_override:skippedOverride,router_unresolved:routerUnresolved,renewed,failed};
+    return {grace_period_days:graceDays,checked:q.rows.length,expired,quarantined:expired,reconciled_from_drift:reconciledFromDrift,already_quarantined:alreadyQuarantined,skipped_grace:skippedGrace,skipped_override:skippedOverride,router_unresolved:routerUnresolved,secret_not_found:secretNotFound,renewed,failed,issues};
   }catch(error){
     console.error("[BILLING EXPIRATION] Worker failed:",error.message);
     return {checked:0,expired:0,failed:1,error:error.message};

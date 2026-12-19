@@ -84,7 +84,7 @@ test("webhookSettingsController.logs enforces strict tenant_id isolation (no || 
 test("all 3 /admin/api-webhooks/* routes are registered in admin-app.js SPA router with fresh cache-buster (no 404 fallback)", () => {
   const adminApp = read("public/js/admin-app.js");
   const adminEjs = read("views/admin.ejs");
-  assert.ok(adminEjs.includes('/js/admin-app.js?v=direct-pop2-20261218'), "views/admin.ejs must load bumped admin-app.js?v=direct-pop2-20261218");
+  assert.ok(adminEjs.includes('/js/admin-app.js?v=sync-expired-20261219'), "views/admin.ejs must load bumped admin-app.js?v=sync-expired-20261219");
 
   const expectedMap = [
     ["/admin/api-webhooks/payment-webhooks", "payments"],

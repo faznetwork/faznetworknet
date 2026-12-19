@@ -7321,6 +7321,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                     <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportAllCustomersCsv()" title="Export customer records to CSV"><i class="bi bi-download me-1"></i>Export</button>
                                     <button type="button" class="btn btn-success btn-add-customer" onclick="showAddCustomerForm()"><i class="bi bi-plus-lg me-1"></i>Add Customer</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="syncExpiredNow(this)" title="Move expired customers to EXPIRED-PROFILE on MikroTik now"><i class="bi bi-hourglass-split me-1"></i>Sync Expired Now</button>
                                     <button type="button" class="btn btn-success btn-sm" title="Push current Billing Panel customers: update existing PPPoE secrets and create missing ones." onclick="syncPanelCustomersToMikroTik(this)"><i class="bi bi-cloud-arrow-up me-1"></i>Sync from Panel</button>
                                     <button type="button" class="btn btn-outline-success btn-sm" onclick="refreshCustomerSection()" title="Refresh customer records" aria-label="Refresh customer records"><i class="bi bi-arrow-clockwise"></i></button>
                                 </div>
@@ -8255,6 +8256,19 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             return run();
         }
         window.syncPanelCustomersToMikroTik=syncPanelCustomersToMikroTik;
+        async function syncExpiredNow(button){
+            const run=async()=>{
+                try{
+                    const data=window.assertJsonOk(await jsonFetch('/api/billing/reconcile-expired',{method:'POST',timeout:180000}));
+                    const issues=(Array.isArray(data.issues)?data.issues:[]).slice(0,20).map(item=>(item.username||'?')+' — '+(item.reason||'')+(item.live_profile?' (live: '+item.live_profile+(item.live_remote_address?', '+item.live_remote_address:'')+')':'')).join('\n');
+                    alert('Sync Expired finished.\nGrace: '+(data.grace_period_days??0)+' day(s) | Checked: '+(data.checked??0)+' | Quarantined: '+(data.quarantined??0)+' | Drift fixed: '+(data.reconciled_from_drift??0)+' | Already quarantined: '+(data.already_quarantined??0)+'\nSkipped grace: '+(data.skipped_grace??0)+' | Override: '+(data.skipped_override??0)+' | Router unresolved: '+(data.router_unresolved??0)+' | Secret not found: '+(data.secret_not_found??0)+' | Failed: '+(data.failed??0)+(issues?'\n\nIssues:\n'+issues:''));
+                    await fetchCustomers();
+                }catch(error){alert('Sync Expired failed: '+(error.message||'Unknown error'));}
+            };
+            if(button&&window.FazDirtySave&&window.FazDirtySave.runAction)return window.FazDirtySave.runAction(button,run,{busyLabel:'Syncing expired…'});
+            return run();
+        }
+        window.syncExpiredNow=syncExpiredNow;
 
         // Customer-facing dates are DD/MM/YYYY; API and date arithmetic use YYYY-MM-DD.
         // Slash dates default to DMY; unambiguous dates are resolved automatically.

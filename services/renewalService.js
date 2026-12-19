@@ -70,9 +70,23 @@ async function calculateExpiry({ durationMonths, currentExpiryDate, now = new Da
   return calculateSameDateExpiry(durationMonths, currentExpiryDate, now);
 }
 
-async function applyRouterRenewal(mikrotikService, username, { password, profile, comment, disabled = false, onMutation = () => {} }) {
+async function applyRouterRenewal(mikrotikService, username, { password, profile, comment, disabled = false, staticIp, onMutation = () => {} }) {
   await mikrotikService.updateSecret(username, { password, profile, comment, disabled });
   onMutation();
+  // Restore a saved static IP cleared during EXPIRED-PROFILE quarantine.
+  let restoreIp = String(staticIp || "").trim();
+  if (!restoreIp) {
+    try {
+      const db = require("../db");
+      const rows = await db.query("SELECT static_ip FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1", [username]);
+      restoreIp = String(rows.rows?.[0]?.static_ip || "").trim();
+    } catch (lookupError) {
+      console.error("[Renewal] static_ip lookup failed for " + username + ":", lookupError.message);
+    }
+  }
+  if (restoreIp && typeof mikrotikService.setSecretRemoteAddress === "function") {
+    await mikrotikService.setSecretRemoteAddress(username, restoreIp);
+  }
   await mikrotikService.kickActiveUser(username);
   return { username, profile, comment };
 }

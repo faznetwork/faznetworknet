@@ -77,3 +77,44 @@ test('changeSecretProfile read-back mismatch throws; no || 1 in billingCron',()=
   const cron=fs.readFileSync(path.join(__dirname,'..','jobs','billingCron.js'),'utf8');
   assert.doesNotMatch(cron,/tenant_id\|\|1/);
 });
+
+test('static-IP expired: remote-address saved to DB, cleared, quarantined, kicked',async t=>{
+  const calls=[];
+  const svc=routerSvc([{name:'drift-user',profile:'45 Mbps',disabled:false,remoteAddress:'10.20.0.45'}],calls);
+  svc.setSecretRemoteAddress=async(u,ip)=>{calls.push(['remote',u,ip]);};
+  const seen=setup(t,{customer:{...base,static_ip:''},routers:{1:svc}});
+  const result=await billingCron.runBillingExpiration();
+  assert.equal(result.failed,0);
+  assert.equal(seen.some(q=>q.sql.includes('SET static_ip=$1')&&q.params[0]==='10.20.0.45'),true);
+  assert.deepEqual(calls,[['remote','drift-user',''],['toggle','drift-user'],['change','drift-user','EXPIRED-PROFILE'],['kick','drift-user']]);
+});
+
+test('EXPIRED-PROFILE but remote-address remains -> drift cleared + kicked',async t=>{
+  const calls=[];
+  const svc=routerSvc([{name:'drift-user',profile:'EXPIRED-PROFILE',disabled:false,remoteAddress:'10.20.0.45'}],calls);
+  svc.setSecretRemoteAddress=async(u,ip)=>{calls.push(['remote',u,ip]);};
+  setup(t,{customer:{...base,static_ip:'10.20.0.45'},routers:{1:svc}});
+  const result=await billingCron.runBillingExpiration();
+  assert.equal(result.failed,0);
+  assert.equal(result.already_quarantined,0);
+  assert.deepEqual(calls.map(c=>c[0]),['remote','toggle','change','kick']);
+});
+
+test('renewal restores saved static IP remote-address',async t=>{
+  const renewalService=require('../services/renewalService');
+  const calls=[];
+  t.mock.method(db,'query',async()=>({rows:[{static_ip:'10.20.0.45'}]}));
+  const svc={updateSecret:async()=>{calls.push('update');},setSecretRemoteAddress:async(u,ip)=>{calls.push(['remote',u,ip]);},kickActiveUser:async()=>{calls.push('kick');}};
+  await renewalService.applyRouterRenewal(svc,'drift-user',{password:'x',profile:'45 Mbps',comment:'EXP'});
+  assert.deepEqual(calls,['update',['remote','drift-user','10.20.0.45'],'kick']);
+});
+
+test('reconcile-expired route is admin-mounted and returns structured counts',()=>{
+  const server=fs.readFileSync(path.join(__dirname,'..','server.js'),'utf8');
+  assert.match(server,/\/api\/billing.*super_admin.*admin.*billingRoutes/);
+  const route=fs.readFileSync(path.join(__dirname,'..','routes','billingRoutes.js'),'utf8');
+  assert.match(route,/reconcile-expired/);
+  assert.doesNotMatch(route,/\|\|\s*1/);
+  const app=fs.readFileSync(path.join(__dirname,'..','public','js','admin-app.js'),'utf8');
+  assert.match(app,/Sync Expired Now/);
+});
