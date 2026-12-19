@@ -1,6 +1,10 @@
 "use strict";
 
 const db = require("../db");
+const tenantContext = require("../services/tenantContext");
+const appSettingsService = require("../services/appSettings");
+const whatsappService = require("../services/whatsappService");
+const emailService = require("../services/emailService");
 const saasTenantService = require("../services/saasTenantService");
 const saasPlanService = require("../services/saasPlanService");
 const { resolveBaseDomain } = require("../middleware/tenantResolver");
@@ -223,9 +227,77 @@ async function checkSlug(req, res) {
   }
 }
 
+async function notifyRootNewSignupRequest(requestRow, req = null) {
+  if (!requestRow) return;
+  return tenantContext.runWithTenant(1, async () => {
+    let settings = {};
+    try {
+      settings = await appSettingsService.getAllSettings();
+    } catch (err) {
+      console.warn("[SaaS] Root signup alert settings unavailable:", err?.message || err);
+    }
+
+    let planName = "Custom / Manual";
+    if (requestRow.plan_id) {
+      try {
+        const plan = await saasPlanService.getPlanById(requestRow.plan_id);
+        if (plan?.name) planName = plan.name;
+      } catch (err) {
+        console.warn("[SaaS] Could not resolve requested plan name for alert:", err?.message || err);
+      }
+    }
+
+    const baseUrl = saasTenantService.resolveSharedAppBaseUrl(req);
+    const reviewUrl = `${baseUrl}/admin/saas/tenants`;
+    const message = [
+      "New ISP SaaS Signup Request",
+      `ISP: ${requestRow.isp_name || "-"}`,
+      `Owner: ${requestRow.owner_name || "-"}`,
+      `Phone: ${requestRow.owner_phone || "N/A"}`,
+      `Email: ${requestRow.owner_email || "-"}`,
+      `Plan: ${planName}`,
+      `Review: ${reviewUrl}`
+    ].join("\n");
+
+    const whatsappTo = String(process.env.ROOT_ADMIN_WHATSAPP || settings.whatsapp_number || "").replace(/\D/g, "");
+    if (whatsappTo) {
+      try {
+        await whatsappService.sendMessage({
+          to: whatsappTo,
+          message,
+          event: "saas_signup_request",
+          tenantId: 1
+        });
+      } catch (err) {
+        console.warn("[SaaS] WhatsApp Root signup alert failed:", err?.message || err);
+      }
+    }
+
+    const adminEmail = String(process.env.ROOT_ADMIN_EMAIL || settings.support_email || settings.admin_email || "").trim();
+    if (adminEmail) {
+      try {
+        await emailService.sendEmail({
+          to: adminEmail,
+          subject: `New ISP Signup Request: ${requestRow.isp_name || requestRow.owner_email || "Workspace"}`,
+          text: message,
+          event: "saas_signup_request",
+          tenantId: 1
+        });
+      } catch (err) {
+        console.warn("[SaaS] Email Root signup alert failed:", err?.message || err);
+      }
+    }
+  });
+}
+
 async function submitSignupRequest(req, res) {
   try {
     const requestRow = await saasPlanService.createSignupRequest(req.body || {});
+    Promise.resolve()
+      .then(() => notifyRootNewSignupRequest(requestRow, req))
+      .catch((notifyErr) => {
+        console.warn("[SaaS] Root signup alert failed:", notifyErr?.message || notifyErr);
+      });
     return res.status(201).json({
       success: true,
       request: requestRow,

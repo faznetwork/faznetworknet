@@ -64,7 +64,7 @@
       [t("billing_days_left", "Days left"), w.daysRemaining ?? "-"]
     ].map(([l, v]) => `<div class="col-6 col-md-3"><div class="card metric h-100"><div class="card-body"><small class="text-secondary">${esc(l)}</small><strong>${esc(v)}</strong></div></div></div>`).join("");
 
-    const planCards = (d.plans || []).filter((p) => !p.is_custom).map((p) => {
+    const planCards = (d.plans || []).filter((p) => !p.is_custom && !p.is_trial).map((p) => {
       const current = Number(d.tenant.planId || 0) === Number(p.id);
       return `<div class="col-md-4"><div class="card h-100 ${current ? "border-success" : ""}"><div class="card-body">
         <h6>${esc(p.name)} ${current ? `<span class="badge bg-success">${esc(t("billing_current", "Current"))}</span>` : ""}</h6>

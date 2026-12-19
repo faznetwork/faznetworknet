@@ -21,7 +21,7 @@ const waLink = waDigits ? ("https://wa.me/" + waDigits) : ("tel:" + safeHelpline
 <head><script>(function(){try{var t=localStorage.getItem("faz-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-bs-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/css/faz-tokens.css?v=darkfix4-20261213"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<meta name="description" content="<%= esc(brandName) %> White-Label ISP Billing &amp; Network Automation SaaS Pricing — customer-based plans starting with a 14-day free trial.">
+<meta name="description" content="<%= esc(brandName) %> White-Label ISP Billing &amp; Network Automation SaaS Pricing — customer-based plans for modern ISPs.">
 <title>ISP SaaS Pricing | <%= esc(brandName) %></title>
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -75,7 +75,11 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
       <h1 class="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight mb-4" data-i18n="saas_pricing_heading">Launch your own ISP billing &amp; network automation panel</h1>
       <p class="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto mb-6" data-i18n="saas_pricing_subtitle">All-in-one cloud platform for MikroTik PPPoE &amp; Hotspot billing, OLT/ONT monitoring, Reseller portal, and Customer Self-Care.</p>
       <div class="flex items-center justify-center mb-8">
-        <a href="#plans" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-bold text-white hover:bg-blue-800 shadow-sm">Start Free Trial</a>
+        <% if (waDigits) { %>
+          <a href="<%= esc(waLink) %>?text=<%= encodeURIComponent('Hi, I would like to request a live demo of the ISP billing & network automation panel.') %>" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-bold text-white hover:bg-blue-800 shadow-sm">Request Live Demo</a>
+        <% } else { %>
+          <a href="#plans" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-bold text-white hover:bg-blue-800 shadow-sm">Request Live Demo</a>
+        <% } %>
       </div>
     </div>
     <div class="saas-marquee-wrapper max-w-6xl mx-auto px-2" aria-label="Platform capabilities">
@@ -109,7 +113,7 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
         <div id="saasPlansGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           <% safePlans.forEach((plan, idx) => {
                const features = Array.isArray(plan.features_json) ? plan.features_json : [];
-               const isFeatured = Boolean(plan.is_trial) || idx === 1;
+               const isFeatured = idx === 1;
                const capLabel = plan.is_custom || plan.max_customers == null
                  ? (Number(plan.min_customers || 0) > 0 ? `${plan.min_customers}+ Customers` : "Unlimited / Custom")
                  : (Number(plan.min_customers || 0) > 0 ? `${plan.min_customers}–${plan.max_customers} Customers` : `Up to ${plan.max_customers} Customers`);
@@ -117,8 +121,8 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
             <div class="plan-card <%= isFeatured ? 'plan-card-featured' : '' %> p-6 flex flex-col justify-between" data-plan-id="<%= plan.id %>">
               <div>
                 <div class="flex items-center justify-between gap-2 mb-3">
-                  <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full <%= plan.is_trial ? 'bg-blue-50 text-blue-700 border border-blue-200' : plan.is_custom ? 'bg-slate-100 text-slate-700 border border-slate-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200' %>">
-                    <%= plan.is_trial ? 'Free Trial' : plan.is_custom ? 'Enterprise' : 'Monthly' %>
+                  <span class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full <%= plan.is_custom ? 'bg-slate-100 text-slate-700 border border-slate-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200' %>">
+                    <%= plan.is_custom ? 'Enterprise' : 'Monthly' %>
                   </span>
                   <span class="text-xs font-semibold text-slate-500"><%= Number(plan.validity_days || 30) %> Days</span>
                 </div>
@@ -128,9 +132,6 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
                   <% if (plan.is_custom && Number(plan.monthly_price || 0) <= 0) { %>
                     <div class="text-2xl font-extrabold text-slate-900" data-i18n="saas_custom_price">Custom Quote</div>
                     <div class="text-xs text-slate-500 mt-1">Tailored customer &amp; router quotas</div>
-                  <% } else if (plan.is_trial && Number(plan.monthly_price || 0) <= 0) { %>
-                    <div class="text-3xl font-extrabold text-slate-900"><span class="taka">৳</span>0<span class="text-sm font-semibold text-slate-500"> / <%= Number(plan.validity_days || 14) %>d</span></div>
-                    <div class="text-xs text-slate-500 mt-1">No card required to start</div>
                   <% } else { %>
                     <div class="text-3xl font-extrabold text-slate-900"><span class="taka">৳</span><%= Number(plan.monthly_price || 0).toLocaleString("en-BD") %><span class="text-sm font-semibold text-slate-500"> / mo</span></div>
                     <div class="text-xs text-slate-500 mt-1">Billed every <%= Number(plan.validity_days || 30) %> days</div>
@@ -148,9 +149,8 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
               <button type="button"
                 class="<%= isFeatured ? 'cta-primary' : 'cta-secondary' %> open-signup-modal"
                 data-plan-id="<%= plan.id %>"
-                data-plan-name="<%= esc(plan.name) %>"
-                data-plan-trial="<%= plan.is_trial ? '1' : '0' %>">
-                <%= plan.is_trial ? 'Start 14-Day Free Trial' : plan.is_custom ? 'Request Custom Plan' : 'Request This Plan' %>
+                data-plan-name="<%= esc(plan.name) %>">
+                <%= plan.is_custom ? 'Request Custom Plan' : 'Request Plan' %>
               </button>
             </div>
           <% }) %>
@@ -160,7 +160,7 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
   </section>
 </main>
 
-<!-- Request Trial / Plan Modal -->
+<!-- Request Plan Modal -->
 <div id="signupModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
   <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 relative">
     <button type="button" id="closeSignupModal" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl font-bold" aria-label="Close">×</button>

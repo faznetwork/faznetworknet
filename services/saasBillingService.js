@@ -90,13 +90,14 @@ async function getTenantAndPlan(tenantId, planId, query) {
   if (tenant.is_root) throw err("Root tenant does not need a subscription.", 400, "ROOT_TENANT");
   let plan = null;
   if (planId) {
-    const p = await query("SELECT * FROM saas_plans WHERE id = $1 AND is_active = TRUE LIMIT 1", [planId]);
+    const p = await query("SELECT * FROM saas_plans WHERE id = $1 AND is_active = TRUE AND is_trial = FALSE LIMIT 1", [planId]);
     plan = p.rows?.[0] || null;
-    if (!plan) throw err("Selected plan is not available.", 404, "PLAN_NOT_FOUND");
+    if (!plan || plan.is_trial) throw err("Selected plan is not available.", 404, "PLAN_NOT_FOUND");
     if (plan.is_custom) throw err("Custom plans are arranged with the platform team.", 400, "CUSTOM_PLAN");
   } else if (tenant.plan_id) {
-    const p = await query("SELECT * FROM saas_plans WHERE id = $1 LIMIT 1", [tenant.plan_id]);
-    plan = p.rows?.[0] || null;
+    const p = await query("SELECT * FROM saas_plans WHERE id = $1 AND is_trial = FALSE LIMIT 1", [tenant.plan_id]);
+    const row = p.rows?.[0] || null;
+    plan = row && !row.is_trial ? row : null;
   }
   if (!plan) {
     // Safe default for legacy tenants with no plan row: renew at current fee.

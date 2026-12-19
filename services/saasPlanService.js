@@ -53,13 +53,16 @@ function validatePlanPayload(input = {}) {
   const minCustomers = Number.parseInt(String(input.min_customers ?? input.minCustomers ?? 0), 10);
   const isCustom = Boolean(input.is_custom ?? input.isCustom ?? false);
   const isTrial = Boolean(input.is_trial ?? input.isTrial ?? false);
+  if (isTrial) {
+    throw Object.assign(new Error("Trial plans are no longer supported."), { statusCode: 400, code: "TRIAL_PLAN_DISABLED" });
+  }
   const rawMax = input.max_customers ?? input.maxCustomers;
   const maxCustomers = (rawMax === null || rawMax === undefined || rawMax === "" || isCustom && Number(rawMax) <= 0)
     ? null
     : Number.parseInt(String(rawMax), 10);
   const maxRouters = Number.parseInt(String(input.max_routers ?? input.maxRouters ?? 5), 10);
   const monthlyPrice = Number(input.monthly_price ?? input.monthlyPrice ?? 0);
-  const validityDays = Number.parseInt(String(input.validity_days ?? input.validityDays ?? (isTrial ? 14 : 30)), 10);
+  const validityDays = Number.parseInt(String(input.validity_days ?? input.validityDays ?? 30), 10);
   const sortOrder = Number.parseInt(String(input.sort_order ?? input.sortOrder ?? 0), 10);
   const isActive = input.is_active === undefined && input.isActive === undefined
     ? true
@@ -104,7 +107,7 @@ function validatePlanPayload(input = {}) {
 
 async function listPlans({ includeInactive = false } = {}, deps = {}) {
   const dbModule = deps.db || db;
-  const where = includeInactive ? "" : "WHERE is_active = TRUE";
+  const where = includeInactive ? "" : "WHERE is_active = TRUE AND is_trial = FALSE";
   const res = await dbModule.query(
     `SELECT * FROM saas_plans ${where} ORDER BY sort_order ASC, id ASC`
   );
@@ -152,7 +155,14 @@ async function updatePlan(id, input = {}, deps = {}) {
   if (!Number.isInteger(planId) || planId < 1) {
     throw Object.assign(new Error("Invalid SaaS plan ID."), { statusCode: 400 });
   }
+  const existing = await getPlanById(planId, deps);
+  if (!existing) {
+    throw Object.assign(new Error("SaaS plan not found."), { statusCode: 404 });
+  }
   const p = validatePlanPayload(input);
+  if (existing.is_trial && p.isActive) {
+    throw Object.assign(new Error("Legacy trial plans cannot be reactivated."), { statusCode: 400, code: "TRIAL_PLAN_DISABLED" });
+  }
   const res = await dbModule.query(
     `UPDATE saas_plans
         SET slug = $2,
@@ -249,7 +259,7 @@ async function createSignupRequest(input = {}, deps = {}) {
   let validPlanId = null;
   if (planId && Number.isInteger(planId) && planId > 0) {
     const plan = await getPlanById(planId, deps);
-    if (!plan || !plan.is_active) {
+    if (!plan || !plan.is_active || plan.is_trial) {
       throw Object.assign(new Error("Selected SaaS plan is not available."), { statusCode: 400 });
     }
     validPlanId = plan.id;
@@ -315,6 +325,17 @@ async function approveSignupRequest(requestId, { actorUserId = null, req = null,
   }
   if (reqRow.status !== "pending") {
     throw Object.assign(new Error(`Signup request is already ${reqRow.status}.`), { statusCode: 409 });
+  }
+  if (overrides.plan_id !== undefined && overrides.plan_id !== null && overrides.plan_id !== "") {
+    const overridePlan = await getPlanById(overrides.plan_id, deps);
+    if (!overridePlan || !overridePlan.is_active || overridePlan.is_trial) {
+      throw Object.assign(new Error("Selected override SaaS plan is not available."), { statusCode: 400 });
+    }
+  } else if (reqRow.plan_is_trial) {
+    throw Object.assign(new Error("Trial plans are no longer available. Select a paid plan before approving."), {
+      statusCode: 400,
+      code: "TRIAL_PLAN_DISABLED"
+    });
   }
 
   const created = await tenantSvc.createAndInviteTenant(

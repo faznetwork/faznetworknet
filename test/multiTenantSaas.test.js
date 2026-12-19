@@ -566,17 +566,17 @@ test("5. Dynamic SaaS Plans CRUD, plan-to-tenant auto-fill, public signup reques
     }
   };
 
-  // 1. Create a 14-day trial plan and a paid tier plan
-  const trialPlan = await saasPlanService.createPlan(
-    { slug: "trial-14d", name: "14-Day Free Trial", name_bn: "১৪ দিনের ফ্রি ট্রায়াল", min_customers: 0, max_customers: 120, max_routers: 2, monthly_price: 0, validity_days: 14, is_trial: true, features: ["PPPoE", "Hotspot", "OLT"] },
+  // 1. Create a paid tier plan
+  const starterPlan = await saasPlanService.createPlan(
+    { slug: "tier-20-120", name: "20-120 Customers", name_bn: "২০-১২০ গ্রাহক", min_customers: 20, max_customers: 120, max_routers: 3, monthly_price: 500, validity_days: 30, is_trial: false, features: ["PPPoE", "Hotspot", "OLT"] },
     { db: mockDb }
   );
-  assert.equal(trialPlan.validity_days, 14);
-  assert.equal(trialPlan.max_customers, 120);
+  assert.equal(starterPlan.validity_days, 30);
+  assert.equal(starterPlan.max_customers, 120);
 
-  // 2. Public ISP submits a signup request selecting the trial plan
+  // 2. Public ISP submits a signup request selecting the paid plan
   const signupReq = await saasPlanService.createSignupRequest(
-    { isp_name: "Starlink BD", desired_slug: "starlinkbd", owner_name: "Tanvir Ahmed", owner_email: "tanvir@starlinkbd.com", owner_phone: "01711000000", plan_id: trialPlan.id },
+    { isp_name: "Starlink BD", desired_slug: "starlinkbd", owner_name: "Tanvir Ahmed", owner_email: "tanvir@starlinkbd.com", owner_phone: "01711000000", plan_id: starterPlan.id },
     { db: mockDb }
   );
   assert.equal(signupReq.status, "pending");
@@ -585,22 +585,22 @@ test("5. Dynamic SaaS Plans CRUD, plan-to-tenant auto-fill, public signup reques
   // 3. Duplicate pending slug is rejected with 409
   await assert.rejects(
     saasPlanService.createSignupRequest(
-      { isp_name: "Other ISP", desired_slug: "starlinkbd", owner_name: "Test", owner_email: "x@y.com", plan_id: trialPlan.id },
+      { isp_name: "Other ISP", desired_slug: "starlinkbd", owner_name: "Test", owner_email: "x@y.com", plan_id: starterPlan.id },
       { db: mockDb }
     ),
     (err) => err.statusCode === 409 && err.code === "SLUG_TAKEN"
   );
 
-  // 4. 1-click Approve & Send Invite auto-fills plan quotas (120 customers, 2 routers, 14 days) and emails owner
+  // 4. 1-click Approve & Send Invite auto-fills plan quotas (120 customers, 3 routers, 30 days) and emails owner
   const approved = await saasPlanService.approveSignupRequest(
     signupReq.id,
     { actorUserId: 1, req: { protocol: "https", headers: { host: "platform.example.com" } } },
     { db: mockDb, emailService: { async sendEmail(m) { emails.push(m); return { success: true }; } } }
   );
   assert.equal(approved.request.status, "approved");
-  assert.equal(approved.tenant.plan_id, trialPlan.id);
+  assert.equal(approved.tenant.plan_id, starterPlan.id);
   assert.equal(approved.tenant.max_customers, 120);
-  assert.equal(approved.tenant.max_routers, 2);
+  assert.equal(approved.tenant.max_routers, 3);
   assert.equal(approved.emailSent, true);
   assert.equal(emails.length, 1);
   assert.equal(emails[0].to, "tanvir@starlinkbd.com");
@@ -677,7 +677,7 @@ test("Phase 2 2-domain homepage split: faznetwork.com is Owner ISP only, isp.faz
   assert.ok(ispHtml.includes("hotspotPurchaseModal"));
 
   const saasHtml = await ejs.renderFile(path.resolve(__dirname, "../views/saas-pricing.ejs"), {
-    plans: [{ id: 1, name: "Trial", monthly_price: 0, validity_days: 14, min_customers: 0, max_customers: 20, max_routers: 2, is_trial: true, is_custom: false, features_json: [] }],
+    plans: [{ id: 1, name: "Starter", monthly_price: 500, validity_days: 30, min_customers: 20, max_customers: 120, max_routers: 3, is_trial: false, is_custom: false, features_json: [] }],
     baseDomain: "faznetwork.com",
     hostMode: "saas_app",
     isRootTenant: true,
@@ -783,4 +783,168 @@ test("shared saas_app login returns 409 disambiguation when username/phone colli
   assert.equal(custRes.statusCode, 409);
   assert.equal(custRes.body.requires_tenant_selection, true);
   assert.equal(custRes.body.tenants.length, 2);
+});
+
+test("BP-08: is_trial plans are rejected in creation, reactivation, signup, approval, and self-service billing", async () => {
+  const saasPlanService = require("../services/saasPlanService");
+  const saasBillingService = require("../services/saasBillingService");
+
+  const legacyTrialPlan = {
+    id: 99,
+    slug: "trial-14d",
+    name: "14-Day Free Trial",
+    monthly_price: 0,
+    validity_days: 14,
+    max_customers: 120,
+    max_routers: 2,
+    is_trial: true,
+    is_custom: false,
+    is_active: false
+  };
+  const mockDb = {
+    async query(sql, params = []) {
+      if (sql.includes("FROM saas_plans WHERE id = $1 AND is_active = TRUE AND is_trial = FALSE")) {
+        return { rows: [] };
+      }
+      if (sql.includes("FROM saas_plans WHERE id = $1 AND is_trial = FALSE")) {
+        return { rows: [] };
+      }
+      if (sql.includes("FROM saas_plans WHERE id = $1")) {
+        return { rows: Number(params[0]) === 99 ? [legacyTrialPlan] : [] };
+      }
+      if (sql.includes("FROM saas_signup_requests WHERE LOWER(desired_slug)")) {
+        return { rows: [] };
+      }
+      if (sql.includes("FROM tenants WHERE LOWER(slug)")) {
+        return { rows: [] };
+      }
+      if (sql.includes("FROM saas_signup_requests r")) {
+        return {
+          rows: [{
+            id: 501,
+            isp_name: "Legacy Trial ISP",
+            desired_slug: "legacy-trial-isp",
+            owner_name: "Owner",
+            owner_email: "owner@legacytrial.com",
+            plan_id: 99,
+            status: "pending",
+            plan_is_trial: true
+          }]
+        };
+      }
+      if (sql.includes("FROM tenants WHERE id = $1")) {
+        return { rows: [{ id: 7, name: "Legacy Tenant", is_root: false, plan_id: 99, plan_name: "Standard", monthly_fee: 500, max_customers: 120, max_routers: 3 }] };
+      }
+      return { rows: [] };
+    },
+    async withTransaction(fn) {
+      return fn({ query: this.query.bind(this) });
+    }
+  };
+
+  await assert.rejects(
+    saasPlanService.createPlan({ slug: "new-trial", name: "Free Trial", monthly_price: 0, is_trial: true }, { db: mockDb }),
+    (err) => err.statusCode === 400 && err.code === "TRIAL_PLAN_DISABLED"
+  );
+
+  await assert.rejects(
+    saasPlanService.updatePlan(99, { slug: "trial-14d", name: "14-Day Free Trial", monthly_price: 0, is_active: true }, { db: mockDb }),
+    (err) => err.statusCode === 400 && err.code === "TRIAL_PLAN_DISABLED"
+  );
+
+  await assert.rejects(
+    saasPlanService.createSignupRequest({ isp_name: "Test ISP", owner_name: "Owner", owner_email: "owner@test.com", plan_id: 99 }, { db: mockDb }),
+    (err) => err.statusCode === 400
+  );
+
+  await assert.rejects(
+    saasPlanService.approveSignupRequest(501, { actorUserId: 1 }, { db: mockDb }),
+    (err) => err.statusCode === 400 && err.code === "TRIAL_PLAN_DISABLED"
+  );
+
+  await assert.rejects(
+    saasBillingService.createInvoice(7, 99, { db: mockDb }),
+    (err) => err.statusCode === 404 && err.code === "PLAN_NOT_FOUND"
+  );
+});
+
+test("submitSignupRequest dispatches non-blocking Root notification and still returns 201 on alert failure", async () => {
+  const saasPlanService = require("../services/saasPlanService");
+  const appSettingsService = require("../services/appSettings");
+  const whatsappService = require("../services/whatsappService");
+  const emailService = require("../services/emailService");
+  const saasTenantController = require("../controllers/saasTenantController");
+
+  const origCreate = saasPlanService.createSignupRequest;
+  const origGetPlan = saasPlanService.getPlanById;
+  const origGetSettings = appSettingsService.getAllSettings;
+  const origSendWa = whatsappService.sendMessage;
+  const origSendEmail = emailService.sendEmail;
+
+  const waCalls = [];
+  const emailCalls = [];
+
+  saasPlanService.createSignupRequest = async (body) => ({
+    id: 88,
+    isp_name: body.isp_name,
+    owner_name: body.owner_name,
+    owner_phone: body.owner_phone,
+    owner_email: body.owner_email,
+    plan_id: 2,
+    status: "pending"
+  });
+  saasPlanService.getPlanById = async () => ({ id: 2, name: "20-120 Customers" });
+  appSettingsService.getAllSettings = async () => ({
+    whatsapp_number: "01711223344",
+    support_email: "root@faznetwork.com"
+  });
+  whatsappService.sendMessage = async (opts) => {
+    waCalls.push(opts);
+    throw new Error("whatsapp down");
+  };
+  emailService.sendEmail = async (opts) => {
+    emailCalls.push(opts);
+    throw new Error("smtp down");
+  };
+
+  try {
+    const res = {
+      statusCode: 200,
+      payload: null,
+      status(c) { this.statusCode = c; return this; },
+      json(b) { this.payload = b; return this; }
+    };
+    await saasTenantController.submitSignupRequest(
+      {
+        protocol: "https",
+        headers: { host: "isp.faznetwork.com" },
+        body: {
+          isp_name: "Alpha Fiber",
+          owner_name: "Karim",
+          owner_phone: "01700000001",
+          owner_email: "karim@alphafiber.net",
+          plan_id: 2
+        }
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.payload.success, true);
+
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(waCalls.length, 1);
+    assert.equal(waCalls[0].tenantId, 1);
+    assert.ok(waCalls[0].message.includes("Alpha Fiber"));
+    assert.ok(waCalls[0].message.includes("/admin/saas/tenants"));
+    assert.equal(emailCalls.length, 1);
+    assert.equal(emailCalls[0].tenantId, 1);
+    assert.equal(emailCalls[0].to, "root@faznetwork.com");
+  } finally {
+    saasPlanService.createSignupRequest = origCreate;
+    saasPlanService.getPlanById = origGetPlan;
+    appSettingsService.getAllSettings = origGetSettings;
+    whatsappService.sendMessage = origSendWa;
+    emailService.sendEmail = origSendEmail;
+  }
 });

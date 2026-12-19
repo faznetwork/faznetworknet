@@ -750,12 +750,16 @@ test("Public ISP subpages never expose /saas-pricing links", () => {
 test("SaaS landing page (saas-pricing) renders single Login CTA and clean SaaS nav without local ISP links", () => {
   const html = render("saas-pricing", {
     plans: [{ id: 1, name: "Starter", monthly_price: 500, validity_days: 30, min_customers: 20, max_customers: 120, max_routers: 5, is_trial: false, is_custom: false, features_json: [] }],
-    baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, hostMode: "saas_app", currentPath: "/"
+    baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, hostMode: "saas_app", currentPath: "/",
+    brandSettings: { company_name: "FAZ NETWORK", whatsapp_number: "01711000000" }
   });
   assert.ok(html.includes('id="landingNav"'), "shared navbar must render");
   assert.ok(html.includes('href="/login"'), "SaaS landing must link unified Login");
   assert.ok(!html.includes('href="/reseller/login"'), "SaaS landing must use single unified Login CTA");
   assert.ok(html.includes('id="saasPlansGrid"'), "SaaS landing must render plans grid");
+  assert.ok(html.includes("Request Live Demo"), "SaaS hero must render Request Live Demo CTA");
+  assert.ok(html.includes("https://wa.me/8801711000000?text="), "Request Live Demo must link to configured WhatsApp");
+  assert.ok(!/free trial|14-day/i.test(html), "SaaS landing must not contain Free Trial or 14-day copy");
   const headerHtml = html.slice(0, html.indexOf("</header>"));
   assert.ok(!headerHtml.includes('href="/packages"'), "SaaS landing navbar must not include local Home Fiber /packages");
   assert.ok(!headerHtml.includes('href="/coverage"'), "SaaS landing navbar must not include local /coverage");
@@ -795,11 +799,13 @@ test("Owner ISP homepage keeps full Quick Links footer while saas_app legal page
   assert.ok(!saasPrivacy.includes("NID photos"), "SaaS privacy policy must not show local fiber NID copy");
 
   const saasTerms = render("terms", { isRootTenant: true, tenantId: 1, hostMode: "saas_app" });
-  assert.ok(saasTerms.includes("14-day free trial"), "SaaS terms must describe SaaS trial and subscription billing");
+  assert.ok(saasTerms.includes("paid monthly or annual subscription plans"), "SaaS terms must describe paid SaaS subscription billing");
+  assert.ok(!/14-day|free trial/i.test(saasTerms), "SaaS terms must not mention free trials");
   assert.ok(!saasTerms.includes("home fiber internet"), "SaaS terms must not show local home fiber copy");
 
   const saasRefund = render("refund", { isRootTenant: true, tenantId: 1, hostMode: "saas_app" });
   assert.ok(saasRefund.includes("before your next billing cycle"), "SaaS refund policy must describe SaaS subscription cancellation");
+  assert.ok(!/14-day|free trial/i.test(saasRefund), "SaaS refund policy must not mention free trials");
   assert.ok(!saasRefund.includes("Send Money"), "SaaS refund policy must not show manual Send Money ISP copy");
 
   const ispRefund = render("refund", { isRootTenant: true, tenantId: 1, hostMode: "isp_site" });

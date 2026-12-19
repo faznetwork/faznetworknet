@@ -4992,7 +4992,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
 
             dynamic.innerHTML =
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">' +
-                '<div><h2 class="h4 fw-bold mb-1"><i class="bi bi-buildings text-primary me-2"></i>Commercial White-Label SaaS Platform</h2><p class="text-muted small mb-0">Manage ISP tenants, customer-based pricing tiers, and incoming 14-day trial / workspace signup requests.</p></div>' +
+                '<div><h2 class="h4 fw-bold mb-1"><i class="bi bi-buildings text-primary me-2"></i>Commercial White-Label SaaS Platform</h2><p class="text-muted small mb-0">Manage ISP tenants, customer-based pricing tiers, and incoming workspace signup requests.</p></div>' +
                 '<div class="d-flex flex-wrap gap-2">' +
                 '<a id="saasPublicPricingLink" href="/saas-pricing" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="bi bi-box-arrow-up-right me-1"></i>Public Pricing Page</a>' +
                 '<button id="saasRefreshBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
@@ -5043,7 +5043,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 '<div class="col-md-2"><label class="form-label small fw-semibold" for="spMaxRouters">Max Routers</label><input id="spMaxRouters" type="number" min="1" class="form-control form-control-sm" value="5"></div>' +
                 '<div class="col-md-2"><label class="form-label small fw-semibold" for="spSort">Sort Order</label><input id="spSort" type="number" class="form-control form-control-sm" value="10"></div>' +
                 '<div class="col-md-4 d-flex align-items-end gap-3 pb-1">' +
-                '<div class="form-check"><input class="form-check-input" type="checkbox" id="spIsTrial"><label class="form-check-label small" for="spIsTrial">Trial</label></div>' +
                 '<div class="form-check"><input class="form-check-input" type="checkbox" id="spIsCustom"><label class="form-check-label small" for="spIsCustom">Custom</label></div>' +
                 '<div class="form-check"><input class="form-check-input" type="checkbox" id="spIsActive" checked><label class="form-check-label small" for="spIsActive">Active</label></div>' +
                 '</div>' +
@@ -5436,7 +5435,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     max_customers: document.getElementById('spMaxCust').value === '' ? null : Number(document.getElementById('spMaxCust').value),
                     max_routers: Number(document.getElementById('spMaxRouters').value || 5),
                     sort_order: Number(document.getElementById('spSort').value || 0),
-                    is_trial: document.getElementById('spIsTrial').checked,
                     is_custom: document.getElementById('spIsCustom').checked,
                     is_active: document.getElementById('spIsActive').checked,
                     features_json: document.getElementById('spFeatures').value
@@ -5501,7 +5499,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('spMaxCust').value = p.max_customers == null ? '' : Number(p.max_customers);
                     document.getElementById('spMaxRouters').value = Number(p.max_routers || 5);
                     document.getElementById('spSort').value = Number(p.sort_order || 0);
-                    document.getElementById('spIsTrial').checked = Boolean(p.is_trial);
                     document.getElementById('spIsCustom').checked = Boolean(p.is_custom);
                     document.getElementById('spIsActive').checked = Boolean(p.is_active);
                     document.getElementById('spFeatures').value = Array.isArray(p.features_json) ? p.features_json.join('\n') : '';

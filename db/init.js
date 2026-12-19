@@ -818,7 +818,6 @@ async function syncMultiTenantSchema() {
         "WhatsApp, SMS & Resend Email Alerts"
       ]);
       const defaultPlans = [
-        ["trial-14d", "14-Day Free Trial", "১৪ দিনের ফ্রি ট্রায়াল", 0, 120, 2, 0, 14, true, false, defaultFeatures, 10],
         ["tier-20-120", "20–120 Customers", "২০–১২০ গ্রাহক", 20, 120, 3, 500, 30, false, false, defaultFeatures, 20],
         ["tier-120-220", "120–220 Customers", "১২০–২২০ গ্রাহক", 120, 220, 5, 700, 30, false, false, defaultFeatures, 30],
         ["tier-220-350", "220–350 Customers", "২২০–৩৫০ গ্রাহক", 220, 350, 8, 1000, 30, false, false, defaultFeatures, 40],
@@ -837,6 +836,7 @@ async function syncMultiTenantSchema() {
         );
       }
     }
+    await db.query("UPDATE saas_plans SET is_active = FALSE, updated_at = NOW() WHERE is_trial = TRUE AND is_active = TRUE");
 
     await db.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL");
     await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_plan_id ON tenants (plan_id)");
