@@ -10,6 +10,7 @@ const telemetryMemoryCache = new Map(); // key: `${tenantId}:${routerId}` -> { a
 const NOC_TELEMETRY_TTL_MS = 4500;
 const nocTelemetryCache = new Map(); // key: `${tenantId}:${routerId}:${iface}` -> { at, payload }
 const nocTelemetryInFlight = new Map(); // key: `${tenantId}:${routerId}:${iface}` -> Promise
+const nocByteCounterCache = new Map(); // key: `${tenantId}:${routerId}:${iface}` -> { at, rxByte, txByte }
 
 const PROTECTED_MGMT_PORTS = new Set([22, 443, 1723, 8291, 8728, 8729, 13231]);
 const PROTECTED_COMMENT_RE = /(?:^|\b)(defconf|faz-system|faz-vpn|faz-temp-forward:)/i;
@@ -472,7 +473,8 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
     throw Object.assign(new Error('Invalid interface name.'), { statusCode: 400, code: 'VALIDATION_ERROR' });
   }
   const defaultIface =
-    interfaces.find(i => i.running && /\b(wan|uplink|isp)\b/i.test(`${i.name} ${i.comment}`))?.name ||
+    interfaces.find(i => i.running && /\b(wan|isp|uplink|pppoe-out)\b/i.test(`${i.name} ${i.comment}`))?.name ||
+    interfaces.find(i => i.running && /^(ether\d+|sfp[^\s]*)$/i.test(i.name))?.name ||
     interfaces.find(i => i.running)?.name ||
     interfaces[0]?.name ||
     'ether1';
@@ -493,8 +495,54 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
       const traffic = typeof runtime.getInterfaceTraffic === 'function'
         ? await runtime.getInterfaceTraffic(selectedIface, { operationTimeoutMs: 8000, handshakeTimeoutMs: 6000 }).catch(() => null)
         : null;
-      const rxBps = Number.isFinite(Number(traffic?.rxBps)) ? Number(traffic.rxBps) : 0;
-      const txBps = Number.isFinite(Number(traffic?.txBps)) ? Number(traffic.txBps) : 0;
+      let rxBps = Number(traffic?.rxBitsPerSecond ?? traffic?.rxBps ?? traffic?.['rx-bits-per-second'] ?? 0);
+      let txBps = Number(traffic?.txBitsPerSecond ?? traffic?.txBps ?? traffic?.['tx-bits-per-second'] ?? 0);
+      if (!Number.isFinite(rxBps) || rxBps < 0) rxBps = 0;
+      if (!Number.isFinite(txBps) || txBps < 0) txBps = 0;
+
+      // Safe read-only delta fallback using /interface/print rx-byte/tx-byte counters if monitor-traffic returned 0/null.
+      let liveInterfaces = interfaces;
+      if ((!rxBps && !txBps) || !liveInterfaces.length) {
+        let ifaceRows = [];
+        if (typeof runtime._withConnection === 'function') {
+          ifaceRows = await runtime._withConnection('interface counters', async (conn) => {
+            const rows = await conn.write('/interface/print');
+            return Array.isArray(rows) ? rows : [];
+          }, undefined, 8000, 6000).catch(() => []);
+        } else if (typeof runtime.getInterfaces === 'function') {
+          ifaceRows = await runtime.getInterfaces().catch(() => []);
+        }
+        if (Array.isArray(ifaceRows) && ifaceRows.length) {
+          if (!liveInterfaces.length) {
+            liveInterfaces = ifaceRows
+              .filter(r => r && r.name && String(r.disabled) !== 'true' && r.disabled !== true)
+              .map(r => ({
+                name: String(r.name).trim(),
+                type: String(r.type || '').trim(),
+                running: String(r.running) === 'true' || r.running === true,
+                comment: String(r.comment || '').trim()
+              }));
+          }
+          const matchedRow = ifaceRows.find(r => String(r?.name || '').trim() === selectedIface);
+          if (matchedRow && !rxBps && !txBps) {
+            const rxByte = Number(matchedRow['rx-byte'] ?? matchedRow.rxByte);
+            const txByte = Number(matchedRow['tx-byte'] ?? matchedRow.txByte);
+            const nowMs = Date.now();
+            const prev = nocByteCounterCache.get(cacheKey);
+            if (Number.isFinite(rxByte) && Number.isFinite(txByte)) {
+              if (prev && nowMs > prev.at && rxByte >= prev.rxByte && txByte >= prev.txByte) {
+                const elapsedSec = (nowMs - prev.at) / 1000;
+                if (elapsedSec >= 0.5) {
+                  rxBps = Math.round(((rxByte - prev.rxByte) * 8) / elapsedSec);
+                  txBps = Math.round(((txByte - prev.txByte) * 8) / elapsedSec);
+                }
+              }
+              nocByteCounterCache.set(cacheKey, { at: nowMs, rxByte, txByte });
+            }
+          }
+        }
+      }
+
       const telemetry = {
         cpu_load: snapshot.cpuLoad ?? 0,
         memory_used_mb: snapshot.usedMemoryMb ?? 0,
@@ -506,7 +554,7 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
         identity: snapshot.identity || router.identity || router.router_name,
         pppoe_active: snapshot.activePppoeSessions ?? 0,
         hotspot_active: snapshot.activeHotspotSessions ?? 0,
-        interfaces,
+        interfaces: liveInterfaces,
         selected_iface: selectedIface,
         rx_bps: rxBps,
         tx_bps: txBps,
@@ -619,5 +667,6 @@ module.exports = {
     telemetryMemoryCache.clear();
     nocTelemetryCache.clear();
     nocTelemetryInFlight.clear();
+    nocByteCounterCache.clear();
   }
 };

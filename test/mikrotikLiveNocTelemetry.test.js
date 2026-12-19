@@ -105,7 +105,7 @@ test('GET /api/devices/:id/live-telemetry caches for 4.5s and deduplicates concu
       };
     },
     async getInterfaceTraffic() {
-      return { rxBps: 25_000_000, txBps: 8_500_000 };
+      return { rxBitsPerSecond: 25_000_000, txBitsPerSecond: 8_500_000 };
     }
   });
 
@@ -177,12 +177,80 @@ test('GET /api/devices/:id/live-telemetry returns graceful offline fallback when
   }
 });
 
-test('MikroTik NOC live telemetry panel and anti-spam polling lifecycle are wired in admin-app.js', () => {
+test('GET /api/devices/:id/live-telemetry computes Mbps from rx-byte/tx-byte delta fallback when monitor-traffic returns 0', async () => {
+  cacheService._clearTelemetryMemoryCache();
+  const origQuery = db.query;
+  const origGetRuntime = mikrotikService.runtimePool.getRuntime;
+  const origNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  let rxBytes = 10_000_000;
+  let txBytes = 2_000_000;
+
+  Date.now = () => fakeNow;
+  db.query = async (sql) => {
+    if (/FROM router_devices/i.test(sql)) {
+      return {
+        rows: [{
+          id: 12,
+          tenant_id: 1,
+          router_name: 'Delta-RB',
+          host: '10.0.0.12',
+          api_port: 8728,
+          api_type: 'native_api',
+          is_active: true,
+          resource_cache_json: { interfaces: [{ name: 'ether2-ISP', type: 'ether', running: true }] },
+          telemetry_json: {}
+        }]
+      };
+    }
+    return { rows: [] };
+  };
+  mikrotikService.runtimePool.getRuntime = async () => ({
+    async getLiveTelemetrySnapshot() {
+      return { cpuLoad: 5, usedMemoryMb: 200, totalMemoryMb: 1000, memoryUsagePercent: 20, uptime: '1d', activePppoeSessions: 10, activeHotspotSessions: 0, checkedAt: new Date(fakeNow).toISOString() };
+    },
+    async getInterfaceTraffic() {
+      return { rxBitsPerSecond: 0, txBitsPerSecond: 0 };
+    },
+    async _withConnection(_label, fn) {
+      return fn({
+        write: async () => [{ name: 'ether2-ISP', type: 'ether', running: 'true', 'rx-byte': String(rxBytes), 'tx-byte': String(txBytes) }]
+      });
+    }
+  });
+
+  try {
+    const first = mkRes();
+    await devicesController.getLiveTelemetry({ tenantId: 1, params: { id: '12' }, query: { iface: 'ether2-ISP', force: '1' } }, first);
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.body.telemetry.rx_mbps, 0);
+
+    fakeNow += 5000;
+    rxBytes += 6_250_000; // +50 Mbit over 5s = 10 Mbps
+    txBytes += 1_250_000; // +10 Mbit over 5s = 2 Mbps
+    const second = mkRes();
+    await devicesController.getLiveTelemetry({ tenantId: 1, params: { id: '12' }, query: { iface: 'ether2-ISP', force: '1' } }, second);
+    assert.equal(second.statusCode, 200);
+    assert.equal(second.body.telemetry.rx_mbps, 10);
+    assert.equal(second.body.telemetry.tx_mbps, 2);
+  } finally {
+    Date.now = origNow;
+    db.query = origQuery;
+    mikrotikService.runtimePool.getRuntime = origGetRuntime;
+    cacheService._clearTelemetryMemoryCache();
+  }
+});
+
+test('MikroTik compact digital live cards and anti-spam polling lifecycle are wired without duplicate graph', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
-  assert.ok(app.includes('id="mkLiveNocPanel"'));
-  assert.ok(app.includes('id="mkNocBandwidthCanvas"'));
-  assert.ok(app.includes('id="mkNocIfaceSelect"'));
-  assert.ok(app.includes('id="mkNocLiveToggle"'));
+  const svc = fs.readFileSync(path.join(__dirname, '..', 'services', 'mikrotikService.js'), 'utf8');
+  assert.ok(svc.includes('"=once="'), 'monitor-traffic must use native_api =once= flag');
+  assert.ok(!app.includes('id="mkLiveNocPanel"'), 'oversized duplicate NOC panel must be removed');
+  assert.ok(!app.includes('id="mkNocBandwidthCanvas"'), 'redundant Chart.js canvas must be removed');
+  assert.ok(app.includes('id="mkGlobalLiveToggle"'));
+  assert.ok(app.includes('data-router-iface='));
+  assert.ok(app.includes('data-mk-rx='));
+  assert.ok(app.includes('data-mk-tx='));
   assert.ok(app.includes('/live-telemetry'));
   assert.ok(app.includes('stopMikrotikLivePolling()'));
   assert.ok(app.includes('visibilitychange'));

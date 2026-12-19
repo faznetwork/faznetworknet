@@ -516,7 +516,7 @@ class MikroTikService {
     return this._withConnection("traffic query for " + name, async (connection) => {
       const rows = await connection.write("/interface/monitor-traffic", [
         "=interface=" + name,
-        "=once=true"
+        "=once="
       ]);
       const traffic = Array.isArray(rows) ? rows[0] : rows;
       if (!traffic || typeof traffic !== "object") {
@@ -556,6 +556,8 @@ class MikroTikService {
         interface: name,
         rxBitsPerSecond,
         txBitsPerSecond,
+        rxBps: rxBitsPerSecond,
+        txBps: txBitsPerSecond,
         rxMbps: Number((rxBitsPerSecond / 1000000).toFixed(3)),
         txMbps: Number((txBitsPerSecond / 1000000).toFixed(3)),
         rxKbps: Number((rxBitsPerSecond / 1000).toFixed(1)),
