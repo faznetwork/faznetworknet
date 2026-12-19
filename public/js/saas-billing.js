@@ -79,6 +79,7 @@
     const mfs = d.checkout.mfsNumbers || {};
     const mfsList = Object.entries(mfs).filter(([, n]) => n)
       .map(([k, n]) => `<li>${esc(k)}: <strong>${esc(n)}</strong></li>`).join("");
+    const hasMfs = Boolean(mfsList);
     const invRows = (d.invoices || []).map((i) =>
       `<tr><td>${esc(i.invoice_number || i.id)}</td><td>${esc(i.plan_name || "-")}</td><td>${esc(i.kind)}</td>
        <td>${cents(i.total_cents)}${Number(i.proration_credit_cents) > 0 ? `<br><small class="text-success">-${cents(i.proration_credit_cents)} ${esc(t("billing_credit", "credit"))}</small>` : ""}</td>
@@ -98,13 +99,16 @@
       <div class="row g-3 mb-3">${planCards}</div>
       <div class="card mb-3" id="mfsCard" style="display:none"><div class="card-body">
         <h5>${esc(t("billing_mfs_title", "Pay by MFS Send Money"))}</h5>
+        <div id="mfsAmountBox" class="alert alert-info py-2 small mb-2" style="display:none"></div>
+        ${hasMfs ? `
         <p class="small text-secondary">${esc(t("billing_mfs_hint", "Send the exact invoice amount, use your workspace slug as the reference, then enter the TrxID."))}
           ${esc(t("billing_mfs_reference", "Reference"))}: <strong>${esc(d.checkout.mfsReference)}</strong></p>
-        <ul class="small">${mfsList || `<li class="text-secondary">${esc(t("billing_mfs_none", "No MFS number configured yet. Contact the platform team."))}</li>`}</ul>
+        <ul class="small">${mfsList}</ul>
         <div class="row g-2 align-items-end">
           <div class="col-md-4"><label class="form-label">TrxID</label><input id="mfsTrx" class="form-control" maxlength="40"></div>
           <div class="col-md-3"><button id="mfsClaimBtn" class="btn btn-primary">${esc(t("billing_verify_trx", "Verify TrxID"))}</button></div>
-        </div>
+        </div>` : `
+        <div id="mfsUnavailableMsg" class="alert alert-secondary mb-0 small">${esc(t("billing_mfs_none", "No MFS receiving number is configured yet. Please contact the platform team to renew your subscription."))}</div>`}
       </div></div>
       <div class="card"><div class="card-body">
         <h5>${esc(t("billing_invoices", "Invoices"))}</h5>
@@ -114,23 +118,56 @@
       </div></div>`;
 
     let mfsPlanId = null;
+    function showMfsAmount(invoiceObj, planName) {
+      const box = document.getElementById("mfsAmountBox");
+      if (!box) return;
+      if (!invoiceObj) { box.style.display = "none"; return; }
+      const creditNote = Number(invoiceObj.proration_credit_cents || 0) > 0
+        ? ` (${esc(t("billing_credit", "credit"))}: -${cents(invoiceObj.proration_credit_cents)})`
+        : "";
+      box.innerHTML = `${esc(t("billing_payable_amount", "Payable amount"))}: <strong>${cents(invoiceObj.total_cents)}</strong>${planName ? ` — ${esc(planName)}` : ""}${creditNote}`;
+      box.style.display = "";
+    }
+    async function openMfsForPlan(planId, preloadedInvoice) {
+      mfsPlanId = Number(planId) || null;
+      const card = document.getElementById("mfsCard");
+      if (card) card.style.display = "";
+      const box = document.getElementById("mfsAmountBox");
+      if (preloadedInvoice) {
+        showMfsAmount(preloadedInvoice, preloadedInvoice.plan_name);
+      } else if (mfsPlanId && box) {
+        box.textContent = t("billing_calculating_amount", "Calculating payable amount...");
+        box.style.display = "";
+        try {
+          const invRes = await api("/api/saas/billing/invoice", { method: "POST", body: JSON.stringify({ planId: mfsPlanId }) });
+          showMfsAmount(invRes.invoice, invRes.invoice?.plan_name);
+        } catch (err) {
+          box.style.display = "none";
+          msg(err.message, false);
+        }
+      }
+      document.getElementById("mfsTrx")?.focus();
+    }
     content.querySelectorAll("[data-pay-plan]").forEach((btn) => btn.addEventListener("click", async () => {
+      const chosenPlanId = Number(btn.dataset.payPlan);
+      if (!d.checkout.pgwEnabled) {
+        await openMfsForPlan(chosenPlanId);
+        return;
+      }
       btn.disabled = true;
       try {
-        const r = await api("/api/saas/billing/checkout", { method: "POST", body: JSON.stringify({ planId: Number(btn.dataset.payPlan) }) });
+        const r = await api("/api/saas/billing/checkout", { method: "POST", body: JSON.stringify({ planId: chosenPlanId }) });
         if (r.checkout_url) { location.href = r.checkout_url; return; }
         msg(r.message || t("billing_payment_success", "Payment received."), true);
         load();
       } catch (e) {
         msg(e.message, false);
-        if (e.data?.code === "ROOT_PGW_DISABLED") document.getElementById("mfsCard").style.display = "";
+        if (e.data?.code === "ROOT_PGW_DISABLED") await openMfsForPlan(chosenPlanId, e.data?.invoice);
         btn.disabled = false;
       }
     }));
-    content.querySelectorAll("[data-mfs-plan]").forEach((btn) => btn.addEventListener("click", () => {
-      mfsPlanId = Number(btn.dataset.mfsPlan);
-      document.getElementById("mfsCard").style.display = "";
-      document.getElementById("mfsTrx").focus();
+    content.querySelectorAll("[data-mfs-plan]").forEach((btn) => btn.addEventListener("click", async () => {
+      await openMfsForPlan(Number(btn.dataset.mfsPlan));
     }));
     document.getElementById("mfsClaimBtn")?.addEventListener("click", async (ev) => {
       ev.target.disabled = true;

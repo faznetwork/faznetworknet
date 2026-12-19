@@ -33,10 +33,17 @@ async function billingMe(req, res) {
   try {
     const tenantId = requireBillingTenantId(req);
     const isRoot = tenantId === 1;
+    if (isRoot && String(req.session?.role || "").trim().toLowerCase() !== "super_admin") {
+      return res.status(403).json({
+        success: false,
+        code: "ROOT_SUPER_ADMIN_ONLY",
+        message: "Platform-wide SaaS billing overview is restricted to SuperAdmin."
+      });
+    }
     const [workspace, plansRes, invoices, settings] = await Promise.all([
       saasTenantService.getTenantWorkspaceStatus(tenantId),
       tenantContext.runUnscoped(() =>
-        db.query("SELECT id, slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json FROM saas_plans WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC")
+        db.query("SELECT id, slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json FROM saas_plans WHERE is_active = TRUE AND is_trial = FALSE ORDER BY sort_order ASC, id ASC")
       ),
       isRoot ? Promise.resolve([]) : billing.listInvoices(tenantId),
       rootSettings()

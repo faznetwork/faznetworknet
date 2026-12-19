@@ -783,6 +783,7 @@
   "entitlement_feature_fup": "FUP ডাটা ক্যাপ",
   "entitlement_feature_api": "API / Webhook",
   "billing_plan": "বিলিং ও প্ল্যান",
+  "subscription_overview": "সাবস্ক্রিপশন ওভারভিউ",
   "billing_current_plan": "বর্তমান প্ল্যান",
   "billing_monthly_fee": "মাসিক ফি",
   "billing_expires": "মেয়াদ শেষ",

@@ -229,7 +229,7 @@
                     <li><a href="/admin/settings/sms-alerts" data-settings-nav="sms"><i class="bi bi-chat-dots me-2"></i><span data-key="sms_alerts">SMS &amp; Alerts</span></a></li>
                     <li><a href="/admin/settings/automation-call" data-settings-nav="automation-call"><i class="bi bi-telephone-outbound me-2"></i><span data-key="automation_call">Automation Call</span></a></li>
                     <li data-rbac-roles="super_admin,tenant_admin"><a href="/admin/audit-logs"><i class="bi bi-journal-text me-2"></i><span data-key="audit_logs">Audit Logs</span></a></li>
-                    <li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li>
+                    <% if (typeof isRootTenant !== 'undefined' && !isRootTenant) { %><li><a href="/admin/billing-plan"><i class="bi bi-credit-card-2-front me-2"></i><span data-key="billing_plan">Billing &amp; Plan</span></a></li><% } %>
                     <% if (isSuperAdmin(typeof shellRole !== "undefined" ? shellRole : "")) { %><li data-rbac-roles="super_admin"><a href="/admin/live-logs"><i class="bi bi-terminal me-2"></i><span data-key="live_server_console">Live Server Console</span></a></li><% } %>
                 </ul>
             </li>
@@ -243,7 +243,8 @@
                     <li><a href="/admin/vpn/port-forwarding"><span data-key="vpn_port_forwarding">VPN Port Forwarding</span></a></li>
                 </ul>
             </li>
-            <li class="menu-item" data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings"></i> <span data-key="saas_tenants">SaaS Tenants</span></a></li><% } %>
+            <li class="menu-item" data-super-admin-only><a href="/admin/saas/tenants"><i class="bi bi-buildings"></i> <span data-key="saas_tenants">SaaS Tenants</span></a></li>
+            <li class="menu-item" data-super-admin-only><a href="/admin/billing-plan"><i class="bi bi-graph-up-arrow"></i> <span data-key="subscription_overview">Subscription Overview</span></a></li><% } %>
         </ul>
 
         <div class="drawer-account">

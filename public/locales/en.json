@@ -783,6 +783,7 @@
   "entitlement_feature_fup": "FUP Data Cap",
   "entitlement_feature_api": "API / Webhooks",
   "billing_plan": "Billing & Plan",
+  "subscription_overview": "Subscription Overview",
   "billing_current_plan": "Current plan",
   "billing_monthly_fee": "Monthly fee",
   "billing_expires": "Expires",

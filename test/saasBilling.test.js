@@ -209,4 +209,88 @@ test("wiring: schema/init/routes/pgw/resolver/vat-return/i18n", () => {
   const bn = JSON.parse(read("public/locales/bn.json"));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.ok(en.billing_plan && bn.billing_plan);
+  assert.ok(en.subscription_overview && bn.subscription_overview);
+});
+
+test("BP-09: GET /api/saas/billing/me denies non-super_admin on root tenant 1 and allows super_admin", async () => {
+  const saasBillingController = require("../controllers/saasBillingController");
+  const billing = require("../services/saasBillingService");
+  const saasTenantService = require("../services/saasTenantService");
+  const appSettings = require("../services/appSettings");
+  const db = require("../db");
+
+  const origOverview = billing.getBillingOverview;
+  const origStatus = saasTenantService.getTenantWorkspaceStatus;
+  const origSettings = appSettings.getAllSettings;
+  const origQuery = db.query;
+
+  billing.getBillingOverview = async () => ({ mrr: 5000, activeTenants: 4, trialTenants: 0, trialConversionPct: 100, overdueInvoices: 0, overdueCents: 0, dunningQueue: [] });
+  saasTenantService.getTenantWorkspaceStatus = async () => ({ planName: "Root", quotas: { customers: {}, routers: {} } });
+  appSettings.getAllSettings = async () => ({});
+  db.query = async () => ({ rows: [{ slug: "root" }] });
+
+  try {
+    const mkRes = () => ({
+      statusCode: 200,
+      headers: {},
+      body: null,
+      set(k, v) { this.headers[k] = v; return this; },
+      status(c) { this.statusCode = c; return this; },
+      json(b) { this.body = b; return this; }
+    });
+
+    const staffRes = mkRes();
+    await saasBillingController.billingMe({ tenantId: 1, session: { role: "staff" } }, staffRes);
+    assert.equal(staffRes.statusCode, 403);
+    assert.equal(staffRes.body.code, "ROOT_SUPER_ADMIN_ONLY");
+    assert.equal(staffRes.body.overview, undefined);
+
+    const adminRes = mkRes();
+    await saasBillingController.billingMe({ tenantId: 1, session: { role: "super_admin" } }, adminRes);
+    assert.equal(adminRes.statusCode, 200);
+    assert.equal(adminRes.body.success, true);
+    assert.equal(adminRes.body.overview.mrr, 5000);
+  } finally {
+    billing.getBillingOverview = origOverview;
+    saasTenantService.getTenantWorkspaceStatus = origStatus;
+    appSettings.getAllSettings = origSettings;
+    db.query = origQuery;
+  }
+});
+
+test("BP-01: Root sidebar shows Subscription Overview under SaaS and hides Billing & Plan under Settings; Tenant Admin keeps Billing & Plan", async () => {
+  const ejs = require("ejs");
+  const path = require("node:path");
+  const renderSidebar = (file, locals) => ejs.renderFile(path.join(__dirname, "..", file), { portalBaseUrl: "https://isp.faznetwork.com", ...locals });
+
+  for (const file of ["views/admin.ejs", "views/partials/admin-shell-open.ejs"]) {
+    const rootHtml = await renderSidebar(file, {
+      isRootTenant: true,
+      currentRole: "super_admin",
+      brandSettings: { company_name: "Test ISP" },
+      title: "Admin"
+    });
+    const settingsBlockRoot = rootHtml.slice(rootHtml.indexOf('id="general-settings-submenu"'), rootHtml.indexOf("</ul>", rootHtml.indexOf('id="general-settings-submenu"')));
+    assert.ok(!settingsBlockRoot.includes('href="/admin/billing-plan"'), `${file} Root Settings must not show Billing & Plan`);
+    assert.ok(rootHtml.includes('data-key="subscription_overview">Subscription Overview</span>'), `${file} Root SaaS nav must show Subscription Overview`);
+
+    const tenantHtml = await renderSidebar(file, {
+      isRootTenant: false,
+      currentRole: "tenant_admin",
+      brandSettings: { company_name: "Tenant ISP" },
+      title: "Admin"
+    });
+    const settingsBlockTenant = tenantHtml.slice(tenantHtml.indexOf('id="general-settings-submenu"'), tenantHtml.indexOf("</ul>", tenantHtml.indexOf('id="general-settings-submenu"')));
+    assert.ok(settingsBlockTenant.includes('href="/admin/billing-plan"'), `${file} Tenant Admin Settings must keep Billing & Plan`);
+    assert.ok(!tenantHtml.includes('data-key="subscription_overview"'), `${file} Tenant Admin must not see Root Subscription Overview`);
+  }
+});
+
+test("BP-02/BP-03/BP-04/BP-05: saas-billing.js preserves selected planId on MFS fallback, skips checkout when PGW disabled, shows amount, and hides TrxID form without MFS numbers", () => {
+  const src = read("public/js/saas-billing.js");
+  assert.ok(src.includes("if (!d.checkout.pgwEnabled) {\n        await openMfsForPlan(chosenPlanId);") || src.includes("if (!d.checkout.pgwEnabled)"), "BP-02: skips checkout when PGW disabled");
+  assert.ok(src.includes("mfsPlanId = Number(planId) || null;"), "BP-03: openMfsForPlan assigns chosen planId to mfsPlanId");
+  assert.ok(src.includes("openMfsForPlan(chosenPlanId, e.data?.invoice)"), "BP-03: ROOT_PGW_DISABLED fallback preserves chosenPlanId");
+  assert.ok(src.includes('id="mfsAmountBox"') && src.includes("/api/saas/billing/invoice"), "BP-04: calculates and displays payable amount in MFS card");
+  assert.ok(src.includes("const hasMfs = Boolean(mfsList);") && src.includes('id="mfsUnavailableMsg"'), "BP-05: hides MFS claim UI when no MFS number is configured");
 });

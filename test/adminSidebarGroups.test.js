@@ -19,7 +19,7 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
   assert.ok(sb.includes('id="olt-management-submenu"'),file+" OLT submenu id");
   assert.ok(sb.includes('id="general-settings-submenu"'),file+" settings submenu id");
   const hrefs=[...sb.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
-  const dupes=hrefs.filter((h,i)=>hrefs.indexOf(h)!==i);assert.deepEqual(dupes,["/admin/account/manage"],file+" only Users/Manage duplicate href");
+  const dupes=hrefs.filter((h,i)=>hrefs.indexOf(h)!==i);assert.deepEqual(dupes,["/admin/account/manage","/admin/billing-plan"],file+" only expected duplicate hrefs");
  }
  const en=JSON.parse(read("public/locales/en.json")),bn=JSON.parse(read("public/locales/bn.json"));
  for(const k of ["menu_customers","payments","menu_accounts","menu_network","olt_management","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"]){
