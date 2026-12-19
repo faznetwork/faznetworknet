@@ -170,9 +170,8 @@
             olt: {
                 eyebrow: 'Device List',
                 title: 'OLT Management',
-                sidebarHref: '/admin/devices/olts',
+                sidebarHref: '/admin/olt/dashboard',
                 items: [
-                    { href: '/admin/devices/olts', icon: 'bi-hdd-network', key: 'olt_devices', label: 'OLT Devices' },
                     { href: '/admin/olt/dashboard', icon: 'bi-grid-1x2', key: 'olt_dashboard', label: 'OLT Dashboard' },
                     { href: '/admin/olt/pon-ports', icon: 'bi-diagram-2', key: 'olt_pon_ports', label: 'PON Ports' },
                     { href: '/admin/olt/onus', icon: 'bi-hdd-stack', key: 'olt_onu_list', label: 'ONU / ONT List' },
