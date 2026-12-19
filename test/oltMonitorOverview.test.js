@@ -191,3 +191,39 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
   assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
   assert.ok(adminApp.includes("if(activeMode==='dashboard'){"));
 });
+
+test('admin routing restores OLT Dashboard and Overview separately without the 404 fallback', () => {
+  const vm = require('node:vm');
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
+  const start = app.indexOf('(function installPersistentAdminRouting()');
+  const end = app.indexOf('function initializeAdminRuntime()', start);
+  assert.ok(start >= 0 && end > start);
+  const monitor = admin.indexOf('<script src="/js/olt-monitor.js?');
+  assert.ok(monitor >= 0 && monitor < admin.indexOf('<script src="/js/admin-app.js?'));
+
+  // Execute the real router, including cleanRoute and the history rewrite on page load.
+  for (const mode of ['dashboard', 'overview']) {
+    const pathname = '/admin/olt/' + mode;
+    assert.ok(admin.includes('href="' + pathname + '"'));
+    const calls = [];
+    const content = { style: {}, innerHTML: '' };
+    let canonicalUrl;
+    const window = {
+      location: { pathname, search: '' },
+      history: { replaceState(_state, _title, url) { canonicalUrl = url; } },
+      addEventListener() {},
+      loadOltManagement(selected) { calls.push(selected); }
+    };
+    const document = {
+      documentElement: { classList: { remove() {} } },
+      getElementById: id => id === 'dynamicPageContent' ? content : null,
+      querySelectorAll: () => []
+    };
+    vm.runInNewContext(app.slice(start, end), { window, document });
+    window.__fazRestoreAdminRoute();
+    assert.doesNotMatch(content.innerHTML, /No admin view is registered for/);
+    assert.deepEqual(calls, [mode]);
+    assert.equal(canonicalUrl, pathname);
+  }
+});
