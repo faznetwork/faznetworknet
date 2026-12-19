@@ -54,6 +54,12 @@ footer{background:#0b1120;color:#cbd5e1}
 footer a{color:#cbd5e1}
 footer a:hover{color:#ffffff}
 footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-offset:3px}
+.saas-marquee-wrapper{overflow:hidden;width:100%;-webkit-mask-image:linear-gradient(to right,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(to right,transparent,#000 8%,#000 92%,transparent)}
+.saas-marquee-track{display:flex;align-items:center;gap:12px;width:max-content;animation:saasMarqueeScroll 34s linear infinite;will-change:transform}
+.saas-marquee-wrapper:hover .saas-marquee-track{animation-play-state:paused}
+.saas-marquee-pill{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;padding:8px 14px;border-radius:9999px;background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 2px 8px rgba(15,23,42,.04);font-size:12px;font-weight:600;color:#334155}
+@keyframes saasMarqueeScroll{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(-50%,0,0)}}
+@media(prefers-reduced-motion:reduce){.saas-marquee-track{animation:none;flex-wrap:wrap;justify-content:center;width:auto}.saas-marquee-dup{display:none}}
 </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -62,20 +68,33 @@ footer #supportBtnFooter{color:#38bdf8;text-decoration:underline;text-underline-
 (function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
 </script>
 
-<main class="flex-1">
-  <section class="bg-white border-b border-slate-200 py-14 sm:py-16">
+<main class="flex-1 overflow-x-hidden">
+  <section class="bg-gradient-to-b from-blue-50/70 via-white to-slate-50/70 border-b border-slate-200 py-14 sm:py-16 overflow-hidden">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 text-center">
       <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-extrabold uppercase tracking-wider mb-4" data-i18n="saas_pricing_badge">White-Label ISP Cloud SaaS</div>
       <h1 class="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight mb-4" data-i18n="saas_pricing_heading">Launch your own ISP billing &amp; network automation panel</h1>
       <p class="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto mb-6" data-i18n="saas_pricing_subtitle">All-in-one cloud platform for MikroTik PPPoE &amp; Hotspot billing, OLT/ONT monitoring, Reseller portal, and Customer Self-Care.</p>
-      <div class="flex items-center justify-center mb-6">
-        <a href="#plans" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-bold text-white hover:bg-blue-800">Start Free Trial</a>
+      <div class="flex items-center justify-center mb-8">
+        <a href="#plans" class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-bold text-white hover:bg-blue-800 shadow-sm">Start Free Trial</a>
       </div>
-      <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-slate-600">
-        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">PPPoE + Hotspot Automation</span>
-        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">OLT / ONT &amp; Fiber Topology</span>
-        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">bKash / SSLCommerz / aamarpay</span>
-        <span class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200">Multi-Tenant Isolation</span>
+    </div>
+    <div class="saas-marquee-wrapper max-w-6xl mx-auto px-2" aria-label="Platform capabilities">
+      <div class="saas-marquee-track">
+        <% const heroStickers = [
+          { label: "PPPoE & Hotspot Automation", color: "#2563eb", svg: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>' },
+          { label: "OLT / ONT & Fiber Monitor", color: "#059669", svg: '<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/>' },
+          { label: "bKash / SSLCommerz / aamarPay", color: "#db2777", svg: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>' },
+          { label: "Reseller Portal & Ledger", color: "#7c3aed", svg: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+          { label: "WhatsApp & SMS Alerts", color: "#16a34a", svg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>' },
+          { label: "Customer Self-Care", color: "#0284c7", svg: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>' },
+          { label: "Multi-Tenant Cloud Isolation", color: "#ea580c", svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' }
+        ]; %>
+        <% heroStickers.forEach((s) => { %>
+          <span class="saas-marquee-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="<%= s.color %>" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><%- s.svg %></svg><span><%= s.label %></span></span>
+        <% }); %>
+        <% heroStickers.forEach((s) => { %>
+          <span class="saas-marquee-pill saas-marquee-dup" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="<%= s.color %>" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><%- s.svg %></svg><span><%= s.label %></span></span>
+        <% }); %>
       </div>
     </div>
   </section>

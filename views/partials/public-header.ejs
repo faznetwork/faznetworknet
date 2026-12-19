@@ -13,19 +13,23 @@ const safeHelpline=String(brand.support_phone||(typeof helpline!=="undefined"?he
 const safeBtrc=String(brand.btrc_license_number||"");
 const copyrightText=String(brand.footer_copyright||"© {year} {company_name}. All Rights Reserved.").replace(/\{year\}/g,String(new Date().getFullYear())).replace(/\{company_name\}/g,brandName);
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const isSaasApp=typeof hostMode!=="undefined"&&hostMode==="saas_app";
 %>
 <style>
 @media(max-width:768px){
   header .brand-logo-img{height:44px!important;max-width:96px}
   header .brand-name-text{font-size:17px;white-space:nowrap}
   #landingCtas .online-payment-cta,#landingCtas #customerLoginBtn{display:none!important}
+  header.saas-header #landingCtas{margin-left:auto;order:2}
+  header.saas-header #mobileNavToggle{margin-left:0;order:3}
+  header.saas-header #landingCtas #customerLoginBtn{display:inline-flex!important}
   #landingCtas select{max-width:92px;padding:6px 8px!important}
   header.mobile-nav-open #landingNav{display:flex;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px 16px 14px;background:#fff;border-bottom:1px solid #e2e8f0;z-index:50}
   header.mobile-nav-open #landingNav a{padding:11px 4px;width:100%}
 }
 @media(min-width:769px){.mobile-drawer-only{display:none!important}}
 </style>
-<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur<%= isSaasApp ? ' saas-header' : '' %>">
   <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 lg:px-8">
     <a href="/" class="brand-word brand-lockup text-2xl font-black tracking-tight flex items-center gap-2<% if (brand.logo_url) { %> brand-has-logo<% } %>"><% if (brand.logo_url) { %><img src="<%= esc(brand.logo_url) %>" alt="" class="brand-logo-img" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><span class="brand-initials" aria-hidden="true" style="display:<%= brand.logo_url ? 'none' : 'inline-flex' %>;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:#dbeafe;color:#1d4ed8;font-size:15px;font-weight:900"><%= esc(brandInitials) %></span><span class="brand-name-text"><%= esc(brandName) %></span></a>
     <button id="mobileNavToggle" type="button" class="ml-auto inline-flex items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 md:hidden" aria-label="Open menu" aria-expanded="false" aria-controls="landingNav"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
@@ -45,10 +49,10 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
       <% } %>
     </nav>
     <div id="landingCtas" class="flex items-center gap-2">
-      <% if (typeof langSelectId !== "undefined" && langSelectId === "saasLangSelect") { %><select id="saasLangSelect" aria-label="Language" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold bg-white text-slate-800">
+      <% if (!isSaasApp && typeof langSelectId !== "undefined" && langSelectId === "saasLangSelect") { %><select id="saasLangSelect" aria-label="Language" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold bg-white text-slate-800">
         <option value="en">English</option>
         <option value="bn">বাংলা</option>
-      </select><% } else if (typeof langSelectId !== "undefined" && langSelectId === "langSelect") { %><select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><% } %>
+      </select><% } else if (!isSaasApp && typeof langSelectId !== "undefined" && langSelectId === "langSelect") { %><select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><% } %>
       <% if (typeof hostMode !== "undefined" && hostMode === "saas_app") { %>
       <a href="/login" id="customerLoginBtn" class="rounded-xl px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Login</a>
       <% } else { %>

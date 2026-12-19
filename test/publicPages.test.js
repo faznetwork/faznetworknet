@@ -759,9 +759,23 @@ test("SaaS landing page (saas-pricing) renders single Login CTA and clean SaaS n
   const headerHtml = html.slice(0, html.indexOf("</header>"));
   assert.ok(!headerHtml.includes('href="/packages"'), "SaaS landing navbar must not include local Home Fiber /packages");
   assert.ok(!headerHtml.includes('href="/coverage"'), "SaaS landing navbar must not include local /coverage");
+  assert.ok(!headerHtml.includes('id="saasLangSelect"'), "SaaS landing header must not render language switcher");
+  assert.ok(headerHtml.includes("saas-header"), "SaaS header must apply mobile Login + hamburger alignment");
   assert.ok(html.includes('id="mobileNavToggle"'), "mobile hamburger must render");
-  assert.ok(html.includes('id="saasLangSelect"'), "English/বাংলা toggle stays integrated in the header");
+  assert.ok(html.includes('class="saas-marquee-track"'), "SaaS hero must render smooth CSS icon-sticker marquee");
+  for (const label of [
+    "PPPoE &amp; Hotspot Automation",
+    "OLT / ONT &amp; Fiber Monitor",
+    "bKash / SSLCommerz / aamarPay",
+    "Reseller Portal &amp; Ledger",
+    "WhatsApp &amp; SMS Alerts",
+    "Customer Self-Care",
+    "Multi-Tenant Cloud Isolation"
+  ]) {
+    assert.ok(html.includes(label), "SaaS hero marquee must include: " + label);
+  }
   const footerHtml = html.slice(html.indexOf("<footer"));
+  assert.ok(footerHtml.includes('id="saasLangSelect"'), "English/বাংলা toggle must render in SaaS footer corner");
   assert.ok(footerHtml.includes("Platform") && footerHtml.includes("Legal"), "minimal 3-column SaaS footer must render");
   assert.ok(footerHtml.includes('href="/#plans"'), "SaaS footer must link Plans");
   assert.ok(footerHtml.includes('href="/login"'), "SaaS footer must link Login");
