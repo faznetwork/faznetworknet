@@ -117,7 +117,7 @@ test("billing cron includes a customer on the exact Dhaka expiry date and confir
     const {runBillingExpiration}=require("../jobs/billingCron");
     const result=await runBillingExpiration();
     const expiryQuery=calls.find(x=>x.sql.includes("FROM customers")&&x.sql.includes("billing_expiry_override"));
-    assert.ok(expiryQuery.sql.includes("expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $2::int"));
+    assert.ok(expiryQuery.sql.includes("expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int"));
     assert.equal(kickedUsername,"expiry-day-user");
     assert.equal(result.expired,1);
     assert.equal(result.failed,0);

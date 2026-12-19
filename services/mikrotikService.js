@@ -2567,7 +2567,11 @@ class MikroTikService {
       const secret=await this._findSecret(connection,name);
       const cmdArray=["/ppp/secret/set","=.id="+secret[".id"],"=profile="+profile];
       await connection.write(cmdArray);
-      return {username:name,profile};
+      const verified=await this._findSecret(connection,name);
+      if(this._str(verified.profile).trim().toLowerCase()!==profile.toLowerCase()){
+        throw new Error("RouterOS profile read-back mismatch for "+name+": expected "+profile+", found "+(this._str(verified.profile).trim()||"(empty)")+".");
+      }
+      return {username:name,profile,verified:true};
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
   }
   async removeFupQueue(username, options) {
@@ -3509,7 +3513,7 @@ const mikrotikService = new Proxy(canonicalRuntime, {
     if (property === 'getActiveSessions' || property === 'getAllActiveSessions') return getAllActiveSessions;
     if (property === 'getAllActiveSessionsWithStatus') return getAllActiveSessionsWithStatus;
     if (property === 'resolveActiveRouter') return resolveActiveRouter;
-    if (property === 'getMikroTikService') return getMikroTikService;
+    if (property === 'getMikroTikService') return Object.prototype.hasOwnProperty.call(target, property) ? target[property].bind(target) : getMikroTikService;
     if (property === 'runtimePool') return runtimePool;
     if (property === 'MikroTikService') return MikroTikService;
     const value = Reflect.get(target, property, receiver);
