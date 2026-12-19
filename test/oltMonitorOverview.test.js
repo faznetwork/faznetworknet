@@ -330,6 +330,8 @@ test('3-zone Device List workspace renders right-side context rail for OLT and M
 
   assert.ok(admin.includes('id="adminWorkspaceShell"'));
   assert.ok(admin.includes('id="deviceContextRightRail"'));
+  assert.ok(admin.indexOf('id="deviceContextRightRail"') < admin.indexOf('id="dynamicPageContent"'),
+    '#deviceContextRightRail must sit outside #dynamicPageContent so dynamic.innerHTML never wipes it');
   assert.ok(css.includes('.device-context-rail-link.active'));
   assert.ok(!admin.includes('id="olt-management-submenu"'));
   assert.ok(!shell.includes('id="olt-management-submenu"'));
@@ -342,4 +344,41 @@ test('3-zone Device List workspace renders right-side context rail for OLT and M
   for (const href of ['/admin/network/mikrotik-devices', '/admin/network/servers', '/admin/network/vlans-bridges', '/admin/network/firewall', '/admin/packages', '/admin/network/ip-pools', '/admin/network/diagram']) {
     assert.ok(app.includes("href: '" + href + "'"), 'MikroTik rail item ' + href);
   }
+
+  // Runtime check: syncDeviceContextRail removes d-none and populates visible items for both MikroTik and OLT routes.
+  const vm = require('node:vm');
+  const start = app.indexOf('const DEVICE_CONTEXT_GROUPS =');
+  const end = app.indexOf('function restoreActiveSidebarMenu()', start);
+  assert.ok(start >= 0 && end > start);
+  const railEl = {
+    classList: {
+      set: new Set(['device-context-rail', 'd-none']),
+      add(c) { this.set.add(c); },
+      remove(c) { this.set.delete(c); },
+      contains(c) { return this.set.has(c); }
+    },
+    dataset: {},
+    innerHTML: '',
+    listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelector(sel) { return sel === '.device-context-rail-list' && this.innerHTML ? {} : null; },
+    querySelectorAll() { return []; }
+  };
+  const ctx = {
+    escapeHtml: s => String(s ?? ''),
+    window: { location: { pathname: '/admin/devices/olts' } },
+    document: { getElementById: id => id === 'deviceContextRightRail' ? railEl : null }
+  };
+  vm.runInNewContext(app.slice(start, end), ctx);
+
+  ctx.syncDeviceContextRail('/admin/devices/olts');
+  assert.equal(railEl.classList.contains('d-none'), false, 'OLT route must show #deviceContextRightRail');
+  assert.ok(railEl.innerHTML.includes('/admin/olt/dashboard'));
+
+  ctx.syncDeviceContextRail('/admin/network/mikrotik-devices');
+  assert.equal(railEl.classList.contains('d-none'), false, 'MikroTik route must show #deviceContextRightRail');
+  assert.ok(railEl.innerHTML.includes('/admin/network/servers'));
+
+  ctx.syncDeviceContextRail('/admin/dashboard');
+  assert.equal(railEl.classList.contains('d-none'), true, 'Dashboard route must hide #deviceContextRightRail');
 });

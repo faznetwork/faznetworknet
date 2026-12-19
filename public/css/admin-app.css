@@ -2073,8 +2073,8 @@
 
 /* 3-Zone Workspace Layout: Left Main Sidebar | Center Content | Right Context Sub-Menu Rail */
 .admin-workspace-shell{display:flex;align-items:flex-start;gap:20px;width:100%;min-width:0}
-.admin-workspace-center{flex:1 1 auto;min-width:0;width:100%}
-.device-context-rail{flex:0 0 236px;width:236px;position:sticky;top:18px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:14px 12px;box-shadow:0 1px 3px rgba(15,23,42,.05);z-index:5}
+.admin-workspace-center{order:1;flex:1 1 auto;min-width:0;width:100%}
+.device-context-rail{order:2;flex:0 0 236px;width:236px;position:sticky;top:18px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:14px 12px;box-shadow:0 1px 3px rgba(15,23,42,.05);z-index:5}
 .device-context-rail-header{padding:4px 10px 10px;border-bottom:1px solid #eef0ee;margin-bottom:8px}
 .device-context-rail-eyebrow{font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
 .device-context-rail-title{font-size:.9rem;font-weight:700;color:#0f172a;margin-top:2px}
