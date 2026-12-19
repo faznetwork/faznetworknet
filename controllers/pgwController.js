@@ -746,13 +746,13 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
                     password = $1,
                     profile = $2,
                     profile_id = $3,
-                    validity = $4,
+                    validity = $4::varchar,
                     price = $5::numeric,
                     status = 'pending_claim',
                     comment = $6,
                     phone = COALESCE(NULLIF($7, ''), NULLIF(phone, ''), 'Unlinked'),
                     customer_name = COALESCE(NULLIF($8, ''), customer_name),
-                    time_limit = NULLIF($4, ''),
+                    time_limit = NULLIF($4::varchar, ''),
                     data_limit = NULLIF($9, ''),
                     mac_address = $1,
                     expires_at = $10::timestamptz,
@@ -789,7 +789,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
         const insVoucher = await client.query(
           `INSERT INTO hotspot_vouchers
              (username, password, profile, profile_id, validity, price, status, comment, phone, customer_name, server, time_limit, data_limit, mac_address, expires_at, cleanup_status, transaction_id)
-           VALUES ($1, $1, $2, $3, $4, $5::numeric, $6, $7, COALESCE(NULLIF($8, ''), 'Unlinked'), NULLIF($9, ''), 'all', NULLIF($4, ''), NULLIF($10, ''), $11, $12::timestamptz, 'not_required', $13::bigint)
+           VALUES ($1, $1, $2, $3, $4::varchar, $5::numeric, $6, $7, COALESCE(NULLIF($8, ''), 'Unlinked'), NULLIF($9, ''), 'all', NULLIF($4::varchar, ''), NULLIF($10, ''), $11, $12::timestamptz, 'not_required', $13::bigint)
            RETURNING *`,
           [
             voucherCode,

@@ -360,13 +360,13 @@ async function listCashHandovers(req,res){
    db.query("SELECT id,username,email,role FROM admin_users WHERE tenant_id=$1 AND LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY username ASC, id ASC",[tid]),
    db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE tenant_id=$1 AND LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND amount > 0",[tid]),
    db.query(`SELECT a.admin_id, u.username AS admin_username,
-                    NULLIF(a.details->>'amount','')::numeric AS amount,
-                    a.details->>'trxId' AS trx_id
+                    NULLIF(CASE WHEN a.details ~ '^\s*\{' THEN (a.details::jsonb)->>'amount' END,'')::numeric AS amount,
+                    CASE WHEN a.details ~ '^\s*\{' THEN (a.details::jsonb)->>'trxId' END AS trx_id
                FROM audit_logs a
-               LEFT JOIN admin_users u ON u.id = a.admin_id AND u.tenant_id = a.tenant_id
+               LEFT JOIN admin_users u ON u.id::text = a.admin_id::text AND u.tenant_id = a.tenant_id
               WHERE a.tenant_id=$1
                 AND a.action IN ('RENEW','PAYMENT','ADD_PAYMENT')
-                AND LOWER(COALESCE(a.details->>'method',''))='cash'`,[tid]).catch(()=>({rows:[]})),
+                AND LOWER(COALESCE(CASE WHEN a.details ~ '^\s*\{' THEN (a.details::jsonb)->>'method' END,''))='cash'`,[tid]),
    db.query(`SELECT id,staff_user_id,staff_name,amount,handover_date,payment_method,reference_note,status,verified_by,verified_at,created_by,created_at
                FROM staff_cash_handovers
               WHERE tenant_id=$1
