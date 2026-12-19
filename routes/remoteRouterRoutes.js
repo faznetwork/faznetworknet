@@ -26,7 +26,21 @@ function customerOut(c, snapshot) {
 const { audit } = require('../services/auditService');
 const router = express.Router();
 const adminOnly = requireRole(['super_admin', 'tenant_admin', 'admin']);
-const tenantOf = (req) => Number(req.tenantId || req.session?.tenantId || 1) || 1;
+const { parseValidTenantId, getTenantStore } = require('../services/tenantContext');
+const tenantOf = (req) => {
+  const fromReq = parseValidTenantId(req?.tenantId);
+  if (fromReq) return fromReq;
+  const fromSession = parseValidTenantId(req?.session?.tenantId);
+  if (fromSession) return fromSession;
+  const store = getTenantStore();
+  if (store && store.unscoped !== true) {
+    const fromCtx = parseValidTenantId(store.tenantId);
+    if (fromCtx) return fromCtx;
+  }
+  const err = new Error('Tenant context is required.');
+  err.status = 400;
+  throw err;
+};
 const fail = (res, e) => res.status(e.status || 500).json({ success: false, message: e.message });
 
 // Customer 360 key is the PPPoE username (e.g. 10006), not customers.id:

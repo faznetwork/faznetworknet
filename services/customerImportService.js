@@ -84,9 +84,21 @@ function normalizeRow(raw, index) {
   };
 }
 
+function resolveImportTenantId(options = {}) {
+  const tenantContext = require("./tenantContext");
+  const explicit = tenantContext.parseValidTenantId(options.tenantId);
+  if (explicit) return explicit;
+  const store = tenantContext.getTenantStore();
+  if (store && store.unscoped !== true) {
+    const fromCtx = tenantContext.parseValidTenantId(store.tenantId);
+    if (fromCtx) return fromCtx;
+  }
+  throw Object.assign(new Error("Valid tenantId is required for customer import."), { statusCode: 400 });
+}
+
 async function validateRows(rows, options = {}) {
   const query = options.query;
-  const tenantId = Number(options.tenantId || 1);
+  const tenantId = resolveImportTenantId(options);
   if (!Array.isArray(rows)) throw Object.assign(new Error("rows must be an array"), { statusCode: 400 });
   if (rows.length > MAX_ROWS) throw Object.assign(new Error(`Import is limited to ${MAX_ROWS} rows per file`), { statusCode: 400 });
 
@@ -206,7 +218,7 @@ const INSERT_COLUMNS = [
 
 async function commitRows(rows, options = {}) {
   const query = options.query;
-  const tenantId = Number(options.tenantId || 1);
+  const tenantId = resolveImportTenantId(options);
   const validation = await validateRows(rows, options);
   const valid = validation.rows.filter(r => r.valid);
   const today = dhakaToday();

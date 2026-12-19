@@ -53,7 +53,8 @@ test("email outbox claim carries tenant_id and worker runs in tenant context", (
   assert.match(outbox, /RETURNING job\.id,job\.tenant_id/);
   assert.match(outbox, /tenant_id/);
   const worker = read("services/emailWorker.js");
-  assert.match(worker, /const tenantId = Number\(job\.tenant_id \|\| 1\)/);
+  assert.match(worker, /tenantContext\.parseValidTenantId\(job\?\.tenant_id\)/);
+  assert.doesNotMatch(worker, /job\.tenant_id \|\| 1/);
   assert.match(worker, /runWithTenant\(\s*\{ tenantId, isRoot: tenantId === 1 \}/);
 });
 

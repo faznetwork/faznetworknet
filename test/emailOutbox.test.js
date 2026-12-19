@@ -152,7 +152,7 @@ test("worker never sends a queued OTP after its expiry", async () => {
     to: "admin@example.com", subject: "OTP", text: "expired", event: "admin_login_otp",
     expiresAt: new Date(Date.now() - 1000).toISOString(), sensitive: true
   });
-  await worker.processJob({ id: 73, event_key: "admin_login_otp", attempts: 1, payload_ciphertext });
+  await worker.processJob({ id: 73, tenant_id: 1, event_key: "admin_login_otp", attempts: 1, payload_ciphertext });
   assert.equal(sent, false);
   assert.equal(retry.id, 73);
   assert.equal(retry.code, "EMAIL_EXPIRED");
@@ -171,6 +171,6 @@ test("worker marks a successfully accepted SMTP message as delivered", async () 
     to: "admin@example.com", subject: "Verification", text: "secret", event: "admin_login_otp",
     sensitive: true, expiresAt: null
   });
-  await worker.processJob({ id: 73, event_key: "admin_login_otp", attempts: 1, payload_ciphertext });
+  await worker.processJob({ id: 73, tenant_id: 1, event_key: "admin_login_otp", attempts: 1, payload_ciphertext });
   assert.deepEqual(delivered, { id: 73, providerMessageId: "smtp-73" });
 });

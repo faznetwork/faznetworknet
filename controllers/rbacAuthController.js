@@ -132,11 +132,29 @@ async function verifyTotpLogin(req, res) {
     }
     const nextTarget = safeNext(req.session.pendingTotpNext);
     const legacy = req.session.pendingTotpLegacy === true;
-    return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || 1), legacy }, nextTarget);
+    const verifiedTenantId = resolveRequestTenantId(req, user.tenant_id);
+    if (!verifiedTenantId) {
+      return req.session.destroy(() => res.redirect('/login'));
+    }
+    return establishSession(req, res, { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: verifiedTenantId, legacy }, nextTarget);
   } catch (error) {
     console.error('[RBAC 2FA] verification failed:', error.message);
     return res.status(503).render('verify-2fa', { error: 'Verification is temporarily unavailable. Please retry.' });
   }
+}
+
+function resolveRequestTenantId(req, explicit) {
+  const tenantContext = require('../services/tenantContext');
+  const fromExplicit = tenantContext.parseValidTenantId(explicit);
+  if (fromExplicit) return fromExplicit;
+  const fromReq = tenantContext.parseValidTenantId(req?.tenantId);
+  if (fromReq) return fromReq;
+  const store = tenantContext.getTenantStore();
+  if (store && store.unscoped !== true) {
+    const fromCtx = tenantContext.parseValidTenantId(store.tenantId);
+    if (fromCtx) return fromCtx;
+  }
+  return null;
 }
 
 function establishSession(req, res, user, nextTarget, loginType = 'login') {
@@ -144,6 +162,11 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
   if (!Number.isSafeInteger(userId) || userId < 1) {
     console.error('[RBAC] Refusing to establish an admin session without a verified numeric admin_users.id.');
     return res.status(401).render('login', { next: safeNext(nextTarget), error: 'This admin credential is not linked to a valid active admin account. Contact the system administrator.' });
+  }
+  const sessionTenantId = resolveRequestTenantId(req, user?.tenant_id);
+  if (!sessionTenantId) {
+    console.error('[RBAC] Refusing to establish an admin session without a valid tenant_id.');
+    return res.status(401).render('login', { next: safeNext(nextTarget), error: 'Unable to determine tenant for this admin session.' });
   }
   req.session.regenerate(err => {
     if (err) {
@@ -154,7 +177,7 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
     req.session.adminUser = user.username;
     req.session.role = user.role;
     req.session.userId = userId;
-    req.session.tenantId = Number(user.tenant_id || req.tenantId || 1);
+    req.session.tenantId = sessionTenantId;
     req.session.legacySuperAdmin = user.legacy === true;
     req.session.loginAt = Date.now();
     req.session.totpSetupRequired = user.totpSetupRequired === true;
@@ -194,7 +217,8 @@ async function login(req, res) {
 
   // Preserve the configured shared credential as a permanent super-admin login
   // on the root tenant only (never allowed on child SaaS subdomains).
-  const activeTenantId = Number(req.tenantId || 1);
+  const activeTenantId = resolveRequestTenantId(req);
+  if (!activeTenantId) return res.status(400).render('login', { next: nextTarget, error: 'Unable to determine tenant for this login request.' });
   const { ADMIN_USER } = getAdminCredentials();
   const legacy = require('../middleware/adminAuth');
   if (activeTenantId === 1 && username.toLowerCase() === ADMIN_USER.toLowerCase() && await legacy.adminCredentialsValid(username, password)) {
@@ -228,7 +252,7 @@ async function login(req, res) {
           [username]
         );
     const user = result.rows?.[0];
-    if (user && Number(user.tenant_id || 1) === activeTenantId) {
+    if (user && Number(user.tenant_id) === activeTenantId) {
       if (String(user.status).toLowerCase() !== 'active' || !(await bcrypt.compare(password, user.password_hash))) {
         return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
       }
@@ -919,7 +943,10 @@ async function forgotPassword(req, res) {
     return res.status(400).json({ success: false, message: 'Enter your username or email address.' });
   }
   try {
-    const activeTenantId = Number(req.tenantId || 1);
+    const activeTenantId = resolveRequestTenantId(req);
+    if (!activeTenantId) {
+      return res.status(400).json({ success: false, message: 'Unable to determine tenant for this request.' });
+    }
     const found = await db.query(
       `SELECT id, username, email, role, status, COALESCE(tenant_id, 1) AS tenant_id
          FROM admin_users
@@ -973,13 +1000,17 @@ async function showResetPassword(req, res) {
   if (!token) {
     return res.status(400).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Missing password reset token.' });
   }
+  const activeTenantId = resolveRequestTenantId(req);
+  if (!activeTenantId) {
+    return res.status(400).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Unable to determine tenant for this request.' });
+  }
   try {
     const found = await db.query(
       `SELECT pr.id, pr.expires_at, pr.used_at, u.username, u.email, u.status
          FROM admin_password_resets pr
          JOIN admin_users u ON u.id = pr.admin_user_id
         WHERE pr.token_hash = $1 AND pr.tenant_id = $2 LIMIT 1`,
-      [resetTokenHash(token), Number(req.tenantId || 1)]
+      [resetTokenHash(token), activeTenantId]
     );
     const row = found.rows?.[0];
     const valid = Boolean(row && !row.used_at && String(row.status).toLowerCase() === 'active' && new Date(row.expires_at).getTime() > Date.now());
@@ -1000,12 +1031,14 @@ async function resetPassword(req, res) {
   if (password.length < RESET_PASSWORD_MIN || password.length > RESET_PASSWORD_MAX) {
     return res.status(400).json({ success: false, message: `Password must be between ${RESET_PASSWORD_MIN} and ${RESET_PASSWORD_MAX} characters.` });
   }
+  const activeTenantId = resolveRequestTenantId(req);
+  if (!activeTenantId) return res.status(400).json({ success: false, message: 'Unable to determine tenant for this request.' });
   try {
     const passwordHash = await bcrypt.hash(password, 12);
     const outcome = await db.withTransaction(async client => {
       const found = await client.query(
         'SELECT id, admin_user_id, tenant_id, expires_at, used_at FROM admin_password_resets WHERE token_hash = $1 AND tenant_id = $2 FOR UPDATE',
-        [resetTokenHash(token), Number(req.tenantId || 1)]
+        [resetTokenHash(token), activeTenantId]
       );
       const row = found.rows?.[0];
       if (!row || row.used_at || new Date(row.expires_at).getTime() <= Date.now()) return { ok: false };

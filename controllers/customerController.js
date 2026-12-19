@@ -3144,7 +3144,12 @@ async function loadLatestQualifyingPayment(customerUsername, tenantId) {
 async function ensurePersistentInvoice(customer, payment, tenantId) {
   try {
     const invoiceService = require("../services/invoiceService");
-    const tid = Number(tenantId || customer.tenant_id || 1);
+    const tenantContext = require("../services/tenantContext");
+    const store = tenantContext.getTenantStore();
+    const tid = tenantContext.parseValidTenantId(tenantId)
+      ?? tenantContext.parseValidTenantId(customer?.tenant_id)
+      ?? (store && store.unscoped !== true ? tenantContext.parseValidTenantId(store.tenantId) : null);
+    if (!tid) return null;
     if (payment?.trx_id || payment?.id) {
       return await invoiceService.issueInvoice({ tenantId: tid, customer, amount: Number(payment.amount || customer.monthly_bill || 0),
         paidAmount: Number(payment.amount || 0), sourceType: "transaction", sourceId: payment.trx_id || payment.id });

@@ -23,8 +23,15 @@ const tenantContext = require("./tenantContext");
 // queries — explicit tenant_id parameters are the only scoping.
 
 function resolveTenantId(value) {
-  const id = Number(value ?? tenantContext.getCurrentTenantId());
-  return Number.isSafeInteger(id) && id >= 1 ? id : 1;
+  const raw = value !== undefined && value !== null ? value : tenantContext.getCurrentTenantId();
+  const id = tenantContext.parseValidTenantId(raw);
+  if (!id) {
+    const err = new Error("Valid tenant_id is required for WhatsApp service operation.");
+    err.code = "TENANT_CONTEXT_REQUIRED";
+    err.statusCode = 400;
+    throw err;
+  }
+  return id;
 }
 
 function createSessionState(tenantId) {

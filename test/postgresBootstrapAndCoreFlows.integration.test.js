@@ -311,4 +311,37 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(again.sent, 0); assert.equal(sends, 1);
     });
   });
+
+  await t.test('9. DB-05: pre-existing legacy pop_hotspot_packages missing display_order survives initDB()', async () => {
+    await tenantContext.runUnscoped(async () => {
+      await db.query('DROP INDEX IF EXISTS public.idx_pop_hotspot_packages_pop_status');
+      await db.query(
+        `ALTER TABLE public.pop_hotspot_packages
+           DROP COLUMN IF EXISTS display_order,
+           DROP COLUMN IF EXISTS data_limit_bytes,
+           DROP COLUMN IF EXISTS validity_seconds,
+           DROP COLUMN IF EXISTS is_active`
+      );
+    });
+
+    const reboot = await initDB();
+    assert.equal(reboot.connected, true);
+    assert.equal(reboot.skipped, false);
+
+    await tenantContext.runUnscoped(async () => {
+      const colCheck = await db.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='pop_hotspot_packages'
+            AND column_name IN ('display_order', 'data_limit_bytes', 'validity_seconds', 'is_active')`
+      );
+      assert.equal(colCheck.rows.length, 4);
+
+      const idxCheck = await db.query(
+        `SELECT indexname FROM pg_indexes
+          WHERE schemaname='public' AND tablename='pop_hotspot_packages'
+            AND indexname='idx_pop_hotspot_packages_pop_status'`
+      );
+      assert.equal(idxCheck.rows.length, 1);
+    });
+  });
 });

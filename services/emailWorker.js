@@ -48,7 +48,12 @@ async function processJob(job) {
   // Whole job (send + markDelivered/scheduleRetry + history) runs in the
   // owning tenant's context so tenant-scoped queries, brand/SMTP settings
   // and message history land on the right tenant, never tenant 1 by default.
-  const tenantId = Number(job.tenant_id || 1);
+  const tenantId = tenantContext.parseValidTenantId(job?.tenant_id);
+  if (!tenantId) {
+    console.error("[EmailWorker] Refusing to process email job without valid tenant_id.", { jobId: job?.id, event: job?.event_key });
+    await outbox.scheduleRetry(job.id, { attempts: MAX_ATTEMPTS, maxAttempts: MAX_ATTEMPTS, code: "TENANT_CONTEXT_REQUIRED", message: "Queued email job is missing a valid tenant_id." });
+    return;
+  }
   return tenantContext.runWithTenant(
     { tenantId, isRoot: tenantId === 1 },
     () => processJobInTenant(job)
@@ -72,7 +77,10 @@ async function processJobInTenant(job) {
   }
 
   try {
-    const jobTenantId = Number(job.tenant_id || 1);
+    const jobTenantId = tenantContext.parseValidTenantId(job?.tenant_id);
+    if (!jobTenantId) {
+      throw Object.assign(new Error("Queued email job is missing a valid tenant_id."), { code: "TENANT_CONTEXT_REQUIRED" });
+    }
     const result = await tenantContext.run(jobTenantId, () => emailService.sendEmail({
       to: payload.to,
       subject: payload.subject,

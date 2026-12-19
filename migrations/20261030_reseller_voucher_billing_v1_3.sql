@@ -331,6 +331,20 @@ CREATE TABLE IF NOT EXISTS public.reseller_ledger_entries (
   CONSTRAINT reseller_ledger_entries_source_check CHECK (batch_id IS NOT NULL OR settlement_id IS NOT NULL OR entry_type IN ('wallet_credit','correction_debit','correction_credit'))
 );
 
+-- 8b) Reconcile columns required by indexes and runtime consumers on pre-existing tables.
+--     CREATE TABLE IF NOT EXISTS is a no-op on legacy tables, so missing columns
+--     must be added idempotently before CREATE INDEX statements run.
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'inactive';
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS time_limit VARCHAR(50);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS data_limit VARCHAR(50);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'active';
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
 -- 9) Indexes for scoped reads and transaction processing.
 CREATE INDEX IF NOT EXISTS idx_pop_hotspot_bindings_status_pop
   ON public.pop_hotspot_bindings(status,pop_id);

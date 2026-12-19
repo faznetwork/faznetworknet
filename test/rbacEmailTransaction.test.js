@@ -62,7 +62,7 @@ test("legacy shared credential binds only to its unique active super-admin datab
   };
   const res = responseRecorder();
   try {
-    await controller.login({ body: { username: "legacy.root", password: "legacy-secret" }, session }, res);
+    await controller.login({ tenantId: 1, body: { username: "legacy.root", password: "legacy-secret" }, session }, res);
     assert.equal(res.redirectedTo, "/admin");
     assert.equal(session.userId, 11);
     assert.equal(session.adminUser, "legacy.root");
@@ -87,7 +87,7 @@ test("legacy shared credential fails closed when no active super-admin identity 
   db.query = async () => ({ rows: [] });
   const res = responseRecorder();
   try {
-    await controller.login({ body: { username: "legacy.missing", password: "legacy-secret" }, session }, res);
+    await controller.login({ tenantId: 1, body: { username: "legacy.missing", password: "legacy-secret" }, session }, res);
     assert.equal(res.statusCode, 403);
     assert.match(res.locals.error, /not linked to an active super-admin/i);
     assert.equal(regenerated, false);
@@ -111,7 +111,7 @@ test("legacy shared credential fails closed when identity mapping is ambiguous",
   ] });
   const res = responseRecorder();
   try {
-    await controller.login({ body: { username: "legacy.duplicate", password: "legacy-secret" }, session }, res);
+    await controller.login({ tenantId: 1, body: { username: "legacy.duplicate", password: "legacy-secret" }, session }, res);
     assert.equal(res.statusCode, 503);
     assert.match(res.locals.error, /mapping is ambiguous/i);
     assert.equal(regenerated, false);
