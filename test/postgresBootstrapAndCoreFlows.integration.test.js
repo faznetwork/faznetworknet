@@ -388,4 +388,89 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(idxCheck.rows.length, 3);
     });
   });
+
+  await t.test('10. OLT overview and search use real tenant-scoped inventory and customer joins', async (st) => {
+    const express = require('express');
+    const app = express();
+    // Supply only the session and tenant context. Exercise the real routes, role guard and SQL rewriter.
+    app.use('/api/olt', (req, res, next) => {
+      req.session = { isAdmin: true, role: 'admin' };
+      const id = req.get('X-Test-Tenant');
+      if (!id) return next();
+      req.tenantId = Number(id);
+      req.session.tenantId = req.tenantId;
+      return tenantContext.runWithTenant(req.tenantId, next);
+    }, require('../routes/oltRoutes'));
+    const server = app.listen(0, '127.0.0.1');
+    st.after(() => new Promise(resolve => server.close(resolve)));
+    await require('node:events').once(server, 'listening');
+
+    async function get(path, tenantId, status = 200) {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/olt/${path}`, {
+        headers: tenantId ? { 'X-Test-Tenant': String(tenantId) } : {}
+      });
+      const body = await response.json();
+      assert.equal(response.status, status, path + ' ' + JSON.stringify(body));
+      return body;
+    }
+
+    // The two tenants share ONU identifiers so an incorrect customer join changes the counts.
+    const oltIds = await tenantContext.runUnscoped(async () => {
+      const ids = [];
+      for (const tid of [42, 43]) {
+        await db.query(`INSERT INTO tenants (id, name, slug, status, owner_email)
+          VALUES ($1, $2, $3, 'active', $4)`, [tid, 'ISP ' + tid, 'isp-' + tid, tid + '@example.invalid']);
+        const olt = await db.query(`INSERT INTO network_devices (tenant_id, device_type, name, management_ip)
+          VALUES ($1, 'olt', $2, $3) RETURNING id`, [tid, 'Test OLT ' + tid, '192.0.2.' + tid]);
+        const oltId = Number(olt.rows[0].id);
+        ids.push(oltId);
+        const router = await db.query(`INSERT INTO router_devices
+          (tenant_id, router_name, host, api_port, username, password_encrypted, api_type)
+          VALUES ($1, $2, $3, 8728, 'test', 'test', 'native_api') RETURNING id`,
+          [tid, 'Linked ' + tid, '198.51.100.' + tid]);
+        await db.query(`INSERT INTO pops (tenant_id, name, status, olt_id, router_id)
+          VALUES ($1, 'Linked POP', 'active', $2, $3),
+                 ($1, 'Second POP', 'active', $2, NULL)`, [tid, oltId, router.rows[0].id]);
+        await db.query(`INSERT INTO olt_onu_inventory
+          (tenant_id, olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status, rx_power_dbm, observed_at)
+          VALUES ($1, $2, '1', 'PON1', '02:00:00:00:00:aa', 'SN-A', 'online', -15, NOW()),
+                 ($1, $2, '2', 'PON1', NULL, 'SN-B', 'online', -22, NOW()),
+                 ($1, $2, '3', 'PON1', NULL, NULL, 'online', -27, NOW()),
+                 ($1, $2, '4', 'PON1', NULL, NULL, 'los', -15, NOW()),
+                 ($1, $2, '5', 'PON1', NULL, NULL, 'online', -6, NOW()),
+                 ($1, $2, '6', 'PON1', NULL, NULL, 'online', NULL, NOW())`, [tid, oltId]);
+        await db.query(`INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile,
+          connection_date, password, monthly_bill, onu_mac, static_ip)
+          VALUES ($1, $2, 'Test Customer', $3, 'Plan', 'Profile', CURRENT_DATE, 'test', 500, '02:00:00:00:00:AA', $4)`,
+          [tid, 'subscriber-' + tid, '017000001' + tid, '203.0.113.' + tid]);
+      }
+      return ids;
+    });
+
+    for (const [tid, oltId] of [[42, oltIds[0]], [43, oltIds[1]]]) {
+      const overview = await get('overview', tid);
+      assert.deepEqual(overview.devices.map(d => d.id), [oltId]);
+      const [device] = overview.devices;
+      assert.equal(device.router_name, 'Linked ' + tid);
+      assert.equal(device.pppoe_count, 1);
+      assert.equal(device.total_onus, 6);
+      assert.deepEqual(device.buckets, { best_rx: 1, good_rx: 1, low_rx: 1, offline: 1, high_rx: 1, unknown: 1 });
+
+      const search = await get('search?q=Test%20OLT', tid);
+      assert.deepEqual(search.olts, [oltId]);
+      assert.deepEqual(search.matches.map(m => m.rx_bucket), ['best_rx', 'good_rx', 'low_rx', 'offline', 'high_rx', 'unknown']);
+      assert.ok(search.matches.every(m => m.olt_device_id === oltId));
+      assert.equal(search.matches[0].pppoe_username, 'subscriber-' + tid);
+      assert.equal(search.matches[0].ip_address, '203.0.113.' + tid);
+      assert.equal(search.matches[1].pppoe_username, null);
+    }
+    for (const q of ['subscriber-42', '203.0.113.42', '02:00:00:00:00:aa']) {
+      const result = await get('search?q=' + encodeURIComponent(q), 42);
+      assert.equal(result.matches.length, 1);
+      assert.equal(result.matches[0].pppoe_username, 'subscriber-42');
+    }
+    assert.deepEqual(await get('search?q=subscriber-43', 42), { success: true, olts: [], matches: [] });
+    await get('overview', null, 400);
+    await get('search?q=Test', null, 400);
+  });
 });

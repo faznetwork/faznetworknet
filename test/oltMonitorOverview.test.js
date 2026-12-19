@@ -28,20 +28,19 @@ test('classifyRxBucket classifies all 6 optical RX buckets accurately', () => {
 
 test('GET /api/olt/overview and /api/olt/search enforce strict tenant_id isolation and aggregate 6 buckets', async () => {
   const origQuery = db.query;
-  const origGetTenant = tenantContext.getCurrentTenantId;
-  tenantContext.getCurrentTenantId = () => null;
 
   const queries = [];
   db.query = async (sql, params = []) => {
     queries.push({ sql, params });
     const tid = Number(params[0]);
-    if (sql.includes('FROM network_devices') && sql.includes("LOWER(device_type) = 'olt'") && sql.includes('last_test_status')) {
+    if (sql.includes('FROM network_devices') && sql.includes("LOWER(d.device_type) = 'olt'") && sql.includes('last_test_status')) {
       if (tid === 2) {
         return {
           rows: [{
             id: 21,
             tenant_id: 2,
             name: 'OLT-Tenant2',
+            router_name: 'Main-RB4011',
             vendor: 'V-SOL',
             model: 'V1600D',
             management_ip: '10.10.2.2',
@@ -61,9 +60,6 @@ test('GET /api/olt/overview and /api/olt/search enforce strict tenant_id isolati
           last_test_status: 'ok'
         }]
       };
-    }
-    if (sql.includes('FROM router_devices')) {
-      return { rows: tid === 2 ? [{ id: 5, name: 'Main-RB4011' }] : [] };
     }
     if (sql.includes('SELECT olt_device_id, status, rx_power_dbm')) {
       if (tid !== 2) return { rows: [] };
@@ -119,6 +115,10 @@ test('GET /api/olt/overview and /api/olt/search enforce strict tenant_id isolati
     const missingRes = mkRes();
     await oltController.oltOverview({ headers: {} }, missingRes);
     assert.equal(missingRes.statusCode, 400);
+    const conflict = mkRes();
+    await tenantContext.runWithTenant(3, () => oltController.oltSearch({ tenantId: 2, query: { q: 'rahim' } }, conflict));
+    assert.equal(conflict.statusCode, 400);
+    assert.equal(queries.length, 0);
 
     // Tenant 2 receives only Tenant 2 OLT + 6 exact buckets
     const ovRes = mkRes();
@@ -155,7 +155,6 @@ test('GET /api/olt/overview and /api/olt/search enforce strict tenant_id isolati
     assert.deepEqual(s3.body.matches, []);
   } finally {
     db.query = origQuery;
-    tenantContext.getCurrentTenantId = origGetTenant;
   }
 });
 

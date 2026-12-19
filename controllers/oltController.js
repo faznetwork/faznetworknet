@@ -1678,8 +1678,11 @@ const oltRebootOlt = hubWrite({
 });
 
 function requireOltTenantId(req) {
-  const id = Number(req?.tenantId || req?.session?.tenantId || tenantContext.getCurrentTenantId());
-  if (!Number.isSafeInteger(id) || id < 1) {
+  const context = tenantContext.getTenantStore();
+  const ids = [req?.tenantId, req?.session?.tenantId, context?.tenantId]
+    .filter(value => value != null).map(tenantContext.parseValidTenantId);
+  const [id] = ids;
+  if (!id || context?.unscoped || ids.some(value => value !== id)) {
     const err = new Error('Valid tenant_id is required.');
     err.statusCode = 400;
     err.code = 'TENANT_CONTEXT_REQUIRED';
@@ -1691,17 +1694,17 @@ function requireOltTenantId(req) {
 async function oltOverview(req, res) {
   try {
     const tenantId = requireOltTenantId(req);
-    const [oltsRes, routersRes, invRes, pppoeRes] = await Promise.all([
+    const [oltsRes, invRes, pppoeRes] = await Promise.all([
+      // A device can serve multiple POPs. Return one card and prefer a linked router.
       db.query(
-        `SELECT id, tenant_id, name, vendor, model, host(management_ip) AS management_ip,
-                management_port, last_seen_at, last_test_at, last_test_status
-           FROM network_devices
-          WHERE tenant_id = $1 AND LOWER(device_type) = 'olt'
-          ORDER BY id ASC`,
-        [tenantId]
-      ),
-      db.query(
-        "SELECT id, name FROM router_devices WHERE tenant_id = $1 ORDER BY id ASC LIMIT 1",
+        `SELECT DISTINCT ON (d.id) d.id, d.tenant_id, d.name, d.vendor, d.model,
+                host(d.management_ip) AS management_ip, d.management_port,
+                d.last_seen_at, d.last_test_at, d.last_test_status, r.router_name
+           FROM network_devices d
+           LEFT JOIN pops p ON p.olt_id = d.id AND p.tenant_id = d.tenant_id
+           LEFT JOIN router_devices r ON r.id = p.router_id AND r.tenant_id = d.tenant_id
+          WHERE d.tenant_id = $1 AND LOWER(d.device_type) = 'olt'
+          ORDER BY d.id, r.id, p.id`,
         [tenantId]
       ),
       db.query(
@@ -1716,7 +1719,7 @@ async function oltOverview(req, res) {
            FROM olt_onu_inventory i
            JOIN customers c
              ON c.tenant_id = $1
-            AND c.deleted_at IS NULL
+            AND c.tenant_id = i.tenant_id
             AND (
               (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
               OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
@@ -1727,7 +1730,6 @@ async function oltOverview(req, res) {
       )
     ]);
 
-    const primaryRouterName = routersRes.rows?.[0]?.name || null;
     const pppoeByOlt = new Map();
     for (const r of pppoeRes.rows || []) {
       pppoeByOlt.set(Number(r.olt_device_id), Number(r.pppoe_count || 0));
@@ -1777,7 +1779,7 @@ async function oltOverview(req, res) {
         management_port: dev.management_port || null,
         connected,
         last_fetched_at: lastFetchedAt,
-        router_name: primaryRouterName,
+        router_name: dev.router_name || null,
         pppoe_count: pppoeByOlt.get(oltId) || 0,
         total_onus: st.total_onus,
         buckets: st.buckets
@@ -1813,12 +1815,12 @@ async function oltSearch(req, res) {
                 i.onu_mac::text AS onu_mac, i.onu_serial AS serial,
                 i.status, i.rx_power_dbm,
                 c.username AS pppoe_username, c.full_name AS customer_name,
-                c.ip_address::text AS ip_address
+                c.static_ip AS ip_address
            FROM olt_onu_inventory i
            JOIN network_devices d ON d.id = i.olt_device_id AND d.tenant_id = $1
            LEFT JOIN customers c
              ON c.tenant_id = $1
-            AND c.deleted_at IS NULL
+            AND c.tenant_id = i.tenant_id
             AND (
               (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
               OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
@@ -1833,7 +1835,7 @@ async function oltSearch(req, res) {
               OR COALESCE(i.learned_macs::text, '') ILIKE $2
               OR COALESCE(c.username, '') ILIKE $2
               OR COALESCE(c.full_name, '') ILIKE $2
-              OR COALESCE(c.ip_address::text, '') ILIKE $2
+              OR COALESCE(c.static_ip, '') ILIKE $2
             )
           ORDER BY i.olt_device_id ASC, i.pon_port ASC, i.onu_id ASC
           LIMIT 50`,
