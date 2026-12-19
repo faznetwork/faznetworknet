@@ -101,6 +101,9 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       );
       const popId = popRes.rows[0].id;
 
+      // Simulate pre-constraint legacy rows: dirty statuses existed before
+      // customers_status_check was added; initDB must normalize + re-add it.
+      await db.query('ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_status_check');
       await db.query(
         `INSERT INTO customers (tenant_id, username, full_name, phone, package_name, profile, status, pop_id, router_id, static_ip, expiration_date, connection_date, password, monthly_bill)
          VALUES
