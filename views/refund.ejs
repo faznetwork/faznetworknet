@@ -74,12 +74,33 @@ footer .text-slate-300{color:#cbd5e1!important}
 (function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
 </script>
 
+<% const isSaasApp = typeof hostMode !== "undefined" && hostMode === "saas_app"; %>
 <main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
   <div class="text-center">
     <span class="eyebrow">REFUND POLICY</span>
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Refund &amp; <span class="gradient-text">Cancellation Policy.</span></h1>
   </div>
 
+  <% if (isSaasApp) { %>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">This policy explains how free trials, SaaS subscription renewals, billing errors, and cancellations work on the <%= brandName %> platform.</p>
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Free trial &amp; subscription billing</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>New ISP workspaces may evaluate the platform during an eligible 14-day free trial before any recurring subscription charge applies.</li>
+      <li>Paid monthly or annual subscriptions are billed in advance for the selected plan tier and billing period.</li>
+      <li>Invoices and payment statuses are recorded in your workspace billing history.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Duplicate charges &amp; billing errors</h2>
+    <p class="mt-4 text-sm leading-6 text-slate-600">If you were charged twice for the same billing cycle or experienced an incorrect charge, contact support as soon as possible with your workspace name, registered email or phone number, and transaction reference.</p>
+    <p class="mt-3 text-sm leading-6 text-slate-600">Once verified, approved refunds are issued back to the original payment method or credited according to payment gateway timelines.</p>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Cancellation</h2>
+    <p class="mt-4 text-sm leading-6 text-slate-600">You may cancel your SaaS subscription at any time before your next billing cycle by contacting support on the helpline or WhatsApp. Your workspace remains active through the end of the current paid period, and no further recurring charges will be billed.</p>
+  </div>
+  <% } else { %>
   <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">Payments are made manually with bKash, Nagad, Rocket or Upay (Send Money) and verified on our server using the payment TrxID. There is no automatic payment gateway. This policy explains what happens when a payment goes wrong or you want to cancel.</p>
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">How payment works</h2>
@@ -98,6 +119,7 @@ footer .text-slate-300{color:#cbd5e1!important}
     <h2 class="text-xl font-extrabold">Cancellation</h2>
     <p class="mt-4 text-sm leading-6 text-slate-600">To cancel your connection, contact support on the helpline or WhatsApp. Support will confirm the cancellation and explain what happens to your current paid period.</p>
   </div>
+  <% } %>
   
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Talk to our support team</h2>

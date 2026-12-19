@@ -74,12 +74,39 @@ footer .text-slate-300{color:#cbd5e1!important}
 (function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
 </script>
 
+<% const isSaasApp = typeof hostMode !== "undefined" && hostMode === "saas_app"; %>
 <main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
   <div class="text-center">
     <span class="eyebrow">PRIVACY POLICY</span>
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Privacy <span class="gradient-text">Policy.</span></h1>
   </div>
 
+  <% if (isSaasApp) { %>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">This policy explains what information we collect when you use the <%= brandName %> cloud ISP billing and network automation platform, how we use it, and how we protect it.</p>
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Information we collect</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li><strong class="text-slate-900">Workspace &amp; account details</strong> — your organization name, admin name, email address, phone number, and role when you register a workspace or invite team members or resellers.</li>
+      <li><strong class="text-slate-900">Subscription &amp; billing records</strong> — selected plan, billing cycle, invoices, payment gateway transaction references, and subscription renewal history.</li>
+      <li><strong class="text-slate-900">Operational &amp; audit logs</strong> — router sync status, API/session logs, and security audit trails needed to operate your isolated tenant workspace.</li>
+      <li><strong class="text-slate-900">Tenant-managed data</strong> — subscriber, package, and ledger records you store inside your workspace remain isolated to your tenant and are processed solely to deliver the platform.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">How we use it</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>To provision and maintain your cloud ISP billing workspace, MikroTik/OLT integrations, and reseller/customer portals.</li>
+      <li>To process subscription billing, 14-day free trials, invoices, and account notifications.</li>
+      <li>To secure authentication, enforce tenant isolation, prevent abuse, and provide technical support.</li>
+      <li>We do not sell your workspace or subscriber data. We share information only with subprocessors or payment providers required to operate the platform, or where required by law.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Data protection &amp; deletion requests</h2>
+    <p class="mt-4 text-sm leading-6 text-slate-600">Access to your workspace is protected by hashed credentials, role-based permissions, and optional two-factor authentication. Never share your password, API keys, or OTP codes with anyone.</p>
+    <p class="mt-3 text-sm leading-6 text-slate-600">To update account details, export workspace records, or request account and data deletion, contact our support team via the helpline or WhatsApp listed below.</p>
+  </div>
+  <% } else { %>
   <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">This policy explains what information we collect when you use <%= brandName %> services, how we use it, and how we protect it.</p>
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Information we collect</h2>
@@ -104,6 +131,7 @@ footer .text-slate-300{color:#cbd5e1!important}
     <p class="mt-4 text-sm leading-6 text-slate-600">Identity documents such as NID photos are stored securely and access is limited to the staff who need it to verify accounts and support customers. Account access is protected by your password — never share your password or payment OTP with anyone, including anyone claiming to be from <%= brandName %>.</p>
     <p class="mt-3 text-sm leading-6 text-slate-600">If any of your details change, or you believe your account has been used without your permission, contact support on the helpline or WhatsApp so we can help.</p>
   </div>
+  <% } %>
   
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Talk to our support team</h2>

@@ -74,12 +74,40 @@ footer .text-slate-300{color:#cbd5e1!important}
 (function(){var btn=document.getElementById('mobileNavToggle');var header=btn&&btn.closest('header');if(!btn||!header)return;btn.addEventListener('click',function(){var open=header.classList.toggle('mobile-nav-open');btn.setAttribute('aria-expanded',open?'true':'false');btn.setAttribute('aria-label',open?'Close menu':'Open menu');});header.querySelectorAll('#landingNav a,#landingCtas a').forEach(function(a){a.addEventListener('click',function(){header.classList.remove('mobile-nav-open');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Open menu');});});})();
 </script>
 
+<% const isSaasApp = typeof hostMode !== "undefined" && hostMode === "saas_app"; %>
 <main class="mx-auto max-w-3xl px-4 py-12 sm:py-16 lg:px-8">
   <div class="text-center">
     <span class="eyebrow">TERMS & CONDITIONS</span>
     <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Terms &amp; <span class="gradient-text">Conditions.</span></h1>
   </div>
 
+  <% if (isSaasApp) { %>
+  <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">By creating a workspace or using the <%= brandName %> SaaS platform, you agree to these terms. Contact our support team if you have any questions.</p>
+  <div class="form-card mt-10 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">The platform</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>We provide a cloud-hosted ISP billing, MikroTik PPPoE/Hotspot automation, OLT/ONT monitoring, reseller management, and customer self-care software platform.</li>
+      <li>Features, subscriber limits, and router quotas depend on the subscription plan you select on our <a class="font-bold text-blue-700" href="/#plans">Plans</a> section.</li>
+      <li>We may update these terms from time to time. The current version is always published on this platform.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Acceptable use &amp; security</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>You are responsible for managing your workspace users, resellers, router credentials, and subscriber data in compliance with applicable laws and telecom regulations.</li>
+      <li>Do not attempt to bypass tenant isolation, probe other workspaces, abuse APIs, or disrupt shared platform infrastructure.</li>
+      <li>Keep your administrator passwords, API tokens, and 2FA credentials secure.</li>
+    </ul>
+  </div>
+  <div class="form-card mt-6 p-6 sm:p-8">
+    <h2 class="text-xl font-extrabold">Subscriptions &amp; billing</h2>
+    <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+      <li>Eligible workspaces may start with a 14-day free trial before converting to a paid monthly or annual subscription.</li>
+      <li>Subscription fees are billed according to your chosen plan and billing cycle. Overdue subscriptions may enter read-only or suspended status until renewed.</li>
+      <li>Refunds and cancellations follow our <a class="font-bold text-blue-700" href="/refund">Refund &amp; Cancellation Policy</a>.</li>
+    </ul>
+  </div>
+  <% } else { %>
   <p class="mx-auto mt-6 max-w-xl text-center text-base leading-7 text-slate-600">By using <%= brandName %> services you agree to these terms. If anything here is unclear, contact support and we will explain it.</p>
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">The service</h2>
@@ -113,6 +141,7 @@ footer .text-slate-300{color:#cbd5e1!important}
       <li>Refunds and cancellations follow our <a class="font-bold text-blue-700" href="/refund">Refund &amp; Cancellation Policy</a>.</li>
     </ul>
   </div>
+  <% } %>
   
   <div class="form-card mt-10 p-6 sm:p-8">
     <h2 class="text-xl font-extrabold">Talk to our support team</h2>

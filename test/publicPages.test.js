@@ -761,7 +761,33 @@ test("SaaS landing page (saas-pricing) renders single Login CTA and clean SaaS n
   assert.ok(!headerHtml.includes('href="/coverage"'), "SaaS landing navbar must not include local /coverage");
   assert.ok(html.includes('id="mobileNavToggle"'), "mobile hamburger must render");
   assert.ok(html.includes('id="saasLangSelect"'), "English/বাংলা toggle stays integrated in the header");
-  assert.ok(html.includes("Quick Links"), "shared footer must render");
+  const footerHtml = html.slice(html.indexOf("<footer"));
+  assert.ok(footerHtml.includes("Platform") && footerHtml.includes("Legal"), "minimal 3-column SaaS footer must render");
+  assert.ok(footerHtml.includes('href="/#plans"'), "SaaS footer must link Plans");
+  assert.ok(footerHtml.includes('href="/login"'), "SaaS footer must link Login");
+  assert.ok(footerHtml.includes('href="/privacy"') && footerHtml.includes('href="/terms"') && footerHtml.includes('href="/refund"'), "SaaS footer must include legal links");
+  assert.ok(!footerHtml.includes('href="/about"') && !footerHtml.includes('href="/coverage"') && !footerHtml.includes('href="/compliance"'), "SaaS footer must not include local ISP links");
   assert.ok(html.includes(".brand-has-logo .brand-name-text{display:none}"), "logo must hide the brand-name text like every other public page");
   assert.ok(html.includes(".brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}"), "logo size must match the shared public header");
+});
+
+test("Owner ISP homepage keeps full Quick Links footer while saas_app legal pages use SaaS copy", () => {
+  const ispHtml = render("index", { packages: [], error: null, success: null, isRootTenant: true, tenantId: 1, hostMode: "isp_site" });
+  const ispFooter = ispHtml.slice(ispHtml.indexOf("<footer"));
+  assert.ok(ispFooter.includes('href="/about"') && ispFooter.includes('href="/coverage"'), "Owner ISP footer must keep local ISP links");
+
+  const saasPrivacy = render("privacy", { isRootTenant: true, tenantId: 1, hostMode: "saas_app" });
+  assert.ok(saasPrivacy.includes("request account and data deletion"), "SaaS privacy policy must include account/data deletion contact guidance");
+  assert.ok(!saasPrivacy.includes("NID photos"), "SaaS privacy policy must not show local fiber NID copy");
+
+  const saasTerms = render("terms", { isRootTenant: true, tenantId: 1, hostMode: "saas_app" });
+  assert.ok(saasTerms.includes("14-day free trial"), "SaaS terms must describe SaaS trial and subscription billing");
+  assert.ok(!saasTerms.includes("home fiber internet"), "SaaS terms must not show local home fiber copy");
+
+  const saasRefund = render("refund", { isRootTenant: true, tenantId: 1, hostMode: "saas_app" });
+  assert.ok(saasRefund.includes("before your next billing cycle"), "SaaS refund policy must describe SaaS subscription cancellation");
+  assert.ok(!saasRefund.includes("Send Money"), "SaaS refund policy must not show manual Send Money ISP copy");
+
+  const ispRefund = render("refund", { isRootTenant: true, tenantId: 1, hostMode: "isp_site" });
+  assert.ok(ispRefund.includes("Send Money"), "Owner ISP refund policy must remain unchanged");
 });
