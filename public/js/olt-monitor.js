@@ -408,16 +408,20 @@
       const jumpRow = ev.target.closest('[data-olt-search-jump]');
       if (jumpRow) {
         const oltId = jumpRow.dataset.oltSearchJump;
-        const raw = rawOlts.find((d) => String(d.id) === String(oltId)) || devices.find((d) => String(d.id) === String(oltId));
-        if (raw) onOpenDetail(raw);
+        const dev = devices.find((d) => String(d.id) === String(oltId));
+        const raw = rawOlts.find((d) => String(d.id) === String(oltId));
+        const merged = raw ? { ...dev, ...raw, routerName: raw.routerName || dev?.router_name || null, zoneName: raw.zoneName || dev?.zone_name || null } : dev;
+        if (merged) onOpenDetail(merged);
         return;
       }
 
       const openTarget = ev.target.closest('[data-olt-open-detail]');
       if (openTarget) {
         const oltId = openTarget.dataset.oltOpenDetail;
-        const raw = rawOlts.find((d) => String(d.id) === String(oltId)) || devices.find((d) => String(d.id) === String(oltId));
-        if (raw) onOpenDetail(raw);
+        const dev = devices.find((d) => String(d.id) === String(oltId));
+        const raw = rawOlts.find((d) => String(d.id) === String(oltId));
+        const merged = raw ? { ...dev, ...raw, routerName: raw.routerName || dev?.router_name || null, zoneName: raw.zoneName || dev?.zone_name || null } : dev;
+        if (merged) onOpenDetail(merged);
       }
     });
 

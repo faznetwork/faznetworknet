@@ -1405,7 +1405,7 @@
                 }else{
                     const rows=d.ponPorts||[];
                     const tempPill=(t)=>{
-                        if(t==null)return '—';
+                        if(t==null)return '<span class="text-muted">—</span>';
                         const n=Number(t);
                         const cls=n>=60?'bg-danger-subtle text-danger':n>=50?'bg-warning-subtle text-warning-emphasis':'bg-light text-dark border';
                         return '<span class="badge '+cls+'">'+escapeHtml(n+' °C')+'</span>';
@@ -1413,12 +1413,21 @@
                     const linkPill=(st)=>{
                         const s=String(st||'').toLowerCase();
                         const up=s==='up'||s==='online'||s==='1';
-                        return '<span class="badge '+(up?'bg-success-subtle text-success border border-success-subtle':'bg-secondary-subtle text-secondary-emphasis border')+'">'+escapeHtml(st||'—')+'</span>';
+                        return '<span class="badge rounded-pill '+(up?'bg-success-subtle text-success border border-success-subtle':'bg-secondary-subtle text-secondary-emphasis border')+'">'+escapeHtml(st||'—')+'</span>';
                     };
-                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white"><div class="fw-bold mb-2">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div>'
-                        +(rows.length?'<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>PON</th><th>Temp</th><th>Voltage</th><th>Bias</th><th>TX dBm</th><th>Link</th><th></th></tr></thead><tbody>'
-                            +rows.map(p=>'<tr><td class="font-monospace fw-semibold">'+escapeHtml(p.ponPort)+'</td><td>'+tempPill(p.temperatureC)+'</td><td class="small">'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</td><td class="small">'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</td><td>'+(p.txPowerDbm!=null?'<span class="badge bg-primary-subtle text-primary-emphasis">'+escapeHtml(p.txPowerDbm+' dBm')+'</span>':'—')+'</td><td>'+linkPill(p.linkStatus)+'</td><td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-view-pon="'+escapeHtml(p.ponPort)+'" data-olt-id="'+escapeHtml(String(deviceId))+'">View ONUs</button></td></tr>').join('')
-                            +'</tbody></table></div>':'<div class="text-muted">—</div>')
+                    oltHubSet(deviceId,'<div class="border rounded-3 p-3 bg-white"><div class="d-flex align-items-center justify-content-between mb-3"><div class="fw-bold">'+escapeHtml(mt('olt_pon_ports','PON Ports'))+'</div><span class="small text-muted">'+rows.length+' port'+(rows.length===1?'':'s')+'</span></div>'
+                        +(rows.length?'<div class="row g-2">'
+                            +rows.map(p=>'<div class="col-12 col-sm-6 col-xl-3"><div class="border rounded-3 p-2.5 bg-light-subtle h-100 d-flex flex-column justify-content-between">'
+                                +'<div><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><strong class="font-monospace text-dark">'+escapeHtml(p.ponPort)+'</strong>'+linkPill(p.linkStatus)+'</div>'
+                                +'<div class="row g-1 small mb-2">'
+                                +'<div class="col-6"><div class="text-muted" style="font-size:11px">Temp</div><div>'+tempPill(p.temperatureC)+'</div></div>'
+                                +'<div class="col-6"><div class="text-muted" style="font-size:11px">TX Power</div><div>'+(p.txPowerDbm!=null?'<span class="badge bg-primary-subtle text-primary-emphasis">'+escapeHtml(p.txPowerDbm+' dBm')+'</span>':'<span class="text-muted">—</span>')+'</div></div>'
+                                +'<div class="col-6"><div class="text-muted" style="font-size:11px">Voltage</div><div class="fw-semibold text-dark">'+escapeHtml(p.voltageV!=null?p.voltageV+' V':'—')+'</div></div>'
+                                +'<div class="col-6"><div class="text-muted" style="font-size:11px">Bias</div><div class="fw-semibold text-dark">'+escapeHtml(p.biasMa!=null?p.biasMa+' mA':'—')+'</div></div>'
+                                +'</div></div>'
+                                +'<button type="button" class="btn btn-sm btn-outline-primary w-100 py-1" data-olt-view-pon="'+escapeHtml(p.ponPort)+'" data-olt-id="'+escapeHtml(String(deviceId))+'"><i class="bi bi-hdd-stack me-1"></i>View ONUs</button>'
+                                +'</div></div>').join('')
+                            +'</div>':'<div class="text-muted">—</div>')
                         +'<hr><div class="fw-bold mb-2">'+escapeHtml(mt('olt_vlans','VLANs'))+'</div>'
                         +'<div id="oltVlanList-'+escapeHtml(String(deviceId))+'"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
                         +'<div class="row g-2 mt-2 align-items-end"><div class="col-4 col-md-2"><label class="form-label small fw-semibold">'+escapeHtml(mt('olt_vlan_id','VLAN ID'))+'</label><input class="form-control" type="number" min="1" max="4094" id="oltNewVlanId-'+escapeHtml(String(deviceId))+'"></div>'
@@ -1896,6 +1905,12 @@
                 <button class="btn btn-outline-success" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
                 <button class="btn btn-outline-secondary" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
               </div>
+              <div class="row g-3 mb-3">
+                <div class="col-6 col-xl-3"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body py-2.5 px-3"><div class="small text-muted">Total ONUs</div><div class="fs-4 fw-bold text-dark">${total}</div></div></div></div>
+                <div class="col-6 col-xl-3"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body py-2.5 px-3"><div class="small text-muted">Online</div><div class="fs-4 fw-bold text-success">${online}</div></div></div></div>
+                <div class="col-6 col-xl-3"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body py-2.5 px-3"><div class="small text-muted">Weak / High Signal</div><div class="fs-4 fw-bold text-warning-emphasis">${warnCount+critCount}</div></div></div></div>
+                <div class="col-6 col-xl-3"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body py-2.5 px-3"><div class="small text-muted">Offline / LOS</div><div class="fs-4 fw-bold text-danger">${offline}</div></div></div></div>
+              </div>
               <div class="d-flex flex-wrap gap-2 mb-3" id="ontTriageChips">
                 <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" data-ont-chip="all">All (${total})</button>
                 <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" data-ont-chip="online">Online (${online})</button>
@@ -2079,16 +2094,17 @@
                             +'</details>';
                     }).join('');
                     const directBlock=direct.length?'<div class="ms-3 my-2 border rounded-3 overflow-hidden">'+direct.map(renderOnuLeaf).join('')+'</div>':'';
-                    return '<details open class="border rounded-3 mb-3 overflow-hidden">'
-                        +'<summary class="px-3 py-2 bg-success-subtle d-flex flex-wrap align-items-center justify-content-between gap-2" style="cursor:pointer">'
-                        +'<span><i class="bi bi-diagram-2-fill text-success me-2"></i><strong class="font-monospace">'+esc(ponPort)+'</strong></span>'
+                    const ponBorder=(worst!=null&&worst<-24)||offline>0?'border-danger':(worst!=null&&worst<-19)?'border-warning':'border-success';
+                    return '<details open class="border rounded-3 mb-3 overflow-hidden bg-white shadow-sm">'
+                        +'<summary class="px-3 py-2.5 bg-light border-bottom border-start border-4 '+ponBorder+' d-flex flex-wrap align-items-center justify-content-between gap-2" style="cursor:pointer">'
+                        +'<span><i class="bi bi-diagram-2-fill text-primary me-2"></i><strong class="font-monospace text-dark">'+esc(ponPort)+'</strong></span>'
                         +'<span class="d-flex flex-wrap gap-2 align-items-center">'
-                        +'<span class="badge text-bg-dark">'+ponOnus.length+' ONUs</span>'
-                        +'<span class="badge text-bg-success">'+online+' online</span>'
-                        +(offline?'<span class="badge text-bg-danger">'+offline+' offline</span>':'')
+                        +'<span class="badge bg-light text-dark border">'+ponOnus.length+' ONUs</span>'
+                        +'<span class="badge bg-success-subtle text-success border border-success-subtle">'+online+' online</span>'
+                        +(offline?'<span class="badge bg-danger-subtle text-danger border border-danger-subtle">'+offline+' offline</span>':'')
                         +(worst!=null?'<span class="badge '+esc(worstH.badgeClass)+'">Worst RX: '+worst.toFixed(1)+' dBm</span>':'')
                         +'</span></summary>'
-                        +'<div class="p-2 bg-light-subtle">'+splitterBlocks+directBlock+'</div>'
+                        +'<div class="p-2 bg-white">'+splitterBlocks+directBlock+'</div>'
                         +'</details>';
                 }).join('');
 
@@ -2395,20 +2411,30 @@
             }
             dynamic.innerHTML='<section class="admin-view p-3" id="oltHubListView">'
                 +'<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><div class="me-auto">'
-                +'<div class="small text-success fw-bold">'+esc(mt('olt_management','OLT Management'))+'</div>'
+                +'<div class="small text-primary fw-bold">'+esc(mt('olt_management','OLT Management'))+'</div>'
                 +'<h3 class="mb-1">'+esc(title)+'</h3></div>'
-                +'<button class="btn btn-outline-success" id="oltHubListRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>'+esc(mt('refresh','Refresh'))+'</button></div>'
-                +(devices.length?devices.map(device=>'<div class="card border mb-3"><div class="card-body">'
-                    +'<div class="fw-bold">'+esc(device.name||'OLT')+'</div>'
-                    +'<div class="small text-muted">'+esc([device.vendor,device.model,device.managementIp].filter(Boolean).join(' · '))+'</div>'
-                    +((ponSummaryByDevice[device.id]||[]).length?'<div class="d-flex flex-wrap gap-1 mt-2">'
-                        +ponSummaryByDevice[device.id].map(p=>'<span class="badge text-bg-light border text-dark fw-normal"><strong>'+esc(p.ponPort)+'</strong>: '+Number(p.total||0)+' '+esc(mt('olt_onu_count','ONUs'))+' · <span class="text-success">'+Number(p.online||0)+' online</span></span>').join(' ')
-                        +'</div>':'')
-                    +'<div id="oltHub-'+esc(device.id)+'" class="mt-3"></div>'
-                    +'<div id="oltDiag-'+esc(device.id)+'" class="small mt-2" role="status" aria-live="polite"></div>'
-                    +'</div></div>').join('')
-                    :'<div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div>')
+                +'<button class="btn btn-outline-secondary btn-sm" id="oltHubListRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>'+esc(mt('refresh','Refresh'))+'</button></div>'
+                +(devices.length?devices.map(device=>{
+                    const ports=ponSummaryByDevice[device.id]||[];
+                    const ponCards=ports.length?'<div class="d-flex flex-wrap gap-2 mb-3">'
+                        +ports.map(p=>{
+                            const tot=Number(p.total||0),on=Number(p.online||0),off=Number(p.offline||0)+Number(p.los||0);
+                            const pct=tot>0?Math.round((on/tot)*100):0;
+                            return '<div class="border rounded-3 bg-light-subtle px-2.5 py-1.5" style="min-width:190px"><div class="d-flex align-items-center justify-content-between gap-2 small"><strong class="font-monospace">'+esc(p.ponPort)+'</strong><span class="text-muted">'+tot+' ONUs · <span class="text-success fw-semibold">'+on+' online</span>'+(off?' · <span class="text-danger fw-semibold">'+off+' offline</span>':'')+'</span></div><div class="progress mt-1" style="height:4px;background:#fee2e2"><div class="progress-bar bg-success" style="width:'+pct+'%"></div></div></div>';
+                        }).join('')+'</div>':'';
+                    return '<div class="card bg-white border rounded-3 shadow-sm mb-3">'
+                        +'<div class="card-header bg-white border-bottom py-2.5 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">'
+                        +'<div class="d-flex align-items-center gap-2"><div class="rounded-3 bg-success-subtle text-success d-inline-flex align-items-center justify-content-center" style="width:36px;height:36px"><i class="bi bi-hdd-network"></i></div><div><div class="fw-bold text-dark">'+esc(device.name||'OLT')+'</div><div class="small text-muted font-monospace">'+esc([device.vendor,device.model,device.managementIp].filter(Boolean).join(' · '))+'</div></div></div>'
+                        +'</div>'
+                        +'<div class="card-body p-3">'
+                        +ponCards
+                        +'<div id="oltHub-'+esc(device.id)+'"></div>'
+                        +'<div id="oltDiag-'+esc(device.id)+'" class="small mt-2" role="status" aria-live="polite"></div>'
+                        +'</div></div>';
+                }).join('')
+                    :'<div class="card bg-white border rounded-3 shadow-sm"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div>')
                 +'</section>';
+            if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
             document.getElementById('oltHubListRefreshBtn')?.addEventListener('click',()=>void loadOltManagement(mode));
             devices.forEach(device=>void oltHubLoad(device.id,kind));
         }

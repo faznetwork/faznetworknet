@@ -192,7 +192,7 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
     assert.ok(monitorJs.includes(control), control);
   }
   for (const script of ['olt-monitor', 'admin-app']) {
-    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-noc-v2-20261219'));
+    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-noc-v3-20261219'));
   }
 
   assert.ok(monitorJs.includes('oltAutoRefreshSelect'));
