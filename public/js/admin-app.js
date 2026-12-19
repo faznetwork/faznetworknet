@@ -10444,7 +10444,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 hotspotFilters: ['all', 'active', 'offline'],
                 hotspotTitles: ['all_user', 'active_user', 'offline_user'],
                 voucherFilters: ['all', 'cleanup'],
-                oltModes: ['overview', 'pon-ports', 'onts', 'alarms', 'topology']
+                oltModes: ['dashboard', 'overview', 'pon-ports', 'onts', 'alarms', 'topology']
             };
             const customerTitleByFilter = {
                 all: 'all_customer', online: 'online_customer', offline: 'offline_customer',
