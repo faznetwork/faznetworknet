@@ -554,7 +554,11 @@ async function listZones(req, res) {
        ORDER BY LOWER(z.name) ASC, z.id ASC`,
       params
     );
-    return res.json({ success: true, zones: result.rows || [] });
+    const rows = result.rows || [];
+    const { loadSubZonesByZoneIds } = require('./zoneController');
+    const subZoneMap = await loadSubZonesByZoneIds(db, tenantId, rows.map(z => z.id)).catch(() => new Map());
+    const zones = rows.map(z => ({ ...z, sub_zones: subZoneMap.get(Number(z.id)) || [] }));
+    return res.json({ success: true, zones });
   } catch (error) {
     return handleError(res, error, 'List reseller zones');
   }

@@ -2229,6 +2229,7 @@
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterStatus">Status</label><select id="ontFilterStatus" class="form-select form-select-sm"><option value="">All</option><option value="online">Online</option><option value="offline">Offline / LOS</option></select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterHealth">Signal Health</label><select id="ontFilterHealth" class="form-select form-select-sm"><option value="">All</option><option value="good">Good</option><option value="warning">Warning</option><option value="critical">Critical / Loss</option><option value="overload">Overload</option><option value="unknown">No OPM data</option></select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterZone">Customer Zone</label><select id="ontFilterZone" class="form-select form-select-sm"><option value="">All Zones</option>${customerZones.map(z=>'<option value="'+esc(z.id)+'">'+esc(z.name)+'</option>').join('')}</select></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterSubZone">Sub-Zone</label><select id="ontFilterSubZone" class="form-select form-select-sm"><option value="">All Sub-Zones</option></select></div>
                   <div class="col-12 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, or Customer…"></div>
                 </div>
               </div></div>
@@ -2261,11 +2262,13 @@
                 const fStatus=document.getElementById('ontFilterStatus')?.value||'';
                 const fHealth=document.getElementById('ontFilterHealth')?.value||'';
                 const fZone=document.getElementById('ontFilterZone')?.value||'';
+                const fSubZone=document.getElementById('ontFilterSubZone')?.value||'';
                 const q=(document.getElementById('ontSearch')?.value||'').trim().toLowerCase();
                 const filtered=allOnus.filter(o=>{
                     if(fOlt&&String(o.oltDeviceId)!==fOlt)return false;
                     if(fPon&&String(o.ponPort||'')!==fPon)return false;
                     if(fZone&&String(o.customer?.zoneId||'')!==fZone)return false;
+                    if(fSubZone&&String(o.customer?.subZoneId||'')!==fSubZone)return false;
                     const st=String(o.status||'').toLowerCase();
                     if(fStatus==='online'&&st!=='online')return false;
                     if(fStatus==='offline'&&st==='online')return false;
@@ -2326,7 +2329,16 @@
                 });
                 renderRows();
             });
-            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterZone'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
+            const syncOntSubZoneFilter=()=>{
+                const zId=document.getElementById('ontFilterZone')?.value||'';
+                const szSel=document.getElementById('ontFilterSubZone');
+                if(!szSel)return;
+                const z=customerZones.find(x=>String(x.id)===String(zId));
+                const list=(z&&Array.isArray(z.sub_zones)?z.sub_zones:[]).filter(s=>s.is_active!==false);
+                szSel.innerHTML='<option value="">All Sub-Zones</option>'+list.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');
+            };
+            document.getElementById('ontFilterZone')?.addEventListener('change',()=>{syncOntSubZoneFilter();renderRows();});
+            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterSubZone'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
             document.getElementById('ontSearch')?.addEventListener('input',renderRows);
             document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
             document.getElementById('ontGoOltBtn')?.addEventListener('click',()=>void loadOltManagement('dashboard'));
@@ -8247,8 +8259,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const accountStatus=modalEl.querySelector('#cpAccountStatus');if(accountStatus)accountStatus.value=['active','suspended','expired','left'].includes(String(customer.status||'').toLowerCase())?String(customer.status).toLowerCase():(disabled?'suspended':(safeDate&&safeDate<today?'expired':'active'));const leftWrap=modalEl.querySelector('#cpLeftReasonWrap');if(leftWrap)leftWrap.classList.toggle('d-none',accountStatus.value!=='left');const leftReasonEl=modalEl.querySelector('#cpLeftReason');if(leftReasonEl)leftReasonEl.value=customer.leftReason||customer.left_reason||'';const leftNoteEl=modalEl.querySelector('#cpLeftNote');if(leftNoteEl)leftNoteEl.value=customer.leftNote||customer.left_note||'';
                 setVal('cpFullName',customer.fullName||customer.full_name||'');setVal('cpPhone',customer.phone||'');setVal('cpEmail',customer.email||'');setVal('cpWhatsappNumber',customer.whatsapp_phone||customer.whatsappPhone||'');hubPhoneVerification.setOriginal(customer.phone||'',customer.phone_verified_at);hubEmailVerification.setOriginal(customer.email||'',customer.email_verified_at);setVal('cpAltPhone',customer.alternative_phone||'');
                 const contactStatus=modalEl.querySelector('#cpNotificationReadiness');if(contactStatus){const validPhone=/^(?:\+?8801[3-9]\d{8}|01[3-9]\d{8})$/.test(String(customer.whatsapp_phone||customer.phone||'').replace(/[\s()-]/g,''));contactStatus.className='alert '+((customer.email||validPhone)?'alert-success':'alert-info')+' py-2 mb-0 small';contactStatus.innerHTML='<i class="bi '+((customer.email||validPhone)?'bi-check-circle':'bi-info-circle')+' me-1"></i>'+((customer.email||validPhone)?'Contact details saved. Actual delivery still depends on the corresponding sender being configured.':'Add a valid email or phone number. Sender configuration is managed separately.');}
-                setVal('cpAddress',customer.installation_address||'');setVal('cpSubZone',customer.sub_zone||customer.subZone||'');
-                ensureCustomerZoneOptions().then(zones=>{const zsel=document.getElementById('cpZoneSelect');if(zsel){zsel.replaceChildren(new Option('No zone assigned',''));(zones||[]).filter(z=>z.is_active!==false||String(z.id)===String(customer.zone_id||'')).forEach(z=>zsel.add(new Option(String(z.name||('Zone #'+z.id))+(z.pop_name?' · '+z.pop_name:''),String(z.id))));zsel.value=customer.zone_id==null?'':String(customer.zone_id);}}).catch(()=>{});renderCustomer360MapLink(customer);setVal('cpOltPon',customer.olt_pon_port||'');setVal('cpDistribution',customer.distribution_box||'');
+                setVal('cpAddress',customer.installation_address||'');
+                ensureCustomerZoneOptions().then(zones=>{const zsel=document.getElementById('cpZoneSelect');if(zsel){zsel.replaceChildren(new Option('No zone assigned',''));(zones||[]).filter(z=>z.is_active!==false||String(z.id)===String(customer.zone_id||'')).forEach(z=>zsel.add(new Option(String(z.name||('Zone #'+z.id))+(z.pop_name?' · '+z.pop_name:''),String(z.id))));zsel.value=customer.zone_id==null?'':String(customer.zone_id);if(!zsel.dataset.subZoneBound){zsel.dataset.subZoneBound='1';zsel.addEventListener('change',()=>renderSubZoneSelectOptions(document.getElementById('cpSubZone'),customerZoneOptions,zsel.value,'',''));}}renderSubZoneSelectOptions(document.getElementById('cpSubZone'),zones,customer.zone_id??'',customer.sub_zone_id??'',customer.sub_zone||customer.subZone||'');}).catch(()=>{});renderCustomer360MapLink(customer);setVal('cpOltPon',customer.olt_pon_port||'');setVal('cpDistribution',customer.distribution_box||'');
                 setVal('cpOnuMac',customer.onu_mac||'');setVal('cpOnuSerial',customer.onu_serial||'');setVal('cpFiberCore',customer.fiber_drop_core||'');
                 setVal('cpUsername',customer.username||name);const savedRemoteAddress=String(customer.remoteAddress||customer.remote_address||'');setVal('cpRemoteAddress',/^(?:\d{1,3}\.){3}\d{1,3}$/.test(savedRemoteAddress)?savedRemoteAddress:'');setVal('cpPassword',customer.password||'');setVal('cpRemarks',customer.remarks||'');
                 setVal('cpExpiration',formatDateForInput(safeDate));
@@ -8317,7 +8329,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             // Submit the selected PPPoE username as the edit key; database/RouterOS IDs may collide.
             set('customerEditId',customer.username||name);set('username',customer.username||name);
             await loadCustomerPopOptions(customer.pop_id, true);
-            await loadCustomerZoneOptions(customer.zone_id, customer.pop_id);
+            await loadCustomerZoneOptions(customer.zone_id, customer.pop_id, customer.sub_zone_id, customer.subZone || customer.sub_zone || '');
             if (!isCustomerAdmin) {
                 const lockedLabel = document.getElementById('customerPopLockedLabel');
                 const popName = customer.pop_name || customer.popName || '';
@@ -8331,7 +8343,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             set('connectionDate',formatDateForInput(connectionIso));set('activationDate',formatDateForInput(activationIso));
             set('expirationDate',formatDateForInput(expirationIso));
             set('password',customer.password||'');set('nidNumber',customer.nid||'');setIdentityPhotos(customer);
-            set('installationAddress',customer.installationAddress||customer.installation_address||'');set('subZone',customer.subZone||customer.sub_zone||'');
+            set('installationAddress',customer.installationAddress||customer.installation_address||'');
             setCustomerLocationFromCustomer(customer);
             set('fiberBox',customer.distributionBox||customer.distribution_box||customer.fiberBox||customer.fiber_box||customer.splitterBox||'');
             set('customerEmail',customer.email||'');phoneVerification.setOriginal(customer.phone||customer.rawPhone||'',customer.phone_verified_at);emailVerification.setOriginal(customer.email||'',customer.email_verified_at);
@@ -8375,7 +8387,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             expiryInput?.addEventListener('change',()=>{if(autoExpire&&expiryInput.value!==expiryInput.dataset.initialValue)autoExpire.checked=false;});
             daysInput?.addEventListener('input',()=>{if(autoExpire&&daysInput.value!==daysInput.dataset.initialValue)autoExpire.checked=false;});
             hub()?.querySelector('#cpSyncBtn')?.addEventListener('click',async()=>{const m=hub(),id=m?.dataset.customerId||m?.dataset.username;if(!m||!id)return;if(!confirm('Sync '+(m.dataset.username||'this customer')+' credentials, expiry and Caller ID/MAC from the panel to MikroTik?'))return;const b=m.querySelector('#cpSyncBtn');const run=async()=>{try{const d=await window.jsonFetchStrict('/api/customers/'+encodeURIComponent(id)+'/sync-mikrotik',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({}),timeout:120000});alert(d.message||'Customer synced to MikroTik.');await openCustomerProfile(m.dataset.username||id);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();}catch(e){alert(e.message||'Unable to sync this customer.');}};if(b&&window.FazDirtySave&&window.FazDirtySave.runAction)await window.FazDirtySave.runAction(b,run,{busyLabel:'Syncing…'});else await run();});
-            const saveCpProfile=async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)throw new Error('Customer username is missing.');const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),zone_id:m.querySelector('#cpZoneSelect')?.value||null,subZone:m.querySelector('#cpSubZone')?.value.trim()||'',oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000}));if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();};
+            const saveCpProfile=async()=>{const m=hub(),username=m?.dataset.username;if(!m||!username)throw new Error('Customer username is missing.');const expiry=m.querySelector('#cpExpiration'),cycle=m.querySelector('#cpBillingCycle'),days=m.querySelector('#cpBillingDays'),enforce=m.querySelector('#cpAutoExpire'),accountStatus=m.querySelector('#cpAccountStatus');const requestedStatus=String(accountStatus?.value||'active').toLowerCase();const expiryIso=dateInputToIso(expiry.value)||'';const todayDhaka=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(requestedStatus==='expired'&&(!expiryIso||expiryIso>=todayDhaka))throw new Error('To mark this account Expired, set its expiry date to a date before today.');if(requestedStatus==='active'&&expiryIso&&expiryIso<todayDhaka)throw new Error('This expiry date is already past. Update the expiry date before marking the account Active.');const leftReason=m.querySelector('#cpLeftReason')?.value||'';if(requestedStatus==='left'&&!leftReason)throw new Error('Select a reason for leaving.');const billingSettingsChanged=expiry.value!==expiry.dataset.initialValue||cycle.value!==cycle.dataset.initialValue||days.value!==days.dataset.initialValue||String(enforce.checked)!==enforce.dataset.initialValue;const rawPhone=m.querySelector('#cpPhone').value.trim(),phoneDigits=rawPhone.replace(/\D/g,'').replace(/^880(?=1[3-9]\d{8}$)/,'');if(!/^01[3-9]\d{8}$/.test(phoneDigits))throw new Error('Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).');const payload={id:m.dataset.customerId||username,username,fullName:m.querySelector('#cpFullName').value.trim(),phone:phoneDigits,email:m.querySelector('#cpEmail').value.trim(),whatsappPhone:m.querySelector('#cpWhatsappNumber').value.trim(),alternativePhone:m.querySelector('#cpAltPhone').value.trim(),installationAddress:m.querySelector('#cpAddress').value.trim(),zone_id:m.querySelector('#cpZoneSelect')?.value||null,sub_zone_id:(()=>{const el=m.querySelector('#cpSubZone');const v=String(el?.value||'').trim();return (v&&!v.startsWith('__legacy__:'))?Number(v):null;})(),subZone:(()=>{const el=m.querySelector('#cpSubZone');return el?.selectedOptions?.[0]?.dataset?.subZoneName||'';})(),oltPonPort:m.querySelector('#cpOltPon').value.trim(),distributionBox:m.querySelector('#cpDistribution').value.trim(),onuMac:m.querySelector('#cpOnuMac').value.trim(),onuSerial:m.querySelector('#cpOnuSerial').value.trim(),fiberDropCore:m.querySelector('#cpFiberCore').value.trim(),profile:m.querySelector('#cpPlan').value,packageProfile:m.querySelector('#cpPlan').value,remoteAddress:m.querySelector('#cpRemoteAddress').value.trim(),expirationDate:dateInputToIso(expiry.value)||'',password:m.querySelector('#cpPassword').value,phoneVerificationToken:hubPhoneVerification.state.token||undefined,emailVerificationToken:hubEmailVerification.state.token||undefined,remarks:m.querySelector('#cpRemarks').value.trim(),billingStatus:m.querySelector('#cpBillingStatus').value,accountStatus:requestedStatus,leftReason:leftReason||undefined,leftNote:m.querySelector('#cpLeftNote')?.value.trim()||undefined,disabled:['suspended','left'].includes(requestedStatus)||(requestedStatus==='expired'?false:!m.querySelector('#cpSecretToggle').checked)};if(billingSettingsChanged){payload.billing_expiry_date=dateInputToIso(expiry.value)||'';payload.billing_cycle=cycle.value;payload.billing_duration_days=cycle.value==='15_days'?15:cycle.value==='30_days'?30:cycle.value==='custom_days'?days.value:null;payload.billing_expiry_override=!enforce.checked;}if(!hubPhoneVerification.isVerified())throw new Error('Verify the phone number first. Send the WhatsApp code and enter it before saving.');const hubEmailValue=m.querySelector('#cpEmail').value.trim();if(hubEmailValue&&!hubEmailVerification.isVerified())throw new Error('Verify the email address first. Send the code and enter it before saving.');const d=window.assertJsonOk(await jsonFetch('/api/customers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:120000}));if(typeof showCustomerActionToast==='function')showCustomerActionToast(d.message||'Customer profile saved.');else alert(d.message||'Customer profile synchronized.');await openCustomerProfile(username);if(typeof refreshCustomerSection==='function')await refreshCustomerSection();};
             const cpSaveBtn=hub()?.querySelector('#cpSaveBtn');
             if(hub()&&cpSaveBtn&&window.FazDirtySave&&window.FazDirtySave.attach){
                 window.__cpDirtyApi=window.FazDirtySave.attach({
@@ -9153,7 +9165,38 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             return await customerZoneOptionsPromise;
         }
 
-        function renderCustomerZoneOptions(selectedZoneId, filterPopId) {
+        function renderSubZoneSelectOptions(selectEl, zonesList, zoneId, selectedSubZoneId, legacySubZoneText) {
+            if (!selectEl) return;
+            const zKey = zoneId == null ? '' : String(zoneId).trim();
+            const zone = (Array.isArray(zonesList) ? zonesList : []).find(z => String(z.id) === zKey);
+            const list = (zone && Array.isArray(zone.sub_zones) ? zone.sub_zones : [])
+                .filter(s => s && (s.is_active !== false || String(s.id) === String(selectedSubZoneId || '')));
+            selectEl.replaceChildren(new Option('No sub-zone assigned', ''));
+            list.forEach(s => {
+                const opt = new Option(String(s.name), String(s.id));
+                opt.dataset.subZoneName = String(s.name);
+                selectEl.add(opt);
+            });
+            const selId = selectedSubZoneId == null ? '' : String(selectedSubZoneId);
+            const leg = String(legacySubZoneText || '').trim();
+            if (selId && Array.from(selectEl.options).some(o => o.value === selId)) {
+                selectEl.value = selId;
+            } else if (leg) {
+                const byName = list.find(s => String(s.name || '').toLowerCase() === leg.toLowerCase());
+                if (byName) {
+                    selectEl.value = String(byName.id);
+                } else {
+                    const legOpt = new Option(leg + ' (Legacy)', '__legacy__:' + leg);
+                    legOpt.dataset.subZoneName = leg;
+                    selectEl.add(legOpt);
+                    selectEl.value = legOpt.value;
+                }
+            } else {
+                selectEl.value = '';
+            }
+        }
+
+        function renderCustomerZoneOptions(selectedZoneId, filterPopId, selectedSubZoneId, legacySubZoneText) {
             const select = document.getElementById('customerZoneSelect');
             if (!select) return;
             const selected = selectedZoneId == null ? '' : String(selectedZoneId);
@@ -9172,12 +9215,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             });
             if (selected && Array.from(select.options).some(o => o.value === selected)) select.value = selected;
             else select.value = '';
+            renderSubZoneSelectOptions(document.getElementById('subZone'), customerZoneOptions, select.value, selectedSubZoneId, legacySubZoneText);
         }
 
-        async function loadCustomerZoneOptions(selectedZoneId, filterPopId) {
+        async function loadCustomerZoneOptions(selectedZoneId, filterPopId, selectedSubZoneId, legacySubZoneText) {
             try {
                 await ensureCustomerZoneOptions();
-                renderCustomerZoneOptions(selectedZoneId, filterPopId);
+                renderCustomerZoneOptions(selectedZoneId, filterPopId, selectedSubZoneId, legacySubZoneText);
                 bindCustomerZoneCascade();
             } catch (_) {}
         }
@@ -9195,6 +9239,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             if (zoneSel && !zoneSel.dataset.zoneCascadeBound) {
                 zoneSel.dataset.zoneCascadeBound = '1';
                 zoneSel.addEventListener('change', () => {
+                    renderSubZoneSelectOptions(document.getElementById('subZone'), customerZoneOptions, zoneSel.value, '', '');
                     const opt = zoneSel.options[zoneSel.selectedIndex];
                     if (opt && opt.dataset && opt.dataset.popId && popSel && popSel.value !== opt.dataset.popId) {
                         if (Array.from(popSel.options).some(o => o.value === opt.dataset.popId)) {
@@ -9345,7 +9390,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     latitude: String(valueOf('customerLatitude')).trim(),
                     longitude: String(valueOf('customerLongitude')).trim(),
                     locationUrl: String(valueOf('customerLocationUrl')).trim(),
-                    subZone: String(valueOf('subZone')).trim(),
+                    sub_zone_id: (()=>{const el=document.getElementById('subZone');const v=String(el?.value||'').trim();return (v&&!v.startsWith('__legacy__:'))?Number(v):null;})(),
+                    subZone: (()=>{const el=document.getElementById('subZone');return el?.selectedOptions?.[0]?.dataset?.subZoneName||'';})(),
                     fiberBox: String(valueOf('fiberBox')).trim(),
                     alternativePhone: String(valueOf('alternativePhone')).trim(),
                     oltDeviceId: String(valueOf('customerOltDevice')).trim() || undefined,

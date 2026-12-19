@@ -28,7 +28,7 @@ test('Customer 360 Edit Customer Information modal uses Zone / Area dropdown + S
   assert.match(profileView, /id="eQuickAddZoneBtn"/);
   assert.match(profileView, /id="eQuickZoneBox"/);
   assert.match(profileView, /id="eSubZone"/);
-  assert.match(profileView, /name="subZone" id="eSubZone"/);
+  assert.match(profileView, /name="sub_zone_id" id="eSubZone"/);
   assert.match(profileView, /fetch\('\/api\/zones'/);
   assert.match(profileView, /payload\.zone_id=\$\('eZoneSelect'\)\?\.value\|\|null/);
 });

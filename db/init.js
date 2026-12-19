@@ -2074,6 +2074,38 @@ async function syncZonesAndPopModernization() {
       "CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON public.zones (tenant_id, is_active, name)",
       "ALTER TABLE public.customers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
       "CREATE INDEX IF NOT EXISTS idx_customers_tenant_zone ON public.customers (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
+      `CREATE TABLE IF NOT EXISTS public.sub_zones (
+        id SERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL DEFAULT 1,
+        zone_id INTEGER NOT NULL REFERENCES public.zones(id) ON DELETE CASCADE,
+        name VARCHAR(150) NOT NULL,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_sub_zones_tenant_zone_lower_name ON public.sub_zones (tenant_id, zone_id, LOWER(name))",
+      "CREATE INDEX IF NOT EXISTS idx_sub_zones_tenant_zone ON public.sub_zones (tenant_id, zone_id)",
+      "ALTER TABLE public.customers ADD COLUMN IF NOT EXISTS sub_zone_id INTEGER NULL REFERENCES public.sub_zones(id) ON DELETE SET NULL",
+      "CREATE INDEX IF NOT EXISTS idx_customers_tenant_sub_zone ON public.customers (tenant_id, sub_zone_id) WHERE sub_zone_id IS NOT NULL",
+      `INSERT INTO public.sub_zones (tenant_id, zone_id, name)
+       SELECT DISTINCT z.tenant_id, z.id, LEFT(BTRIM(z.sub_zone), 150)
+         FROM public.zones z
+        WHERE NULLIF(BTRIM(COALESCE(z.sub_zone, '')), '') IS NOT NULL
+       ON CONFLICT (tenant_id, zone_id, LOWER(name)) DO NOTHING`,
+      `INSERT INTO public.sub_zones (tenant_id, zone_id, name)
+       SELECT DISTINCT c.tenant_id, c.zone_id, LEFT(BTRIM(c.sub_zone), 150)
+         FROM public.customers c
+         JOIN public.zones z ON z.id = c.zone_id AND z.tenant_id = c.tenant_id
+        WHERE c.zone_id IS NOT NULL
+          AND NULLIF(BTRIM(COALESCE(c.sub_zone, '')), '') IS NOT NULL
+       ON CONFLICT (tenant_id, zone_id, LOWER(name)) DO NOTHING`,
+      `UPDATE public.customers c
+          SET sub_zone_id = sz.id
+         FROM public.sub_zones sz
+        WHERE c.sub_zone_id IS NULL
+          AND c.zone_id = sz.zone_id
+          AND c.tenant_id = sz.tenant_id
+          AND NULLIF(BTRIM(COALESCE(c.sub_zone, '')), '') IS NOT NULL
+          AND LOWER(BTRIM(c.sub_zone)) = LOWER(sz.name)`,
       "ALTER TABLE public.hotspot_vouchers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",
       "CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_zone ON public.hotspot_vouchers (tenant_id, zone_id) WHERE zone_id IS NOT NULL",
       "ALTER TABLE public.connection_requests ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES public.zones(id) ON DELETE SET NULL",

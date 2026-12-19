@@ -24,6 +24,75 @@ function cleanText(value, max) {
   return s ? s.slice(0, max) : null;
 }
 
+function parseSubZoneNames(body = {}) {
+  const raw = body.sub_zones ?? body.subZones;
+  const list = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const name = cleanText(typeof item === 'object' && item ? item.name : item, 150);
+      if (name) list.push(name);
+    }
+  } else if (typeof raw === 'string' && raw.trim()) {
+    for (const part of raw.split(',')) {
+      const name = cleanText(part, 150);
+      if (name) list.push(name);
+    }
+  }
+  const single = cleanText(body.sub_zone ?? body.subZone, 150);
+  if (single && !list.some(x => x.toLowerCase() === single.toLowerCase())) {
+    list.push(single);
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const name of list) {
+    const k = name.toLowerCase();
+    if (!seen.has(k)) {
+      seen.add(k);
+      unique.push(name);
+    }
+  }
+  return unique;
+}
+
+async function loadSubZonesByZoneIds(client, tenantId, zoneIds) {
+  const map = new Map();
+  const ids = (Array.isArray(zoneIds) ? zoneIds : []).map(validId).filter(Boolean);
+  if (!ids.length) return map;
+  const res = await client.query(
+    `SELECT sz.id, sz.zone_id, sz.name, sz.is_active,
+            COUNT(c.id) FILTER (WHERE LOWER(COALESCE(c.status, 'active')) NOT IN ('left', 'deleted', 'archived'))::int AS customer_count
+       FROM public.sub_zones sz
+       LEFT JOIN public.customers c ON c.sub_zone_id = sz.id AND c.tenant_id = sz.tenant_id
+      WHERE sz.tenant_id = $1 AND sz.zone_id = ANY($2::int[])
+      GROUP BY sz.id
+      ORDER BY LOWER(sz.name) ASC, sz.id ASC`,
+    [tenantId, ids]
+  );
+  for (const row of res.rows || []) {
+    const key = Number(row.zone_id);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({
+      id: Number(row.id),
+      zone_id: key,
+      name: row.name,
+      is_active: row.is_active !== false,
+      customer_count: Number(row.customer_count || 0)
+    });
+  }
+  return map;
+}
+
+async function upsertSubZonesForZone(client, tenantId, zoneId, names) {
+  for (const name of names) {
+    await client.query(
+      `INSERT INTO public.sub_zones (tenant_id, zone_id, name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (tenant_id, zone_id, LOWER(name)) DO NOTHING`,
+      [tenantId, zoneId, name]
+    );
+  }
+}
+
 function parseCustomerIds(body) {
   const hasKey = Object.prototype.hasOwnProperty.call(body, 'customer_ids') || Object.prototype.hasOwnProperty.call(body, 'customerIds');
   if (!hasKey) return { provided: false, ids: [] };
@@ -154,11 +223,13 @@ async function list(req, res) {
        ORDER BY z.is_active DESC, LOWER(z.name) ASC, z.id ASC`,
       params
     );
-    const zones = (result.rows || []).map(row => {
+    const rawZones = (result.rows || []).map(row => {
       const liveCount = countLiveOnline(row.customer_usernames);
       const { customer_usernames, ...rest } = row;
       return { ...rest, online_count: liveCount === null ? row.online_count : liveCount };
     });
+    const subZoneMap = await loadSubZonesByZoneIds(db, tenantId, rawZones.map(z => z.id)).catch(() => new Map());
+    const zones = rawZones.map(z => ({ ...z, sub_zones: subZoneMap.get(Number(z.id)) || [] }));
     return res.json({ success: true, zones });
   } catch (error) {
     return fail(res, error, 'List');
@@ -206,7 +277,8 @@ async function create(req, res) {
     await assertPopInTenant(popId, tenantId);
     const customerSelection = parseCustomerIds(body);
     const code = cleanText(body.code, 32);
-    const subZone = cleanText(body.sub_zone ?? body.subZone, 150);
+    const subZoneNames = parseSubZoneNames(body);
+    const subZone = cleanText(body.sub_zone ?? body.subZone, 150) || subZoneNames[0] || null;
     const fiberBox = cleanText(body.fiber_box ?? body.fiberBox, 150);
     const notes = cleanText(body.notes, 500);
     const isActive = body.is_active === undefined ? true : Boolean(body.is_active);
@@ -219,6 +291,9 @@ async function create(req, res) {
         [tenantId, popId, name, code, notes, isActive, subZone, fiberBox]
       );
       const zone = inserted.rows?.[0];
+      if (zone && subZoneNames.length) {
+        await upsertSubZonesForZone(client, tenantId, zone.id, subZoneNames);
+      }
       if (zone && zone.pop_id) {
         const pop = await client.query('SELECT name FROM public.pops WHERE id=$1 AND tenant_id=$2 LIMIT 1', [zone.pop_id, tenantId]);
         zone.pop_name = pop.rows?.[0]?.name || null;
@@ -232,7 +307,8 @@ async function create(req, res) {
           [zone.id, zone.name, tenantId, customerSelection.ids]
         );
       }
-      return { ...zone, customer_count: customerSelection.provided ? customerSelection.ids.length : 0 };
+      const subZoneMap = zone ? await loadSubZonesByZoneIds(client, tenantId, [zone.id]).catch(() => new Map()) : new Map();
+      return { ...zone, sub_zones: (zone && subZoneMap.get(Number(zone.id))) || [], customer_count: customerSelection.provided ? customerSelection.ids.length : 0 };
     };
 
     const zone = customerSelection.provided
@@ -309,6 +385,12 @@ async function update(req, res) {
           );
         }
       }
+      const subZoneNames = parseSubZoneNames(body);
+      if (subZoneNames.length) {
+        await upsertSubZonesForZone(client, tenantId, zone.id, subZoneNames);
+      }
+      const subZoneMap = await loadSubZonesByZoneIds(client, tenantId, [zone.id]).catch(() => new Map());
+      zone.sub_zones = subZoneMap.get(Number(zone.id)) || [];
       return zone;
     };
 
@@ -403,4 +485,102 @@ async function remove(req, res) {
   }
 }
 
-module.exports = { list, assignableCustomers, create, update, updateStatus, remove };
+async function createSubZone(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneId = validId(req.params.id);
+    if (!zoneId) return res.status(400).json({ success: false, message: 'Invalid zone ID.' });
+    const name = cleanText(req.body?.name, 150);
+    if (!name) return res.status(400).json({ success: false, code: 'SUB_ZONE_NAME_REQUIRED', message: 'Sub-zone name is required.' });
+    const zCheck = await db.query('SELECT id FROM public.zones WHERE id=$1 AND tenant_id=$2 LIMIT 1', [zoneId, tenantId]);
+    if (!zCheck.rows?.length) return res.status(404).json({ success: false, message: 'Zone not found.' });
+    const inserted = await db.query(
+      `INSERT INTO public.sub_zones (tenant_id, zone_id, name)
+       VALUES ($1, $2, $3)
+       RETURNING id, zone_id, name, is_active, created_at`,
+      [tenantId, zoneId, name]
+    );
+    return res.status(201).json({ success: true, sub_zone: { ...inserted.rows[0], customer_count: 0 } });
+  } catch (error) {
+    if (error?.code === '23505') {
+      return res.status(409).json({ success: false, code: 'SUB_ZONE_DUPLICATE', message: 'A sub-zone with this name already exists in this zone.' });
+    }
+    return fail(res, error, 'CreateSubZone');
+  }
+}
+
+async function updateSubZone(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneId = validId(req.params.id);
+    const subZoneId = validId(req.params.subZoneId);
+    if (!zoneId || !subZoneId) return res.status(400).json({ success: false, message: 'Invalid zone or sub-zone ID.' });
+    const existing = await db.query(
+      'SELECT id, zone_id, name, is_active FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3 LIMIT 1',
+      [subZoneId, zoneId, tenantId]
+    );
+    if (!existing.rows?.length) return res.status(404).json({ success: false, message: 'Sub-zone not found.' });
+    const current = existing.rows[0];
+    const nextName = Object.prototype.hasOwnProperty.call(req.body || {}, 'name') ? cleanText(req.body.name, 150) : current.name;
+    if (!nextName) return res.status(400).json({ success: false, code: 'SUB_ZONE_NAME_REQUIRED', message: 'Sub-zone name is required.' });
+    const nextActive = Object.prototype.hasOwnProperty.call(req.body || {}, 'is_active')
+      ? Boolean(req.body.is_active)
+      : current.is_active;
+
+    const updated = await db.withTransaction(async (client) => {
+      const upd = await client.query(
+        `UPDATE public.sub_zones SET name=$1, is_active=$2
+          WHERE id=$3 AND zone_id=$4 AND tenant_id=$5
+          RETURNING id, zone_id, name, is_active, created_at`,
+        [nextName, nextActive, subZoneId, zoneId, tenantId]
+      );
+      if (nextName !== current.name) {
+        await client.query(
+          'UPDATE public.customers SET sub_zone=$1, updated_at=NOW() WHERE tenant_id=$2 AND sub_zone_id=$3',
+          [nextName, tenantId, subZoneId]
+        );
+      }
+      return upd.rows[0];
+    });
+    return res.json({ success: true, sub_zone: updated });
+  } catch (error) {
+    if (error?.code === '23505') {
+      return res.status(409).json({ success: false, code: 'SUB_ZONE_DUPLICATE', message: 'A sub-zone with this name already exists in this zone.' });
+    }
+    return fail(res, error, 'UpdateSubZone');
+  }
+}
+
+async function removeSubZone(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneId = validId(req.params.id);
+    const subZoneId = validId(req.params.subZoneId);
+    if (!zoneId || !subZoneId) return res.status(400).json({ success: false, message: 'Invalid zone or sub-zone ID.' });
+    const existing = await db.query(
+      'SELECT id, name FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3 LIMIT 1',
+      [subZoneId, zoneId, tenantId]
+    );
+    if (!existing.rows?.length) return res.status(404).json({ success: false, message: 'Sub-zone not found.' });
+    await db.withTransaction(async (client) => {
+      await client.query('UPDATE public.customers SET sub_zone_id=NULL, updated_at=NOW() WHERE sub_zone_id=$1 AND tenant_id=$2', [subZoneId, tenantId]);
+      await client.query('DELETE FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3', [subZoneId, zoneId, tenantId]);
+    });
+    return res.json({ success: true, deleted: existing.rows[0] });
+  } catch (error) {
+    return fail(res, error, 'DeleteSubZone');
+  }
+}
+
+module.exports = {
+  list,
+  assignableCustomers,
+  create,
+  update,
+  updateStatus,
+  remove,
+  createSubZone,
+  updateSubZone,
+  removeSubZone,
+  loadSubZonesByZoneIds
+};

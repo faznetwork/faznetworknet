@@ -1421,7 +1421,7 @@ async function oltInventory(req, res) {
     try {
       const custRes = await db.query(
         `SELECT id, username, full_name AS "fullName", phone, onu_mac AS "onuMac",
-                zone_id AS "zoneId",
+                zone_id AS "zoneId", sub_zone_id AS "subZoneId", sub_zone AS "subZone",
                 COALESCE(NULLIF(BTRIM(distribution_box),''), NULLIF(BTRIM(fiber_box),'')) AS "fiberBox"
            FROM customers
           WHERE tenant_id=$1
@@ -1440,6 +1440,8 @@ async function oltInventory(req, res) {
             fullName: c.fullName || c.username || '',
             phone: c.phone || '',
             zoneId: c.zoneId || null,
+            subZoneId: c.subZoneId || null,
+            subZone: c.subZone || null,
             fiberBox: c.fiberBox || null
           });
         }

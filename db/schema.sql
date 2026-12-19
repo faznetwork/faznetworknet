@@ -2334,6 +2334,19 @@ CREATE INDEX IF NOT EXISTS idx_zones_tenant_active ON zones (tenant_id, is_activ
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES zones(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_customers_tenant_zone ON customers (tenant_id, zone_id) WHERE zone_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS sub_zones (
+  id SERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  zone_id INTEGER NOT NULL REFERENCES zones(id) ON DELETE CASCADE,
+  name VARCHAR(150) NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sub_zones_tenant_zone_lower_name ON sub_zones (tenant_id, zone_id, LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_sub_zones_tenant_zone ON sub_zones (tenant_id, zone_id);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS sub_zone_id INTEGER NULL REFERENCES sub_zones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_customers_tenant_sub_zone ON customers (tenant_id, sub_zone_id) WHERE sub_zone_id IS NOT NULL;
+
 ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS zone_id INTEGER NULL REFERENCES zones(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant_zone ON hotspot_vouchers (tenant_id, zone_id) WHERE zone_id IS NOT NULL;
 

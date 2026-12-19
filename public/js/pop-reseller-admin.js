@@ -347,9 +347,28 @@
     const rows = list.map(function (z, index) {
       const active = z.is_active !== false;
       const count = Number(z.customer_count || 0);
+      const subZones = Array.isArray(z.sub_zones) ? z.sub_zones : [];
+      const subZoneChipsHtml = subZones.length
+        ? subZones.map(function (sz) {
+            return '<span class="badge rounded-pill text-bg-light border text-dark d-inline-flex align-items-center gap-1 fw-normal">' +
+              escapeHtml(sz.name) +
+              (sz.customer_count ? ' <span class="text-muted">(' + Number(sz.customer_count) + ')</span>' : '') +
+              '<button type="button" class="btn-close ms-1" style="font-size:.5rem" aria-label="Delete sub-zone ' + escapeHtml(sz.name) + '" data-action="delete-sub-zone" data-zone-id="' + escapeHtml(z.id) + '" data-id="' + escapeHtml(sz.id) + '" data-name="' + escapeHtml(sz.name) + '" data-count="' + Number(sz.customer_count || 0) + '"></button>' +
+            '</span>';
+          }).join(' ')
+        : (z.sub_zone ? '<span class="small fpr-muted">' + escapeHtml(z.sub_zone) + '</span>' : '');
       return '<tr>' +
         '<td class="text-secondary">' + (index + 1) + '</td>' +
-        '<td><strong>' + escapeHtml(z.name) + '</strong>' + (z.sub_zone ? '<div class="small fpr-muted">Sub-Zone: ' + escapeHtml(z.sub_zone) + '</div>' : '') + (z.fiber_box ? '<div class="small fpr-muted">TJ / Splitter: ' + escapeHtml(z.fiber_box) + '</div>' : '') + (z.notes ? '<div class="small fpr-muted">' + escapeHtml(z.notes) + '</div>' : '') + '</td>' +
+        '<td><strong>' + escapeHtml(z.name) + '</strong>' +
+          '<div class="d-flex flex-wrap align-items-center gap-1 mt-1">' + subZoneChipsHtml +
+            ' <button type="button" class="btn btn-sm btn-link text-success p-0 text-decoration-none fw-semibold" style="font-size:.78rem" data-action="toggle-add-sub-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '"><i class="bi bi-plus-circle me-1"></i>Add Sub-Zone</button>' +
+          '</div>' +
+          '<div class="input-group input-group-sm mt-1 d-none" data-subzone-box="' + escapeHtml(z.id) + '" style="max-width:290px">' +
+            '<input type="text" class="form-control" maxlength="150" placeholder="Sub-zone name…" data-subzone-input="' + escapeHtml(z.id) + '">' +
+            '<button type="button" class="btn btn-success" data-action="save-sub-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '">Add</button>' +
+            '<button type="button" class="btn btn-outline-secondary" data-action="cancel-sub-zone" data-id="' + escapeHtml(z.id) + '">Cancel</button>' +
+          '</div>' +
+          (z.fiber_box ? '<div class="small fpr-muted">TJ / Splitter: ' + escapeHtml(z.fiber_box) + '</div>' : '') + (z.notes ? '<div class="small fpr-muted">' + escapeHtml(z.notes) + '</div>' : '') + '</td>' +
         '<td>' + (z.code ? '<span class="badge text-bg-light border text-dark font-monospace">' + escapeHtml(z.code) + '</span>' : '<span class="fpr-muted">—</span>') + '</td>' +
         '<td>' + (z.pop_name ? '<span class="fpr-pill ' + (z.pop_type === 'reseller' ? 'fpr-pill--reseller' : 'fpr-pill--own') + '">' + escapeHtml(z.pop_name) + '</span>' : '<span class="small fpr-muted">Direct</span>') + '</td>' +
         '<td><a class="badge rounded-pill text-bg-light border text-dark text-decoration-none" href="/admin/customers/all?zone_id=' + escapeHtml(z.id) + '" title="View customers in this zone">' + count.toLocaleString('en-BD') + ' total</a>' +
@@ -539,7 +558,7 @@
         '<div class="row g-3">' +
           '<div class="col-md-6"><label class="form-label fpr-select-label">Zone / Area Name <span class="text-danger">*</span></label><input class="form-control" id="fprZoneName" name="name" maxlength="100" placeholder="e.g. Sector 10, Road 5" required></div>' +
           '<div class="col-md-6"><label class="form-label fpr-select-label">Parent POP</label><select class="form-select" id="fprZonePop" name="pop_id" aria-label="Parent POP"><option value="">Direct (No POP)</option>' + popOptions + '</select></div>' +
-          '<div class="col-md-4"><label class="form-label" for="fprZoneSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="150" placeholder="e.g. Para / Road / Block"></div>' +
+          '<div class="col-md-4"><label class="form-label" for="fprZoneSubZone">Sub-Zones <span class="text-muted fw-normal">(Comma-separated)</span></label><input class="form-control" id="fprZoneSubZone" name="sub_zone" maxlength="500" placeholder="e.g. Uttarpara, Collegepara, Bazarpara"></div>' +
           '<div class="col-md-4"><label class="form-label" for="fprZoneFiberBox">Fiber TJ / Splitter Box <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneFiberBox" name="fiber_box" maxlength="150" placeholder="e.g. TJ-01 / 1:8 Splitter"></div>' +
           '<div class="col-md-4"><label class="form-label fpr-select-label">Short Code <span class="text-muted fw-normal">(Optional)</span></label><input class="form-control" id="fprZoneCode" name="code" maxlength="32" placeholder="e.g. SEC-10"></div>' +
           '<div class="col-12"><label class="form-label fpr-select-label">Notes <span class="text-muted fw-normal">(Optional)</span></label><textarea class="form-control" id="fprZoneNotes" name="notes" rows="2" maxlength="500" placeholder="Coverage landmarks, TJ box info…"></textarea></div>' +
@@ -1372,6 +1391,49 @@
         if (action === 'new-zone') return openZoneModal(null, null);
         if (action === 'new-zone-for-pop') return openZoneModal(null, button.dataset.popId || null);
         if (action === 'edit-zone') return openZoneModal(state.zones.find(function (item) { return String(item.id) === String(id); }), null);
+        if (action === 'toggle-add-sub-zone') {
+          const box = document.querySelector('[data-subzone-box="' + String(id) + '"]');
+          if (box) {
+            box.classList.toggle('d-none');
+            const inp = box.querySelector('[data-subzone-input="' + String(id) + '"]');
+            if (!box.classList.contains('d-none') && inp) inp.focus();
+          }
+          return;
+        }
+        if (action === 'cancel-sub-zone') {
+          const box = document.querySelector('[data-subzone-box="' + String(id) + '"]');
+          if (box) {
+            box.classList.add('d-none');
+            const inp = box.querySelector('[data-subzone-input="' + String(id) + '"]');
+            if (inp) inp.value = '';
+          }
+          return;
+        }
+        if (action === 'save-sub-zone') {
+          const zName = button.dataset.name || ('Zone #' + id);
+          const inp = document.querySelector('[data-subzone-input="' + String(id) + '"]');
+          const szName = String(inp?.value || '').trim();
+          if (!szName) { if (inp) inp.focus(); return; }
+          await apiRequest('/zones/' + encodeURIComponent(id) + '/sub-zones', { method: 'POST', body: { name: szName } });
+          showToast('Sub-zone added to ' + zName + '.', 'success');
+          if (typeof window.invalidateCustomerZonesCache === 'function') window.invalidateCustomerZonesCache();
+          if (state.activeView === 'view-zones-areas') await window.loadZonesAreas(); else await window.loadPopManagement();
+          return;
+        }
+        if (action === 'delete-sub-zone') {
+          const zoneId = button.dataset.zoneId;
+          const szName = button.dataset.name || ('Sub-Zone #' + id);
+          const szCount = Number(button.dataset.count || 0);
+          const msg = szCount > 0
+            ? 'Delete sub-zone "' + szName + '"? ' + szCount + ' customer(s) will be unlinked from this sub-zone.'
+            : 'Delete sub-zone "' + szName + '"?';
+          if (!window.confirm(msg)) return;
+          await apiRequest('/zones/' + encodeURIComponent(zoneId) + '/sub-zones/' + encodeURIComponent(id), { method: 'DELETE' });
+          showToast('Sub-zone "' + szName + '" deleted.', 'success');
+          if (typeof window.invalidateCustomerZonesCache === 'function') window.invalidateCustomerZonesCache();
+          if (state.activeView === 'view-zones-areas') await window.loadZonesAreas(); else await window.loadPopManagement();
+          return;
+        }
         if (action === 'toggle-zone') {
           const nextActive = button.dataset.active === 'true';
           const run = async function () {
@@ -1878,10 +1940,12 @@
       return false;
     }
     const id = form.elements.id.value;
+    const subZoneNames = String(form.elements.sub_zone.value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     const payload = {
       name: name,
       pop_id: form.elements.pop_id.value ? Number(form.elements.pop_id.value) : null,
-      sub_zone: String(form.elements.sub_zone.value || '').trim() || null,
+      sub_zone: subZoneNames[0] || null,
+      sub_zones: subZoneNames,
       fiber_box: String(form.elements.fiber_box.value || '').trim() || null,
       code: String(form.elements.code.value || '').trim() || null,
       notes: String(form.elements.notes.value || '').trim() || null,
@@ -1920,7 +1984,10 @@
     form.elements.name.value = zone ? (zone.name || '') : '';
     form.elements.pop_id.value = zone && zone.pop_id ? String(zone.pop_id) : (defaultPopId ? String(defaultPopId) : '');
     form.elements.code.value = zone ? (zone.code || '') : '';
-    form.elements.sub_zone.value = zone ? (zone.sub_zone || '') : '';
+    const existingSubZones = zone && Array.isArray(zone.sub_zones) && zone.sub_zones.length
+      ? zone.sub_zones.map(function (s) { return s.name; }).join(', ')
+      : (zone ? (zone.sub_zone || '') : '');
+    form.elements.sub_zone.value = existingSubZones;
     form.elements.fiber_box.value = zone ? (zone.fiber_box || '') : '';
     form.elements.notes.value = zone ? (zone.notes || '') : '';
     form.elements.is_active.checked = zone ? zone.is_active !== false : true;

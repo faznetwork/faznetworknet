@@ -595,5 +595,48 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
         assert.equal(zRes.body.success, true);
       });
     });
+
+    await t.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => {
+      // Seed a legacy zone + customer with text sub_zone and run initDB() backfill
+      const zLeg = await db.query(
+        "INSERT INTO zones (tenant_id, name, sub_zone) VALUES (42, 'Atwari', 'Uttarpara') RETURNING id"
+      );
+      const zoneId = zLeg.rows[0].id;
+      const cLeg = await db.query(
+        "INSERT INTO customers (tenant_id, full_name, phone, connection_date, username, password, package_name, profile, monthly_bill, status, zone_id, sub_zone) VALUES (42, 'Legacy Para User', '01788888881', CURRENT_DATE, 'para-user-1', 'p', 'Basic', 'Basic', 500, 'active', $1, 'Collegepara') RETURNING id",
+        [zoneId]
+      );
+      const custId = cLeg.rows[0].id;
+
+      const boot = await initDB();
+      assert.equal(boot.connected, true);
+      assert.equal(boot.skipped, false);
+
+      const szRows = await db.query('SELECT id, name FROM sub_zones WHERE tenant_id=42 AND zone_id=$1 ORDER BY name', [zoneId]);
+      assert.deepEqual(szRows.rows.map(r => r.name), ['Collegepara', 'Uttarpara']);
+      const custAfter = await db.query('SELECT sub_zone_id, sub_zone FROM customers WHERE id=$1', [custId]);
+      assert.equal(custAfter.rows[0].sub_zone, 'Collegepara');
+      assert.ok(custAfter.rows[0].sub_zone_id > 0);
+
+      // Add a 3rd sub-zone via zoneController and verify tenant isolation
+      const mkRes = () => ({ statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } });
+      const addRes = mkRes();
+      await require('../controllers/zoneController').createSubZone({ tenantId: 42, params: { id: String(zoneId) }, body: { name: 'Bazarpara' } }, addRes);
+      assert.equal(addRes.statusCode, 201);
+      const bazarId = addRes.body.sub_zone.id;
+
+      const isoRes = mkRes();
+      await require('../controllers/zoneController').createSubZone({ tenantId: 99, params: { id: String(zoneId) }, body: { name: 'LeakPara' } }, isoRes);
+      assert.equal(isoRes.statusCode, 404);
+
+      // Delete Collegepara sub-zone and verify customer sub_zone_id is nullified cleanly
+      const delRes = mkRes();
+      const collegeId = szRows.rows.find(r => r.name === 'Collegepara').id;
+      await require('../controllers/zoneController').removeSubZone({ tenantId: 42, params: { id: String(zoneId), subZoneId: String(collegeId) } }, delRes);
+      assert.equal(delRes.statusCode, 200);
+      const custUnlinked = await db.query('SELECT sub_zone_id FROM customers WHERE id=$1', [custId]);
+      assert.equal(custUnlinked.rows[0].sub_zone_id, null);
+      assert.ok(bazarId > 0);
+    });
   });
 });

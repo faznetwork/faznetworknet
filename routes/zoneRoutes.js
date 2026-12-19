@@ -12,5 +12,8 @@ router.post('/', requireRole(['super_admin', 'tenant_admin', 'admin']), controll
 router.put('/:id', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.update);
 router.patch('/:id/status', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.updateStatus);
 router.delete('/:id', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.remove);
+router.post('/:id/sub-zones', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.createSubZone);
+router.put('/:id/sub-zones/:subZoneId', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.updateSubZone);
+router.delete('/:id/sub-zones/:subZoneId', requireRole(['super_admin', 'tenant_admin', 'admin']), controller.removeSubZone);
 
 module.exports = router;

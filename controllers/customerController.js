@@ -538,6 +538,12 @@ async function createCustomer(req, res) {
     const rawZoneId = body.zone_id ?? body.zoneId;
     const requestedZoneId = rawZoneId == null || String(rawZoneId).trim() === '' ? null : parseRequestedPopId(rawZoneId);
     if (requestedZoneId?.invalid) return res.status(400).json({ success: false, message: 'A valid positive integer Zone ID is required.' });
+    const rawSubZoneId = body.sub_zone_id ?? body.subZoneId;
+    const requestedSubZoneId = rawSubZoneId == null || String(rawSubZoneId).trim() === '' ? null : parseRequestedPopId(rawSubZoneId);
+    if (requestedSubZoneId?.invalid) return res.status(400).json({ success: false, message: 'A valid positive integer Sub-Zone ID is required.' });
+    if (requestedSubZoneId !== null && requestedZoneId === null) {
+      return res.status(400).json({ success: false, message: 'Select a Zone before assigning a Sub-Zone.' });
+    }
     if (isReseller && requestedPopId === null) return res.status(400).json({ success: false, message: 'Select an assigned POP before creating the customer.' });
     if (!packageDefinition) return res.status(400).json({ success: false, message: "Selected package/profile is not configured in the billing package table." });
     customer.monthlyBill = packageDefinition.price;
@@ -550,14 +556,27 @@ async function createCustomer(req, res) {
     // starts after commit so network latency never extends the database lock.
     const creation = await db.withTransaction(async client => {
       let resolvedZoneId = null;
+      let resolvedSubZoneId = null;
       let zonePopId = null;
       if (requestedZoneId !== null) {
-        const zoneRes = await client.query("SELECT id, name, pop_id FROM public.zones WHERE id=$1 LIMIT 1", [requestedZoneId]);
+        const zoneRes = await client.query("SELECT id, tenant_id, name, pop_id FROM public.zones WHERE id=$1 LIMIT 1", [requestedZoneId]);
         if (!zoneRes.rows.length) return { kind: "invalid_zone" };
         resolvedZoneId = zoneRes.rows[0].id;
         zonePopId = zoneRes.rows[0].pop_id || null;
         customer.areaZone = String(zoneRes.rows[0].name || "").slice(0, 150);
+        if (requestedSubZoneId !== null) {
+          const szRes = await client.query(
+            "SELECT id, name FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3 LIMIT 1",
+            [requestedSubZoneId, resolvedZoneId, zoneRes.rows[0].tenant_id]
+          );
+          if (!szRes.rows.length) {
+            throw Object.assign(new Error("Selected Sub-Zone does not belong to the selected Zone."), { statusCode: 400 });
+          }
+          resolvedSubZoneId = szRes.rows[0].id;
+          customer.subZone = String(szRes.rows[0].name || "").slice(0, 150);
+        }
       }
+      customer.subZoneId = resolvedSubZoneId;
       const effectivePopId = requestedPopId !== null ? requestedPopId : (!isReseller && zonePopId ? zonePopId : null);
       // Direct company customers save pop_id=NULL; the legacy internal
       // direct POP row is never auto-assigned to new customers.
@@ -640,8 +659,8 @@ async function createCustomer(req, res) {
           monthly_bill, nid, installation_address, area_zone, fiber_box, onu_mac, remarks, expiration_date,
           alternative_phone, olt_pon_port, distribution_box, onu_serial, fiber_drop_core, billing_cycle,
           billing_duration_days, billing_expiry_override, billing_status, paid_until, provisioning_status, status,
-          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, sub_zone, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,NOW(),NOW())
+          email, whatsapp_phone, telegram_link, facebook_link, pop_id, phone_verified_at, email_verified_at, latitude, longitude, location_url, zone_id, sub_zone, sub_zone_id, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $24::text='paid' THEN $15::date ELSE NULL::date END,'pending',$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW(),NOW())
          RETURNING id, username, tenant_id`,
         [
           customer.fullName, customer.phone, customer.connectionDate, customer.username,
@@ -651,7 +670,7 @@ async function createCustomer(req, res) {
           customer.alternativePhone || null, null, customer.distributionBox || null, customer.onuSerial || null, customer.fiberDropCore || null,
           customer.billingCycle, customer.billingCycle==="custom_days"?customer.billingDurationDays:null, customer.billingExpiryOverride, customer.billingStatus,
           (dateStatus(customer.expirationDate)==="expired"&&!customer.billingExpiryOverride)?"expired":customer.disabled?"inactive":"active",
-          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt,customer.latitude,customer.longitude,customer.locationUrl,customer.zoneId,customer.subZone||null
+          customer.email||null,customer.whatsappPhone||null,customer.telegramLink||null,customer.facebookLink||null,customer.popId,phoneVerifiedAt,emailVerifiedAt,customer.latitude,customer.longitude,customer.locationUrl,customer.zoneId,customer.subZone||null,customer.subZoneId??null
         ]
       );
       if (!inserted.rows.length) throw new Error("Customer insert did not return the created record.");
@@ -1127,8 +1146,10 @@ async function listCustomers(req,res){
 
     const popFilterRaw = req.query?.pop_id ?? req.query?.popId;
     const zoneFilterRaw = req.query?.zone_id ?? req.query?.zoneId;
+    const subZoneFilterRaw = req.query?.sub_zone_id ?? req.query?.subZoneId;
     const filterPopId = popFilterRaw != null && String(popFilterRaw).trim() !== "" ? Number(popFilterRaw) : null;
     const filterZoneId = zoneFilterRaw != null && String(zoneFilterRaw).trim() !== "" ? Number(zoneFilterRaw) : null;
+    const filterSubZoneId = subZoneFilterRaw != null && String(subZoneFilterRaw).trim() !== "" ? Number(subZoneFilterRaw) : null;
     const listParams = [req.tenantScope?.global ? null : (req.tenantScope?.popIds || [])];
     const extraWhere = [];
     if (String(popFilterRaw || "").trim().toLowerCase() === "direct") {
@@ -1140,6 +1161,10 @@ async function listCustomers(req,res){
     if (Number.isSafeInteger(filterZoneId) && filterZoneId > 0) {
       listParams.push(filterZoneId);
       extraWhere.push("c.zone_id = $" + listParams.length);
+    }
+    if (Number.isSafeInteger(filterSubZoneId) && filterSubZoneId > 0) {
+      listParams.push(filterSubZoneId);
+      extraWhere.push("c.sub_zone_id = $" + listParams.length);
     }
     const result=await db.query(`
       SELECT c.*,u.disabled AS pppoe_disabled,u.remote_address AS pppoe_remote_address,
@@ -1908,7 +1933,26 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
       }
     }
     const areaZone=(hasOwn("zone_id")||hasOwn("zoneId"))?(resolvedZoneName||null):((hasOwn("areaZone")||hasOwn("area_zone"))?clean(body.areaZone??body.area_zone,150):clean(row.area_zone,150));
-    const subZone=(hasOwn("subZone")||hasOwn("sub_zone"))?clean(body.subZone??body.sub_zone,150)||null:(row.sub_zone||null);
+    let nextSubZoneId=(hasOwn("zone_id")||hasOwn("zoneId"))&&nextZoneId!==(row.zone_id??null)?null:(row.sub_zone_id??null);
+    let subZone=(hasOwn("subZone")||hasOwn("sub_zone"))?clean(body.subZone??body.sub_zone,150)||null:(row.sub_zone||null);
+    if(hasOwn("sub_zone_id")||hasOwn("subZoneId")){
+      const rawSz=body.sub_zone_id!==undefined?body.sub_zone_id:body.subZoneId;
+      if(rawSz===null||String(rawSz).trim()===""){
+        nextSubZoneId=null;
+        if(!hasOwn("subZone")&&!hasOwn("sub_zone"))subZone=null;
+      }else{
+        if(!nextZoneId)return res.status(400).json({success:false,message:"Select a Zone before assigning a Sub-Zone."});
+        const parsedSz=parseRequestedPopId(rawSz);
+        if(parsedSz?.invalid||parsedSz===null)return res.status(400).json({success:false,message:"A valid positive integer Sub-Zone ID is required."});
+        const tenantContext=require("../services/tenantContext");
+        const effectiveTenantId=tenantContext.parseValidTenantId(req.tenantId??row.tenant_id??tenantContext.getCurrentTenantId());
+        if(!effectiveTenantId)return res.status(403).json({success:false,message:"Tenant context is required."});
+        const szRes=await db.query("SELECT id,name FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3 LIMIT 1",[parsedSz,nextZoneId,effectiveTenantId]);
+        if(!szRes.rows.length)return res.status(400).json({success:false,message:"Selected Sub-Zone does not belong to the selected Zone."});
+        nextSubZoneId=szRes.rows[0].id;
+        subZone=String(szRes.rows[0].name||"");
+      }
+    }
     const nid=hasOwn("nid")?clean(body.nid,100):clean(row.nid,100);
     // Router remote access fields live in Edit Info (Customer 360 top
     // buttons only open/create links). Validate exactly like the
@@ -2002,7 +2046,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
       if (!ok) return res.status(400).json({ success: false, code: "VERIFICATION_TOKEN_INVALID", message: "Invalid or expired email verification token. Send a new code and try again." });
       emailVerifiedAt = new Date();
     }
-    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19::text,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23::text,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23::text='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23::text='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23::text='left' THEN COALESCE($39,left_note) ELSE NULL END,nid=$40,router_remote_port=$41,router_remote_protocol=$42,router_brand=$43,zone_id=$44,sub_zone=$45 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null,nid||null,routerRemotePort,routerRemoteProtocol,routerBrand||null,nextZoneId,subZone]);
+    const result=await db.query(`UPDATE customers SET full_name=$1,phone=$2,username=$3,password=$4,package_name=$5,profile=$6,monthly_bill=$7,installation_address=$8,area_zone=$9,fiber_box=$10,onu_mac=$11,remarks=$12,expiration_date=$13::date,alternative_phone=$14,olt_pon_port=$15,distribution_box=$16,onu_serial=$17,fiber_drop_core=$18,billing_status=$19::text,paid_until=CASE WHEN $19::text='paid' THEN $13::date ELSE NULL::date END,billing_cycle=$20,billing_duration_days=$21,billing_expiry_override=$22,provisioning_status='provisioned',status=$23::text,updated_at=NOW(),connection_date=COALESCE($25::date,connection_date),email=$26,whatsapp_phone=$27,telegram_link=$28,facebook_link=$29,remote_address=$30,pop_id=$31,phone_verified_at=$33,email_verified_at=$34,latitude=$35,longitude=$36,location_url=$37,left_at=CASE WHEN $23::text='left' THEN COALESCE(left_at,NOW()) ELSE NULL END,left_reason=CASE WHEN $23::text='left' THEN COALESCE($38,left_reason) ELSE NULL END,left_note=CASE WHEN $23::text='left' THEN COALESCE($39,left_note) ELSE NULL END,nid=$40,router_remote_port=$41,router_remote_protocol=$42,router_brand=$43,zone_id=$44,sub_zone=$45,sub_zone_id=$46 WHERE id=$24 AND ($32::boolean=FALSE OR EXISTS (SELECT 1 FROM pops WHERE id=$31 AND status='active')) RETURNING *`,[fullName,phone,username,password,packageDefinition.name,profileName,packageDefinition.price,address,areaZone,distributionBox,null,remarks,expirationDate,alternativePhone,null,distributionBox,onuSerial,fiberDropCore,nextBillingStatus,billingCycle,billingDurationDays,billingExpiryOverride,nextStatus,row.id,connectionDate||null,emailRaw||null,whatsappPhone,telegramLink,facebookLink,remoteAddress||null,nextPopId,hasPopAssignment,phoneVerifiedAt,emailVerifiedAt,latitude,longitude,locationUrl,leftReason||null,leftNote||null,nid||null,routerRemotePort,routerRemoteProtocol,routerBrand||null,nextZoneId,subZone,nextSubZoneId]);
     if(!result.rows.length)return res.status(409).json({success:false,message:'Customer or selected POP changed during the update. Reload and try again.'});
     if(usernameChanged)await db.query("DELETE FROM pppoe_users WHERE LOWER(username)=LOWER($1)",[previousUsername]);
     await db.query(`INSERT INTO pppoe_users (username,password,profile,service,disabled,comment,phone,router_id,expiry_date,status,billing_status,paid_until,caller_id,remote_address,synced_at,updated_at)
@@ -2111,7 +2155,7 @@ async function resolveCustomer360(idValue,tenantScope){
   try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,tenant_id:customer.tenant_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
+    customer:{id:customer.id,tenant_id:customer.tenant_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
