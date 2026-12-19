@@ -35,6 +35,8 @@ const root = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 const OLT_COLUMNS = [
+  "tenant_id",
+  "pop_id",
   "management_port",
   "management_username",
   "encrypted_management_password",
@@ -104,11 +106,11 @@ test("(a) startup sync adds exactly the missing OLT columns, including protocol"
     assert.equal(result.skipped, false);
     assert.deepEqual(result.added.sort(), [
       "connection_mode", "encrypted_management_password", "last_test_at",
-      "last_test_message", "last_test_status", "oid_overrides", "protocol",
-      "snmp_community_encrypted", "snmp_port", "snmp_version", "technology"
+      "last_test_message", "last_test_status", "oid_overrides", "pop_id", "protocol",
+      "snmp_community_encrypted", "snmp_port", "snmp_version", "technology", "tenant_id"
     ].sort(), "every missing OLT column is added, no existing column is re-added");
     assert.ok(result.added.includes("protocol"), "protocol is among the added columns");
-    assert.equal(fake.state.alterSql.length, 11, "one individual ALTER per missing column, nothing else");
+    assert.equal(fake.state.alterSql.length, 13, "one individual ALTER per missing column, nothing else");
     assert.ok(fake.state.alterSql.every((s) => s.startsWith("ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS ")),
       "each ALTER is its own query, not part of the single schema.sql transaction");
     // Follow-up probe shows the table now has all 13 columns.
@@ -132,7 +134,7 @@ test("(a) the sync ALTERs match db/schema.sql verbatim", async () => {
     const schemaAlters = read("db/schema.sql")
       .match(/ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS [^;]+;/g)
       .map(normalise);
-    assert.equal(schemaAlters.length, 13, "schema.sql holds exactly the 13 OLT ALTERs");
+    assert.equal(schemaAlters.length, 15, "schema.sql holds exactly the 15 OLT ALTERs");
     assert.deepEqual(
       fake.state.alterSql.map(normalise).sort(),
       schemaAlters.sort(),

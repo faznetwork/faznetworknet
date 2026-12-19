@@ -1078,6 +1078,7 @@ CREATE TABLE IF NOT EXISTS network_devices (
   location VARCHAR(240),
   parent_device_id BIGINT REFERENCES network_devices(id) ON DELETE SET NULL,
   router_id BIGINT,
+  pop_id BIGINT NULL,
   zone_id INTEGER,
   notes TEXT,
   last_seen_at TIMESTAMPTZ,
@@ -1086,6 +1087,10 @@ CREATE TABLE IF NOT EXISTS network_devices (
 );
 CREATE INDEX IF NOT EXISTS idx_network_devices_type_name ON network_devices(device_type, lower(name));
 CREATE INDEX IF NOT EXISTS idx_network_devices_management_ip ON network_devices(management_ip);
+ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS pop_id BIGINT NULL;
+CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_router ON network_devices(tenant_id, router_id);
+CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_pop ON network_devices(tenant_id, pop_id);
 
 
 -- Optional OLT management endpoint credentials; passwords are encrypted by the application.
@@ -1304,8 +1309,11 @@ ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS telemetry_cached_at TIMESTAM
 CREATE INDEX IF NOT EXISTS idx_router_devices_status ON router_devices(status);
 CREATE INDEX IF NOT EXISTS idx_router_devices_host ON router_devices(lower(host));
 CREATE INDEX IF NOT EXISTS idx_router_devices_active_native ON router_devices(id) WHERE is_active=TRUE AND api_type='native_api';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_name ON router_devices(lower(router_name));
-CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_host_api ON router_devices(lower(host), api_type);
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1;
+DROP INDEX IF EXISTS uq_router_devices_name;
+DROP INDEX IF EXISTS uq_router_devices_host_api;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_tenant_name ON router_devices(tenant_id, lower(router_name));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_router_devices_tenant_host_api ON router_devices(tenant_id, lower(host), api_type);
 
 
 -- Baileys auth credentials and Signal keys must survive ephemeral Render restarts.

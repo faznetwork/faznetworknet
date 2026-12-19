@@ -456,7 +456,7 @@ test('audit: one push with multiple readings processes and matches ALL customers
   t.mock.method(db, 'query', async (sql, params = []) => {
     if (sql.includes('INSERT INTO olt_onu_inventory')) { inserts.push(params); return { rows: [], rowCount: 1 }; }
     if (sql.includes('lower(name)=lower($1)')) return { rows: [DEVICE_ROW] };
-    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) return { rows: customers };
+    if (sql.includes('FROM customers')) return { rows: customers };
     if (sql.includes('UPDATE customers AS c SET')) { updates.push(params); return { rows: [], rowCount: 1 }; }
     return { rows: [] };
   });

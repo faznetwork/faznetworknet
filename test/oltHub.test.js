@@ -201,7 +201,7 @@ test('OLT sidebar sub-menus, routes, RBAC guard, setup-pppoe wiring, i18n', () =
   assert.match(admin, /olt-management-submenu/);
   assert.match(admin, /data-rbac-roles="super_admin,tenant_admin,admin"/);
   const server = read('server.js');
-  assert.match(server, /admin\\\/\(\?:olt/);
+  assert.match(server, /admin\\\/\(\?:devices\\\/olts\|olt/);
   assert.match(server, /requireRole\(\["super_admin","admin"\]\)/);
   const ui = read('public/js/admin-app.js');
   for (const mode of ["'pon-ports'", "'alarms'"]) assert.ok(ui.includes(mode), mode);

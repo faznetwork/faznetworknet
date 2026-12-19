@@ -62,11 +62,12 @@ test('boot orphan cleanup preserves own POPs', () => {
 test('devices list honors ?type=olt', async () => {
   const {controller,calls}=load('controllers/devicesController.js',()=>({rows:[]}));
   const res=recorder();
-  await controller.list({query:{type:'olt'}},res);
-  assert.match(calls[0].sql,/WHERE device_type=\$1/);
-  assert.deepEqual(calls[0].params,['olt']);
-  const bad=recorder();
-  await controller.list({query:{type:'bogus'}},bad);
+  const tenantContext = require('../services/tenantContext');
+  await tenantContext.runWithTenant(1, () => controller.list({ tenantId: 1, query: { type: 'olt' } }, res));
+  assert.match(calls[0].sql, /WHERE tenant_id=\$1 AND device_type=\$2/);
+  assert.deepEqual(calls[0].params, [1, 'olt']);
+  const bad = recorder();
+  await tenantContext.runWithTenant(1, () => controller.list({ tenantId: 1, query: { type: 'bogus' } }, bad));
   assert.equal(bad.statusCode,400);
 });
 

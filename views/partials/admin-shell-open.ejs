@@ -114,7 +114,6 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-hdd-network me-2"></i><span data-key="devices">MikroTik Devices</span></a></li>
                     <li><a href="/admin/network/servers"><i class="bi bi-hdd-rack me-2"></i><span data-key="network_servers">PPPoE &amp; Hotspot Servers</span></a></li>
                     <li><a href="/admin/network/vlans-bridges"><i class="bi bi-diagram-2 me-2"></i><span data-key="network_vlans_bridges">VLANs &amp; Bridges</span></a></li>
                     <li><a href="/admin/network/firewall"><i class="bi bi-shield-lock me-2"></i><span data-key="network_firewall">Firewall &amp; Mangle</span></a></li>
@@ -131,6 +130,16 @@
                 <ul class="submenu">
                     <li><a href="/admin/manage-customer-router?mode=remote"><i class="bi bi-router me-2"></i><span data-key="remote_management">Remote Management</span></a></li>
                     <li><a href="/admin/manage-customer-router?mode=app"><i class="bi bi-phone me-2"></i><span data-key="faz_care_app">FAZ Care App</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
+                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-hdd-stack"></i> <span data-key="device_list">Device List</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                </button>
+                <ul id="device-list-submenu" class="submenu" aria-label="Device List sections">
+                    <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-router me-2"></i><span data-key="mikrotik_routers">MikroTik Routers</span></a></li>
+                    <li><a href="/admin/devices/olts"><i class="bi bi-hdd-network me-2"></i><span data-key="olt_devices">OLT Devices</span></a></li>
                 </ul>
             </li>
             <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">

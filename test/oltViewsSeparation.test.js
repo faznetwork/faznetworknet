@@ -24,10 +24,10 @@ function mockRes() {
 test('oltStatus includes per-PON-port summary counts for OLT Management cards', async (t) => {
   const now = new Date();
   t.mock.method(db, 'query', async (sql) => {
-    if (sql.includes("FROM network_devices WHERE device_type='olt'")) {
+    if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
       return { rows: [{ id: 11, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon', lastSeenAt: now }] };
     }
-    if (sql.includes('FROM olt_onu_inventory ORDER BY')) {
+    if (sql.includes('FROM olt_onu_inventory')) {
       return {
         rows: [
           { oltDeviceId: 11, onuId: 'EPON0/1:1', ponPort: 'EPON0/1', onuMac: 'aa:bb:cc:dd:ee:01', status: 'online', observedAt: now, receivedAt: now },
@@ -40,7 +40,7 @@ test('oltStatus includes per-PON-port summary counts for OLT Management cards', 
   });
 
   const res = mockRes();
-  await oltController.oltStatus({}, res);
+  await oltController.oltStatus({ tenantId: 1 }, res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.payload.devices[0].ponSummary, [
     { ponPort: 'EPON0/1', total: 2, online: 1, offline: 1, los: 0 },
@@ -51,7 +51,7 @@ test('oltStatus includes per-PON-port summary counts for OLT Management cards', 
 test('oltInventory enriches ONUs with bound customer, signalHealth, and splitterLabel', async (t) => {
   const now = new Date();
   t.mock.method(db, 'query', async (sql) => {
-    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) {
+    if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
       return { rows: [{ id: 11, name: 'V-SOL', vendor: 'VSOL', model: 'V1600D4', managementIp: '172.21.21.2', technology: 'epon' }] };
     }
     if (sql.includes('FROM olt_onu_inventory WHERE olt_device_id=$1')) {
@@ -73,7 +73,7 @@ test('oltInventory enriches ONUs with bound customer, signalHealth, and splitter
   });
 
   const res = mockRes();
-  await oltController.oltInventory({ params: { id: '11' } }, res);
+  await oltController.oltInventory({ tenantId: 1, params: { id: '11' } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.onus.length, 2);
   assert.equal(res.payload.onus[0].customer.username, 'shafikul404');

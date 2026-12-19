@@ -150,7 +150,6 @@
                     <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
                 </button>
                 <ul class="submenu">
-                    <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-hdd-network me-2"></i><span data-key="devices">MikroTik Devices</span></a></li>
                     <li><a href="/admin/network/servers"><i class="bi bi-hdd-rack me-2"></i><span data-key="network_servers">PPPoE &amp; Hotspot Servers</span></a></li>
                     <li><a href="/admin/network/vlans-bridges"><i class="bi bi-diagram-2 me-2"></i><span data-key="network_vlans_bridges">VLANs &amp; Bridges</span></a></li>
                     <li><a href="/admin/network/firewall"><i class="bi bi-shield-lock me-2"></i><span data-key="network_firewall">Firewall &amp; Mangle</span></a></li>
@@ -167,6 +166,16 @@
                 <ul class="submenu">
                     <li><a href="/admin/manage-customer-router?mode=remote"><i class="bi bi-router me-2"></i><span data-key="remote_management">Remote Management</span></a></li>
                     <li><a href="/admin/manage-customer-router?mode=app"><i class="bi bi-phone me-2"></i><span data-key="faz_care_app">FAZ Care App</span></a></li>
+                </ul>
+            </li>
+            <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
+                <button class="dropdown-toggle" type="button" aria-expanded="false" onclick="toggleSubmenu(event, this)">
+                    <i class="bi bi-hdd-stack"></i> <span data-key="device_list">Device List</span>
+                    <i class="bi bi-chevron-down ms-auto arrow-icon" aria-hidden="true"></i>
+                </button>
+                <ul id="device-list-submenu" class="submenu" aria-label="Device List sections">
+                    <li><a href="/admin/network/mikrotik-devices"><i class="bi bi-router me-2"></i><span data-key="mikrotik_routers">MikroTik Routers</span></a></li>
+                    <li><a href="/admin/devices/olts"><i class="bi bi-hdd-network me-2"></i><span data-key="olt_devices">OLT Devices</span></a></li>
                 </ul>
             </li>
             <li class="menu-item" data-rbac-roles="super_admin,tenant_admin,admin">
@@ -1398,12 +1407,12 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-    <script src="/js/olt-signal-health.js?v=olt-noc-v3-20261219"></script>
-    <script src="/js/olt-monitor.js?v=olt-noc-v3-20261219"></script>
+    <script src="/js/olt-signal-health.js?v=olt-noc-v4-20261220"></script>
+    <script src="/js/olt-monitor.js?v=olt-noc-v4-20261220"></script>
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-olt-noc-v3-20261219"></script>
+    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-olt-noc-v4-20261220"></script>
     <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218" defer></script>
     <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217" defer></script>
     
@@ -1477,7 +1486,7 @@
 <script src="/js/hotspot-users-clean.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-server-profiles.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-portal-settings.js?v=dirty-save-20261217" defer></script>
-<script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218"></script>
+<script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218-zone-unlink-20261220"></script>
 <script src="/js/mikrotik-network.js?v=mikrotik-resilience-20261218"></script>
 <script src="/js/daily-digest-settings.js?v=dirty-save-20261217" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>

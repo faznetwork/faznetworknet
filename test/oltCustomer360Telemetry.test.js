@@ -30,7 +30,7 @@ function mockRes() {
 }
 
 function req(params = {}, body = {}, query = {}) {
-  return { params, body, query, headers: {}, ip: "127.0.0.1", session: { adminUser: "tester" } };
+  return { tenantId: 1, params, body, query, headers: {}, ip: "127.0.0.1", session: { adminUser: "tester" } };
 }
 
 function installProxyStub(name, fn) {
@@ -456,10 +456,10 @@ test("oltStatus returns lastSeenAt so the OLT page shows the real last-seen time
   // inventory-derived value.
   const deviceSeenAt = new Date("2026-12-09T18:15:00+06:00");
   t.mock.method(db, "query", async (sql) => {
-    if (sql.includes("FROM network_devices WHERE device_type='olt'")) {
+    if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
       return { rows: [{ id: 11, name: "V-SOL-V1601E04-DP", vendor: "V-SOL", model: "V1601E04-DP", managementIp: "172.21.21.2", technology: "epon", lastSeenAt: deviceSeenAt, lastTestStatus: "ok", lastTestAt: deviceSeenAt, lastTestMessage: "Connected via RouterOS collector push" }] };
     }
-    if (sql.includes("FROM olt_onu_inventory ORDER BY")) {
+    if (sql.includes("FROM olt_onu_inventory")) {
       return { rows: [{ oltDeviceId: 11, onuId: "EPON0/29:28", ponPort: "EPON0/29", status: "unknown", observedAt }] };
     }
     return { rows: [] };

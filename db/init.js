@@ -154,6 +154,8 @@ const OLT_DEVICE_COLUMN_ALTERS = [
   { name: "last_test_at", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_at TIMESTAMPTZ" },
   { name: "last_test_status", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_status VARCHAR(40)" },
   { name: "last_test_message", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS last_test_message TEXT" },
+  { name: "tenant_id", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1" },
+  { name: "pop_id", sql: "ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS pop_id BIGINT NULL" },
 ];
 
 async function syncOltDeviceColumns() {
@@ -204,6 +206,10 @@ async function syncOltDeviceColumns() {
       console.log("[Database] OLT device column sync added " + result.added.length + " column(s) to network_devices: " + result.added.join(", ") + ".");
     } else {
       console.log("[Database] OLT device column sync: network_devices already has all 13 OLT columns.");
+    }
+    if (existing && existing.has("tenant_id")) {
+      await db.query("CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_router ON network_devices (tenant_id, router_id)").catch(() => {});
+      await db.query("CREATE INDEX IF NOT EXISTS idx_network_devices_tenant_pop ON network_devices (tenant_id, pop_id)").catch(() => {});
     }
     return result;
   } catch (error) {

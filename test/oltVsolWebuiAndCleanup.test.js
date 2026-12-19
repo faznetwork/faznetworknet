@@ -224,11 +224,18 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
   t.mock.method(mikrotikService, 'getActiveSessionsSafe', async () => ({
     sessions: [{ username: 'shafikul404', callerId: 'B0:19:21:13:E3:9B' }]
   }));
+  const hadGetMikroTikService = Object.prototype.hasOwnProperty.call(mikrotikService, 'getMikroTikService');
+  const origGetMikroTikService = mikrotikService.getMikroTikService;
+  mikrotikService.getMikroTikService = async () => ({
+    getActiveSessionsSafe: async () => ({
+      sessions: [{ username: 'shafikul404', callerId: 'B0:19:21:13:E3:9B' }]
+    })
+  });
   t.mock.method(db, 'query', async (sql, params = []) => {
-    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) {
+    if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) {
       return {
         rows: [{
-          id: 11, tenantId: 42, name: 'V-SOL-V1601E04-DP', vendor: 'VSOL', technology: 'epon',
+          id: 11, tenantId: 42, routerId: 1, name: 'V-SOL-V1601E04-DP', vendor: 'VSOL', technology: 'epon',
           managementIp: '172.21.21.2', managementPort: 161,
           managementUsername: 'rabbi', encryptedManagementPassword: null,
           oidOverrides: { webuiUrl: 'https://103.54.37.182:1101' },
@@ -248,7 +255,7 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
     if (sql.includes('FROM olt_onu_inventory WHERE olt_device_id=$1')) {
       return { rows: [...inventoryState.values()] };
     }
-    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) {
+    if (sql.includes('FROM customers')) {
       return {
         rows: [{
           id: 42, username: 'shafikul404', fullName: 'Shafikul', phone: '01700000000',
@@ -263,16 +270,21 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
     return { rows: [], rowCount: 0 };
   });
 
-  const res = mockRes();
-  await oltController.syncOlt({ params: { id: '11' } }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.payload.success, true);
-  assert.equal(res.payload.webui.ok, true);
-  assert.equal(res.payload.webui.withRx, 1);
-  assert.equal(res.payload.matched, 1, 'customer matched automatically via Web UI learned MAC == PPPoE caller-id');
-  assert.equal(snmpWalks, 0);
-  assert.equal(customerUpdates.length, 1);
-  assert.equal(customerUpdates[0][0], 42);
+  try {
+    const res = mockRes();
+    await oltController.syncOlt({ tenantId: 42, params: { id: '11' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.success, true);
+    assert.equal(res.payload.webui.ok, true);
+    assert.equal(res.payload.webui.withRx, 1);
+    assert.equal(res.payload.matched, 1, 'customer matched automatically via Web UI learned MAC == PPPoE caller-id');
+    assert.equal(snmpWalks, 0);
+    assert.equal(customerUpdates.length, 1);
+    assert.equal(customerUpdates[0][0], 42);
+  } finally {
+    if (hadGetMikroTikService) mikrotikService.getMikroTikService = origGetMikroTikService;
+    else delete mikrotikService.getMikroTikService;
+  }
   assert.equal(customerUpdates[0][4], -19.59);
 });
 

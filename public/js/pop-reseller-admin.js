@@ -1386,18 +1386,42 @@
         if (action === 'delete-zone') {
           const zName = button.dataset.name || ('Zone #' + id);
           const count = Number(button.dataset.count || 0);
+          let query = '';
           if (count > 0) {
-            if (!window.confirm('Zone "' + zName + '" has ' + count + ' assigned customer(s) and cannot be hard-deleted. Archive it instead?')) return;
+            if (window.confirm('Zone "' + zName + '" has ' + count + ' active customer(s).\n\nClick OK to Archive (keep customers), or Cancel to choose Unlink & Delete.')) {
+              query = '?archive=1';
+            } else if (window.confirm('Unlink ' + count + ' customer(s) and permanently delete zone "' + zName + '"?')) {
+              query = '?unlink=1';
+            } else {
+              return;
+            }
           } else {
             if (!window.confirm('Permanently delete zone "' + zName + '"?')) return;
           }
           const run = async function () {
-            const resp = await apiRequest('/zones/' + encodeURIComponent(id) + (count > 0 ? '?archive=1' : ''), { method: 'DELETE' });
-            showToast(resp.message || 'Zone updated.', 'success');
+            try {
+              const resp = await apiRequest('/zones/' + encodeURIComponent(id) + query, { method: 'DELETE' });
+              showToast(resp.message || 'Zone updated.', 'success');
+            } catch (err) {
+              if (err && err.code === 'ZONE_IN_USE') {
+                const activeCnt = Number(err.customerCount || count || 0);
+                if (window.confirm('Zone "' + zName + '" has ' + activeCnt + ' active customer(s). Archive it instead?')) {
+                  const resp = await apiRequest('/zones/' + encodeURIComponent(id) + '?archive=1', { method: 'DELETE' });
+                  showToast(resp.message || 'Zone archived.', 'success');
+                } else if (window.confirm('Unlink ' + activeCnt + ' customer(s) and permanently delete zone "' + zName + '"?')) {
+                  const resp = await apiRequest('/zones/' + encodeURIComponent(id) + '?unlink=1', { method: 'DELETE' });
+                  showToast(resp.message || 'Zone deleted.', 'success');
+                } else {
+                  return;
+                }
+              } else {
+                throw err;
+              }
+            }
             if (state.activeView === 'view-zones-areas') await window.loadZonesAreas(); else await window.loadPopManagement();
           };
           return window.FazDirtySave && window.FazDirtySave.runAction
-            ? await window.FazDirtySave.runAction(button, run, { busyLabel: count > 0 ? 'Archiving…' : 'Deleting…' })
+            ? await window.FazDirtySave.runAction(button, run, { busyLabel: count > 0 ? 'Updating…' : 'Deleting…' })
             : await run();
         }
         if (action === 'delete-pop') {

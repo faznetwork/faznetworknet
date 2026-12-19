@@ -413,12 +413,22 @@
             dynamic.innerHTML = '<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>' + esc(mt('mikrotik_loading', 'Loading saved MikroTik gateways…')) + '</div></section>';
 
             try {
-                const routerResponse = await jsonFetch('/api/mikrotik/devices');
+                const [routerResponse, oltOverviewRes] = await Promise.all([
+                    jsonFetch('/api/mikrotik/devices'),
+                    jsonFetch('/api/olt/overview').catch(() => null)
+                ]);
                 if (routerResponse.success === false) {
                     throw new Error(routerResponse.message || mt('mikrotik_load_failed', 'Saved MikroTik routers could not be loaded.'));
                 }
 
                 const savedRouters = Array.isArray(routerResponse.devices) ? routerResponse.devices : [];
+                const oltCountByRouter = new Map();
+                for (const o of (Array.isArray(oltOverviewRes?.devices) ? oltOverviewRes.devices : [])) {
+                    if (o.router_id != null) {
+                        const k = String(o.router_id);
+                        oltCountByRouter.set(k, (oltCountByRouter.get(k) || 0) + 1);
+                    }
+                }
                 const isActive = router => router.is_active === true || String(router.is_active).toLowerCase() === 'true';
 
                 const buildRouterSubtitle = (router, tel) => {
@@ -501,6 +511,9 @@
                         ? '<li><button type="button" class="dropdown-item text-danger disabled" data-router-delete="' + esc(router.id) + '" disabled title="Activate another router or deactivate this gateway first" aria-label="Cannot delete active gateway"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>'
                         : '<li><button type="button" class="dropdown-item text-danger" data-router-delete="' + esc(router.id) + '"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>';
 
+                    const linkedOlts = oltCountByRouter.get(String(router.id)) || 0;
+                    const oltCountBadge = '<span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-diagram-3 me-1"></i>' + linkedOlts + ' OLT' + (linkedOlts === 1 ? '' : 's') + '</span>';
+
                     return '<article class="mk-router-card mb-3" data-router-card="' + esc(router.id) + '" aria-label="' + esc(mt('mikrotik_col_router', 'Router')) + ': ' + esc(router.router_name) + '">' +
                         '<div class="mk-router-card-head">' +
                             '<div class="d-flex align-items-start gap-3 min-w-0">' +
@@ -509,6 +522,7 @@
                                     '<div class="d-flex flex-wrap align-items-center gap-2">' +
                                         '<h4 class="h5 fw-bold mb-0 text-dark">' + esc(router.router_name) + '</h4>' +
                                         roleBadge +
+                                        oltCountBadge +
                                         '<span data-router-status aria-label="' + esc(mt('mikrotik_col_status', 'Status')) + '" class="badge rounded-pill ' + statusClass + '">' + esc(statusLabel) + '</span>' +
                                     '</div>' +
                                     '<div class="small text-muted mt-1 text-break" data-router-subtitle="' + esc(router.id) + '">' + esc(buildRouterSubtitle(router, router.telemetry_json)) + '</div>' +
@@ -1827,7 +1841,8 @@
             const submit=document.getElementById('oltFormSubmit');
             const form=document.getElementById('oltCreateForm');if(form)form.reset();
             oltSetFormField('oltRouterId','');
-            oltSetFormField('oltZoneId','');
+            oltSetFormField('oltPopId','');
+            if(typeof window.__oltFilterPopOptions==='function')window.__oltFilterPopOptions('');
             const msg=document.getElementById('oltFormMessage');if(msg){msg.className='small';msg.textContent='';}
             if(oltDirtyApi){oltDirtyApi.setMode('create','Save OLT inventory');oltDirtyApi.refreshBaseline();}
             else if(submit)submit.textContent='Save OLT inventory';
@@ -1840,7 +1855,8 @@
             const submit=document.getElementById('oltFormSubmit');
             oltSetFormField('oltName',device.name);
             oltSetFormField('oltRouterId',device.routerId);
-            oltSetFormField('oltZoneId',device.zoneId);
+            if(typeof window.__oltFilterPopOptions==='function')window.__oltFilterPopOptions(device.routerId);
+            oltSetFormField('oltPopId',device.popId||'');
             oltSetFormField('oltVendor',device.vendor||'VSOL');
             oltSetFormField('oltManagementIp',device.managementIp);
             oltSetFormField('oltManagementPort',device.managementPort);
@@ -1884,7 +1900,11 @@
         async function renderOntInformationView(dynamic){
             const esc=escapeHtml;
             dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading live ONU / ONT optical inventory…</div></section>';
-            const {devices,inventories}=await fetchAllOltInventories();
+            const [{devices,inventories}, zonesRes]=await Promise.all([
+                fetchAllOltInventories(),
+                jsonFetch('/api/zones').catch(()=>({zones:[]}))
+            ]);
+            const customerZones=Array.isArray(zonesRes?.zones)?zonesRes.zones:[];
             const allOnus=inventories.flatMap(inv=>inv.onus.map(o=>({...o,oltDeviceId:inv.device.id,oltDeviceName:inv.device.name})));
             const classify=(rx,st)=>(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
                 ?window.OltSignalHealth.classifyOpticalSignal(rx,st)
@@ -1925,7 +1945,8 @@
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterPon">PON Port</label><select id="ontFilterPon" class="form-select form-select-sm"><option value="">All PON Ports</option>${ponPorts.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('')}</select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterStatus">Status</label><select id="ontFilterStatus" class="form-select form-select-sm"><option value="">All</option><option value="online">Online</option><option value="offline">Offline / LOS</option></select></div>
                   <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterHealth">Signal Health</label><select id="ontFilterHealth" class="form-select form-select-sm"><option value="">All</option><option value="good">Good</option><option value="warning">Warning</option><option value="critical">Critical / Loss</option><option value="overload">Overload</option><option value="unknown">No OPM data</option></select></div>
-                  <div class="col-12 col-md-4"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, or Customer name / username…"></div>
+                  <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontFilterZone">Customer Zone</label><select id="ontFilterZone" class="form-select form-select-sm"><option value="">All Zones</option>${customerZones.map(z=>'<option value="'+esc(z.id)+'">'+esc(z.name)+'</option>').join('')}</select></div>
+                  <div class="col-12 col-md-2"><label class="form-label small fw-semibold mb-1" for="ontSearch">Search</label><input id="ontSearch" type="search" class="form-control form-control-sm" placeholder="ONU ID, MAC, or Customer…"></div>
                 </div>
               </div></div>
               <div class="card border-0 shadow-sm"><div class="card-body p-0">
@@ -1956,10 +1977,12 @@
                 const fPon=document.getElementById('ontFilterPon')?.value||'';
                 const fStatus=document.getElementById('ontFilterStatus')?.value||'';
                 const fHealth=document.getElementById('ontFilterHealth')?.value||'';
+                const fZone=document.getElementById('ontFilterZone')?.value||'';
                 const q=(document.getElementById('ontSearch')?.value||'').trim().toLowerCase();
                 const filtered=allOnus.filter(o=>{
                     if(fOlt&&String(o.oltDeviceId)!==fOlt)return false;
                     if(fPon&&String(o.ponPort||'')!==fPon)return false;
+                    if(fZone&&String(o.customer?.zoneId||'')!==fZone)return false;
                     const st=String(o.status||'').toLowerCase();
                     if(fStatus==='online'&&st!=='online')return false;
                     if(fStatus==='offline'&&st==='online')return false;
@@ -2020,7 +2043,7 @@
                 });
                 renderRows();
             });
-            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
+            ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterZone'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
             document.getElementById('ontSearch')?.addEventListener('input',renderRows);
             document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
             document.getElementById('ontGoOltBtn')?.addEventListener('click',()=>void loadOltManagement('dashboard'));
@@ -2190,6 +2213,66 @@
                 });
             }catch(_){}
         }
+        window.loadOltDevicesList = loadOltDevicesList;
+        async function loadOltDevicesList(){
+            purgeStuckBackdrops();
+            setPageTitleSafe(mt('olt_devices','OLT Devices'));
+            if(typeof restoreActiveSidebarMenu==='function')restoreActiveSidebarMenu();
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic=document.getElementById('dynamicPageContent');
+            if(!dynamic)return;
+            dynamic.style.display='block';
+            const esc=escapeHtml;
+            dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading OLT devices…</div></section>';
+            try{
+                const [ovRes, devRes, rRes, pRes]=await Promise.all([
+                    jsonFetch('/api/olt/overview'),
+                    jsonFetch('/api/devices?type=olt'),
+                    jsonFetch('/api/mikrotik/devices').catch(()=>({devices:[]})),
+                    jsonFetch('/api/pops').catch(()=>({pops:[]}))
+                ]);
+                const rawOlts=Array.isArray(devRes?.devices)?devRes.devices:[];
+                oltInventoryCache=rawOlts;
+                const ovById=new Map((Array.isArray(ovRes?.devices)?ovRes.devices:[]).map(d=>[String(d.id),d]));
+                const routers=Array.isArray(rRes?.devices)?rRes.devices:[];
+                const pops=Array.isArray(pRes?.pops)?pRes.pops:[];
+                dynamic.innerHTML=`<section class="admin-view p-3" id="oltDevicesListView">
+                  <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                    <div class="me-auto"><div class="small text-primary fw-bold">${esc(mt('device_list','Device List'))}</div><h3 class="mb-0">${esc(mt('olt_devices','OLT Devices'))}</h3></div>
+                    <a href="/admin/olt/dashboard" class="btn btn-outline-primary btn-sm"><i class="bi bi-grid-1x2 me-1"></i>${esc(mt('olt_dashboard','OLT Dashboard'))}</a>
+                    <button type="button" class="btn btn-primary btn-sm" id="oltDevicesAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
+                  </div>
+                  <div class="row g-3">${rawOlts.length?rawOlts.map(d=>{
+                    const ov=ovById.get(String(d.id))||{};
+                    const rName=ov.router_name||'Unassigned';
+                    const pName=ov.pop_name||'';
+                    return `<div class="col-12 col-md-6 col-xl-4"><div class="card bg-white border rounded-3 shadow-sm h-100"><div class="card-body">
+                      <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                        <div><div class="fw-bold text-dark">${esc(d.name||'Unnamed OLT')}</div><div class="small text-muted font-monospace">${esc(d.managementIp||'IP not set')}${d.managementPort?':'+esc(d.managementPort):''}</div></div>
+                        <span class="badge text-bg-light border">${esc(d.vendor||'OLT')}</span>
+                      </div>
+                      <div class="d-flex flex-wrap gap-1.5 mb-3">
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-router me-1"></i>${esc(rName)}</span>
+                        ${pName?`<span class="badge bg-light text-dark border"><i class="bi bi-geo-alt me-1"></i>POP · ${esc(pName)}</span>`:''}
+                        <span class="badge bg-light text-secondary border">${Number(ov.total_onus||0)} ONUs</span>
+                      </div>
+                      <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(d.id)}"><i class="bi bi-pencil me-1"></i>Edit</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(d.id)}"><i class="bi bi-trash me-1"></i>Delete</button>
+                      </div>
+                    </div></div></div>`;
+                  }).join(''):'<div class="col-12"><div class="card bg-white border rounded-3 shadow-sm"><div class="card-body text-center text-muted py-5">No OLT devices registered yet.</div></div></div>'}</div>
+                  ${oltDrawerHtml({routers,pops})}
+                </section>`;
+                mountOltDrawer();
+                document.getElementById('oltDevicesAddBtn')?.addEventListener('click',()=>{oltResetForm();document.getElementById('oltCreateWrap')?.classList.remove('d-none');document.getElementById('oltName')?.focus();});
+                if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
+            }catch(err){
+                dynamic.innerHTML=`<section class="admin-view p-3"><div class="alert alert-danger">${esc(err.message||'Unable to load OLT devices.')}</div></section>`;
+            }
+        }
+
         window.loadOltManagement = loadOltManagement;
         function openOltDetail(device){
             const panel=document.getElementById('oltDetailPanel');
@@ -2278,8 +2361,9 @@
             panel.scrollIntoView({behavior:'smooth',block:'start'});
         }
 
-        function oltDrawerHtml({routers,zones}){
+        function oltDrawerHtml({routers,pops}){
             const options=(items,label)=>items.map(item=>`<option value="${escapeHtml(String(item.id))}">${escapeHtml(item[label]||String(item.id))}</option>`).join('');
+            const popOptions=(pops||[]).map(p=>`<option value="${escapeHtml(String(p.id))}" data-router-id="${escapeHtml(String(p.router_id||''))}">${escapeHtml(p.name||String(p.id))}</option>`).join('');
             return `
                   <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong id="oltFormTitle">Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
                     <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
@@ -2289,9 +2373,9 @@
                         <select id="oltRouterId" name="routerId" class="form-select" required>
                           <option value="">${routers?'Select MikroTik router':'Router list unavailable'}</option>${options(routers||[],'router_name')}
                         </select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltZoneId">Zone (optional)</label>
-                        <select id="oltZoneId" name="zoneId" class="form-select" ${zones?'':'disabled'}>
-                          <option value="">${zones?'No single zone':'Zone list unavailable'}</option>${options(zones||[],'name')}
+                      <div class="col-md-6"><label class="form-label" for="oltPopId">POP (optional)</label>
+                        <select id="oltPopId" name="popId" class="form-select" ${pops?'':'disabled'}>
+                          <option value="">${pops?'No POP assigned':'POP list unavailable'}</option>${popOptions}
                         </select></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP / IP-based URL</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="172.21.21.2"></div>
                       <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control"></div>
@@ -2310,6 +2394,22 @@
             const closeDrawer=()=>drawer?.classList.add('d-none');
             document.getElementById('oltFormClose')?.addEventListener('click',closeDrawer);
             document.getElementById('oltFormCancel')?.addEventListener('click',closeDrawer);
+            const routerSel=document.getElementById('oltRouterId');
+            const popSel=document.getElementById('oltPopId');
+            window.__oltFilterPopOptions=(rid)=>{
+                if(!popSel)return;
+                const target=rid==null?'':String(rid);
+                let currentValid=false;
+                Array.from(popSel.options).forEach(opt=>{
+                    if(!opt.value){opt.hidden=false;return;}
+                    const pRid=String(opt.dataset.routerId||'');
+                    const show=!target||!pRid||pRid===target;
+                    opt.hidden=!show;
+                    if(show&&opt.value===popSel.value)currentValid=true;
+                });
+                if(!currentValid)popSel.value='';
+            };
+            routerSel?.addEventListener('change',()=>window.__oltFilterPopOptions(routerSel.value));
             const oltForm=document.getElementById('oltCreateForm'),oltSubmitBtn=document.getElementById('oltFormSubmit');
             const submitOltForm=async()=>{
                 const msg=document.getElementById('oltFormMessage');
@@ -10651,6 +10751,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     const voucherFilter = has(allowed.voucherFilters, route.filter) ? route.filter : 'all';
                     return { view: 'hotspot', section, filter: section === 'vouchers' ? voucherFilter : filter, title };
                 }
+                if (route.view === 'olt-devices') return { view: 'olt-devices' };
                 if (route.view === 'olt') return { view: 'olt', mode: has(allowed.oltModes, route.mode) ? route.mode : 'dashboard' };
                 if (route.view === 'support') {
                     const category = ['all','software','website'].includes(String(route.category || 'all')) ? String(route.category || 'all') : 'all';
@@ -10725,6 +10826,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/network/firewall': { view: 'network-firewall' },
                     '/admin/packages': { view: 'packages' },
                     '/admin/network/ip-pools': { view: 'ip-pools' },
+                    '/admin/devices/olts': { view: 'olt-devices' },
                     '/admin/olt': { view: 'olt', mode: 'dashboard' },
                     '/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' },
                     '/admin/olt/overview': { view: 'olt', mode: 'dashboard' },
@@ -10852,6 +10954,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'network-firewall') return '/admin/network/firewall';
                 if (normalized.view === 'packages') return '/admin/packages';
                 if (normalized.view === 'ip-pools') return '/admin/network/ip-pools';
+                if (normalized.view === 'olt-devices') return '/admin/devices/olts';
                 if (normalized.view === 'olt') {
                     if (normalized.mode === 'dashboard') return '/admin/olt/dashboard';
                     if (normalized.mode === 'pon-ports') return '/admin/olt/pon-ports';
@@ -10949,6 +11052,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'network-firewall': return callIfAvailable('loadNetworkFirewall');
                     case 'packages': return callIfAvailable('loadPlanPackages');
                     case 'ip-pools': return callIfAvailable('loadIpPools');
+                    case 'olt-devices': return callIfAvailable('loadOltDevicesList');
                     case 'olt': return callIfAvailable('loadOltManagement', [r.mode]);
                     case 'staff': return callIfAvailable('loadStaffManagement', ['all']);
                     case 'sub-staff': return callIfAvailable('loadStaffManagement', ['sub-staff']);

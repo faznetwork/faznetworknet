@@ -192,7 +192,7 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
     assert.ok(monitorJs.includes(control), control);
   }
   for (const script of ['olt-monitor', 'admin-app']) {
-    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-noc-v3-20261219'));
+    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-noc-v4-20261220'));
   }
 
   assert.ok(monitorJs.includes('oltAutoRefreshSelect'));
@@ -200,6 +200,7 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
 
   const adminApp = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
   assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
+  assert.ok(adminApp.includes("'/admin/devices/olts': { view: 'olt-devices' }"));
   assert.ok(adminApp.includes("onOpenDetail:openOltDetail"));
   assert.ok(adminApp.includes("void oltHubLoad(device.id,'system')"));
   assert.ok(adminApp.includes('Device &amp; Access Specs'));
@@ -207,8 +208,16 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
   assert.ok(adminApp.includes('oltSpecModel-'));
   assert.ok(adminApp.includes('ontTriageChips'));
   assert.ok(adminApp.includes('data-olt-view-pon='));
+  assert.ok(adminApp.includes('oltPopId'));
+  assert.ok(adminApp.includes('ontFilterZone'));
+
+  for (const viewPath of ['views/admin.ejs', 'views/partials/admin-shell-open.ejs']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', viewPath), 'utf8');
+    assert.ok(src.includes('id="device-list-submenu"'), viewPath + ' must render Device List menu');
+    assert.ok(src.includes('href="/admin/devices/olts"'), viewPath + ' must link OLT Devices');
+  }
   assert.ok(!adminApp.includes("navigate('/admin/olt/overview')"));
-  for (const field of ['routerId', 'zoneId']) assert.ok(adminApp.includes('name="' + field + '"'));
+  for (const field of ['routerId', 'popId']) assert.ok(adminApp.includes('name="' + field + '"'));
 });
 
 test('admin routing canonicalizes legacy OLT links to the dashboard without the 404 fallback', () => {
@@ -242,5 +251,72 @@ test('admin routing canonicalizes legacy OLT links to the dashboard without the 
     assert.doesNotMatch(content.innerHTML, /No admin view is registered for/);
     assert.deepEqual(calls, ['dashboard']);
     assert.equal(canonicalUrl, '/admin/olt/dashboard');
+  }
+});
+
+test('zoneController.remove ignores inactive customers (never references deleted_at) and supports unlink=1', async () => {
+  const zoneController = require('../controllers/zoneController');
+  const origQuery = db.query;
+  const origTx = db.withTransaction;
+  const sqlSeen = [];
+
+  db.query = async (sql) => {
+    sqlSeen.push(sql);
+    assert.ok(!sql.includes('deleted_at'), 'SQL must never reference non-existent customers.deleted_at');
+    if (sql.includes('FROM public.zones WHERE id=$1')) return { rows: [{ id: 10, name: 'North', is_active: true }] };
+    if (sql.includes('SELECT COUNT(*)::int AS n FROM public.customers')) return { rows: [{ n: 0 }] };
+    return { rows: [] };
+  };
+  db.withTransaction = async (fn) => fn({ query: db.query });
+
+  try {
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(c) { this.statusCode = c; return this; },
+      json(b) { this.body = b; return this; }
+    };
+    await zoneController.remove({ tenantId: 2, params: { id: '10' }, query: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.success, true);
+    assert.ok(sqlSeen.some((s) => s.includes('UPDATE public.customers SET zone_id=NULL')));
+    assert.ok(sqlSeen.some((s) => s.includes('DELETE FROM public.zones WHERE id=$1 AND tenant_id=$2')));
+  } finally {
+    db.query = origQuery;
+    db.withTransaction = origTx;
+  }
+});
+
+test('devicesController.create requires routerId for OLT and validates popId belongs to same router', async () => {
+  const devicesController = require('../controllers/devicesController');
+  const origQuery = db.query;
+  const origReqTenant = tenantContext.requireTenantId;
+  tenantContext.requireTenantId = () => 2;
+  db.query = async (sql, params = []) => {
+    if (sql.includes('FROM router_devices WHERE tenant_id=$1 AND id=$2')) return { rowCount: 1, rows: [{ id: params[1] }] };
+    if (sql.includes('FROM pops WHERE tenant_id=$1 AND id=$2')) return { rowCount: 1, rows: [{ id: params[1], router_id: 99 }] };
+    return { rowCount: 0, rows: [] };
+  };
+
+  const mkRes = () => ({
+    statusCode: 200,
+    body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; }
+  });
+
+  try {
+    const noRouterRes = mkRes();
+    await devicesController.create({ body: { deviceType: 'olt', name: 'OLT-1', managementIp: '10.0.0.2' } }, noRouterRes);
+    assert.equal(noRouterRes.statusCode, 400);
+    assert.match(noRouterRes.body.message, /MikroTik Router is required/);
+
+    const badPopRes = mkRes();
+    await devicesController.create({ body: { deviceType: 'olt', name: 'OLT-1', managementIp: '10.0.0.2', routerId: 1, popId: 5 } }, badPopRes);
+    assert.equal(badPopRes.statusCode, 400);
+    assert.match(badPopRes.body.message, /different MikroTik router/);
+  } finally {
+    db.query = origQuery;
+    tenantContext.requireTenantId = origReqTenant;
   }
 });

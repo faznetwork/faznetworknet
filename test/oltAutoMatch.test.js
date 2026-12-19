@@ -44,6 +44,7 @@ function installProxyStub(name, fn) {
 
 const DEVICE_ROW = {
   id: 3,
+  routerId: 1,
   deviceType: "olt",
   name: "VSOL-OLT-1",
   vendor: "vsol",
@@ -221,11 +222,12 @@ test("GET /:id/auto-match returns matched/unmatched/mismatched with counts (mock
   ];
   const sessions = [{ username: "cust2", callerId: "AA:BB:CC:DD:EE:22" }];
   const restoreSessions = installProxyStub("getActiveSessionsSafe", async () => ({ sessions }));
+  const restoreRouter = installProxyStub("getMikroTikService", async () => ({ getActiveSessionsSafe: async () => ({ sessions }) }));
 
   t.mock.method(db, "query", async (sql) => {
-    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
+    if (sql.includes("FROM network_devices") && sql.includes("device_type='olt'")) return { rows: [DEVICE_ROW] };
     if (sql.includes("SELECT DISTINCT ON (onu_id)")) return { rows: inventory };
-    if (sql.includes("WHERE tenant_id=$1 AND ($2::text IS NULL")) return { rows: customers };
+    if (sql.includes("FROM customers")) return { rows: customers };
     return { rows: [] };
   });
   try {
@@ -249,6 +251,7 @@ test("GET /:id/auto-match returns matched/unmatched/mismatched with counts (mock
     assert.equal(mismatch.observedRouterMac, "AA:BB:CC:DD:EE:22");
     assert.ok(res.payload.checkedAt, "must carry checkedAt");
   } finally {
+    restoreRouter();
     restoreSessions();
   }
 });
@@ -270,7 +273,7 @@ test("POST /bind by onuInventoryId writes only ONU identity columns + OLT_ONU_BI
   t.mock.method(db, "query", async (sql, params = []) => {
     calls.push({ sql, params });
     if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [onu] };
-    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [{ id: 7, username: "cust7" }] };
+    if (sql.includes("FROM customers WHERE")) return { rows: [{ id: 7, username: "cust7" }] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -308,8 +311,8 @@ test("POST /bind by onuMac resolves the latest inventory row for that MAC", asyn
   const onu = inventoryRow({ id: 43, onuId: "EPON0/1:4", onuMac: "AA:BB:CC:DD:EE:04", onuSerial: "VSOL124", ponPort: "EPON0/1" });
   t.mock.method(db, "query", async (sql, params = []) => {
     calls.push({ sql, params });
-    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: [onu] };
-    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [{ id: 8, username: "cust8" }] };
+    if (sql.includes("FROM olt_onu_inventory") && sql.includes("onu_mac=")) return { rows: [onu] };
+    if (sql.includes("FROM customers WHERE")) return { rows: [{ id: 8, username: "cust8" }] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -317,14 +320,14 @@ test("POST /bind by onuMac resolves the latest inventory row for that MAC", asyn
   await oltController.bindOnu(req({}, { onuMac: "aa-bb-cc-dd-ee-04", customerId: 8 }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.customer.onuMac, "AA:BB:CC:DD:EE:04");
-  const lookup = calls.find((c) => c.sql.includes("FROM olt_onu_inventory WHERE onu_mac="));
-  assert.deepEqual(lookup.params, ["AA:BB:CC:DD:EE:04"]);
+  const lookup = calls.find((c) => c.sql.includes("FROM olt_onu_inventory") && c.sql.includes("onu_mac="));
+  assert.deepEqual(lookup.params, [42, "AA:BB:CC:DD:EE:04"]);
 });
 
 test("POST /bind validation: missing customerId -> 400, unknown ONU -> 404, unknown customer -> 404", async (t) => {
   t.mock.method(db, "query", async (sql) => {
     if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [] };
-    if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [] };
+    if (sql.includes("FROM customers WHERE")) return { rows: [] };
     return { rows: [], rowCount: 1 };
   });
 
@@ -354,8 +357,8 @@ test("POST /bind by customer code resolves the internal id and updates the right
     calls.push({ sql, params });
     if (sql.includes("FROM olt_onu_inventory WHERE id=$1")) return { rows: [onu] };
     if (sql.includes("FROM customers WHERE")) {
-      if (sql.includes("LOWER(username)")) return { rows: (params[0] === 10003 || params[0] === 1) ? [dulal] : [] };
-      return { rows: params[0] === 1 ? [dulal] : [] };
+      if (sql.includes("LOWER(username)")) return { rows: (params[1] === 10003 || params[1] === 1) ? [dulal] : [] };
+      return { rows: params[1] === 1 ? [dulal] : [] };
     }
     return { rows: [], rowCount: 1 };
   });
@@ -483,7 +486,7 @@ test('POST /unbind clears only the ONU identity columns + OLT_ONU_UNBIND audit r
   const calls = [];
   t.mock.method(db, 'query', async (sql, params = []) => {
     calls.push({ sql, params });
-    if (sql.includes('FROM customers WHERE (id=$1')) return { rows: [{ id: 1, username: '10003' }] };
+    if (sql.includes('FROM customers WHERE')) return { rows: [{ id: 1, username: '10003' }] };
     return { rows: [], rowCount: 1 };
   });
 

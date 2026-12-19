@@ -355,13 +355,14 @@ async function remove(req, res) {
     const zone = existing.rows[0];
 
     const countResult = await db.query(
-      'SELECT COUNT(*)::int AS n FROM public.customers WHERE zone_id=$1 AND tenant_id=$2',
+      "SELECT COUNT(*)::int AS n FROM public.customers WHERE zone_id=$1 AND tenant_id=$2 AND LOWER(COALESCE(status, 'active')) NOT IN ('left', 'deleted', 'archived')",
       [id, tenantId]
     );
     const customerCount = Number(countResult.rows?.[0]?.n || 0);
     const archiveRequested = ['1', 'true', 'yes'].includes(String(req.query?.archive ?? req.body?.archive ?? '').toLowerCase());
+    const unlinkRequested = ['1', 'true', 'yes'].includes(String(req.query?.unlink ?? req.body?.unlink ?? '').toLowerCase());
 
-    if (customerCount > 0) {
+    if (customerCount > 0 && !unlinkRequested) {
       if (archiveRequested) {
         const archived = await db.query(
           'UPDATE public.zones SET is_active=FALSE, updated_at=NOW() WHERE id=$1 AND tenant_id=$2 RETURNING id, name, is_active',
@@ -379,15 +380,23 @@ async function remove(req, res) {
         success: false,
         code: 'ZONE_IN_USE',
         customerCount,
-        message: `Zone "${zone.name}" has ${customerCount} assigned customer(s) and cannot be hard-deleted. Archive it instead.`
+        message: `Zone "${zone.name}" has ${customerCount} active customer(s). Archive it or unlink customers before deleting.`
       });
     }
 
-    await db.query('DELETE FROM public.zones WHERE id=$1 AND tenant_id=$2', [id, tenantId]);
+    await db.withTransaction(async (client) => {
+      await client.query('UPDATE public.customers SET zone_id=NULL, updated_at=NOW() WHERE zone_id=$1 AND tenant_id=$2', [id, tenantId]);
+      await client.query('UPDATE public.network_devices SET zone_id=NULL, updated_at=NOW() WHERE zone_id=$1 AND tenant_id=$2', [id, tenantId]);
+      await client.query('DELETE FROM public.zones WHERE id=$1 AND tenant_id=$2', [id, tenantId]);
+    });
     return res.json({
       success: true,
+      unlinked: customerCount > 0,
+      customerCount,
       deleted: { id: zone.id, name: zone.name },
-      message: `Zone "${zone.name}" deleted.`
+      message: customerCount > 0
+        ? `Zone "${zone.name}" deleted (${customerCount} customer(s) unlinked).`
+        : `Zone "${zone.name}" deleted.`
     });
   } catch (error) {
     return fail(res, error, 'Delete');

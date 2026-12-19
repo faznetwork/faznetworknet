@@ -571,6 +571,29 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       const detached = (await request('devices/' + second.id, 42)).device;
       assert.equal(detached.zoneId, null);
       assert.equal(detached.routerId, null);
+
+      // 2 Tenants x 2 MikroTiks x 2 OLTs: identical router names/IPs across tenants + zone delete with inactive customer
+      await db.query("INSERT INTO tenants (id, slug, name, status) VALUES (43, 't43', 'Tenant 43', 'active') ON CONFLICT (id) DO NOTHING");
+      await tenantContext.runWithTenant(43, async () => {
+        const r43 = await db.query(
+          "INSERT INTO router_devices (tenant_id, router_name, host, api_type, api_port, username, password_encrypted) VALUES (43, 'Same Router', '192.168.88.1', 'native_api', 8728, 'admin', 'enc') RETURNING id"
+        );
+        const r42dup = await db.query(
+          "INSERT INTO router_devices (tenant_id, router_name, host, api_type, api_port, username, password_encrypted) VALUES (42, 'Same Router', '192.168.88.1', 'native_api', 8728, 'admin', 'enc') RETURNING id"
+        );
+        assert.ok(r43.rows[0].id && r42dup.rows[0].id);
+      });
+      await tenantContext.runWithTenant(42, async () => {
+        const z = await db.query("INSERT INTO zones (tenant_id, name) VALUES (42, 'InactiveZone') RETURNING id");
+        await db.query(
+          "INSERT INTO customers (tenant_id, full_name, phone, connection_date, username, password, package_name, profile, monthly_bill, status, zone_id) VALUES (42, 'Left User', '01799999999', CURRENT_DATE, 'left-z', 'p', 'Basic', 'Basic', 500, 'left', $1)",
+          [z.rows[0].id]
+        );
+        const zRes = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+        await require('../controllers/zoneController').remove({ tenantId: 42, params: { id: String(z.rows[0].id) }, query: {} }, zRes);
+        assert.equal(zRes.statusCode, 200);
+        assert.equal(zRes.body.success, true);
+      });
     });
   });
 });

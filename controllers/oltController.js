@@ -154,10 +154,11 @@ function normalizeIncomingReading(reading) {
   };
 }
 
-async function loadOltDevice(id) {
+async function loadOltDevice(id, tenantId) {
+  const hasTenant = tenantContext.parseValidTenantId(tenantId);
   const result = await db.query(
-    'SELECT ' + DEVICE_COLUMNS + ' FROM network_devices WHERE id=$1 AND device_type=\'olt\' LIMIT 1',
-    [id]
+    `SELECT ${DEVICE_COLUMNS} FROM network_devices WHERE id=$1 AND device_type='olt'${hasTenant ? ' AND tenant_id=$2' : ''} LIMIT 1`,
+    hasTenant ? [id, hasTenant] : [id]
   );
   return result.rows[0] || null;
 }
@@ -228,7 +229,9 @@ async function loadCustomersForMatch(device, tenantId) {
   if (!tenantContext.parseValidTenantId(tenantId)) throw new Error('Missing OLT tenant_id.');
   const result = await db.query(
     `SELECT ${CUSTOMER_MATCH_COLUMNS} FROM customers
-      WHERE tenant_id=$1 AND ($2::text IS NULL OR router_id=$2::text OR router_id IS NULL)
+      WHERE tenant_id=$1
+        AND LOWER(COALESCE(status, 'active')) NOT IN ('left', 'deleted', 'archived')
+        AND ($2::text IS NULL AND router_id IS NULL OR $2::text IS NOT NULL AND (router_id=$2::text OR router_id IS NULL))
         AND (onu_rx_power_source_device_id IS NULL OR onu_rx_power_source_device_id=$3)
       ORDER BY id`,
     [tenantId, device.routerId ?? null, device.id]
@@ -1026,12 +1029,12 @@ async function autoMatch(req, res) {
     const tenantId = requireOltTenantId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
-    const device = await loadOltDevice(id);
+    const device = await loadOltDevice(id, tenantId);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const rows = await loadLatestInventory(device.id);
     const onus = rows.map(inventoryRowToOnu);
     const customers = await loadCustomersForMatch(device, tenantId);
-    const sessions = await getLiveSessions(device.routerId);
+    const sessions = device.routerId == null ? [] : await getLiveSessions(device.routerId);
     const result = oltService.matchOnusToCustomers({ onus, customers, pppoeSessions: sessions });
     return res.json({
       success: true,
@@ -1079,21 +1082,24 @@ async function bindOnu(req, res) {
     if (body.onuInventoryId !== undefined && body.onuInventoryId !== null && body.onuInventoryId !== '') {
       const inventoryId = parseId(body.onuInventoryId);
       if (!inventoryId) return sendError(res, 400, 'Invalid ONU inventory ID.');
-      const result = await db.query('SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE id=$1 LIMIT 1', [inventoryId]);
+      const result = await db.query('SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE id=$1 AND tenant_id=$2 LIMIT 1', [inventoryId, tenantId]);
       onuRow = result.rows[0] || null;
     } else if (body.onuMac) {
       const mac = normalizeMac(body.onuMac);
       if (!mac) return sendError(res, 400, 'Invalid ONU MAC address.');
+      const oltIdFilter = parseId(body.oltDeviceId ?? body.oltId);
       const result = await db.query(
-        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE onu_mac=$1::macaddr ORDER BY observed_at DESC LIMIT 1',
-        [mac]
+        `SELECT ${INVENTORY_COLUMNS} FROM olt_onu_inventory
+          WHERE tenant_id=$1 AND onu_mac=$2::macaddr${oltIdFilter ? ' AND olt_device_id=$3' : ''}
+          ORDER BY observed_at DESC LIMIT 1`,
+        oltIdFilter ? [tenantId, mac, oltIdFilter] : [tenantId, mac]
       );
       onuRow = result.rows[0] || null;
     } else {
       return sendError(res, 400, 'onuInventoryId or onuMac is required.');
     }
     if (!onuRow) return sendError(res, 404, 'ONU not found in OLT inventory.');
-    const customerResult = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1', [customerId, customerKey]);
+    const customerResult = await db.query('SELECT id, username FROM customers WHERE tenant_id=$1 AND (id=$2 OR LOWER(username)=LOWER($3)) LIMIT 1', [tenantId, customerId, customerKey]);
     const customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
     const onuMac = normalizeMac(onuRow.onuMac);
@@ -1150,16 +1156,17 @@ async function bindOnu(req, res) {
 // same as bind and telemetry.
 async function unbindOnu(req, res) {
   try {
+    const tenantId = requireOltTenantId(req);
     const body = req.body || {};
     const key = String(body.customerId ?? body.customer ?? '').trim();
     if (!key) return sendError(res, 400, 'customerId is required.');
     const id = parseId(key);
     let customer = null;
     if (id) {
-      const result = await db.query('SELECT id, username FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($1::text)) LIMIT 1', [id]);
+      const result = await db.query('SELECT id, username FROM customers WHERE tenant_id=$1 AND (id=$2 OR LOWER(username)=LOWER($2::text)) LIMIT 1', [tenantId, id]);
       customer = result.rows[0] || null;
     } else {
-      const result = await db.query('SELECT id, username FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1', [key]);
+      const result = await db.query('SELECT id, username FROM customers WHERE tenant_id=$1 AND LOWER(username)=LOWER($2) LIMIT 1', [tenantId, key]);
       customer = result.rows[0] || null;
     }
     if (!customer) return sendError(res, 404, 'Customer not found.');
@@ -1325,19 +1332,22 @@ async function customerTelemetry(req, res) {
 // GET /api/olt/status — admin only.
 async function oltStatus(req, res) {
   try {
+    const tenantId = requireOltTenantId(req);
     const devicesResult = await db.query(
       `SELECT id, name, vendor, model, host(management_ip) AS "managementIp",
               technology, last_seen_at AS "lastSeenAt",
               last_test_status AS "lastTestStatus", last_test_at AS "lastTestAt",
               last_test_message AS "lastTestMessage"
-         FROM network_devices WHERE device_type='olt' ORDER BY lower(name), id`
+         FROM network_devices WHERE tenant_id=$1 AND device_type='olt' ORDER BY lower(name), id`,
+      [tenantId]
     );
     const latestResult = await db.query(
       `SELECT olt_device_id AS "oltDeviceId", onu_id AS "onuId", pon_port AS "ponPort",
               onu_mac::text AS "onuMac", status, observed_at AS "observedAt",
               received_at AS "receivedAt"
          FROM (SELECT DISTINCT ON (olt_device_id, onu_id) *
-                 FROM olt_onu_inventory ORDER BY olt_device_id, onu_id, observed_at DESC) latest`
+                 FROM olt_onu_inventory WHERE tenant_id=$1 ORDER BY olt_device_id, onu_id, observed_at DESC) latest`,
+      [tenantId]
     );
     const byDevice = new Map();
     for (const row of latestResult.rows) {
@@ -1399,9 +1409,10 @@ async function oltStatus(req, res) {
 // GET /api/olt/:id/inventory — admin only.
 async function oltInventory(req, res) {
   try {
+    const tenantId = requireOltTenantId(req);
     const id = parseId(req.params.id);
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
-    const device = await loadOltDevice(id);
+    const device = await loadOltDevice(id, tenantId);
     if (!device) return sendError(res, 404, 'OLT device not found.');
     const rows = await loadLatestInventory(device.id);
     // Attach bound customer identity (by normalized onu_mac) so ONT Information
@@ -1410,9 +1421,15 @@ async function oltInventory(req, res) {
     try {
       const custRes = await db.query(
         `SELECT id, username, full_name AS "fullName", phone, onu_mac AS "onuMac",
+                zone_id AS "zoneId",
                 COALESCE(NULLIF(BTRIM(distribution_box),''), NULLIF(BTRIM(fiber_box),'')) AS "fiberBox"
            FROM customers
-          WHERE onu_mac IS NOT NULL AND BTRIM(onu_mac) <> ''`
+          WHERE tenant_id=$1
+            AND onu_mac IS NOT NULL AND BTRIM(onu_mac) <> ''
+            AND LOWER(COALESCE(status, 'active')) NOT IN ('left', 'deleted', 'archived')
+            AND ($2::text IS NULL OR router_id=$2::text)
+            AND (onu_rx_power_source_device_id IS NULL OR onu_rx_power_source_device_id=$3)`,
+        [tenantId, device.routerId ?? null, device.id]
       );
       for (const c of custRes.rows || []) {
         const mac = normalizeMac(c.onuMac);
@@ -1422,6 +1439,7 @@ async function oltInventory(req, res) {
             username: c.username,
             fullName: c.fullName || c.username || '',
             phone: c.phone || '',
+            zoneId: c.zoneId || null,
             fiberBox: c.fiberBox || null
           });
         }
@@ -1648,7 +1666,7 @@ const oltDeregisterOnu = hubWrite({
 const oltSetupOnuPppoe = hubWrite({
   action: 'OLT_ONU_SETUP_PPPOE',
   async checkCustomer(device, body, tenantId) {
-    if (device.routerId == null) return true;
+    if (device.routerId == null) return false;
     const conflicts = await db.query(
       `SELECT id FROM customers WHERE tenant_id=$1
         AND (LOWER(username)=LOWER($2) OR id=$3)
@@ -1741,6 +1759,7 @@ const OLT_ASSIGNMENT_JOINS = `
      GROUP BY tenant_id, olt_id HAVING COUNT(DISTINCT router_id)=1
   ) p ON d.router_id IS NULL AND p.olt_id=d.id AND p.tenant_id=d.tenant_id
   LEFT JOIN router_devices r ON r.id=COALESCE(d.router_id, p.router_id) AND r.tenant_id=d.tenant_id
+  LEFT JOIN pops dp ON dp.id=d.pop_id AND dp.tenant_id=d.tenant_id
   LEFT JOIN zones z ON z.id=d.zone_id AND z.tenant_id=d.tenant_id`;
 
 const OLT_CUSTOMER_MATCH = `
@@ -1759,7 +1778,7 @@ async function oltOverview(req, res) {
       db.query(
         `SELECT d.id, d.tenant_id, d.name, d.vendor, d.model,
                 host(d.management_ip) AS management_ip, d.management_port,
-                d.last_seen_at, d.last_test_at, d.last_test_status, r.id AS router_id, r.router_name, z.id AS zone_id, z.name AS zone_name
+                d.last_seen_at, d.last_test_at, d.last_test_status, r.id AS router_id, r.router_name, dp.id AS pop_id, dp.name AS pop_name, z.id AS zone_id, z.name AS zone_name
            FROM network_devices d
            ${OLT_ASSIGNMENT_JOINS}
           WHERE d.tenant_id = $1 AND LOWER(d.device_type) = 'olt'
@@ -1837,6 +1856,8 @@ async function oltOverview(req, res) {
         last_fetched_at: lastFetchedAt,
         router_id: dev.router_id ?? null,
         router_name: dev.router_name || null,
+        pop_id: dev.pop_id ?? null,
+        pop_name: dev.pop_name || null,
         zone_id: dev.zone_id ?? null,
         zone_name: dev.zone_name || null,
         pppoe_count: pppoeByOlt.get(oltId) || 0,

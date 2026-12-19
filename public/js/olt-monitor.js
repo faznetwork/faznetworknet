@@ -158,7 +158,7 @@
           <div class="card-body py-3 px-3">
             <div class="d-flex flex-wrap gap-2 mb-3">
               <span class="badge bg-primary-subtle text-primary text-wrap"><i class="bi bi-router me-1"></i>MikroTik Router · ${esc(dev.router_name || 'Unassigned')}</span>
-              <span class="badge bg-light border text-dark text-wrap"><i class="bi bi-geo-alt me-1"></i>Zone · ${esc(dev.zone_name || 'No single zone')}</span>
+              ${dev.pop_name ? `<span class="badge bg-light border text-dark text-wrap"><i class="bi bi-geo-alt me-1"></i>POP · ${esc(dev.pop_name)}</span>` : ''}
               ${verdictBadge}
             </div>
             <div class="d-flex align-items-center gap-3">
@@ -204,10 +204,11 @@
       } catch { /* Keep monitoring available when a selector cannot be loaded. */ }
       return null;
     };
-    const [overviewRes, devicesRes, routers, zones] = await Promise.all([
+    const [overviewRes, devicesRes, routers, pops, zones] = await Promise.all([
       jsonFetch('/api/olt/overview', { timeout: 12000 }),
       jsonFetch('/api/devices?type=olt', { timeout: 12000 }),
       list('/api/mikrotik/devices', 'devices'),
+      list('/api/pops', 'pops'),
       list('/api/zones', 'zones')
     ]);
     if (dynamic.firstElementChild !== loading) return;
@@ -265,7 +266,7 @@
           ${devices.length ? devices.map(renderCardHtml).join('') : '<div class="col-12"><div class="card bg-white border rounded-3 shadow-sm"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div></div>'}
         </div>
         <div id="oltDetailPanel" class="mt-4 d-none"></div>
-        ${opts.drawerHtml?.({routers, zones}) || ''}
+        ${opts.drawerHtml?.({routers, pops, zones}) || ''}
       </section>`;
 
     devices.forEach((dev) => renderDonut(dev.id, dev));

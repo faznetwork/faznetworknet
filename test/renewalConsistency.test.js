@@ -75,7 +75,8 @@ test('M-03 inactive assignments use the total for zone archival',()=>{
   const js=fs.readFileSync('public/js/pop-reseller-admin.js','utf8');
   const expression=js.match(/data-count="' \+ (Number\(z.total_customer_count .*?\)) \+ '" title="Delete Zone"/)[1];
   assert.equal(vm.runInNewContext(expression,{z:{total_customer_count:3},count:0}),3);
-  assert.match(js,/count > 0 \? '\?archive=1'/);
+  assert.match(js, /\?archive=1/);
+  assert.match(js, /\?unlink=1/);
   assert.match(fs.readFileSync('controllers/zoneController.js','utf8'),/COUNT\(DISTINCT c.id\)::int AS total_customer_count/);
 });
 

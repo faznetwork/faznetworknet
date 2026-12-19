@@ -14,6 +14,9 @@ function mockModule(relativePath, exports) {
 let lastInsertParams = null;
 const mockDb = {
   query: async (sql, params) => {
+    if (/FROM router_devices/i.test(sql)) {
+      return { rows: [{ id: 7 }], rowCount: 1 };
+    }
     if (/INSERT INTO network_devices/i.test(sql)) {
       lastInsertParams = params;
       return { rows: [{ id: 1, deviceType: "olt", name: "V-SOL OLT" }], rowCount: 1 };
@@ -43,6 +46,7 @@ const oltBody = {
   name: "V-SOL OLT",
   vendor: "V-SOL",
   technology: "epon",
+  routerId: 7,
   managementIp: "103.54.37.182",
   managementPort: 1102,
   connectionMode: "direct",

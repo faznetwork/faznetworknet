@@ -184,7 +184,7 @@ test("(a) initializeDatabase runs the cleanup BEFORE applying the schema", async
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
-      if (String(sql).includes("idx_network_devices_tenant_router") ||
+      if (String(sql).includes("network_devices_router_id_fkey") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
           String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
@@ -200,7 +200,7 @@ test("(a) initializeDatabase runs the cleanup BEFORE applying the schema", async
     const schemaAt = calls.findIndex((s) => s.includes("CREATE TABLE IF NOT EXISTS transactions"));
     const walletAt = calls.findIndex(s => s.includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions"));
     assert.ok(walletAt > schemaAt);
-    const assignmentsAt = calls.findIndex(s => s.includes("idx_network_devices_tenant_router"));
+    const assignmentsAt = calls.findIndex(s => s.includes("network_devices_router_id_fkey"));
     assert.ok(assignmentsAt > schemaAt, "OLT assignments require the router and zone tables");
     for (const part of ["wallet_balance >= 0", "idx_customer_wallet_tx_idem", "trg_customer_wallet_ledger_append_only", "renewal_result JSONB"]) assert.ok(calls[walletAt].includes(part));
     assert.ok(deleteAt >= 0 && schemaAt > deleteAt, "the unmatched DELETE must run before the schema query, so the narrowed CHECK validates a clean table");
@@ -226,7 +226,7 @@ test("(a) a cleanup failure never fails the boot", async () => {
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
-      if (String(sql).includes("idx_network_devices_tenant_router") ||
+      if (String(sql).includes("network_devices_router_id_fkey") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
           String(sql).includes("ADD COLUMN IF NOT EXISTS last_seen_at") ||
