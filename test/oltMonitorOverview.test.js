@@ -174,10 +174,10 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
     const subEnd = src.indexOf('</ul>', subStart);
     const sub = src.slice(subStart, subEnd);
     assert.ok(sub.includes('href="/admin/network/mikrotik-devices"'), viewPath + ' must list MikroTik Routers');
-    assert.ok(sub.includes('href="/admin/devices/olts"'), viewPath + ' must list OLT Devices');
+    assert.ok(sub.includes('href="/admin/olt/dashboard"'), viewPath + ' must list OLT Devices');
   }
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
-  for (const href of ['/admin/devices/olts', '/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
+  for (const href of ['/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
     assert.ok(appJs.includes("href: '" + href + "'"), 'OLT right rail must include ' + href);
   }
   assert.ok(!appJs.includes("href: '/admin/olt/overview'"), 'OLT right rail must not include legacy /admin/olt/overview');
@@ -215,7 +215,7 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
   for (const viewPath of ['views/admin.ejs', 'views/partials/admin-shell-open.ejs']) {
     const src = fs.readFileSync(path.join(__dirname, '..', viewPath), 'utf8');
     assert.ok(src.includes('id="device-list-submenu"'), viewPath + ' must render Device List menu');
-    assert.ok(src.includes('href="/admin/devices/olts"'), viewPath + ' must link OLT Devices');
+    assert.ok(src.includes('href="/admin/olt/dashboard"'), viewPath + ' must link OLT Devices');
   }
   assert.ok(!adminApp.includes("navigate('/admin/olt/overview')"));
   for (const field of ['routerId', 'popId']) assert.ok(adminApp.includes('name="' + field + '"'));
@@ -338,7 +338,7 @@ test('3-zone Device List workspace renders right-side context rail for OLT and M
   assert.ok(!admin.includes('data-key="menu_network"'));
   assert.ok(!shell.includes('data-key="menu_network"'));
 
-  for (const href of ['/admin/devices/olts', '/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
+  for (const href of ['/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
     assert.ok(app.includes("href: '" + href + "'"), 'OLT rail item ' + href);
   }
   for (const href of ['/admin/network/mikrotik-devices', '/admin/network/servers', '/admin/network/vlans-bridges', '/admin/network/firewall', '/admin/packages', '/admin/network/ip-pools', '/admin/network/diagram']) {

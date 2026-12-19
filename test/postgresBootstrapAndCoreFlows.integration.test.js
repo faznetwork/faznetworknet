@@ -405,14 +405,14 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     app.use('/api/olt', require('../routes/oltRoutes'));
     app.use('/api/devices', require('../routes/devicesRoutes'));
     const server = app.listen(0, '127.0.0.1');
-    st.after(() => new Promise(resolve => server.close(resolve)));
+    st.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
     await require('node:events').once(server, 'listening');
 
     const get = (path, tenantId, status) => request('olt/' + path, tenantId, status);
     async function request(path, tenantId, status = 200, method = 'GET', data) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`, {
         method, body: JSON.stringify(data),
-        headers: tenantId ? { 'X-Test-Tenant': String(tenantId), 'Content-Type': 'application/json' } : {}
+        signal: AbortSignal.timeout(15000), headers: tenantId ? { 'X-Test-Tenant': String(tenantId), 'Content-Type': 'application/json' } : {}
       });
       const body = await response.json();
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body));
@@ -573,7 +573,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(detached.routerId, null);
 
       // 2 Tenants x 2 MikroTiks x 2 OLTs: identical router names/IPs across tenants + zone delete with inactive customer
-      await db.query("INSERT INTO tenants (id, slug, name, status) VALUES (43, 't43', 'Tenant 43', 'active') ON CONFLICT (id) DO NOTHING");
+      await db.query("INSERT INTO tenants (id, slug, name, status, owner_email) VALUES (43, 't43', 'Tenant 43', 'active', 't43@example.com') ON CONFLICT (id) DO NOTHING");
       await tenantContext.runWithTenant(43, async () => {
         const r43 = await db.query(
           "INSERT INTO router_devices (tenant_id, router_name, host, api_type, api_port, username, password_encrypted) VALUES (43, 'Same Router', '192.168.88.1', 'native_api', 8728, 'admin', 'enc') RETURNING id"
@@ -596,7 +596,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       });
     });
 
-    await t.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => {
+    await st.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => { await tenantContext.runWithTenant(42, async () => {
       // Seed a legacy zone + customer with text sub_zone and run initDB() backfill
       const zLeg = await db.query(
         "INSERT INTO zones (tenant_id, name, sub_zone) VALUES (42, 'Atwari', 'Uttarpara') RETURNING id"
@@ -637,6 +637,6 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       const custUnlinked = await db.query('SELECT sub_zone_id FROM customers WHERE id=$1', [custId]);
       assert.equal(custUnlinked.rows[0].sub_zone_id, null);
       assert.ok(bazarId > 0);
-    });
+    }); });
   });
 });
