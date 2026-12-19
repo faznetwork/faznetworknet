@@ -676,6 +676,7 @@
                             '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-router fs-4"></i></div><div class="text-truncate"><div class="small text-muted">' + esc(mt('mikrotik_active_gateway', 'Active gateway')) + '</div><div class="fs-6 fw-bold text-truncate">' + esc(savedRouters.find(isActive)?.router_name || mt('mikrotik_not_selected', 'Not selected')) + '</div><div class="small text-muted">' + esc(mt('mikrotik_primary_route', 'Primary route')) + '</div></div></div></article></div>' +
                             '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_standby_routers', 'Standby routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">' + esc(mt('mikrotik_failover', 'Available for failover')) + '</div></div></div></article></div>' +
                         '</div>' +
+                        '<div id="mkLiveNocPanelHost" class="mb-4"></div>' +
                         '<div id="routerLifecycleHost" class="mb-3">' +
                             '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +
                                 '<h5 class="fw-bold mb-0">' + esc(mt('mikrotik_saved_gateways', 'Saved MikroTik Gateways')) + '</h5>' +
@@ -689,6 +690,9 @@
                     '</section>';
 
                 const lifecyclePanel = dynamic.querySelector('#routerLifecycleHost');
+                if (typeof window.initMikrotikLiveNocPanel === 'function') {
+                    window.initMikrotikLiveNocPanel(savedRouters);
+                }
                 const feedback = dynamic.querySelector('#routerLifecycleFeedback');
                 const showFeedback = (message, kind) => {
                     if (!feedback) return;
@@ -1427,6 +1431,333 @@
                 dynamic.innerHTML = '<section class="admin-view p-3"><div class="alert alert-danger">' + esc(error.message || 'Unable to load MikroTik routers and network inventory.') + '</div></section>';
             }
         }
+
+        const MK_NOC_STATE = { timer: null, chart: null, labels: [], rxPoints: [], txPoints: [], live: true, routerId: null, iface: '', inFlight: false, visBound: false };
+        function stopMikrotikLivePolling() {
+            if (MK_NOC_STATE.timer) {
+                clearInterval(MK_NOC_STATE.timer);
+                MK_NOC_STATE.timer = null;
+            }
+            if (MK_NOC_STATE.chart && typeof MK_NOC_STATE.chart.destroy === 'function') {
+                try { MK_NOC_STATE.chart.destroy(); } catch (_) {}
+                MK_NOC_STATE.chart = null;
+            }
+            MK_NOC_STATE.inFlight = false;
+        }
+        window.stopMikrotikLivePolling = stopMikrotikLivePolling;
+
+        function initMikrotikLiveNocPanel(savedRouters) {
+            stopMikrotikLivePolling();
+            const host = document.getElementById('mkLiveNocPanelHost');
+            if (!host || !Array.isArray(savedRouters) || !savedRouters.length) return;
+            const esc = escapeHtml;
+            const activeRouter = savedRouters.find(r => r.is_active === true || String(r.is_active).toLowerCase() === 'true') || savedRouters[0];
+            if (!MK_NOC_STATE.routerId || !savedRouters.some(r => String(r.id) === String(MK_NOC_STATE.routerId))) {
+                MK_NOC_STATE.routerId = String(activeRouter.id);
+                MK_NOC_STATE.iface = '';
+                MK_NOC_STATE.labels = [];
+                MK_NOC_STATE.rxPoints = [];
+                MK_NOC_STATE.txPoints = [];
+            }
+            const getSelectedRouter = () => savedRouters.find(r => String(r.id) === String(MK_NOC_STATE.routerId)) || activeRouter;
+            const routerOptions = savedRouters.length > 1
+                ? '<select id="mkNocRouterSelect" class="form-select form-select-sm" style="width:auto;min-width:150px" aria-label="Select MikroTik Router">' +
+                    savedRouters.map(r => '<option value="' + esc(r.id) + '"' + (String(r.id) === String(MK_NOC_STATE.routerId) ? ' selected' : '') + '>' + esc(r.router_name) + '</option>').join('') +
+                  '</select>'
+                : '';
+
+            const r0 = getSelectedRouter();
+            host.innerHTML =
+                '<section id="mkLiveNocPanel" class="mk-noc-panel">' +
+                    '<div class="mk-noc-head">' +
+                        '<div class="d-flex align-items-center gap-3 min-w-0">' +
+                            '<div class="mk-router-icon flex-shrink-0"><i class="bi bi-activity"></i></div>' +
+                            '<div class="min-w-0">' +
+                                '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                                    '<h5 id="mkNocRouterTitle" class="fw-bold mb-0 text-dark">' + esc(r0.router_name) + '</h5>' +
+                                    '<span id="mkNocModelBadge" class="badge rounded-pill text-bg-light border text-secondary">' + esc(r0.board_model || 'RouterOS') + '</span>' +
+                                    '<span id="mkNocVersionBadge" class="badge rounded-pill text-bg-light border text-secondary">' + esc(r0.ros_version || '—') + '</span>' +
+                                    '<code id="mkNocEndpoint" class="small text-muted">' + esc((r0.host || '') + (r0.api_port ? ':' + r0.api_port : '')) + '</code>' +
+                                    '<span id="mkNocStatusBadge" class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle"><span id="mkNocLiveDot" class="mk-noc-live-dot"></span><span id="mkNocLiveText">Live</span></span>' +
+                                '</div>' +
+                                '<div id="mkNocSubCaption" class="small text-muted mt-1">Real-time RouterOS telemetry &amp; interface throughput (5s interval)</div>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                            routerOptions +
+                            '<select id="mkNocIfaceSelect" class="form-select form-select-sm" style="width:auto;min-width:145px" aria-label="Select interface"><option value="">Auto WAN</option></select>' +
+                            '<button type="button" id="mkNocLiveToggle" class="btn btn-sm ' + (MK_NOC_STATE.live ? 'btn-success' : 'btn-outline-secondary') + '"><i class="bi bi-broadcast me-1"></i>' + (MK_NOC_STATE.live ? 'Live: ON' : 'Live: OFF') + '</button>' +
+                            '<button type="button" id="mkNocRefreshBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="mk-noc-body">' +
+                        '<div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">' +
+                            '<div class="col"><div class="mk-metric-tile">' +
+                                '<div class="mk-metric-label"><i class="bi bi-cpu me-1 text-success"></i>CPU Load</div>' +
+                                '<div id="mkNocCpuVal" class="mk-metric-value">—</div>' +
+                                '<div class="progress mt-2" style="height:6px;border-radius:999px"><div id="mkNocCpuBar" class="progress-bar bg-success" style="width:0%"></div></div>' +
+                            '</div></div>' +
+                            '<div class="col"><div class="mk-metric-tile">' +
+                                '<div class="mk-metric-label"><i class="bi bi-memory me-1 text-primary"></i>Memory (RAM)</div>' +
+                                '<div class="d-flex align-items-baseline justify-content-between gap-2"><div id="mkNocRamVal" class="mk-metric-value">—</div><div id="mkNocRamMb" class="small text-muted"></div></div>' +
+                                '<div class="progress mt-2" style="height:6px;border-radius:999px"><div id="mkNocRamBar" class="progress-bar bg-primary" style="width:0%"></div></div>' +
+                            '</div></div>' +
+                            '<div class="col"><div class="mk-metric-tile">' +
+                                '<div class="mk-metric-label"><i class="bi bi-people me-1 text-info"></i>Active Sessions</div>' +
+                                '<div class="d-flex flex-wrap gap-2 mt-2">' +
+                                    '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle px-2 py-1">PPPoE: <strong id="mkNocPppoeVal">—</strong></span>' +
+                                    '<span class="badge rounded-pill text-bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2 py-1">Hotspot: <strong id="mkNocHotspotVal">—</strong></span>' +
+                                '</div>' +
+                            '</div></div>' +
+                            '<div class="col"><div class="mk-metric-tile">' +
+                                '<div class="mk-metric-label"><i class="bi bi-speedometer2 me-1 text-success"></i>Uptime &amp; Traffic</div>' +
+                                '<div id="mkNocUptimeVal" class="fw-bold text-dark mt-1" style="font-size:1rem">—</div>' +
+                                '<div id="mkNocRxTxVal" class="small font-monospace text-muted mt-1">RX — · TX —</div>' +
+                            '</div></div>' +
+                        '</div>' +
+                        '<div class="row g-3 align-items-stretch">' +
+                            '<div class="col-12 col-lg-8">' +
+                                '<div class="border rounded-4 p-3 h-100 bg-white">' +
+                                    '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +
+                                        '<div class="fw-semibold small text-dark"><i class="bi bi-graph-up text-success me-1"></i>Live Bandwidth (RX / TX Mbps)</div>' +
+                                        '<div class="small text-muted"><span class="text-success fw-semibold me-2">● Download (RX)</span><span class="text-primary fw-semibold">● Upload (TX)</span></div>' +
+                                    '</div>' +
+                                    '<div class="mk-noc-chart-box"><canvas id="mkNocBandwidthCanvas" aria-label="Live MikroTik bandwidth chart"></canvas></div>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="col-12 col-lg-4">' +
+                                '<div class="border rounded-4 p-3 h-100 bg-white">' +
+                                    '<div class="fw-semibold small text-dark mb-3"><i class="bi bi-hdd-rack text-primary me-1"></i>Hardware &amp; Access Specs</div>' +
+                                    '<div class="mk-noc-specs-grid">' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">Identity</div><div id="mkSpecIdentity" class="mk-noc-spec-val">' + esc(r0.identity || r0.router_name) + '</div></div>' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">Board / Model</div><div id="mkSpecModel" class="mk-noc-spec-val">' + esc(r0.board_model || '—') + '</div></div>' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">RouterOS</div><div id="mkSpecVersion" class="mk-noc-spec-val">' + esc(r0.ros_version || '—') + '</div></div>' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">Host : Port</div><div id="mkSpecHost" class="mk-noc-spec-val font-monospace">' + esc((r0.host || '') + (r0.api_port ? ':' + r0.api_port : '')) + '</div></div>' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">API Mode</div><div id="mkSpecApi" class="mk-noc-spec-val">' + esc(r0.api_type || 'native_api') + '</div></div>' +
+                                        '<div class="mk-noc-spec-item"><div class="mk-noc-spec-label">Interface</div><div id="mkSpecIface" class="mk-noc-spec-val font-monospace">—</div></div>' +
+                                    '</div>' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+                    '</div>' +
+                '</section>';
+
+            const ensureChart = () => {
+                if (MK_NOC_STATE.chart) return MK_NOC_STATE.chart;
+                const canvas = document.getElementById('mkNocBandwidthCanvas');
+                if (!canvas || typeof window.Chart !== 'function') return null;
+                MK_NOC_STATE.chart = new window.Chart(canvas.getContext('2d'), {
+                    type: 'line',
+                    data: {
+                        labels: MK_NOC_STATE.labels,
+                        datasets: [
+                            { label: 'Download (RX Mbps)', data: MK_NOC_STATE.rxPoints, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.14)', fill: true, tension: 0.35, borderWidth: 2, pointRadius: 2 },
+                            { label: 'Upload (TX Mbps)', data: MK_NOC_STATE.txPoints, borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.10)', fill: true, tension: 0.35, borderWidth: 2, pointRadius: 2 }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: false,
+                        interaction: { mode: 'index', intersect: false },
+                        scales: {
+                            x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 11 } } },
+                            y: { beginAtZero: true, ticks: { font: { size: 11 }, callback: v => v + ' Mbps' } }
+                        },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+                return MK_NOC_STATE.chart;
+            };
+
+            const applyTelemetryPayload = (data) => {
+                if (!document.getElementById('mkLiveNocPanel')) return;
+                const t = data?.telemetry || {};
+                const r = data?.router || getSelectedRouter();
+                const offline = Boolean(data?.offline);
+                const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+                setText('mkNocRouterTitle', r.router_name || 'Router');
+                setText('mkNocModelBadge', t.board_name || r.board_model || 'RouterOS');
+                setText('mkNocVersionBadge', t.version || r.ros_version || '—');
+                setText('mkNocEndpoint', (r.host || '') + (r.api_port ? ':' + r.api_port : ''));
+                setText('mkSpecIdentity', t.identity || r.identity || r.router_name || '—');
+                setText('mkSpecModel', t.board_name || r.board_model || '—');
+                setText('mkSpecVersion', t.version || r.ros_version || '—');
+                setText('mkSpecHost', (r.host || '') + (r.api_port ? ':' + r.api_port : ''));
+                setText('mkSpecApi', r.api_type || 'native_api');
+                setText('mkSpecIface', t.selected_iface || MK_NOC_STATE.iface || 'ether1');
+
+                const statusBadge = document.getElementById('mkNocStatusBadge');
+                const liveDot = document.getElementById('mkNocLiveDot');
+                const liveText = document.getElementById('mkNocLiveText');
+                if (statusBadge && liveDot && liveText) {
+                    if (offline) {
+                        statusBadge.className = 'badge rounded-pill text-bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+                        liveDot.className = 'mk-noc-live-dot is-paused';
+                        liveText.textContent = 'Offline (Cached)';
+                    } else if (!MK_NOC_STATE.live) {
+                        statusBadge.className = 'badge rounded-pill text-bg-light border text-secondary';
+                        liveDot.className = 'mk-noc-live-dot is-paused';
+                        liveText.textContent = 'Paused';
+                    } else {
+                        statusBadge.className = 'badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle';
+                        liveDot.className = 'mk-noc-live-dot';
+                        liveText.textContent = 'Live';
+                    }
+                }
+
+                const cpu = t.cpu_load != null ? Number(t.cpu_load) : null;
+                const ramPct = t.memory_percent != null ? Number(t.memory_percent) : null;
+                setText('mkNocCpuVal', cpu != null ? cpu + '%' : '—');
+                setText('mkNocRamVal', ramPct != null ? ramPct + '%' : '—');
+                setText('mkNocRamMb', t.memory_total_mb ? (t.memory_used_mb + ' / ' + t.memory_total_mb + ' MB') : '');
+                const cpuBar = document.getElementById('mkNocCpuBar');
+                if (cpuBar) {
+                    cpuBar.style.width = (cpu != null ? Math.min(100, Math.max(0, cpu)) : 0) + '%';
+                    cpuBar.className = 'progress-bar ' + (cpu != null ? (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') : 'bg-secondary');
+                }
+                const ramBar = document.getElementById('mkNocRamBar');
+                if (ramBar) {
+                    ramBar.style.width = (ramPct != null ? Math.min(100, Math.max(0, ramPct)) : 0) + '%';
+                    ramBar.className = 'progress-bar ' + (ramPct != null ? (ramPct >= 85 ? 'bg-danger' : ramPct >= 65 ? 'bg-warning' : 'bg-primary') : 'bg-secondary');
+                }
+                setText('mkNocPppoeVal', t.pppoe_active != null ? String(t.pppoe_active) : '—');
+                setText('mkNocHotspotVal', t.hotspot_active != null ? String(t.hotspot_active) : '—');
+                setText('mkNocUptimeVal', t.uptime || '—');
+                const rxMbps = Number(t.rx_mbps || 0);
+                const txMbps = Number(t.tx_mbps || 0);
+                setText('mkNocRxTxVal', 'RX ' + rxMbps.toFixed(2) + ' Mbps · TX ' + txMbps.toFixed(2) + ' Mbps');
+
+                const ifaceSel = document.getElementById('mkNocIfaceSelect');
+                if (ifaceSel && Array.isArray(t.interfaces) && t.interfaces.length) {
+                    const currentSel = MK_NOC_STATE.iface || t.selected_iface || '';
+                    const sig = t.interfaces.map(i => i.name).join('|');
+                    if (ifaceSel.dataset.sig !== sig) {
+                        ifaceSel.dataset.sig = sig;
+                        ifaceSel.innerHTML = t.interfaces.map(i =>
+                            '<option value="' + esc(i.name) + '"' + (i.name === currentSel ? ' selected' : '') + '>' + esc(i.name) + (i.running ? '' : ' (down)') + '</option>'
+                        ).join('');
+                    } else if (currentSel && ifaceSel.value !== currentSel) {
+                        ifaceSel.value = currentSel;
+                    }
+                }
+
+                const nowLabel = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                MK_NOC_STATE.labels.push(nowLabel);
+                MK_NOC_STATE.rxPoints.push(rxMbps);
+                MK_NOC_STATE.txPoints.push(txMbps);
+                while (MK_NOC_STATE.labels.length > 20) {
+                    MK_NOC_STATE.labels.shift();
+                    MK_NOC_STATE.rxPoints.shift();
+                    MK_NOC_STATE.txPoints.shift();
+                }
+                const chart = ensureChart();
+                if (chart) chart.update('none');
+            };
+
+            const isOnDevicesRoute = () => (window.location.pathname.replace(/\/$/, '') || '/') === '/admin/network/mikrotik-devices';
+            const pollTelemetry = async (force = false) => {
+                if (!document.getElementById('mkLiveNocPanel') || !isOnDevicesRoute()) {
+                    stopMikrotikLivePolling();
+                    return;
+                }
+                if (!force && (!MK_NOC_STATE.live || document.hidden)) return;
+                if (MK_NOC_STATE.inFlight) return;
+                MK_NOC_STATE.inFlight = true;
+                try {
+                    const qs = new URLSearchParams();
+                    if (MK_NOC_STATE.iface) qs.set('iface', MK_NOC_STATE.iface);
+                    if (force) qs.set('force', '1');
+                    const url = '/api/devices/' + encodeURIComponent(MK_NOC_STATE.routerId) + '/live-telemetry' + (qs.toString() ? '?' + qs.toString() : '');
+                    const data = await jsonFetch(url);
+                    if (data && data.success !== false) applyTelemetryPayload(data);
+                } catch (_) {
+                    // Graceful silent retry on next poll
+                } finally {
+                    MK_NOC_STATE.inFlight = false;
+                }
+            };
+
+            const schedulePolling = () => {
+                if (MK_NOC_STATE.timer) {
+                    clearInterval(MK_NOC_STATE.timer);
+                    MK_NOC_STATE.timer = null;
+                }
+                if (MK_NOC_STATE.live && isOnDevicesRoute() && !document.hidden) {
+                    MK_NOC_STATE.timer = setInterval(() => pollTelemetry(false), 5000);
+                }
+            };
+
+            const routerSel = document.getElementById('mkNocRouterSelect');
+            if (routerSel) {
+                routerSel.addEventListener('change', () => {
+                    MK_NOC_STATE.routerId = String(routerSel.value);
+                    MK_NOC_STATE.iface = '';
+                    MK_NOC_STATE.labels.length = 0;
+                    MK_NOC_STATE.rxPoints.length = 0;
+                    MK_NOC_STATE.txPoints.length = 0;
+                    const ifaceSel = document.getElementById('mkNocIfaceSelect');
+                    if (ifaceSel) delete ifaceSel.dataset.sig;
+                    pollTelemetry(true);
+                });
+            }
+            const ifaceSel = document.getElementById('mkNocIfaceSelect');
+            if (ifaceSel) {
+                ifaceSel.addEventListener('change', () => {
+                    MK_NOC_STATE.iface = String(ifaceSel.value || '');
+                    MK_NOC_STATE.labels.length = 0;
+                    MK_NOC_STATE.rxPoints.length = 0;
+                    MK_NOC_STATE.txPoints.length = 0;
+                    pollTelemetry(true);
+                });
+            }
+            const liveToggle = document.getElementById('mkNocLiveToggle');
+            if (liveToggle) {
+                liveToggle.addEventListener('click', () => {
+                    MK_NOC_STATE.live = !MK_NOC_STATE.live;
+                    liveToggle.className = 'btn btn-sm ' + (MK_NOC_STATE.live ? 'btn-success' : 'btn-outline-secondary');
+                    liveToggle.innerHTML = '<i class="bi bi-broadcast me-1"></i>' + (MK_NOC_STATE.live ? 'Live: ON' : 'Live: OFF');
+                    if (MK_NOC_STATE.live) {
+                        pollTelemetry(true);
+                        schedulePolling();
+                    } else {
+                        if (MK_NOC_STATE.timer) { clearInterval(MK_NOC_STATE.timer); MK_NOC_STATE.timer = null; }
+                        const liveDot = document.getElementById('mkNocLiveDot');
+                        const liveText = document.getElementById('mkNocLiveText');
+                        const statusBadge = document.getElementById('mkNocStatusBadge');
+                        if (statusBadge && liveDot && liveText) {
+                            statusBadge.className = 'badge rounded-pill text-bg-light border text-secondary';
+                            liveDot.className = 'mk-noc-live-dot is-paused';
+                            liveText.textContent = 'Paused';
+                        }
+                    }
+                });
+            }
+            const refreshBtn = document.getElementById('mkNocRefreshBtn');
+            if (refreshBtn) {
+                refreshBtn.addEventListener('click', () => pollTelemetry(true));
+            }
+            if (!MK_NOC_STATE.visBound) {
+                MK_NOC_STATE.visBound = true;
+                document.addEventListener('visibilitychange', () => {
+                    if (!isOnDevicesRoute() || !document.getElementById('mkLiveNocPanel')) {
+                        stopMikrotikLivePolling();
+                        return;
+                    }
+                    if (document.hidden) {
+                        if (MK_NOC_STATE.timer) { clearInterval(MK_NOC_STATE.timer); MK_NOC_STATE.timer = null; }
+                    } else if (MK_NOC_STATE.live) {
+                        pollTelemetry(false);
+                        schedulePolling();
+                    }
+                });
+            }
+
+            ensureChart();
+            pollTelemetry(false);
+            schedulePolling();
+        }
+        window.initMikrotikLiveNocPanel = initMikrotikLiveNocPanel;
 
 
         // ---- Multi-vendor OLT live actions (Test / Sync / Auto-Match / Bind) ----
@@ -11118,6 +11449,9 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             }
             function dispatchRoute(route) {
                 const r = cleanRoute(route);
+                if (r.view !== 'devices' && typeof window.stopMikrotikLivePolling === 'function') {
+                    window.stopMikrotikLivePolling();
+                }
                 switch (r.view) {
                     case 'not-found': return showAdminNotFound(r.path);
                     case 'dashboard':

@@ -7,6 +7,9 @@ const topologyMapService = require('./routerTopologyMapService');
 
 const TELEMETRY_TTL_MS = 15 * 1000;
 const telemetryMemoryCache = new Map(); // key: `${tenantId}:${routerId}` -> { at, telemetry }
+const NOC_TELEMETRY_TTL_MS = 4500;
+const nocTelemetryCache = new Map(); // key: `${tenantId}:${routerId}:${iface}` -> { at, payload }
+const nocTelemetryInFlight = new Map(); // key: `${tenantId}:${routerId}:${iface}` -> Promise
 
 const PROTECTED_MGMT_PORTS = new Set([22, 443, 1723, 8291, 8728, 8729, 13231]);
 const PROTECTED_COMMENT_RE = /(?:^|\b)(defconf|faz-system|faz-vpn|faz-temp-forward:)/i;
@@ -453,6 +456,114 @@ async function getLiveTelemetry({ tenantId, routerId, force = false } = {}) {
   }
 }
 
+async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = false } = {}) {
+  const router = await resolveTenantRouter(tenantId, routerId);
+  const rawIfaces = Array.isArray(router.resource_cache_json?.interfaces) ? router.resource_cache_json.interfaces : [];
+  const interfaces = rawIfaces
+    .filter(item => item && item.name && !item.disabled)
+    .map(item => ({
+      name: String(item.name).trim(),
+      type: String(item.type || '').trim(),
+      running: Boolean(item.running),
+      comment: String(item.comment || '').trim()
+    }));
+  const cleanIface = String(iface || '').trim().slice(0, 100);
+  if (/[\r\n\0]/.test(cleanIface)) {
+    throw Object.assign(new Error('Invalid interface name.'), { statusCode: 400, code: 'VALIDATION_ERROR' });
+  }
+  const defaultIface =
+    interfaces.find(i => i.running && /\b(wan|uplink|isp)\b/i.test(`${i.name} ${i.comment}`))?.name ||
+    interfaces.find(i => i.running)?.name ||
+    interfaces[0]?.name ||
+    'ether1';
+  const selectedIface = cleanIface || defaultIface;
+  const cacheKey = `${router.tenant_id}:${router.id}:${selectedIface}`;
+  const mem = nocTelemetryCache.get(cacheKey);
+  if (!force && mem && Date.now() - mem.at < NOC_TELEMETRY_TTL_MS) {
+    return { ...mem.payload, cached: true };
+  }
+  if (!force && nocTelemetryInFlight.has(cacheKey)) {
+    const shared = await nocTelemetryInFlight.get(cacheKey);
+    return { ...shared, cached: true };
+  }
+  const task = (async () => {
+    try {
+      const runtime = await mikrotikService.runtimePool.getRuntime(router);
+      const snapshot = await runtime.getLiveTelemetrySnapshot({ operationTimeoutMs: 12000, handshakeTimeoutMs: 8000 });
+      const traffic = typeof runtime.getInterfaceTraffic === 'function'
+        ? await runtime.getInterfaceTraffic(selectedIface, { operationTimeoutMs: 8000, handshakeTimeoutMs: 6000 }).catch(() => null)
+        : null;
+      const rxBps = Number.isFinite(Number(traffic?.rxBps)) ? Number(traffic.rxBps) : 0;
+      const txBps = Number.isFinite(Number(traffic?.txBps)) ? Number(traffic.txBps) : 0;
+      const telemetry = {
+        cpu_load: snapshot.cpuLoad ?? 0,
+        memory_used_mb: snapshot.usedMemoryMb ?? 0,
+        memory_total_mb: snapshot.totalMemoryMb ?? 0,
+        memory_percent: snapshot.memoryUsagePercent ?? 0,
+        uptime: snapshot.uptime || '—',
+        board_name: snapshot.boardName || router.board_model || '—',
+        version: snapshot.version || router.ros_version || '—',
+        identity: snapshot.identity || router.identity || router.router_name,
+        pppoe_active: snapshot.activePppoeSessions ?? 0,
+        hotspot_active: snapshot.activeHotspotSessions ?? 0,
+        interfaces,
+        selected_iface: selectedIface,
+        rx_bps: rxBps,
+        tx_bps: txBps,
+        rx_mbps: Number((rxBps / 1e6).toFixed(2)),
+        tx_mbps: Number((txBps / 1e6).toFixed(2)),
+        checked_at: snapshot.checkedAt || new Date().toISOString()
+      };
+      const payload = {
+        router: sanitizeRouterSummary({
+          ...router,
+          status: 'online',
+          board_model: telemetry.board_name || router.board_model,
+          ros_version: telemetry.version || router.ros_version,
+          cpu_load: telemetry.cpu_load,
+          identity: telemetry.identity || router.identity
+        }),
+        telemetry,
+        cached: false,
+        offline: false
+      };
+      nocTelemetryCache.set(cacheKey, { at: Date.now(), payload });
+      return payload;
+    } catch (error) {
+      const fallback = router.telemetry_json && Object.keys(router.telemetry_json).length ? router.telemetry_json : {};
+      return {
+        router: sanitizeRouterSummary({ ...router, status: 'offline' }),
+        telemetry: {
+          cpu_load: fallback.cpuLoad ?? null,
+          memory_used_mb: fallback.usedMemoryMb ?? null,
+          memory_total_mb: fallback.totalMemoryMb ?? null,
+          memory_percent: fallback.memoryUsagePercent ?? null,
+          uptime: fallback.uptime || '—',
+          board_name: router.board_model || fallback.boardName || '—',
+          version: router.ros_version || fallback.version || '—',
+          identity: router.identity || router.router_name,
+          pppoe_active: fallback.activePppoeSessions ?? 0,
+          hotspot_active: fallback.activeHotspotSessions ?? 0,
+          interfaces,
+          selected_iface: selectedIface,
+          rx_bps: 0,
+          tx_bps: 0,
+          rx_mbps: 0,
+          tx_mbps: 0,
+          checked_at: router.telemetry_cached_at || fallback.checkedAt || null
+        },
+        cached: true,
+        offline: true,
+        warning: error?.message || 'Router unreachable.'
+      };
+    } finally {
+      nocTelemetryInFlight.delete(cacheKey);
+    }
+  })();
+  nocTelemetryInFlight.set(cacheKey, task);
+  return task;
+}
+
 function sanitizeRouterSummary(router) {
   return {
     id: String(router.id),
@@ -500,7 +611,13 @@ module.exports = {
   annotateFirewallRules,
   getCachedResources,
   syncAndCacheResources,
+  NOC_TELEMETRY_TTL_MS,
   getLiveTelemetry,
+  getLiveNocTelemetry,
   logNetworkAudit,
-  _clearTelemetryMemoryCache: () => telemetryMemoryCache.clear()
+  _clearTelemetryMemoryCache: () => {
+    telemetryMemoryCache.clear();
+    nocTelemetryCache.clear();
+    nocTelemetryInFlight.clear();
+  }
 };

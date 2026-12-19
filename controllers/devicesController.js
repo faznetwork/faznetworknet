@@ -437,3 +437,27 @@ exports.discoverNetworkMap = async (req, res) => {
     return res.status(503).json({ success: false, message: "Network discovery failed. No MikroTik configuration was changed." });
   }
 };
+
+exports.getLiveTelemetry = async (req, res) => {
+  try {
+    const cacheService = require("../services/routerResourceCacheService");
+    const tenantId = cacheService.parseTenantId(req) || tenantContext.parseValidTenantId(req?.session?.tenantId);
+    if (!tenantId) {
+      return res.status(400).json({ success: false, code: "TENANT_REQUIRED", message: "Valid tenant context is required." });
+    }
+    const routerId = cacheService.parseRouterId(req.params.id);
+    if (!routerId) {
+      return res.status(400).json({ success: false, code: "INVALID_ROUTER_ID", message: "Valid router ID is required." });
+    }
+    const iface = typeof req.query?.iface === "string" ? req.query.iface.trim() : "";
+    const force = req.query?.force === "1" || req.query?.force === "true";
+    const data = await cacheService.getLiveNocTelemetry({ tenantId, routerId, iface, force });
+    return res.set("Cache-Control", "no-store").json({ success: true, ...data });
+  } catch (error) {
+    return res.status(error?.statusCode || 500).set("Cache-Control", "no-store").json({
+      success: false,
+      code: error?.code || "LIVE_TELEMETRY_FAILED",
+      message: error?.message || "Unable to fetch live router telemetry."
+    });
+  }
+};

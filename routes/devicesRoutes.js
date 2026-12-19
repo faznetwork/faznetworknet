@@ -2,6 +2,7 @@ const express = require("express");
 const controller = require("../controllers/devicesController");
 const router = express.Router();
 router.get("/", controller.list);
+router.get("/:id/live-telemetry", controller.getLiveTelemetry);
 router.get("/:id", controller.get);
 router.post("/", controller.create);
 router.put("/:id", controller.update);
