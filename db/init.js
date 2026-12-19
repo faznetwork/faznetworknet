@@ -2203,6 +2203,16 @@ async function initializeDatabase() {
     ]) {
       await db.query(fs.readFileSync(path.join(__dirname, "..", "migrations", migrationFile), "utf8"));
     }
+    // RES-03/RES-02 canonical columns on fresh + existing schemas.
+    for (const sql of [
+      "ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS data_limit_bytes BIGINT",
+      "ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS validity_seconds BIGINT",
+      "ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+      "ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS customer_id BIGINT",
+      "ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS external_reference VARCHAR(160)"
+    ]) {
+      try { await db.query(sql); } catch (e) { console.warn("[Database] Canonical column sync skipped:", e.message); }
+    }
     await syncOltDeviceColumns();
     await syncPopPppoeServerColumns();
     await syncResellerDeletedAtColumn();
