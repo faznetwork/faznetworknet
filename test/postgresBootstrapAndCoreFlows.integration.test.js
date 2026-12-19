@@ -290,4 +290,25 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       await db.query('SELECT data_limit_bytes, validity_seconds, is_active FROM public.pop_hotspot_packages LIMIT 1');
     });
   });
+
+  await t.test('8. NET-02 OPS-01 IPAM-01 casts + notification outbox idempotent flush', async () => {
+    await tenantContext.runWithTenant(1, async () => {
+      await db.query(`INSERT INTO network_observations (observation_type,identity_type,identity_value,observed_value,match_status,evidence)
+        SELECT 'pppoe_session','pppoe_username',$1::varchar,'{}'::jsonb,'unmatched','{}'::jsonb
+        WHERE NOT EXISTS (SELECT 1 FROM network_observations WHERE LOWER(identity_value)=LOWER($1::varchar))`, ['cast_test_user']);
+      await db.query("UPDATE connection_requests SET dispatch_status=$1::varchar, assigned_at=CASE WHEN $1::varchar IN ('assigned') THEN NOW() ELSE assigned_at END WHERE FALSE", ['assigned']);
+      await db.query(`INSERT INTO ipam_address_history (tenant_id,ip_address,status,assigned_at,released_at)
+        VALUES (1,'10.99.0.1'::inet,$1::varchar,CASE WHEN $1::varchar='released' THEN NULL ELSE NOW() END,CASE WHEN $1::varchar='released' THEN NOW() ELSE NULL END)`, ['assigned']);
+      const outbox = require('../services/notificationOutboxService');
+      const a = await outbox.enqueue({ tenantId: 1, channel: 'whatsapp', recipient: '01700000009', message: 'expired', event: 'pppoe_expired', idempotencyKey: 'test-expired-1:whatsapp' });
+      const b = await outbox.enqueue({ tenantId: 1, channel: 'whatsapp', recipient: '01700000009', message: 'expired', event: 'pppoe_expired', idempotencyKey: 'test-expired-1:whatsapp' });
+      assert.equal(a.queued, true); assert.equal(b.queued, false);
+      await db.query("UPDATE notification_delivery_outbox SET next_retry_at=NOW() WHERE tenant_id=1 AND idempotency_key='test-expired-1:whatsapp'");
+      let sends = 0;
+      const flushed = await outbox.flush({ tenantId: 1, send: async () => { sends++; return { success: true }; } });
+      assert.equal(flushed.sent, 1); assert.equal(sends, 1);
+      const again = await outbox.flush({ tenantId: 1, send: async () => { sends++; return { success: true }; } });
+      assert.equal(again.sent, 0); assert.equal(sends, 1);
+    });
+  });
 });
