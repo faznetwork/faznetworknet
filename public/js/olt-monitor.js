@@ -178,11 +178,11 @@
     if (typeof opts.onCacheOlts === 'function') opts.onCacheOlts(rawOlts);
 
     dynamic.innerHTML = `
-      <section class="admin-view p-3" id="oltManagementView">
+      <section class="admin-view p-3" id="oltDashboardSection">
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
           <div class="me-auto">
             <div class="small text-primary fw-bold">FIBER OPERATIONS</div>
-            <h3 class="mb-0">OLT Management</h3>
+            <h3 class="mb-0">OLT Dashboard</h3>
           </div>
           <button class="btn btn-outline-secondary btn-sm" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
           <button class="btn btn-primary btn-sm" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>

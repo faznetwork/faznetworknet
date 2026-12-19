@@ -159,8 +159,9 @@ test('GET /api/olt/overview and /api/olt/search enforce strict tenant_id isolati
   }
 });
 
-test('olt-monitor.js and admin.ejs wire Chart.js 6-bucket donut, search bar, and Fetch data', () => {
+test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Dashboard first under OLT Management', () => {
   const monitorJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'olt-monitor.js'), 'utf8');
+  assert.ok(monitorJs.includes('id="oltDashboardSection"'));
   assert.ok(monitorJs.includes('Search OLT, PPPoE ID, IP or MAC...'));
   assert.ok(monitorJs.includes("cutout: '68%'"));
   assert.ok(monitorJs.includes('/api/olt/overview'));
@@ -168,7 +169,25 @@ test('olt-monitor.js and admin.ejs wire Chart.js 6-bucket donut, search bar, and
   assert.ok(monitorJs.includes('Fetch data'));
   assert.ok(monitorJs.includes('chart.destroy()') || monitorJs.includes('prev.destroy()'));
 
+  for (const viewPath of ['views/admin.ejs', 'views/partials/admin-shell-open.ejs']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', viewPath), 'utf8');
+    const subStart = src.indexOf('id="olt-management-submenu"');
+    const subEnd = src.indexOf('</ul>', subStart);
+    const sub = src.slice(subStart, subEnd);
+    const dashIdx = sub.indexOf('href="/admin/olt/dashboard"');
+    const overIdx = sub.indexOf('href="/admin/olt/overview"');
+    assert.ok(dashIdx > 0 && overIdx > dashIdx, viewPath + ' must place OLT Dashboard first above Overview & System Info');
+    assert.ok(sub.includes('data-key="olt_dashboard"'), viewPath + ' must use olt_dashboard locale key');
+  }
+
   const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
   assert.ok(adminEjs.includes('/js/olt-signal-health.js'));
   assert.ok(adminEjs.includes('/js/olt-monitor.js'));
+
+  const serverJs = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.ok(serverJs.includes('dashboard|overview|pon-ports|onus|alarms|topology'));
+
+  const adminApp = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
+  assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
+  assert.ok(adminApp.includes("if(activeMode==='dashboard'){"));
 });
