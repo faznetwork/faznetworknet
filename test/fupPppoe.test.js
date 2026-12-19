@@ -334,7 +334,7 @@ test('FUP save SQL: no parameter reused across SET target and CASE (inconsistent
       assert.fail(`${f}: $${m[2]} reused as SET target and CASE comparison`);
     }
   }
-  assert.ok(read('controllers/saasBillingController.js').includes('$2::bigint = 1 OR i.tenant_id = $2::bigint'));
+  assert.ok(read('controllers/saasBillingController.js').includes('!isRootSuperAdmin && Number(invoice.tenant_id) !== tenantId'));
   assert.ok(read('services/glService.js').includes('SELECT $1::bigint, $2::bigint, id, $4::bigint, $5::bigint'));
 });
 

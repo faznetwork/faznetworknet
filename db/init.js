@@ -805,38 +805,39 @@ async function syncMultiTenantSchema() {
     await db.query("CREATE INDEX IF NOT EXISTS idx_saas_plans_active_sort ON saas_plans (is_active, sort_order ASC, id ASC)");
     result.created.push("saas_plans");
 
-    // Seed default customer-based tiers ONLY if saas_plans is completely empty
-    const planCountRes = await db.query("SELECT COUNT(*)::int AS cnt FROM saas_plans");
-    if (Number(planCountRes.rows?.[0]?.cnt || 0) === 0) {
-      const defaultFeatures = JSON.stringify([
-        "PPPoE & Hotspot Billing",
-        "MikroTik Auto Sync",
-        "OLT & ONT Management",
-        "Fiber Topology & Network Diagram",
-        "Reseller / POP Portal",
-        "Customer Self-Care PWA & Referral",
-        "WhatsApp, SMS & Resend Email Alerts"
-      ]);
-      const defaultPlans = [
-        ["tier-20-120", "20–120 Customers", "২০–১২০ গ্রাহক", 20, 120, 3, 500, 30, false, false, defaultFeatures, 20],
-        ["tier-120-220", "120–220 Customers", "১২০–২২০ গ্রাহক", 120, 220, 5, 700, 30, false, false, defaultFeatures, 30],
-        ["tier-220-350", "220–350 Customers", "২২০–৩৫০ গ্রাহক", 220, 350, 8, 1000, 30, false, false, defaultFeatures, 40],
-        ["tier-350-500", "350–500 Customers", "৩৫০–৫০০ গ্রাহক", 350, 500, 12, 1250, 30, false, false, defaultFeatures, 50],
-        ["tier-501-600", "501–600 Customers", "৫০১–৬০০ গ্রাহক", 501, 600, 15, 1500, 30, false, false, defaultFeatures, 60],
-        ["tier-700-800", "700–800 Customers", "৭০০–৮০০ গ্রাহক", 700, 800, 20, 2000, 30, false, false, defaultFeatures, 70],
-        ["custom-package", "Custom Package", "কাস্টম প্যাকেজ", 801, null, 50, 0, 30, false, true, defaultFeatures, 80]
-      ];
-      for (const p of defaultPlans) {
-        await db.query(
-          `INSERT INTO saas_plans
-             (slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json, sort_order, is_active)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,TRUE)
-           ON CONFLICT (slug) DO NOTHING`,
-          p
-        );
-      }
+    // Idempotently ensure canonical 7-day trial + zero-gap paid tiers exist without overwriting owner edits.
+    const defaultFeatures = JSON.stringify([
+      "PPPoE & Hotspot Billing",
+      "MikroTik Auto Sync",
+      "OLT & ONT Management",
+      "Fiber Topology & Network Diagram",
+      "Reseller / POP Portal",
+      "Customer Self-Care PWA & Referral",
+      "WhatsApp, SMS & Resend Email Alerts"
+    ]);
+    const defaultPlans = [
+      ["trial-7d", "7-Day Free Trial", "৭ দিনের ফ্রি ট্রায়াল", 1, 10, 1, 0, 7, true, false, defaultFeatures, 10],
+      ["tier-1-100", "1–100 Customers", "১–১০০ গ্রাহক", 1, 100, 3, 500, 30, false, false, defaultFeatures, 20],
+      ["tier-101-300", "101–300 Customers", "১০১–৩০০ গ্রাহক", 101, 300, 6, 1000, 30, false, false, defaultFeatures, 30],
+      ["tier-301-500", "301–500 Customers", "৩০১–৫০০ গ্রাহক", 301, 500, 10, 1500, 30, false, false, defaultFeatures, 40],
+      ["tier-501-800", "501–800 Customers", "৫০১–৮০০ গ্রাহক", 501, 800, 15, 2000, 30, false, false, defaultFeatures, 50],
+      ["tier-801-1200", "801–1200 Customers", "৮০১–১২০০ গ্রাহক", 801, 1200, 25, 3000, 30, false, false, defaultFeatures, 60],
+      ["custom-package", "Custom Enterprise", "কাস্টম এন্টারপ্রাইজ", 1201, 100000, 50, 0, 30, false, true, defaultFeatures, 70]
+    ];
+    for (const p of defaultPlans) {
+      await db.query(
+        `INSERT INTO saas_plans
+           (slug, name, name_bn, min_customers, max_customers, max_routers, monthly_price, validity_days, is_trial, is_custom, features_json, sort_order, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,TRUE)
+         ON CONFLICT (slug) DO NOTHING`,
+        p
+      );
     }
-    await db.query("UPDATE saas_plans SET is_active = FALSE, updated_at = NOW() WHERE is_trial = TRUE AND is_active = TRUE");
+    await db.query("UPDATE saas_plans SET is_active = FALSE, updated_at = NOW() WHERE is_trial = TRUE AND slug <> 'trial-7d' AND is_active = TRUE");
+    await db.query(
+      "UPDATE saas_plans SET is_active = FALSE, updated_at = NOW() WHERE slug = ANY($1::text[]) AND is_active = TRUE",
+      [["tier-20-120", "tier-120-220", "tier-220-350", "tier-350-500", "tier-501-600", "tier-700-800"]]
+    );
 
     await db.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES saas_plans(id) ON DELETE SET NULL");
     await db.query("CREATE INDEX IF NOT EXISTS idx_tenants_plan_id ON tenants (plan_id)");

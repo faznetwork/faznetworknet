@@ -74,7 +74,7 @@
                     if (window.handleCloudflareChallenge) window.handleCloudflareChallenge();
                     return { success: false, status: res.status, message: window.cfChallengeMessage || 'Connection check in progress. Reloading…' };
                 }
-                return { success: res.ok, status: res.status, data: text, ...(!res.ok ? { message: 'Request failed (HTTP ' + res.status + ')' } : {}) };
+                return { success: false, status: res.status, data: text, message: res.ok ? ('Unexpected non-JSON response (HTTP ' + res.status + ')') : ('Request failed (HTTP ' + res.status + ')') };
             } catch (err) {
                 if (!silent) console.error('[jsonFetch Failed]:', url, err.name === 'AbortError' ? 'Request Timed Out' : err.message);
                 return {

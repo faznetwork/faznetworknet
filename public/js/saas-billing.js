@@ -17,7 +17,11 @@
       if (window.handleCloudflareChallenge) window.handleCloudflareChallenge();
       throw new Error(window.cfChallengeMessage || "Connection check in progress. Reloading…");
     }
-    let j = {}; try { j = JSON.parse(raw); } catch (e) {}
+    const ct = r.headers.get("content-type") || "";
+    if (!ct.includes("application/json")) {
+      throw Object.assign(new Error(`Unexpected non-JSON response from server (HTTP ${r.status}).`), { data: { code: "INVALID_RESPONSE", status: r.status } });
+    }
+    const j = JSON.parse(raw);
     if (!r.ok || j.success === false) throw Object.assign(new Error(j.message || "Request failed"), { data: j });
     return j;
   };
@@ -69,15 +73,26 @@
       [t("billing_days_left", "Days left"), w.daysRemaining ?? "-"]
     ].map(([l, v]) => `<div class="col-6 col-md-3"><div class="card metric h-100"><div class="card-body"><small class="text-secondary">${esc(l)}</small><strong>${esc(v)}</strong></div></div></div>`).join("");
 
-    const planCards = (d.plans || []).filter((p) => !p.is_custom && !p.is_trial).map((p) => {
+    const usedCustomers = Number(q.customers.used || 0);
+    const usedRouters = Number(q.routers.used || 0);
+    const eligiblePlans = (d.plans || []).filter((p) => !p.is_custom && !p.is_trial && Number(p.monthly_price || 0) > 0);
+    const fitsUsage = (p) => (p.max_customers == null || usedCustomers <= Number(p.max_customers)) && usedRouters <= Number(p.max_routers || 0);
+    const recommendedPlan = eligiblePlans
+      .filter(fitsUsage)
+      .sort((a, b) => Number(a.monthly_price || 0) - Number(b.monthly_price || 0))[0] || null;
+
+    const planCards = eligiblePlans.map((p) => {
       const current = Number(d.tenant.planId || 0) === Number(p.id);
-      return `<div class="col-md-4"><div class="card h-100 ${current ? "border-success" : ""}"><div class="card-body">
-        <h6>${esc(p.name)} ${current ? `<span class="badge bg-success">${esc(t("billing_current", "Current"))}</span>` : ""}</h6>
+      const tooSmall = !fitsUsage(p);
+      const isRecommended = !current && recommendedPlan && Number(recommendedPlan.id) === Number(p.id);
+      return `<div class="col-md-4"><div class="card h-100 ${current ? "border-success" : isRecommended ? "border-primary" : ""}"><div class="card-body">
+        <h6>${esc(p.name)} ${current ? `<span class="badge bg-success">${esc(t("billing_current", "Current"))}</span>` : isRecommended ? `<span class="badge bg-primary">${esc(t("billing_recommended", "Recommended"))}</span>` : ""}</h6>
+        ${tooSmall ? `<div class="mb-2"><span class="badge bg-warning text-dark">${esc(t("billing_too_small", "Too small for your current usage"))}</span></div>` : ""}
         <div class="fs-5 fw-bold">${taka(p.monthly_price)}<small class="text-secondary"> / ${p.validity_days}d</small></div>
         <small class="text-secondary d-block mb-2">${esc(t("billing_up_to", "Up to"))} ${p.max_customers ?? "∞"} ${esc(t("billing_customers", "customers"))}, ${p.max_routers} ${esc(t("billing_routers", "routers"))}</small>
-        <button class="btn btn-sm ${current ? "btn-success" : "btn-primary"}" data-pay-plan="${p.id}">
+        <button class="btn btn-sm ${current ? "btn-success" : "btn-primary"}" data-pay-plan="${p.id}"${tooSmall ? " disabled" : ""}>
           ${current ? esc(t("billing_renew_now", "Renew now")) : esc(t("billing_switch_plan", "Switch to this plan"))}</button>
-        <button class="btn btn-sm btn-outline-secondary" data-mfs-plan="${p.id}">${esc(t("billing_pay_mfs", "Pay by MFS"))}</button>
+        <button class="btn btn-sm btn-outline-secondary" data-mfs-plan="${p.id}"${tooSmall ? " disabled" : ""}>${esc(t("billing_pay_mfs", "Pay by MFS"))}</button>
       </div></div></div>`;
     }).join("");
 
@@ -123,6 +138,8 @@
       </div></div>`;
 
     let mfsPlanId = null;
+    let mfsInvoiceId = null;
+    let mfsQuoteSeq = 0;
     function showMfsAmount(invoiceObj, planName) {
       const box = document.getElementById("mfsAmountBox");
       if (!box) return;
@@ -134,19 +151,30 @@
       box.style.display = "";
     }
     async function openMfsForPlan(planId, preloadedInvoice) {
+      const seq = ++mfsQuoteSeq;
       mfsPlanId = Number(planId) || null;
+      mfsInvoiceId = null;
       const card = document.getElementById("mfsCard");
       if (card) card.style.display = "";
+      if (!hasMfs) return;
       const box = document.getElementById("mfsAmountBox");
-      if (preloadedInvoice) {
+      const claimBtn = document.getElementById("mfsClaimBtn");
+      if (claimBtn) claimBtn.disabled = true;
+      if (preloadedInvoice && preloadedInvoice.id) {
+        mfsInvoiceId = Number(preloadedInvoice.id);
         showMfsAmount(preloadedInvoice, preloadedInvoice.plan_name);
+        if (claimBtn) claimBtn.disabled = false;
       } else if (mfsPlanId && box) {
         box.textContent = t("billing_calculating_amount", "Calculating payable amount...");
         box.style.display = "";
         try {
           const invRes = await api("/api/saas/billing/invoice", { method: "POST", body: JSON.stringify({ planId: mfsPlanId }) });
+          if (seq !== mfsQuoteSeq) return;
+          mfsInvoiceId = Number(invRes.invoice?.id) || null;
           showMfsAmount(invRes.invoice, invRes.invoice?.plan_name);
+          if (claimBtn) claimBtn.disabled = !mfsInvoiceId;
         } catch (err) {
+          if (seq !== mfsQuoteSeq) return;
           box.style.display = "none";
           msg(err.message, false);
         }
@@ -175,11 +203,15 @@
       await openMfsForPlan(Number(btn.dataset.mfsPlan));
     }));
     document.getElementById("mfsClaimBtn")?.addEventListener("click", async (ev) => {
+      if (!mfsInvoiceId) {
+        msg(t("billing_quote_required", "Please select a plan to generate a payable invoice first."), false);
+        return;
+      }
       ev.target.disabled = true;
       try {
         const r = await api("/api/saas/billing/claim-mfs", {
           method: "POST",
-          body: JSON.stringify({ planId: mfsPlanId, trxId: document.getElementById("mfsTrx").value })
+          body: JSON.stringify({ invoiceId: mfsInvoiceId, planId: mfsPlanId, trxId: document.getElementById("mfsTrx").value })
         });
         msg(r.message || t("billing_payment_success", "Payment received."), true);
         load();

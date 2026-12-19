@@ -25,7 +25,7 @@ async function checkTenantQuota(resource, options = {}) {
       [tenantId]
     );
     const current = Number(countRes.rows?.[0]?.total || 0);
-    const limit = Math.max(1, Number(tenant.max_customers || 500));
+    const limit = tenant.max_customers != null ? Math.max(0, Number(tenant.max_customers)) : 500;
     if (current >= limit) {
       return {
         allowed: false,
@@ -44,7 +44,7 @@ async function checkTenantQuota(resource, options = {}) {
       [tenantId]
     );
     const current = Number(countRes.rows?.[0]?.total || 0);
-    const limit = Math.max(1, Number(tenant.max_routers || 5));
+    const limit = tenant.max_routers != null ? Math.max(0, Number(tenant.max_routers)) : 5;
     if (current >= limit) {
       return {
         allowed: false,

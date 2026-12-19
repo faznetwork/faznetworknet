@@ -32,6 +32,7 @@ function quotePlanChange({ tenant, plan, now = new Date() } = {}) {
   if (!tenant || !plan) throw err("Tenant and plan are required.");
   const validityDays = Math.max(1, Number.parseInt(String(plan.validity_days || 30), 10) || 30);
   const priceCents = cents(plan.monthly_price);
+  if (priceCents <= 0) throw err("Selected plan is not available for self-service billing.", 400, "PLAN_UNAVAILABLE");
   const currentFeeCents = cents(tenant.monthly_fee);
   const expiresAt = tenant.expires_at ? new Date(tenant.expires_at) : null;
   const remainingDays = expiresAt && Number.isFinite(expiresAt.getTime())
@@ -88,27 +89,31 @@ async function getTenantAndPlan(tenantId, planId, query) {
   const tenant = t.rows?.[0];
   if (!tenant) throw err("Tenant not found.", 404);
   if (tenant.is_root) throw err("Root tenant does not need a subscription.", 400, "ROOT_TENANT");
-  let plan = null;
-  if (planId) {
-    const p = await query("SELECT * FROM saas_plans WHERE id = $1 AND is_active = TRUE AND is_trial = FALSE LIMIT 1", [planId]);
-    plan = p.rows?.[0] || null;
-    if (!plan || plan.is_trial) throw err("Selected plan is not available.", 404, "PLAN_NOT_FOUND");
-    if (plan.is_custom) throw err("Custom plans are arranged with the platform team.", 400, "CUSTOM_PLAN");
-  } else if (tenant.plan_id) {
-    const p = await query("SELECT * FROM saas_plans WHERE id = $1 AND is_trial = FALSE LIMIT 1", [tenant.plan_id]);
-    const row = p.rows?.[0] || null;
-    plan = row && !row.is_trial ? row : null;
+  const parsedPlanId = Number(planId || 0);
+  if (!Number.isInteger(parsedPlanId) || parsedPlanId < 1) {
+    throw err("Select an active paid plan to continue.", 400, "PLAN_UNAVAILABLE");
   }
-  if (!plan) {
-    // Safe default for legacy tenants with no plan row: renew at current fee.
-    plan = {
-      id: tenant.plan_id || null,
-      name: tenant.plan_name || "Standard",
-      monthly_price: tenant.monthly_fee || 0,
-      validity_days: 30,
-      max_customers: tenant.max_customers,
-      max_routers: tenant.max_routers
-    };
+  const p = await query("SELECT * FROM saas_plans WHERE id = $1 LIMIT 1", [parsedPlanId]);
+  const plan = p.rows?.[0] || null;
+  if (!plan || !plan.is_active || plan.is_trial || Number(plan.monthly_price || 0) <= 0) {
+    throw err("Selected plan is not available for self-service billing.", 400, "PLAN_UNAVAILABLE");
+  }
+  if (plan.is_custom) {
+    throw err("Custom plans are arranged with the platform team.", 400, "CUSTOM_PLAN");
+  }
+  const [custCountRes, routerCountRes] = await Promise.all([
+    query("SELECT COUNT(*)::int AS cnt FROM customers WHERE tenant_id = $1", [tenantId]),
+    query("SELECT COUNT(*)::int AS cnt FROM router_devices WHERE tenant_id = $1", [tenantId])
+  ]);
+  const currentCustomers = Number(custCountRes.rows?.[0]?.cnt || 0);
+  const currentRouters = Number(routerCountRes.rows?.[0]?.cnt || 0);
+  if ((plan.max_customers != null && currentCustomers > Number(plan.max_customers)) ||
+      (plan.max_routers != null && currentRouters > Number(plan.max_routers))) {
+    throw err(
+      `Plan "${plan.name}" capacity (${plan.max_customers ?? "unlimited"} customers, ${plan.max_routers} routers) is smaller than your current usage (${currentCustomers} customers, ${currentRouters} routers).`,
+      400,
+      "PLAN_CAPACITY_EXCEEDED"
+    );
   }
   return { tenant, plan };
 }
@@ -174,6 +179,13 @@ async function markInvoicePaid(invoiceId, { method, ref, amountCents } = {}, dep
     if (invoice.plan_id) {
       const p = await client.query("SELECT * FROM saas_plans WHERE id = $1 LIMIT 1", [invoice.plan_id]);
       plan = p.rows?.[0] || null;
+    }
+    if (Number(invoice.total_cents) === 0) {
+      const validCredit = Number(invoice.proration_credit_cents || 0) > 0 && Number(invoice.subtotal_cents || 0) > 0;
+      const validPaidPlan = plan && plan.is_active && !plan.is_trial && !plan.is_custom && Number(plan.monthly_price || 0) > 0;
+      if (!validCredit || !validPaidPlan) {
+        throw err("Zero-total settlement is only permitted when valid proration credit covers an active paid plan.", 400, "PLAN_UNAVAILABLE");
+      }
     }
     const snap = invoice.snapshot_json && typeof invoice.snapshot_json === "object" ? invoice.snapshot_json : {};
     const days = Math.max(1, Number(invoice.days || 30));

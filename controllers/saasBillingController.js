@@ -184,15 +184,23 @@ async function claimMfs(req, res) {
 async function invoicePdf(req, res) {
   try {
     const tenantId = requireBillingTenantId(req);
+    const isRootSuperAdmin = tenantId === 1 && String(req.session?.role || "").trim().toLowerCase() === "super_admin";
     const invoiceId = Number(req.params.id);
     const found = await tenantContext.runUnscoped(() => db.query(
       `SELECT i.*, t.name AS tenant_name, t.slug AS tenant_slug, t.owner_email, t.owner_phone
          FROM tenant_invoices i JOIN tenants t ON t.id = i.tenant_id
-        WHERE i.id = $1 AND ($2::bigint = 1 OR i.tenant_id = $2::bigint) LIMIT 1`,
-      [invoiceId, tenantId]
+        WHERE i.id = $1 LIMIT 1`,
+      [invoiceId]
     ));
     const invoice = found.rows?.[0];
     if (!invoice) return res.status(404).json({ success: false, message: "Invoice not found." });
+    if (!isRootSuperAdmin && Number(invoice.tenant_id) !== tenantId) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_INVOICE_ACCESS",
+        message: "Forbidden: you do not have access to this invoice."
+      });
+    }
 
     // Platform-to-tenant billing documents are branded from the ROOT/platform
     // settings, never from the billed tenant and never from a hardcoded name.

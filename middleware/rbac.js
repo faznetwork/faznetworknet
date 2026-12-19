@@ -72,8 +72,9 @@ function requireRole(allowedRoles) {
   return async function roleGuard(req, res, next) {
     const allowed = baseAllowed.slice();
     const reqPath = String(req.originalUrl || req.path || '');
+    const parsedTenantId = Number(req.tenantId);
     if (allowed.includes('super_admin') && !allowed.includes('tenant_admin') &&
-        Number(req.tenantId || 1) > 1 && !ROOT_PLATFORM_ONLY_RE.test(reqPath)) {
+        Number.isSafeInteger(parsedTenantId) && parsedTenantId > 1 && !ROOT_PLATFORM_ONLY_RE.test(reqPath)) {
       allowed.push('tenant_admin');
     }
     const roleFromSession = currentRole(req);

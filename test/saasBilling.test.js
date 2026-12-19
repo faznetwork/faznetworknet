@@ -294,3 +294,109 @@ test("BP-02/BP-03/BP-04/BP-05: saas-billing.js preserves selected planId on MFS 
   assert.ok(src.includes('id="mfsAmountBox"') && src.includes("/api/saas/billing/invoice"), "BP-04: calculates and displays payable amount in MFS card");
   assert.ok(src.includes("const hasMfs = Boolean(mfsList);") && src.includes('id="mfsUnavailableMsg"'), "BP-05: hides MFS claim UI when no MFS number is configured");
 });
+
+test("RA-01: invoicePdf enforces tenant ownership and restricts cross-tenant access to Root super_admin", async () => {
+  const saasBillingController = require("../controllers/saasBillingController");
+  const db = require("../db");
+  const origQuery = db.query;
+
+  db.query = async (sql) => {
+    if (sql.includes("FROM tenant_invoices i")) {
+      return {
+        rows: [{
+          id: 55,
+          tenant_id: 3,
+          tenant_name: "Tenant Three",
+          tenant_slug: "t3",
+          status: "pending",
+          subtotal_cents: 50000,
+          proration_credit_cents: 0,
+          total_cents: 50000,
+          paid_cents: 0
+        }]
+      };
+    }
+    return { rows: [] };
+  };
+
+  const mkRes = () => ({
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(k, v) { this.headers[k] = v; return this; },
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+    send(b) { this.body = b; return this; }
+  });
+
+  try {
+    const rootStaffRes = mkRes();
+    await saasBillingController.invoicePdf({ tenantId: 1, session: { role: "staff" }, params: { id: "55" } }, rootStaffRes);
+    assert.equal(rootStaffRes.statusCode, 403);
+    assert.equal(rootStaffRes.body.code, "FORBIDDEN_INVOICE_ACCESS");
+
+    const otherTenantRes = mkRes();
+    await saasBillingController.invoicePdf({ tenantId: 2, session: { role: "tenant_admin" }, params: { id: "55" } }, otherTenantRes);
+    assert.equal(otherTenantRes.statusCode, 403);
+    assert.equal(otherTenantRes.body.code, "FORBIDDEN_INVOICE_ACCESS");
+  } finally {
+    db.query = origQuery;
+  }
+});
+
+test("RA-02 & PLAN_CAPACITY_EXCEEDED: rejects omitted/zero/trial plans, zero-total without credit, and undersized capacity; allows valid proration credit", async () => {
+  const { state, db } = mockBillingDb();
+
+  await assert.rejects(
+    () => billing.createInvoice(2, null, { db }),
+    (e) => e.statusCode === 400 && e.code === "PLAN_UNAVAILABLE"
+  );
+
+  state.plan = { id: 4, name: "Zero Plan", monthly_price: 0, validity_days: 30, max_customers: 100, max_routers: 3, is_active: true, is_trial: false, is_custom: false };
+  await assert.rejects(
+    () => billing.createInvoice(2, 4, { db }),
+    (e) => e.statusCode === 400 && e.code === "PLAN_UNAVAILABLE"
+  );
+
+  // Valid proration credit covering full upgrade price still settles cleanly
+  state.plan = { id: 2, name: "Pro", monthly_price: 2000, validity_days: 30, max_customers: 2000, max_routers: 10, is_active: true, is_trial: false, is_custom: false };
+  state.tenant.monthly_fee = 3000;
+  state.tenant.expires_at = new Date(Date.now() + 25 * 86400000).toISOString();
+  const credited = await billing.createInvoice(2, 2, { db });
+  assert.equal(credited.quote.totalCents, 0);
+  const settled = await billing.markInvoicePaid(credited.invoice.id, { method: "proration_credit", ref: "credit:11", amountCents: 0 }, { db });
+  assert.equal(settled.invoice.status, "paid");
+
+  // Tampered zero-total invoice without credit fails closed inside markInvoicePaid
+  state.invoice = { id: 12, tenant_id: 2, plan_id: 2, plan_name: "Pro", kind: "renew", days: 30, subtotal_cents: 0, proration_credit_cents: 0, total_cents: 0, status: "pending" };
+  await assert.rejects(
+    () => billing.markInvoicePaid(12, { method: "proration_credit", ref: "tamper", amountCents: 0 }, { db }),
+    (e) => e.statusCode === 400 && e.code === "PLAN_UNAVAILABLE"
+  );
+
+  // Capacity guard: 150 customers cannot buy 1-100 tier
+  const capDb = {
+    async query(sql) {
+      if (sql.includes("FROM tenants WHERE id")) return { rows: [{ id: 2, is_root: false, monthly_fee: 500 }] };
+      if (sql.includes("FROM saas_plans WHERE id")) return { rows: [{ id: 10, name: "1–100 Customers", monthly_price: 500, validity_days: 30, max_customers: 100, max_routers: 3, is_active: true, is_trial: false, is_custom: false }] };
+      if (sql.includes("FROM customers WHERE tenant_id")) return { rows: [{ cnt: 150 }] };
+      if (sql.includes("FROM router_devices WHERE tenant_id")) return { rows: [{ cnt: 1 }] };
+      return { rows: [] };
+    },
+    async withTransaction(fn) { return fn({ query: this.query.bind(this) }); }
+  };
+  await assert.rejects(
+    () => billing.createInvoice(2, 10, { db: capDb }),
+    (e) => e.statusCode === 400 && e.code === "PLAN_CAPACITY_EXCEEDED"
+  );
+});
+
+test("RA-03 & RA-09: saas-billing.js binds mfsInvoiceId and rejects non-JSON HTTP 200 responses", () => {
+  const billingJs = read("public/js/saas-billing.js");
+  assert.ok(billingJs.includes("body: JSON.stringify({ invoiceId: mfsInvoiceId, planId: mfsPlanId"), "RA-03: claim-mfs sends bound mfsInvoiceId");
+  assert.ok(billingJs.includes('if (!ct.includes("application/json"))'), "RA-09: saas-billing.js rejects non-JSON responses");
+  assert.ok(billingJs.includes("Too small for your current usage") && billingJs.includes("Recommended"), "capacity UI disables undersized plans and marks Recommended");
+
+  const earlyJs = read("public/js/admin-app-early.js");
+  assert.ok(earlyJs.includes("Unexpected non-JSON response"), "RA-09: admin-app-early.js rejects non-JSON HTTP 200 responses");
+});

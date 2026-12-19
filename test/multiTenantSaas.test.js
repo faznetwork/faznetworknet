@@ -864,7 +864,93 @@ test("BP-08: is_trial plans are rejected in creation, reactivation, signup, appr
 
   await assert.rejects(
     saasBillingService.createInvoice(7, 99, { db: mockDb }),
-    (err) => err.statusCode === 404 && err.code === "PLAN_NOT_FOUND"
+    (err) => err.statusCode === 400 && err.code === "PLAN_UNAVAILABLE"
+  );
+});
+
+test("trial-7d: allowed on brand-new ISP signup with 10-customer/1-router/7-day limits, blocks duplicates, and blocked in self-service renewal", async () => {
+  const saasPlanService = require("../services/saasPlanService");
+  const saasBillingService = require("../services/saasBillingService");
+
+  const trial7d = {
+    id: 7,
+    slug: "trial-7d",
+    name: "7-Day Free Trial",
+    monthly_price: 0,
+    validity_days: 7,
+    min_customers: 1,
+    max_customers: 10,
+    max_routers: 1,
+    is_trial: true,
+    is_custom: false,
+    is_active: true
+  };
+  let existingTrialCount = 0;
+  let capturedInviteInput = null;
+  const mockDb = {
+    async query(sql, params = []) {
+      if (sql.includes("FROM saas_plans WHERE id = $1")) return { rows: Number(params[0]) === 7 ? [trial7d] : [] };
+      if (sql.includes("FROM saas_signup_requests WHERE LOWER(desired_slug)")) return { rows: [] };
+      if (sql.includes("FROM tenants WHERE LOWER(slug)")) return { rows: [] };
+      if (sql.includes("FROM tenants WHERE LOWER(owner_email)")) return { rows: [] };
+      if (sql.includes("FROM tenants WHERE id = $1")) return { rows: [{ id: 12, is_root: false, monthly_fee: 0, plan_id: 7 }] };
+      if (sql.includes("FROM saas_signup_requests r") && sql.includes("p.is_trial = TRUE")) {
+        return { rows: existingTrialCount > 0 ? [{ id: 1 }] : [] };
+      }
+      if (sql.includes("INSERT INTO saas_signup_requests")) {
+        existingTrialCount++;
+        return { rows: [{ id: 700, isp_name: params[0], desired_slug: params[1], owner_name: params[2], owner_email: params[3], owner_phone: params[4], plan_id: params[5], status: "pending" }] };
+      }
+      if (sql.includes("FROM saas_signup_requests r") && sql.includes("WHERE r.id = $1")) {
+        return { rows: [{ id: 700, isp_name: "New ISP", desired_slug: "new-isp", owner_name: "Owner", owner_email: "new@isp.com", plan_id: 7, status: "pending", plan_slug: "trial-7d", plan_name: "7-Day Free Trial", plan_is_trial: true }] };
+      }
+      if (sql.includes("UPDATE saas_signup_requests")) {
+        return { rows: [{ id: 700, status: "approved", tenant_id: 12 }] };
+      }
+      return { rows: [] };
+    },
+    async withTransaction(fn) { return fn({ query: this.query.bind(this) }); }
+  };
+
+  const reqRow = await saasPlanService.createSignupRequest(
+    { isp_name: "New ISP", desired_slug: "new-isp", owner_name: "Owner", owner_email: "new@isp.com", owner_phone: "01712345678", plan_id: 7 },
+    { db: mockDb }
+  );
+  assert.equal(reqRow.plan_id, 7);
+
+  // Duplicate trial request for same email/phone is blocked
+  await assert.rejects(
+    saasPlanService.createSignupRequest(
+      { isp_name: "New ISP 2", desired_slug: "new-isp-2", owner_name: "Owner", owner_email: "new@isp.com", owner_phone: "01712345678", plan_id: 7 },
+      { db: mockDb }
+    ),
+    (err) => err.statusCode === 409 && err.code === "TRIAL_ALREADY_USED"
+  );
+
+  // Approval enforces 10 customers, 1 router, 7 days, status='trial'
+  const approved = await saasPlanService.approveSignupRequest(
+    700,
+    { actorUserId: 1 },
+    {
+      db: mockDb,
+      saasTenantService: {
+        async createAndInviteTenant(input) {
+          capturedInviteInput = input;
+          return { tenant: { id: 12, ...input }, emailSent: true };
+        }
+      }
+    }
+  );
+  assert.equal(approved.request.status, "approved");
+  assert.equal(capturedInviteInput.max_customers, 10);
+  assert.equal(capturedInviteInput.max_routers, 1);
+  assert.equal(capturedInviteInput.validity_days, 7);
+  assert.equal(capturedInviteInput.status, "trial");
+
+  // Self-service renewal/invoice on trial-7d is strictly forbidden
+  await assert.rejects(
+    saasBillingService.createInvoice(12, 7, { db: mockDb }),
+    (err) => err.statusCode === 400 && err.code === "PLAN_UNAVAILABLE"
   );
 });
 
