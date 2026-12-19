@@ -666,8 +666,15 @@ footer .text-slate-300{color:#cbd5e1!important}
     try{
       const identifier=$("loginIdentifier").value.trim();
       const payload={type:customerLoginType,identifier,password:customerLoginType==="hotspot"?identifier:$("loginPassword").value};
+      const tenantSel=$("custTenantSelect");if(tenantSel&&!tenantSel.closest(".hidden")&&tenantSel.value)payload.tenant_id=Number(tenantSel.value);
       const r=await fetch("/api/customer/login",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(payload)});
-      const d=await r.json();if(!r.ok||!d.success)throw new Error(d.message||"Login failed.");
+      const d=await r.json();
+      if(r.status===409&&d.requires_tenant_selection&&Array.isArray(d.tenants)){
+        let wrap=$("custTenantWrap");
+        if(!wrap){wrap=document.createElement("div");wrap.id="custTenantWrap";wrap.className="mt-3";wrap.innerHTML='<label class="block text-xs font-bold text-slate-600 mb-1" for="custTenantSelect">Select ISP</label><select id="custTenantSelect" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>';$("loginSubmit")?.parentNode?.insertBefore(wrap,$("loginSubmit"));}
+        const sel=$("custTenantSelect");sel.innerHTML=d.tenants.map(t=>`<option value="${Number(t.id)}">${String(t.name||"").replace(/[<>&"]/g,"")}</option>`).join("");wrap.classList.remove("hidden");
+      }
+      if(!r.ok||!d.success)throw new Error(d.message||"Login failed.");
       location.href=d.redirect||"/customer/dashboard";
     }catch(ex){err.textContent=ex.message;err.classList.remove("hidden");}
     finally{btn.disabled=false;btn.textContent="Login to Account";}

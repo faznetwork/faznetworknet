@@ -35,6 +35,10 @@
       <input id="email" name="email" type="text" autocomplete="username" placeholder="Email, phone, or username" required>
       <label for="password" data-key="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+      <div id="resellerTenantWrap" hidden style="margin-top:10px">
+        <label for="resellerTenantSelect">ISP Workspace</label>
+        <select id="resellerTenantSelect" name="tenant_id" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1"></select>
+      </div>
       <button id="submitButton" type="submit" data-key="sign_in">Sign in</button>
     </form>
     <div style="margin-top:14px;text-align:center">
@@ -59,11 +63,17 @@
       const message=document.getElementById('message');
       button.disabled=true;message.hidden=false;message.className='message';message.textContent='Signing in…';
       try{
+        const payload=Object.fromEntries(new FormData(form).entries());
+        if(!payload.tenant_id)delete payload.tenant_id;
         const response=await fetch('/api/resellers/login',{
           method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(Object.fromEntries(new FormData(form).entries()))
+          body:JSON.stringify(payload)
         });
         const result=await response.json();
+        if(response.status===409&&result.requires_tenant_selection&&Array.isArray(result.tenants)){
+          const wrap=document.getElementById('resellerTenantWrap'),sel=document.getElementById('resellerTenantSelect');
+          if(wrap&&sel){sel.innerHTML=result.tenants.map(t=>'<option value="'+t.id+'">'+String(t.name||('ISP #'+t.id)).replace(/[<>&"]/g,'')+'</option>').join('');wrap.hidden=false;}
+        }
         if(!response.ok||!result.success)throw new Error(result.message||'Sign in failed.');
         window.location.assign(result.redirect||'/reseller/dashboard');
       }catch(error){

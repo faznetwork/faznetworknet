@@ -369,45 +369,84 @@ async function login(req, res) {
   if (!identifier || !password) return res.status(400).json({ success: false, message: 'Email, phone, or username and password are required.' });
   try {
     const tenantContext = require('../services/tenantContext');
-    const activeTenantId = tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
+    const explicitTenantId = tenantContext.parseValidTenantId(req.body?.tenant_id);
+    const activeTenantId = explicitTenantId || tenantContext.parseValidTenantId(req.tenantId ?? req.tenant?.id ?? tenantContext.getTenantContext()?.tenantId);
     if (!activeTenantId) {
       return res.status(400).json({ success: false, message: 'Valid tenant context is required.' });
     }
-    // Email is the canonical identifier. Only fall back to a legacy username
-    // when no reseller email matches, avoiding ambiguous cross-namespace matches.
-    // Both branches always select tenant_id and always filter by it: the
-    // tenant-1 branch used to omit the filter, so the tenant check below
-    // (reseller.tenant_id || 1) could never fail and correctness rested
-    // solely on ALS rewriting.
-    const byEmail = await db.query(
-      'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
-      [identifier, activeTenantId]
-    );
-    let result = byEmail;
-    if (!result.rows[0] && identifier.replace(/\D/g, '').length >= 11) {
-      result = await db.query(
-        "SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),11)=right(regexp_replace($1,'[^0-9]','','g'),11) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1",
-        [identifier, activeTenantId]
+    let reseller = null;
+    let resolvedTenantId = activeTenantId;
+    if (req.hostMode === 'saas_app' && !explicitTenantId) {
+      const digits = identifier.replace(/\D/g, '');
+      const hasPhone = digits.length >= 11;
+      const candidates = await tenantContext.runUnscoped(() => db.query(
+        `SELECT r.id, r.name, r.email, r.username, r.password_hash, r.status, r.tenant_id,
+                COALESCE(t.name, 'Default ISP') AS tenant_name
+           FROM resellers r
+           LEFT JOIN tenants t ON t.id = r.tenant_id
+          WHERE r.deleted_at IS NULL
+            AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+            AND (
+              lower(r.email) = lower($1)
+              OR ($2::boolean AND right(regexp_replace(COALESCE(r.phone,''),'[^0-9]','','g'),11) = right($3,11))
+              OR lower(r.username) = lower($1)
+            )
+          ORDER BY r.tenant_id ASC, r.id ASC`,
+        [identifier, hasPhone, digits]
+      ));
+      const rows = candidates.rows || [];
+      const distinctTenants = [];
+      const seen = new Set();
+      for (const r of rows) {
+        const tid = Number(r.tenant_id);
+        if (!seen.has(tid)) {
+          seen.add(tid);
+          distinctTenants.push({ id: tid, name: r.tenant_name || `Tenant ${tid}` });
+        }
+      }
+      if (distinctTenants.length > 1) {
+        return res.status(409).json({
+          success: false,
+          requires_tenant_selection: true,
+          tenants: distinctTenants,
+          message: 'Multiple ISP workspaces match this reseller account. Please select your ISP.'
+        });
+      }
+      reseller = rows[0] || null;
+      if (reseller) resolvedTenantId = Number(reseller.tenant_id);
+    } else {
+      // Email is the canonical identifier. Only fall back to a legacy username
+      // when no reseller email matches, avoiding ambiguous cross-namespace matches.
+      const byEmail = await db.query(
+        'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(email)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
+        [identifier, resolvedTenantId]
       );
+      let result = byEmail;
+      if (!result.rows[0] && identifier.replace(/\D/g, '').length >= 11) {
+        result = await db.query(
+          "SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),11)=right(regexp_replace($1,'[^0-9]','','g'),11) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1",
+          [identifier, resolvedTenantId]
+        );
+      }
+      if (!result.rows[0]) {
+        result = await db.query(
+          'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
+          [identifier, resolvedTenantId]
+        );
+      }
+      reseller = result.rows[0] || null;
     }
-    if (!result.rows[0]) {
-      result = await db.query(
-        'SELECT id,name,email,username,password_hash,status,tenant_id FROM resellers WHERE lower(username)=lower($1) AND tenant_id=$2 AND deleted_at IS NULL LIMIT 1',
-        [identifier, activeTenantId]
-      );
-    }
-    const reseller = result.rows[0];
-    if (!reseller || Number(reseller.tenant_id) !== activeTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
+    if (!reseller || Number(reseller.tenant_id) !== resolvedTenantId || reseller.status !== 'active' || !reseller.password_hash || !(await bcrypt.compare(password, reseller.password_hash))) {
       return res.status(401).json({ success: false, message: 'Invalid credentials or inactive reseller account.' });
     }
-    await ensureBillingAccount(reseller.id);
+    await tenantContext.runWithTenant(resolvedTenantId, () => ensureBillingAccount(reseller.id));
     req.session.regenerate(error => {
       if (error) {
         console.error('[RESELLER AUTH] Session regeneration failed:', error.message);
         return res.status(500).json({ success: false, message: 'Could not initialize a secure session. Please retry.' });
       }
       req.session.auth = { role: 'reseller', resellerId: reseller.id, isReseller: true, name: reseller.name };
-      req.session.tenantId = activeTenantId;
+      req.session.tenantId = resolvedTenantId;
       req.session.save(saveError => {
         if (saveError) {
           console.error('[RESELLER AUTH] Session save failed:', saveError.message);
@@ -547,7 +586,7 @@ function buildResetBaseUrl(req) {
     const safeProto = proto === 'http' || (isLocal && proto !== 'https') ? 'http' : 'https';
     return `${safeProto}://${host}`;
   }
-  const fallback = String(process.env.PUBLIC_BASE_URL || process.env.APP_BASE_URL || process.env.BASE_URL || ('http://localhost:' + String(process.env.PORT || 3000))).replace(/\/+$/, '');
+  const fallback = String(process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || process.env.PUBLIC_BASE_URL || process.env.BASE_URL || process.env.APP_URL || ('http://localhost:' + String(process.env.PORT || 3000))).replace(/\/+$/, '');
   return fallback;
 }
 

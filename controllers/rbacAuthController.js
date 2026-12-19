@@ -242,17 +242,64 @@ async function login(req, res) {
   }
 
   try {
-    const result = activeTenantId > 1
-      ? await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
-          [username, activeTenantId]
-        )
-      : await db.query(
-          'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
-          [username]
-        );
-    const user = result.rows?.[0];
-    if (user && Number(user.tenant_id) === activeTenantId) {
+    const tenantContext = require('../services/tenantContext');
+    const explicitTenantId = tenantContext.parseValidTenantId(req.body?.tenant_id);
+    const useSharedLookup = req.hostMode === 'saas_app' && !explicitTenantId;
+    let user = null;
+    let matchedTenantId = explicitTenantId || activeTenantId;
+    if (useSharedLookup) {
+      const candidates = await tenantContext.runUnscoped(() => db.query(
+        `SELECT u.id, u.username, u.email, u.password_hash, u.role, u.is_first_login, u.status,
+                COALESCE(u.tenant_id, 1) AS tenant_id, u.totp_enabled, COALESCE(t.name, 'Default ISP') AS tenant_name
+           FROM admin_users u
+           LEFT JOIN tenants t ON t.id = COALESCE(u.tenant_id, 1)
+          WHERE (lower(u.username)=lower($1) OR lower(u.email)=lower($1))
+            AND lower(u.status)='active'
+            AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+          ORDER BY COALESCE(u.tenant_id, 1) ASC, u.id ASC`,
+        [username]
+      ));
+      const rows = candidates.rows || [];
+      const distinctTenants = [];
+      const seenTids = new Set();
+      for (const r of rows) {
+        const tid = Number(r.tenant_id);
+        if (!seenTids.has(tid)) {
+          seenTids.add(tid);
+          distinctTenants.push({ id: tid, name: r.tenant_name || `Tenant ${tid}` });
+        }
+      }
+      if (distinctTenants.length > 1) {
+        if (String(req.headers?.accept || '').includes('application/json')) {
+          return res.status(409).json({
+            success: false,
+            requires_tenant_selection: true,
+            tenants: distinctTenants,
+            message: 'Multiple ISP workspaces match this account. Please select your ISP.'
+          });
+        }
+        return res.status(409).render('login', {
+          next: nextTarget,
+          error: 'Multiple ISP workspaces match this account. Please select your ISP.',
+          tenants: distinctTenants,
+          username
+        });
+      }
+      user = rows[0] || null;
+      if (user) matchedTenantId = Number(user.tenant_id);
+    } else {
+      const result = matchedTenantId > 1
+        ? await db.query(
+            'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
+            [username, matchedTenantId]
+          )
+        : await db.query(
+            'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
+            [username]
+          );
+      user = result.rows?.[0] || null;
+    }
+    if (user && Number(user.tenant_id) === matchedTenantId) {
       if (String(user.status).toLowerCase() !== 'active' || !(await bcrypt.compare(password, user.password_hash))) {
         return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
       }
@@ -274,7 +321,7 @@ async function login(req, res) {
           return res.redirect('/login/verify-otp');
         });
       }
-      const sessionUser = { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: Number(user.tenant_id || activeTenantId), totp_enabled: user.totp_enabled === true };
+      const sessionUser = { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: matchedTenantId, totp_enabled: user.totp_enabled === true };
       if (await maybeRequireTotp(req, res, sessionUser, nextTarget)) return;
       return establishSession(req, res, sessionUser, nextTarget);
     }
@@ -480,7 +527,13 @@ async function listUsers(req, res) {
 }
 
 function resolveInviteBaseUrl(req = null) {
-  const configured = String(process.env.BASE_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const configured = String(
+    process.env.BASE_URL ||
+    process.env.APP_URL ||
+    process.env.APP_BASE_URL ||
+    process.env.PUBLIC_APP_URL ||
+    ''
+  ).trim().replace(/\/+$/, '');
   let candidate = configured;
   if (!candidate && req && typeof req.get === 'function') {
     const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
@@ -943,47 +996,87 @@ async function forgotPassword(req, res) {
     return res.status(400).json({ success: false, message: 'Enter your username or email address.' });
   }
   try {
-    const activeTenantId = resolveRequestTenantId(req);
+    const tenantContext = require('../services/tenantContext');
+    const explicitTenantId = tenantContext.parseValidTenantId(req.body?.tenant_id);
+    const activeTenantId = explicitTenantId || resolveRequestTenantId(req);
     if (!activeTenantId) {
       return res.status(400).json({ success: false, message: 'Unable to determine tenant for this request.' });
     }
-    const found = await db.query(
-      `SELECT id, username, email, role, status, COALESCE(tenant_id, 1) AS tenant_id
-         FROM admin_users
-        WHERE COALESCE(tenant_id, 1) = $2 AND lower(status) = 'active'
-          AND (lower(username) = lower($1) OR lower(email) = lower($1))
-        LIMIT 1`,
-      [identifier, activeTenantId]
-    );
-    const user = found.rows?.[0];
+    let user = null;
+    let targetTenantId = activeTenantId;
+    if (req.hostMode === 'saas_app' && !explicitTenantId) {
+      const candidates = await tenantContext.runUnscoped(() => db.query(
+        `SELECT u.id, u.username, u.email, u.role, u.status, COALESCE(u.tenant_id, 1) AS tenant_id,
+                COALESCE(t.name, 'Default ISP') AS tenant_name
+           FROM admin_users u
+           LEFT JOIN tenants t ON t.id = COALESCE(u.tenant_id, 1)
+          WHERE lower(u.status) = 'active'
+            AND (lower(u.username) = lower($1) OR lower(u.email) = lower($1))
+            AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+          ORDER BY COALESCE(u.tenant_id, 1) ASC, u.id ASC`,
+        [identifier]
+      ));
+      const rows = candidates.rows || [];
+      const distinctTenants = [];
+      const seen = new Set();
+      for (const r of rows) {
+        const tid = Number(r.tenant_id);
+        if (!seen.has(tid)) {
+          seen.add(tid);
+          distinctTenants.push({ id: tid, name: r.tenant_name || `Tenant ${tid}` });
+        }
+      }
+      if (distinctTenants.length > 1) {
+        return res.status(409).json({
+          success: false,
+          requires_tenant_selection: true,
+          tenants: distinctTenants,
+          message: 'Multiple ISP workspaces match this account. Please select your ISP.'
+        });
+      }
+      user = rows[0] || null;
+      if (user) targetTenantId = Number(user.tenant_id);
+    } else {
+      const found = await db.query(
+        `SELECT id, username, email, role, status, COALESCE(tenant_id, 1) AS tenant_id
+           FROM admin_users
+          WHERE COALESCE(tenant_id, 1) = $2 AND lower(status) = 'active'
+            AND (lower(username) = lower($1) OR lower(email) = lower($1))
+          LIMIT 1`,
+        [identifier, targetTenantId]
+      );
+      user = found.rows?.[0] || null;
+    }
     if (user && String(user.email || '').trim()) {
       const rawToken = crypto.randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + RESET_TTL_MS);
-      await db.withTransaction(async client => {
-        await client.query(
-          'UPDATE admin_password_resets SET used_at = NOW() WHERE admin_user_id = $1 AND tenant_id = $2 AND used_at IS NULL',
-          [user.id, activeTenantId]
-        );
-        await client.query(
-          'INSERT INTO admin_password_resets (tenant_id, admin_user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::timestamptz)',
-          [activeTenantId, user.id, resetTokenHash(rawToken), expiresAt.toISOString()]
-        );
-      });
-      const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
-      const resetUrl = resolveResetBaseUrl(req) + '/login/reset-password?token=' + encodeURIComponent(rawToken);
-      const title = companyName + ' username and password reset';
-      const text = 'Hello ' + user.username + ',\n\nYour ' + companyName + ' sign-in username is: ' + user.username +
-        '\n\nReset your password with this one-time link (expires in 30 minutes):\n' + resetUrl +
-        '\n\nIf you did not request this, ignore this email.';
-      const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2>' + escapeHtml(companyName) + '</h2>' +
-        '<p>Hello ' + escapeHtml(user.username) + ',</p>' +
-        '<p>Your sign-in username is: <b>' + escapeHtml(user.username) + '</b></p>' +
-        '<p><a href="' + escapeHtml(resetUrl) + '" style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700">Reset Password</a></p>' +
-        '<p style="font-size:12px;color:#64748b">This link expires in 30 minutes and can only be used once. If you did not request this, ignore this email.</p></div>';
-      await require('../services/emailOutboxService').enqueueEmail({
-        to: String(user.email).trim(), subject: title, text, html,
-        event: 'admin_password_reset', sensitive: true, expiresAt,
-        idempotencyKey: 'admin-password-reset:' + String(user.id) + ':' + expiresAt.getTime()
+      await tenantContext.runWithTenant(targetTenantId, async () => {
+        await db.withTransaction(async client => {
+          await client.query(
+            'UPDATE admin_password_resets SET used_at = NOW() WHERE admin_user_id = $1 AND tenant_id = $2 AND used_at IS NULL',
+            [user.id, targetTenantId]
+          );
+          await client.query(
+            'INSERT INTO admin_password_resets (tenant_id, admin_user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::timestamptz)',
+            [targetTenantId, user.id, resetTokenHash(rawToken), expiresAt.toISOString()]
+          );
+        });
+        const companyName = require('../services/tenantBrand').fallbackCompanyName(await getTenantCompanyName());
+        const resetUrl = resolveResetBaseUrl(req) + '/login/reset-password?token=' + encodeURIComponent(rawToken);
+        const title = companyName + ' username and password reset';
+        const text = 'Hello ' + user.username + ',\n\nYour ' + companyName + ' sign-in username is: ' + user.username +
+          '\n\nReset your password with this one-time link (expires in 30 minutes):\n' + resetUrl +
+          '\n\nIf you did not request this, ignore this email.';
+        const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2>' + escapeHtml(companyName) + '</h2>' +
+          '<p>Hello ' + escapeHtml(user.username) + ',</p>' +
+          '<p>Your sign-in username is: <b>' + escapeHtml(user.username) + '</b></p>' +
+          '<p><a href="' + escapeHtml(resetUrl) + '" style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700">Reset Password</a></p>' +
+          '<p style="font-size:12px;color:#64748b">This link expires in 30 minutes and can only be used once. If you did not request this, ignore this email.</p></div>';
+        await require('../services/emailOutboxService').enqueueEmail({
+          to: String(user.email).trim(), subject: title, text, html,
+          event: 'admin_password_reset', sensitive: true, expiresAt,
+          idempotencyKey: 'admin-password-reset:' + String(user.id) + ':' + expiresAt.getTime()
+        });
       });
     }
     return res.set('Cache-Control', 'no-store').json({ success: true, message: genericMsg });
@@ -1000,18 +1093,27 @@ async function showResetPassword(req, res) {
   if (!token) {
     return res.status(400).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Missing password reset token.' });
   }
+  const tenantContext = require('../services/tenantContext');
   const activeTenantId = resolveRequestTenantId(req);
   if (!activeTenantId) {
     return res.status(400).render('admin-reset-password', { title: 'Reset Password', token: '', valid: false, account: null, error: 'Unable to determine tenant for this request.' });
   }
   try {
-    const found = await db.query(
-      `SELECT pr.id, pr.expires_at, pr.used_at, u.username, u.email, u.status
-         FROM admin_password_resets pr
-         JOIN admin_users u ON u.id = pr.admin_user_id
-        WHERE pr.token_hash = $1 AND pr.tenant_id = $2 LIMIT 1`,
-      [resetTokenHash(token), activeTenantId]
-    );
+    const found = req.hostMode === 'saas_app'
+      ? await tenantContext.runUnscoped(() => db.query(
+          `SELECT pr.id, pr.expires_at, pr.used_at, u.username, u.email, u.status
+             FROM admin_password_resets pr
+             JOIN admin_users u ON u.id = pr.admin_user_id
+            WHERE pr.token_hash = $1 LIMIT 1`,
+          [resetTokenHash(token)]
+        ))
+      : await db.query(
+          `SELECT pr.id, pr.expires_at, pr.used_at, u.username, u.email, u.status
+             FROM admin_password_resets pr
+             JOIN admin_users u ON u.id = pr.admin_user_id
+            WHERE pr.token_hash = $1 AND pr.tenant_id = $2 LIMIT 1`,
+          [resetTokenHash(token), activeTenantId]
+        );
     const row = found.rows?.[0];
     const valid = Boolean(row && !row.used_at && String(row.status).toLowerCase() === 'active' && new Date(row.expires_at).getTime() > Date.now());
     if (!valid) {
@@ -1031,15 +1133,21 @@ async function resetPassword(req, res) {
   if (password.length < RESET_PASSWORD_MIN || password.length > RESET_PASSWORD_MAX) {
     return res.status(400).json({ success: false, message: `Password must be between ${RESET_PASSWORD_MIN} and ${RESET_PASSWORD_MAX} characters.` });
   }
+  const tenantContext = require('../services/tenantContext');
   const activeTenantId = resolveRequestTenantId(req);
   if (!activeTenantId) return res.status(400).json({ success: false, message: 'Unable to determine tenant for this request.' });
   try {
     const passwordHash = await bcrypt.hash(password, 12);
-    const outcome = await db.withTransaction(async client => {
-      const found = await client.query(
-        'SELECT id, admin_user_id, tenant_id, expires_at, used_at FROM admin_password_resets WHERE token_hash = $1 AND tenant_id = $2 FOR UPDATE',
-        [resetTokenHash(token), activeTenantId]
-      );
+    const runResetTx = () => db.withTransaction(async client => {
+      const found = req.hostMode === 'saas_app'
+        ? await client.query(
+            'SELECT id, admin_user_id, tenant_id, expires_at, used_at FROM admin_password_resets WHERE token_hash = $1 FOR UPDATE',
+            [resetTokenHash(token)]
+          )
+        : await client.query(
+            'SELECT id, admin_user_id, tenant_id, expires_at, used_at FROM admin_password_resets WHERE token_hash = $1 AND tenant_id = $2 FOR UPDATE',
+            [resetTokenHash(token), activeTenantId]
+          );
       const row = found.rows?.[0];
       if (!row || row.used_at || new Date(row.expires_at).getTime() <= Date.now()) return { ok: false };
       const upd = await client.query(
@@ -1053,6 +1161,9 @@ async function resetPassword(req, res) {
       await client.query("DELETE FROM session WHERE (sess->>'userId') = $1", [String(row.admin_user_id)]).catch(() => {});
       return { ok: true, user: upd.rows[0] };
     });
+    const outcome = req.hostMode === 'saas_app'
+      ? await tenantContext.runUnscoped(runResetTx)
+      : await runResetTx();
     if (!outcome.ok) {
       return res.status(410).json({ success: false, message: 'This password reset link is invalid, expired, or has already been used.' });
     }

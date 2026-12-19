@@ -422,11 +422,16 @@ test("notification helper skips email when the customer has no valid email", asy
   assert.equal(called, 0);
 });
 
-test("tenant-2 notification links use the tenant subdomain, never the root PUBLIC_BASE_URL", async (t) => {
+test("tenant-2 notification links use canonical shared base URL, never a subdomain prefix", async (t) => {
+  const prevAppBase = process.env.APP_BASE_URL;
+  process.env.APP_BASE_URL = "https://isp.faznetwork.test";
+  t.after(() => {
+    if (prevAppBase === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = prevAppBase;
+  });
   t.mock.method(db, "query", async (sql) => {
     const s = String(sql || "");
     if (s.includes("FROM tenant_settings")) return { rows: [] };
-    if (s.includes("FROM tenants")) return { rows: [{ slug: "ridingisp" }] };
     return { rows: [] };
   });
   const links = await invoicePdfNotification.sendInvoicePdfNotification({
@@ -436,11 +441,11 @@ test("tenant-2 notification links use the tenant subdomain, never the root PUBLI
     req: null
   });
   assert.ok(
-    links.pdfLink.startsWith("https://ridingisp.faznetwork.test/api/public/invoice/"),
-    "tenant-2 PDF link must be on the tenant subdomain, got: " + links.pdfLink
+    links.pdfLink.startsWith("https://isp.faznetwork.test/api/public/invoice/"),
+    "tenant-2 PDF link must use canonical shared base URL, got: " + links.pdfLink
   );
   assert.ok(links.pdfLink.endsWith(".pdf"));
-  assert.equal(links.selfCareLink, "https://ridingisp.faznetwork.test/customer/dashboard");
+  assert.equal(links.selfCareLink, "https://isp.faznetwork.test/customer/dashboard");
   const token = links.pdfLink.split("/api/public/invoice/")[1].replace(/\.pdf$/, "");
   const verified = publicInvoiceLink.verifyInvoicePdfToken(token);
   assert.equal(verified.tenantId, 2, "the signed token must carry the tenant");

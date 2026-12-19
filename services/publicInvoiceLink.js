@@ -85,10 +85,6 @@ function verifyInvoicePdfToken(token) {
 // subdomain https://<slug>.<baseDomain>. Root keeps the old precedence
 // (configured, env, request origin).
 async function resolvePublicBaseUrl(req) {
-  const tenantContext = require("./tenantContext");
-  const requestTenantId = Number(
-    req?.tenantId || req?.tenant?.id || tenantContext.getTenantId() || 1
-  );
   let configured = "";
   try {
     const appSettings = require("./appSettings");
@@ -99,31 +95,10 @@ async function resolvePublicBaseUrl(req) {
   }
   configured = configured.replace(/\/+$/, "");
   if (configured && /^https?:\/\//i.test(configured)) return configured;
-  if (requestTenantId > 1) {
-    if (req) {
-      const proto = String(req.headers?.["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
-      const host = String(req.headers?.["x-forwarded-host"] || (typeof req.get === "function" ? req.get("host") : req.headers?.host) || "").split(",")[0].trim();
-      if (host) return `${proto}://${host}`;
-    }
-    try {
-      const db = require("../db");
-      const row = await db.query("SELECT slug FROM tenants WHERE id=$1 LIMIT 1", [requestTenantId]);
-      const slug = String(row.rows?.[0]?.slug || "").trim();
-      if (slug) {
-        const { resolveBaseDomain } = require("../middleware/tenantResolver");
-        const baseDomain = resolveBaseDomain(req);
-        if (baseDomain && baseDomain !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(baseDomain)) {
-          return `https://${slug}.${baseDomain}`;
-        }
-      }
-    } catch (_) {
-      // No slug/base domain resolvable: no link rather than a wrong-host one.
-    }
-    return "";
-  }
   const envConfigured = String(
-    process.env.PUBLIC_BASE_URL ||
     process.env.APP_BASE_URL ||
+    process.env.PUBLIC_APP_URL ||
+    process.env.PUBLIC_BASE_URL ||
     process.env.BASE_URL ||
     process.env.APP_URL ||
     ""
@@ -141,8 +116,9 @@ async function resolvePublicBaseUrl(req) {
 // (no DB read), so building the link never delays a payment response.
 function resolvePublicBaseUrlSync(req) {
   const configured = String(
-    process.env.PUBLIC_BASE_URL ||
     process.env.APP_BASE_URL ||
+    process.env.PUBLIC_APP_URL ||
+    process.env.PUBLIC_BASE_URL ||
     process.env.BASE_URL ||
     process.env.APP_URL ||
     ""

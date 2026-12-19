@@ -79,27 +79,25 @@ test("PGW registry resolves dynamic base URLs, encrypts/decrypts secrets, and ma
   assert.equal(urls.ipn, "https://pay.isp-example.net/api/pgw/callback/sslcommerz/ipn?tran_id=PGW-101");
 });
 
-test("PGW resolveBaseUrl prefers the requesting tenant host over the global root PUBLIC_BASE_URL", () => {
-  const prev = process.env.PUBLIC_BASE_URL;
+test("PGW resolveBaseUrl uses canonical APP_BASE_URL / PUBLIC_BASE_URL without subdomain prefixes", () => {
+  const prevApp = process.env.APP_BASE_URL;
+  const prevPub = process.env.PUBLIC_BASE_URL;
+  process.env.APP_BASE_URL = "https://isp.faznetwork.com";
   process.env.PUBLIC_BASE_URL = "https://faznetwork.com";
   try {
     const tenantReq = {
       protocol: "https",
-      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "ridingisp.faznetwork.com" },
+      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "isp.faznetwork.com" },
       tenantId: 2
     };
-    assert.equal(pgw.resolveBaseUrl(tenantReq, {}), "https://ridingisp.faznetwork.com");
+    assert.equal(pgw.resolveBaseUrl(tenantReq, {}), "https://isp.faznetwork.com");
     const urls = pgw.buildCallbackUrls(pgw.resolveBaseUrl(tenantReq, {}), "bkash_tokenized", "PGW-T2-9");
-    assert.equal(urls.success, "https://ridingisp.faznetwork.com/api/pgw/callback/bkash_tokenized/success?tran_id=PGW-T2-9");
-    const rootReq = {
-      protocol: "https",
-      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "faznetwork.com" },
-      tenantId: 1
-    };
-    assert.equal(pgw.resolveBaseUrl(rootReq, {}), "https://faznetwork.com");
+    assert.equal(urls.success, "https://isp.faznetwork.com/api/pgw/callback/bkash_tokenized/success?tran_id=PGW-T2-9");
   } finally {
-    if (prev === undefined) delete process.env.PUBLIC_BASE_URL;
-    else process.env.PUBLIC_BASE_URL = prev;
+    if (prevApp === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = prevApp;
+    if (prevPub === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = prevPub;
   }
 });
 

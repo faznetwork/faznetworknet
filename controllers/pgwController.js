@@ -1027,13 +1027,16 @@ async function handleCallback(req, res) {
       return res.redirect(303, "/payment?pgw_status=failed&reason=session_not_found");
     }
 
-    const sessionTenantId = Number(session.tenant_id);
-    const callbackWork = { session, provider, providerId, outcome, isIpn, callbackParams };
-    if (Number.isSafeInteger(sessionTenantId) && sessionTenantId >= 1) {
-      return await tenantContext.runWithTenant(sessionTenantId, () =>
-        handleCallbackForSession(req, res, callbackWork));
+    const sessionTenantId = tenantContext.parseValidTenantId(session.tenant_id);
+    if (!sessionTenantId) {
+      if (isIpn) {
+        return res.status(400).json({ success: false, message: "Checkout session is missing a valid tenant." });
+      }
+      return res.redirect(303, "/payment?pgw_status=failed&reason=invalid_tenant");
     }
-    return await handleCallbackForSession(req, res, callbackWork);
+    const callbackWork = { session, provider, providerId, outcome, isIpn, callbackParams };
+    return await tenantContext.runWithTenant(sessionTenantId, () =>
+      handleCallbackForSession(req, res, callbackWork));
   } catch (err) {
     console.error(`[PGW:${providerId}:${outcome}] Callback handling error:`, err?.message || err);
     if (isIpn) {

@@ -57,8 +57,22 @@ app.use(helmet({
   referrerPolicy:{policy:"strict-origin-when-cross-origin"}
 }));
 const ALLOWED_CORS_ORIGINS=new Set(
-  [process.env.BASE_URL,process.env.APP_URL,...String(process.env.CORS_ALLOWED_ORIGINS||"").split(","),"https://faznetwork.com","https://www.faznetwork.com"]
-    .map(v=>String(v||"").trim().replace(/\/+$/,""))
+  [
+    process.env.APP_BASE_URL,
+    process.env.PUBLIC_APP_URL,
+    process.env.PUBLIC_BASE_URL,
+    process.env.BASE_URL,
+    process.env.APP_URL,
+    ...String(process.env.CORS_ALLOWED_ORIGINS||"").split(","),
+    "https://isp.faznetwork.com",
+    "https://faznetwork.com",
+    "https://www.faznetwork.com"
+  ]
+    .map(v=>{
+      const s=String(v||"").trim().replace(/\/+$/,"");
+      if(!s)return "";
+      try{ return new URL(s).origin; }catch(_){ return s; }
+    })
     .filter(Boolean)
 );
 function isAllowedCorsOrigin(origin){

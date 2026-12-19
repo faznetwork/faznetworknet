@@ -23,8 +23,18 @@
     <% } %>
     <div>
       <label class="mb-2 block text-sm font-bold text-slate-700">Username or Email</label>
-      <input name="username" autocomplete="username" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
+      <input name="username" autocomplete="username" value="<%= typeof username !== 'undefined' ? username : '' %>" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
     </div>
+    <% if (typeof tenants !== 'undefined' && Array.isArray(tenants) && tenants.length > 1) { %>
+    <div>
+      <label class="mb-2 block text-sm font-bold text-slate-700">Select ISP Workspace</label>
+      <select name="tenant_id" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500">
+        <% tenants.forEach(function (t) { %>
+          <option value="<%= t.id %>"><%= t.name %></option>
+        <% }); %>
+      </select>
+    </div>
+    <% } %>
     <div>
       <label class="mb-2 block text-sm font-bold text-slate-700">Password</label>
       <input name="password" type="password" autocomplete="current-password" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />

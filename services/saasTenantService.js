@@ -93,34 +93,52 @@ function hashToken(token) {
   return crypto.createHash("sha256").update(String(token || "")).digest("hex");
 }
 
-function buildTenantBaseUrl({ slug, req }) {
-  // The tenant's canonical public origin: https://<slug>.<baseDomain>.
-  // Seeded into tenant_settings.public_base_url at creation so callbacks
-  // and public links default to the tenant's own subdomain. Empty when no
-  // base domain can be resolved (local dev): callers fall back to the
-  // request host instead of seeding a wrong origin.
-  const baseDomain = resolveBaseDomain(req);
-  if (!baseDomain || baseDomain === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(baseDomain)) return "";
-  const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https")
-    .split(",")[0]
-    .trim();
-  const safeProto = proto === "http" ? "http" : "https";
-  return `${safeProto}://${slug}.${baseDomain}`;
+function generateInternalSlug(name) {
+  const base = String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  const suffix = crypto.randomBytes(3).toString("hex");
+  const candidate = base && base.length >= 2 && !RESERVED_SLUGS.has(base)
+    ? `${base}-${suffix}`
+    : `isp-${suffix}`;
+  return candidate.slice(0, 50);
 }
 
-function buildTenantInviteUrl({ slug, token, req }) {
-  const baseDomain = resolveBaseDomain(req);
-  const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https")
-    .split(",")[0]
-    .trim();
-  const safeProto = proto === "http" ? "http" : "https";
-  if (baseDomain && baseDomain !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(baseDomain)) {
-    return `${safeProto}://${slug}.${baseDomain}/accept-tenant-invite?token=${encodeURIComponent(token)}`;
+function resolveSharedAppBaseUrl(req = null) {
+  const configured = String(
+    process.env.APP_BASE_URL ||
+    process.env.PUBLIC_APP_URL ||
+    process.env.PUBLIC_BASE_URL ||
+    process.env.BASE_URL ||
+    process.env.APP_URL ||
+    ""
+  ).trim().replace(/\/+$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
   }
-  const host = String(req?.headers?.["x-forwarded-host"] || req?.headers?.host || "localhost:3000")
+  const host = String(req?.headers?.["x-forwarded-host"] || req?.headers?.host || "")
     .split(",")[0]
     .trim();
-  return `${safeProto}://${host}/accept-tenant-invite?token=${encodeURIComponent(token)}`;
+  if (host) {
+    const proto = String(req?.headers?.["x-forwarded-proto"] || req?.protocol || "https")
+      .split(",")[0]
+      .trim();
+    const safeProto = proto === "http" ? "http" : "https";
+    return `${safeProto}://${host}`;
+  }
+  return "https://isp.faznetwork.com";
+}
+
+function buildTenantBaseUrl({ req } = {}) {
+  return resolveSharedAppBaseUrl(req);
+}
+
+function buildTenantInviteUrl({ token, req }) {
+  const baseUrl = resolveSharedAppBaseUrl(req);
+  return `${baseUrl}/accept-tenant-invite?token=${encodeURIComponent(token)}`;
 }
 
 async function sendTenantInvitationEmail({ tenant, inviteUrl, expiresAt, emailSvc = emailService }) {
@@ -191,7 +209,8 @@ async function createAndInviteTenant(input = {}, req = null, deps = {}) {
       code: "INVALID_NAME"
     });
   }
-  const slug = normalizeSlug(input.slug || input.subdomain);
+  const rawSlug = String(input.slug || input.subdomain || "").trim();
+  const slug = rawSlug ? normalizeSlug(rawSlug) : generateInternalSlug(name);
   const ownerEmail = normalizeEmail(input.owner_email || input.ownerEmail);
   const customDomain = normalizeCustomDomain(input.custom_domain || input.customDomain);
   const planIdRaw = input.plan_id ?? input.planId;

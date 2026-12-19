@@ -13,58 +13,58 @@ const { runTenantExpiration } = require("../jobs/tenantExpirationCron");
 const appSettings = require("../services/appSettings");
 const db = require("../db");
 
-test("host classification resolves root, subdomain, reserved hosts, and custom domains dynamically", () => {
-  assert.equal(classifyHost("faznetwork.com", "faznetwork.com").kind, "root");
-  assert.equal(classifyHost("www.faznetwork.com", "faznetwork.com").kind, "root");
-  assert.equal(classifyHost("api.faznetwork.com", "faznetwork.com").kind, "root");
+test("host classification resolves isp_site, shared saas_app, dev hosts, and fails closed on arbitrary subdomains", () => {
+  const root1 = classifyHost("faznetwork.com", "faznetwork.com");
+  assert.equal(root1.kind, "root");
+  assert.equal(root1.hostMode, "isp_site");
+  assert.equal(classifyHost("www.faznetwork.com", "faznetwork.com").hostMode, "isp_site");
+  assert.equal(classifyHost("api.faznetwork.com", "faznetwork.com").hostMode, "isp_site");
+
+  const saasHost = classifyHost("isp.faznetwork.com", "faznetwork.com");
+  assert.equal(saasHost.kind, "saas_app");
+  assert.equal(saasHost.hostMode, "saas_app");
+
   assert.equal(classifyHost("localhost:3000", "faznetwork.com").kind, "root");
   assert.equal(classifyHost("faznetwork.onrender.com", "faznetwork.com").kind, "root");
 
   const sub = classifyHost("speednet.faznetwork.com", "faznetwork.com");
-  assert.equal(sub.kind, "subdomain");
-  assert.equal(sub.subdomain, "speednet");
+  assert.equal(sub.kind, "disabled_subdomain");
 
   const custom = classifyHost("billing.alpha-isp.net", "faznetwork.com");
-  assert.equal(custom.kind, "custom_domain");
-  assert.equal(custom.customDomain, "billing.alpha-isp.net");
+  assert.equal(custom.kind, "disabled_subdomain");
 });
 
-test("tenantResolver blocks unknown, suspended, and expired tenants while allowing invite bootstrap", async () => {
+test("tenantResolver enforces session-authoritative tenant_id on isp.faznetwork.com and blocks unknown subdomains (404)", async () => {
   invalidateTenantCache();
   const futureDate = new Date(Date.now() + 10 * 86400 * 1000).toISOString();
   const pastDate = new Date(Date.now() - 10 * 86400 * 1000).toISOString();
   const graceDate = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
 
-  const tenantsBySlug = {
-    activeisp: { id: 2, slug: "activeisp", name: "Active ISP", is_root: false, status: "active", expires_at: futureDate },
-    suspendedisp: { id: 3, slug: "suspendedisp", name: "Suspended ISP", is_root: false, status: "suspended", expires_at: futureDate },
-    expiredisp: { id: 4, slug: "expiredisp", name: "Expired ISP", is_root: false, status: "active", expires_at: pastDate },
-    graceisp: { id: 6, slug: "graceisp", name: "Grace ISP", is_root: false, status: "active", expires_at: graceDate },
-    lateisp: { id: 7, slug: "lateisp", name: "Late ISP", is_root: false, status: "suspended", expires_at: pastDate },
-    pendingisp: { id: 5, slug: "pendingisp", name: "Pending ISP", is_root: false, status: "pending_invite", expires_at: futureDate }
+  const tenantsById = {
+    1: { id: 1, slug: "default", name: "Root", is_root: true, status: "active" },
+    2: { id: 2, slug: "activeisp", name: "Active ISP", is_root: false, status: "active", expires_at: futureDate },
+    3: { id: 3, slug: "suspendedisp", name: "Suspended ISP", is_root: false, status: "suspended", expires_at: futureDate },
+    4: { id: 4, slug: "expiredisp", name: "Expired ISP", is_root: false, status: "active", expires_at: pastDate },
+    6: { id: 6, slug: "graceisp", name: "Grace ISP", is_root: false, status: "active", expires_at: graceDate },
+    7: { id: 7, slug: "lateisp", name: "Late ISP", is_root: false, status: "suspended", expires_at: pastDate },
+    5: { id: 5, slug: "pendingisp", name: "Pending ISP", is_root: false, status: "pending_invite", expires_at: futureDate }
   };
 
   const fakeDb = {
     async query(sql, params = []) {
-      if (sql.includes("LOWER(subdomain)")) {
-        const t = tenantsBySlug[String(params[0]).toLowerCase()];
+      if (sql.includes("WHERE id = $1")) {
+        const t = tenantsById[Number(params[0])];
         return { rows: t ? [t] : [] };
       }
-      if (sql.includes("LOWER(custom_domain)")) {
-        if (String(params[0]).toLowerCase() === "billing.customisp.net") {
-          return { rows: [tenantsBySlug.activeisp] };
-        }
-        return { rows: [] };
-      }
-      return { rows: [{ id: 1, slug: "default", name: "Root", is_root: true, status: "active" }] };
+      return { rows: [tenantsById[1]] };
     }
   };
 
-  const mw = createTenantResolver({ db: fakeDb, baseDomain: "example-isp.com" });
+  const mw = createTenantResolver({ db: fakeDb, baseDomain: "faznetwork.com" });
 
-  function runMiddleware(host, path = "/admin") {
+  function runMiddleware(host, path = "/admin", session = null) {
     return new Promise((resolve) => {
-      const req = { headers: { host, accept: "application/json" }, path, originalUrl: path };
+      const req = { headers: { host, accept: "application/json" }, path, originalUrl: path, session: session || {} };
       const res = {
         locals: {},
         statusCode: 200,
@@ -79,46 +79,50 @@ test("tenantResolver blocks unknown, suspended, and expired tenants while allowi
     });
   }
 
-  const okActive = await runMiddleware("activeisp.example-isp.com", "/admin");
+  // Shared SaaS host resolves cleanly and keeps authenticated session tenant_id=2
+  const okSaasAnon = await runMiddleware("isp.faznetwork.com", "/login");
+  assert.equal(okSaasAnon.nextCalled, true);
+  assert.equal(okSaasAnon.req.hostMode, "saas_app");
+
+  const okActive = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 2 });
   assert.equal(okActive.nextCalled, true);
   assert.equal(okActive.req.tenantId, 2);
   assert.equal(okActive.ctxTenantId, 2);
 
-  const okCustom = await runMiddleware("billing.customisp.net", "/admin");
-  assert.equal(okCustom.nextCalled, true);
-  assert.equal(okCustom.req.tenantId, 2);
-
-  const unknownRes = await runMiddleware("ghost.example-isp.com", "/admin");
+  // Arbitrary subdomains and custom domains fail closed (404)
+  const unknownRes = await runMiddleware("ghost.faznetwork.com", "/admin");
   assert.equal(unknownRes.nextCalled, false);
   assert.equal(unknownRes.res.statusCode, 404);
   assert.equal(unknownRes.res.body.code, "TENANT_NOT_FOUND");
 
-  const suspendedRes = await runMiddleware("suspendedisp.example-isp.com", "/admin");
+  const customRes = await runMiddleware("billing.customisp.net", "/admin");
+  assert.equal(customRes.nextCalled, false);
+  assert.equal(customRes.res.statusCode, 404);
+
+  const suspendedRes = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 3 });
   assert.equal(suspendedRes.nextCalled, false);
   assert.equal(suspendedRes.res.statusCode, 403);
   assert.equal(suspendedRes.res.body.code, "TENANT_SUSPENDED");
 
-  const expiredRes = await runMiddleware("expiredisp.example-isp.com", "/admin");
+  const expiredRes = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 4 });
   assert.equal(expiredRes.nextCalled, false);
   assert.equal(expiredRes.res.statusCode, 403);
   assert.equal(expiredRes.res.body.code, "TENANT_EXPIRED");
 
-  // PR3 grace: expired 2 days ago still has full access; suspended after
-  // grace can open Billing & Plan to pay, but nothing else.
-  const graceRes = await runMiddleware("graceisp.example-isp.com", "/admin");
+  const graceRes = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 6 });
   assert.equal(graceRes.nextCalled, true);
-  const lateBilling = await runMiddleware("lateisp.example-isp.com", "/admin/billing-plan");
+  const lateBilling = await runMiddleware("isp.faznetwork.com", "/admin/billing-plan", { isAdmin: true, tenantId: 7 });
   assert.equal(lateBilling.nextCalled, true);
-  const lateAdmin = await runMiddleware("lateisp.example-isp.com", "/admin");
+  const lateAdmin = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 7 });
   assert.equal(lateAdmin.nextCalled, false);
   assert.equal(lateAdmin.res.body.code, "TENANT_SUSPENDED");
 
-  const pendingBlocked = await runMiddleware("pendingisp.example-isp.com", "/admin");
+  const pendingBlocked = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 5 });
   assert.equal(pendingBlocked.nextCalled, false);
   assert.equal(pendingBlocked.res.statusCode, 403);
   assert.equal(pendingBlocked.res.body.code, "TENANT_PENDING_INVITE");
 
-  const pendingInviteAllowed = await runMiddleware("pendingisp.example-isp.com", "/accept-tenant-invite");
+  const pendingInviteAllowed = await runMiddleware("isp.faznetwork.com", "/accept-tenant-invite", { isAdmin: true, tenantId: 5 });
   assert.equal(pendingInviteAllowed.nextCalled, true);
   assert.equal(pendingInviteAllowed.req.tenantId, 5);
 });
@@ -126,15 +130,15 @@ test("tenantResolver blocks unknown, suspended, and expired tenants while allowi
 test("tenantResolver fails CLOSED on lookup error: 503, never an unscoped next()", async () => {
   invalidateTenantCache();
   const failingDb = {
-    async query(sql, params = []) {
-      if (sql.includes("LOWER(subdomain)")) throw new Error("connection refused");
+    async query(sql) {
+      if (sql.includes("WHERE id = $1")) throw new Error("connection refused");
       return { rows: [{ id: 1, slug: "default", name: "Root", is_root: true, status: "active" }] };
     }
   };
-  const mw = createTenantResolver({ db: failingDb, baseDomain: "example-isp.com" });
-  function runMiddleware(host, path) {
+  const mw = createTenantResolver({ db: failingDb, baseDomain: "faznetwork.com" });
+  function runMiddleware(host, path, session) {
     return new Promise((resolve) => {
-      const req = { headers: { host, accept: "application/json" }, path, originalUrl: path };
+      const req = { headers: { host, accept: "application/json" }, path, originalUrl: path, session: session || {} };
       const res = {
         locals: {},
         statusCode: 200,
@@ -146,13 +150,11 @@ test("tenantResolver fails CLOSED on lookup error: 503, never an unscoped next()
       mw(req, res, () => resolve({ nextCalled: true, req, res }));
     });
   }
-  // Tenant-scoped route: must NOT proceed without a resolved tenant.
-  const failed = await runMiddleware("failingisp.example-isp.com", "/admin");
+  const failed = await runMiddleware("isp.faznetwork.com", "/admin", { isAdmin: true, tenantId: 2 });
   assert.equal(failed.nextCalled, false);
   assert.equal(failed.res.statusCode, 503);
   assert.equal(failed.res.body.code, "TENANT_LOOKUP_FAILED");
-  // Static/health paths carry no tenant data and still pass through.
-  const health = await runMiddleware("failingisp.example-isp.com", "/healthz");
+  const health = await runMiddleware("isp.faznetwork.com", "/healthz", { isAdmin: true, tenantId: 2 });
   assert.equal(health.nextCalled, true);
 });
 
@@ -295,9 +297,9 @@ test("createAndInviteTenant sets 30-day default expiry, sends invite email, rese
   // callbacks and signed links resolve to this tenant's host, not root.
   const seededBase = state.settings.find((s) => s.key === "public_base_url");
   assert.ok(seededBase, "public_base_url must be seeded at tenant creation");
-  assert.equal(seededBase.value, "https://alphafiber.platform-saas.com");
+  assert.equal(seededBase.value, "https://platform-saas.com");
   assert.equal(created.tenant.status, "pending_invite");
-  assert.match(created.inviteUrl, /^https:\/\/alphafiber\.platform-saas\.com\/accept-tenant-invite\?token=/);
+  assert.match(created.inviteUrl, /^https:\/\/platform-saas\.com\/accept-tenant-invite\?token=/);
   const daysFromNow = (new Date(created.tenant.expires_at).getTime() - Date.now()) / 86400000;
   assert.ok(daysFromNow > 29 && daysFromNow <= 31, "Default validity should be ~30 days");
 
@@ -665,4 +667,97 @@ test("SaaS Pricing placements are guarded by isRootTenant on every public page",
     assert.ok(en[key], "en.json missing " + key);
     assert.ok(bn[key], "bn.json missing " + key);
   }
+});
+
+test("createAndInviteTenant auto-generates slug when omitted and uses canonical APP_BASE_URL", async (t) => {
+  const prevAppBase = process.env.APP_BASE_URL;
+  process.env.APP_BASE_URL = "https://isp.faznetwork.com";
+  t.after(() => {
+    if (prevAppBase === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = prevAppBase;
+  });
+  const fakeDb = {
+    async withTransaction(fn) {
+      return fn({
+        async query(sql, params) {
+          if (sql.includes("INSERT INTO tenants")) {
+            return { rows: [{ id: 12, slug: params[0], name: params[1], owner_email: params[2], plan_name: params[5], max_customers: params[7], max_routers: params[8], expires_at: params[10], status: "pending_invite" }] };
+          }
+          return { rows: [] };
+        }
+      });
+    }
+  };
+  const out = await saasTenantService.createAndInviteTenant(
+    { name: "Metro Fiber", owner_email: "owner@metrofiber.example" },
+    null,
+    { db: fakeDb, emailService: { sendEmail: async () => ({ success: true }) } }
+  );
+  assert.match(out.tenant.slug, /^metro-fiber-[a-f0-9]{6}$/);
+  assert.match(out.inviteUrl, /^https:\/\/isp\.faznetwork\.com\/accept-tenant-invite\?token=/);
+});
+
+test("shared saas_app login returns 409 disambiguation when username/phone collides across tenants", async (t) => {
+  const prevSecret = process.env.CUSTOMER_SESSION_SECRET;
+  process.env.CUSTOMER_SESSION_SECRET = "test-customer-secret";
+  delete require.cache[require.resolve("../controllers/customerSelfCareController")];
+  t.after(() => {
+    if (prevSecret === undefined) delete process.env.CUSTOMER_SESSION_SECRET;
+    else process.env.CUSTOMER_SESSION_SECRET = prevSecret;
+    delete require.cache[require.resolve("../controllers/customerSelfCareController")];
+  });
+  const rbacAuth = require("../controllers/rbacAuthController");
+  const selfCare = require("../controllers/customerSelfCareController");
+  t.mock.method(db, "query", async (sql) => {
+    if (String(sql).includes("FROM admin_users u")) {
+      return {
+        rows: [
+          { id: 1, username: "ops", tenant_id: 1, tenant_name: "Root ISP", status: "active", password_hash: "x" },
+          { id: 2, username: "ops", tenant_id: 2, tenant_name: "Alpha ISP", status: "active", password_hash: "y" }
+        ]
+      };
+    }
+    if (String(sql).includes("FROM customers c")) {
+      return {
+        rows: [
+          { id: 10, username: "rahim", tenant_id: 1, tenant_name: "Root ISP" },
+          { id: 20, username: "rahim", tenant_id: 3, tenant_name: "Beta ISP" }
+        ]
+      };
+    }
+    return { rows: [] };
+  });
+
+  const adminRes = {
+    statusCode: 200,
+    body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+    render(v, d) { this.body = { v, d }; return this; }
+  };
+  await rbacAuth.login({
+    hostMode: "saas_app",
+    tenantId: 1,
+    headers: { accept: "application/json" },
+    body: { username: "ops", password: "secret" }
+  }, adminRes);
+  assert.equal(adminRes.statusCode, 409);
+  assert.equal(adminRes.body.requires_tenant_selection, true);
+  assert.equal(adminRes.body.tenants.length, 2);
+
+  const custRes = {
+    statusCode: 200,
+    body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; }
+  };
+  await selfCare.login({
+    hostMode: "saas_app",
+    tenantId: 1,
+    ip: "127.0.0.1",
+    body: { type: "pppoe", identifier: "rahim", password: "secret" }
+  }, custRes);
+  assert.equal(custRes.statusCode, 409);
+  assert.equal(custRes.body.requires_tenant_selection, true);
+  assert.equal(custRes.body.tenants.length, 2);
 });

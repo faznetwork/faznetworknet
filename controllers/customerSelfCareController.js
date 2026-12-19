@@ -53,29 +53,57 @@ async function login(req,res){
   if(!["pppoe","hotspot"].includes(type))return res.status(400).json({success:false,message:"Choose PPPoE or Hotspot subscriber login."});
   if(!identifier||!password)return res.status(400).json({success:false,message:"Login details are required."});
   let subject="",name="",mobile="";
-  const activeTenantId=Number(req.tenantId||1);
+  const tenantContext=require("../services/tenantContext");
+  const explicitTenantId=tenantContext.parseValidTenantId(req.body?.tenant_id);
+  const activeTenantId=explicitTenantId||tenantContext.parseValidTenantId(req.tenantId||req.tenant?.id||tenantContext.getTenantContext()?.tenantId);
+  if(!activeTenantId)return res.status(400).json({success:false,message:"Valid tenant context is required."});
+  let resolvedTenantId=activeTenantId;
+  const useSharedLookup=req.hostMode==="saas_app"&&!explicitTenantId;
   if(type==="hotspot"){
    const p=phone(identifier);if(!validPhone(p)||password!==p)return res.status(401).json({success:false,message:"Enter the registered 11-digit mobile number as the Hotspot self-care password."});
-   // Explicit tenant filter + post-check, mirroring the PPPoE branch below:
-   // the voucher lookup must never rely solely on ALS rewriting.
-   const q=await db.query("SELECT * FROM hotspot_vouchers WHERE tenant_id=$2 AND REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p,activeTenantId]);
-   const now=Date.now(),account=(q.rows||[]).find(row=>["pending_claim","active","unused"].includes(String(row.status||"").toLowerCase())&&!(row.expires_at&&new Date(row.expires_at).getTime()<=now));
-   if(!account||Number(account.tenant_id)!==activeTenantId||!(await passwordMatches(p,account.password)))return res.status(401).json({success:false,message:"No pending or active Hotspot account matches this phone number."});
-   // Use phone as the stable self-care subject because RouterOS username becomes the MAC on first login.
+   let rows=[];
+   if(useSharedLookup){
+    const q=await tenantContext.runUnscoped(()=>db.query("SELECT v.*, COALESCE(t.name,'Default ISP') AS tenant_name FROM hotspot_vouchers v LEFT JOIN tenants t ON t.id=v.tenant_id WHERE REGEXP_REPLACE(COALESCE(v.phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) AND (t.id IS NULL OR t.is_root=TRUE OR t.status IN ('active','trial')) ORDER BY v.id DESC LIMIT 20",[p]));
+    rows=q.rows||[];
+   }else{
+    const q=await db.query("SELECT * FROM hotspot_vouchers WHERE tenant_id=$2 AND REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g') IN ($1,'880'||substring($1 from 2)) ORDER BY id DESC LIMIT 20",[p,resolvedTenantId]);
+    rows=q.rows||[];
+   }
+   const now=Date.now(),eligible=rows.filter(row=>["pending_claim","active","unused"].includes(String(row.status||"").toLowerCase())&&!(row.expires_at&&new Date(row.expires_at).getTime()<=now));
+   if(useSharedLookup){
+    const distinct=[],seen=new Set();
+    for(const r of eligible){const tid=Number(r.tenant_id);if(!seen.has(tid)){seen.add(tid);distinct.push({id:tid,name:r.tenant_name||`Tenant ${tid}`});}}
+    if(distinct.length>1)return res.status(409).json({success:false,requires_tenant_selection:true,tenants:distinct,message:"Multiple ISP accounts match this phone number. Please select your ISP."});
+   }
+   const account=eligible[0]||null;
+   if(useSharedLookup&&account)resolvedTenantId=Number(account.tenant_id);
+   if(!account||Number(account.tenant_id)!==resolvedTenantId||!(await passwordMatches(p,account.password)))return res.status(401).json({success:false,message:"No pending or active Hotspot account matches this phone number."});
    subject=p;name=p;mobile=p;
   }else{
-   const p=phone(identifier),q=activeTenantId>1
-    ? await db.query("SELECT * FROM customers WHERE tenant_id=$3 AND (LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) LIMIT 1",[identifier,p,activeTenantId])
-    : await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2)) LIMIT 1",[identifier,p]);
-   const c=q.rows[0]||null,username=c?.username||identifier;
-   if(activeTenantId>1&&(!c||Number(c.tenant_id)!==activeTenantId))return res.status(401).json({success:false,message:"Invalid PPPoE username/phone or password."});
-   const ures=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]),u=ures.rows[0]||null;
+   const p=phone(identifier);
+   let c=null;
+   if(useSharedLookup){
+    const q=await tenantContext.runUnscoped(()=>db.query("SELECT c.*, COALESCE(t.name,'Default ISP') AS tenant_name FROM customers c LEFT JOIN tenants t ON t.id=c.tenant_id WHERE (LOWER(c.username)=LOWER($1) OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) AND (t.id IS NULL OR t.is_root=TRUE OR t.status IN ('active','trial')) ORDER BY c.tenant_id ASC, c.id ASC",[identifier,p]));
+    const rows=q.rows||[],distinct=[],seen=new Set();
+    for(const r of rows){const tid=Number(r.tenant_id);if(!seen.has(tid)){seen.add(tid);distinct.push({id:tid,name:r.tenant_name||`Tenant ${tid}`});}}
+    if(distinct.length>1)return res.status(409).json({success:false,requires_tenant_selection:true,tenants:distinct,message:"Multiple ISP accounts match this username or phone. Please select your ISP."});
+    c=rows[0]||null;
+    if(c)resolvedTenantId=Number(c.tenant_id);
+   }else{
+    const q=resolvedTenantId>1
+     ? await db.query("SELECT * FROM customers WHERE tenant_id=$3 AND (LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) LIMIT 1",[identifier,p,resolvedTenantId])
+     : await db.query("SELECT * FROM customers WHERE tenant_id=1 AND (LOWER(username)=LOWER($1) OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN ($2, '880'||substring($2 from 2))) LIMIT 1",[identifier,p]);
+    c=q.rows[0]||null;
+   }
+   const username=c?.username||identifier;
+   if(!c||Number(c.tenant_id)!==resolvedTenantId)return res.status(401).json({success:false,message:"Invalid PPPoE username/phone or password."});
+   const ures=await tenantContext.runWithTenant(resolvedTenantId,()=>db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username])),u=ures.rows[0]||null;
    let ok=await passwordMatches(password,c?.password)||await passwordMatches(password,u?.password);
    if(!ok){try{const s=await mikrotikService.getPppoeSecret(username);ok=await passwordMatches(password,s?.password)}catch(_){}}
    if(!ok)return res.status(401).json({success:false,message:"Invalid PPPoE username/phone or password."});
    subject=clean(c?.username||u?.username||username,100);name=clean(c?.full_name||subject,200);mobile=clean(c?.phone||u?.phone,40);
   }
-  setCookie(res,issueToken({sub:subject,type,name,phone:mobile,tenantId:Number(req.tenantId||1)}));return res.json({success:true,type,redirect:"/customer/dashboard"});
+  setCookie(res,issueToken({sub:subject,type,name,phone:mobile,tenantId:resolvedTenantId}));return res.json({success:true,type,redirect:"/customer/dashboard"});
  }catch(e){console.error("[Customer self-care login]",e);return res.status(503).json({success:false,message:"Customer login is temporarily unavailable."});}
 }
 function logout(req,res){clearCookie(res);return res.json({success:true});}

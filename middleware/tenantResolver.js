@@ -43,28 +43,41 @@ function isIpAddress(host) {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 }
 
+function resolveSharedAppHosts() {
+  const hosts = new Set(["isp.faznetwork.com"]);
+  for (const raw of [process.env.APP_BASE_URL, process.env.PUBLIC_APP_URL]) {
+    const val = String(raw || "").trim();
+    if (!val) continue;
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(val) ? val : `https://${val}`);
+      const h = parsed.hostname.toLowerCase();
+      if (h && h !== "faznetwork.com" && h !== "www.faznetwork.com") {
+        hosts.add(h);
+      }
+    } catch (_) {}
+  }
+  return hosts;
+}
+
 function classifyHost(hostname, baseDomain) {
   const cleanHost = stripPort(hostname);
   if (!cleanHost || cleanHost === "localhost" || isIpAddress(cleanHost) || cleanHost.endsWith(".onrender.com")) {
-    return { kind: "root", host: cleanHost };
+    return { kind: "root", hostMode: "saas_app", host: cleanHost };
+  }
+  if (resolveSharedAppHosts().has(cleanHost)) {
+    return { kind: "saas_app", hostMode: "saas_app", host: cleanHost };
   }
   const cleanBase = String(baseDomain || "").trim().toLowerCase().replace(/^www\./, "");
-  if (cleanBase) {
-    if (cleanHost === cleanBase || cleanHost === `www.${cleanBase}` || cleanHost === `api.${cleanBase}`) {
-      return { kind: "root", host: cleanHost };
-    }
-    const suffix = `.${cleanBase}`;
-    if (cleanHost.endsWith(suffix)) {
-      const prefix = cleanHost.slice(0, -suffix.length);
-      if (!prefix || RESERVED_SUBDOMAINS.has(prefix)) {
-        return { kind: "root", host: cleanHost };
-      }
-      if (!prefix.includes(".")) {
-        return { kind: "subdomain", subdomain: prefix, host: cleanHost };
-      }
-    }
+  if (
+    cleanHost === "faznetwork.com" ||
+    cleanHost === "www.faznetwork.com" ||
+    cleanHost === "api.faznetwork.com" ||
+    (cleanBase && (cleanHost === cleanBase || cleanHost === `www.${cleanBase}` || cleanHost === `api.${cleanBase}`))
+  ) {
+    return { kind: "root", hostMode: "isp_site", host: cleanHost };
   }
-  return { kind: "custom_domain", customDomain: cleanHost, host: cleanHost };
+  // Per-tenant subdomain and custom_domain resolution is disabled; unknown hosts fail closed (404).
+  return { kind: "disabled_subdomain", hostMode: "unknown", host: cleanHost };
 }
 
 function isStaticOrHealthPath(reqPath) {
@@ -86,36 +99,20 @@ function isInviteBootstrapPath(reqPath) {
 }
 
 async function lookupTenantByClassification(classification, dbModule = db) {
-  const cacheKey =
-    classification.kind === "root"
-      ? "root"
-      : classification.kind === "subdomain"
-        ? `sub:${classification.subdomain}`
-        : `dom:${classification.customDomain}`;
+  if (classification.kind === "disabled_subdomain") {
+    return null;
+  }
+  const cacheKey = classification.kind === "saas_app" ? "saas_app_root" : "root";
   const hit = tenantLookupCache.get(cacheKey);
   if (hit && Date.now() < hit.expiresAt) return hit.tenant;
 
   let tenant = null;
   try {
-    if (classification.kind === "root") {
-      const r = await dbModule.query("SELECT * FROM tenants WHERE is_root = TRUE OR id = 1 ORDER BY is_root DESC, id ASC LIMIT 1");
-      tenant = r.rows?.[0] || { id: 1, slug: "default", name: "FAZ NETWORK", is_root: true, status: "active" };
-    } else if (classification.kind === "subdomain") {
-      const r = await dbModule.query(
-        "SELECT * FROM tenants WHERE LOWER(subdomain) = LOWER($1) OR LOWER(slug) = LOWER($1) LIMIT 1",
-        [classification.subdomain]
-      );
-      tenant = r.rows?.[0] || null;
-    } else if (classification.kind === "custom_domain") {
-      const r = await dbModule.query(
-        "SELECT * FROM tenants WHERE LOWER(custom_domain) = LOWER($1) LIMIT 1",
-        [classification.customDomain]
-      );
-      tenant = r.rows?.[0] || null;
-    }
+    const r = await dbModule.query("SELECT * FROM tenants WHERE is_root = TRUE OR id = 1 ORDER BY is_root DESC, id ASC LIMIT 1");
+    tenant = r.rows?.[0] || { id: 1, slug: "default", name: "FAZ NETWORK", is_root: true, status: "active" };
   } catch (error) {
     // Graceful fallback before schema init completes on fresh boot
-    if (classification.kind === "root") {
+    if (classification.kind === "root" || classification.kind === "saas_app") {
       return { id: 1, slug: "default", name: "FAZ NETWORK", is_root: true, status: "active" };
     }
     throw error;
@@ -123,6 +120,46 @@ async function lookupTenantByClassification(classification, dbModule = db) {
 
   tenantLookupCache.set(cacheKey, { tenant, expiresAt: Date.now() + TENANT_CACHE_TTL_MS });
   return tenant;
+}
+
+async function lookupTenantById(tenantId, dbModule = db) {
+  const id = tenantContext.parseValidTenantId(tenantId);
+  if (!id) return null;
+  const cacheKey = `id:${id}`;
+  const hit = tenantLookupCache.get(cacheKey);
+  if (hit && Date.now() < hit.expiresAt) return hit.tenant;
+  const r = await dbModule.query("SELECT * FROM tenants WHERE id = $1 LIMIT 1", [id]);
+  const tenant = r.rows?.[0] || null;
+  if (tenant) {
+    tenantLookupCache.set(cacheKey, { tenant, expiresAt: Date.now() + TENANT_CACHE_TTL_MS });
+  }
+  return tenant;
+}
+
+function readAuthenticatedCustomerTenantId(req) {
+  try {
+    const rawCookie = String(req.headers?.cookie || "")
+      .split(";")
+      .map(x => x.trim())
+      .find(x => x.startsWith("faz_customer_session="));
+    if (!rawCookie) return null;
+    const token = decodeURIComponent(rawCookie.slice("faz_customer_session=".length));
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const rootSecret = String(process.env.CUSTOMER_SESSION_SECRET || "").trim();
+    if (!rootSecret) return null;
+    const crypto = require("crypto");
+    const derivedKey = crypto.createHmac("sha256", rootSecret).update("faznetwork:customer-self-care:session-v1").digest("hex");
+    const expected = crypto.createHmac("sha256", derivedKey).update(parts[0] + "." + parts[1]).digest("base64url");
+    if (parts[2].length !== expected.length || !crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expected))) {
+      return null;
+    }
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    if (!payload.sub || Number(payload.exp) <= Math.floor(Date.now() / 1000)) return null;
+    return tenantContext.parseValidTenantId(payload.tenantId);
+  } catch (_) {
+    return null;
+  }
 }
 
 function invalidateTenantCache() {
@@ -154,10 +191,28 @@ function createTenantResolver(options = {}) {
     const rawHost = req.headers?.["x-forwarded-host"] || req.headers?.host || "";
     const baseDomain = options.baseDomain !== undefined ? options.baseDomain : resolveBaseDomain(req);
     const classification = classifyHost(rawHost, baseDomain);
+    req.hostMode = classification.hostMode || "isp_site";
+    res.locals.hostMode = req.hostMode;
+
+    // Session-authoritative tenant_id on shared SaaS host (and whenever authenticated):
+    // never overwrite or shadow an authenticated user's tenant_id with root tenant 1.
+    const sessionAuthTenantId = (req.session?.isAdmin === true || req.session?.auth?.isReseller === true)
+      ? tenantContext.parseValidTenantId(req.session?.tenantId)
+      : null;
+    const customerCookieTenantId = !sessionAuthTenantId && (String(req.path || "").startsWith("/customer") || String(req.path || "").startsWith("/api/customer"))
+      ? readAuthenticatedCustomerTenantId(req)
+      : null;
+    const authTenantId = sessionAuthTenantId || customerCookieTenantId;
 
     let tenant;
     try {
-      tenant = await lookupTenantByClassification(classification, dbModule);
+      if (classification.kind === "disabled_subdomain") {
+        tenant = null;
+      } else if (authTenantId) {
+        tenant = await lookupTenantById(authTenantId, dbModule);
+      } else {
+        tenant = await lookupTenantByClassification(classification, dbModule);
+      }
     } catch (error) {
       console.error("[TenantResolver] Lookup failed:", error?.message || error);
       // Fail CLOSED, never open: without a resolved tenant there is no ALS

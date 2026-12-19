@@ -5012,15 +5012,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 '<form id="saasCreateForm" class="row g-3" novalidate autocomplete="off">' +
                 '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasPlanSelect">Select SaaS Plan (Auto-fills Quotas)</label><select id="saasPlanSelect" class="form-select form-select-sm"><option value="">— Custom / Manual —</option></select></div>' +
                 '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasName">ISP / Company Name *</label><input id="saasName" class="form-control form-control-sm" maxlength="160" placeholder="SpeedNet ISP" required></div>' +
-                '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasSlug">Subdomain Slug *</label><div class="input-group input-group-sm"><input id="saasSlug" class="form-control" maxlength="50" placeholder="speednet" required><span id="saasBaseDomainSuffix" class="input-group-text">.domain</span></div></div>' +
                 '<div class="col-md-4"><label class="form-label small fw-semibold" for="saasEmail">Owner Email *</label><input id="saasEmail" type="email" class="form-control form-control-sm" maxlength="254" placeholder="owner@speednet.com" required></div>' +
                 '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasPlan">Plan Name</label><input id="saasPlan" class="form-control form-control-sm" maxlength="80" value="Standard"></div>' +
                 '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasFee">Monthly Fee (৳)</label><input id="saasFee" type="number" min="0" step="1" class="form-control form-control-sm" value="500"></div>' +
                 '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasMaxCustomers">Max Customers</label><input id="saasMaxCustomers" type="number" min="1" max="1000000" class="form-control form-control-sm" value="120"></div>' +
-                '<div class="col-md-1"><label class="form-label small fw-semibold" for="saasMaxRouters">Routers</label><input id="saasMaxRouters" type="number" min="1" max="500" class="form-control form-control-sm" value="5"></div>' +
-                '<div class="col-md-1"><label class="form-label small fw-semibold" for="saasValidityDays">Days</label><input id="saasValidityDays" type="number" min="1" max="3650" class="form-control form-control-sm" value="30"></div>' +
-                '<div class="col-md-6"><label class="form-label small fw-semibold" for="saasCustomDomain">Custom Domain (Optional)</label><input id="saasCustomDomain" class="form-control form-control-sm" maxlength="253" placeholder="billing.speednet.com"></div>' +
-                '<div class="col-md-6 d-flex align-items-end justify-content-end gap-2"><button type="button" id="saasCancelCreateBtn" class="btn btn-sm btn-outline-secondary">Cancel</button><button type="submit" id="saasSubmitCreateBtn" class="btn btn-sm btn-primary"><i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite</button></div>' +
+                '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasMaxRouters">Routers</label><input id="saasMaxRouters" type="number" min="1" max="500" class="form-control form-control-sm" value="5"></div>' +
+                '<div class="col-md-2"><label class="form-label small fw-semibold" for="saasValidityDays">Days</label><input id="saasValidityDays" type="number" min="1" max="3650" class="form-control form-control-sm" value="30"></div>' +
+                '<div class="col-md-2 d-flex align-items-end justify-content-end gap-2"><button type="button" id="saasCancelCreateBtn" class="btn btn-sm btn-outline-secondary">Cancel</button><button type="submit" id="saasSubmitCreateBtn" class="btn btn-sm btn-primary"><i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite</button></div>' +
                 '</form></div></div>' +
                 '<div class="card border-0 shadow-sm"><div class="card-body p-0 table-responsive">' +
                 '<table class="table table-hover align-middle mb-0 small"><thead class="table-light"><tr><th>ISP / Workspace</th><th>Domain</th><th>Owner</th><th>Plan &amp; Fee</th><th>Quotas</th><th>Validity</th><th>Status</th><th class="text-end">Actions</th></tr></thead>' +
@@ -5100,7 +5098,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 document.getElementById('saasCreateForm')?.reset();
                 document.getElementById('saasTenantFormTitle').textContent = 'Create & Invite New ISP Tenant';
                 document.getElementById('saasSubmitCreateBtn').innerHTML = '<i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite';
-                document.getElementById('saasSlug').disabled = false;
+                const slugEl = document.getElementById('saasSlug');
+                if (slugEl) slugEl.disabled = false;
                 document.getElementById('saasEmail').disabled = false;
                 document.getElementById('saasValidityDays').disabled = false;
                 populatePlanDropdown('');
@@ -5189,7 +5188,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     }
                     body.innerHTML = cachedTenants.map(t => {
                         const isRoot = Boolean(t.is_root);
-                        const domainText = isRoot ? (baseDomain || 'Root Domain') : (t.custom_domain || (baseDomain ? (t.slug + '.' + baseDomain) : t.slug));
+                        const domainText = isRoot ? (baseDomain || 'Root Domain') : (baseDomain || 'Shared SaaS');
                         const badgeCls = t.status === 'active' ? 'text-bg-success' : t.status === 'pending_invite' ? 'text-bg-info' : t.status === 'trial' ? 'text-bg-primary' : 'text-bg-danger';
                         const expLabel = isRoot ? '<span class="text-muted">Never (Root)</span>' : ('<div>' + esc(String(t.expires_at || '').slice(0, 10)) + '</div><div class="text-muted">' + Number(t.days_remaining || 0) + ' day(s) left</div>');
                         const actions = isRoot
@@ -5250,14 +5249,12 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const payload = {
                     plan_id: selectedPlanId ? Number(selectedPlanId) : null,
                     name: document.getElementById('saasName').value.trim(),
-                    slug: document.getElementById('saasSlug').value.trim(),
                     owner_email: document.getElementById('saasEmail').value.trim(),
                     plan_name: document.getElementById('saasPlan').value.trim(),
                     monthly_fee: Number(document.getElementById('saasFee').value || 0),
                     max_customers: Number(document.getElementById('saasMaxCustomers').value || 500),
                     max_routers: Number(document.getElementById('saasMaxRouters').value || 5),
-                    validity_days: Number(document.getElementById('saasValidityDays').value || 30),
-                    custom_domain: document.getElementById('saasCustomDomain').value.trim()
+                    validity_days: Number(document.getElementById('saasValidityDays').value || 30)
                 };
                 const isEdit = Boolean(editingTenantId);
                 const url = isEdit ? ('/api/saas/tenants/' + encodeURIComponent(editingTenantId)) : '/api/saas/tenants';
@@ -5316,8 +5313,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('saasTenantFormTitle').textContent = 'Edit / Upgrade Tenant: ' + t.name;
                     document.getElementById('saasSubmitCreateBtn').innerHTML = '<i class="bi bi-check2 me-1"></i>Save Tenant Changes';
                     document.getElementById('saasName').value = t.name || '';
-                    document.getElementById('saasSlug').value = t.slug || '';
-                    document.getElementById('saasSlug').disabled = true;
+                    const slugEl = document.getElementById('saasSlug');
+                    if (slugEl) { slugEl.value = t.slug || ''; slugEl.disabled = true; }
                     document.getElementById('saasEmail').value = t.owner_email || '';
                     document.getElementById('saasEmail').disabled = true;
                     document.getElementById('saasPlan').value = t.plan_name || 'Standard';
@@ -5326,7 +5323,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('saasMaxRouters').value = Number(t.max_routers || 5);
                     document.getElementById('saasValidityDays').value = Number.isFinite(hydratedValidityDays) && hydratedValidityDays > 0 ? hydratedValidityDays : 30;
                     document.getElementById('saasValidityDays').disabled = true;
-                    document.getElementById('saasCustomDomain').value = t.custom_domain || '';
+                    const cdEl = document.getElementById('saasCustomDomain');
+                    if (cdEl) cdEl.value = t.custom_domain || '';
                     populatePlanDropdown(t.plan_id || '');
                     document.getElementById('saasCreateCard')?.classList.remove('d-none');
                     if (saasTenantDirtyApi) {
