@@ -9,7 +9,7 @@
  * Overload classification.
  */
 const { getRxPowerStatus } = require('../../lib/network/rxPowerStatus');
-const { THRESHOLDS, classifyOpticalSignal, rxHealthBand } = require('../../public/js/olt-signal-health');
+const { THRESHOLDS, RX_BUCKETS, classifyOpticalSignal, classifyRxBucket, rxHealthBand } = require('../../public/js/olt-signal-health');
 
 function getTelemetryFreshness(observedAt, rxPowerDbm) {
   const status = getRxPowerStatus(observedAt, rxPowerDbm);
@@ -18,4 +18,4 @@ function getTelemetryFreshness(observedAt, rxPowerDbm) {
   return 'awaiting';
 }
 
-module.exports = { THRESHOLDS, classifyOpticalSignal, rxHealthBand, getTelemetryFreshness };
+module.exports = { THRESHOLDS, RX_BUCKETS, classifyOpticalSignal, classifyRxBucket, rxHealthBand, getTelemetryFreshness };

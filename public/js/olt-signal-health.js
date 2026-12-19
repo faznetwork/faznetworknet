@@ -129,9 +129,32 @@
     return Number.isFinite(rx) ? rx.toFixed(1) + ' dBm' : '—';
   }
 
+  const RX_BUCKETS = Object.freeze([
+    { key: 'best_rx', label: 'Best RX', color: '#10b981' },
+    { key: 'good_rx', label: 'Good RX', color: '#3b82f6' },
+    { key: 'low_rx', label: 'Low RX', color: '#f59e0b' },
+    { key: 'offline', label: 'Offline', color: '#ef4444' },
+    { key: 'high_rx', label: 'High RX', color: '#8b5cf6' },
+    { key: 'unknown', label: 'Unknown', color: '#94a3b8' }
+  ]);
+
+  function classifyRxBucket(rxPowerDbm, status) {
+    const s = String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (LOSS_STATUSES.has(s)) return 'offline';
+    if (s === 'unknown' || rxPowerDbm === null || rxPowerDbm === undefined || rxPowerDbm === '') return 'unknown';
+    const rx = Number(rxPowerDbm);
+    if (!Number.isFinite(rx)) return 'unknown';
+    if (rx > -8) return 'high_rx';
+    if (rx >= -19) return 'best_rx';
+    if (rx >= -24) return 'good_rx';
+    return 'low_rx';
+  }
+
   return Object.freeze({
     THRESHOLDS,
+    RX_BUCKETS,
     classifyOpticalSignal,
+    classifyRxBucket,
     rxHealthBand,
     formatRxDbm
   });

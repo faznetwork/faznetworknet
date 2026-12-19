@@ -19,7 +19,8 @@ const mikrotikService = require('../services/mikrotikService');
 const deviceCredentials = require('../services/deviceCredentials');
 const { parseOpticalRows } = require('../lib/network/opticalRows');
 const { normalizeMac } = require('../lib/network/macMatcher');
-const { classifyOpticalSignal, rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
+const { classifyOpticalSignal, classifyRxBucket, rxHealthBand, getTelemetryFreshness } = require('../services/olt/telemetryHealth');
+const tenantContext = require('../services/tenantContext');
 // VSOL EPON status mapping (MIB 1.3.6.1.4.1.37950.1.1.5.12.1.12.1.5):
 // statusRaw "1" = online, "2" = offline, "3" = los. The RouterOS collector
 // sends status "unknown" and the real SNMP status in raw.statusRaw.
@@ -1499,7 +1500,6 @@ async function resolveOutage(req, res) {
 /* and the loaded device tenant is re-checked against the request      */
 /* tenant before any OLT call.                                         */
 /* ------------------------------------------------------------------ */
-const tenantContext = require('../services/tenantContext');
 
 async function loadHubDevice(req, res) {
   const id = parseId(req.params.id);
@@ -1677,6 +1677,202 @@ const oltRebootOlt = hubWrite({
   run: (d, o) => vsolWebui.rebootOlt(d, o)
 });
 
+function requireOltTenantId(req) {
+  const id = Number(req?.tenantId || req?.session?.tenantId || tenantContext.getCurrentTenantId());
+  if (!Number.isSafeInteger(id) || id < 1) {
+    const err = new Error('Valid tenant_id is required.');
+    err.statusCode = 400;
+    err.code = 'TENANT_CONTEXT_REQUIRED';
+    throw err;
+  }
+  return id;
+}
+
+async function oltOverview(req, res) {
+  try {
+    const tenantId = requireOltTenantId(req);
+    const [oltsRes, routersRes, invRes, pppoeRes] = await Promise.all([
+      db.query(
+        `SELECT id, tenant_id, name, vendor, model, host(management_ip) AS management_ip,
+                management_port, last_seen_at, last_test_at, last_test_status
+           FROM network_devices
+          WHERE tenant_id = $1 AND LOWER(device_type) = 'olt'
+          ORDER BY id ASC`,
+        [tenantId]
+      ),
+      db.query(
+        "SELECT id, name FROM router_devices WHERE tenant_id = $1 ORDER BY id ASC LIMIT 1",
+        [tenantId]
+      ),
+      db.query(
+        `SELECT olt_device_id, status, rx_power_dbm,
+                COALESCE(optical_observed_at, observed_at) AS fetched_at
+           FROM olt_onu_inventory
+          WHERE tenant_id = $1`,
+        [tenantId]
+      ),
+      db.query(
+        `SELECT i.olt_device_id, COUNT(DISTINCT c.id)::int AS pppoe_count
+           FROM olt_onu_inventory i
+           JOIN customers c
+             ON c.tenant_id = $1
+            AND c.deleted_at IS NULL
+            AND (
+              (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
+              OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
+            )
+          WHERE i.tenant_id = $1
+          GROUP BY i.olt_device_id`,
+        [tenantId]
+      )
+    ]);
+
+    const primaryRouterName = routersRes.rows?.[0]?.name || null;
+    const pppoeByOlt = new Map();
+    for (const r of pppoeRes.rows || []) {
+      pppoeByOlt.set(Number(r.olt_device_id), Number(r.pppoe_count || 0));
+    }
+
+    const statsByOlt = new Map();
+    for (const row of invRes.rows || []) {
+      const oltId = Number(row.olt_device_id);
+      if (!statsByOlt.has(oltId)) {
+        statsByOlt.set(oltId, {
+          total_onus: 0,
+          last_fetched_at: null,
+          buckets: { best_rx: 0, good_rx: 0, low_rx: 0, offline: 0, high_rx: 0, unknown: 0 }
+        });
+      }
+      const st = statsByOlt.get(oltId);
+      st.total_onus += 1;
+      const bucket = classifyRxBucket(row.rx_power_dbm, row.status);
+      st.buckets[bucket] = (st.buckets[bucket] || 0) + 1;
+      if (row.fetched_at) {
+        const ts = new Date(row.fetched_at);
+        if (!Number.isNaN(ts.getTime()) && (!st.last_fetched_at || ts > new Date(st.last_fetched_at))) {
+          st.last_fetched_at = ts.toISOString();
+        }
+      }
+    }
+
+    const nowMs = Date.now();
+    const devices = (oltsRes.rows || []).map((dev) => {
+      const oltId = Number(dev.id);
+      const st = statsByOlt.get(oltId) || {
+        total_onus: 0,
+        last_fetched_at: null,
+        buckets: { best_rx: 0, good_rx: 0, low_rx: 0, offline: 0, high_rx: 0, unknown: 0 }
+      };
+      const lastFetchedAt = st.last_fetched_at || (dev.last_seen_at ? new Date(dev.last_seen_at).toISOString() : null) || (dev.last_test_at ? new Date(dev.last_test_at).toISOString() : null);
+      const testStatus = String(dev.last_test_status || '').toLowerCase();
+      const onlineOnus = st.buckets.best_rx + st.buckets.good_rx + st.buckets.low_rx + st.buckets.high_rx;
+      const recentSeen = dev.last_seen_at ? (nowMs - new Date(dev.last_seen_at).getTime() < 15 * 60 * 1000) : false;
+      const connected = testStatus === 'ok' || testStatus === 'success' || testStatus === 'connected' || recentSeen || onlineOnus > 0;
+      return {
+        id: oltId,
+        name: dev.name,
+        vendor: dev.vendor || null,
+        model: dev.model || null,
+        ip_address: dev.management_ip || null,
+        management_port: dev.management_port || null,
+        connected,
+        last_fetched_at: lastFetchedAt,
+        router_name: primaryRouterName,
+        pppoe_count: pppoeByOlt.get(oltId) || 0,
+        total_onus: st.total_onus,
+        buckets: st.buckets
+      };
+    });
+
+    return res.set('Cache-Control', 'no-store').json({ success: true, devices });
+  } catch (err) {
+    if (err?.statusCode === 400) return sendError(res, 400, err.message);
+    console.error('[OLT] overview failed:', err?.message || err);
+    return sendError(res, 500, 'Unable to load OLT overview.');
+  }
+}
+
+async function oltSearch(req, res) {
+  try {
+    const tenantId = requireOltTenantId(req);
+    const q = String(req.query?.q || '').trim();
+    if (!q) return res.json({ success: true, olts: [], matches: [] });
+    const like = `%${q}%`;
+
+    const [oltMatchRes, onuMatchRes] = await Promise.all([
+      db.query(
+        `SELECT id
+           FROM network_devices
+          WHERE tenant_id = $1
+            AND LOWER(device_type) = 'olt'
+            AND (name ILIKE $2 OR host(management_ip) ILIKE $2 OR COALESCE(vendor, '') ILIKE $2)`,
+        [tenantId, like]
+      ),
+      db.query(
+        `SELECT i.olt_device_id, d.name AS olt_name, i.pon_port, i.onu_id,
+                i.onu_mac::text AS onu_mac, i.onu_serial AS serial,
+                i.status, i.rx_power_dbm,
+                c.username AS pppoe_username, c.full_name AS customer_name,
+                c.ip_address::text AS ip_address
+           FROM olt_onu_inventory i
+           JOIN network_devices d ON d.id = i.olt_device_id AND d.tenant_id = $1
+           LEFT JOIN customers c
+             ON c.tenant_id = $1
+            AND c.deleted_at IS NULL
+            AND (
+              (c.onu_mac IS NOT NULL AND LOWER(c.onu_mac::text) = LOWER(i.onu_mac::text))
+              OR (c.onu_serial IS NOT NULL AND i.onu_serial IS NOT NULL AND LOWER(c.onu_serial) = LOWER(i.onu_serial))
+            )
+          WHERE i.tenant_id = $1
+            AND (
+              d.name ILIKE $2
+              OR host(d.management_ip) ILIKE $2
+              OR i.onu_mac::text ILIKE $2
+              OR COALESCE(i.onu_serial, '') ILIKE $2
+              OR COALESCE(i.pon_port, '') ILIKE $2
+              OR COALESCE(i.learned_macs::text, '') ILIKE $2
+              OR COALESCE(c.username, '') ILIKE $2
+              OR COALESCE(c.full_name, '') ILIKE $2
+              OR COALESCE(c.ip_address::text, '') ILIKE $2
+            )
+          ORDER BY i.olt_device_id ASC, i.pon_port ASC, i.onu_id ASC
+          LIMIT 50`,
+        [tenantId, like]
+      )
+    ]);
+
+    const oltIdSet = new Set((oltMatchRes.rows || []).map((r) => Number(r.id)));
+    const matches = (onuMatchRes.rows || []).map((r) => {
+      const oltDeviceId = Number(r.olt_device_id);
+      oltIdSet.add(oltDeviceId);
+      return {
+        olt_device_id: oltDeviceId,
+        olt_name: r.olt_name || null,
+        pon_port: r.pon_port || null,
+        onu_id: r.onu_id || null,
+        onu_mac: r.onu_mac || null,
+        serial: r.serial || null,
+        status: r.status || 'unknown',
+        rx_power_dbm: r.rx_power_dbm != null ? Number(r.rx_power_dbm) : null,
+        rx_bucket: classifyRxBucket(r.rx_power_dbm, r.status),
+        pppoe_username: r.pppoe_username || null,
+        customer_name: r.customer_name || null,
+        ip_address: r.ip_address || null
+      };
+    });
+
+    return res.set('Cache-Control', 'no-store').json({
+      success: true,
+      olts: Array.from(oltIdSet),
+      matches
+    });
+  } catch (err) {
+    if (err?.statusCode === 400) return sendError(res, 400, err.message);
+    console.error('[OLT] search failed:', err?.message || err);
+    return sendError(res, 500, 'Unable to search OLT inventory.');
+  }
+}
+
 module.exports = {
   syncTelemetry,
   testOlt,
@@ -1685,6 +1881,8 @@ module.exports = {
   bindOnu,
   unbindOnu,
   customerTelemetry,
+  oltOverview,
+  oltSearch,
   oltStatus,
   oltInventory,
   updateOnuSplitter,

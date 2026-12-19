@@ -2126,12 +2126,59 @@
                     return;
                 }
                 dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading registered OLT inventory…</div></section>';
+                const stamp=value=>value?new Date(value).toLocaleString():'—';
+                const extraModalsHtml=`
+                  <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>
+                    <div class="card-body"><div id="oltAutoMatchMessage" class="small" role="status"></div><div id="oltAutoMatchBody"></div></div>
+                  </div></div>
+                  <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong id="oltFormTitle">Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
+                    <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
+                      <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
+                      <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP / IP-based URL</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="172.21.21.2"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltManagementUsername">Management username</label><input id="oltManagementUsername" name="managementUsername" class="form-control" maxlength="160" autocomplete="off"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltManagementPassword">Management password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
+                      <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
+                    </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button">Cancel</button><button class="btn btn-success" id="oltFormSubmit" type="submit">Save OLT inventory</button></div></form></div>
+                  </div></div>`;
+                const openOltDetailPanel=(device)=>{
+                    const panel=document.getElementById('oltDetailPanel');
+                    if(!panel||!device)return;
+                    panel.classList.remove('d-none');
+                    panel.innerHTML=`<div class="card bg-white border rounded-3 shadow-sm"><div class="card-header bg-white d-flex justify-content-between align-items-center"><div><strong>${esc(device.name||'Unnamed OLT')}</strong> <span class="text-muted small font-monospace">${esc(device.managementIp||device.ip_address||'')}</span></div><button type="button" class="btn btn-sm btn-outline-secondary" id="oltDetailCloseBtn">Close</button></div><div class="card-body">
+                      <div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
+                      <div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-system" data-olt-id="${esc(device.id)}">${esc(mt('olt_system_info','OLT System Info'))}</button><button type="button" class="btn btn-sm btn-outline-warning" data-olt-action="hub-alarms" data-olt-id="${esc(device.id)}">${esc(mt('olt_alarms','Alarms'))}</button><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-pon" data-olt-id="${esc(device.id)}">${esc(mt('olt_pon_ports','PON Ports'))}</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="hub-save" data-olt-id="${esc(device.id)}">${esc(mt('olt_save_config','Save Config'))}</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="hub-reboot" data-olt-id="${esc(device.id)}">${esc(mt('olt_reboot','Reboot OLT'))}</button></div>
+                      <div id="oltHub-${esc(device.id)}" class="mt-3"></div>
+                      <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
+                    </div></div>`;
+                    document.getElementById('oltDetailCloseBtn')?.addEventListener('click',()=>panel.classList.add('d-none'));
+                    void oltHubLoad(device.id,'pon');
+                    panel.scrollIntoView({behavior:'smooth',block:'nearest'});
+                };
+                if(window.OltMonitor&&typeof window.OltMonitor.renderOverview==='function'){
+                    await window.OltMonitor.renderOverview(dynamic,{
+                        jsonFetch,
+                        extraHtml:extraModalsHtml,
+                        onCacheOlts:(list)=>{oltInventoryCache=list;},
+                        onOpenDetail:openOltDetailPanel,
+                        onAddOlt:()=>{oltResetForm();document.getElementById('oltCreateWrap')?.classList.remove('d-none');document.getElementById('oltName')?.focus();},
+                        onOpenMikrotik:()=>{if(typeof window.loadDevices==='function')window.loadDevices();},
+                        onAfterRender:()=>{void loadOltOutageBanner('oltOutageBannerHost');}
+                    });
+                    const drawer=document.getElementById('oltCreateWrap');
+                    const closeDrawer=()=>drawer?.classList.add('d-none');
+                    document.getElementById('oltFormClose')?.addEventListener('click',closeDrawer);
+                    document.getElementById('oltFormCancel')?.addEventListener('click',closeDrawer);
+                    if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
+                    document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
+                }else{
                 const response=await jsonFetch('/api/devices');
                 if(response?.success===false)throw new Error(response.message||'Unable to load device inventory');
                 const devices=Array.isArray(response)?response:(Array.isArray(response?.devices)?response.devices:[]);
                 const olts=devices.filter(device=>String(device.deviceType||'').toLowerCase()==='olt');
                 oltInventoryCache=olts;
-                const stamp=value=>value?new Date(value).toLocaleString():'—';
                 dynamic.innerHTML=`<section class="admin-view p-3" id="oltManagementView">
                   <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
                     <div class="me-auto"><div class="small text-success fw-bold">CORE SYSTEM / FIBER OPERATIONS</div>
@@ -2163,21 +2210,7 @@
                     <div id="oltHub-${esc(device.id)}" class="mt-3"></div>
                     <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
                   </div></div></div>`).join(''):'<div class="col-12"><div class="card border-0"><div class="card-body text-center text-muted py-5">No OLT inventory records are registered yet.</div></div></div>'}</div>
-                  <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>
-                    <div class="card-body"><div id="oltAutoMatchMessage" class="small" role="status"></div><div id="oltAutoMatchBody"></div></div>
-                  </div></div>
-                  <div id="oltCreateWrap" class="d-none mt-4"><div class="card border-success"><div class="card-header d-flex justify-content-between align-items-center"><strong id="oltFormTitle">Register OLT inventory</strong><button class="btn btn-sm btn-outline-secondary" id="oltFormClose" type="button">Close</button></div>
-                    <div class="card-body"><form id="oltCreateForm"><div class="row g-3">
-                      <div class="col-md-6"><label class="form-label" for="oltName">Device name *</label><input id="oltName" name="name" class="form-control" required maxlength="120"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltVendor">Vendor</label><select id="oltVendor" name="vendor" class="form-select"><option value="VSOL" selected>VSOL</option><option value="BDCOM">BDCOM</option><option value="C-Data">C-Data</option><option value="Huawei">Huawei</option><option value="ZTE">ZTE</option></select></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementIp">Management IP / IP-based URL</label><input id="oltManagementIp" name="managementIp" class="form-control" placeholder="172.21.21.2"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementPort">Management port</label><input id="oltManagementPort" name="managementPort" type="number" min="1" max="65535" class="form-control"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementUsername">Management username</label><input id="oltManagementUsername" name="managementUsername" class="form-control" maxlength="160" autocomplete="off"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltManagementPassword">Management password</label><input id="oltManagementPassword" name="managementPassword" type="password" class="form-control" maxlength="1024" autocomplete="new-password"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltSerialNumber">Serial number</label><input id="oltSerialNumber" name="serialNumber" class="form-control" maxlength="160"></div>
-                      <div class="col-md-6"><label class="form-label" for="oltLocation">Location</label><input id="oltLocation" name="location" class="form-control" maxlength="240"></div>
-                    </div><div id="oltFormMessage" class="small mt-3" role="status"></div><div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-outline-secondary" id="oltFormCancel" type="button">Cancel</button><button class="btn btn-success" id="oltFormSubmit" type="submit">Save OLT inventory</button></div></form></div>
-                  </div></div>
+                  ${extraModalsHtml}
                 </section>`;
                 const drawer=document.getElementById('oltCreateWrap');
                 const closeDrawer=()=>drawer?.classList.add('d-none');
@@ -2191,6 +2224,7 @@
                 document.getElementById('oltAutoMatchClose')?.addEventListener('click',()=>document.getElementById('oltAutoMatchWrap')?.classList.add('d-none'));
                 refreshOltLiveCounts();
                 olts.forEach(device=>void oltHubLoad(device.id,'system'));
+                }
                 const oltForm=document.getElementById('oltCreateForm'),oltSubmitBtn=document.getElementById('oltFormSubmit');
                 const submitOltForm=async()=>{
                     const msg=document.getElementById('oltFormMessage');

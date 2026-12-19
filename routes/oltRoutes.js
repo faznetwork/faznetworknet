@@ -20,7 +20,9 @@ const adminOrStaff = requireRole(['super_admin', 'admin', 'staff']);
 // Local collector push (Bearer token, no admin session).
 router.post('/sync-telemetry', controller.syncTelemetry);
 
-// Aggregate status (must precede /:id routes).
+// Aggregate status & overview/search (must precede /:id routes).
+router.get('/overview', adminOrStaff, controller.oltOverview);
+router.get('/search', adminOrStaff, controller.oltSearch);
 router.get('/status', adminOnly, controller.oltStatus);
 router.get('/outages', adminOrStaff, controller.listOutages);
 router.post('/outages/:id/resolve', adminOnly, controller.resolveOutage);
