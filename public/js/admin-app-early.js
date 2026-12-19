@@ -70,7 +70,11 @@
                     return data;
                 }
                 const text = await res.text();
-                return { success: res.ok, status: res.status, data: text, ...(!res.ok ? { message: text || ('Request failed (HTTP ' + res.status + ')') } : {}) };
+                if (!res.ok && window.isCloudflareChallenge && window.isCloudflareChallenge(res.status, text)) {
+                    if (window.handleCloudflareChallenge) window.handleCloudflareChallenge();
+                    return { success: false, status: res.status, message: window.cfChallengeMessage || 'Connection check in progress. Reloading…' };
+                }
+                return { success: res.ok, status: res.status, data: text, ...(!res.ok ? { message: 'Request failed (HTTP ' + res.status + ')' } : {}) };
             } catch (err) {
                 if (!silent) console.error('[jsonFetch Failed]:', url, err.name === 'AbortError' ? 'Request Timed Out' : err.message);
                 return {

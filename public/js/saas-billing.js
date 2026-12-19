@@ -12,7 +12,12 @@
   };
   const api = async (url, opts = {}) => {
     const r = await fetch(url, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });
-    const j = await r.json().catch(() => ({}));
+    const raw = await r.text();
+    if (!r.ok && window.isCloudflareChallenge && window.isCloudflareChallenge(r.status, raw)) {
+      if (window.handleCloudflareChallenge) window.handleCloudflareChallenge();
+      throw new Error(window.cfChallengeMessage || "Connection check in progress. Reloading…");
+    }
+    let j = {}; try { j = JSON.parse(raw); } catch (e) {}
     if (!r.ok || j.success === false) throw Object.assign(new Error(j.message || "Request failed"), { data: j });
     return j;
   };
