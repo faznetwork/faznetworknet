@@ -196,10 +196,10 @@ test('setupOnuPppoe posts srvWan, verifies response, always logs out', async () 
 test('OLT sidebar sub-menus, routes, RBAC guard, setup-pppoe wiring, i18n', () => {
   const admin = read('views/admin.ejs');
   assert.ok(admin.includes('id="device-list-submenu"'));
-  assert.ok(admin.includes('href="/admin/devices/olts"'));
+  assert.ok(admin.includes('href="/admin/olt/dashboard"'));
   assert.ok(admin.includes('id="deviceContextRightRail"'));
   const uiForRail = read('public/js/admin-app.js');
-  for (const href of ['/admin/devices/olts', '/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
+  for (const href of ['/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
     assert.ok(uiForRail.includes("href: '" + href + "'"), href);
   }
   assert.match(admin, /data-rbac-roles="super_admin,tenant_admin,admin"/);

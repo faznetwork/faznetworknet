@@ -358,7 +358,7 @@ test('Device List sidebar parity across admin.ejs and admin-shell-open.ejs keeps
   for (const [label, src] of [['admin.ejs', adminEjs], ['admin-shell-open.ejs', shellOpen]]) {
     assert.ok(src.includes('id="device-list-submenu"'), label + ' must keep Device List submenu');
     assert.ok(src.includes('href="/admin/network/mikrotik-devices"'), label + ' missing MikroTik Routers link');
-    assert.ok(src.includes('href="/admin/devices/olts"'), label + ' missing OLT Devices link');
+    assert.ok(src.includes('href="/admin/olt/dashboard"'), label + ' missing OLT Devices link');
   }
   for (const href of ['/admin/network/mikrotik-devices', '/admin/network/servers', '/admin/network/vlans-bridges', '/admin/network/firewall', '/admin/packages', '/admin/network/ip-pools', '/admin/network/diagram']) {
     assert.ok(adminAppJs.includes("href: '" + href + "'"), 'admin-app.js missing MikroTik rail link ' + href);

@@ -18,7 +18,7 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
   assert.ok(sb.includes('href="/admin/accounts#vat-return"'),file+" VAT");
   assert.ok(sb.includes('id="device-list-submenu"'),file+" Device List submenu id");
   assert.ok(sb.includes('href="/admin/network/mikrotik-devices"'),file+" MikroTik Routers");
-  assert.ok(sb.includes('href="/admin/devices/olts"'),file+" OLT Devices");
+  assert.ok(sb.includes('href="/admin/olt/dashboard"'),file+" OLT Devices");
   assert.ok(sb.includes('id="general-settings-submenu"'),file+" settings submenu id");
   const hrefs=[...sb.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
   const dupes=hrefs.filter((h,i)=>hrefs.indexOf(h)!==i);assert.deepEqual(dupes,["/admin/account/manage","/admin/billing-plan"],file+" only expected duplicate hrefs");
