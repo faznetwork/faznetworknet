@@ -596,7 +596,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       });
     });
 
-    await st.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => {
+    await st.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => { await tenantContext.runWithTenant(42, async () => {
       // Seed a legacy zone + customer with text sub_zone and run initDB() backfill
       const zLeg = await db.query(
         "INSERT INTO zones (tenant_id, name, sub_zone) VALUES (42, 'Atwari', 'Uttarpara') RETURNING id"
@@ -637,6 +637,6 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       const custUnlinked = await db.query('SELECT sub_zone_id FROM customers WHERE id=$1', [custId]);
       assert.equal(custUnlinked.rows[0].sub_zone_id, null);
       assert.ok(bazarId > 0);
-    });
+    }); });
   });
 });
