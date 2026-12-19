@@ -192,13 +192,16 @@ test('olt-monitor.js, admin.ejs, shell, server.js, and admin-app.js wire OLT Das
     assert.ok(monitorJs.includes(control), control);
   }
   for (const script of ['olt-monitor', 'admin-app']) {
-    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-assignments-v2'));
+    assert.ok(adminEjs.split('/js/' + script + '.js?v=')[1].split('"')[0].endsWith('olt-noc-redesign-20261219'));
   }
 
   const adminApp = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
   assert.ok(adminApp.includes("'/admin/olt/dashboard': { view: 'olt', mode: 'dashboard' }"));
   assert.ok(adminApp.includes("onOpenDetail:openOltDetail"));
   assert.ok(adminApp.includes("void oltHubLoad(device.id,'system')"));
+  assert.ok(adminApp.includes('Device &amp; Access Specs'));
+  assert.ok(adminApp.includes('data-olt-tabs='));
+  assert.ok(adminApp.includes('oltSpecModel-'));
   assert.ok(!adminApp.includes("navigate('/admin/olt/overview')"));
   for (const field of ['routerId', 'zoneId']) assert.ok(adminApp.includes('name="' + field + '"'));
 });

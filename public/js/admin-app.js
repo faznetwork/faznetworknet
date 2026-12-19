@@ -2105,21 +2105,76 @@
             if(!panel)return;
             const esc=escapeHtml;
             const stamp=value=>value?new Date(value).toLocaleString():'—';
-            panel.innerHTML=`<div class="card bg-white border shadow-sm"><div class="card-body">
-                    <div class="d-flex align-items-start gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-hdd-network fs-3"></i></div><div class="flex-grow-1"><div class="fw-bold">${esc(device.name||'Unnamed OLT')}</div><div class="small text-muted">${esc([device.vendor,device.model].filter(Boolean).join(' · ')||'OLT device')}</div><code>${esc(device.managementIp||'Management IP not set')}${device.managementPort?':'+esc(device.managementPort):''}</code></div></div>
-                    <hr><div class="small d-flex justify-content-between"><span>Serial</span><strong>${esc(device.serialNumber||'—')}</strong></div>
-                    <div class="small d-flex justify-content-between mt-1"><span>Location</span><strong>${esc(device.location||'—')}</strong></div>
-                    <div class="small d-flex justify-content-between mt-1"><span>Login user</span><strong>${esc(device.managementUsername||'—')}</strong></div>
-                    <div class="small d-flex justify-content-between mt-1"><span>Credentials</span><span class="badge ${device.hasManagementPassword?'text-bg-success':'text-bg-secondary'}">${device.hasManagementPassword?'Password stored encrypted':'Password not configured'}</span></div>
-                    ${device.notes?'<div class="small mt-2"><span class="text-muted">Notes:</span> '+esc(device.notes)+'</div>':''}
-                    <div class="small text-muted mt-2">Inventory last seen: ${esc(stamp(device.lastSeenAt))}</div>
-                    <div class="d-flex flex-wrap gap-1 mt-2"><span class="badge text-bg-light border">${esc(device.vendor||'—')}</span><span class="badge text-bg-light border">${esc(device.technology?String(device.technology).toUpperCase():'—')}</span></div>
-                    <div class="d-flex flex-wrap gap-1 mt-2" id="oltPonSummary-${esc(device.id)}"><span class="small text-muted">Loading PON summary…</span></div>
-                    <div class="small mt-2">Last test: <strong>${esc(device.lastTestStatus||'Not tested')}</strong>${device.lastTestMessage?' — '+esc(device.lastTestMessage):''}${device.lastTestAt?' · '+esc(stamp(device.lastTestAt)):''}</div>
-                    <div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-sm btn-outline-primary" data-olt-action="test" data-olt-id="${esc(device.id)}">Test OLT Connection</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="sync" data-olt-id="${esc(device.id)}">Sync ONUs</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="automatch" data-olt-id="${esc(device.id)}">Auto-Match</button><button type="button" class="btn btn-sm btn-outline-secondary" data-olt-action="edit" data-olt-id="${esc(device.id)}">Edit</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="delete" data-olt-id="${esc(device.id)}">Delete</button></div>
-                    <div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-system" data-olt-id="${esc(device.id)}">${esc(mt('olt_system_info','OLT System Info'))}</button><button type="button" class="btn btn-sm btn-outline-warning" data-olt-action="hub-alarms" data-olt-id="${esc(device.id)}">${esc(mt('olt_alarms','Alarms'))}</button><button type="button" class="btn btn-sm btn-outline-info" data-olt-action="hub-pon" data-olt-id="${esc(device.id)}">${esc(mt('olt_pon_ports','PON Ports'))}</button><button type="button" class="btn btn-sm btn-outline-success" data-olt-action="hub-save" data-olt-id="${esc(device.id)}">${esc(mt('olt_save_config','Save Config'))}</button><button type="button" class="btn btn-sm btn-outline-danger" data-olt-action="hub-reboot" data-olt-id="${esc(device.id)}">${esc(mt('olt_reboot','Reboot OLT'))}</button></div>
-                    <div id="oltHub-${esc(device.id)}" class="mt-3"></div>
-                    <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
+            const isOnline=String(device.lastTestStatus||'').toLowerCase()==='ok'||String(device.lastTestStatus||'').toLowerCase()==='success'||Boolean(device.lastSeenAt&&(Date.now()-new Date(device.lastSeenAt).getTime()<15*60*1000));
+            const ipLabel=(device.managementIp||'Management IP not set')+(device.managementPort?':'+device.managementPort:'');
+            panel.innerHTML=`<div class="card bg-white border rounded-3 shadow-sm">
+                  <div class="card-header bg-white border-bottom py-3 px-3 px-md-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div class="d-flex align-items-center gap-3 min-w-0">
+                      <div class="rounded-3 bg-success-subtle text-success d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width:44px;height:44px"><i class="bi bi-hdd-network fs-4"></i></div>
+                      <div class="min-w-0">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                          <span class="fw-bold fs-5 text-dark">${esc(device.name||'Unnamed OLT')}</span>
+                          ${device.vendor?`<span class="badge text-bg-light border text-dark">${esc(device.vendor)}</span>`:''}
+                          ${device.technology?`<span class="badge text-bg-light border text-secondary">${esc(String(device.technology).toUpperCase())}</span>`:''}
+                          <code class="small bg-light border rounded px-2 py-0.5 text-dark">${esc(ipLabel)}</code>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 small text-muted mt-1">
+                          <span class="d-inline-flex align-items-center gap-1 fw-semibold ${isOnline?'text-success':'text-secondary'}"><i class="bi bi-circle-fill" style="font-size:7px"></i>${isOnline?'Connected':'Standby'}</span>
+                          <span>· Last synced: ${esc(stamp(device.lastSeenAt))}</span>
+                          ${device.routerName?`· <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle"><i class="bi bi-router me-1"></i>${esc(device.routerName)}</span>`:''}
+                          ${device.zoneName?`<span class="badge bg-secondary-subtle text-secondary-emphasis border"><i class="bi bi-geo-alt me-1"></i>${esc(device.zoneName)}</span>`:''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <div class="d-flex flex-wrap align-items-center gap-1.5">
+                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3" data-olt-action="sync" data-olt-id="${esc(device.id)}"><i class="bi bi-arrow-repeat me-1"></i>Sync ONUs</button>
+                        <button type="button" class="btn btn-sm btn-light border text-dark rounded-pill px-3" data-olt-action="test" data-olt-id="${esc(device.id)}"><i class="bi bi-plug me-1"></i>Test OLT Connection</button>
+                        <button type="button" class="btn btn-sm btn-light border text-dark rounded-pill px-3" data-olt-action="automatch" data-olt-id="${esc(device.id)}"><i class="bi bi-link-45deg me-1"></i>Auto-Match</button>
+                        <button type="button" class="btn btn-sm btn-light border text-dark rounded-pill px-3" data-olt-action="edit" data-olt-id="${esc(device.id)}"><i class="bi bi-pencil me-1"></i>Edit</button>
+                      </div>
+                      <div class="vr d-none d-md-inline-block mx-1"></div>
+                      <div class="d-flex flex-wrap align-items-center gap-1.5">
+                        <button type="button" class="btn btn-sm btn-light border text-dark rounded-pill px-3" data-olt-action="hub-save" data-olt-id="${esc(device.id)}"><i class="bi bi-save me-1"></i>${esc(mt('olt_save_config','Save Config'))}</button>
+                        <button type="button" class="btn btn-sm bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3" data-olt-action="hub-reboot" data-olt-id="${esc(device.id)}"><i class="bi bi-bootstrap-reboot me-1"></i>${esc(mt('olt_reboot','Reboot OLT'))}</button>
+                        <button type="button" class="btn btn-sm bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3" data-olt-action="delete" data-olt-id="${esc(device.id)}"><i class="bi bi-trash me-1"></i>Delete</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card-body p-3 p-md-4">
+                    <div class="row g-3">
+                      <div class="col-12 col-lg-5">
+                        <div class="border rounded-3 p-3 h-100 bg-light-subtle">
+                          <div class="small fw-bold text-uppercase text-muted mb-2">Device &amp; Access Specs</div>
+                          <div class="row g-2 small">
+                            <div class="col-6"><div class="text-muted">Model</div><div class="fw-semibold text-dark" id="oltSpecModel-${esc(device.id)}">${esc(device.model||'—')}</div></div>
+                            <div class="col-6"><div class="text-muted">Firmware</div><div class="fw-semibold text-dark" id="oltSpecFirmware-${esc(device.id)}">—</div></div>
+                            <div class="col-6"><div class="text-muted">Hardware</div><div class="fw-semibold text-dark" id="oltSpecHardware-${esc(device.id)}">—</div></div>
+                            <div class="col-6"><div class="text-muted">Serial</div><div class="fw-semibold text-dark font-monospace" id="oltSpecSerial-${esc(device.id)}">${esc(device.serialNumber||'—')}</div></div>
+                            <div class="col-6"><div class="text-muted">Location</div><div class="fw-semibold text-dark">${esc(device.location||'—')}</div></div>
+                            <div class="col-6"><div class="text-muted">Login User</div><div class="fw-semibold text-dark">${esc(device.managementUsername||'—')}</div></div>
+                            <div class="col-6"><div class="text-muted">Credentials</div><div><span class="badge ${device.hasManagementPassword?'bg-success-subtle text-success border border-success-subtle':'text-bg-secondary'}">${device.hasManagementPassword?'Encrypted':'Not set'}</span></div></div>
+                            <div class="col-6"><div class="text-muted">Last Test</div><div class="fw-semibold text-dark">${esc(device.lastTestStatus||'Not tested')}</div></div>
+                          </div>
+                          ${device.notes?'<div class="small text-muted mt-2 pt-2 border-top">Notes: '+esc(device.notes)+'</div>':''}
+                        </div>
+                      </div>
+                      <div class="col-12 col-lg-7">
+                        <div class="border rounded-3 p-3 h-100 bg-white">
+                          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div class="small fw-bold text-uppercase text-muted">PON Summary</div>
+                            <div class="btn-group btn-group-sm" role="group" data-olt-tabs="${esc(device.id)}">
+                              <button type="button" class="btn btn-outline-secondary active btn-primary text-white" data-olt-action="hub-system" data-olt-id="${esc(device.id)}">${esc(mt('olt_system_info','OLT System Info'))}</button>
+                              <button type="button" class="btn btn-outline-secondary" data-olt-action="hub-pon" data-olt-id="${esc(device.id)}">${esc(mt('olt_pon_ports','PON Ports'))}</button>
+                              <button type="button" class="btn btn-outline-secondary" data-olt-action="hub-alarms" data-olt-id="${esc(device.id)}">${esc(mt('olt_alarms','Alarms'))}</button>
+                            </div>
+                          </div>
+                          <div class="d-flex flex-wrap gap-2 mb-3" id="oltPonSummary-${esc(device.id)}"><span class="small text-muted">Loading PON summary…</span></div>
+                          <div id="oltHub-${esc(device.id)}"></div>
+                          <div id="oltDiag-${esc(device.id)}" class="small mt-2" role="status" aria-live="polite"></div>
+                        </div>
+                      </div>
+                    </div>
                   <div id="oltAutoMatchWrap" class="d-none mt-4"><div class="card border"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Auto-Match results</strong><span id="oltAutoMatchCounts" class="small text-muted"></span><button class="btn btn-sm btn-outline-secondary" id="oltAutoMatchClose" type="button">Close</button></div>
                     <div class="card-body"><div id="oltAutoMatchMessage" class="small" role="status"></div><div id="oltAutoMatchBody"></div></div>
                   </div></div>
