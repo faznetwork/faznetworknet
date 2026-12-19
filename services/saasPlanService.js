@@ -235,9 +235,12 @@ async function createSignupRequest(input = {}, deps = {}) {
     throw Object.assign(new Error("Owner Name is required."), { statusCode: 400 });
   }
 
-  const { slug, available } = await checkSlugAvailability(input.desired_slug ?? input.desiredSlug ?? ispName, deps);
+  const rawSlug = cleanStr(input.desired_slug ?? input.desiredSlug, 50);
+  const { slug, available } = rawSlug
+    ? await checkSlugAvailability(rawSlug, deps)
+    : await checkSlugAvailability(saasTenantService.generateInternalSlug(ispName), deps);
   if (!available) {
-    throw Object.assign(new Error(`Subdomain "${slug}" is already taken or has a pending request.`), {
+    throw Object.assign(new Error(`Workspace identifier "${slug}" is already taken or has a pending request.`), {
       statusCode: 409,
       code: "SLUG_TAKEN"
     });

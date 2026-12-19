@@ -23,6 +23,7 @@ async function listTenants(req, res) {
     return res.set("Cache-Control", "no-store").json({
       success: true,
       baseDomain: resolveBaseDomain(req),
+      sharedAppUrl: saasTenantService.resolveSharedAppBaseUrl(req),
       tenants
     });
   } catch (err) {

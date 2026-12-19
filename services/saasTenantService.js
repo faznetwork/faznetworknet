@@ -813,6 +813,8 @@ module.exports = {
   createInvitationToken,
   hashToken,
   buildTenantInviteUrl,
+  generateInternalSlug,
+  resolveSharedAppBaseUrl,
   sendTenantInvitationEmail,
   createAndInviteTenant,
   resendTenantInvite,

@@ -4994,7 +4994,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">' +
                 '<div><h2 class="h4 fw-bold mb-1"><i class="bi bi-buildings text-primary me-2"></i>Commercial White-Label SaaS Platform</h2><p class="text-muted small mb-0">Manage ISP tenants, customer-based pricing tiers, and incoming 14-day trial / workspace signup requests.</p></div>' +
                 '<div class="d-flex flex-wrap gap-2">' +
-                '<a href="/saas-pricing" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="bi bi-box-arrow-up-right me-1"></i>Public Pricing Page</a>' +
+                '<a id="saasPublicPricingLink" href="/saas-pricing" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="bi bi-box-arrow-up-right me-1"></i>Public Pricing Page</a>' +
                 '<button id="saasRefreshBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
                 '<button id="saasToggleCreateBtn" type="button" class="btn btn-primary btn-sm"><i class="bi bi-plus-circle me-1"></i>Create &amp; Invite Tenant</button>' +
                 '</div></div>' +
@@ -5057,7 +5057,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 /* TAB 3: PENDING SIGNUP REQUESTS */
                 '<div id="saasTabRequests" class="d-none">' +
                 '<div class="card border-0 shadow-sm"><div class="card-body p-0 table-responsive">' +
-                '<table class="table table-hover align-middle mb-0 small"><thead class="table-light"><tr><th>ISP / Desired Subdomain</th><th>Owner &amp; Contact</th><th>Requested Plan</th><th>Notes</th><th>Status</th><th>Submitted</th><th class="text-end">Actions</th></tr></thead>' +
+                '<table class="table table-hover align-middle mb-0 small"><thead class="table-light"><tr><th>ISP / Workspace</th><th>Owner &amp; Contact</th><th>Requested Plan</th><th>Notes</th><th>Status</th><th>Submitted</th><th class="text-end">Actions</th></tr></thead>' +
                 '<tbody id="saasRequestsBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading signup requests…</td></tr></tbody></table></div></div></div>';
 
             const fb = document.getElementById('saasFeedback');
@@ -5098,8 +5098,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 document.getElementById('saasCreateForm')?.reset();
                 document.getElementById('saasTenantFormTitle').textContent = 'Create & Invite New ISP Tenant';
                 document.getElementById('saasSubmitCreateBtn').innerHTML = '<i class="bi bi-envelope-paper me-1"></i>Create &amp; Send Invite';
-                const slugEl = document.getElementById('saasSlug');
-                if (slugEl) slugEl.disabled = false;
                 document.getElementById('saasEmail').disabled = false;
                 document.getElementById('saasValidityDays').disabled = false;
                 populatePlanDropdown('');
@@ -5161,7 +5159,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             ? '<div class="btn-group btn-group-sm"><button type="button" class="btn btn-success sr-approve-btn" data-id="' + rq.id + '"><i class="bi bi-check2-circle me-1"></i>Approve &amp; Send Invite</button><button type="button" class="btn btn-outline-danger sr-reject-btn" data-id="' + rq.id + '">Reject</button></div>'
                             : '<span class="text-muted small">' + esc(rq.status) + '</span>';
                         return '<tr>' +
-                            '<td><div class="fw-semibold">' + esc(rq.isp_name) + '</div><div class="font-monospace text-primary">' + esc(rq.desired_slug) + (baseDomain ? ('.' + esc(baseDomain)) : '') + '</div></td>' +
+                            '<td><div class="fw-semibold">' + esc(rq.isp_name) + '</div><div class="font-monospace text-muted">' + esc(rq.desired_slug) + '</div></td>' +
                             '<td><div>' + esc(rq.owner_name) + '</div><div class="text-muted">' + esc(rq.owner_email) + (rq.owner_phone ? (' · ' + esc(rq.owner_phone)) : '') + '</div></td>' +
                             '<td><div>' + esc(rq.plan_name || 'Standard') + '</div><div class="text-muted">৳' + Number(rq.plan_monthly_price || 0).toLocaleString('en-BD') + ' · ' + Number(rq.plan_validity_days || 30) + 'd</div></td>' +
                             '<td class="text-muted">' + esc(rq.notes || '—') + '</td>' +
@@ -5179,8 +5177,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 try {
                     const r = await jsonFetch('/api/saas/tenants');
                     baseDomain = r.baseDomain || '';
-                    const suffixEl = document.getElementById('saasBaseDomainSuffix');
-                    if (suffixEl) suffixEl.textContent = baseDomain ? ('.' + baseDomain) : '.subdomain';
+                    const sharedAppUrl = String(r.sharedAppUrl || '').trim();
+                    const publicPricingLink = document.getElementById('saasPublicPricingLink');
+                    if (publicPricingLink && sharedAppUrl) publicPricingLink.href = sharedAppUrl;
                     cachedTenants = Array.isArray(r.tenants) ? r.tenants : [];
                     if (!cachedTenants.length) {
                         body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No tenants found.</td></tr>';
@@ -5188,7 +5187,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     }
                     body.innerHTML = cachedTenants.map(t => {
                         const isRoot = Boolean(t.is_root);
-                        const domainText = isRoot ? (baseDomain || 'Root Domain') : (baseDomain || 'Shared SaaS');
+                        const sharedHost = sharedAppUrl ? sharedAppUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'Shared SaaS';
+                        const domainText = isRoot ? (baseDomain || 'Root Domain') : sharedHost;
                         const badgeCls = t.status === 'active' ? 'text-bg-success' : t.status === 'pending_invite' ? 'text-bg-info' : t.status === 'trial' ? 'text-bg-primary' : 'text-bg-danger';
                         const expLabel = isRoot ? '<span class="text-muted">Never (Root)</span>' : ('<div>' + esc(String(t.expires_at || '').slice(0, 10)) + '</div><div class="text-muted">' + Number(t.days_remaining || 0) + ' day(s) left</div>');
                         const actions = isRoot
@@ -5313,8 +5313,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('saasTenantFormTitle').textContent = 'Edit / Upgrade Tenant: ' + t.name;
                     document.getElementById('saasSubmitCreateBtn').innerHTML = '<i class="bi bi-check2 me-1"></i>Save Tenant Changes';
                     document.getElementById('saasName').value = t.name || '';
-                    const slugEl = document.getElementById('saasSlug');
-                    if (slugEl) { slugEl.value = t.slug || ''; slugEl.disabled = true; }
                     document.getElementById('saasEmail').value = t.owner_email || '';
                     document.getElementById('saasEmail').disabled = true;
                     document.getElementById('saasPlan').value = t.plan_name || 'Standard';
@@ -5323,8 +5321,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     document.getElementById('saasMaxRouters').value = Number(t.max_routers || 5);
                     document.getElementById('saasValidityDays').value = Number.isFinite(hydratedValidityDays) && hydratedValidityDays > 0 ? hydratedValidityDays : 30;
                     document.getElementById('saasValidityDays').disabled = true;
-                    const cdEl = document.getElementById('saasCustomDomain');
-                    if (cdEl) cdEl.value = t.custom_domain || '';
                     populatePlanDropdown(t.plan_id || '');
                     document.getElementById('saasCreateCard')?.classList.remove('d-none');
                     if (saasTenantDirtyApi) {
