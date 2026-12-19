@@ -331,18 +331,111 @@ CREATE TABLE IF NOT EXISTS public.reseller_ledger_entries (
   CONSTRAINT reseller_ledger_entries_source_check CHECK (batch_id IS NOT NULL OR settlement_id IS NOT NULL OR entry_type IN ('wallet_credit','correction_debit','correction_credit'))
 );
 
--- 8b) Reconcile columns required by indexes and runtime consumers on pre-existing tables.
+-- 8b) Reconcile ALL canonical columns across v1.3 tables on pre-existing legacy tables.
 --     CREATE TABLE IF NOT EXISTS is a no-op on legacy tables, so missing columns
---     must be added idempotently before CREATE INDEX statements run.
+--     must be added idempotently before CREATE INDEX / constraints run.
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS pop_id BIGINT;
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS router_key VARCHAR(120) DEFAULT 'core_mikrotik';
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS hotspot_server VARCHAR(100) DEFAULT 'all';
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS hotspot_interface VARCHAR(100);
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS vlan_id INTEGER;
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS ip_pool VARCHAR(100);
 ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'inactive';
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.pop_hotspot_bindings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS pop_id BIGINT;
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS package_name VARCHAR(120);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS profile_key VARCHAR(120);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS validity VARCHAR(50);
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS time_limit VARCHAR(50);
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS data_limit VARCHAR(50);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS retail_price NUMERIC(12,2);
+ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS wholesale_price NUMERIC(12,2);
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'active';
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE public.pop_hotspot_packages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS reseller_id BIGINT;
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS billing_mode VARCHAR(20) NOT NULL DEFAULT 'prepaid';
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS receivable_balance NUMERIC(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS credit_limit NUMERIC(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS currency CHAR(3) NOT NULL DEFAULT 'BDT';
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS account_status VARCHAR(20) NOT NULL DEFAULT 'active';
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.reseller_billing_accounts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS batch_key UUID DEFAULT gen_random_uuid();
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(120);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS reseller_id BIGINT;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS pop_id BIGINT;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS billing_account_id BIGINT;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS binding_id BIGINT;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS package_id BIGINT;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS router_key VARCHAR(120);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS hotspot_server VARCHAR(100);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS hotspot_interface VARCHAR(100);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS vlan_id INTEGER;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS ip_pool VARCHAR(100);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS profile_key VARCHAR(120);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS validity VARCHAR(50);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS quantity INTEGER;
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS retail_unit_price NUMERIC(12,2);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS wholesale_unit_price NUMERIC(12,2);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS retail_total NUMERIC(14,2);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS wholesale_total NUMERIC(14,2);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS margin_total NUMERIC(14,2);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS billing_mode VARCHAR(20);
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'issued';
+ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS actor_user_id TEXT;
 ALTER TABLE public.reseller_voucher_batches ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.reseller_voucher_issuance_items ADD COLUMN IF NOT EXISTS batch_id BIGINT;
+ALTER TABLE public.reseller_voucher_issuance_items ADD COLUMN IF NOT EXISTS voucher_id BIGINT;
+ALTER TABLE public.reseller_voucher_issuance_items ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS reseller_id BIGINT;
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS billing_account_id BIGINT;
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(120);
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS amount NUMERIC(14,2);
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS currency CHAR(3) NOT NULL DEFAULT 'BDT';
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS payment_method VARCHAR(40);
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS external_reference VARCHAR(160);
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'pending';
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ;
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS actor_user_id TEXT;
+ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS notes TEXT;
 ALTER TABLE public.reseller_settlements ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Safe backfill of billing_account_id from legacy account_id on reseller_settlements only
+-- (never UPDATE reseller_ledger_entries while append-only triggers are active).
+DO $faz_backfill_settlements$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='reseller_settlements' AND column_name='account_id'
+  ) THEN
+    UPDATE public.reseller_settlements
+       SET billing_account_id = account_id
+     WHERE billing_account_id IS NULL AND account_id IS NOT NULL;
+  END IF;
+END
+$faz_backfill_settlements$;
+
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS reseller_id BIGINT;
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS billing_account_id BIGINT;
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS account_type VARCHAR(20);
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS entry_type VARCHAR(30);
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS amount NUMERIC(14,2);
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS currency CHAR(3) NOT NULL DEFAULT 'BDT';
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS batch_id BIGINT;
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS settlement_id BIGINT;
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(160);
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS actor_user_id TEXT;
 ALTER TABLE public.reseller_ledger_entries ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- 9) Indexes for scoped reads and transaction processing.

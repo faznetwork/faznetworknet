@@ -312,9 +312,11 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     });
   });
 
-  await t.test('9. DB-05: pre-existing legacy pop_hotspot_packages missing display_order survives initDB()', async () => {
+  await t.test('9. DB-05 & DB-06: legacy pop_hotspot_packages, reseller_settlements, and reseller_ledger_entries survive initDB()', async () => {
     await tenantContext.runUnscoped(async () => {
       await db.query('DROP INDEX IF EXISTS public.idx_pop_hotspot_packages_pop_status');
+      await db.query('DROP INDEX IF EXISTS public.idx_reseller_settlements_account_created');
+      await db.query('DROP INDEX IF EXISTS public.idx_reseller_ledger_account_created');
       await db.query(
         `ALTER TABLE public.pop_hotspot_packages
            DROP COLUMN IF EXISTS display_order,
@@ -322,6 +324,30 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
            DROP COLUMN IF EXISTS validity_seconds,
            DROP COLUMN IF EXISTS is_active`
       );
+      await db.query(
+        `ALTER TABLE public.reseller_settlements
+           DROP COLUMN IF EXISTS billing_account_id,
+           ADD COLUMN IF NOT EXISTS account_id BIGINT`
+      );
+      await db.query(
+        `ALTER TABLE public.reseller_ledger_entries
+           DROP COLUMN IF EXISTS billing_account_id,
+           ADD COLUMN IF NOT EXISTS account_id BIGINT`
+      );
+      await db.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_trigger
+            WHERE tgrelid='public.reseller_ledger_entries'::regclass
+              AND tgname='trg_reseller_ledger_no_update'
+              AND NOT tgisinternal
+          ) THEN
+            CREATE TRIGGER trg_reseller_ledger_no_update
+              BEFORE UPDATE OR DELETE ON public.reseller_ledger_entries
+              FOR EACH ROW EXECUTE FUNCTION public.faz_reseller_ledger_reject_mutation();
+          END IF;
+        END $$;
+      `);
     });
 
     const reboot = await initDB();
@@ -330,18 +356,24 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
 
     await tenantContext.runUnscoped(async () => {
       const colCheck = await db.query(
-        `SELECT column_name FROM information_schema.columns
-          WHERE table_schema='public' AND table_name='pop_hotspot_packages'
-            AND column_name IN ('display_order', 'data_limit_bytes', 'validity_seconds', 'is_active')`
+        `SELECT table_name, column_name FROM information_schema.columns
+          WHERE table_schema='public'
+            AND ((table_name='pop_hotspot_packages' AND column_name IN ('display_order', 'data_limit_bytes', 'validity_seconds', 'is_active'))
+              OR (table_name='reseller_settlements' AND column_name='billing_account_id')
+              OR (table_name='reseller_ledger_entries' AND column_name='billing_account_id'))`
       );
-      assert.equal(colCheck.rows.length, 4);
+      assert.equal(colCheck.rows.length, 6);
 
       const idxCheck = await db.query(
         `SELECT indexname FROM pg_indexes
-          WHERE schemaname='public' AND tablename='pop_hotspot_packages'
-            AND indexname='idx_pop_hotspot_packages_pop_status'`
+          WHERE schemaname='public'
+            AND indexname IN (
+              'idx_pop_hotspot_packages_pop_status',
+              'idx_reseller_settlements_account_created',
+              'idx_reseller_ledger_account_created'
+            )`
       );
-      assert.equal(idxCheck.rows.length, 1);
+      assert.equal(idxCheck.rows.length, 3);
     });
   });
 });

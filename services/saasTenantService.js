@@ -616,7 +616,13 @@ async function listTenants(deps = {}) {
 
 async function getTenantWorkspaceStatus(tenantId, deps = {}) {
   const dbModule = deps.db || db;
-  const id = Number(tenantId || 1);
+  const id = tenantContext.parseValidTenantId(tenantId);
+  if (!id) {
+    const err = new Error("Valid tenantId is required for getTenantWorkspaceStatus.");
+    err.code = "INVALID_TENANT_ID";
+    err.statusCode = 400;
+    throw err;
+  }
   const [tenantRes, custRes, routerRes, pkgRes, settingsRes] = await Promise.all([
     dbModule.query("SELECT * FROM tenants WHERE id = $1 LIMIT 1", [id]),
     dbModule.query("SELECT COUNT(*)::int AS cnt FROM customers WHERE tenant_id = $1", [id]),

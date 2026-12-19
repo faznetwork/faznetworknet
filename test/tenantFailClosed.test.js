@@ -13,6 +13,7 @@ const emailWorker = require('../services/emailWorker');
 const outbox = require('../services/emailOutboxService');
 const rbacAuthController = require('../controllers/rbacAuthController');
 const remoteRouterRoutes = require('../routes/remoteRouterRoutes');
+const saasTenantService = require('../services/saasTenantService');
 
 const root = path.resolve(__dirname, '..');
 
@@ -23,7 +24,8 @@ test('TEN-01 static audit: zero || 1 tenant fallbacks remain in the 6 audited fi
     'routes/remoteRouterRoutes.js',
     'services/customerImportService.js',
     'services/emailWorker.js',
-    'controllers/customerController.js'
+    'controllers/customerController.js',
+    'services/saasTenantService.js'
   ];
   for (const rel of audited) {
     const src = fs.readFileSync(path.join(root, rel), 'utf8');
@@ -102,4 +104,18 @@ test('remoteRouterRoutes fails closed with 400 when request has no tenant contex
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.success, false);
   assert.match(res.body.message, /Tenant context is required/i);
+});
+
+test('saasTenantService.getTenantWorkspaceStatus fails closed without falling back to tenant 1', async () => {
+  let queries = 0;
+  const fakeDb = { query: async () => { queries++; return { rows: [] }; } };
+  await assert.rejects(
+    () => saasTenantService.getTenantWorkspaceStatus(null, { db: fakeDb }),
+    err => err.code === 'INVALID_TENANT_ID' && err.statusCode === 400
+  );
+  await assert.rejects(
+    () => saasTenantService.getTenantWorkspaceStatus(0, { db: fakeDb }),
+    err => err.code === 'INVALID_TENANT_ID' && err.statusCode === 400
+  );
+  assert.equal(queries, 0);
 });
