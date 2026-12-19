@@ -32,8 +32,6 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
     <nav id="landingNav" class="hidden items-center gap-7 text-sm font-semibold <%= (typeof navMuted!=="undefined"&&navMuted)?"text-slate-600":"text-slate-700" %> md:flex">
       <% if (typeof hostMode !== "undefined" && hostMode === "saas_app") { %>
       <a href="#saasPlansGrid" class="hover:text-blue-700">Plans</a>
-      <a href="/login" class="hover:text-blue-700">Admin Login</a>
-      <a href="/reseller/login" class="hover:text-blue-700">Reseller Login</a>
       <a href="/support" class="hover:text-blue-700">Support</a>
       <% } else { %>
       <a href="/packages" class="hover:text-blue-700<%= (typeof currentPath !== 'undefined' && currentPath === '/packages') ? ' nav-active' : '' %>"<% if(typeof dataKeys!=="undefined"&&dataKeys){ %> data-key="packages"<% } %>>Packages</a>
@@ -52,8 +50,7 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt
         <option value="bn">বাংলা</option>
       </select><% } else if (typeof langSelectId !== "undefined" && langSelectId === "langSelect") { %><select id="langSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option></select><% } %>
       <% if (typeof hostMode !== "undefined" && hostMode === "saas_app") { %>
-      <a href="/reseller/login" class="online-payment-cta">Reseller Login</a>
-      <a href="/login" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Admin Login</a>
+      <a href="/login" id="customerLoginBtn" class="rounded-xl px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">Login</a>
       <% } else { %>
       <a href="/payment" class="online-payment-cta" aria-label="Online Payment"><% if(typeof dataKeys!=="undefined"&&dataKeys){ %><span data-key="online_payment">Online Payment</span><% } else { %>Online Payment<% } %> ↗</a>
       <% if (typeof customerLoginButton !== "undefined" && customerLoginButton) { %><button id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</button><% } else { %><a href="/?customerLogin=1" id="customerLoginBtn" class="rounded-xl px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">Customer Login</a><% } %>

@@ -747,14 +747,14 @@ test("Public ISP subpages never expose /saas-pricing links", () => {
   }
 });
 
-test("SaaS landing page (saas-pricing) renders Admin/Reseller login CTAs and SaaS nav without local ISP links", () => {
+test("SaaS landing page (saas-pricing) renders single Login CTA and clean SaaS nav without local ISP links", () => {
   const html = render("saas-pricing", {
     plans: [{ id: 1, name: "Starter", monthly_price: 500, validity_days: 30, min_customers: 20, max_customers: 120, max_routers: 5, is_trial: false, is_custom: false, features_json: [] }],
     baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, hostMode: "saas_app", currentPath: "/"
   });
   assert.ok(html.includes('id="landingNav"'), "shared navbar must render");
-  assert.ok(html.includes('href="/login"'), "SaaS landing must link Admin Login");
-  assert.ok(html.includes('href="/reseller/login"'), "SaaS landing must link Reseller Login");
+  assert.ok(html.includes('href="/login"'), "SaaS landing must link unified Login");
+  assert.ok(!html.includes('href="/reseller/login"'), "SaaS landing must use single unified Login CTA");
   assert.ok(html.includes('id="saasPlansGrid"'), "SaaS landing must render plans grid");
   const headerHtml = html.slice(0, html.indexOf("</header>"));
   assert.ok(!headerHtml.includes('href="/packages"'), "SaaS landing navbar must not include local Home Fiber /packages");

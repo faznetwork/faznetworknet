@@ -820,4 +820,4 @@ async function directCreate(req, res) {
   }
 }
 
-module.exports = { invite, directCreate, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword, issueResellerResetToken, forgotPassword, showResetPassword, resetPassword };
+module.exports = { invite, directCreate, resendInvite, cancelInvite, showAcceptInvite, acceptInvite, login, logout, changePassword, issueResellerResetToken, forgotPassword, showResetPassword, resetPassword, ensureBillingAccount };

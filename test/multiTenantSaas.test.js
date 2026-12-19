@@ -684,7 +684,7 @@ test("Phase 2 2-domain homepage split: faznetwork.com is Owner ISP only, isp.faz
     brandSettings: { company_name: "FAZ NETWORK" }
   });
   assert.ok(saasHtml.includes('href="/login"'));
-  assert.ok(saasHtml.includes('href="/reseller/login"'));
+  assert.ok(!saasHtml.includes('href="/reseller/login"'));
   assert.ok(saasHtml.includes('id="saasPlansGrid"'));
   assert.ok(!saasHtml.includes("hotspotPurchaseModal"));
   assert.ok(!saasHtml.includes('href="/packages"'));
@@ -727,14 +727,16 @@ test("shared saas_app login returns 409 disambiguation when username/phone colli
     else process.env.CUSTOMER_SESSION_SECRET = prevSecret;
     delete require.cache[require.resolve("../controllers/customerSelfCareController")];
   });
+  const bcrypt = require("bcryptjs");
   const rbacAuth = require("../controllers/rbacAuthController");
   const selfCare = require("../controllers/customerSelfCareController");
+  const secretHash = await bcrypt.hash("secret", 4);
   t.mock.method(db, "query", async (sql) => {
     if (String(sql).includes("FROM admin_users u")) {
       return {
         rows: [
-          { id: 1, username: "ops", tenant_id: 1, tenant_name: "Root ISP", status: "active", password_hash: "x" },
-          { id: 2, username: "ops", tenant_id: 2, tenant_name: "Alpha ISP", status: "active", password_hash: "y" }
+          { id: 1, username: "ops", tenant_id: 1, tenant_name: "Root ISP", status: "active", password_hash: secretHash },
+          { id: 2, username: "ops", tenant_id: 2, tenant_name: "Alpha ISP", status: "active", password_hash: secretHash }
         ]
       };
     }
@@ -764,7 +766,7 @@ test("shared saas_app login returns 409 disambiguation when username/phone colli
   }, adminRes);
   assert.equal(adminRes.statusCode, 409);
   assert.equal(adminRes.body.requires_tenant_selection, true);
-  assert.equal(adminRes.body.tenants.length, 2);
+  assert.equal(adminRes.body.accounts.length, 2);
 
   const custRes = {
     statusCode: 200,

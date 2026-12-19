@@ -173,6 +173,7 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
       console.error('[RBAC] Session regeneration failed:', err.message);
       return res.status(500).render('login', { next: safeNext(nextTarget), error: 'Could not initialize a secure session. Please retry.' });
     }
+    delete req.session.auth;
     req.session.isAdmin = true;
     req.session.adminUser = user.username;
     req.session.role = user.role;
@@ -209,19 +210,73 @@ function establishSession(req, res, user, nextTarget, loginType = 'login') {
   });
 }
 
+const DUMMY_BCRYPT_HASH = '$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5R0vS1zQ9zQ1zQ1zQ1zQ1zQ1zQ1zO';
+
+function parseUnifiedSelection(body = {}) {
+  const tenantContext = require('../services/tenantContext');
+  let tenantId = tenantContext.parseValidTenantId(body?.tenant_id);
+  const rawRole = String(body?.role_type || '').trim().toLowerCase();
+  let roleType = (rawRole === 'admin' || rawRole === 'reseller') ? rawRole : null;
+  const choice = String(body?.account_choice || '').trim();
+  if (choice && choice.includes(':')) {
+    const [tidPart, rolePart] = choice.split(':');
+    if (!tenantId) tenantId = tenantContext.parseValidTenantId(tidPart);
+    if (!roleType && (rolePart === 'admin' || rolePart === 'reseller')) roleType = rolePart;
+  }
+  return { tenantId, roleType };
+}
+
+function establishResellerUnifiedSession(req, res, reseller) {
+  const wantsJson = String(req.headers?.accept || '').includes('application/json');
+  req.session.regenerate(err => {
+    if (err) {
+      console.error('[RESELLER AUTH] Session regeneration failed:', err.message);
+      if (wantsJson) return res.status(500).json({ success: false, message: 'Could not initialize a secure session. Please retry.' });
+      return res.status(500).render('login', { next: '/reseller/dashboard', error: 'Could not initialize a secure session. Please retry.' });
+    }
+    delete req.session.isAdmin;
+    delete req.session.adminUser;
+    delete req.session.role;
+    delete req.session.userId;
+    delete req.session.legacySuperAdmin;
+    req.session.auth = { role: 'reseller', resellerId: reseller.id, isReseller: true, name: reseller.name };
+    req.session.tenantId = Number(reseller.tenant_id);
+    req.session.save(saveErr => {
+      if (saveErr) {
+        console.error('[RESELLER AUTH] Session save failed:', saveErr.message);
+        return req.session.destroy(() => {
+          if (wantsJson) return res.status(500).json({ success: false, message: 'Could not save your session. Please retry.' });
+          return res.status(500).render('login', { next: '/reseller/dashboard', error: 'Could not save your session. Please retry.' });
+        });
+      }
+      if (wantsJson) return res.json({ success: true, redirect: '/reseller/dashboard' });
+      return res.redirect('/reseller/dashboard');
+    });
+  });
+}
+
 async function login(req, res) {
-  const username = String(req.body?.username || '').trim();
+  const username = String(req.body?.identifier || req.body?.username || '').trim();
   const password = String(req.body?.password || '');
   const nextTarget = safeNext(req.body?.next);
-  if (!username || !password) return res.status(400).render('login', { next: nextTarget, error: 'Enter your username and password.' });
+  const wantsJson = String(req.headers?.accept || '').includes('application/json');
+  if (!username || !password) {
+    if (wantsJson) return res.status(400).json({ success: false, message: 'Enter your email, phone, or username and password.' });
+    return res.status(400).render('login', { next: nextTarget, error: 'Enter your email, phone, or username and password.' });
+  }
 
   // Preserve the configured shared credential as a permanent super-admin login
   // on the root tenant only (never allowed on child SaaS subdomains).
   const activeTenantId = resolveRequestTenantId(req);
-  if (!activeTenantId) return res.status(400).render('login', { next: nextTarget, error: 'Unable to determine tenant for this login request.' });
+  if (!activeTenantId) {
+    if (wantsJson) return res.status(400).json({ success: false, message: 'Unable to determine tenant for this login request.' });
+    return res.status(400).render('login', { next: nextTarget, error: 'Unable to determine tenant for this login request.' });
+  }
+
+  const { tenantId: explicitTenantId, roleType: explicitRoleType } = parseUnifiedSelection(req.body);
   const { ADMIN_USER } = getAdminCredentials();
   const legacy = require('../middleware/adminAuth');
-  if (activeTenantId === 1 && username.toLowerCase() === ADMIN_USER.toLowerCase() && await legacy.adminCredentialsValid(username, password)) {
+  if (activeTenantId === 1 && !explicitTenantId && explicitRoleType !== 'reseller' && username.toLowerCase() === ADMIN_USER.toLowerCase() && await legacy.adminCredentialsValid(username, password)) {
     let identity;
     try {
       identity = await resolveLegacyAdminIdentity(ADMIN_USER);
@@ -243,96 +298,174 @@ async function login(req, res) {
 
   try {
     const tenantContext = require('../services/tenantContext');
-    const explicitTenantId = tenantContext.parseValidTenantId(req.body?.tenant_id);
     const useSharedLookup = req.hostMode === 'saas_app' && !explicitTenantId;
-    let user = null;
-    let matchedTenantId = explicitTenantId || activeTenantId;
-    if (useSharedLookup) {
-      const candidates = await tenantContext.runUnscoped(() => db.query(
-        `SELECT u.id, u.username, u.email, u.password_hash, u.role, u.is_first_login, u.status,
-                COALESCE(u.tenant_id, 1) AS tenant_id, u.totp_enabled, COALESCE(t.name, 'Default ISP') AS tenant_name
-           FROM admin_users u
-           LEFT JOIN tenants t ON t.id = COALESCE(u.tenant_id, 1)
-          WHERE (lower(u.username)=lower($1) OR lower(u.email)=lower($1))
-            AND lower(u.status)='active'
-            AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
-          ORDER BY COALESCE(u.tenant_id, 1) ASC, u.id ASC`,
-        [username]
-      ));
-      const rows = candidates.rows || [];
-      const distinctTenants = [];
-      const seenTids = new Set();
-      for (const r of rows) {
-        const tid = Number(r.tenant_id);
-        if (!seenTids.has(tid)) {
-          seenTids.add(tid);
-          distinctTenants.push({ id: tid, name: r.tenant_name || `Tenant ${tid}` });
+    const targetTenantId = explicitTenantId || activeTenantId;
+
+    const adminRows = explicitRoleType === 'reseller'
+      ? []
+      : await tenantContext.runUnscoped(async () => {
+          if (useSharedLookup) {
+            const r = await db.query(
+              `SELECT u.id, u.username, u.email, u.password_hash, u.role, u.is_first_login, u.status,
+                      COALESCE(u.tenant_id, 1) AS tenant_id, u.totp_enabled, COALESCE(t.name, 'Default ISP') AS tenant_name
+                 FROM admin_users u
+                 LEFT JOIN tenants t ON t.id = COALESCE(u.tenant_id, 1)
+                WHERE (lower(u.username)=lower($1) OR lower(u.email)=lower($1))
+                  AND lower(u.status)='active'
+                  AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+                ORDER BY COALESCE(u.tenant_id, 1) ASC, u.id ASC`,
+              [username]
+            );
+            return (r.rows || []).map(row => ({ ...row, role_type: 'admin', tenant_id: Number(row.tenant_id) }));
+          }
+          const r = targetTenantId > 1
+            ? await db.query(
+                'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
+                [username, targetTenantId]
+              )
+            : await db.query(
+                'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
+                [username]
+              );
+          return (r.rows || [])
+            .filter(row => String(row.status).toLowerCase() === 'active')
+            .map(row => ({ ...row, role_type: 'admin', tenant_id: Number(row.tenant_id) }));
+        });
+
+    const digits = username.replace(/\D/g, '');
+    const hasPhone = digits.length >= 11;
+    let resellerRows = [];
+    if (explicitRoleType !== 'admin') {
+      try {
+        resellerRows = await tenantContext.runUnscoped(async () => {
+          const sql = useSharedLookup
+            ? `SELECT r.id, r.name, r.email, r.username, r.password_hash, r.status, r.tenant_id,
+                      COALESCE(t.name, 'Default ISP') AS tenant_name
+                 FROM resellers r
+                 LEFT JOIN tenants t ON t.id = r.tenant_id
+                WHERE r.deleted_at IS NULL
+                  AND r.status = 'active'
+                  AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+                  AND (
+                    lower(r.email) = lower($1)
+                    OR ($2::boolean AND right(regexp_replace(COALESCE(r.phone,''),'[^0-9]','','g'),11) = right($3,11))
+                    OR lower(r.username) = lower($1)
+                  )
+                ORDER BY r.tenant_id ASC, r.id ASC`
+            : `SELECT r.id, r.name, r.email, r.username, r.password_hash, r.status, r.tenant_id,
+                      COALESCE(t.name, 'Default ISP') AS tenant_name
+                 FROM resellers r
+                 LEFT JOIN tenants t ON t.id = r.tenant_id
+                WHERE r.deleted_at IS NULL
+                  AND r.status = 'active'
+                  AND r.tenant_id = $4
+                  AND (t.id IS NULL OR t.is_root = TRUE OR t.status IN ('active', 'trial'))
+                  AND (
+                    lower(r.email) = lower($1)
+                    OR ($2::boolean AND right(regexp_replace(COALESCE(r.phone,''),'[^0-9]','','g'),11) = right($3,11))
+                    OR lower(r.username) = lower($1)
+                  )
+                ORDER BY r.id ASC`;
+          const r = await db.query(sql, useSharedLookup ? [username, hasPhone, digits] : [username, hasPhone, digits, targetTenantId]);
+          return (r.rows || []).map(row => ({ ...row, role_type: 'reseller', tenant_id: Number(row.tenant_id) }));
+        });
+      } catch (resellerErr) {
+        if (!/relation "resellers" does not exist/i.test(String(resellerErr?.message || ''))) {
+          throw resellerErr;
         }
       }
-      if (distinctTenants.length > 1) {
-        if (String(req.headers?.accept || '').includes('application/json')) {
-          return res.status(409).json({
-            success: false,
-            requires_tenant_selection: true,
-            tenants: distinctTenants,
-            message: 'Multiple ISP workspaces match this account. Please select your ISP.'
-          });
-        }
-        return res.status(409).render('login', {
-          next: nextTarget,
-          error: 'Multiple ISP workspaces match this account. Please select your ISP.',
-          tenants: distinctTenants,
-          username
-        });
-      }
-      user = rows[0] || null;
-      if (user) matchedTenantId = Number(user.tenant_id);
-    } else {
-      const result = matchedTenantId > 1
-        ? await db.query(
-            'SELECT id, username, email, password_hash, role, is_first_login, status, tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND tenant_id=$2 LIMIT 1',
-            [username, matchedTenantId]
-          )
-        : await db.query(
-            'SELECT id, username, email, password_hash, role, is_first_login, status, COALESCE(tenant_id, 1) AS tenant_id, totp_enabled FROM admin_users WHERE (lower(username)=lower($1) OR lower(email)=lower($1)) AND COALESCE(tenant_id, 1)=1 LIMIT 1',
-            [username]
-          );
-      user = result.rows?.[0] || null;
     }
-    if (user && Number(user.tenant_id) === matchedTenantId) {
-      if (String(user.status).toLowerCase() !== 'active' || !(await bcrypt.compare(password, user.password_hash))) {
-        return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
-      }
-      if (user.is_first_login === true) {
-        const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-        const expiresAt = new Date(Date.now() + OTP_TTL_MS);
-        const codeHash = hashOtp(user.id, code);
-        await db.withTransaction(async client => {
-          const updated=await client.query('UPDATE admin_users SET otp_code_hash=$1, otp_expires_at=$2, otp_attempts=0, updated_at=NOW() WHERE id=$3 AND is_first_login=TRUE RETURNING id', [codeHash, expiresAt, user.id]);
-          if(!updated.rows.length)throw new Error('First-login OTP could not be stored because the account state changed.');
-          await sendOtpEmail(user, code, expiresAt, 'admin_otp', client);
-        });
-        req.session.pendingOtpUserId = user.id;
-        req.session.pendingOtpNext = nextTarget;
-        req.session.pendingOtpIssuedAt = Date.now();
-        req.session.pendingOtpAttempts = 0;
-        return req.session.save(err => {
-          if (err) return res.status(500).render('login', { next: nextTarget, error: 'Could not start verification. Please retry.' });
-          return res.redirect('/login/verify-otp');
-        });
-      }
-      const sessionUser = { id: user.id, username: user.username, role: normalizeRole(user.role), tenant_id: matchedTenantId, totp_enabled: user.totp_enabled === true };
-      if (await maybeRequireTotp(req, res, sessionUser, nextTarget)) return;
-      return establishSession(req, res, sessionUser, nextTarget);
+
+    const candidates = [...adminRows, ...resellerRows];
+    if (candidates.length === 0) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+      if (wantsJson) return res.status(401).json({ success: false, message: 'Invalid username or password, or account is inactive.' });
+      return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
     }
+
+    const verifiedMatches = [];
+    for (const candidate of candidates) {
+      if (candidate.password_hash && await bcrypt.compare(password, candidate.password_hash)) {
+        verifiedMatches.push(candidate);
+      }
+    }
+
+    if (verifiedMatches.length === 0) {
+      if (wantsJson) return res.status(401).json({ success: false, message: 'Invalid username or password, or account is inactive.' });
+      return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password, or account is inactive.' });
+    }
+
+    const distinctAccounts = [];
+    const seenKeys = new Set();
+    for (const m of verifiedMatches) {
+      const key = `${m.tenant_id}:${m.role_type}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        distinctAccounts.push(m);
+      }
+    }
+
+    if (distinctAccounts.length > 1) {
+      const accounts = distinctAccounts.map(m => ({
+        tenant_id: m.tenant_id,
+        tenant_name: m.tenant_name || `Tenant ${m.tenant_id}`,
+        role_type: m.role_type
+      }));
+      const msg = 'Multiple accounts match these credentials. Please select your workspace and role.';
+      if (wantsJson) {
+        return res.status(409).json({
+          success: false,
+          requires_tenant_selection: true,
+          accounts,
+          message: msg
+        });
+      }
+      return res.status(409).render('login', {
+        next: nextTarget,
+        error: msg,
+        accounts,
+        username
+      });
+    }
+
+    const match = distinctAccounts[0];
+    if (match.role_type === 'reseller') {
+      const resellerAuthController = require('./resellerAuthController');
+      await tenantContext.runWithTenant(match.tenant_id, () => resellerAuthController.ensureBillingAccount(match.id));
+      return establishResellerUnifiedSession(req, res, match);
+    }
+
+    if (match.is_first_login === true) {
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+      const codeHash = hashOtp(match.id, code);
+      await db.withTransaction(async client => {
+        const updated=await client.query('UPDATE admin_users SET otp_code_hash=$1, otp_expires_at=$2, otp_attempts=0, updated_at=NOW() WHERE id=$3 AND is_first_login=TRUE RETURNING id', [codeHash, expiresAt, match.id]);
+        if(!updated.rows.length)throw new Error('First-login OTP could not be stored because the account state changed.');
+        await sendOtpEmail(match, code, expiresAt, 'admin_otp', client);
+      });
+      req.session.pendingOtpUserId = match.id;
+      req.session.pendingOtpNext = nextTarget;
+      req.session.pendingOtpIssuedAt = Date.now();
+      req.session.pendingOtpAttempts = 0;
+      return req.session.save(err => {
+        if (err) return res.status(500).render('login', { next: nextTarget, error: 'Could not start verification. Please retry.' });
+        return res.redirect('/login/verify-otp');
+      });
+    }
+    const sessionUser = { id: match.id, username: match.username, role: normalizeRole(match.role), tenant_id: match.tenant_id, totp_enabled: match.totp_enabled === true };
+    if (await maybeRequireTotp(req, res, sessionUser, nextTarget)) return;
+    return establishSession(req, res, sessionUser, nextTarget);
   } catch (error) {
     // Fail closed for database-backed users; only the configured legacy shared account may use fallback.
     if (!/relation "admin_users" does not exist/i.test(String(error.message || ''))) {
       console.error('[RBAC] User lookup failed:', error.message);
+      if (wantsJson) return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable. Please retry.' });
       return res.status(503).render('login', { next: nextTarget, error: 'Authentication service is temporarily unavailable. Please retry.' });
     }
   }
 
+  if (wantsJson) return res.status(401).json({ success: false, message: 'Invalid username or password.' });
   return res.status(401).render('login', { next: nextTarget, error: 'Invalid username or password.' });
 }
 

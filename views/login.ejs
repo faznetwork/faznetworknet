@@ -14,7 +14,7 @@
   <div class="text-center brand-lockup<%= brand.logo_url ? ' brand-has-logo' : '' %>">
     <% if (brand.logo_url) { %><img src="<%= brand.logo_url %>" alt="" class="brand-logo-img mx-auto mb-3" onerror="this.style.display='none';this.closest('.brand-lockup').classList.remove('brand-has-logo');var i=this.parentNode.querySelector('.brand-initials');if(i)i.style.display=''"><% } %><div class="brand-initials mx-auto mb-3" aria-hidden="true" style="width:64px;height:64px;border-radius:18px;background:#ecfdf5;color:#047857;font-size:24px;font-weight:900;display:<%= brand.logo_url ? 'none' : 'flex' %>;align-items:center;justify-content:center"><%= brandInitials %></div>
     <div class="brand-name-text text-3xl font-black"><%= brandName %></div>
-    <p class="mt-2 text-sm text-slate-500">ISP Administration Portal</p>
+    <p class="mt-2 text-sm text-slate-500">Workspace &amp; Reseller Portal</p>
   </div>
   <form method="post" action="/login" class="mt-8 space-y-5">
     <input type="hidden" name="next" value="<%= typeof next !== 'undefined' ? next : '/admin' %>">
@@ -22,10 +22,19 @@
       <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"><%= error %></div>
     <% } %>
     <div>
-      <label class="mb-2 block text-sm font-bold text-slate-700">Username or Email</label>
-      <input name="username" autocomplete="username" value="<%= typeof username !== 'undefined' ? username : '' %>" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
+      <label class="mb-2 block text-sm font-bold text-slate-700">Email, Phone, or Username</label>
+      <input name="username" autocomplete="username" placeholder="Email, phone, or username" value="<%= typeof username !== 'undefined' ? username : '' %>" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
     </div>
-    <% if (typeof tenants !== 'undefined' && Array.isArray(tenants) && tenants.length > 1) { %>
+    <% if (typeof accounts !== 'undefined' && Array.isArray(accounts) && accounts.length > 1) { %>
+    <div>
+      <label class="mb-2 block text-sm font-bold text-slate-700">Select Workspace &amp; Role</label>
+      <select name="account_choice" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500">
+        <% accounts.forEach(function (acc) { %>
+          <option value="<%= acc.tenant_id %>:<%= acc.role_type %>"><%= acc.tenant_name %> — <%= acc.role_type === 'reseller' ? 'Reseller' : 'Admin' %></option>
+        <% }); %>
+      </select>
+    </div>
+    <% } else if (typeof tenants !== 'undefined' && Array.isArray(tenants) && tenants.length > 1) { %>
     <div>
       <label class="mb-2 block text-sm font-bold text-slate-700">Select ISP Workspace</label>
       <select name="tenant_id" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500">
@@ -39,7 +48,7 @@
       <label class="mb-2 block text-sm font-bold text-slate-700">Password</label>
       <input name="password" type="password" autocomplete="current-password" required class="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500" />
     </div>
-    <button class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-bold text-white hover:bg-cyan-700">Sign in to Admin</button>
+    <button class="w-full rounded-xl bg-cyan-600 px-5 py-3 font-bold text-white hover:bg-cyan-700">Sign In</button>
   </form>
   <button type="button" id="forgotToggle" class="mt-4 block w-full text-center text-sm font-semibold text-cyan-700 hover:underline">Forgot username or password?</button>
   <form id="forgotForm" class="mt-4 space-y-4" hidden>
