@@ -25,5 +25,5 @@ test("non-dashboard /admin/* routes prevent pre-paint Dashboard flash without br
   // 3. admin-app.js clears admin-route-initial and does NOT intercept #sidebar a[href] clicks (which would hit wiped static DOM nodes)
   assert.ok(!adminApp.includes("STANDALONE_SPA_EXCLUDED"), "admin-app.js must not intercept #sidebar a[href] clicks over wiped dynamicPageContent");
   assert.ok(adminApp.includes("document.documentElement.classList.remove('admin-route-initial'"), "admin-app.js must clear admin-route-initial after routing/switching");
-  assert.ok(adminEjs.includes("/js/admin-app.js?v=sync-expired-20261219"), "views/admin.ejs must load bumped admin-app.js?v=sync-expired-20261219");
+  assert.ok(adminEjs.includes("/js/admin-app.js?v=no-sync-expired-btn-20261219"), "views/admin.ejs must load bumped admin-app.js?v=no-sync-expired-btn-20261219");
 });

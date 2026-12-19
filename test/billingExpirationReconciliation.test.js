@@ -116,5 +116,5 @@ test('reconcile-expired route is admin-mounted and returns structured counts',()
   assert.match(route,/reconcile-expired/);
   assert.doesNotMatch(route,/\|\|\s*1/);
   const app=fs.readFileSync(path.join(__dirname,'..','public','js','admin-app.js'),'utf8');
-  assert.match(app,/Sync Expired Now/);
+  assert.doesNotMatch(app,/Sync Expired Now/);
 });
