@@ -464,6 +464,8 @@ DECLARE
   v_column TEXT;
   v_expected TEXT;
   v_actual TEXT;
+  v_bad_table TEXT;
+  v_bad_con TEXT;
   v_required TEXT[][] := ARRAY[
     ARRAY['pop_hotspot_bindings','pop_id','int4'],
     ARRAY['pop_hotspot_packages','pop_id','int4'],
@@ -474,6 +476,18 @@ DECLARE
     ARRAY['reseller_settlements','reseller_id','int4'],
     ARRAY['reseller_ledger_entries','reseller_id','int4']
   ];
+  v_fk_checks TEXT[][] := ARRAY[
+    ARRAY['pop_hotspot_bindings','pop_id','pops','rna'],
+    ARRAY['pop_hotspot_packages','pop_id','pops','rna'],
+    ARRAY['reseller_billing_accounts','reseller_id','resellers','ra'],
+    ARRAY['reseller_voucher_batches','reseller_id','resellers','ra'],
+    ARRAY['reseller_voucher_batches','pop_id','pops','rna'],
+    ARRAY['reseller_voucher_issuance_items','voucher_id','hotspot_vouchers','ra'],
+    ARRAY['reseller_settlements','reseller_id','resellers','ra'],
+    ARRAY['reseller_ledger_entries','reseller_id','resellers','ra']
+  ];
+  v_target TEXT;
+  v_allowed TEXT;
   i INTEGER;
 BEGIN
   FOR i IN 1..array_length(v_required,1) LOOP
@@ -509,19 +523,66 @@ BEGIN
     RAISE EXCEPTION 'Target shape mismatch: wallet_balance and receivable_balance must be NUMERIC(14,2)';
   END IF;
 
-  -- Confirm every expected FK constraint exists; a same-named but altered
-  -- constraint is rejected by comparing its referenced relation and delete action.
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.pop_hotspot_bindings'::regclass AND conname='pop_hotspot_bindings_pop_fk' AND contype='f' AND confrelid='public.pops'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.pop_hotspot_packages'::regclass AND conname='pop_hotspot_packages_pop_fk' AND contype='f' AND confrelid='public.pops'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_billing_accounts'::regclass AND conname='reseller_billing_accounts_reseller_fk' AND contype='f' AND confrelid='public.resellers'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_voucher_batches'::regclass AND conname='reseller_voucher_batches_reseller_fk' AND contype='f' AND confrelid='public.resellers'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_voucher_batches'::regclass AND conname='reseller_voucher_batches_pop_fk' AND contype='f' AND confrelid='public.pops'::regclass AND confdeltype IN ('r','n'))
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_voucher_issuance_items'::regclass AND conname='reseller_voucher_issuance_items_voucher_fk' AND contype='f' AND confrelid='public.hotspot_vouchers'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_settlements'::regclass AND conname='reseller_settlements_reseller_fk' AND contype='f' AND confrelid='public.resellers'::regclass AND confdeltype='r')
-    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_ledger_entries'::regclass AND conname='reseller_ledger_entries_reseller_fk' AND contype='f' AND confrelid='public.resellers'::regclass AND confdeltype='r')
-  THEN
-    RAISE EXCEPTION 'Target shape mismatch: one or more required restrictive foreign keys are missing or incompatible';
+  -- Never allow ON DELETE CASCADE on financial, voucher, or ledger history tables.
+  SELECT c.conrelid::regclass::text, c.conname
+    INTO v_bad_table, v_bad_con
+    FROM pg_constraint c
+   WHERE c.conrelid IN (
+     'public.pop_hotspot_bindings'::regclass,
+     'public.pop_hotspot_packages'::regclass,
+     'public.reseller_billing_accounts'::regclass,
+     'public.reseller_voucher_batches'::regclass,
+     'public.reseller_voucher_issuance_items'::regclass,
+     'public.reseller_settlements'::regclass,
+     'public.reseller_ledger_entries'::regclass
+   )
+     AND c.contype = 'f'
+     AND c.confdeltype = 'c'
+   LIMIT 1;
+  IF v_bad_con IS NOT NULL THEN
+    RAISE EXCEPTION 'Target shape mismatch: unsafe ON DELETE CASCADE foreign key % on %', v_bad_con, v_bad_table;
   END IF;
+
+  -- Confirm every expected FK exists by (source table, column, target table)
+  -- regardless of constraint name (_fk vs legacy _fkey) and with safe delete actions.
+  FOR i IN 1..array_length(v_fk_checks,1) LOOP
+    v_table := v_fk_checks[i][1];
+    v_column := v_fk_checks[i][2];
+    v_target := v_fk_checks[i][3];
+    v_allowed := v_fk_checks[i][4];
+    IF NOT EXISTS (
+      SELECT 1
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+       WHERE c.conrelid = ('public.' || v_table)::regclass
+         AND c.contype = 'f'
+         AND c.confrelid = ('public.' || v_target)::regclass
+         AND a.attname = v_column
+         AND position(c.confdeltype::text IN v_allowed) > 0
+    ) THEN
+      RAISE EXCEPTION 'Target shape mismatch: missing or incompatible FK on public.%.% -> public.% (allowed confdeltype: %)',
+        v_table, v_column, v_target, v_allowed;
+    END IF;
+  END LOOP;
+
+  -- On reseller_settlements and reseller_ledger_entries, accept either canonical
+  -- billing_account_id or legacy account_id FK to reseller_billing_accounts.
+  FOR i IN 1..2 LOOP
+    v_table := CASE WHEN i = 1 THEN 'reseller_settlements' ELSE 'reseller_ledger_entries' END;
+    IF NOT EXISTS (
+      SELECT 1
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+       WHERE c.conrelid = ('public.' || v_table)::regclass
+         AND c.contype = 'f'
+         AND c.confrelid = 'public.reseller_billing_accounts'::regclass
+         AND a.attname IN ('billing_account_id', 'account_id')
+         AND c.confdeltype IN ('r', 'a')
+    ) THEN
+      RAISE EXCEPTION 'Target shape mismatch: missing or incompatible billing account FK on public.% -> public.reseller_billing_accounts',
+        v_table;
+    END IF;
+  END LOOP;
 END
 $faz_target_shape_check$;
 

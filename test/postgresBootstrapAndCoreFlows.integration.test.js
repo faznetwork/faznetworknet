@@ -326,16 +326,24 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       );
       await db.query(
         `ALTER TABLE public.reseller_settlements
+           DROP CONSTRAINT IF EXISTS reseller_settlements_account_fk,
            DROP COLUMN IF EXISTS billing_account_id,
-           ADD COLUMN IF NOT EXISTS account_id BIGINT`
+           ADD COLUMN IF NOT EXISTS account_id BIGINT REFERENCES public.reseller_billing_accounts(id) ON DELETE RESTRICT`
       );
       await db.query(
         `ALTER TABLE public.reseller_ledger_entries
+           DROP CONSTRAINT IF EXISTS reseller_ledger_entries_account_fk,
            DROP COLUMN IF EXISTS billing_account_id,
-           ADD COLUMN IF NOT EXISTS account_id BIGINT`
+           ADD COLUMN IF NOT EXISTS account_id BIGINT REFERENCES public.reseller_billing_accounts(id) ON DELETE RESTRICT`
       );
       await db.query(`
         DO $$ BEGIN
+          ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT IF EXISTS reseller_voucher_batches_pop_fk;
+          ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT IF EXISTS reseller_voucher_batches_binding_fk;
+          ALTER TABLE public.reseller_voucher_batches DROP CONSTRAINT IF EXISTS reseller_voucher_batches_package_fk;
+          ALTER TABLE public.reseller_voucher_batches ADD CONSTRAINT reseller_voucher_batches_pop_id_fkey FOREIGN KEY (pop_id) REFERENCES public.pops(id) ON DELETE SET NULL;
+          ALTER TABLE public.reseller_voucher_batches ADD CONSTRAINT reseller_voucher_batches_binding_id_fkey FOREIGN KEY (binding_id) REFERENCES public.pop_hotspot_bindings(id) ON DELETE SET NULL;
+          ALTER TABLE public.reseller_voucher_batches ADD CONSTRAINT reseller_voucher_batches_package_id_fkey FOREIGN KEY (package_id) REFERENCES public.pop_hotspot_packages(id) ON DELETE SET NULL;
           IF NOT EXISTS (
             SELECT 1 FROM pg_trigger
             WHERE tgrelid='public.reseller_ledger_entries'::regclass
@@ -350,9 +358,13 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       `);
     });
 
-    const reboot = await initDB();
-    assert.equal(reboot.connected, true);
-    assert.equal(reboot.skipped, false);
+    const reboot1 = await initDB();
+    assert.equal(reboot1.connected, true);
+    assert.equal(reboot1.skipped, false);
+
+    const reboot2 = await initDB();
+    assert.equal(reboot2.connected, true);
+    assert.equal(reboot2.skipped, false);
 
     await tenantContext.runUnscoped(async () => {
       const colCheck = await db.query(
