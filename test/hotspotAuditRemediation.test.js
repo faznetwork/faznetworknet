@@ -151,12 +151,11 @@ test("2. Hotspot Subscribers excludes expired immediately, removes Expired pill 
   assert.match(ctrl, /LOWER\(COALESCE\(last_known_mac,''\)\)=LOWER\(\$1\)/, "importFromMikrotik must check last_known_mac to prevent resurrecting deleted rows");
 });
 
-test("3. Server Profiles: DB master serves rows when MikroTik is offline, masks macAuthPassword, supports DB-first create & delete", async () => {
+test("3. Server Profiles: DB master serves rows when MikroTik is offline, masks macAuthPassword, supports DB-first create & delete", async () => tenantContext.runWithTenant(2, async () => {
   const origQuery = db.query;
   const origGetSp = mikrotikService.getHotspotServerProfiles;
   const origCreateSp = mikrotikService.createHotspotServerProfile;
   const origDelSp = mikrotikService.deleteHotspotServerProfile;
-  const origGetTenant = tenantContext.getCurrentTenantId;
 
   const store = [
     {
@@ -173,7 +172,6 @@ test("3. Server Profiles: DB master serves rows when MikroTik is offline, masks 
     }
   ];
 
-  tenantContext.getCurrentTenantId = () => 2;
   mikrotikService.getHotspotServerProfiles = async () => { throw new Error("Router offline"); };
   mikrotikService.createHotspotServerProfile = async () => { throw new Error("Router offline"); };
   mikrotikService.deleteHotspotServerProfile = async () => { throw new Error("Router offline"); };
@@ -251,7 +249,6 @@ test("3. Server Profiles: DB master serves rows when MikroTik is offline, masks 
     mikrotikService.getHotspotServerProfiles = origGetSp;
     mikrotikService.createHotspotServerProfile = origCreateSp;
     mikrotikService.deleteHotspotServerProfile = origDelSp;
-    tenantContext.getCurrentTenantId = origGetTenant;
   }
 
   // Schema, migration, tenantSqlScope, and UI wiring
@@ -263,7 +260,7 @@ test("3. Server Profiles: DB master serves rows when MikroTik is offline, masks 
   assert.match(spUi, /hs-delete-server-profile/);
   assert.match(spUi, /FazDirtySave\.attach/);
   assert.match(spUi, /FazDirtySave\.runAction/);
-});
+}));
 
 test("4. Profiles & Packages: panel-first delete works offline, voucher generation works offline from panel metadata", async () => {
   const origQuery = db.query;

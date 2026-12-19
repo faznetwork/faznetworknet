@@ -1,4 +1,5 @@
 const db=require("../db");
+const {parseTargetRouterId}=require("../utils/targetRouterId");
 const mikrotikService=require("../services/mikrotikService");
 const {logAuditAction}=require("../utils/auditLogger");
 const churnService=require("../services/churnService");
@@ -159,6 +160,7 @@ async function tryWalletAutoRenew(customer){
 }
 
 async function runBillingExpiration(){
+  const tenantId=require("../services/tenantContext").requireTenantId();
   const startedAt=Date.now();
   const companyName=await require("../services/tenantBrand").getTenantCompanyName();
   try{
@@ -175,8 +177,8 @@ async function runBillingExpiration(){
     // Select ALL past-grace customers including already-expired ones: the
     // pppoe_users mirror is never trusted alone, live router state decides.
     const q=await db.query(
-      "SELECT customers.id,customers.tenant_id,customers.username,customers.full_name,customers.package_name,customers.phone,customers.expiration_date,customers.status,customers.billing_expiry_override,customers.wallet_balance,customers.wallet_auto_renew,customers.monthly_bill,customers.email,customers.profile,customers.billing_status,customers.static_ip,COALESCE(p.router_id,customers.router_id) AS target_router_id,u.profile AS mirror_profile FROM customers LEFT JOIN public.pops p ON p.id=customers.pop_id AND p.tenant_id=customers.tenant_id LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(customers.username) AND u.tenant_id=customers.tenant_id WHERE customers.expiration_date IS NOT NULL AND customers.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int AND LOWER(COALESCE(customers.status,'')) NOT IN ('suspended','inactive','left') ORDER BY customers.expiration_date ASC,customers.id ASC",
-      [graceDays]
+      "SELECT customers.id,customers.tenant_id,customers.username,customers.full_name,customers.package_name,customers.phone,customers.expiration_date,customers.status,customers.billing_expiry_override,customers.wallet_balance,customers.wallet_auto_renew,customers.monthly_bill,customers.email,customers.profile,customers.billing_status,customers.static_ip,COALESCE(p.router_id::text, NULLIF(BTRIM(customers.router_id::text), '')) AS target_router_id,u.profile AS mirror_profile FROM customers LEFT JOIN public.pops p ON p.id=customers.pop_id AND p.tenant_id=customers.tenant_id LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(customers.username) AND u.tenant_id=customers.tenant_id WHERE customers.tenant_id=$2 AND customers.expiration_date IS NOT NULL AND customers.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int AND LOWER(COALESCE(customers.status,'')) NOT IN ('suspended','inactive','left') ORDER BY customers.expiration_date ASC,customers.id ASC",
+      [graceDays,tenantId]
     );
     if(!q.rows.length){
       console.log("[BILLING EXPIRATION] No overdue customers found.");
@@ -184,20 +186,13 @@ async function runBillingExpiration(){
     }
 
     const ensuredRouters=new Set();
-    const resolveCustomerRouter=async(customer)=>{
-      const rid=customer?.target_router_id!=null?String(customer.target_router_id).trim():"";
-      if(/^[1-9]\d*$/.test(rid)&&typeof mikrotikService.getMikroTikService==="function"){
-        return mikrotikService.getMikroTikService(rid);
-      }
-      return mikrotikService;
-    };
     // Per-router bulk secret snapshot, once per run (no N+1).
     const routerSnapshots=new Map();
     try{
       const routerRows=await db.query("SELECT id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC");
       for(const row of (routerRows.rows||[])){
-        const rid=String(row.id||"").trim();
-        if(!/^[1-9]\d*$/.test(rid))continue;
+        const rid=parseTargetRouterId(row.id);
+        if(rid===null)continue;
         try{
           const svc=await mikrotikService.getMikroTikService(rid);
           const secrets=await svc.fetchExistingSecrets();
@@ -232,23 +227,22 @@ async function runBillingExpiration(){
           addIssue(customer,"billing_expiry_override",null);
           if(alreadyExpired)continue;
         }
-        const tenantId=require("../services/tenantContext").requireTenantId();
         const eligible=`id=$1 AND tenant_id=$2 AND expiration_date IS NOT NULL
           AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $3::int
           AND LOWER(status) NOT IN ('suspended','inactive','left')
           AND billing_expiry_override IS ${overridden?'TRUE':'NOT TRUE'}`;
         const bindings=[customer.id,tenantId,graceDays];
         // Live-router reconciliation: resolve router + live secret.
+        const targetId=overridden?null:parseTargetRouterId(customer.target_router_id);
         let resolvedRouterSvc=null;
         let liveSecret=null;
         let snapshotKnown=false;
         if(!overridden&&routerSnapshots.size){
           const usernameKey=String(customer.username||"").trim().toLowerCase();
-          const targetId=customer.target_router_id!=null?String(customer.target_router_id).trim():"";
-          if(/^[1-9]\d*$/.test(targetId)&&routerSnapshots.has(targetId)){
+          if(routerSnapshots.has(targetId)){
             const snap=routerSnapshots.get(targetId);
             if(snap.index){snapshotKnown=true;resolvedRouterSvc=snap.svc;liveSecret=snap.index.get(usernameKey)||null;}
-          }else if(!/^[1-9]\d*$/.test(targetId)){
+          }else if(targetId===null){
             const matches=[...routerSnapshots.entries()].filter(([,snap])=>snap.index&&snap.index.has(usernameKey));
             if(matches.length===1){
               snapshotKnown=true;resolvedRouterSvc=matches[0][1].svc;liveSecret=matches[0][1].index.get(usernameKey);
@@ -296,9 +290,10 @@ async function runBillingExpiration(){
         if(!fresh.rows.length)continue;
         let disconnected=false,quarantineRouter;
         if(!overridden){
-          const routerSvc=resolvedRouterSvc||await resolveCustomerRouter(customer);
+          const routerSvc=resolvedRouterSvc ?? (targetId===null
+            ? mikrotikService : await mikrotikService.getMikroTikService(targetId));
           quarantineRouter=routerSvc;
-          const routerKey=String(customer.target_router_id||"default");
+          const routerKey=targetId ?? "default";
           if(!ensuredRouters.has(routerKey)&&typeof routerSvc.ensureExpiredProfile==="function"){
             await routerSvc.ensureExpiredProfile();
             ensuredRouters.add(routerKey);

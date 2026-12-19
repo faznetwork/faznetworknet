@@ -30,8 +30,7 @@ test("raw SMS retention cleanup runs inside the tenant loop", async t => {
   const captured = [];
   t.mock.method(db, "query", async (sql, params) => {
     captured.push(String(sql));
-    // forEachActiveTenant's tenant lookup finds no tenants in the mock,
-    // so it falls back to root tenant 1 and runs the cleanup once.
+    if (String(sql).includes("FROM tenants")) return { rows: [{ id: 7, slug: "test" }] };
     return { rowCount: 0, rows: [] };
   });
   const summary = await cleanup.runRawSmsInboxCleanup();

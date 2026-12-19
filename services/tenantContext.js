@@ -85,21 +85,12 @@ function runUnscoped(fn) {
 
 async function forEachActiveTenant(fn, deps = {}) {
   const dbModule = deps.db || require("../db");
-  let tenantRows = [];
-  try {
-    const res = await runUnscoped(() =>
-      dbModule.query("SELECT id, slug, name, is_root FROM tenants WHERE status IN ('active', 'trial') ORDER BY id ASC")
-    );
-    tenantRows = Array.isArray(res?.rows) && res.rows.length
-      ? res.rows
-      : [{ id: 1, slug: "default", name: "Root", is_root: true }];
-  } catch (err) {
-    if (err?.code === "42P01") {
-      tenantRows = [{ id: 1, slug: "default", name: "Root", is_root: true }];
-    } else {
-      throw err;
-    }
-  }
+  // Only persisted active tenants may run jobs. An empty or unavailable
+  // tenant registry must never dispatch work under a fabricated tenant.
+  const res = await runUnscoped(() =>
+    dbModule.query("SELECT id, slug, name, is_root FROM tenants WHERE status IN ('active', 'trial') ORDER BY id ASC")
+  );
+  const tenantRows = Array.isArray(res?.rows) ? res.rows : [];
   const results = [];
   for (const tenant of tenantRows) {
     const tenantId = parseValidTenantId(tenant?.id);

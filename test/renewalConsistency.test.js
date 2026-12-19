@@ -78,3 +78,10 @@ test('M-03 inactive assignments use the total for zone archival',()=>{
   assert.match(js,/count > 0 \? '\?archive=1'/);
   assert.match(fs.readFileSync('controllers/zoneController.js','utf8'),/COUNT\(DISTINCT c.id\)::int AS total_customer_count/);
 });
+
+test('PGW payment and provisioning retry both coalesce POP and direct router IDs as text',()=>{
+  const payment=fs.readFileSync('controllers/pgwController.js','utf8');
+  const retry=fs.readFileSync('services/pgwProvisioning.js','utf8');
+  assert.match(payment,/COALESCE\(r\.router_id::text,\s*NULLIF\(BTRIM\(c\.router_id::text\),\s*''\)\) AS target_router_id/);
+  assert.match(retry,/COALESCE\(\(SELECT p\.router_id::text FROM public\.pops p WHERE p\.id=customers\.pop_id AND p\.tenant_id=\$1\),\s*NULLIF\(BTRIM\(customers\.router_id::text\),\s*''\)\) AS target_router_id/);
+});
