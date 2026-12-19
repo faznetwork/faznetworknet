@@ -273,4 +273,21 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(ledger.rows[0].cnt, 1);
     });
   });
+
+  await t.test('7. Six high SQL defects PAY-01 FIN-01 RES-01 RES-02 RES-03 NET-01 execute cleanly', async () => {
+    await tenantContext.runWithTenant(1, async () => {
+      // PAY-01: $4 cast consistency
+      await db.query("UPDATE hotspot_vouchers SET validity=$1::varchar, time_limit=NULLIF($1::varchar,'') WHERE FALSE", ['1d']);
+      // FIN-01: bigint=text join + TEXT details guard
+      await db.query(`SELECT a.admin_id FROM audit_logs a LEFT JOIN admin_users u ON u.id::text=a.admin_id::text AND u.tenant_id=a.tenant_id WHERE a.tenant_id=1 AND LOWER(COALESCE(CASE WHEN a.details ~ '^\\s*\\{' THEN (a.details::jsonb)->>'method' END,''))='cash' LIMIT 1`);
+      // RES-01 + NET-01 app_settings contract
+      await db.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1");
+      await db.query('SELECT name, hotspot_address, dns_name, html_directory, login_by, mac_auth_password FROM hotspot_server_profiles WHERE tenant_id=1 ORDER BY name ASC LIMIT 1');
+      // RES-02 canonical billing_account_id columns
+      await db.query('SELECT billing_account_id FROM public.reseller_settlements LIMIT 1');
+      await db.query('SELECT billing_account_id, customer_id FROM public.reseller_ledger_entries LIMIT 1');
+      // RES-03 data_limit_bytes
+      await db.query('SELECT data_limit_bytes, validity_seconds, is_active FROM public.pop_hotspot_packages LIMIT 1');
+    });
+  });
 });

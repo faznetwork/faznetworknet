@@ -21,10 +21,10 @@ test('prepaid top-up writes the live settlement contract and canonical wallet_to
  const result=await finance.walletTopup(input);assert.equal(result.replayed,false);
  assert.ok(calls.some(c=>/FOR UPDATE/.test(c.sql)));
  const settlement=calls.find(c=>c.sql.includes('INSERT INTO public.reseller_settlements'));
- assert.match(settlement.sql,/\(account_id,reseller_id,settlement_type,amount,payment_provider,external_reference,received_by,received_at,notes\)/);
- assert.deepEqual(settlement.values,['801',41,'wallet_topup','25.50','cash','RCPT-1','9','Counter receipt']);
+ assert.match(settlement.sql,/\(billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes\)/);
+ assert.deepEqual(settlement.values,['801',41,'finance-test-0001','25.50','BDT','cash','RCPT-1','9','Counter receipt']);
  const ledger=calls.find(c=>c.sql.includes('INSERT INTO public.reseller_ledger_entries'));
- assert.match(ledger.sql,/\(account_id,billing_account_id,reseller_id,account_type,entry_type/);
+ assert.match(ledger.sql,/\(billing_account_id,reseller_id,account_type,entry_type/);
  assert.equal(ledger.values[2],'wallet');assert.equal(ledger.values[3],'wallet_topup');assert.equal(ledger.values[9],'9');
 });
 test('wallet top-up requires a non-null authenticated actor before opening a transaction',async()=>{
@@ -131,11 +131,11 @@ test('inspect reads settlement history using the deployed reseller settlement co
   assert.deepEqual(result.settlements, settlementRows);
   const settlementQuery = calls.find(call => call.sql.includes('FROM public.reseller_settlements s'));
   assert.ok(settlementQuery);
-  assert.match(settlementQuery.sql, /s\.account_id AS billing_account_id/);
-  assert.match(settlementQuery.sql, /s\.payment_provider AS payment_method/);
-  assert.match(settlementQuery.sql, /s\.received_by AS actor_user_id/);
-  assert.match(settlementQuery.sql, /s\.settlement_type/);
-  assert.doesNotMatch(settlementQuery.sql, /s?\.billing_account_id|s?\.payment_method|s?\.idempotency_key|s?\.status/);
+  assert.match(settlementQuery.sql, /s\.billing_account_id/);
+  assert.match(settlementQuery.sql, /s\.payment_method/);
+  assert.match(settlementQuery.sql, /s\.actor_user_id/);
+  assert.match(settlementQuery.sql, /s\.status/);
+  assert.doesNotMatch(settlementQuery.sql, /s\.account_id|s\.payment_provider|s\.received_by/);
   assert.deepEqual(settlementQuery.values, ['801']);
 });
 
