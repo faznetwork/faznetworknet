@@ -28,3 +28,8 @@ test("schema customers_status_check allows suspended everywhere; init normalizes
   const app=fs.readFileSync(path.join(__dirname,'..','public','js','admin-app.js'),'utf8');
   assert.doesNotMatch(app,/Sync Expired Now|syncExpiredNow/);
 });
+
+test("schema creates customers.static_ip used by billing quarantine",()=>{
+  const schema=fs.readFileSync(path.join(__dirname,'..','db','schema.sql'),'utf8');
+  assert.match(schema,/ALTER TABLE customers ADD COLUMN IF NOT EXISTS static_ip VARCHAR\(45\)/);
+});
