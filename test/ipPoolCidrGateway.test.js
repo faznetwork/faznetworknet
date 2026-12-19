@@ -146,5 +146,5 @@ test('assignPoolStaticIps never pins the gateway IP', async () => {
 });
 
 test('cache buster bumped for the frontend change', () => {
-  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=sync-expired-20261219'));
+  assert.ok(read('views/admin.ejs').includes('admin-app.js?v=no-sync-expired-btn-20261219'));
 });

@@ -39,7 +39,7 @@ test('HR employees cross-link to panel login by email with Invite as Sub-Staff',
 test('Sub-Staff invite focus button + cache buster', () => {
   const admin = read('views/admin.ejs');
   assert.ok(admin.includes('id="rbacInviteFocusBtn"'));
-  assert.ok(admin.includes('admin-app.js?v=sync-expired-20261219'));
+  assert.ok(admin.includes('admin-app.js?v=no-sync-expired-btn-20261219'));
   const app = read('public/js/admin-app.js');
   assert.ok(app.includes("'Invite / Create Sub-Staff'"));
 });
