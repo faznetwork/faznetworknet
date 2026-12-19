@@ -596,7 +596,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       });
     });
 
-    await t.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => {
+    await st.test('11. 1-Zone -> Many Sub-Zones backfill, CRUD, customer sync, and safe delete', async () => {
       // Seed a legacy zone + customer with text sub_zone and run initDB() backfill
       const zLeg = await db.query(
         "INSERT INTO zones (tenant_id, name, sub_zone) VALUES (42, 'Atwari', 'Uttarpara') RETURNING id"
