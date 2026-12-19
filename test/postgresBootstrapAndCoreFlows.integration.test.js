@@ -573,7 +573,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(detached.routerId, null);
 
       // 2 Tenants x 2 MikroTiks x 2 OLTs: identical router names/IPs across tenants + zone delete with inactive customer
-      await db.query("INSERT INTO tenants (id, slug, name, status) VALUES (43, 't43', 'Tenant 43', 'active') ON CONFLICT (id) DO NOTHING");
+      await db.query("INSERT INTO tenants (id, slug, name, status, owner_email) VALUES (43, 't43', 'Tenant 43', 'active', 't43@example.com') ON CONFLICT (id) DO NOTHING");
       await tenantContext.runWithTenant(43, async () => {
         const r43 = await db.query(
           "INSERT INTO router_devices (tenant_id, router_name, host, api_type, api_port, username, password_encrypted) VALUES (43, 'Same Router', '192.168.88.1', 'native_api', 8728, 'admin', 'enc') RETURNING id"
