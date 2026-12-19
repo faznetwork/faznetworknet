@@ -1,4 +1,5 @@
 const db = require("../db");
+const tenantContext = require("../services/tenantContext");
 const mikrotikService = require("../services/mikrotikService");
 const deviceCredentials = require("../services/deviceCredentials");
 
@@ -8,21 +9,57 @@ function sendError(res, error) {
   console.error("[Devices API]", error?.message || error);
   return res.status(error?.statusCode || 500).json({ success: false, message: error?.message || "Device operation failed." });
 }
+const DEVICE_FIELDS = `id, device_type AS "deviceType", name, vendor, model,
+             host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
+             serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
+             router_id AS "routerId", zone_id AS "zoneId",
+             notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
+             connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
+             (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
+             last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"`;
+
+async function oltAssignments(body, stored = {}) {
+  const tenantId = tenantContext.requireTenantId();
+  const values = {};
+  for (const [key, column, table, max] of [
+    ["routerId", "router_id", "router_devices", Number.MAX_SAFE_INTEGER],
+    ["zoneId", "zone_id", "zones", 2147483647]
+  ]) {
+    const raw = Object.hasOwn(body, key) ? body[key] : Object.hasOwn(body, column) ? body[column] : stored[key];
+    if (raw == null || raw === "") {
+      values[key] = null;
+      continue;
+    }
+    const id = Number(raw);
+    if (!["string", "number"].includes(typeof raw) || !/^[1-9]\d*$/.test(String(raw)) ||
+        !Number.isSafeInteger(id) || id > max ||
+        !(await db.query(`SELECT id FROM ${table} WHERE tenant_id=$1 AND id=$2`, [tenantId, id])).rowCount) {
+      throw Object.assign(new Error(`Invalid ${key} for this tenant.`), { statusCode: 400 });
+    }
+    values[key] = id;
+  }
+  return values;
+}
+
 exports.list = async (req, res) => {
   try {
     const type = clean(req.query?.type, 24).toLowerCase();
     if (type && !TYPES.has(type)) return res.status(400).json({ success: false, message: "Select a supported device type." });
     const result = await db.query(`
-      SELECT id, device_type AS "deviceType", name, vendor, model,
-             host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
-             serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
-             notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
-             connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-             (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
-             last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
+      SELECT ${DEVICE_FIELDS}
       FROM network_devices ${type ? "WHERE device_type=$1" : ""} ORDER BY device_type, lower(name), id
     `, type ? [type] : []);
     res.json({ success: true, devices: result.rows });
+  } catch (error) { sendError(res, error); }
+};
+exports.get = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ success: false, message: "Invalid device ID." });
+    const result = await db.query(`SELECT ${DEVICE_FIELDS} FROM network_devices WHERE tenant_id=$1 AND id=$2`,
+      [tenantContext.requireTenantId(), id]);
+    if (!result.rowCount) return res.status(404).json({ success: false, message: "Device not found." });
+    return res.json({ success: true, device: result.rows[0] });
   } catch (error) { sendError(res, error); }
 };
 exports.create = async (req, res) => {
@@ -122,20 +159,14 @@ exports.create = async (req, res) => {
         oidOverrides = parsed;
       }
     }
+    const { routerId, zoneId } = deviceType === "olt" ? await oltAssignments(body) : {};
     const parentId = body.parentDeviceId ? Number(body.parentDeviceId) : null;
     const result = await db.query(`
       INSERT INTO network_devices
         (device_type, name, vendor, model, management_ip, management_port, management_username, encrypted_management_password, mac_address, serial_number, location, parent_device_id, notes,
-         connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides, protocol)
-      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20)
-      RETURNING id, device_type AS "deviceType", name, vendor, model,
-                host(management_ip) AS "managementIp", management_port AS "managementPort", management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword", mac_address::text AS "macAddress",
-                serial_number AS "serialNumber", location, parent_device_id AS "parentDeviceId",
-                notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt",
-                connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-                (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
-                last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"
-    `, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides),protocol]);
+         connection_mode, snmp_version, snmp_port, snmp_community_encrypted, technology, oid_overrides, protocol, router_id, zone_id)
+      VALUES ($1,$2,$3,$4,$5::inet,$6,$7,$8,$9::macaddr,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22)
+      RETURNING ${DEVICE_FIELDS}`, [deviceType,name,clean(body.vendor,120)||null,clean(body.model,120)||null,ip||null,deviceType === "olt" ? managementPort : null,deviceType === "olt" ? managementUsername : null,encryptedManagementPassword,mac||null,clean(body.serialNumber,160)||null,clean(body.location,240)||null,Number.isSafeInteger(parentId)&&parentId>0?parentId:null,clean(body.notes,2000)||null,connectionMode,snmpVersion,snmpPort,snmpCommunityEncrypted,technology,JSON.stringify(oidOverrides),protocol,routerId,zoneId]);
     res.status(201).json({ success: true, device: result.rows[0] });
   } catch (error) { sendError(res, error); }
 };
@@ -151,7 +182,7 @@ exports.update = async (req, res) => {
     const host = clean(body.managementIp,512);
     if (!name) return res.status(400).json({success:false,message:"Device name is required."});
     const existing = await db.query(
-      `SELECT device_type AS "deviceType",
+      `SELECT device_type AS "deviceType", router_id AS "routerId", zone_id AS "zoneId",
               host(management_ip) AS "managementIp",
               snmp_version AS "snmpVersion",
               snmp_port AS "snmpPort", management_port AS "managementPort",
@@ -206,19 +237,20 @@ exports.update = async (req, res) => {
       if (snmpCommunity !== undefined && snmpCommunity.length > 1024) return res.status(400).json({ success: false, message: "SNMP community is too long." });
       // Credentials are re-encrypted only when a new value is supplied;
       // an absent field keeps the stored value.
+      const { routerId, zoneId } = await oltAssignments(body, stored);
       const sets = [
         "name=$2", "vendor=$3", "model=$4", "management_ip=$5::inet", "management_port=$6",
         "management_username=$7", "location=$8", "notes=$9", "updated_at=NOW()",
         "mac_address=$10::macaddr", "serial_number=$11",
         "connection_mode=$12", "snmp_version=$13", "snmp_port=$14", "technology=$15",
-        "protocol=$16"
+        "protocol=$16", "router_id=$17", "zone_id=$18"
       ];
       const params = [
         id, name, vendor, model, oltIp, oltPort,
         body.managementUsername === undefined ? stored.managementUsername : (clean(body.managementUsername, 160) || null), location, clean(body.notes, 2000) || null,
         mac || null, clean(body.serialNumber, 160) || null,
         connectionMode || "direct", snmpVersion || "v2c", snmpPort, technology || null,
-        protocol
+        protocol, routerId, zoneId
       ];
       if (managementPassword) {
         sets.push("encrypted_management_password=$" + (params.length + 1));
@@ -235,14 +267,7 @@ exports.update = async (req, res) => {
       const oltResult = await db.query(
         `UPDATE network_devices SET ${sets.join(", ")}
           WHERE id=$1 AND device_type='olt'
-          RETURNING id, device_type AS "deviceType", name, vendor, model,
-                    host(management_ip) AS "managementIp", management_port AS "managementPort",
-                    management_username AS "managementUsername", (encrypted_management_password IS NOT NULL) AS "hasManagementPassword",
-                    mac_address::text AS "macAddress", serial_number AS "serialNumber", location,
-                    notes, last_seen_at AS "lastSeenAt", created_at AS "createdAt", updated_at AS "updatedAt",
-                    connection_mode AS "connectionMode", snmp_version AS "snmpVersion", snmp_port AS "snmpPort",
-                    (snmp_community_encrypted IS NOT NULL) AS "hasSnmpCommunity", protocol, technology, oid_overrides AS "oidOverrides",
-                    last_test_at AS "lastTestAt", last_test_status AS "lastTestStatus", last_test_message AS "lastTestMessage"`,
+          RETURNING ${DEVICE_FIELDS}`,
         params
       );
       if (!oltResult.rowCount) return res.status(404).json({success:false,message:"OLT device not found."});

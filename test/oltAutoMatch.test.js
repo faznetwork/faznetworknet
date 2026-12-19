@@ -22,6 +22,7 @@ function mockRes() {
 
 function req(params = {}, body = {}, query = {}) {
   return {
+    tenantId: 42,
     params,
     body,
     query,
@@ -224,7 +225,7 @@ test("GET /:id/auto-match returns matched/unmatched/mismatched with counts (mock
   t.mock.method(db, "query", async (sql) => {
     if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
     if (sql.includes("SELECT DISTINCT ON (onu_id)")) return { rows: inventory };
-    if (sql.includes("FROM customers ORDER BY id")) return { rows: customers };
+    if (sql.includes("WHERE tenant_id=$1 AND ($2::text IS NULL")) return { rows: customers };
     return { rows: [] };
   });
   try {
@@ -285,7 +286,7 @@ test("POST /bind by onuInventoryId writes only ONU identity columns + OLT_ONU_BI
     oltPonPort: "EPON0/1"
   });
 
-  const update = calls.find((c) => c.sql.includes("UPDATE customers SET"));
+  const update = calls.find((c) => c.sql.includes("UPDATE customers AS c SET"));
   assert.ok(update, "must UPDATE customers");
   assert.match(update.sql, /onu_mac=\$2/);
   assert.match(update.sql, /onu_serial=\$3/);
@@ -370,7 +371,7 @@ test("POST /bind by customer code resolves the internal id and updates the right
     onuSerial: null,
     oltPonPort: "EPON0/29"
   });
-  const update = calls.find((c) => c.sql.includes("UPDATE customers SET"));
+  const update = calls.find((c) => c.sql.includes("UPDATE customers AS c SET"));
   assert.ok(update, "must UPDATE customers");
   assert.deepEqual(update.params.slice(0, 2), [1, "A0:94:6A:0A:5C:8E"], "UPDATE must target the resolved internal id, not the typed code");
   const audit = calls.find((c) => c.sql.includes("INSERT INTO audit_logs"));
@@ -408,7 +409,7 @@ test("POST /bind by alphanumeric username resolves the internal id and updates t
     onuSerial: null,
     oltPonPort: "EPON0/29"
   });
-  const update = calls.find((c) => c.sql.includes("UPDATE customers SET"));
+  const update = calls.find((c) => c.sql.includes("UPDATE customers AS c SET"));
   assert.ok(update, "must UPDATE customers");
   assert.deepEqual(update.params.slice(0, 2), [42, "A0:94:6A:0A:5C:8F"], "UPDATE must target the resolved internal id, not the typed username");
   const audit = calls.find((c) => c.sql.includes("INSERT INTO audit_logs"));

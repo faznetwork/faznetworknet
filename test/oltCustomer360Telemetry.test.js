@@ -42,7 +42,7 @@ function installProxyStub(name, fn) {
 
 const DEVICE_ROW = {
   id: 3,
-  deviceType: "olt",
+  tenantId: 42, deviceType: "olt",
   name: "VSOL-OLT-1",
   vendor: "vsol",
   model: "V1600D4",
@@ -292,7 +292,7 @@ test("refresh path serves the fresh reading when the poll succeeds", async (t) =
     }
     if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
     if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
-    if (sql.includes("FROM customers ORDER BY id")) {
+    if (sql.includes("WHERE tenant_id=$1 AND ($2::text IS NULL")) {
       return { rows: [{ id: 5, username: "cust5", fullName: "Customer Five", phone: "01700000005", routerMac: null, onuMac: "AA:BB:CC:DD:EE:01", onuSerial: "VSOL0001", oltPonPort: "EPON0/1" }] };
     }
     return { rows: [], rowCount: 1 };

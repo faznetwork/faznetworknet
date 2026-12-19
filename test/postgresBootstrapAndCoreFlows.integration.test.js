@@ -393,21 +393,26 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     const express = require('express');
     const app = express();
     // Supply only the session and tenant context. Exercise the real routes, role guard and SQL rewriter.
-    app.use('/api/olt', (req, res, next) => {
+    app.use(express.json());
+    app.use((req, res, next) => {
       req.session = { isAdmin: true, role: 'admin' };
       const id = req.get('X-Test-Tenant');
       if (!id) return next();
       req.tenantId = Number(id);
       req.session.tenantId = req.tenantId;
       return tenantContext.runWithTenant(req.tenantId, next);
-    }, require('../routes/oltRoutes'));
+    });
+    app.use('/api/olt', require('../routes/oltRoutes'));
+    app.use('/api/devices', require('../routes/devicesRoutes'));
     const server = app.listen(0, '127.0.0.1');
     st.after(() => new Promise(resolve => server.close(resolve)));
     await require('node:events').once(server, 'listening');
 
-    async function get(path, tenantId, status = 200) {
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/olt/${path}`, {
-        headers: tenantId ? { 'X-Test-Tenant': String(tenantId) } : {}
+    const get = (path, tenantId, status) => request('olt/' + path, tenantId, status);
+    async function request(path, tenantId, status = 200, method = 'GET', data) {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`, {
+        method, body: JSON.stringify(data),
+        headers: tenantId ? { 'X-Test-Tenant': String(tenantId), 'Content-Type': 'application/json' } : {}
       });
       const body = await response.json();
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body));
@@ -472,5 +477,100 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     assert.deepEqual(await get('search?q=subscriber-43', 42), { success: true, olts: [], matches: [] });
     await get('overview', null, 400);
     await get('search?q=Test', null, 400);
+
+    await st.test('two OLTs on distinct routers in one tenant share an ONU identifier safely', async (mt) => {
+      const first = oltIds[0];
+      const original = mikrotikService.getMikroTikService;
+      const sessions = [];
+      mikrotikService.getMikroTikService = async id => {
+        sessions.push(String(id));
+        return { getActiveSessionsSafe: async () => ({ sessions: [] }) };
+      };
+      mt.after(() => { mikrotikService.getMikroTikService = original; });
+      mt.mock.method(require('../services/olt/vsolWebui'), 'setupOnuPppoe', () => {
+        throw new Error('PPPoE setup must be rejected before device I/O');
+      });
+      const { routerA, routerB, zoneA, zoneB, foreignRouter, foreignZone, inventoryId } =
+        await tenantContext.runUnscoped(async () => {
+          const { syncOltAssignments } = require('../db/init');
+          const routers = await db.query("SELECT id,tenant_id FROM router_devices WHERE tenant_id IN (42,43) ORDER BY tenant_id");
+          const [routerA, foreignRouter] = routers.rows.map(r => r.id);
+          const routerB = (await db.query(`INSERT INTO router_devices
+            (tenant_id,router_name,host,api_port,username,password_encrypted,api_type)
+            VALUES (42,'East router','198.51.100.80',8728,'test','test','native_api') RETURNING id`)).rows[0].id;
+          const zones = await db.query(`INSERT INTO zones (tenant_id,name)
+            VALUES (42,'West'),(42,'East'),(43,'Other') RETURNING id`);
+          const [zoneA, zoneB, foreignZone] = zones.rows.map(z => z.id);
+          await db.query("UPDATE pops SET router_id=$1 WHERE tenant_id=42 AND router_id IS NULL", [routerB]);
+          await syncOltAssignments();
+          const assigned = async () => (await db.query('SELECT router_id FROM network_devices WHERE id=$1', [first])).rows[0].router_id;
+          assert.equal(await assigned(), null, 'ambiguous assignments stay unbound');
+          await db.query('UPDATE pops SET router_id=NULL WHERE tenant_id=42 AND router_id=$1', [routerB]);
+          await syncOltAssignments();
+          await syncOltAssignments();
+          assert.equal(await assigned(), routerA);
+          await db.query('UPDATE pops SET router_id=$1 WHERE tenant_id=42', [routerB]);
+          await syncOltAssignments();
+          assert.equal(await assigned(), routerA, 'direct assignment wins over POP');
+          await db.query("UPDATE customers SET router_id=$1 WHERE tenant_id=42 AND username='subscriber-42'", [routerA]);
+          const inventoryId = (await db.query(`UPDATE olt_onu_inventory SET onu_id='EPON0/1:1', pon_port='EPON0/1'
+            WHERE olt_device_id=$1 AND onu_id='1' RETURNING id`, [first])).rows[0].id;
+          return { routerA, routerB, zoneA, zoneB, foreignRouter, foreignZone, inventoryId };
+        });
+
+      const base = { name: 'East OLT', deviceType: 'olt', routerId: routerB, zoneId: zoneB };
+      await request('devices', 42, 400, 'POST', { ...base, routerId: foreignRouter });
+      await request('devices', 42, 400, 'POST', { ...base, zoneId: foreignZone });
+      const second = (await request('devices', 42, 201, 'POST', base)).device;
+      assert.equal(second.routerId, routerB);
+      assert.equal(second.zoneId, zoneB);
+      const edit = { name: 'West OLT', zoneId: zoneA };
+      const west = (await request('devices/' + first, 42, 200, 'PUT', edit)).device;
+      assert.equal(west.routerId, routerA);
+      assert.equal(west.zoneId, zoneA);
+      assert.equal((await request('devices/' + first, 42)).device.zoneId, zoneA);
+      await request('devices/' + first, 43, 404);
+      assert.equal((await request('devices?type=olt', 42)).devices.length, 2);
+      await tenantContext.runUnscoped(async () => {
+        await db.query(`INSERT INTO olt_onu_inventory (tenant_id,olt_device_id,onu_id,pon_port,onu_mac,status,observed_at)
+          VALUES (42,$1,'EPON0/1:1','EPON0/1','02:00:00:00:00:aa','online',NOW())`, [second.id]);
+        await db.query(`INSERT INTO customers (tenant_id,username,full_name,phone,package_name,profile,
+          connection_date,password,monthly_bill,onu_mac,router_id)
+          VALUES (42,'east-user','East Customer','01700000180','Plan','Profile',CURRENT_DATE,'test',500,'02:00:00:00:00:AA',$1)`, [routerB]);
+      });
+      const cards = (await get('overview', 42)).devices;
+      assert.deepEqual(cards.map(d => [d.id,d.router_id,d.router_name,d.zone_name,d.pppoe_count]),
+        [[first,routerA,'Linked 42','West',1],[Number(second.id),routerB,'East router','East',1]]);
+      const hits = (await get('search?q=east-user', 42)).matches;
+      assert.deepEqual(hits.map(m => [m.olt_device_id,m.router_name,m.zone_name]), [[Number(second.id),'East router','East']]);
+      for (const [id, username] of [[first,'subscriber-42'],[second.id,'east-user']]) {
+        const match = await get(id + '/auto-match', 42);
+        assert.deepEqual(match.matched.map(m => m.customer.username), [username]);
+      }
+      assert.deepEqual(sessions, [routerA, routerB]);
+      const reading = { onuId: 'EPON0/1:1', onuMac: '02:00:00:00:00:AA', ponPort: 'EPON0/1', rxPowerDbm: -18 };
+      await tenantContext.runWithTenant(42, async () => {
+        const cache = await require('../controllers/oltController').rederiveCustomerCache(
+          { id: first, tenantId: 42, routerId: routerA }, [reading], new Map([[reading.onuId, reading]]));
+        assert.equal(cache.matched, 1);
+        const updated = await db.query('SELECT username FROM customers WHERE onu_rx_power_source_device_id=$1', [first]);
+        assert.deepEqual(updated.rows, [{ username: 'subscriber-42' }]);
+      });
+      const bind = await request('olt/bind', 42, 400, 'POST', { onuInventoryId: inventoryId, customerId: 'east-user' });
+      assert.equal(bind.code, 'ROUTER_MISMATCH');
+      const setup = await request('olt/' + first + '/onu/setup-pppoe', 42, 400, 'POST',
+        { onuId:'EPON0/1:1', confirm:true, pppoeUsername:'east-user', pppoePassword:'test' });
+      assert.equal(setup.code, 'ROUTER_MISMATCH');
+      await request('olt/bind', 42, 200, 'POST', { onuInventoryId: inventoryId, customerId: 'subscriber-42' });
+      const cleared = await request('devices/' + first, 42, 200, 'PUT', { ...edit, zoneId: '' });
+      assert.equal(cleared.device.zoneId, null);
+      await tenantContext.runWithTenant(42, async () => {
+        await db.query('DELETE FROM zones WHERE id=$1', [zoneB]);
+        await db.query('DELETE FROM router_devices WHERE id=$1', [routerB]);
+      });
+      const detached = (await request('devices/' + second.id, 42)).device;
+      assert.equal(detached.zoneId, null);
+      assert.equal(detached.routerId, null);
+    });
   });
 });

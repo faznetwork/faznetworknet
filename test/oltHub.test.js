@@ -195,7 +195,7 @@ test('setupOnuPppoe posts srvWan, verifies response, always logs out', async () 
 
 test('OLT sidebar sub-menus, routes, RBAC guard, setup-pppoe wiring, i18n', () => {
   const admin = read('views/admin.ejs');
-  for (const href of ['/admin/olt/overview', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
+  for (const href of ['/admin/olt/dashboard', '/admin/olt/pon-ports', '/admin/olt/onus', '/admin/olt/alarms', '/admin/olt/topology']) {
     assert.ok(admin.includes('href="' + href + '"'), href);
   }
   assert.match(admin, /olt-management-submenu/);

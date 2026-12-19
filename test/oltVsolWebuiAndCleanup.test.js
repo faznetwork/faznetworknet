@@ -228,7 +228,7 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
     if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) {
       return {
         rows: [{
-          id: 11, name: 'V-SOL-V1601E04-DP', vendor: 'VSOL', technology: 'epon',
+          id: 11, tenantId: 42, name: 'V-SOL-V1601E04-DP', vendor: 'VSOL', technology: 'epon',
           managementIp: '172.21.21.2', managementPort: 161,
           managementUsername: 'rabbi', encryptedManagementPassword: null,
           oidOverrides: { webuiUrl: 'https://103.54.37.182:1101' },
@@ -248,7 +248,7 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
     if (sql.includes('FROM olt_onu_inventory WHERE olt_device_id=$1')) {
       return { rows: [...inventoryState.values()] };
     }
-    if (sql.includes('FROM customers ORDER BY id')) {
+    if (sql.includes('WHERE tenant_id=$1 AND ($2::text IS NULL')) {
       return {
         rows: [{
           id: 42, username: 'shafikul404', fullName: 'Shafikul', phone: '01700000000',
@@ -256,7 +256,7 @@ test('syncOlt on private-LAN OLT with webuiUrl merges Web UI RX + learned MACs a
         }]
       };
     }
-    if (sql.includes('UPDATE customers SET')) {
+    if (sql.includes('UPDATE customers AS c SET')) {
       customerUpdates.push(params);
       return { rows: [], rowCount: 1 };
     }
