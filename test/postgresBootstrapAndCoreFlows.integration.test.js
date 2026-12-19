@@ -405,7 +405,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     app.use('/api/olt', require('../routes/oltRoutes'));
     app.use('/api/devices', require('../routes/devicesRoutes'));
     const server = app.listen(0, '127.0.0.1');
-    st.after(() => new Promise(resolve => server.close(resolve)));
+    st.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
     await require('node:events').once(server, 'listening');
 
     const get = (path, tenantId, status) => request('olt/' + path, tenantId, status);
