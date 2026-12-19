@@ -137,7 +137,7 @@ async function postCredit(client, { customerId, lockedBalanceCents, amountCentsV
   return { ledgerId: ledger.rows[0].id, balanceAfter: balanceAfterCents / 100 };
 }
 
-async function postDebit(client, { customerId, lockedBalanceCents, amountCentsValue, type, referenceTrxId, note, createdBy, idempotencyKey }) {
+async function postDebit(client, { customerId, lockedBalanceCents, amountCentsValue, type, referenceTrxId, note, createdBy, idempotencyKey, renewalResult = null }) {
   if (lockedBalanceCents < amountCentsValue) {
     throw walletError('INSUFFICIENT_BALANCE', 'Insufficient wallet balance.');
   }
@@ -152,9 +152,9 @@ async function postDebit(client, { customerId, lockedBalanceCents, amountCentsVa
   }
   const ledger = await client.query(
     'INSERT INTO customer_wallet_transactions ' +
-    '(customer_id, type, amount, balance_after, reference_trx_id, note, created_by, idempotency_key) ' +
-    'VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6, $7, $8) RETURNING id',
-    [customerId, type, centsToDecimal(amountCentsValue), balanceAfterText, referenceTrxId || null, note || null, createdBy || null, idempotencyKey || null]
+    '(customer_id, type, amount, balance_after, reference_trx_id, note, created_by, idempotency_key, renewal_result) ' +
+    'VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6, $7, $8, $9) RETURNING id',
+    [customerId, type, centsToDecimal(amountCentsValue), balanceAfterText, referenceTrxId || null, note || null, createdBy || null, idempotencyKey || null, renewalResult]
   );
   if (ledger.rowCount !== 1) {
     throw walletError('LEDGER_POST_FAILED', 'Wallet ledger entry could not be recorded.');
@@ -471,78 +471,49 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
 
 async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
   const key = idempotencyKey ? validateIdempotencyKey(idempotencyKey) : crypto.randomUUID();
-  // transactions.trx_id is VARCHAR(100); hash a long key so WALLET-<key> fits.
-  const walletTrxId = key.length > 93 ? 'WALLET-' + crypto.createHash('sha256').update(key).digest('hex').slice(0, 32) : 'WALLET-' + key;
-  // Lazy requires: the payment controller pulls in the router stack; only the
-  // renewal path needs it (top-up / balance / admin paths stay light).
+  const tenantId = require('./tenantContext').requireTenantId();
   const paymentController = require('../controllers/paymentController');
-  const headResult = await db.query(
-    'SELECT id, username, phone FROM customers WHERE id=$1 LIMIT 1',
-    [customerId]
-  );
-  const head = headResult.rows && headResult.rows[0];
-  if (!head) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
-  // (a) Load customer + package (price, plan, duration) via the payment controller.
-  const pkg = await paymentController.getCustomerPackage(head.username);
-  if (!pkg) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
-  const price = Number(pkg.price || 0);
-  if (!Number.isFinite(price) || price <= 0) {
-    throw walletError('NO_PLAN_PRICE', 'This customer has no package price to renew.');
-  }
-  const planName = pkg.plan_name;
-  const durationMonths = pkg.duration_months || 1;
-  // (b) Same-date monthly expiry (shared renewalService via the controller).
-  const expiry = await paymentController.renewalExpirationDate(durationMonths, pkg.expiration_date);
-  const renewal = {
-    expiration: expiry,
-    profile: pkg.profile_name || pkg.profile,
-    pool: pkg.pool_name,
-    comment: 'EXP: ' + expiry
-  };
-  // (c) ONE transaction: replay check, then charge (ledger + balance +
-  // persistCustomerRenewal + wallet transactions row). The router sync happens
-  // AFTER commit (step e) — charge-first, unlike the webhook router-first order.
-  const charged = await db.withTransaction(async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:renew:' + key]);
-    const replay = await client.query(
-      'SELECT id, amount, balance_after FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2 LIMIT 1',
-      [head.id, key]
-    );
-    if (replay.rows && replay.rows.length) {
-      const existing = replay.rows[0];
-      return {
-        replayed: true,
-        ledgerId: existing.id,
-        balanceAfter: Number(existing.balance_after),
-        price: Number(existing.amount)
-      };
-    }
+  const renewalService = require('./renewalService');
+  const charged = await db.withTransaction(async client => {
     const locked = await client.query(
-      'SELECT id, username, phone, wallet_balance FROM customers WHERE id=$1 LIMIT 1 FOR UPDATE',
-      [head.id]
-    );
-    const customer = locked.rows && locked.rows[0];
-    if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+      'SELECT id, username, phone, wallet_balance, expiration_date, billing_cycle, billing_duration_days, ' +
+      'package_name, profile, password, static_ip, router_id, pop_id FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1 FOR UPDATE',
+      [customerId, tenantId]);
+    const head = locked.rows[0];
+    if (!head) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    const replay = await client.query(
+      'SELECT id, amount, balance_after, renewal_result FROM customer_wallet_transactions WHERE customer_id=$1 AND idempotency_key=$2 AND tenant_id=$3 LIMIT 1',
+      [head.id, key, tenantId]);
+    const existing = replay.rows[0];
+    if (existing) {
+      if (!existing.renewal_result) throw walletError('REPLAY_UNAVAILABLE', 'Original renewal details unavailable. Do not repeat payment.');
+      return { ...existing.renewal_result, head, replayed: true, ledgerId: existing.id,
+        balanceAfter: Number(existing.balance_after), price: Number(existing.amount) };
+    }
+    const plan = await client.query(
+      'SELECT plan_name, price, duration_months, profile_name, pool_name FROM packages WHERE tenant_id=$1 AND LOWER(plan_name)=LOWER($2) LIMIT 1',
+      [tenantId, head.package_name]);
+    const pkg = { ...head, ...plan.rows[0] };
+    const price = Number(pkg.price);
+    if (!Number.isFinite(price) || price <= 0) throw walletError('NO_PLAN_PRICE', 'This customer has no package price to renew.');
+    const expiry = renewalService.cycleExpiry(head.expiration_date, { ...head, durationMonths: pkg.duration_months ?? 1 });
+    const renewal = { expiration: expiry, profile: pkg.profile_name || head.profile, pool: pkg.pool_name, comment: 'EXP: ' + expiry };
+    const walletTrxId = 'WALLET-' + crypto.createHash('sha256').update(JSON.stringify([tenantId, String(head.id), key])).digest('hex');
+    const result = { expiry, renewal, planName: pkg.plan_name, walletTrxId };
     const debited = await postDebit(client, {
-      customerId: customer.id,
-      lockedBalanceCents: moneyCents(customer.wallet_balance),
-      amountCentsValue: moneyCents(price),
-      type: 'renewal_debit',
-      referenceTrxId: null,
-      note: 'Renew ' + planName + ' to ' + expiry,
-      createdBy: createdBy || null,
-      idempotencyKey: key
+      customerId: head.id, lockedBalanceCents: moneyCents(head.wallet_balance), amountCentsValue: moneyCents(price),
+      type: 'renewal_debit', referenceTrxId: null, note: 'Renew ' + pkg.plan_name + ' to ' + expiry,
+      createdBy: createdBy || null, idempotencyKey: key, renewalResult: result
     });
     await paymentController.persistCustomerRenewal(client.query.bind(client), pkg, renewal);
     await client.query(
-      "INSERT INTO transactions (channel, trx_id, sender_phone, amount, status, matched_username, used, service_type, sale_type, reference_user) " +
-      "VALUES ('cash', $1, $2, $3::numeric, 'PAID', $4, TRUE, 'pppoe', 'manual', $4) ON CONFLICT (trx_id) DO NOTHING",
-      [walletTrxId, customer.phone || null, centsToDecimal(moneyCents(price)), customer.username]
-    );
-    return { replayed: false, ledgerId: debited.ledgerId, balanceAfter: debited.balanceAfter, price };
+      "INSERT INTO transactions (channel, trx_id, sender_phone, amount, status, matched_username, used, service_type, sale_type, reference_user, tenant_id) " +
+      "VALUES ('cash', $1, $2, $3::numeric, 'PAID', $4, TRUE, 'pppoe', 'manual', $4, $5)",
+      [walletTrxId, head.phone || null, centsToDecimal(moneyCents(price)), head.username, tenantId]);
+    return { ...result, head, replayed: false, ledgerId: debited.ledgerId, balanceAfter: debited.balanceAfter, price };
   });
-  // (d) Audit log AFTER commit (logAuditAction swallows its own errors).
-  await logAuditAction({
+  const { head, planName, price, expiry, renewal, walletTrxId } = charged;
+  if (!charged.replayed) await logAuditAction({
     customerId: head.id,
     adminId: createdBy,
     action: 'RENEW',
@@ -555,42 +526,46 @@ async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
     },
     ipAddress: null
   });
-  // (e) Router sync AFTER commit. updateSecret failing means the charge stands
+  // Financial effects belong to the committed charge, even if provisioning is pending.
+  const receipt = {
+    replayed: charged.replayed, newExpiration: expiry, balanceAfter: charged.balanceAfter,
+    ledgerId: charged.ledgerId, price: charged.price, planName, username: head.username, phone: head.phone || null
+  };
+  issueWalletRenewalInvoice({ customerId }, receipt);
+  glPostWallet(receipt, 'renewal', receipt.price);
+  // Router sync AFTER commit. updateSecret failing means the charge stands
   // but provisioning is pending (caller maps to 503; a retry with the same
   // idempotency key replays the charge and re-attempts the router). A kick
   // failure is logged and ignored — the renewal stands.
-  const renewalService = require('../services/renewalService');
   const mikrotikService = require('../services/mikrotikService');
-  let routerUpdated = false;
+
   try {
-    await renewalService.applyRouterRenewal(mikrotikService, head.username, {
-      password: pkg.password,
+    let routerId = head.router_id;
+    if (head.pop_id) {
+      const pop = await db.query('SELECT router_id FROM public.pops WHERE id=$1 AND tenant_id=$2', [head.pop_id, tenantId]);
+      routerId = pop.rows[0]?.router_id ?? routerId;
+    }
+    const router = routerId ? await mikrotikService.getMikroTikService(routerId) : mikrotikService;
+    await renewalService.applyRouterRenewal(router, head.username, {
+      password: head.password,
+      staticIp: head.static_ip ?? null,
       profile: renewal.profile,
       comment: renewal.comment,
-      disabled: false,
-      onMutation: () => { routerUpdated = true; }
+      disabled: false
     });
   } catch (routerError) {
-    if (routerUpdated) {
+    if (routerError.stage === 'kick') {
       console.error('[CustomerWallet] Router kick failed after wallet renewal for ' + head.username + ':', routerError.message);
     } else {
       const error = walletError('ROUTER_PROVISIONING_PENDING', 'Renewal was charged but router provisioning is pending. Retry with the same idempotency key.');
+      error.stage = routerError.stage;
       error.charged = true;
       error.newExpiration = expiry;
       error.balanceAfter = charged.balanceAfter;
       throw error;
     }
   }
-  return {
-    replayed: charged.replayed,
-    newExpiration: expiry,
-    balanceAfter: charged.balanceAfter,
-    ledgerId: charged.ledgerId,
-    price: charged.price,
-    planName,
-    username: head.username,
-    phone: head.phone || null
-  };
+  return receipt;
 }
 
 async function adminAdjust({ customerId, amount, type, note, adminId, idempotencyKey }) {
@@ -700,7 +675,7 @@ function issueWalletRenewalInvoice(args, result) {
 async function topupWithTrxGl(args) { const r = await topupWithTrx(args); glPostWallet(r, 'topup', args.amount); return r; }
 async function topupWithCashInGl(args) { const r = await topupWithCashIn(args); glPostWallet(r, 'topup', args.amount); return r; }
 async function approveTopupRequestGl(args) { const r = await approveTopupRequest(args); glPostWallet(r, 'topup', r.amount); return r; }
-async function renewWithWalletGl(args) { const r = await renewWithWallet(args); issueWalletRenewalInvoice(args, r); glPostWallet(r, 'renewal', r.price); return r; }
+
 
 module.exports = {
   MIN_TOPUP,
@@ -712,6 +687,6 @@ module.exports = {
   topupWithTrx: topupWithTrxGl,
   topupWithCashIn: topupWithCashInGl,
   approveTopupRequest: approveTopupRequestGl,
-  renewWithWallet: renewWithWalletGl,
+  renewWithWallet,
   adminAdjust
 };

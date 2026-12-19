@@ -615,29 +615,25 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       postCommitEffects.paymentAmount = amountNumber;
       postCommitEffects.glEntry = { kind: "wallet_topup", sourceId: "pgw:" + locked.tran_id, amount: amountNumber, channel, tenantId: locked.tenant_id };
     } else if (locked.purpose === "bill_payment") {
+      const tenant = require("../services/tenantContext").requireTenantId();
+      if (Number(locked.tenant_id) !== tenant) throw new Error("Invalid payment tenant");
       const custRes = await client.query(
-        `SELECT c.id, c.username, c.password, c.phone, c.package_name, c.profile, c.expiration_date,
+        `SELECT c.id, c.username, c.password, c.billing_cycle, c.billing_duration_days, c.static_ip,
+                COALESCE(r.router_id,c.router_id) AS target_router_id, c.phone, c.package_name, c.profile, c.expiration_date,
                 p.duration_months, p.profile_name AS pkg_profile
            FROM customers c
-           LEFT JOIN LATERAL (
-             SELECT p.duration_months, p.profile_name
-               FROM packages p
-              WHERE LOWER(p.profile_name) = LOWER(c.profile)
-                 OR LOWER(p.plan_name) = LOWER(c.package_name)
-                 OR LOWER(p.profile_name) = LOWER(c.package_name)
-              ORDER BY p.id ASC
-              LIMIT 1
-           ) p ON TRUE
-          WHERE c.id = $1
-          FOR UPDATE OF c`,
-        [locked.customer_id]
+           LEFT JOIN public.pops r ON r.id=c.pop_id AND r.tenant_id=$2
+           LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) AND p.tenant_id=$2
+          WHERE c.id = $1 AND c.tenant_id=$2
+          LIMIT 1 FOR UPDATE OF c`,
+        [locked.customer_id, tenant]
       );
       const customer = custRes.rows[0];
       if (!customer) {
         throw Object.assign(new Error("Customer not found for bill payment."), { code: "CUSTOMER_NOT_FOUND" });
       }
       const durationMonths = Math.max(1, Number.parseInt(String(customer.duration_months || 1), 10) || 1);
-      const nextExpiry = renewalService.calculateSameDateExpiry(durationMonths, customer.expiration_date || null);
+      const nextExpiry = renewalService.cycleExpiry(customer.expiration_date, { ...customer, durationMonths });
       const activeProfile = clean(customer.pkg_profile || customer.profile || customer.package_name, 100);
 
       await client.query(
@@ -647,6 +643,8 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
                 profile = COALESCE(NULLIF($2, ''), profile),
                 expiration_date = $3::date,
                 paid_until = $3::date,
+                pending_pgw_sync = $4,
+                pgw_retry_at = NOW()+INTERVAL '5 minutes',
                 last_paid_at = NOW(),
                 fup_throttled = FALSE,
                 fup_throttled_at = NULL,
@@ -658,8 +656,8 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
                 fup_cycle_bytes = 0,
                 fup_cycle_start = NULL,
                 updated_at = NOW()
-          WHERE id = $1`,
-        [customer.id, activeProfile, nextExpiry]
+          WHERE id = $1 AND tenant_id=$5`,
+        [customer.id, activeProfile, nextExpiry, locked.tran_id, tenant]
       );
 
       await client.query(
@@ -696,10 +694,8 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       };
       postCommitEffects.glEntry = { kind: "payment", sourceId: "trx:" + txLedgerTrxId, amount: amountNumber, channel, tenantId: locked.tenant_id };
       postCommitEffects.pppoeRouterSync = {
-        username: customer.username,
-        password: customer.password,
-        profile: activeProfile,
-        expiryDate: nextExpiry
+        ...customer, tenant_id: tenant, pending_pgw_sync: locked.tran_id,
+        profile: activeProfile, expiration_date: nextExpiry
       };
     } else if (locked.purpose === "hotspot_voucher") {
       const mac = normalizeMac(locked.mac_address || "");
@@ -891,17 +887,11 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
     }
 
     if (postCommitEffects.pppoeRouterSync) {
-      const sync = postCommitEffects.pppoeRouterSync;
-      Promise.resolve(
-        renewalService.applyRouterRenewal(options.mikrotikService || mikrotikService, sync.username, {
-          password: sync.password,
-          profile: sync.profile,
-          comment: `FAZ|PAID_UNTIL=${sync.expiryDate}`,
-          disabled: false
-        })
-      ).catch((err) => {
-        console.warn("[PGW] Non-blocking PPPoE MikroTik sync deferred:", err?.message || err);
-      });
+      try {
+        await require("../services/pgwProvisioning").provision(postCommitEffects.pppoeRouterSync, dbModule, options.mikrotikService);
+      } catch (err) {
+        console.warn("[PGW] Provisioning pending automatic retry:", err.message);
+      }
     }
 
     if (postCommitEffects.hotspotRouterSync) {

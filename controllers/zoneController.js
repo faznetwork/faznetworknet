@@ -127,6 +127,7 @@ async function list(req, res) {
          CASE WHEN z.pop_id IS NULL OR (p.reseller_id IS NULL AND p.name='FAZ Main (Direct)') THEN 'Direct' ELSE p.name END AS pop_name,
          COALESCE(NULLIF(to_jsonb(p)->>'pop_type',''), CASE WHEN p.reseller_id IS NOT NULL THEN 'reseller' ELSE 'own' END) AS pop_type,
          COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived'))::int AS customer_count,
+        COUNT(DISTINCT c.id)::int AS total_customer_count,
          COUNT(DISTINCT c.id) FILTER (WHERE LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
            AND (LOWER(COALESCE(c.status,''))='expired' OR LOWER(COALESCE(c.billing_status,''))='expired'
              OR (c.expiration_date IS NOT NULL AND c.expiration_date < (NOW() AT TIME ZONE 'Asia/Dhaka')::date)))::int AS expired_count,

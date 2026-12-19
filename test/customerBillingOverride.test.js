@@ -83,8 +83,10 @@ test("billing cron marks a past-due migration override expired without changing 
     mikrotik.changeSecretProfile=async(...args)=>{throw new Error("must not change the live profile");};
     mikrotik.kickActiveUser=async(...args)=>{throw new Error("must not kick an overridden customer");};
     const {runBillingExpiration}=require("../jobs/billingCron");
-    const result=await runBillingExpiration();
+    const result=await require("../services/tenantContext").runWithTenant(1,()=>runBillingExpiration());
     assert.equal(result.expired,1);
+    assert.equal(result.quarantined,0);
+    assert.equal(result.skipped_override,1);
     assert.equal(result.failed,0);
     assert.equal(calls.some(x=>x.sql.includes("UPDATE customers SET status='expired'")),true);
     assert.equal(calls.some(x=>x.sql.includes("UPDATE pppoe_users SET status='expired'")),true);
@@ -115,7 +117,7 @@ test("billing cron includes a customer on the exact Dhaka expiry date and confir
     let kickedUsername=null;
     mikrotik.kickActiveUser=async username=>{kickedUsername=username;return {username,kicked:true,count:1,message:"Active PPPoE session disconnected."};};
     const {runBillingExpiration}=require("../jobs/billingCron");
-    const result=await runBillingExpiration();
+    const result=await require("../services/tenantContext").runWithTenant(1,()=>runBillingExpiration());
     const expiryQuery=calls.find(x=>x.sql.includes("FROM customers")&&x.sql.includes("billing_expiry_override"));
     assert.ok(expiryQuery.sql.includes("expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int"));
     assert.equal(kickedUsername,"expiry-day-user");
@@ -149,7 +151,7 @@ test("billing cron does not mark a subscriber expired when RouterOS session remo
     mikrotik.toggleSecret=async()=>({success:true});
     mikrotik.kickActiveUser=async()=>{throw new Error("RouterOS API remove failed");};
     const {runBillingExpiration}=require("../jobs/billingCron");
-    const result=await runBillingExpiration();
+    const result=await require("../services/tenantContext").runWithTenant(1,()=>runBillingExpiration());
     assert.equal(result.expired,0);
     assert.equal(result.failed,1);
     assert.equal(calls.some(x=>x.sql.includes("UPDATE customers SET status='expired'")),false);

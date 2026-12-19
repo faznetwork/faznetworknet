@@ -44,7 +44,7 @@ test("shared RouterOS renewal retains the existing mutation callback and session
     async kickActiveUser(username){calls.push(["kick",username]);return {kicked:true};}
   };
   let mutationNotified=false;
-  await service.applyRouterRenewal(router,"pppoe-user",{password:"p",profile:"HOME",comment:"EXP: 2026-11-30",onMutation(){mutationNotified=true;}});
+  await service.applyRouterRenewal(router,"pppoe-user",{staticIp:null,password:"p",profile:"HOME",comment:"EXP: 2026-11-30",onMutation(){mutationNotified=true;}});
   assert.equal(mutationNotified,true);
   assert.deepEqual(calls.map(item=>item[0]),["update","kick"]);
 });

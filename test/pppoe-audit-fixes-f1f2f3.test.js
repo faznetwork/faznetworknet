@@ -48,7 +48,7 @@ test("F1: renew updates pppoe_users.profile to the restored package profile", as
       calls.push({ sql, params });
       if (sql.includes("SELECT * FROM customers WHERE LOWER(username)")) return { rows: [{ id: 29, username: "10019", full_name: "Stale Mirror", phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null }] };
       if (sql.includes("SELECT * FROM pppoe_users WHERE LOWER(username)")) return { rows: [{ username: "10019", profile: "EXPIRED", password: "secret", phone: "01711111111" }] };
-      if (sql.includes("SELECT profile_name FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
+      if (sql.includes("SELECT profile_name,duration_months FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
       return { rows: [] };
     };
     const res = responseRecorder();

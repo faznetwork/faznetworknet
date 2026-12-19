@@ -366,6 +366,44 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
   syncDashboardTabVisibility();
   switchDashboardTab(selfCareActiveTab);
  }
+ const pendingWalletKeys=new Map();
+ function bindWalletRenewal(btn,scope){
+   if(!btn)return;
+   const box=$("walletRenewResult");
+   let key=pendingWalletKeys.get(scope);
+   try{key=key||sessionStorage.getItem(scope);}catch{}
+   const retry=()=>{btn.disabled=false;btn.textContent="Retry pending renewal";};
+   if(key)retry();
+   function remember(value){
+     key=value;
+     if(value)pendingWalletKeys.set(scope,value);else pendingWalletKeys.delete(scope);
+     try{if(value)sessionStorage.setItem(scope,value);else sessionStorage.removeItem(scope);}catch{}
+   }
+   btn.addEventListener("click",async()=>{
+     if(btn.disabled)return;
+     if(!key&&!window.confirm("Renew your plan for "+money(Number(btn.dataset.planPrice))+" from your wallet?"))return;
+     if(!key)remember(globalThis.crypto?.randomUUID?.()??("wallet-renew-"+Date.now()+"-"+Math.random().toString(36).slice(2)));
+     btn.disabled=true;
+     box.className="mt-3 rounded-xl bg-slate-100 p-4 text-sm font-semibold";
+     box.textContent="Checking renewal…";
+     try{
+       const r=await fetch("/api/customer/wallet/renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","Idempotency-Key":key},credentials:"same-origin",body:JSON.stringify({idempotencyKey:key})});
+       const d=await r.json();
+       if(!r.ok||!d.success){
+         if(d.charged===false)remember(null);
+         throw new Error(d.message||"Wallet renewal pending. Retry to check status.");
+       }
+       remember(null);
+       box.className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-800";
+       box.textContent="Plan renewed to "+date(d.newExpiration)+". New wallet balance: "+money(d.balance)+".";
+       setTimeout(load,1000);
+     }catch(err){
+       box.className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700";
+       box.textContent=err.message;
+       if(key)retry();else{btn.disabled=false;btn.textContent="Renew Plan with Wallet";}
+     }
+   });
+ }
  async function load(){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),12000);
@@ -480,7 +518,7 @@ button,input{font:inherit}button{transition:transform .2s ease,box-shadow .2s ea
    });
    syncTopupTerms();
    $("walletTopupTerms")?.addEventListener("change",syncTopupTerms);
-   $("walletRenewBtn")?.addEventListener("click",async()=>{const btn=$("walletRenewBtn");if(!btn||btn.disabled)return;const price=Number(btn.dataset.planPrice||0);if(!window.confirm("Renew your plan for "+money(price)+" from your wallet?"))return;const key=(typeof crypto!=="undefined"&&crypto.randomUUID)?crypto.randomUUID():"wallet-renew-"+Date.now()+"-"+Math.random().toString(36).slice(2);const box=$("walletRenewResult");box.className="mt-3 rounded-xl bg-slate-100 p-4 text-sm font-semibold";box.textContent="Renewing from wallet…";btn.disabled=true;let renewed=false;try{const r=await fetch("/api/customer/wallet/renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","Idempotency-Key":key},credentials:"same-origin",body:JSON.stringify({idempotencyKey:key})});let d={};try{d=await r.json();}catch(_){throw new Error("The server returned an invalid response. Please retry.");}if(!r.ok||!d.success)throw new Error(d.message||"Wallet renewal failed.");box.className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-800";box.textContent="Plan renewed to "+(d.newExpiration?date(d.newExpiration):"your new expiry date")+". New wallet balance: "+money(d.balance)+".";renewed=true;setTimeout(load,1000);}catch(err){box.className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700";box.textContent=err.message||"Wallet renewal failed.";}finally{if(!renewed)btn.disabled=false;}});
+   bindWalletRenewal($("walletRenewBtn"),JSON.stringify(["wallet-renew",c.username,wallet?.planName||c.planName]));
    $("walletAutoRenewToggle")?.addEventListener("change",async()=>{const toggle=$("walletAutoRenewToggle"),status=$("walletAutoRenewStatus");if(!toggle)return;const enabled=toggle.checked;toggle.disabled=true;if(status)status.textContent="Saving…";try{const r=await fetch("/api/customer/wallet/auto-renew",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({enabled})});let d={};try{d=await r.json();}catch(_){throw new Error("The server returned an invalid response. Please retry.");}if(!r.ok||!d.success)throw new Error(d.message||"Auto-renew could not be updated.");if(status)status.textContent=d.message||(enabled?"Auto-renew from wallet is ON.":"Auto-renew from wallet is OFF.");}catch(err){toggle.checked=!enabled;if(status)status.textContent=err.message||"Auto-renew could not be updated.";}finally{toggle.disabled=false;}});
    document.querySelectorAll("[data-ticket-category]").forEach(chip=>chip.addEventListener("click",()=>{selectedTicketCategory=chip.dataset.ticketCategory;document.querySelectorAll("[data-ticket-category]").forEach(c=>{const on=c.dataset.ticketCategory===selectedTicketCategory;c.className="rounded-full border px-3 py-1.5 text-xs font-extrabold "+(on?"border-blue-600 bg-blue-600 text-white":"border-slate-200 bg-white text-slate-700");});}));
    $("ticketSubmitBtn")?.addEventListener("click",async()=>{const descEl=$("ticketDescription"),statusEl=$("ticketSubmitStatus"),btn=$("ticketSubmitBtn");const description=descEl?descEl.value.trim():"";if(!description){if(statusEl)statusEl.textContent="Please describe the issue before submitting.";return;}if(btn)btn.disabled=true;if(statusEl)statusEl.textContent="Submitting…";try{const r=await fetch("/api/customer/tickets",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"same-origin",body:JSON.stringify({category:selectedTicketCategory,description})});let d={};try{d=await r.json();}catch(_){throw new Error("The server returned an invalid response. Please retry.");}if(!r.ok||!d.success)throw new Error(d.message||"Ticket could not be submitted.");if(descEl)descEl.value="";if(statusEl)statusEl.textContent="Ticket submitted. Our support team will look into it.";if(d.ticket){selfCareTickets=[{id:d.ticket.id,category:d.ticket.category,description:description,status:d.ticket.status,admin_note:null,created_at:d.ticket.created_at,updated_at:d.ticket.created_at},...selfCareTickets];const list=$("ticketHistoryList");if(list)list.innerHTML=ticketHistoryHtml(selfCareTickets);}await refreshTickets();}catch(err){if(statusEl)statusEl.textContent=err.message||"Ticket could not be submitted.";}finally{if(btn)btn.disabled=false;}});

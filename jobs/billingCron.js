@@ -108,7 +108,7 @@ async function runExpiryWarnings(){
 // be double-charged by two cron runs.
 async function tryWalletAutoRenew(customer){
   const companyName=await require("../services/tenantBrand").getTenantCompanyName();
-  const expiryDate=String(customer.expiration_date||"").slice(0,10);
+  const expiryDate=require("../services/renewalService").normalizeDate(customer.expiration_date);
   const paymentController=require("../controllers/paymentController");
   let pkg=null;
   try{pkg=await paymentController.getCustomerPackage(customer.username);}catch(_){pkg=null;}
@@ -214,7 +214,7 @@ async function runBillingExpiration(){
     }catch(routerListError){
       console.error("[BILLING EXPIRATION] Active router list failed:",routerListError.message);
     }
-    let expired=0,failed=0,renewed=0,reconciledFromDrift=0,skippedOverride=0,routerUnresolved=0,alreadyQuarantined=0,secretNotFound=0;
+    let expired=0,quarantined=0,failed=0,renewed=0,reconciledFromDrift=0,skippedOverride=0,routerUnresolved=0,alreadyQuarantined=0,secretNotFound=0;
     const issues=[];
     const addIssue=(customer,reason,liveSecret)=>{if(issues.length<50)issues.push({username:customer.username,expiration_date:String(customer.expiration_date||"").slice(0,10),status:customer.status,reason,live_profile:liveSecret?String(liveSecret.profile||""):null,live_remote_address:liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||""):null});};
     for(const customer of q.rows){
@@ -232,6 +232,12 @@ async function runBillingExpiration(){
           addIssue(customer,"billing_expiry_override",null);
           if(alreadyExpired)continue;
         }
+        const tenantId=require("../services/tenantContext").requireTenantId();
+        const eligible=`id=$1 AND tenant_id=$2 AND expiration_date IS NOT NULL
+          AND expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $3::int
+          AND LOWER(status) NOT IN ('suspended','inactive','left')
+          AND billing_expiry_override IS ${overridden?'TRUE':'NOT TRUE'}`;
+        const bindings=[customer.id,tenantId,graceDays];
         // Live-router reconciliation: resolve router + live secret.
         let resolvedRouterSvc=null;
         let liveSecret=null;
@@ -271,7 +277,13 @@ async function runBillingExpiration(){
               const mirrorProfile=String(customer.mirror_profile||"").trim().toLowerCase();
               if(alreadyExpired&&mirrorProfile===EXPIRED_PROFILE.toLowerCase()){alreadyQuarantined++;continue;}
               if(alreadyExpired){
-                await db.query("UPDATE pppoe_users SET profile=$1,status='expired',disabled=FALSE,billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[EXPIRED_PROFILE,customer.username]);
+                const repaired=await db.withTransaction(async client=>{
+                  const stillDue=await client.query(`SELECT id FROM customers WHERE ${eligible} FOR UPDATE`,bindings);
+                  if(!stillDue.rows.length)return false;
+                  await client.query("UPDATE pppoe_users SET profile=$1,status='expired',disabled=FALSE,billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[EXPIRED_PROFILE,customer.username]);
+                  return true;
+                });
+                if(!repaired)continue;
                 reconciledFromDrift++;
                 continue;
               }
@@ -280,9 +292,12 @@ async function runBillingExpiration(){
             }
           }
         }
-        let disconnected=false;
+        const fresh=await db.query(`SELECT id FROM customers WHERE ${eligible}`,bindings);
+        if(!fresh.rows.length)continue;
+        let disconnected=false,quarantineRouter;
         if(!overridden){
           const routerSvc=resolvedRouterSvc||await resolveCustomerRouter(customer);
+          quarantineRouter=routerSvc;
           const routerKey=String(customer.target_router_id||"default");
           if(!ensuredRouters.has(routerKey)&&typeof routerSvc.ensureExpiredProfile==="function"){
             await routerSvc.ensureExpiredProfile();
@@ -295,7 +310,7 @@ async function runBillingExpiration(){
           const liveRemoteAddress=liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||"").trim():"";
           if(liveRemoteAddress&&liveRemoteAddress!=="0.0.0.0"){
             if(!String(customer.static_ip||"").trim()){
-              await db.query("UPDATE customers SET static_ip=$1,updated_at=NOW() WHERE id=$2 AND (static_ip IS NULL OR BTRIM(static_ip)='')",[liveRemoteAddress,customer.id]);
+              await db.query("UPDATE customers SET static_ip=$1,updated_at=NOW() WHERE id=$2 AND tenant_id=$3 AND (static_ip IS NULL OR BTRIM(static_ip)='')",[liveRemoteAddress,customer.id,tenantId]);
             }
             if(typeof routerSvc.setSecretRemoteAddress==="function")await routerSvc.setSecretRemoteAddress(customer.username,"");
           }
@@ -315,14 +330,14 @@ async function runBillingExpiration(){
 
         const notificationDispatcher=require("../services/notificationDispatcher");
         const expiryDate=String(customer.expiration_date||"").slice(0,10);
-        const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"pppoe_expired",req:null});
-        const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-        const notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার "+companyName+" সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।"+pdfSuffix,variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
-        await db.withTransaction(async client=>{
-          await client.query(
-            "UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE id=$1",
-            [customer.id]
-          );
+        let notificationPayload;
+        const committed=await db.withTransaction(async client=>{
+          const changed=await client.query(
+            `UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE ${eligible}`,bindings);
+          if(changed.rowCount!==1)return false;
+          const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"pppoe_expired",req:null});
+          const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+          notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার "+companyName+" সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।"+pdfSuffix,variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
           await churnService.recordStatusHistory(client.query.bind(client),{
             tenantId:customer.tenant_id,customerId:customer.id,username:customer.username,
             oldStatus:customer.status,newStatus:"expired",reason:"billing_expiry",changedBy:"billing-cron"
@@ -346,7 +361,23 @@ async function runBillingExpiration(){
             const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
             if(!emailResult.success)throw new Error("Billing expiration was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
           }
+          return true;
         });
+        if(!committed){
+          if(quarantineRouter){
+            const {rows}=await db.query(
+              "SELECT username,profile,static_ip FROM customers WHERE id=$1 AND tenant_id=$2 AND status='active'",
+              [customer.id,tenantId]);
+            const active=rows[0];
+            if(active){
+              await quarantineRouter.changeSecretProfile(active.username,active.profile);
+              if(active.static_ip)await quarantineRouter.setSecretRemoteAddress(active.username,active.static_ip);
+              await quarantineRouter.kickActiveUser(active.username);
+            }
+          }
+          continue;
+        }
+        if(!overridden)quarantined++;
         if(!overridden&&!alreadyExpired&&customer.phone){
           notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
         }
@@ -382,8 +413,8 @@ async function runBillingExpiration(){
       const graceCount=await db.query("SELECT COUNT(*)::int AS count FROM customers WHERE LOWER(COALESCE(status,''))='expired' AND expiration_date IS NOT NULL AND expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date - $1::int",[graceDays]);
       skippedGrace=Number(graceCount.rows?.[0]?.count||0);
     }catch(graceError){console.error("[BILLING EXPIRATION] skipped_grace count failed:",graceError.message);}
-    console.log("[BILLING EXPIRATION] Completed. checked="+q.rows.length+" quarantined="+expired+" reconciled_from_drift="+reconciledFromDrift+" skipped_override="+skippedOverride+" router_unresolved="+routerUnresolved+" renewed="+renewed+" failed="+failed+" durationMs="+(Date.now()-startedAt));
-    return {grace_period_days:graceDays,checked:q.rows.length,expired,quarantined:expired,reconciled_from_drift:reconciledFromDrift,already_quarantined:alreadyQuarantined,skipped_grace:skippedGrace,skipped_override:skippedOverride,router_unresolved:routerUnresolved,secret_not_found:secretNotFound,renewed,failed,issues};
+    console.log("[BILLING EXPIRATION] Completed. checked="+q.rows.length+" quarantined="+quarantined+" reconciled_from_drift="+reconciledFromDrift+" skipped_override="+skippedOverride+" router_unresolved="+routerUnresolved+" renewed="+renewed+" failed="+failed+" durationMs="+(Date.now()-startedAt));
+    return {grace_period_days:graceDays,checked:q.rows.length,expired,quarantined,reconciled_from_drift:reconciledFromDrift,already_quarantined:alreadyQuarantined,skipped_grace:skippedGrace,skipped_override:skippedOverride,router_unresolved:routerUnresolved,secret_not_found:secretNotFound,renewed,failed,issues};
   }catch(error){
     console.error("[BILLING EXPIRATION] Worker failed:",error.message);
     return {checked:0,expired:0,failed:1,error:error.message};
@@ -393,6 +424,10 @@ async function runBillingExpiration(){
 function startBillingCron(){
   const tenantContext=require("../services/tenantContext");
   const runAllBilling=()=>withBillingLock(BILLING_EXPIRY_LOCK_KEY,"BILLING EXPIRATION",()=>tenantContext.forEachActiveTenant(()=>runBillingExpiration()),"billing_expiration");
+  const retryPgw=()=>tenantContext.forEachActiveTenant(()=>require("../services/pgwProvisioning").retry())
+    .catch(error=>console.error("[PGW] Retry scan failed:",error.message));
+  retryPgw();
+  setInterval(retryPgw, 60000).unref?.();
   const runAllWarnings=()=>withBillingLock(EXPIRY_WARNING_LOCK_KEY,"EXPIRY WARNINGS",()=>tenantContext.forEachActiveTenant(()=>runExpiryWarnings()),"billing_expiry_warnings");
   runAllBilling().catch(error=>console.error("[BILLING EXPIRATION] Initial run failed:",error.message));
   if(expiryWarningInterval)clearInterval(expiryWarningInterval);

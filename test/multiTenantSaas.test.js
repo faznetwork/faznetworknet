@@ -636,7 +636,8 @@ test("schema.sql declares tenant_id on OLT, backup, network and payment tables",
   const init = fs.readFileSync(path.join(__dirname, "..", "db", "init.js"), "utf8");
   assert.match(init, /tenant_id INTEGER NOT NULL DEFAULT 1,\r?\n\s+olt_device_id/, "syncOltOutageTable DDL must declare tenant_id");
   const wallet = fs.readFileSync(path.join(__dirname, "..", "migrations", "20261206_customer_wallet.sql"), "utf8");
-  assert.match(wallet, /tenant_id INTEGER NOT NULL DEFAULT 1/, "customer_wallet_transactions migration must declare tenant_id");
+  assert.doesNotMatch(wallet, /tenant_id INTEGER NOT NULL DEFAULT/);
+  assert.match(wallet, /tenant_id INTEGER NOT NULL,/, "customer_wallet_transactions migration must declare tenant_id");
 });
 
 test("SaaS Pricing placements are guarded by isRootTenant on every public page", () => {
