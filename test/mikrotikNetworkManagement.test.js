@@ -351,15 +351,17 @@ test('POP Network & Hardware UI uses 100% dynamic dropdowns, fixes /mikrotik/dev
 // 5. Sidebar Parity, OLT Separation, i18n Parity & Runtime VM Render Test
 // =========================================================================
 
-test('Network sidebar parity across admin.ejs and admin-shell-open.ejs keeps OLT Management in its own separate menu', () => {
+test('Device List sidebar parity across admin.ejs and admin-shell-open.ejs keeps MikroTik & OLT in right-side context rail', () => {
   const adminEjs = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin.ejs'), 'utf8');
   const shellOpen = fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'admin-shell-open.ejs'), 'utf8');
+  const adminAppJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'admin-app.js'), 'utf8');
   for (const [label, src] of [['admin.ejs', adminEjs], ['admin-shell-open.ejs', shellOpen]]) {
-    for (const href of ['/admin/network/mikrotik-devices', '/admin/network/servers', '/admin/network/vlans-bridges', '/admin/network/firewall', '/admin/packages', '/admin/network/ip-pools', '/admin/network/diagram']) {
-      assert.ok(src.includes('href="' + href + '"'), label + ' missing Network link ' + href);
-    }
-    // Verify OLT Management remains its own top-level menu-item (not nested under Network)
-    assert.ok(src.includes('id="olt-management-submenu"'), label + ' must keep OLT Management in its own menu');
+    assert.ok(src.includes('id="device-list-submenu"'), label + ' must keep Device List submenu');
+    assert.ok(src.includes('href="/admin/network/mikrotik-devices"'), label + ' missing MikroTik Routers link');
+    assert.ok(src.includes('href="/admin/devices/olts"'), label + ' missing OLT Devices link');
+  }
+  for (const href of ['/admin/network/mikrotik-devices', '/admin/network/servers', '/admin/network/vlans-bridges', '/admin/network/firewall', '/admin/packages', '/admin/network/ip-pools', '/admin/network/diagram']) {
+    assert.ok(adminAppJs.includes("href: '" + href + "'"), 'admin-app.js missing MikroTik rail link ' + href);
   }
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'locales', 'en.json'), 'utf8'));
   const bn = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'locales', 'bn.json'), 'utf8'));

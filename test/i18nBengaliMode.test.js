@@ -166,8 +166,11 @@ test("admin panel is wired to the centralized engine (no inline dictionary)", ()
   assert.ok(!src.includes("const translations = {"), "admin.ejs must not keep the old inline translations object");
   assert.ok(src.includes('id="langSelect"'), "admin.ejs must keep the #langSelect toggle");
   // Newer modules are covered in the sidebar.
-  for (const key of ["ipdr_btrc_reports", "cash_handover", "olt_onu_list", "fiber_topology", "stock_inventory", "mikrotik_discovery"]) {
+  for (const key of ["ipdr_btrc_reports", "cash_handover", "device_list", "mikrotik_routers", "olt_devices", "stock_inventory", "mikrotik_discovery"]) {
     assert.ok(src.includes(`data-key="${key}"`), `admin.ejs sidebar must cover ${key}`);
+  }
+  for (const key of ["olt_onu_list", "fiber_topology"]) {
+    assert.ok(src.includes(`key: '${key}'`) || src.includes(`data-key="${key}"`), `admin UI must cover ${key}`);
   }
 });
 

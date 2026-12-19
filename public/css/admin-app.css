@@ -2070,3 +2070,32 @@
 
 @media(max-width:480px){.ipam-toolbar{display:flex;flex-wrap:wrap;gap:6px}.ipam-toolbar .btn{flex:1 1 45%;white-space:normal;font-size:12px;padding:6px}}
 @media(max-width:420px){.topbar-brand,.navbar-brand{max-width:55vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* 3-Zone Workspace Layout: Left Main Sidebar | Center Content | Right Context Sub-Menu Rail */
+.admin-workspace-shell{display:flex;align-items:flex-start;gap:20px;width:100%;min-width:0}
+.admin-workspace-center{flex:1 1 auto;min-width:0;width:100%}
+.device-context-rail{flex:0 0 236px;width:236px;position:sticky;top:18px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:14px 12px;box-shadow:0 1px 3px rgba(15,23,42,.05);z-index:5}
+.device-context-rail-header{padding:4px 10px 10px;border-bottom:1px solid #eef0ee;margin-bottom:8px}
+.device-context-rail-eyebrow{font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+.device-context-rail-title{font-size:.9rem;font-weight:700;color:#0f172a;margin-top:2px}
+.device-context-rail-list{display:flex;flex-direction:column;gap:4px;list-style:none;margin:0;padding:0}
+.device-context-rail-link{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;border-left:3px solid transparent;color:#475569;font-size:.84rem;font-weight:500;text-decoration:none;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.device-context-rail-link i{font-size:.95rem;flex-shrink:0;color:#64748b}
+.device-context-rail-link:hover{background:#f6f7f5;color:#0f172a}
+.device-context-rail-link.active{background:#ecfdf5;color:#047857;font-weight:600;border-left-color:#10b981}
+.device-context-rail-link.active i{color:#059669}
+html[data-theme="dark"] .device-context-rail{background:#111827;border-color:#1f2937}
+html[data-theme="dark"] .device-context-rail-header{border-bottom-color:#1f2937}
+html[data-theme="dark"] .device-context-rail-title{color:#ffffff}
+html[data-theme="dark"] .device-context-rail-link{color:#d1d5db}
+html[data-theme="dark"] .device-context-rail-link:hover{background:#1f2937;color:#ffffff}
+html[data-theme="dark"] .device-context-rail-link.active{background:rgba(16,185,129,.15);color:#34d399;border-left-color:#10b981}
+html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
+@media(max-width:991.98px){
+  .admin-workspace-shell{flex-direction:column;gap:12px}
+  .device-context-rail{order:-1;flex:0 0 auto;width:100%;position:static;padding:10px 12px;border-radius:14px}
+  .device-context-rail-header{display:none}
+  .device-context-rail-list{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+  .device-context-rail-link{flex:0 0 auto;white-space:nowrap;border-left:0;border-bottom:2px solid transparent;padding:7px 12px;font-size:.8rem}
+  .device-context-rail-link.active{border-left-color:transparent;border-bottom-color:#10b981}
+}

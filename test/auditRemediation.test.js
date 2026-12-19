@@ -72,7 +72,7 @@ test("rbac-sidebar.js does not overwrite admin-app.js Support/Staff loaders and 
 
   for (const viewPath of ["views/admin.ejs", "views/partials/admin-shell-open.ejs"]) {
     const html = read(viewPath);
-    assert.match(html, /data-rbac-roles="super_admin,tenant_admin,admin"[\s\S]{0,300}olt_management/);
+    assert.match(html, /data-rbac-roles="super_admin,tenant_admin,admin"[\s\S]{0,300}device_list/);
   }
 });
 

@@ -166,11 +166,105 @@
             try{localStorage.setItem('fazAdminSidebarCollapsed:v1',collapsed?'1':'0');}catch(_){}
             syncMobileSidebarState();
         }
+        const DEVICE_CONTEXT_GROUPS = {
+            olt: {
+                eyebrow: 'Device List',
+                title: 'OLT Management',
+                sidebarHref: '/admin/devices/olts',
+                items: [
+                    { href: '/admin/devices/olts', icon: 'bi-hdd-network', key: 'olt_devices', label: 'OLT Devices' },
+                    { href: '/admin/olt/dashboard', icon: 'bi-grid-1x2', key: 'olt_dashboard', label: 'OLT Dashboard' },
+                    { href: '/admin/olt/pon-ports', icon: 'bi-diagram-2', key: 'olt_pon_ports', label: 'PON Ports' },
+                    { href: '/admin/olt/onus', icon: 'bi-hdd-stack', key: 'olt_onu_list', label: 'ONU / ONT List' },
+                    { href: '/admin/olt/alarms', icon: 'bi-bell', key: 'olt_alarms_logs', label: 'Alarms & Logs' },
+                    { href: '/admin/olt/topology', icon: 'bi-bezier2', key: 'fiber_topology', label: 'Fiber Topology' }
+                ]
+            },
+            mikrotik: {
+                eyebrow: 'Device List',
+                title: 'MikroTik & Network',
+                sidebarHref: '/admin/network/mikrotik-devices',
+                items: [
+                    { href: '/admin/network/mikrotik-devices', icon: 'bi-router', key: 'mikrotik_routers', label: 'MikroTik Routers' },
+                    { href: '/admin/network/servers', icon: 'bi-hdd-rack', key: 'network_servers', label: 'PPPoE & Hotspot Servers' },
+                    { href: '/admin/network/vlans-bridges', icon: 'bi-diagram-2', key: 'network_vlans_bridges', label: 'VLANs & Bridges' },
+                    { href: '/admin/network/firewall', icon: 'bi-shield-lock', key: 'network_firewall', label: 'Firewall & Mangle' },
+                    { href: '/admin/packages', icon: 'bi-box-seam', key: 'plan_packages', label: 'Plan & Packages' },
+                    { href: '/admin/network/ip-pools', icon: 'bi-diagram-3', key: 'ip_pools', label: 'IP Pools' },
+                    { href: '/admin/network/diagram', icon: 'bi-share', key: 'network_diagram', label: 'Network Diagram' }
+                ]
+            }
+        };
+        function resolveDeviceContextGroup(path) {
+            const p = String(path || '/').replace(/\/$/, '') || '/';
+            if (p === '/admin/devices/olts' || p.startsWith('/admin/olt/') || p === '/admin/olt' || p.startsWith('/admin/network/olt')) {
+                return { groupKey: 'olt', group: DEVICE_CONTEXT_GROUPS.olt, activeHref: (p === '/admin/olt/overview' || p === '/admin/network/olt') ? '/admin/devices/olts' : (p === '/admin/network/olt/onts' ? '/admin/olt/onus' : (p === '/admin/network/olt/topology' ? '/admin/olt/topology' : p)) };
+            }
+            const mkMatch = DEVICE_CONTEXT_GROUPS.mikrotik.items.find(it => it.href === p);
+            if (mkMatch) {
+                return { groupKey: 'mikrotik', group: DEVICE_CONTEXT_GROUPS.mikrotik, activeHref: mkMatch.href };
+            }
+            return null;
+        }
+        function syncDeviceContextRail(currentPath) {
+            const rail = document.getElementById('deviceContextRightRail');
+            if (!rail) return;
+            const resolved = resolveDeviceContextGroup(currentPath);
+            if (!resolved) {
+                rail.classList.add('d-none');
+                rail.innerHTML = '';
+                delete rail.dataset.groupKey;
+                return;
+            }
+            const { groupKey, group, activeHref } = resolved;
+            const tFn = typeof window.mt === 'function' ? window.mt : ((_k, fb) => fb);
+            if (rail.dataset.groupKey !== groupKey || !rail.querySelector('.device-context-rail-list')) {
+                rail.dataset.groupKey = groupKey;
+                rail.innerHTML =
+                    '<div class="device-context-rail-header">' +
+                        '<div class="device-context-rail-eyebrow">' + escapeHtml(group.eyebrow) + '</div>' +
+                        '<div class="device-context-rail-title">' + escapeHtml(group.title) + '</div>' +
+                    '</div>' +
+                    '<ul class="device-context-rail-list" role="navigation" aria-label="' + escapeHtml(group.title) + '">' +
+                        group.items.map(it => {
+                            const label = tFn(it.key, it.label);
+                            return '<li><a href="' + escapeHtml(it.href) + '" class="device-context-rail-link" data-rail-href="' + escapeHtml(it.href) + '"><i class="bi ' + escapeHtml(it.icon) + '" aria-hidden="true"></i><span data-key="' + escapeHtml(it.key) + '">' + escapeHtml(label) + '</span></a></li>';
+                        }).join('') +
+                    '</ul>';
+            }
+            rail.querySelectorAll('.device-context-rail-link').forEach(link => {
+                const isMatch = link.getAttribute('data-rail-href') === activeHref;
+                link.classList.toggle('active', isMatch);
+                if (isMatch) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+            if (!rail.dataset.boundClick) {
+                rail.dataset.boundClick = '1';
+                rail.addEventListener('click', function(event) {
+                    const link = event.target.closest('a.device-context-rail-link[href]');
+                    if (!link) return;
+                    const href = link.getAttribute('href');
+                    if (!href || !href.startsWith('/admin')) return;
+                    event.preventDefault();
+                    if (window.location.pathname.replace(/\/$/, '') !== href.replace(/\/$/, '')) {
+                        window.history.pushState({}, '', href);
+                    }
+                    if (typeof window.__fazRestoreAdminRoute === 'function') {
+                        window.__fazRestoreAdminRoute();
+                    } else {
+                        window.location.href = href;
+                    }
+                });
+            }
+            rail.classList.remove('d-none');
+        }
         function restoreActiveSidebarMenu(){
             const currentPath=window.location.pathname.replace(/\/$/,'')||'/';
+            const deviceCtx=resolveDeviceContextGroup(currentPath);
+            const sidebarTargetPath=deviceCtx?deviceCtx.group.sidebarHref:currentPath;
             const links=Array.from(document.querySelectorAll('#sidebar a[href]'));
             links.forEach(link=>{link.classList.remove('active');link.removeAttribute('aria-current');});
-            const matches=links.filter(link=>{try{const url=new URL(link.getAttribute('href'),window.location.origin);return url.origin===window.location.origin&&url.pathname.replace(/\/$/,'')===currentPath&&!/^javascript:/i.test(link.getAttribute('href')||'');}catch(_){return false;}});
+            const matches=links.filter(link=>{try{const url=new URL(link.getAttribute('href'),window.location.origin);return url.origin===window.location.origin&&url.pathname.replace(/\/$/,'')===sidebarTargetPath&&!/^javascript:/i.test(link.getAttribute('href')||'');}catch(_){return false;}});
             matches.forEach(link=>{
                 link.classList.add('active');link.setAttribute('aria-current','page');
                 let submenu=link.closest('ul.submenu');
@@ -185,6 +279,7 @@
                     submenu=submenu.parentElement?submenu.parentElement.closest('ul.submenu'):null;
                 }
             });
+            syncDeviceContextRail(currentPath);
         }
         restoreActiveSidebarMenu();
         syncMobileSidebarState();
@@ -577,9 +672,9 @@
                             '<button class="btn btn-success" id="devicesAddBtn" type="button"><i class="bi bi-router me-1"></i>' + esc(mt('mikrotik_add_router', 'Add Router')) + '</button>' +
                         '</div>' +
                         '<div class="row g-3 mb-4" aria-label="MikroTik gateway summary">' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-primary-subtle text-primary p-3"><i class="bi bi-hdd-network fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_saved_routers', 'Saved routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.length + '</div><div class="small text-muted">' + esc(mt('mikrotik_configured_gateways', 'Configured RouterOS gateways')) + '</div></div></div></article></div>' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-router fs-4"></i></div><div class="text-truncate"><div class="small text-muted">' + esc(mt('mikrotik_active_gateway', 'Active gateway')) + '</div><div class="fs-6 fw-bold text-truncate">' + esc(savedRouters.find(isActive)?.router_name || mt('mikrotik_not_selected', 'Not selected')) + '</div><div class="small text-muted">' + esc(mt('mikrotik_primary_route', 'Primary route')) + '</div></div></div></article></div>' +
-                            '<div class="col-12 col-md-4"><article class="card border-0 shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_standby_routers', 'Standby routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">' + esc(mt('mikrotik_failover', 'Available for failover')) + '</div></div></div></article></div>' +
+                            '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-primary-subtle text-primary p-3"><i class="bi bi-hdd-network fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_saved_routers', 'Saved routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.length + '</div><div class="small text-muted">' + esc(mt('mikrotik_configured_gateways', 'Configured RouterOS gateways')) + '</div></div></div></article></div>' +
+                            '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-success-subtle text-success p-3"><i class="bi bi-router fs-4"></i></div><div class="text-truncate"><div class="small text-muted">' + esc(mt('mikrotik_active_gateway', 'Active gateway')) + '</div><div class="fs-6 fw-bold text-truncate">' + esc(savedRouters.find(isActive)?.router_name || mt('mikrotik_not_selected', 'Not selected')) + '</div><div class="small text-muted">' + esc(mt('mikrotik_primary_route', 'Primary route')) + '</div></div></div></article></div>' +
+                            '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3"><i class="bi bi-arrow-left-right fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_standby_routers', 'Standby routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.filter(router => !isActive(router)).length + '</div><div class="small text-muted">' + esc(mt('mikrotik_failover', 'Available for failover')) + '</div></div></div></article></div>' +
                         '</div>' +
                         '<div id="routerLifecycleHost" class="mb-3">' +
                             '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +

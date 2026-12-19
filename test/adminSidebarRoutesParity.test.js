@@ -34,7 +34,7 @@ test("every sidebar /admin/... link in views/admin.ejs maps cleanly through rout
   const links = [...new Set(
     [...sidebar.matchAll(/href="(\/admin[^"#?]*)"/g)].map((m) => m[1].replace(/\/+$/, "") || "/admin")
   )].sort();
-  assert.ok(links.length >= 50, "Expected at least 50 sidebar admin links, found " + links.length);
+  assert.ok(links.length >= 40, "Expected at least 40 sidebar admin links, found " + links.length);
 
   const crStart = admin.indexOf("function cleanRoute(route)");
   const rfpStart = admin.indexOf("function routeFromPath(path)");
