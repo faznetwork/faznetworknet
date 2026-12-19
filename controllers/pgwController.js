@@ -619,7 +619,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       if (Number(locked.tenant_id) !== tenant) throw new Error("Invalid payment tenant");
       const custRes = await client.query(
         `SELECT c.id, c.username, c.password, c.billing_cycle, c.billing_duration_days, c.static_ip,
-                COALESCE(r.router_id,c.router_id) AS target_router_id, c.phone, c.package_name, c.profile, c.expiration_date,
+                COALESCE(r.router_id::text, NULLIF(BTRIM(c.router_id::text), '')) AS target_router_id, c.phone, c.package_name, c.profile, c.expiration_date,
                 p.duration_months, p.profile_name AS pkg_profile
            FROM customers c
            LEFT JOIN public.pops r ON r.id=c.pop_id AND r.tenant_id=$2

@@ -154,9 +154,9 @@ test('resellerPortalController.renewCustomer passes explicit tenant_id in transa
   assert.deepEqual(kickedUsers, ['res55']);
 });
 
-test('billingCron selects COALESCE(p.router_id, customers.router_id) and routes expiry to pop router when set', () => {
+test('billing expiration coalesces BIGINT POP and TEXT customer router IDs as text', () => {
   const cron = fs.readFileSync(path.join(root, 'jobs', 'billingCron.js'), 'utf8');
-  assert.match(cron, /COALESCE\(p\.router_id,customers\.router_id\) AS target_router_id/);
+  assert.match(cron, /COALESCE\(p\.router_id::text,\s*NULLIF\(BTRIM\(customers\.router_id::text\),\s*''\)\) AS target_router_id/);
   assert.match(cron, /LEFT JOIN public\.pops p ON p\.id=customers\.pop_id AND p\.tenant_id=customers\.tenant_id/);
-  assert.match(cron, /mikrotikService\.getMikroTikService\(rid\)/);
+  assert.match(cron, /WHERE customers\.tenant_id=\$2 AND customers\.expiration_date/);
 });

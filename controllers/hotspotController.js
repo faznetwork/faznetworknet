@@ -15,7 +15,7 @@ function normalizeHotspotMac(value){const compact=String(value??"").trim().repla
 function normalizeProfileIdentifier(value){return String(value??"").normalize("NFKC").trim().toLowerCase().replace(/\b(hours?|hrs?)\b/g,"h").replace(/\b(minutes?|mins?)\b/g,"m").replace(/\b(seconds?|secs?)\b/g,"s").replace(/\b(days?)\b/g,"d").replace(/\b(weeks?)\b/g,"w").replace(/\b(months?)\b/g,"mo").replace(/[^a-z0-9]/g,"");}
 function profileIdentifierMatches(profileName,metadata,requested){if(!requested)return false;const aliases=[profileName,metadata?.id,metadata?.profileId,metadata?.profile_id,metadata?.packageId,metadata?.package_id,metadata?.packageName,metadata?.package_name,metadata?.alias,metadata?.aliases];const target=normalizeProfileIdentifier(requested);return Boolean(target)&&aliases.flatMap(value=>Array.isArray(value)?value:[value]).filter(value=>value!==undefined&&value!==null&&String(value).trim()!=="").some(value=>normalizeProfileIdentifier(value)===target);}
 function hotspotError(code,statusCode,message){const error=new Error(message);error.code=code;error.statusCode=statusCode;return error;}
-function requireTenantId(){const tid=Number(require("../services/tenantContext").getCurrentTenantId());if(!Number.isSafeInteger(tid)||tid<1)throw hotspotError("TENANT_CONTEXT_REQUIRED",403,"Tenant context is required.");return tid;}
+function requireTenantId(){return require("../services/tenantContext").requireTenantId();}
 function errorResponse(res,e){console.error("[Hotspot API]",e);const message=e?.message||"Hotspot operation failed.";return res.status(e?.statusCode||503).json({success:false,users:[],profiles:[],message,error:message});}
 async function loadTenantBrand(){try{const brand=await require("../services/appSettings").getBrandSettings();return {companyName:require("../services/tenantBrand").fallbackCompanyName(brand.company_name),supportPhone:String(brand.support_phone||"").trim()};}catch{return {companyName:require("../services/tenantBrand").fallbackCompanyName(""),supportPhone:""};}}
 function normalizeFilter(value){const filter=String(value||"all").trim().toLowerCase();return ["all","online","active","offline","expired"].includes(filter)?filter:"all";}
@@ -113,7 +113,7 @@ async function upsertServerProfileDb(tenantId, name, data, opts={}){
     radius_mac_format,radius_interim_update,nas_port_type,rate_limit,sync_status,updated_at
   ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,NOW())
   ON CONFLICT (tenant_id, LOWER(name)) DO UPDATE SET
-    router_id=COALESCE(EXCLUDED.router_id, hotspot_server_profiles.router_id),
+    router_id=COALESCE(EXCLUDED.router_id::text, hotspot_server_profiles.router_id::text),
     hotspot_address=EXCLUDED.hotspot_address,
     dns_name=EXCLUDED.dns_name,
     html_directory=EXCLUDED.html_directory,

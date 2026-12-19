@@ -7,7 +7,7 @@ const db=require("../db");
 const mikrotik=require("../services/mikrotikService");
 const billingCron=require("../jobs/billingCron");
 
-function setup(t,{customer,routers}){
+function setup(t,{customer,routers,requested=[]}){
   const seen=[];
   t.mock.method(db,'query',async(sql,params=[])=>{
     seen.push({sql:String(sql),params});
@@ -18,7 +18,7 @@ function setup(t,{customer,routers}){
   });
   t.mock.method(db,'withTransaction',async cb=>cb({query:async(sql,params=[])=>{seen.push({sql:String(sql),params});return {rows:[],rowCount:1};}}));
   const original=mikrotik.getMikroTikService;
-  mikrotik.getMikroTikService=async id=>routers[String(id)];
+  mikrotik.getMikroTikService=async id=>{requested.push(id);return routers[String(id)];};
   t.after(()=>{mikrotik.getMikroTikService=original;});
   return seen;
 }
@@ -141,4 +141,40 @@ test('H-03 concurrent renewal during quarantine restores profile and address wit
   assert.equal(result.expired,0);
   assert.equal(result.quarantined,0);
   assert.deepEqual(calls.slice(-3),[['change',base.username,'NEW'],['restore',base.username,'192.0.2.5'],['kick',base.username]]);
+});
+
+test('text target_router_id selects one numeric router even when the same username exists on two routers',async t=>{
+  const requested=[],other=[],selected=[];
+  const secrets=[{name:base.username,profile:'HOME'}];
+  const seen=setup(t,{customer:{...base,tenant_id:7,target_router_id:' 42 '},requested,routers:{
+    21:routerSvc(secrets,other),42:routerSvc(secrets,selected)
+  }});
+  const result=await require('../services/tenantContext').runWithTenant(7,()=>billingCron.runBillingExpiration());
+  assert.deepEqual(seen.find(q=>q.sql.includes('AS target_router_id')).params,[0,7]);
+  assert.deepEqual(requested,[21,42]);
+  assert.equal(result.failed,0);
+  assert.equal(result.quarantined,1);
+  assert.deepEqual(other,[]);
+  assert.deepEqual(selected.map(c=>c[0]),['toggle','change','kick']);
+});
+
+test('router IDs keep bigint precision and never partially parse invalid text',()=>{
+  const {parseTargetRouterId}=require('../utils/targetRouterId');
+  assert.equal(parseTargetRouterId(' 42 '),42);
+  assert.equal(parseTargetRouterId('9007199254740993'),'9007199254740993');
+  assert.equal(parseTargetRouterId('  '),null);
+  assert.equal(parseTargetRouterId(null),null);
+  assert.throws(()=>parseTargetRouterId('42x'),TypeError);
+});
+
+test('billing fails closed without a tenant or active tenant registry',async()=>{
+  const tenants=require('../services/tenantContext');
+  await assert.rejects(billingCron.runBillingExpiration(),{code:'TENANT_CONTEXT_REQUIRED'});
+  let runs=0;
+  const run=()=>{runs++;};
+  await tenants.forEachActiveTenant(run,{db:{query:async()=>({rows:[]})}});
+  await assert.rejects(tenants.forEachActiveTenant(run,{db:{query:async()=>{
+    throw Object.assign(new Error('missing tenant registry'),{code:'42P01'});
+  }}}),{code:'42P01'});
+  assert.equal(runs,0);
 });
