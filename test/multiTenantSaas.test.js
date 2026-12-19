@@ -642,31 +642,52 @@ test("schema.sql declares tenant_id on OLT, backup, network and payment tables",
   assert.match(wallet, /tenant_id INTEGER NOT NULL,/, "customer_wallet_transactions migration must declare tenant_id");
 });
 
-test("SaaS Pricing placements are guarded by isRootTenant on every public page", () => {
+test("Phase 2 2-domain homepage split: faznetwork.com is Owner ISP only, isp.faznetwork.com is SaaS landing", async () => {
   const fs = require("node:fs");
   const path = require("node:path");
+  const ejs = require("ejs");
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-  // res.locals.isRootTenant comes from the tenant resolver (true only for tenant 1).
-  const resolver = read("middleware/tenantResolver.js");
-  assert.match(resolver, /res\.locals\.isRootTenant = isRoot/);
-  assert.match(resolver, /res\.locals\.tenantId = Number\(tenant\.id\)/);
-  const pages = ["index", "about", "compliance", "contact", "coverage", "network", "new-connection", "packages", "privacy", "refund", "support", "terms"];
-  for (const page of pages) {
-    const src = (read("views/" + page + ".ejs") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-header.ejs"), "utf8") + "\n" + require("node:fs").readFileSync(require.resolve("../views/partials/public-footer.ejs"), "utf8"));
-    const links = src.split('href="/saas-pricing"').length - 1;
-    const guards = src.split('typeof isRootTenant !== "undefined" && isRootTenant').length - 1;
-    assert.ok(links >= 1, page + " must link /saas-pricing for the root platform");
-    assert.ok(guards >= links, page + " every /saas-pricing link must be root-guarded");
-  }
-  // Never on the admin login page.
-  assert.ok(!read("views/login.ejs").includes("/saas-pricing"), "admin login must not link /saas-pricing");
-  // en/bn label parity for the new placements.
-  const en = JSON.parse(read("public/locales/en.json"));
-  const bn = JSON.parse(read("public/locales/bn.json"));
-  for (const key of ["saas_pricing_nav", "saas_plans_footer", "saas_highlight_heading", "saas_highlight_cta"]) {
-    assert.ok(en[key], "en.json missing " + key);
-    assert.ok(bn[key], "bn.json missing " + key);
-  }
+
+  const indexSrc = read("views/index.ejs");
+  const headerSrc = read("views/partials/public-header.ejs");
+  const footerSrc = read("views/partials/public-footer.ejs");
+  const serverSrc = read("server.js");
+
+  assert.ok(!indexSrc.includes('id="saasHighlight"'), "views/index.ejs must not contain #saasHighlight");
+  assert.ok(!headerSrc.includes("/saas-pricing"), "public-header must not link /saas-pricing");
+  assert.ok(!footerSrc.includes("/saas-pricing"), "public-footer must not link /saas-pricing");
+
+  assert.match(serverSrc, /if\s*\(req\.hostMode\s*===\s*"isp_site"\)\s*return\s*res\.redirect\(302,\s*resolveSaasLandingUrl\(\)\)/);
+  assert.match(serverSrc, /if\s*\(req\.tenantClassification\?\.kind\s*===\s*"saas_app"\)\s*\{\s*return\s*saasTenantController\.renderSaasPricingPage\(req,\s*res\);/s);
+
+  const ispHtml = await ejs.renderFile(path.resolve(__dirname, "../views/index.ejs"), {
+    title: "FAZ NETWORK",
+    officeAddress: "Dhaka",
+    helpline: "01700000000",
+    canonicalUrl: "https://faznetwork.com",
+    packages: [],
+    error: null,
+    success: null,
+    currentPath: "/",
+    hostMode: "isp_site",
+    isRootTenant: true,
+    brandSettings: { company_name: "FAZ NETWORK" }
+  });
+  assert.ok(!ispHtml.includes("saasHighlight"));
+  assert.ok(ispHtml.includes("hotspotPurchaseModal"));
+
+  const saasHtml = await ejs.renderFile(path.resolve(__dirname, "../views/saas-pricing.ejs"), {
+    plans: [{ id: 1, name: "Trial", monthly_price: 0, validity_days: 14, min_customers: 0, max_customers: 20, max_routers: 2, is_trial: true, is_custom: false, features_json: [] }],
+    baseDomain: "faznetwork.com",
+    hostMode: "saas_app",
+    isRootTenant: true,
+    brandSettings: { company_name: "FAZ NETWORK" }
+  });
+  assert.ok(saasHtml.includes('href="/login"'));
+  assert.ok(saasHtml.includes('href="/reseller/login"'));
+  assert.ok(saasHtml.includes('id="saasPlansGrid"'));
+  assert.ok(!saasHtml.includes("hotspotPurchaseModal"));
+  assert.ok(!saasHtml.includes('href="/packages"'));
 });
 
 test("createAndInviteTenant auto-generates slug when omitted and uses canonical APP_BASE_URL", async (t) => {

@@ -727,48 +727,41 @@ test("public header logo uses the 767px mobile breakpoint in every public templa
   }
 });
 
-test("SaaS Pricing is visible on the root homepage navbar, banner and footer only", () => {
-  const rootHtml = render("index", { packages: [], error: null, success: null, isRootTenant: true, tenantId: 1 });
-  assert.ok(rootHtml.includes('href="/saas-pricing" class="hover:text-blue-700"'), "root navbar must link SaaS Pricing");
-  assert.ok(rootHtml.includes('id="saasHighlight"'), "root homepage must show the SaaS highlight banner");
-  assert.ok(rootHtml.includes("View SaaS Plans / Start Trial"), "banner CTA must link to SaaS plans");
-  assert.ok(rootHtml.includes("14-day free trial"), "banner must mention the free trial");
-  assert.ok(rootHtml.includes("SaaS Plans &amp; Free Trial"), "root footer Quick Links must link SaaS plans");
-  const bannerAt = rootHtml.indexOf('id="saasHighlight"');
-  assert.ok(bannerAt > rootHtml.indexOf('id="packages"'), "banner sits below the broadband packages section");
-  assert.ok(bannerAt < rootHtml.indexOf("<footer"), "banner sits above the footer");
+test("Owner ISP homepage never exposes SaaS Pricing navbar, banner or footer links", () => {
+  const rootHtml = render("index", { packages: [], error: null, success: null, isRootTenant: true, tenantId: 1, hostMode: "isp_site" });
+  assert.ok(!rootHtml.includes('/saas-pricing'), "Owner ISP navbar/footer must not link /saas-pricing");
+  assert.ok(!rootHtml.includes('id="saasHighlight"'), "Owner ISP homepage must not show the SaaS highlight banner");
 
-  const tenantHtml = render("index", { packages: [], error: null, success: null, isRootTenant: false, tenantId: 2 });
+  const tenantHtml = render("index", { packages: [], error: null, success: null, isRootTenant: false, tenantId: 2, hostMode: "isp_site" });
   assert.ok(!tenantHtml.includes("/saas-pricing"), "tenant homepage must never expose /saas-pricing");
   assert.ok(!tenantHtml.includes('id="saasHighlight"'), "tenant homepage must not show the SaaS banner");
 });
 
-test("SaaS Pricing navbar/footer links are root-only on public subpages", () => {
+test("Public ISP subpages never expose /saas-pricing links", () => {
   for (const view of ["about", "packages", "support", "coverage"]) {
     const locals = view === "coverage" ? { areas: [], areasJson: "[]" } : {};
-    const rootHtml = render(view, { ...locals, isRootTenant: true, tenantId: 1 });
-    assert.ok(rootHtml.includes('href="/saas-pricing"'), view + " root render must link SaaS Pricing");
-    const tenantHtml = render(view, { ...locals, isRootTenant: false, tenantId: 2 });
+    const rootHtml = render(view, { ...locals, isRootTenant: true, tenantId: 1, hostMode: "isp_site" });
+    assert.ok(!rootHtml.includes('href="/saas-pricing"'), view + " root render must not link SaaS Pricing");
+    const tenantHtml = render(view, { ...locals, isRootTenant: false, tenantId: 2, hostMode: "isp_site" });
     assert.ok(!tenantHtml.includes("/saas-pricing"), view + " tenant render must hide /saas-pricing");
   }
 });
 
-test("GET /saas-pricing renders the shared public navbar and footer, never Admin Login", () => {
-  const html = render("saas-pricing", { plans: [], baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, currentPath: "/saas-pricing" });
-  // Shared public navbar (same as index/packages): links + CTAs + mobile toggle.
+test("SaaS landing page (saas-pricing) renders Admin/Reseller login CTAs and SaaS nav without local ISP links", () => {
+  const html = render("saas-pricing", {
+    plans: [{ id: 1, name: "Starter", monthly_price: 500, validity_days: 30, min_customers: 20, max_customers: 120, max_routers: 5, is_trial: false, is_custom: false, features_json: [] }],
+    baseDomain: "faznetwork.com", isRootTenant: true, tenantId: 1, hostMode: "saas_app", currentPath: "/"
+  });
   assert.ok(html.includes('id="landingNav"'), "shared navbar must render");
-  for (const label of ["Packages", "Coverage", "Network", "Support", "Compliance", "SaaS Pricing", "Online Payment", "Customer Login"]) {
-    assert.ok(html.includes(label), "navbar must include " + label);
-  }
-  assert.ok(html.includes('href="/saas-pricing" class="hover:text-blue-700 nav-active"'), "SaaS Pricing must be highlighted active on /saas-pricing");
+  assert.ok(html.includes('href="/login"'), "SaaS landing must link Admin Login");
+  assert.ok(html.includes('href="/reseller/login"'), "SaaS landing must link Reseller Login");
+  assert.ok(html.includes('id="saasPlansGrid"'), "SaaS landing must render plans grid");
+  const headerHtml = html.slice(0, html.indexOf("</header>"));
+  assert.ok(!headerHtml.includes('href="/packages"'), "SaaS landing navbar must not include local Home Fiber /packages");
+  assert.ok(!headerHtml.includes('href="/coverage"'), "SaaS landing navbar must not include local /coverage");
   assert.ok(html.includes('id="mobileNavToggle"'), "mobile hamburger must render");
   assert.ok(html.includes('id="saasLangSelect"'), "English/বাংলা toggle stays integrated in the header");
-  // Shared public footer with Quick Links.
   assert.ok(html.includes("Quick Links"), "shared footer must render");
-  assert.ok(html.includes("SaaS Plans &amp; Free Trial"), "footer Quick Links must include SaaS plans on root");
-  // The public Admin Login button is gone.
-  assert.ok(!html.includes("Admin Login"), "/saas-pricing must not render Admin Login");
-  // Brand lockup matches index/packages: logo replaces the brand-name text.
   assert.ok(html.includes(".brand-has-logo .brand-name-text{display:none}"), "logo must hide the brand-name text like every other public page");
   assert.ok(html.includes(".brand-logo-img{height:100px;width:auto;max-width:130px;object-fit:contain}"), "logo size must match the shared public header");
 });

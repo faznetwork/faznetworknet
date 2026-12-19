@@ -301,7 +301,22 @@ app.post("/login/forgot-password",rateLimiter.adminLogin,rbacAuthController.forg
 app.get("/login/reset-password",rbacAuthController.showResetPassword);
 app.post("/login/reset-password",rateLimiter.adminLogin,rbacAuthController.resetPassword);
 app.get("/accept-tenant-invite",saasTenantController.renderAcceptInvitePage);
-app.get("/saas-pricing",saasTenantController.renderSaasPricingPage);
+function resolveSaasLandingUrl(){
+  for(const raw of [process.env.APP_BASE_URL,process.env.PUBLIC_APP_URL]){
+    const val=String(raw||"").trim();
+    if(!val)continue;
+    try{
+      const parsed=new URL(/^https?:\/\//i.test(val)?val:`https://${val}`);
+      const h=parsed.hostname.toLowerCase();
+      if(h&&h!=="faznetwork.com"&&h!=="www.faznetwork.com")return parsed.origin+"/";
+    }catch(_){}
+  }
+  return "https://isp.faznetwork.com/";
+}
+app.get("/saas-pricing",(req,res)=>{
+  if(req.hostMode==="isp_site")return res.redirect(302,resolveSaasLandingUrl());
+  return saasTenantController.renderSaasPricingPage(req,res);
+});
 app.get("/reseller/accept-invite",resellerAuthController.showAcceptInvite);
 app.get("/reseller/reset-password",resellerAuthController.showResetPassword);
 app.get("/reseller/login",(req,res)=>res.set("Cache-Control","no-store").render("reseller-login",{title:(String((res.locals.brandSettings&&res.locals.brandSettings.company_name)||"").trim()+" Reseller Sign In").trim(),error:null}));
@@ -387,6 +402,9 @@ app.get("/dashboard",requireAdmin,(req,res)=>res.redirect("/admin"));
 app.get("/hotspot/webhook",requireRole(["super_admin","admin"]),(req,res)=>res.redirect(302,"/admin#hotspot-webhook"));
 
 app.get("/",async (req,res)=>{
+  if(req.tenantClassification?.kind==="saas_app"){
+    return saasTenantController.renderSaasPricingPage(req,res);
+  }
   try{
     const brand = res.locals.brandSettings || {};
     const officeAddress = String(brand.office_address || "");

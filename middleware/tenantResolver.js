@@ -191,6 +191,7 @@ function createTenantResolver(options = {}) {
     const rawHost = req.headers?.["x-forwarded-host"] || req.headers?.host || "";
     const baseDomain = options.baseDomain !== undefined ? options.baseDomain : resolveBaseDomain(req);
     const classification = classifyHost(rawHost, baseDomain);
+    req.tenantClassification = classification;
     req.hostMode = classification.hostMode || "isp_site";
     res.locals.hostMode = req.hostMode;
 
