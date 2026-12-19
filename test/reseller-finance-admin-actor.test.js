@@ -13,7 +13,7 @@ test('verified legacy admin sessions without numeric userId are rejected for set
   assert.match(rbac, /!req\.session\?\.isAdmin/);
   assert.match(controller, /req\.auth\?\.userId\?\?req\.session\?\.userId\?\?null/);
   assert.match(service, /if \(required\) throw financeError\('An authenticated admin actor is required to post a finance settlement\.'/);
-  assert.match(service, /account_id,reseller_id,settlement_type,amount,payment_provider,external_reference,received_by,received_at,notes/);
+  assert.match(service, /billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes/);
   assert.match(service, /description,actor_user_id\)/);
 });
 
