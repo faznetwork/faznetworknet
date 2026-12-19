@@ -72,7 +72,7 @@ async function getResellerAllowedPackages(queryFn, { tenantId, resellerId }) {
        ORDER BY plan_name ASC, id ASC`,
       [tenantId]
     ),
-    run("SELECT value FROM app_settings WHERE tenant_id=$1 AND key='hotspot_profile_metadata' LIMIT 1", [tenantId]).catch(() => ({ rows: [] })),
+    run("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1", []),
     safeQueryAllowedRows(run, tenantId, resellerId),
     getResellerPopCommission(run, tenantId, resellerId)
   ]);

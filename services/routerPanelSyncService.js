@@ -176,8 +176,8 @@ async function loadPanelDesiredState(tenantId, router, query) {
         ORDER BY c.id ASC`,
       [tenantId]
     ).catch(() => ({ rows: [] })),
-    query('SELECT name, hotspot_address, dns_name, html_directory, login_by, rate_limit, mac_auth_mode, mac_auth_password_encrypted FROM hotspot_server_profiles WHERE tenant_id=$1 ORDER BY name ASC', [tenantId]).catch(() => ({ rows: [] })),
-    query("SELECT value FROM app_settings WHERE tenant_id=$1 AND key='hotspot_profile_metadata' LIMIT 1", [tenantId]).catch(() => ({ rows: [] })),
+    query('SELECT name, hotspot_address, dns_name, html_directory, login_by, mac_auth_password FROM hotspot_server_profiles WHERE tenant_id=$1 ORDER BY name ASC', [tenantId]),
+    query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1", []),
     query(
       `SELECT username, password, profile, mac_address, status, expires_at
          FROM hotspot_vouchers

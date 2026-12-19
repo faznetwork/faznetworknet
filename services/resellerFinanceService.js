@@ -91,7 +91,7 @@ async function post(input, mode) {
     const tenantId = require('./tenantContext').getCurrentTenantId();
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId + ':' + key]);
     const prior = await client.query(
-      'SELECT id,COALESCE(account_id,billing_account_id) AS account_id,reseller_id,account_type,entry_type,amount,settlement_id,idempotency_key ' +
+      'SELECT id,billing_account_id AS account_id,reseller_id,account_type,entry_type,amount,settlement_id,idempotency_key ' +
       'FROM public.reseller_ledger_entries WHERE idempotency_key=$1 LIMIT 1',
       [key]
     );
@@ -122,9 +122,9 @@ async function post(input, mode) {
 
     const settlementResult = await client.query(
       'INSERT INTO public.reseller_settlements ' +
-      '(account_id,reseller_id,settlement_type,amount,payment_provider,external_reference,received_by,received_at,notes) ' +
-      'VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,NOW(),$8) RETURNING id',
-      [account.id, resellerId, settlementType, amountText, provider, reference, actor, notes]
+      '(billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes) ' +
+      "VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,$8,'completed',NOW(),$9) RETURNING id",
+      [account.id, resellerId, key, amountText, account.currency, provider, reference, actor, notes]
     );
     const settlement = settlementResult.rows?.[0];
     if (!settlement) throw financeError('Finance settlement record was not persisted.', 503, 'SETTLEMENT_PERSIST_FAILED');
@@ -147,8 +147,8 @@ async function post(input, mode) {
       : 'Admin receivable settlement' + (reference ? ' · ' + reference : '');
     const ledgerResult = await client.query(
       'INSERT INTO public.reseller_ledger_entries ' +
-      '(account_id,billing_account_id,reseller_id,account_type,entry_type,amount,currency,batch_id,settlement_id,idempotency_key,description,actor_user_id) ' +
-      'VALUES ($1,$1,$2,$3,$4,$5::numeric,$6,NULL,$7,$8,$9,$10) RETURNING id',
+      '(billing_account_id,reseller_id,account_type,entry_type,amount,currency,batch_id,settlement_id,idempotency_key,description,actor_user_id) ' +
+      'VALUES ($1,$2,$3,$4,$5::numeric,$6,NULL,$7,$8,$9,$10) RETURNING id',
       [account.id, resellerId, accountType, entryType, amountText, account.currency, settlement.id, key, description, actor]
     );
     if (ledgerResult.rowCount !== 1) throw financeError('Append-only finance ledger posting failed.', 503, 'LEDGER_POST_FAILED');
@@ -281,9 +281,9 @@ async function postCustomerCharge(client, input, prepared) {
   const actor = String(input.actorUserId ?? resellerId).trim();
   const ledger = await client.query(
     `INSERT INTO public.reseller_ledger_entries
-       (account_id,billing_account_id,reseller_id,account_type,entry_type,amount,currency,
+       (billing_account_id,reseller_id,account_type,entry_type,amount,currency,
         customer_id,batch_id,settlement_id,idempotency_key,description,actor_user_id)
-     VALUES ($1,$1,$2,$3,$4,$5::numeric,$6,$7,NULL,NULL,$8,$9,$10)
+     VALUES ($1,$2,$3,$4,$5::numeric,$6,$7,NULL,NULL,$8,$9,$10)
      RETURNING id`,
     [account.id, resellerId, accountType, entryType, amountValue, account.currency, customerId, key, description, actor]
   );
@@ -316,12 +316,12 @@ async function inspect(resellerIdValue) {
       [account.id]
     ),
     db.query(
-      'SELECT s.id,s.account_id AS billing_account_id,NULL::text AS idempotency_key,s.amount,a.currency,' +
-      's.payment_provider AS payment_method,s.external_reference,s.settlement_type,NULL::varchar AS status,' +
-      's.received_by AS actor_user_id,s.received_at,s.notes ' +
+      'SELECT s.id,s.billing_account_id,s.idempotency_key,s.amount,a.currency,' +
+      's.payment_method,s.external_reference,NULL::varchar AS settlement_type,s.status,' +
+      's.actor_user_id,s.received_at,s.notes ' +
       'FROM public.reseller_settlements s ' +
-      'INNER JOIN public.reseller_billing_accounts a ON a.id=s.account_id AND a.reseller_id=s.reseller_id ' +
-      'WHERE s.account_id=$1 ORDER BY s.id DESC LIMIT 100',
+      'INNER JOIN public.reseller_billing_accounts a ON a.id=s.billing_account_id AND a.reseller_id=s.reseller_id ' +
+      'WHERE s.billing_account_id=$1 ORDER BY s.id DESC LIMIT 100',
       [account.id]
     )
   ]);
