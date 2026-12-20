@@ -56,6 +56,7 @@ jobs:
           node --test --test-concurrency=1 \
             test/admin-invitation-username-schema.test.js \
             test/reseller-rate-limit-pop-atomic.test.js \
+            test/network-incidents-postgres.test.js \
             test/postgresBootstrapAndCoreFlows.integration.test.js | tee "$OUTPUT_FILE"
           if grep -qE '^(ℹ|i) skipped [1-9]|# SKIP' "$OUTPUT_FILE"; then
             echo "::error::PostgreSQL integration tests must not be skipped in CI."

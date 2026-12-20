@@ -306,6 +306,7 @@
             'all-customer': 'All Customer (PPPoE)',
             payments: 'All Payments',
             'general-settings': 'General Settings',
+            'network-incidents': 'Network Incidents',
             'package-change-requests': 'Package Change Requests',
             'mac-reset-requests': 'MAC Reset Requests',
             'pop-management': 'POP Management',
@@ -3964,6 +3965,80 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
         }
 
         window.switchView = switchView;
+
+        function incidentDuration(incident) {
+            const start = new Date(incident.detected_at).getTime();
+            const end = incident.status === 'resolved' ? new Date(incident.resolved_at).getTime() : Date.now();
+            if (!incident.detected_at || (incident.status === 'resolved' && !incident.resolved_at) ||
+                !Number.isFinite(start) || !Number.isFinite(end) || end < start) return 'Unavailable';
+            const minutes = Math.floor((end - start) / 60000);
+            const days = Math.floor(minutes / 1440);
+            const hours = Math.floor(minutes % 1440 / 60);
+            return (days ? days + 'd ' : '') + (hours ? hours + 'h ' : '') + (minutes % 60) + 'm';
+        }
+        function renderNetworkIncident(incident) {
+            const esc = escapeHtml;
+            const active = incident.status === 'active';
+            const date = value => value ? esc(typeof FazDate !== 'undefined' ? FazDate.formatDateTime(value) : new Date(value).toLocaleString()) : '—';
+            const tickets = incident.linked_tickets || [];
+            const ticketRows = tickets.map(ticket =>
+                '<li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">' +
+                '<div class="text-break"><strong>#' + esc(ticket.id) + ' · ' + esc(ticket.title) + '</strong><div class="small text-muted">' +
+                esc(ticket.customer_username || 'Customer') + ' · ' + esc(ticket.priority) + ' · ' +
+                esc(ticket.status === 'in_progress' ? 'In progress' : 'Open') + '</div></div>' +
+                '<a class="btn btn-sm btn-outline-success" href="/admin/customers/' + encodeURIComponent(ticket.customer_id) + '">Customer 360</a></li>'
+            ).join('');
+            return '<article class="card card-custom h-100"><div class="card-body">' +
+                '<div class="d-flex align-items-start justify-content-between gap-2 mb-3"><div class="text-break"><h3 class="h6 fw-bold mb-1">' +
+                esc(incident.olt_name) + '</h3><span class="small text-muted">PON: ' +
+                esc((incident.pon_ports || []).join(', ') || 'Unavailable') + ' · Splitter: ' +
+                esc((incident.splitter_labels || []).join(', ') || '—') + '</span></div><span class="badge ' +
+                (active ? 'text-bg-danger' : 'text-bg-success') + '">' + (active ? 'Active' : 'Resolved') + '</span></div>' +
+                '<div class="row g-2 mb-3"><div class="col-6"><div class="small text-muted">Affected ONUs' +
+                (active ? '' : ' at resolution') + '</div><strong>' + esc(incident.affected_onus) + '</strong></div>' +
+                '<div class="col-6"><div class="small text-muted">Duration</div><strong>' + esc(incidentDuration(incident)) + '</strong></div>' +
+                '<div class="col-6"><div class="small text-muted">Detected</div>' + date(incident.detected_at) + '</div>' +
+                '<div class="col-6"><div class="small text-muted">Resolved</div>' + date(incident.resolved_at) + '</div></div>' +
+                '<div class="d-flex justify-content-between align-items-center gap-2 mb-2"><strong>Linked open tickets (' +
+                esc(incident.linked_open_ticket_count) + ')</strong><a class="small" href="/admin/support/tickets">Support Desk</a></div>' +
+                (ticketRows ? '<ul class="list-group list-group-flush">' + ticketRows + '</ul>' : '<p class="small text-muted mb-0">No linked open tickets.</p>') +
+                '</div></article>';
+        }
+        window.loadNetworkIncidents = async function() {
+            const content = document.getElementById('networkIncidentsContent');
+            const summary = document.getElementById('networkIncidentsSummary');
+            const refresh = document.getElementById('networkIncidentsRefresh');
+            if (!content || !summary) return false;
+            window.switchView('network-incidents');
+            restoreActiveSidebarMenu();
+            if (refresh?.disabled) return true;
+            if (refresh) refresh.disabled = true;
+            summary.innerHTML = '';
+            content.innerHTML = '<p class="text-muted" role="status">Loading incidents…</p>';
+            try {
+                const data = await window.jsonFetchStrict('/api/admin/security/incidents');
+                const metrics = [
+                    ['Active Outages', data.summary.active_outages],
+                    ['Affected ONUs', data.summary.affected_onus],
+                    ['Linked Open Tickets', data.summary.linked_open_tickets],
+                    ['Resolved (7d)', data.summary.resolved_7d]
+                ];
+                summary.innerHTML = metrics.map(([label, value]) => '<div class="col"><div class="card card-custom h-100"><div class="card-body"><div class="small text-muted">' +
+                    escapeHtml(label) + '</div><div class="h3 fw-bold mb-0">' + escapeHtml(value) + '</div></div></div></div>').join('');
+                const group = (label, incidents, empty) => '<h3 class="h6 fw-bold mt-4 mb-3">' + label + '</h3>' +
+                    (incidents.length ? '<div class="row row-cols-1 row-cols-xl-2 g-3">' + incidents.map(incident =>
+                        '<div class="col">' + renderNetworkIncident(incident) + '</div>').join('') + '</div>' : '<p class="text-muted">' + empty + '</p>');
+                content.innerHTML = '<p class="small text-muted">Affected ONUs are stored outage-scope counts; overlapping PON and splitter incidents may count the same ONU twice. Linked tickets reflect saved customer/ONU mappings.</p>' +
+                    group('Active incidents', data.active, 'No active incidents.') +
+                    group('Recently resolved', data.recent, 'No incidents resolved in the last 7 days.');
+                return true;
+            } catch (error) {
+                content.innerHTML = '<div class="alert alert-danger" role="alert">' + escapeHtml(error.message || 'Unable to load network incidents.') + '</div>';
+                return false;
+            } finally {
+                if (refresh) refresh.disabled = false;
+            }
+        };
 
         let currentSupportCategory = 'all';
         window.loadSupportTickets = async function(category = currentSupportCategory) {
@@ -11153,6 +11228,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 }
                 if (route.view === 'olt-devices') return { view: 'olt-devices' };
                 if (route.view === 'olt') return { view: 'olt', mode: has(allowed.oltModes, route.mode) ? route.mode : 'dashboard' };
+                if (route.view === 'network-incidents') return { view: 'network-incidents' };
                 if (route.view === 'support') {
                     const category = ['all','software','website'].includes(String(route.category || 'all')) ? String(route.category || 'all') : 'all';
                     return { view: 'support', category };
@@ -11245,7 +11321,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/package-change-requests': { view: 'package-change-requests' },
                     '/admin/mac-reset-requests': { view: 'mac-reset-requests' },
                     '/admin/support/tickets': { view: 'support', category: 'all' },
-                    '/admin/support/incidents': { view: 'support', category: 'incidents' },
+                    '/admin/support/incidents': { view: 'network-incidents' },
                     '/admin/support/service-requests': { view: 'package-change-requests' },
                     '/admin/support/software': { view: 'support', category: 'software' },
                     '/admin/support/website': { view: 'support', category: 'website' },
@@ -11373,6 +11449,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 if (normalized.view === 'connection-requests') return '/admin/connection-requests';
                 if (normalized.view === 'package-change-requests') return '/admin/package-change-requests';
                 if (normalized.view === 'mac-reset-requests') return '/admin/mac-reset-requests';
+                if (normalized.view === 'network-incidents') return '/admin/support/incidents';
                 if (normalized.view === 'support') return normalized.category === 'software' ? '/admin/support/software' : normalized.category === 'website' ? '/admin/support/website' : '/admin/support/tickets';
                 if (normalized.view === 'hr') return normalized.section === 'departments' ? '/admin/hr/departments' : normalized.section === 'added' ? '/admin/hr/employees/added' : '/admin/hr/employees';
                 if (normalized.view === 'network-diagram') return '/admin/network/diagram';
@@ -11484,6 +11561,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                         window.location.href='/admin/live-logs';
                         return true;
                     case 'maps': return callIfAvailable('loadGoogleMapTracking');
+                    case 'network-incidents': return callIfAvailable('loadNetworkIncidents');
                     case 'support': return callIfAvailable('loadSupportTickets', [r.category || 'all']);
                     case 'package-change-requests': return callIfAvailable('loadPackageChangeRequests');
                     case 'mac-reset-requests': return callIfAvailable('loadMacResetRequests');
@@ -11621,6 +11699,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     case 'loadStaffManagement': return { view: String(args[0] || 'all') === 'sub-staff' ? 'sub-staff' : String(args[0] || 'all') === 'account-manage' ? 'account-manage' : 'staff' };
                     case 'loadAuditLogs': return { view: 'audit' };
                     case 'loadGoogleMapTracking': return { view: 'maps' };
+                    case 'loadNetworkIncidents': return { view: 'network-incidents' };
                     case 'loadSupportTickets': return { view: 'support', category: ['all','general','software','website','customer'].includes(String(args[0] || 'all')) ? String(args[0] || 'all') : 'all' };
                     case 'loadHRModule': return { view: 'hr', section: ['departments','employees','added'].includes(String(args[0] || 'employees')) ? String(args[0] || 'employees') : 'employees' };
                     case 'loadNetworkDiagram': return { view: 'network-diagram' };
@@ -11664,7 +11743,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadHotspotDashboard', 'loadHotspotSection', 'loadAddHotspotUserView',
                 'loadHotspotProfiles', 'loadHotspotServerProfiles', 'loadVoucherGeneratorSection', 'loadHotspotVoucherRecords',
                 'loadHotspotVoucherSales', 'loadDevices', 'loadPlanPackages', 'loadIpPools',
-                'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs',
+                'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs', 'loadNetworkIncidents',
             ].forEach(wrapNavigation);
 
             window.__fazRestoreAdminRoute = function() {

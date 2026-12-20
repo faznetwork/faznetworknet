@@ -373,6 +373,15 @@
               </section>
             </section>
 
+            <!-- VIEW: NETWORK INCIDENTS -->
+            <section id="view-network-incidents" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+                <div><h2 class="h4 fw-bold mb-1">Network Incidents</h2><p class="text-muted mb-0">Active fiber outages and incidents resolved in the last 7 days.</p></div>
+                <button id="networkIncidentsRefresh" type="button" class="btn btn-outline-success btn-sm" onclick="window.loadNetworkIncidents()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+              </div>
+              <div id="networkIncidentsSummary" class="row row-cols-2 row-cols-lg-4 g-3 mb-3" aria-label="Incident summary"></div>
+              <div id="networkIncidentsContent" aria-live="polite"><p class="text-muted">Loading incidents…</p></div>
+            </section>
             <!-- VIEW: SUPPORT TICKETS -->
             <section id="view-support-tickets" class="admin-view" style="display:none">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1">Support Tickets</h2><p class="text-muted mb-0">Staff accounts see only tickets assigned to them.</p></div><div class="d-flex gap-2 align-items-center"><select id="supportTicketCategoryFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter tickets by category" onchange="window.loadSupportTickets(this.value)"><option value="all">All tickets</option><option value="general">General</option><option value="software">Software</option><option value="website">Website</option><option value="customer">Customer tickets</option></select><button class="btn btn-outline-success btn-sm" onclick="window.loadSupportTickets(window.__fazSupportCategory || 'all')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div></div>
@@ -1388,7 +1397,7 @@
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-customer-toolbar-v1-olt-noc-v4-20261220"></script>
+    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-network-incidents-v1-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-customer-toolbar-v1-olt-noc-v4-20261220"></script>
     <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218-manage-router-v1" defer></script>
     <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217-manage-router-v1" defer></script>
     
