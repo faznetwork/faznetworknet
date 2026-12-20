@@ -1,5 +1,5 @@
 const db=require("../db"),mikrotik=require("../services/mikrotikService"),prober=require("../services/routerStatusProber"),tenantContext=require("../services/tenantContext");const statsCache=new Map(),statsComposing=new Map();const safe=(f,d)=>Promise.resolve().then(f).catch(e=>{console.warn("[Dashboard Stats]",e.message||e);return d;}),n=v=>Number.isFinite(Number(v))?Number(v):0;
-async function collectDbPart(){
+async function collectDbPart(isStaff=false){
   const querySafe=(label,sql,params,fallback)=>safe(async()=>{
     try{return await db.query(sql,params);}
     catch(error){throw new Error(label+": "+(error?.message||error));}
@@ -7,17 +7,20 @@ async function collectDbPart(){
 
   // Isolate each source so an unrelated/retired telemetry query cannot zero
   // otherwise healthy subscriber or billing metrics.
+  const emptyToday={rows:[{amount:0,count:0}]};
+  const emptyMtd={rows:[{amount:0}]};
+  const emptyRecent={rows:[]};
   const [customerResult,todayResult,mtdResult,expiringResult,recentResult]=await Promise.all([
-    querySafe("Customer count query","SELECT username FROM customers WHERE status NOT IN ('left','inactive','expired','suspended') AND (expiration_date IS NULL OR expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date)",[],null),
-    querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0,count:0}]}),
-    querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],{rows:[{amount:0}]}),
+    querySafe("Customer count query","SELECT username FROM customers WHERE status NOT IN ('left','inactive','expired','suspended') AND expiration_date IS NOT NULL AND expiration_date::date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date",[],null),
+    isStaff?Promise.resolve(emptyToday):querySafe("Today's payment totals query","SELECT COALESCE(SUM(amount),0) AS amount,COUNT(*)::int AS count FROM transactions WHERE created_at >= ((NOW() AT TIME ZONE 'Asia/Dhaka')::date::timestamp AT TIME ZONE 'Asia/Dhaka') AND created_at < (((NOW() AT TIME ZONE 'Asia/Dhaka')::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],emptyToday),
+    isStaff?Promise.resolve(emptyMtd):querySafe("Month-to-date payment totals query","SELECT COALESCE(SUM(amount),0) AS amount FROM transactions WHERE created_at >= (date_trunc('month',NOW() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka') AND LOWER(status) IN ('processed','paid')",[],emptyMtd),
     querySafe("Expiring customer query","SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.expiration_date,GREATEST(0,EXTRACT(EPOCH FROM ((c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')-clock.now_at))/3600) AS hours_remaining FROM customers c CROSS JOIN (SELECT NOW() AS now_at) clock WHERE c.status NOT IN ('left','inactive') AND (c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')>clock.now_at AND (c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')<=clock.now_at+INTERVAL '48 hours' ORDER BY c.expiration_date,c.full_name LIMIT 50",[],{rows:[]}),
-    querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 5",[],{rows:[]})
+    isStaff?Promise.resolve(emptyRecent):querySafe("Recent payment query","SELECT trx_id,channel,amount,status,created_at FROM transactions WHERE LOWER(status) IN ('processed','paid') ORDER BY created_at DESC LIMIT 5",[],emptyRecent)
   ]);
   return {customerResult,todayResult,mtdResult,expiringResult,recentResult};
 }
 
-function buildStatsPayload(snapshot,dbPart,iface){
+function buildStatsPayload(snapshot,dbPart,iface,isStaff=false){
   const {customerResult,todayResult,mtdResult,expiringResult,recentResult}=dbPart;
   // Router data only counts while the background prober says the router is
   // online. A stale last-known-good snapshot is never presented as live:
@@ -63,11 +66,11 @@ function buildStatsPayload(snapshot,dbPart,iface){
     },
     traffic:{interface:iface,rxMbps:Number((rx/1e6).toFixed(3)),txMbps:Number((tx/1e6).toFixed(3)),available,transferredTodayLabel:"Router byte counters unavailable"},
     router:{online:snapshot?snapshot.online:null,model:snapshot&&snapshot.state==="unconfigured"?"No router configured":(res?.boardName||res?.platform||identity?.model||"RouterOS device"),uptime:snapshot&&snapshot.state==="unconfigured"?"Not configured":(res?.uptime||"unavailable"),cpuLoad:res?n(res.cpuLoad):null,memoryUsagePercent:res?n(res.memoryUsagePercent):null},
-    billing:{todayAmount:n(todayResult?.rows?.[0]?.amount),todayTransactions:n(todayResult?.rows?.[0]?.count),mtdAmount:n(mtdResult?.rows?.[0]?.amount)},
+    billing:isStaff?{todayAmount:null,todayTransactions:null,mtdAmount:null,redacted:true}:{todayAmount:n(todayResult?.rows?.[0]?.amount),todayTransactions:n(todayResult?.rows?.[0]?.count),mtdAmount:n(mtdResult?.rows?.[0]?.amount)},
     // OLT/ONU telemetry was retired; preserve the response shape for existing UI consumers.
     fiber:{total:0,online:0,warnings:0,lowSignalCount:0,activePonPorts:0,totalPonPorts:4,oltOnline:false,lastSeen:null,oltId:null,oltName:"V-SOL V1600D4",oltAddress:null,urgent:[]},
     expiring:(expiringResult?.rows||[]).map(x=>({id:x.id,fullName:x.full_name,username:x.username,phone:x.phone,packageName:x.package_name,price:n(x.monthly_bill),expirationDate:x.expiration_date?String(x.expiration_date).slice(0,10):null,hoursRemaining:n(x.hours_remaining)})),
-    recentPayments:recentResult?.rows||[]
+    recentPayments:isStaff?[]:(recentResult?.rows||[])
   };
 }
 
@@ -93,8 +96,9 @@ function fallbackPayload(snapshot,iface){
 exports.stats=async(req,res)=>{
   res.set("Cache-Control","private, max-age=2, stale-while-revalidate=5");
   const iface=String(req.query.interface||"aggregate").trim().slice(0,100)||"aggregate";
-  const tenantId=tenantContext.getCurrentTenantId();
-  const cacheKey=`${tenantId}:${iface}`;
+  const isStaff=String(req?.user?.role||"").trim().toLowerCase()==="staff";
+  const tenantId=tenantContext.requireTenantId();
+  const cacheKey=`${tenantId}:${iface}:${isStaff?"staff":"admin"}`;
   const cached=statsCache.get(cacheKey);
   if(cached&&Date.now()-cached.at<5000)return res.json(cached.payload);
   // Bound the cache: interface names are caller-supplied, so drop expired
@@ -105,8 +109,8 @@ exports.stats=async(req,res)=>{
     inflight=(async()=>{
       try{
         const snapshot=prober.getRouterStatusSnapshot();
-        const dbPart=await collectDbPart();
-        const payload=buildStatsPayload(snapshot,dbPart,iface);
+        const dbPart=await collectDbPart(isStaff);
+        const payload=buildStatsPayload(snapshot,dbPart,iface,isStaff);
         statsCache.set(cacheKey,{payload,at:Date.now()});
         return payload;
       }catch(error){
@@ -119,35 +123,44 @@ exports.stats=async(req,res)=>{
   return res.json(await inflight);
 };
 
-exports.businessOverview=async(_req,res)=>{
+exports.businessOverview=async(req,res)=>{
   res.set("Cache-Control","private, max-age=30, stale-while-revalidate=60");
+  const isStaff=String(req?.user?.role||"").trim().toLowerCase()==="staff";
   try{
     const [financial,customers,hotspot,infrastructure,operations]=await Promise.all([
-      db.query(`WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),
+      isStaff?Promise.resolve({rows:[{}]}):db.query(`WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),
         paid AS (SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) AS total_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= ((c.today-6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS weekly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('month',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka' AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS monthly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka' AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS yearly_income,
         COALESCE(SUM(t.amount) FILTER (WHERE t.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND t.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(14,2) AS today_collection
         FROM transactions t CROSS JOIN clock c WHERE LOWER(t.status) IN ('processed','paid')),
-        due AS (SELECT COALESCE(SUM(cu.monthly_bill),0)::numeric(14,2) AS outstanding_due,COUNT(*)::int AS due_accounts FROM customers cu CROSS JOIN clock c WHERE cu.status NOT IN ('left','inactive') AND (COALESCE(cu.billing_status,'unpaid')<>'paid' OR cu.paid_until IS NULL OR cu.paid_until<=c.today OR cu.expiration_date<=c.today))
+        due AS (SELECT COALESCE(SUM(cu.monthly_bill),0)::numeric(14,2) AS outstanding_due,COUNT(*)::int AS due_accounts FROM customers cu CROSS JOIN clock c WHERE cu.status NOT IN ('left','inactive') AND (cu.expiration_date IS NULL OR cu.expiration_date::date<=c.today))
         SELECT paid.*,due.* FROM paid CROSS JOIN due`),
       db.query(`SELECT COUNT(*)::int AS total_pppoe,
         COUNT(*) FILTER (WHERE status='active')::int AS active_pppoe,
-        COUNT(*) FILTER (WHERE status='active' AND (expiration_date IS NULL OR expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int AS active_pppoe_current
+        COUNT(*) FILTER (WHERE status='active' AND expiration_date IS NOT NULL AND expiration_date::date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date)::int AS active_pppoe_current
         FROM customers`),
       db.query(`SELECT COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_hotspot,
         COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','unused'))::int AS total_hotspot FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`),
-      db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops,
-        (SELECT COUNT(*)::int FROM resellers WHERE status='active') AS active_resellers,
+      isStaff?db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops`):db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops,
+        (SELECT COUNT(*)::int FROM resellers WHERE status='active' AND deleted_at IS NULL) AS active_resellers,
         (SELECT COUNT(*)::int FROM hr_employees WHERE status='active') AS active_staff`),
       db.query(`WITH clock AS (SELECT NOW() AS now_at, (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today)
-        SELECT (SELECT COUNT(*)::int FROM customers cu CROSS JOIN clock c WHERE cu.status='active' AND cu.expiration_date BETWEEN c.today+1 AND c.today+2) AS expiring_soon,
+        SELECT (SELECT COUNT(*)::int FROM customers cu CROSS JOIN clock c WHERE cu.status NOT IN ('left','inactive') AND (cu.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')>c.now_at AND (cu.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')<=c.now_at+INTERVAL '48 hours') AS expiring_soon,
         (SELECT COUNT(*)::int FROM hotspot_vouchers v CROSS JOIN clock c WHERE v.status='active' AND v.expires_at>c.now_at AND v.expires_at<=c.now_at+INTERVAL '48 hours') AS expiring_hotspot,
         (SELECT COUNT(*)::int FROM support_tickets WHERE status IN ('open','in_progress')) AS open_tickets`)
     ]);
     const f=financial.rows[0]||{},c=customers.rows[0]||{},h=hotspot.rows[0]||{},i=infrastructure.rows[0]||{},o=operations.rows[0]||{};
-    return res.json({success:true,generatedAt:new Date().toISOString(),financial:{totalIncome:Number(f.total_income||0),weeklyIncome:Number(f.weekly_income||0),monthlyIncome:Number(f.monthly_income||0),yearlyIncome:Number(f.yearly_income||0),todayCollection:Number(f.today_collection||0),outstandingDue:Number(f.outstanding_due||0),dueAccounts:Number(f.due_accounts||0)},customers:{activePppoe:Number(c.active_pppoe_current||0),totalPppoe:Number(c.total_pppoe||0),activeHotspot:Number(h.active_hotspot||0),totalHotspot:Number(h.total_hotspot||0)},infrastructure:{activePops:Number(i.active_pops||0),activeResellers:Number(i.active_resellers||0),activeStaff:Number(i.active_staff||0)},operations:{expiringSoon:Number(o.expiring_soon||0)+Number(o.expiring_hotspot||0),openTickets:Number(o.open_tickets||0)}});
+    return res.json({
+      success:true,
+      generatedAt:new Date().toISOString(),
+      financial:isStaff?{totalIncome:null,weeklyIncome:null,monthlyIncome:null,yearlyIncome:null,todayCollection:null,outstandingDue:null,dueAccounts:null,redacted:true}:{totalIncome:Number(f.total_income||0),weeklyIncome:Number(f.weekly_income||0),monthlyIncome:Number(f.monthly_income||0),yearlyIncome:Number(f.yearly_income||0),todayCollection:Number(f.today_collection||0),outstandingDue:Number(f.outstanding_due||0),dueAccounts:Number(f.due_accounts||0)},
+      customers:{activePppoe:Number(c.active_pppoe_current||0),totalPppoe:Number(c.total_pppoe||0),activeHotspot:Number(h.active_hotspot||0),totalHotspot:Number(h.total_hotspot||0)},
+      infrastructure:isStaff?{activePops:Number(i.active_pops||0),activeResellers:null,activeStaff:null}:{activePops:Number(i.active_pops||0),activeResellers:Number(i.active_resellers||0),activeStaff:Number(i.active_staff||0)},
+      operations:{expiringSoon:Number(o.expiring_soon||0)+Number(o.expiring_hotspot||0),openTickets:Number(o.open_tickets||0)},
+      operationsBreakdown:{expiringPppoe:Number(o.expiring_soon||0),expiringHotspot:Number(o.expiring_hotspot||0)}
+    });
   }catch(error){console.error('[Dashboard Business Overview]',error?.message||error);return res.status(503).json({success:false,message:'Business overview is temporarily unavailable.'});}
 };
 

@@ -10403,52 +10403,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const dashboard = document.getElementById('view-main-dashboard');
             if (!dashboard || dashboard.style.display === 'none') return;
             if (!isAdminDashboardRoute()) return;
-            try {
-                const gatewayVerified = await ensureActiveGatewayVerified();
-                const summaryPromise = jsonFetch('/api/payments/summary', { timeout: 10000, silent: true });
-                let users = null;
-                let active = null;
-                let summary;
-                if (gatewayVerified) {
-                    [users, active, summary] = await Promise.all([
-                        jsonFetch('/api/pppoe/users', { timeout: 12000, silent: true }),
-                        jsonFetch('/api/pppoe/active', { timeout: 12000, silent: true }),
-                        summaryPromise
-                    ]);
-                } else {
-                    summary = await summaryPromise;
-                    safeSetText('metricCustomers', '—');
-                    safeSetText('metricSessions', '—');
-                    safeSetText('metricOffline', '—');
-                    safeSetText('metricCpu', '—');
-                    safeSetText('metricRam', '—');
-                    safeSetText('dashboardRouterStatus', gatewayVerified === null ? 'Checking…' : 'Unavailable');
-                    safeSetText('dashboardRoundRouterStatus', gatewayVerified === null ? 'Checking…' : 'Unavailable');
-                    const status = document.getElementById('dashboardRouterStatus');
-                    if (status) status.className = 'badge bg-secondary ms-auto';
-                }
-                const customerRows = Array.isArray(users?.users) ? users.users : null;
-                const sessionRows = Array.isArray(active?.sessions) ? active.sessions : (Array.isArray(active?.active) ? active.active : null);
-                const usersAvailable = gatewayVerified && users?.success !== false && customerRows !== null;
-                const sessionsAvailable = gatewayVerified && active?.success !== false && sessionRows !== null;
-                safeSetText('metricCustomers', usersAvailable ? customerRows.length : '—');
-                safeSetText('metricSessions', sessionsAvailable ? sessionRows.length : '—');
-                safeSetText('metricOffline', usersAvailable ? customerRows.filter(user => user.online === false || user.active === false).length : '—');
-                safeSetText('metricCollection', '৳' + Number(summary?.summary?.today_collection || 0).toFixed(2));
-                const recent = Array.isArray(summary?.recent) ? summary.recent : [];
-                const recentPaymentsBody = document.getElementById('recentPaymentsBody');
-                if (recentPaymentsBody) {
-                    recentPaymentsBody.innerHTML = recent.slice(0,5).map(t =>
-                        '<tr><td>' + escapeHtml(t.trx_id) + '</td><td>' + escapeHtml(t.channel) + '</td><td>৳' + Number(t.amount || 0).toFixed(2) + '</td><td><span class="badge ' + (String(t.status || '').toLowerCase() === 'processed' || String(t.status || '').toUpperCase() === 'PAID' ? 'bg-success' : 'bg-secondary') + '">' + escapeHtml(t.status) + '</span></td><td>' + escapeHtml(FazDate.formatDateTime(t.created_at)) + '</td></tr>'
-                    ).join('') || '<tr><td colspan="5" class="text-center py-3 text-muted">No recent payments.</td></tr>';
-                }
-                if (gatewayVerified) await loadRouterMetrics();
-            } catch (error) {
-                safeSetText('metricCustomers', '—');
-                safeSetText('metricSessions', '—');
-                safeSetText('metricOffline', '—');
-                console.warn('[Dashboard] Refresh unavailable:', error?.message || error);
-            }
+            await Promise.all([pollNocStats(), pollBusinessOverview()]);
         }
 
         async function loadRouterMetrics() {
@@ -10829,6 +10784,8 @@ function bindDashboardBusinessCardActions(){
   if(root.dataset.businessActionsBound==='1')return;
   root.dataset.businessActionsBound='1';
   const run=async action=>{
+    const role=String(document.body?.dataset?.userRole||'super_admin').toLowerCase();
+    if(role==='staff'&&['collection','due','resellers','staff','fiber'].includes(action))return false;
     switch(action){
       case'collection':return window.loadPaymentsSection?.('all','all_payments');
       case'due':return window.loadCustomerSection?.('due','due_customer');
@@ -10863,6 +10820,8 @@ function oltRelativeTime(value){const ms=Date.parse(String(value||''));if(!Numbe
 // Live OLT status for the NOC dashboard. Non-blocking: on any failure the
 // dashboard-stats placeholders stay in place and the panel is untouched.
 async function refreshNocOltStatus(){
+    const role=String(document.body?.dataset?.userRole||'super_admin').toLowerCase();
+    if(role==='staff')return;
     try{
         const d=await jsonFetch('/api/olt/status',{timeout:8000});
         if(!d||d.success===false||!Array.isArray(d.devices))return;
@@ -10899,8 +10858,8 @@ async function refreshNocOltStatus(){
         safeSetText('nocOltSeen',seenAt?(seenAgo?'Last seen '+seenAgo:'Last seen '+new Date(seenAt).toLocaleString()):'No telemetry yet');
     }catch(e){console.warn('[NOC OLT status]',e.message||e);}
 }
-async function pollNocStats(){if(nocStatsBusy||document.hidden||!isAdminDashboardRoute())return;const v=document.getElementById('view-main-dashboard');if(!v||v.style.display==='none')return;const gatewayVerified=await ensureActiveGatewayVerified();if(gatewayVerified===null){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');const rb0=document.getElementById('dashboardRouterStatus');if(rb0){rb0.className='badge bg-secondary';rb0.textContent='Checking…';}return;}if(!gatewayVerified){safeSetText('nocSubscriberValue','Subscriber status unavailable');safeSetText('businessPppoeLive','Live status unavailable');safeSetText('nocRouterModel','Router unavailable');safeSetText('nocRouterUptime','Connection not verified');safeSetText('dashboardRouterStatus','Unavailable');return;}nocStatsBusy=true;try{const sel=document.getElementById('dashboardInterface'),iface=sel&&sel.value||'aggregate',d=await jsonFetch('/api/dashboard/stats?interface='+encodeURIComponent(iface)),s=d.subscribers||{},t=d.traffic||{},b=d.billing||{},f=d.fiber||{},r=d.router||{};const subscriberMetricsAvailable=s.available!==false;safeSetText('nocSubscriberValue',subscriberMetricsAvailable?Number(s.online||0)+' / '+Number(s.total||0)+' Online':'Subscriber status unavailable');safeSetText('nocAvailability',subscriberMetricsAvailable&&Number(s.total)>0?Number(s.availability||0).toFixed(1)+'% Network Availability':'Network Availability unavailable');safeSetText('businessPppoeLive',subscriberMetricsAvailable?Number(s.online||0).toLocaleString('en-BD')+' online · '+Number(s.offline||0).toLocaleString('en-BD')+' offline':'Live status unavailable');safeSetText('nocInterfacePill','Interface: '+(t.interface||iface));safeSetText('nocBillingToday','৳ '+Number(b.todayAmount||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}));safeSetText('nocBillingSub',Number(b.todayTransactions||0)+' Transactions Today • MTD '+nocMoney(b.mtdAmount));safeSetText('nocFiberValue',Number(f.online||0)+' Online • '+Number(f.warnings||0)+' Alert');safeSetText('nocFiberSub',Number(f.lowSignalCount||0)+' ONU with Low Optical Signal (≤ −25 dBm)');safeSetText('nocPonSummary','PON '+Number(f.activePonPorts||0)+'/'+Number(f.totalPonPorts||0));safeSetText('nocRouterModel',r.model||'RouterOS device');safeSetText('nocRouterUptime','Uptime '+(r.uptime||'unavailable'));safeSetText('metricCpu',r.cpuLoad==null?'—':Number(r.cpuLoad).toFixed(0)+'%');safeSetText('metricRam',r.memoryUsagePercent==null?'—':Number(r.memoryUsagePercent).toFixed(1)+'%');const cpu=document.getElementById('cpuBar'),ram=document.getElementById('ramBar');if(cpu)cpu.style.width=Math.max(0,Math.min(100,Number(r.cpuLoad)||0))+'%';if(ram)ram.style.width=Math.max(0,Math.min(100,Number(r.memoryUsagePercent)||0))+'%';const rb=document.getElementById('dashboardRouterStatus');if(rb){rb.className='badge '+(r.online===null?'bg-secondary':r.online?'bg-success':'bg-danger');rb.textContent=r.online===null?'Checking…':r.online?'Online':'Unavailable';}refreshNocOltStatus();nocUrgent(f.urgent||[]);nocExpiring(d.expiring||[]);safeSetText('nocTransferred',t.transferredTodayLabel||'Not available');safeSetText('nocLastUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());if(Array.isArray(d.recentPayments)){const body=document.getElementById('recentPaymentsBody');if(body)body.innerHTML=d.recentPayments.map(p=>'<tr><td>'+nocEsc(p.trx_id)+'</td><td>'+nocEsc(p.channel)+'</td><td>'+nocMoney(p.amount)+'</td><td>'+nocEsc(p.status)+'</td><td>'+nocEsc(p.created_at?FazDate.formatDateTime(p.created_at):'—')+'</td></tr>').join('')||'<tr><td colspan="5" class="text-center py-3 text-muted">No recent payments.</td></tr>';}}catch(e){console.warn('[NOC Dashboard]',e.message||e);}finally{nocStatsBusy=false;}}
-function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStatsTimer);if(window.hotspotOverviewTimer)clearInterval(window.hotspotOverviewTimer);if(window.businessOverviewTimer)clearInterval(window.businessOverviewTimer);bindDashboardBusinessCardActions();void pollNocStats();void pollHotspotOverview();void pollBusinessOverview();window.nocStatsTimer=setInterval(()=>void pollNocStats(),5000);window.hotspotOverviewTimer=setInterval(()=>void pollHotspotOverview(),30000);window.businessOverviewTimer=setInterval(()=>void pollBusinessOverview(),30000);}document.addEventListener('visibilitychange',()=>{if(!document.hidden){void pollNocStats();void pollBusinessOverview();}});
+async function pollNocStats(){if(nocStatsBusy||document.hidden||!isAdminDashboardRoute())return;const v=document.getElementById('view-main-dashboard');if(!v||v.style.display==='none')return;nocStatsBusy=true;try{const sel=document.getElementById('dashboardInterface'),iface=sel&&sel.value||'aggregate',d=await jsonFetch('/api/dashboard/stats?interface='+encodeURIComponent(iface)),s=d.subscribers||{},t=d.traffic||{},b=d.billing||{},f=d.fiber||{},r=d.router||{},rs=d.routerStatus||{};const subscriberMetricsAvailable=s.available!==false;safeSetText('nocSubscriberValue',subscriberMetricsAvailable?Number(s.online||0)+' / '+Number(s.total||0)+' Online':'Subscriber status unavailable');safeSetText('nocAvailability',subscriberMetricsAvailable&&Number(s.total)>0?Number(s.availability||0).toFixed(1)+'% Network Availability':'Network Availability unavailable');safeSetText('businessPppoeLive',subscriberMetricsAvailable?Number(s.online||0).toLocaleString('en-BD')+' online · '+Number(s.offline||0).toLocaleString('en-BD')+' offline':'Live status unavailable');safeSetText('nocInterfacePill','Interface: '+(t.interface||iface));if(!b.redacted){safeSetText('nocBillingToday','৳ '+Number(b.todayAmount||0).toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2}));safeSetText('nocBillingSub',Number(b.todayTransactions||0)+' Transactions Today • MTD '+nocMoney(b.mtdAmount));}safeSetText('nocRouterModel',r.model||'RouterOS device');safeSetText('nocRouterUptime','Uptime '+(r.uptime||'unavailable'));safeSetText('metricCpu',r.cpuLoad==null?'—':Number(r.cpuLoad).toFixed(0)+'%');safeSetText('metricRam',r.memoryUsagePercent==null?'—':Number(r.memoryUsagePercent).toFixed(1)+'%');const cpu=document.getElementById('cpuBar'),ram=document.getElementById('ramBar');if(cpu)cpu.style.width=Math.max(0,Math.min(100,Number(r.cpuLoad)||0))+'%';if(ram)ram.style.width=Math.max(0,Math.min(100,Number(r.memoryUsagePercent)||0))+'%';const rb=document.getElementById('dashboardRouterStatus');if(rb){const isChecking=r.online===null||rs.state==='checking';rb.className='badge '+(isChecking?'bg-secondary':r.online?'bg-success':'bg-danger');rb.textContent=isChecking?'Checking…':r.online?'Online':'Unavailable';}refreshNocOltStatus();nocUrgent(f.urgent||[]);nocExpiring(d.expiring||[]);safeSetText('nocTransferred',t.transferredTodayLabel||'Not available');safeSetText('nocLastUpdated','Updated '+new Date(d.generatedAt||Date.now()).toLocaleTimeString());if(Array.isArray(d.recentPayments)){const body=document.getElementById('recentPaymentsBody');if(body)body.innerHTML=d.recentPayments.map(p=>'<tr><td>'+nocEsc(p.trx_id)+'</td><td>'+nocEsc(p.channel)+'</td><td>'+nocMoney(p.amount)+'</td><td>'+nocEsc(p.status)+'</td><td>'+nocEsc(p.created_at?FazDate.formatDateTime(p.created_at):'—')+'</td></tr>').join('')||'<tr><td colspan="5" class="text-center py-3 text-muted">No recent payments.</td></tr>';}}catch(e){console.warn('[NOC Dashboard]',e.message||e);}finally{nocStatsBusy=false;}}
+function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStatsTimer);if(window.hotspotOverviewTimer)clearInterval(window.hotspotOverviewTimer);if(window.businessOverviewTimer)clearInterval(window.businessOverviewTimer);bindDashboardBusinessCardActions();void pollNocStats();void pollHotspotOverview();void pollBusinessOverview();window.nocStatsTimer=setInterval(()=>void pollNocStats(),15000);window.hotspotOverviewTimer=setInterval(()=>void pollHotspotOverview(),30000);window.businessOverviewTimer=setInterval(()=>void pollBusinessOverview(),30000);}document.addEventListener('visibilitychange',()=>{if(!document.hidden){void pollNocStats();void pollBusinessOverview();}});
 
         async function safeAdminBootStep(label, task) {
             try { return await Promise.resolve().then(task); }

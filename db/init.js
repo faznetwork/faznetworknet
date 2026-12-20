@@ -2262,6 +2262,10 @@ async function initializeDatabase() {
       last_error TEXT, sent_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (tenant_id, idempotency_key))`);
     await db.query("CREATE INDEX IF NOT EXISTS idx_notif_outbox_due ON notification_delivery_outbox (tenant_id,status,next_retry_at)"); } catch (e) { console.warn("[Database] Notification outbox sync skipped:", e.message); }
+    try {
+      await db.query("CREATE INDEX IF NOT EXISTS idx_transactions_tenant_created_at ON transactions (tenant_id, created_at DESC)");
+      await db.query("CREATE INDEX IF NOT EXISTS idx_customers_tenant_status_expiration ON customers (tenant_id, status, expiration_date)");
+    } catch (e) { console.warn("[Database] Dashboard index sync skipped:", e.message); }
     await syncOltDeviceColumns();
     await syncRemoteRouterSessions();
     // DB-01: Ensure prerequisite tables altered/referenced by db/schema.sql

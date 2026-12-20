@@ -163,7 +163,8 @@ test("360 Record of Payment: cash renewal shows, hotspot cash noise does not, MF
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.getCustomerProfileById({ params: { id: "7" }, tenantScope: { global: true } }, res);
+    const tenantContext = require("../services/tenantContext");
+    await tenantContext.run(1, () => customerController.getCustomerProfileById({ params: { id: "7" }, tenantScope: { global: true } }, res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const shown = (res.body.payments || []).map((p) => p.trxId);
@@ -197,7 +198,8 @@ test("360 modal profile() uses the same fixed payments query (LIMIT 50, normaliz
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.profile({ query: { username: "user1" }, tenantScope: { global: true } }, res);
+    const tenantContext = require("../services/tenantContext");
+    await tenantContext.run(1, () => customerController.profile({ query: { username: "user1" }, tenantScope: { global: true } }, res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const payQuery = calls.find((c) => c.sql.includes("FROM transactions WHERE LOWER"));

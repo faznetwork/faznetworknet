@@ -166,7 +166,7 @@ test("All Payments PPPoE vs Hotspot separation stays intact", () => {
   assert.match(source, /if\(serviceType==="hotspot"\)conditions\.push\(hotspotTransactionSql\);/);
   assert.match(source, /else if\(serviceType==="pppoe"\)conditions\.push\(pppoeTransactionSql\);/);
   // Unmatched/duplicate rows never surface in the ledger.
-  assert.match(source, /t\.status IN \('processed','PAID','processing'\)/);
+  assert.match(source, /(?:LOWER\()?t\.status(?:\))? IN \('processed','(?:PAID|paid)','processing'\)/);
 });
 
 test("admin create and scratch claim both go through the idempotent recorder", () => {

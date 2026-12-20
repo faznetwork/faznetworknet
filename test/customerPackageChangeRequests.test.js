@@ -375,7 +375,7 @@ test("admin approve applies the package change (customers + pppoe_users), audits
   const waCalls = stubWhatsApp(t);
   try {
     const res = mockRes();
-    await customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.package.name, "80 Mbps");
@@ -418,7 +418,7 @@ test("admin approve on a non-pending request returns 409 and changes nothing", a
   const waCalls = stubWhatsApp(t);
   try {
     const res = mockRes();
-    await customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 409);
     assert.equal(res.payload.code, "REQUEST_NOT_PENDING");
     assert.equal(changeCalls.length, 0);
@@ -455,7 +455,7 @@ test("admin approve releases the claim back to pending when the package change f
   const waCalls = stubWhatsApp(t);
   try {
     const res = mockRes();
-    await customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res));
     assert.ok(res.statusCode >= 500, "router failure must surface as a server error, got " + res.statusCode);
     assert.equal(res.payload.success, false);
     // The claim is released so the request can be retried.
@@ -480,7 +480,7 @@ test("admin approve rejects a system profile package with 400 and changes nothin
   const waCalls = stubWhatsApp(t);
   try {
     const res = mockRes();
-    await customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approvePackageChangeRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 400);
     assert.equal(res.payload.success, false);
     assert.equal(changeCalls.length, 0);

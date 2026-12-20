@@ -404,32 +404,38 @@ test("prober stamp swallows a DB failure instead of throwing", async () => {
 });
 
 test("probeOnce stamps last_seen_at from a successful poll and keeps the router online", async () => {
-  const recorded = [];
-  const prober = loadProber(fakeProberDb(recorded, null));
-  prober.startRouterStatusProber({ client: fakeProberClient(PROBER_SESSIONS), intervalMs: 3600000 });
-  try {
-    await prober.probeOnce();
-    const snapshot = prober.getRouterStatusSnapshot();
-    assert.equal(snapshot.state, "online");
-    assert.ok(Array.isArray(snapshot.data.sessions));
-    assert.equal(recorded.length, 1);
-    assert.deepEqual(recorded[0].params, [["10015", "10016"]]);
-  } finally {
-    await prober.stopRouterStatusProber();
-  }
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.run(1, async () => {
+    const recorded = [];
+    const prober = loadProber(fakeProberDb(recorded, null));
+    prober.startRouterStatusProber({ client: fakeProberClient(PROBER_SESSIONS), intervalMs: 3600000 });
+    try {
+      await prober.probeOnce();
+      const snapshot = prober.getRouterStatusSnapshot();
+      assert.equal(snapshot.state, "online");
+      assert.ok(Array.isArray(snapshot.data.sessions));
+      assert.equal(recorded.length, 1);
+      assert.deepEqual(recorded[0].params, [["10015", "10016"]]);
+    } finally {
+      await prober.stopRouterStatusProber();
+    }
+  });
 });
 
 test("probeOnce with a failed session list stamps nothing but stays online", async () => {
-  const recorded = [];
-  const client = fakeProberClient(null);
-  client.getActiveSessions = async () => { throw new Error("session query failed"); };
-  const prober = loadProber(fakeProberDb(recorded, null));
-  prober.startRouterStatusProber({ client, intervalMs: 3600000 });
-  try {
-    await prober.probeOnce();
-    assert.equal(prober.getRouterStatusSnapshot().state, "online");
-    assert.equal(recorded.length, 0);
-  } finally {
-    await prober.stopRouterStatusProber();
-  }
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.run(1, async () => {
+    const recorded = [];
+    const client = fakeProberClient(null);
+    client.getActiveSessions = async () => { throw new Error("session query failed"); };
+    const prober = loadProber(fakeProberDb(recorded, null));
+    prober.startRouterStatusProber({ client, intervalMs: 3600000 });
+    try {
+      await prober.probeOnce();
+      assert.equal(prober.getRouterStatusSnapshot().state, "online");
+      assert.equal(recorded.length, 0);
+    } finally {
+      await prober.stopRouterStatusProber();
+    }
+  });
 });

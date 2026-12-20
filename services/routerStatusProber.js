@@ -109,7 +109,7 @@ function clientForTenant(tenantId) {
 
 function currentTenantId() {
   const tenantContext = require('./tenantContext');
-  return tenantContext.getCurrentTenantId();
+  return tenantContext.requireTenantId();
 }
 
 function deriveState(state, nowMs) {

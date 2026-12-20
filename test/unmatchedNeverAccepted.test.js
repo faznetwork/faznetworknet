@@ -270,14 +270,20 @@ function statusPredicateFromSql(sql) {
   // (t.status IN ('processed','PAID')); the row-scope filter is the
   // WHERE/AND one, which admits 'processing' too — take the widest
   // status list present in the SQL.
-  const matches = [...String(sql).matchAll(/t\.status IN \((?:'[^']+',?)+\)/g)];
+  const matches = [...String(sql).matchAll(/(?:LOWER\()?t\.status(?:\))? IN \((?:'[^']+',?)+\)/g)];
   if (!matches.length) return () => true; // no status filter at all: every row counts (the bug)
   let allowed = [];
+  let caseInsensitive = false;
   for (const match of matches) {
     const values = [...match[0].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-    if (values.length > allowed.length) allowed = values;
+    if (values.length > allowed.length) {
+      allowed = values;
+      caseInsensitive = match[0].startsWith("LOWER(");
+    }
   }
-  return (row) => allowed.includes(row.status);
+  return (row) => caseInsensitive
+    ? allowed.map((v) => v.toLowerCase()).includes(String(row.status || "").toLowerCase())
+    : allowed.includes(row.status);
 }
 
 const LIST_FIXTURE = [
@@ -315,7 +321,7 @@ test("(b) the payments list() endpoint never returns an unmatched row", async ()
     assert.equal(res.body.transactions.length, 3);
     assert.ok(!res.body.transactions.some((row) => ["unmatched", "duplicate"].includes(String(row.status || "").toLowerCase())));
     assert.equal(res.body.summary.total_transactions, 3, "total_transactions must exclude unmatched/duplicate rows too");
-    assert.ok(fake.calls.every((s) => s.includes("t.status IN ('processed','PAID','processing')")),
+    assert.ok(fake.calls.every((s) => s.includes("LOWER(t.status) IN ('processed','paid','processing')")),
       "every list query (rows, count, summary) must carry the verified-status filter");
   } finally {
     fake.restore();

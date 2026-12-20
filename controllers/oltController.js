@@ -1338,10 +1338,19 @@ async function customerTelemetry(req, res) {
   }
 }
 
-// GET /api/olt/status — admin only.
+// GET /api/olt/status — admin only (20s per-tenant cache; ?refresh=1 bypasses).
+const OLT_STATUS_CACHE_TTL_MS = 20000;
+const oltStatusCache = new Map();
 async function oltStatus(req, res) {
   try {
     const tenantId = requireOltTenantId(req);
+    const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+    if (!forceRefresh) {
+      const cached = oltStatusCache.get(tenantId);
+      if (cached && Date.now() - cached.at < OLT_STATUS_CACHE_TTL_MS) {
+        return res.json(cached.payload);
+      }
+    }
     const devicesResult = await db.query(
       `SELECT id, name, vendor, model, host(management_ip) AS "managementIp",
               technology, last_seen_at AS "lastSeenAt",
@@ -1408,7 +1417,9 @@ async function oltStatus(req, res) {
           : (lastObservedAt ? new Date(lastObservedAt).toISOString() : null)
       };
     });
-    return res.json({ success: true, devices, checkedAt: new Date().toISOString() });
+    const payload = { success: true, devices, checkedAt: new Date().toISOString() };
+    oltStatusCache.set(tenantId, { payload, at: Date.now() });
+    return res.json(payload);
   } catch (error) {
     console.error('[OLT status]', error?.message || error);
     return sendError(res, 503, 'OLT status failed: ' + String(error?.message || error).slice(0, 240));

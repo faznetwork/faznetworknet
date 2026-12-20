@@ -86,7 +86,7 @@ exports.traffic = async (req, res) => {
       else role = "wan";
     }
 
-    const cacheKey = tenantContext.getCurrentTenantId() + ":" + key;
+    const cacheKey = tenantContext.requireTenantId() + ":" + key;
     const cached = trafficCache.get(cacheKey);
     let traffic;
     if (cached && Date.now() - cached.at < TRAFFIC_CACHE_TTL_MS) {
