@@ -49,6 +49,70 @@ async function listTickets(req,res){
     return res.json({success:true,category,tickets:result.rows});
   }catch(error){console.error('[Security] Ticket list failed:',error.message);return res.status(500).json({success:false,message:'Unable to load support tickets.'});}
 }
+// Read-only incident projection. Do not call the outage evaluator or notification pipeline.
+async function listNetworkIncidents(req,res){
+  const tenantId=Number(req.session?.tenantId ?? req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1||
+     (req.tenantId!=null && Number(req.tenantId)!==tenantId)){
+    return res.status(403).json({success:false,message:'Tenant context required.'});
+  }
+  const staffOnly=req.auth?.role==='staff';
+  const staffId=staffOnly?Number(req.session?.userId):null;
+  if(staffOnly&&(!Number.isSafeInteger(staffId)||staffId<1)){
+    return res.status(403).json({success:false,message:'Staff context required.'});
+  }
+  try{
+    // Splitter events store the label, not the PON. Resolve their ports from
+    // the same tenant's saved ONU inventory; never infer a port from a label.
+    const {rows}=await db.query(`
+      SELECT DISTINCT e.id,e.olt_device_id,d.name AS olt_name,e.scope_type,e.scope_key,
+        e.status,e.offline_count AS affected_onus,e.total_count,e.created_at AS detected_at,e.resolved_at,
+        i.pon_port,i.splitter_label,t.id AS ticket_id,t.title AS ticket_title,t.status AS ticket_status,
+        t.priority AS ticket_priority,c.id AS customer_id,c.username AS customer_username
+      FROM olt_outage_events e
+      JOIN network_devices d ON d.id=e.olt_device_id AND d.tenant_id=$1
+      LEFT JOIN olt_onu_inventory i ON i.olt_device_id=e.olt_device_id AND i.tenant_id=$1
+        AND ((e.scope_type='pon' AND TRIM(i.pon_port)=e.scope_key)
+          OR (e.scope_type='splitter' AND TRIM(i.splitter_label)=e.scope_key))
+      LEFT JOIN customers c ON c.tenant_id=$1 AND (
+        (i.onu_mac IS NOT NULL AND LOWER(TRIM(c.onu_mac))=LOWER(i.onu_mac::text))
+        OR (NULLIF(TRIM(i.onu_serial),'') IS NOT NULL AND LOWER(TRIM(c.onu_serial))=LOWER(TRIM(i.onu_serial)))
+      )
+      LEFT JOIN support_tickets t ON t.tenant_id=$1 AND t.status IN ('open','in_progress')
+        AND ($2::bigint IS NULL OR t.assigned_to_user_id=$2)
+        AND (t.customer_id=c.id OR (t.customer_id IS NULL AND LOWER(t.customer_username)=LOWER(c.username)))
+      WHERE e.tenant_id=$1 AND (e.status='active' OR (e.status='resolved' AND e.resolved_at>=NOW()-INTERVAL '7 days'))
+      ORDER BY e.status,e.created_at DESC,e.id DESC`,[tenantId,staffId]);
+    const incidents=new Map();
+    for(const row of rows){
+      if(!incidents.has(row.id)){
+        const {pon_port,splitter_label,ticket_id,ticket_title,ticket_status,ticket_priority,customer_id,customer_username,...event}=row;
+        incidents.set(row.id,{...event,pon_ports:[],splitter_labels:[],linked_tickets:[]});
+      }
+      const incident=incidents.get(row.id);
+      const port=row.scope_type==='pon'?row.scope_key:row.pon_port;
+      const label=row.scope_type==='splitter'?row.scope_key:row.splitter_label;
+      if(port&&!incident.pon_ports.includes(port))incident.pon_ports.push(port);
+      if(label&&!incident.splitter_labels.includes(label))incident.splitter_labels.push(label);
+      if(row.ticket_id!=null&&!incident.linked_tickets.some(t=>t.id===row.ticket_id)){
+        incident.linked_tickets.push({id:row.ticket_id,title:row.ticket_title,status:row.ticket_status,
+          priority:row.ticket_priority,customer_id:row.customer_id,customer_username:row.customer_username});
+      }
+    }
+    const all=[...incidents.values()].map(incident=>({...incident,linked_open_ticket_count:incident.linked_tickets.length}));
+    const active=all.filter(e=>e.status==='active');
+    const recent=all.filter(e=>e.status==='resolved');
+    return res.json({success:true,active,recent,summary:{
+      active_outages:active.length,
+      affected_onus:active.reduce((sum,e)=>sum+Number(e.affected_onus||0),0),
+      linked_open_tickets:new Set(all.flatMap(e=>e.linked_tickets.map(t=>t.id))).size,
+      resolved_7d:recent.length
+    }});
+  }catch(error){
+    console.error('[Security] Network incidents list failed:',error.message);
+    return res.status(500).json({success:false,message:'Unable to load network incidents.'});
+  }
+}
 async function createTicket(req,res){
   const title=String(req.body?.title||'').trim(),description=String(req.body?.description||'').trim();
   const priority=String(req.body?.priority||'normal').toLowerCase();
@@ -182,4 +246,4 @@ async function fieldUpdate(req,res){
   try{const updated=await require('../services/dispatchService').updateDispatch({table:'support_tickets',id:t.id,tenantId,assignedToUserId:t.assigned_to_user_id,assignedStaffName:t.assigned_staff_name,dispatchStatus:req.body?.dispatch_status,completionNote:req.body?.completion_note});
     return res.json({success:true,ticket:updated});}catch(e){return res.status(e.statusCode||500).json({success:false,message:e.message});}
 }
-module.exports={listAuditLogs,exportAuditLogs,queryAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket,ticketDiagnosis,fieldUpdate};
+module.exports={listAuditLogs,exportAuditLogs,queryAuditLogs,listTickets,listNetworkIncidents,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket,ticketDiagnosis,fieldUpdate};

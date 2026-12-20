@@ -13,6 +13,7 @@ router.post('/2fa/disable',requireRole(['super_admin','tenant_admin','admin']),t
 router.post('/2fa/step-up',requireRole(['super_admin','tenant_admin','admin','staff']),totpController.stepUp);
 router.get('/2fa/policy',requireRole(['super_admin','tenant_admin']),totpController.getPolicy);
 router.post('/2fa/policy',requireRole(['super_admin','tenant_admin']),totpController.setPolicy);
+router.get('/incidents',requireRole(['super_admin','tenant_admin','admin','staff']),controller.listNetworkIncidents);
 router.get('/tickets',requireRole(['super_admin','tenant_admin','admin','staff']),controller.listTickets);
 router.post('/tickets',requireRole(['super_admin','tenant_admin','admin']),controller.createTicket);
 router.patch('/tickets/:id',requireRole(['super_admin','tenant_admin','admin']),controller.updateTicket);
