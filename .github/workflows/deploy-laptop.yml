@@ -18,9 +18,10 @@ jobs:
           git fetch origin main
           git pull --ff-only origin main
           $changed = git diff --name-only $prev HEAD
-          if ($changed -contains 'package-lock.json') { npm.cmd ci --omit=dev }
-          $env:PM2_HOME = 'C:\Users\RABBI\.pm2'
-          schtasks /run /tn fazpm2
+          if ($changed -contains 'package-lock.json') { npm ci --omit=dev }
+          pm2 restart faznetwork
+          if ($LASTEXITCODE -ne 0) { pm2 start server.js --name faznetwork }
+          pm2 save
           Start-Sleep 3
           $r = Invoke-WebRequest -Uri http://localhost:3000/login -UseBasicParsing
           if ($r.StatusCode -ne 200) { throw "Health check failed: $($r.StatusCode)" }
