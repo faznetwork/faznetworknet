@@ -2709,7 +2709,7 @@
     const totalDue = state.zones.reduce(function (sum, z) { return sum + Number(z.total_due || 0); }, 0);
     section.innerHTML = sharedStyles() +
       '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Coverage Areas</div><h1 class="h4 fw-bold mb-1">Zones &amp; Areas</h1><p class="text-muted small mb-0">Every zone belongs to a POP. Sub-Zone and Fiber TJ / Splitter Box are optional.</p></div>' +
-      '<div class="d-flex gap-2"><button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button></div></div>' +
+      '<div class="d-flex gap-2"><div class="btn-group" role="group"><button class="btn btn-outline-success" type="button" data-zone-view="list">List View</button><button class="btn btn-outline-success" type="button" data-zone-view="canvas">Canvas View</button></div><button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button></div></div>' +
       (error ? errorBanner(error) : '') +
       '<div class="fpr-kpis">' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + state.zones.length.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-map"></i></div></article>' +
@@ -2721,6 +2721,15 @@
       zoneModalHtml();
     bindPopControls(section);
     bindSection(section, 'pop');
+    var pref = window.innerWidth < 768 ? 'list' : (localStorage.getItem('zoneViewPref') || 'list');
+    function applyView(v) {
+      localStorage.setItem('zoneViewPref', v);
+      var host = section.querySelector('#fprTabContent');
+      if (v === 'canvas' && window.renderZoneCanvas) window.renderZoneCanvas(host, state.zones, state.pops);
+      else host.innerHTML = renderZonesTabHtml();
+    }
+    section.querySelectorAll('[data-zone-view]').forEach(function (b) { b.onclick = function () { applyView(b.dataset.zoneView); }; });
+    if (pref === 'canvas') applyView('canvas');
   }
 
   async function loadZonesAreas() {
