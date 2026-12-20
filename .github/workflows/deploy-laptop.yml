@@ -20,9 +20,7 @@ jobs:
           $changed = git diff --name-only $prev HEAD
           if ($changed -contains 'package-lock.json') { npm.cmd ci --omit=dev }
           $env:PM2_HOME = 'C:\Users\RABBI\.pm2'
-          $pm2 = (Get-Command pm2.cmd -ErrorAction SilentlyContinue).Source
-          if (-not $pm2) { $pm2 = (Get-ChildItem 'C:\Users\*\AppData\Roaming\npm\pm2.cmd' | Select-Object -First 1).FullName }
-          & $pm2 restart faznetwork
+          schtasks /run /tn fazpm2
           Start-Sleep 3
           $r = Invoke-WebRequest -Uri http://localhost:3000/login -UseBasicParsing
           if ($r.StatusCode -ne 200) { throw "Health check failed: $($r.StatusCode)" }
