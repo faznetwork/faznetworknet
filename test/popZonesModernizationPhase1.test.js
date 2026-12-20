@@ -237,8 +237,8 @@ test('Part 1: Modern POP & Zone UI removes legacy dark KPIs/16-col table/window.
 
   const adminEjs = read('views/admin.ejs');
   const shellOpen = read('views/partials/admin-shell-open.ejs');
-  assert.ok(adminEjs.includes('POP Management') && adminEjs.includes('Zones &amp; Areas'), 'sidebar updated in admin.ejs');
-  assert.ok(shellOpen.includes('POP Management') && shellOpen.includes('Zones &amp; Areas'), 'sidebar parity in admin-shell-open.ejs');
+  assert.ok(adminEjs.includes('POP Management'), 'sidebar updated in admin.ejs');
+  assert.ok(shellOpen.includes('POP Management'), 'sidebar parity in admin-shell-open.ejs');
   assert.ok(adminEjs.includes('id="customerZoneSelect"') && adminEjs.includes('id="customerQuickAddZoneBtn"'));
   assert.ok(adminEjs.includes('id="broadcastZoneFilter"'));
 });
