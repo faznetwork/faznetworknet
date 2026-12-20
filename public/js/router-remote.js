@@ -216,7 +216,7 @@
   manageBtn.setAttribute("data-bs-toggle", "dropdown");
   manageBtn.setAttribute("aria-expanded", "false");
   manageBtn.appendChild(el("i", "bi bi-router me-1"));
-  manageBtn.appendChild(el("span", null, t("manage_customer_router", "Manage Customer Router")));
+  manageBtn.appendChild(el("span", null, t("manage_customer_router", "Manage Router")));
   var manageMenu = el("ul", "dropdown-menu");
   var liAccess = el("li"); liAccess.appendChild(accessBtn); manageMenu.appendChild(liAccess);
   var liCare = el("li");

@@ -10,7 +10,7 @@
     ?new Set(['dashboard','menu_customers','payments','hotspot','menu_accounts','menu_reports','support','menu_stock_hr','staff_management','manage_customer_router','user_access'])
     :new Set(['dashboard','menu_customers','menu_reports','support','menu_stock_hr']);
   const allowedTopMenus=(role==='super_admin'||role==='tenant_admin')?null:role==='admin'
-    ?new Set(['Dashboard','Customers','Payments','Hotspot','Accounts & Expenses','Reports','Support','Stock & HR','Staff Management','Manage Customer Router','User Access'])
+    ?new Set(['Dashboard','Customers','Payments','Hotspot','Accounts & Expenses','Reports','Support','Stock & HR','Staff Management','Manage Router','User Access'])
     :new Set(['Dashboard','Customers','Reports','Support','Stock & HR']);
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function applyRoleNavigation(){
