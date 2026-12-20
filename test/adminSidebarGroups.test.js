@@ -21,7 +21,7 @@ test("sidebar strictly 2 levels: flat top groups, no nested dropdown, POP once, 
   assert.ok(sb.includes('href="/admin/olt/dashboard"'),file+" OLT Devices");
   assert.ok(sb.includes('id="general-settings-submenu"'),file+" settings submenu id");
   const hrefs=[...sb.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
-  const dupes=hrefs.filter((h,i)=>hrefs.indexOf(h)!==i);assert.deepEqual(dupes,["/admin/account/manage","/admin/billing-plan"],file+" only expected duplicate hrefs");
+  const dupes=hrefs.filter((h,i)=>hrefs.indexOf(h)!==i);assert.deepEqual(dupes,["/admin/billing-plan"],file+" only expected duplicate hrefs");
  }
  const en=JSON.parse(read("public/locales/en.json")),bn=JSON.parse(read("public/locales/bn.json"));
  for(const k of ["menu_customers","payments","menu_accounts","device_list","mikrotik_routers","olt_devices","menu_reports","support","menu_stock_hr","menu_resellers","menu_settings"]){

@@ -4,7 +4,7 @@ const db=require('../db');
 const {parseAuditFilters,auditRowsToCsv}=require('../services/auditService');
 async function queryAuditLogs(req,{forExport=false}={}){
   const f=parseAuditFilters(req.query||{});
-  const tenantId=Number(req.session?.tenantId||req.tenantId||1)||1;
+  const tenantId=Number(req.session?.tenantId||req.tenantId); if(!Number.isSafeInteger(tenantId)||tenantId<1) throw new Error('Tenant context required.');
   const where=['tenant_id=$1',...f.where.map(w=>w.replace(/\$(\d+)/g,(m,n)=>'$'+(Number(n)+1)))];
   const params=[tenantId,...f.params];
   const cols='id,tenant_id,actor_user_id,actor_username,actor_role,action,resource_type,resource_id,target_user_id,before_json,after_json,details,ip_address,created_at';
@@ -37,8 +37,7 @@ async function listTickets(req,res){
     const category=String(req.query?.category||'all').trim().toLowerCase();
     if(!['all','general','software','website','customer'].includes(category))return res.status(400).json({success:false,message:'Invalid ticket category.'});
     const customerId=Number(req.query?.customer_id);
-    const params=[];
-    const where=[];
+    const tenantId=Number(req.session?.tenantId||req.tenantId); if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({success:false,message:'Tenant context required.'}); const params=[tenantId]; const where=['t.tenant_id=$1'];
     if(category==='customer'){where.push("t.category IN ('red_light_los','slow_speed','no_internet','router_wifi_setup','billing_other')");}
     else if(category!=='all'){params.push(category);where.push(`t.category=$${params.length}`);}
     if(Number.isSafeInteger(customerId)&&customerId>0){params.push(customerId);where.push(`t.customer_id=$${params.length}`);}
@@ -46,7 +45,7 @@ async function listTickets(req,res){
       if(!req.session.userId)return res.json({success:true,tickets:[]});
       params.push(req.session.userId);where.push(`t.assigned_to_user_id=$${params.length}`);
     }
-    const result=await db.query('SELECT t.id,t.title,t.description,t.category,t.status,t.priority,t.customer_id,t.customer_username,t.admin_note,t.assigned_to_user_id,u.username AS assigned_to_username,t.created_by,t.created_at,t.updated_at FROM support_tickets t LEFT JOIN admin_users u ON u.id=t.assigned_to_user_id '+(where.length?'WHERE '+where.join(' AND '):'')+' ORDER BY CASE t.status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 300',params);
+    const result=await db.query('SELECT t.id,t.title,t.description,t.category,t.status,t.priority,t.customer_id,t.customer_username,t.admin_note,t.assigned_to_user_id,t.dispatch_status,t.assigned_staff_name,t.assigned_at,t.completed_at,t.completion_note,u.username AS assigned_to_username,c.full_name AS customer_name,c.phone AS customer_phone,c.zone_id,c.sub_zone,c.status AS customer_status,t.created_by,t.created_at,t.updated_at FROM support_tickets t LEFT JOIN admin_users u ON u.id=t.assigned_to_user_id AND u.tenant_id=t.tenant_id LEFT JOIN customers c ON c.id=t.customer_id AND c.tenant_id=t.tenant_id '+(where.length?'WHERE '+where.join(' AND '):'')+' ORDER BY CASE t.status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 300',params);
     return res.json({success:true,category,tickets:result.rows});
   }catch(error){console.error('[Security] Ticket list failed:',error.message);return res.status(500).json({success:false,message:'Unable to load support tickets.'});}
 }
@@ -55,7 +54,7 @@ async function createTicket(req,res){
   const priority=String(req.body?.priority||'normal').toLowerCase();
   const category=String(req.body?.category||'general').trim().toLowerCase();
   const customerUsername=String(req.body?.customer_username||'').trim()||null;
-  const assigned= req.body?.assigned_to_user_id ? Number(req.body.assigned_to_user_id) : null;
+  const assigned= req.body?.assigned_to_user_id ? Number(req.body.assigned_to_user_id) : null; const tenantId=Number(req.session?.tenantId||req.tenantId); const customerId=req.body?.customer_id?Number(req.body.customer_id):null;
   if(title.length<3||title.length>180||description.length<3||description.length>10000)return res.status(400).json({success:false,message:'Title and description are required.'});
   if(!['low','normal','high','urgent'].includes(priority))return res.status(400).json({success:false,message:'Invalid priority.'});
   if(!['general','software','website'].includes(category))return res.status(400).json({success:false,message:'Invalid ticket category.'});
@@ -64,7 +63,7 @@ async function createTicket(req,res){
       const staff=await db.query("SELECT id FROM admin_users WHERE id=$1 AND role='staff' AND status='active'",[assigned]);
       if(!staff.rows.length)return res.status(400).json({success:false,message:'Select an active staff account.'});
     }
-    const result=await db.query("INSERT INTO support_tickets(title,description,category,status,priority,customer_username,assigned_to_user_id,created_by) VALUES($1,$2,$3,'open',$4,$5,$6,$7) RETURNING id,title,description,category,status,priority,customer_username,assigned_to_user_id,created_by,created_at,updated_at",[title,description,category,priority,customerUsername,assigned,req.session.adminUser||'admin']);
+    const result=await db.query("INSERT INTO support_tickets(tenant_id,customer_id,title,description,category,status,priority,customer_username,assigned_to_user_id,created_by) VALUES($1,$2,$3,$4,$5,'open',$6,$7,$8,$9) RETURNING id,title,description,category,status,priority,customer_username,assigned_to_user_id,created_by,created_at,updated_at",[tenantId,customerId,title,description,category,priority,customerUsername,assigned,req.session.adminUser||'admin']);
     await db.query('INSERT INTO admin_audit_logs(actor_user_id,actor_username,actor_role,action,details,ip_address) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[req.session.userId||null,req.session.adminUser||'admin',req.auth?.role||'super_admin','support_ticket_created',JSON.stringify({ticket_id:result.rows[0].id,title}),String(req.ip||'').slice(0,64)||null]).catch(()=>{});
     return res.status(201).json({success:true,ticket:result.rows[0]});
   }catch(error){console.error('[Security] Ticket creation failed:',error.message);return res.status(500).json({success:false,message:'Unable to create support ticket.'});}
@@ -84,7 +83,7 @@ async function updateTicket(req,res){
   if(!Number.isSafeInteger(id)||id<1||!['open','in_progress','resolved','closed'].includes(status))return res.status(400).json({success:false,message:'Invalid ticket or status.'});
   if(providedNote!==null&&providedNote.length>2000)return res.status(400).json({success:false,message:'Admin note must be 2000 characters or less.'});
   try{
-    const current=await db.query('SELECT id,title,category,status,admin_note,customer_id,customer_username,assigned_to_user_id FROM support_tickets WHERE id=$1',[id]);
+    const current=await db.query('SELECT id,title,category,status,admin_note,customer_id,customer_username,assigned_to_user_id FROM support_tickets WHERE id=$1 AND tenant_id=$2',[id,Number(req.session?.tenantId||req.tenantId)]);
     const ticket=current.rows[0]||null;
     if(!ticket)return res.status(404).json({success:false,message:'Ticket not found.'});
     // assigned_to_user_id omitted = keep the current assignee; null/'' = unassign.
@@ -128,7 +127,7 @@ async function updateTicket(req,res){
   }catch(error){console.error('[Security] Ticket update failed:',error.message);return res.status(500).json({success:false,message:'Unable to update support ticket.'});}
 }
 async function listStaff(req,res){
-  try{const result=await db.query("SELECT id,username,email FROM admin_users WHERE role='staff' AND status='active' ORDER BY username ASC");return res.json({success:true,staff:result.rows});}
+  try{const result=await db.query("SELECT id,username,email FROM admin_users WHERE tenant_id=$1 AND role='staff' AND status='active' ORDER BY username ASC",[Number(req.session?.tenantId||req.tenantId)]);return res.json({success:true,staff:result.rows});}
   catch(error){return res.status(500).json({success:false,message:'Unable to load staff list.'});}
 }
 async function listTechnicians(req,res){
@@ -143,7 +142,7 @@ async function dispatchTicket(req,res){
       assignedToUserId:req.body?.assignedToUserId??req.body?.assigned_to_user_id,
       assignedStaffName:req.body?.assignedStaffName??req.body?.assigned_staff_name,
       dispatchStatus:req.body?.dispatchStatus??req.body?.dispatch_status,
-      completionNote:req.body?.completionNote??req.body?.completion_note
+      completionNote:req.body?.completionNote??req.body?.completion_note, tenantId:req.session?.tenantId||req.tenantId
     });
     return res.json({success:true,message:'Ticket dispatch updated.',ticket:updated});
   }catch(error){return res.status(error?.statusCode||500).json({success:false,message:error?.message||'Unable to update ticket dispatch.'});}

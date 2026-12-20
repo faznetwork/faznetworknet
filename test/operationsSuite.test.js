@@ -56,6 +56,7 @@ test("2. Technician Dispatch: updates dispatch status and notifies customer non-
   const query = async (sql, params = []) => {
     const s = String(sql);
     executedSql.push(s);
+    if (s.includes("SELECT status, dispatch_status")) return { rows: [{status:"pending",dispatch_status:"pending"}] };
     if (s.includes("FROM admin_users WHERE id=$1")) {
       assert.ok(!/full_name/i.test(s), "admin_users query must not reference non-existent full_name column");
       return { rows: [{ id: 7, username: "kamal_tech", email: "kamal@faznetwork.com" }] };
@@ -80,7 +81,7 @@ test("2. Technician Dispatch: updates dispatch status and notifies customer non-
     table: "connection_requests",
     id: 12,
     assignedToUserId: 7,
-    dispatchStatus: "on_the_way",
+    dispatchStatus: "on_the_way", tenantId: 1,
     query,
     notify: async (payload) => { notifications.push(payload); }
   });
@@ -99,7 +100,7 @@ test("2b. Inventory & Dispatch queries never reference non-existent admin_users.
     return { rows: [] };
   };
   await inventoryService.listInventory({ category: "all", query });
-  await dispatchService.listTechnicians({ query });
+  await dispatchService.listTechnicians({ query, tenantId: 1 });
   const adminUserQueries = seenSql.filter((s) => /admin_users/i.test(s));
   assert.ok(adminUserQueries.length >= 1, "inventory touches admin_users; technicians now come from hr_employees");
   assert.ok(seenSql.some((q) => /hr_employees/i.test(q) && /is_technician/i.test(q)), "dispatch technicians from hr_employees is_technician");
@@ -201,7 +202,8 @@ test("P2-28: stock movement refuses a customer or technician that does not exist
         if (s.includes("FROM customers WHERE id=$1")) {
           return { rows: params[0] === 5 ? [{ id: 5 }] : [], rowCount: params[0] === 5 ? 1 : 0 };
         }
-        if (s.includes("FROM admin_users WHERE id=$1")) {
+        if (s.includes("SELECT status, dispatch_status")) return { rows: [{status:"pending",dispatch_status:"pending"}] };
+    if (s.includes("FROM admin_users WHERE id=$1")) {
           return { rows: params[0] === 7 ? [{ id: 7 }] : [], rowCount: params[0] === 7 ? 1 : 0 };
         }
         if (s.includes("INSERT INTO inventory_movements")) {

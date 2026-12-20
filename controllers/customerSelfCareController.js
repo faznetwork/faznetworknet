@@ -234,7 +234,7 @@ async function createSupportTicket(req,res){
   const description=String(req.body?.description||"").trim();
   if(!description)return res.status(400).json({success:false,message:"Describe the issue so support can help."});
   if(description.length>2000)return res.status(400).json({success:false,message:"Description must be 2000 characters or less."});
-  const inserted=await db.query("INSERT INTO support_tickets (customer_id,customer_username,title,description,category,status,created_by) VALUES ($1,$2,$3,$4,$5,'open',$6) RETURNING id,category,status,created_at",[customer.id,customer.username,CUSTOMER_TICKET_CATEGORIES[category],description,category,customer.username]);
+  const inserted=await db.query("INSERT INTO support_tickets (tenant_id,customer_id,customer_username,title,description,category,status,created_by) VALUES ($1,$2,$3,$4,$5,$6,'open',$7) RETURNING id,category,status,created_at",[customer.tenant_id,customer.id,customer.username,CUSTOMER_TICKET_CATEGORIES[category],description,category,customer.username]);
   return res.status(201).json({success:true,ticket:inserted.rows[0]});
  }catch(e){console.error("[Customer self-care support ticket]",e);return res.status(503).json({success:false,message:"Your ticket could not be submitted right now."});}
 }
@@ -244,7 +244,7 @@ async function listSupportTickets(req,res){
   const resolved=await resolveWalletCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
-  const result=await db.query("SELECT id,category,description,status,admin_note,created_at,updated_at FROM support_tickets WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50",[customer.id]);
+  const result=await db.query("SELECT id,category,description,status,admin_note,created_at,updated_at FROM support_tickets WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id,customer.tenant_id]);
   return res.json({success:true,tickets:result.rows});
  }catch(e){console.error("[Customer self-care support tickets]",e);return res.status(503).json({success:false,message:"Your tickets could not be loaded right now."});}
 }
@@ -346,7 +346,7 @@ async function listMacResetRequests(req,res){
   const resolved=await resolveWalletCustomer(req,res);
   if(!resolved)return;
   const {customer}=resolved;
-  const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50",[customer.id]);
+  const result=await db.query("SELECT id,customer_id,note,status,admin_note,reviewed_at,created_at,updated_at FROM mac_reset_requests WHERE customer_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 50",[customer.id]);
   return res.json({success:true,requests:result.rows});
  }catch(e){console.error("[Customer self-care MAC reset requests]",e);return res.status(503).json({success:false,message:"Your MAC reset requests could not be loaded right now."});}
 }
