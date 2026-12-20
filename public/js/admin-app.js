@@ -8262,6 +8262,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const name=String(username||'').trim();
             const modalEl=document.getElementById('editCustomerModal');
             if(!modalEl){console.error('[Customer 360] Modal element #editCustomerModal was not found.');return;}
+            const fullProfileLink=modalEl.querySelector('#cpFullCustomer360Link');if(fullProfileLink){fullProfileLink.removeAttribute('href');fullProfileLink.classList.add('d-none');}
             let modal=null;
             const forceModalVisible=()=>{
                 try{
@@ -8376,6 +8377,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 renderCustomer360Wallet(modalEl,data.wallet);const walletAmountEl=modalEl.querySelector('#cpWalletAmount');if(walletAmountEl)walletAmountEl.value='';const walletNoteEl=modalEl.querySelector('#cpWalletNote');if(walletNoteEl)walletNoteEl.value='';const walletStatusEl=modalEl.querySelector('#cpWalletStatus');if(walletStatusEl)walletStatusEl.textContent='';
                 modalEl.dataset.username=customer.username||name;
                 modalEl.dataset.customerId=customer.id||'';
+                if(fullProfileLink&&/^[1-9]\d*$/.test(String(customer.id||''))){fullProfileLink.href='/admin/customers/'+encodeURIComponent(customer.id);fullProfileLink.classList.remove('d-none');}
                 if(customer.id){loadCustomer360Usage(customer.id);loadCustomer360OltTelemetry(customer.id);}
                 modalEl.dataset.loaded='1';
                 if(window.__cpDirtyApi)window.__cpDirtyApi.refreshBaseline();
@@ -11317,6 +11319,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/package-change-requests': { view: 'package-change-requests' },
                     '/admin/mac-reset-requests': { view: 'mac-reset-requests' },
                     '/admin/support/tickets': { view: 'support', category: 'all' },
+                    '/admin/support/desk': { view: 'support', category: 'all' },
                     '/admin/support/incidents': { view: 'network-incidents' },
                     '/admin/support/service-requests': { view: 'package-change-requests' },
                     '/admin/support/software': { view: 'support', category: 'software' },

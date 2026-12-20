@@ -1503,11 +1503,17 @@ function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||50
 // here are defense in depth so a bad request never reaches the ledger.
 async function getWallet(req,res){
   try{
-    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
-    if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
-    const wallet=await walletService.getWallet(payload.customer.id);
+    // Guarded HTTP requests already carry the canonical ID, but recheck
+    // both tenant and POP ownership without building a full history payload.
+    const tenantId=requestTenantId(req);
+    const canonicalId=positiveId(req.tenantCustomer?.id);
+    if(!canonicalId||!req.tenantScope)return res.status(403).json({success:false,message:"Verified customer scope is required."});
+    const row=await db.query("SELECT id FROM customers WHERE id=$1 AND tenant_id=$2 AND ($3::bigint[] IS NULL OR pop_id=ANY($3::bigint[])) LIMIT 1",[canonicalId,tenantId,tenantPopIds(req)]);
+    const customerId=row.rows[0]?.id;
+    if(!customerId)return res.status(404).json({success:false,message:"Customer not found."});
+    const wallet=await walletService.getWallet(customerId);
     return res.json({success:true,wallet:{balance:Number(wallet.balance),currency:"BDT",history:wallet.history}});
-  }catch(e){return walletErrorResponse(res,e);}
+  }catch(e){if([400,403].includes(e.statusCode))return errorResponse(res,e);return walletErrorResponse(res,e);}
 }
 async function adjustWallet(req,res){
   try{
@@ -2067,12 +2073,21 @@ async function updateCustomer(req,res){try{churnTenantId(req);}catch(error){retu
 
 
 async function resolveCustomer360(idValue,tenantScope){
+  return resolveCustomer360Data(idValue,tenantScope);
+}
+// The legacy full-profile response remains unchanged. The dedicated workspace
+// explicitly requests summary or billing projections, never both ledgers.
+async function resolveCustomer360Data(idValue,tenantScope,options={}){
   const key=clean(idValue,100);
   const popIds=tenantScope?.global ? null : (tenantScope?.popIds || []);
-  const customerResult=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[key,popIds]);
+  const customerResult=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[]))"+(options.tenantId?" AND tenant_id=$3":"")+" ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",options.tenantId?[key,popIds,options.tenantId]:[key,popIds]);
   const customer=customerResult.rows[0]||null;
   if(!customer)return null;
+  if(options.tenantId && Number(customer.tenant_id)!==options.tenantId)return null;
   const username=clean(customer.username,100);
+  const loadPayments=()=>db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(TRIM(status)) IN ('paid','processed') AND (LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash' AND (matched_username IS NULL OR matched_username=''))) "+(options.tenantId?" AND tenant_id=$3":"")+" ORDER BY created_at DESC LIMIT 50",options.tenantId?[username,normalizeBdPhone0(customer.phone),options.tenantId]:[username,normalizeBdPhone0(customer.phone)]);
+  const mapPayments=rows=>rows.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),method:clean(x.method,30),date:x.created_at,status:clean(x.status,30),packageName:clean(customer.package_name||customer.profile,120)}));
+  if(options.view==="billing")return {payments:mapPayments((await loadPayments()).rows||[])};
   // Database failures remain visible as profile failures; only router failures
   // are downgraded to an explicitly unavailable live-status result.
   const [routerRecordResult,sessionResult,packageResult,paymentResult,callerIdResult]=await Promise.all([
@@ -2082,8 +2097,8 @@ async function resolveCustomer360(idValue,tenantScope){
              FROM pppoe_live_sessions
              WHERE LOWER(username)=LOWER($1)
              ORDER BY received_at DESC LIMIT 1`,[username]),
-    db.query("SELECT id,plan_name AS name,profile_name AS profileName,pool_name AS poolName,price,duration_months AS durationMonths,rate_limit AS rateLimit,remote_address AS remoteAddress FROM packages ORDER BY price ASC,plan_name ASC"),
-    db.query("SELECT trx_id,amount,channel AS method,created_at,status FROM transactions WHERE LOWER(TRIM(status)) IN ('paid','processed') AND (LOWER(COALESCE(matched_username,''))=LOWER($1) OR ($2<>'' AND REGEXP_REPLACE(COALESCE(sender_phone,''),'[^0-9]','','g') IN ($2,'880'||substring($2 from 2)) AND channel<>'cash' AND (matched_username IS NULL OR matched_username=''))) ORDER BY created_at DESC LIMIT 50",[username,normalizeBdPhone0(customer.phone)]),
+    db.query("SELECT id,plan_name AS name,profile_name AS profileName,pool_name AS poolName,price,duration_months AS durationMonths,rate_limit AS rateLimit,remote_address AS remoteAddress"+(options.view==="summary"?",fup_enabled,fup_cap_bytes,fup_rate_limit,fup_reset_mode,fup_warn_percent,fup_action_mode,fup_throttle_profile":"")+" FROM packages ORDER BY price ASC,plan_name ASC"),
+    options.view==="summary"?Promise.resolve({rows:[]}):loadPayments(),
     db.query("SELECT caller_id FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username])
   ]);
   const secret=routerRecordResult.rows?.[0]||null;
@@ -2125,19 +2140,30 @@ async function resolveCustomer360(idValue,tenantScope){
   const bytesIn=session?String(session.bytesIn??0):"0";
   const bytesOut=session?String(session.bytesOut??0):"0";
   let wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:[]};
-  try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
+  if(options.view!=="summary")try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
+  let overview;
+  if(options.view==="summary"){
+    // A failed preview is not an empty or healthy result. Core profile still loads.
+    try{overview=await require("../services/customer360Overview").loadOverview(db.query,customer,packageResult.rows||[],options);}
+    catch(error){console.warn("[Customer 360] Overview preview unavailable:",error.message);overview={unavailable:true};}
+  }
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,tenant_id:customer.tenant_id,pop_id:customer.pop_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
+    customer:{id:customer.id,tenant_id:customer.tenant_id,pop_id:customer.pop_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:options.staffOnly?"":clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),monthlyBill:customer.monthly_bill==null?null:Number(customer.monthly_bill),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
     plans:plans.map(x=>({...x,price:Number(x.price||0),durationMonths:Number(x.durationMonths||1),rateLimit:clean(x.rateLimit,100)})),
-    payments:payments.map(x=>({trxId:clean(x.trx_id,100),amount:Number(x.amount||0),method:clean(x.method,30),date:x.created_at,status:clean(x.status,30),packageName:clean(customer.package_name||customer.profile,120)})),
-    wallet
+    ...(options.view==="summary"?{overview,wallet:{balance:wallet.balance,currency:wallet.currency}}:{payments:mapPayments(payments),wallet})
   };
 }
-async function getCustomerProfileById(req,res){try{const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
+async function getCustomerProfileById(req,res){try{
+  const view=req.query?.view;
+  let payload;
+  if(view==="summary"||view==="billing"){
+    const tenantId=requestTenantId(req);
+    payload=await resolveCustomer360Data(req.tenantCustomer?.id??req.params.id,req.tenantScope,{view,tenantId,staffOnly:req.auth?.role==="staff",staffId:req.session?.userId});
+  }else payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
 async function getCustomerLiveSession(req,res){
   const offlineLive=(mac="",reason="",sync="offline",routerStatus="unreachable",lastSeenAt=null)=>({
     status:"offline",isLive:false,online:false,router_status:routerStatus,ip:"",mac:clean(mac,100),uptime:"",lastSeenAt:lastSeenAt||null,

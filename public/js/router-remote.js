@@ -453,14 +453,18 @@
     }
   }
 
-  async function load() {
-    try {
-      render(await api(base));
-    } catch (e) {
+  var loading = null;
+  function load() {
+    if (loading) return loading;
+    loading = api(base).then(function(data){render(data);return true;}).catch(function(e){
       accessBtn.disabled = true;
       accessBtn.title = e.message;
-    }
+      if(sipFeedback){sipFeedback.textContent = e.message || 'Network settings unavailable. Refresh to retry.';sipFeedback.classList.remove('d-none');}
+      return false;
+    }).finally(function(){loading=null;});
+    return loading;
   }
+  window.Customer360Router = {load:load};
 
   accessBtn.addEventListener("click", async function () {
     if (accessBtn.disabled) return;
@@ -500,6 +504,11 @@
     });
   });
 
-  if (window.FazI18n && window.FazI18n.ready) window.FazI18n.ready.then(load);
-  else load();
+  // Dedicated Customer 360 waits for Network or this dropdown; legacy
+  // shells retain their existing initialization.
+  manageBtn.addEventListener('show.bs.dropdown', load);
+  if (!window.Customer360Workspace||root.querySelector('[data-c360-tab="network"][aria-selected="true"]')) {
+    if (window.FazI18n && window.FazI18n.ready) window.FazI18n.ready.then(load);
+    else load();
+  }
 })();
