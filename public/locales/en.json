@@ -900,7 +900,7 @@
   "remote_retry": "Retry",
   "remote_creating_code": "Creating code…",
   "remote_code_create_failed": "Could not create the code",
-  "manage_customer_router": "Manage Customer Router",
+  "manage_customer_router": "Manage Router",
   "access_via_remote_management": "Access via Remote Management",
   "access_via_faz_care": "Access via FAZ Care App",
   "mcr_search_placeholder": "Search User ID, name, phone or MAC",

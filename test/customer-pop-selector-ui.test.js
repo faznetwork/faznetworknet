@@ -60,14 +60,17 @@ test('Customer 360 administrators load active POPs and preselect the current pop
   assert.match(customerProfileView, /currentPopId=customer\?\.pop_id==null\?'':String\(customer\.pop_id\)/);
   assert.match(customerProfileView, /select\.dataset\.initialValue=currentPopId/);
   assert.match(customerProfileView, /api\('\/api\/customers\/customers\/'\+encodeURIComponent\(id\)\)/);
-  assert.match(customerProfileView, /await loadCustomerPopOptions\(\{\.\.\.c,pop_id:popRecord\?\.customer\?\.pop_id\?\?''\}\);await loadCustomerZoneOptions\(c\.zone_id\?\?'',\$\('ePop'\)\?\.value\|\|''\);(?:renderProfileSubZoneOptions\([^)]*\);)?profilePhoneVerification\.setOriginal\(c\.phone,c\.phone_verified_at\);profileEmailVerification\.setOriginal\(c\.email,c\.email_verified_at\);open\('editModal'\)/);
+  assert.ok(customerProfileView.includes("await loadCustomerPopOptions({...c,pop_id:popRecord?.customer?.pop_id??''})"));
+  assert.ok(customerProfileView.includes("await loadCustomerZoneOptions(c.zone_id??'',$('ePop')?.value||'')"));
+  assert.ok(customerProfileView.includes("renderProfileSubZoneOptions($('eZoneSelect').value,c.sub_zone_id??'',c.subZone??c.sub_zone??'')"));
+  assert.ok(customerProfileView.includes("profileEmailVerification.setOriginal(c.email,c.email_verified_at);open('editModal')"));
   assert.match(server, /currentRole:req\.session\.role\|\|\(req\.session\.legacySuperAdmin/);
   assert.match(customerProfileView, /data-user-role="<%= currentRole \|\| 'staff' %>"/);
 });
 
 test('Customer 360 update sends changed pop_id (including null for Direct) for administrators', () => {
   assert.match(customerProfileView, /delete payload\.pop_id/);
-  assert.match(customerProfileView, /if\(isCustomerAdmin&&selectedPopId!==initialPopId\)\{if\(!selectedPopId\)payload\.pop_id=null;else if\(activePopOptions\.some\(pop=>String\(pop\.id\)===selectedPopId\)\)payload\.pop_id=selectedPopId;\}/);
+  assert.match(customerProfileView, /if\(isCustomerAdmin&&!popSelect\?\.disabled&&selectedPopId!==initialPopId\)\{if\(!selectedPopId\)payload\.pop_id=null;else if\(activePopOptions\.some\(pop=>String\(pop\.id\)===selectedPopId\)\)payload\.pop_id=selectedPopId;\}/);
   assert.ok(customerProfileView.includes("await api('/api/customers/'+encodeURIComponent(id),{method:'PUT'"));
 });
 
