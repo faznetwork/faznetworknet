@@ -37,7 +37,7 @@ function responseRecorder() {
   return { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
 }
 function makeReq() {
-  return { body: { username: "user1" }, params: {}, tenantScope: { global: true } };
+  return { tenantId: 1, body: { username: "user1" }, params: {}, tenantScope: { global: true } };
 }
 // Fake transaction client: records every query in order; information_schema
 // probes answer "no such table/column" so optional branches are skipped.
@@ -130,7 +130,7 @@ test("migration converges both usage FKs to CASCADE and is idempotent", () => {
 // P2-20: the invoices delete must bind to the current tenant explicitly
 // when the invoices table has a tenant_id column (invoices is not in
 // TENANT_SCOPED_TABLES, so the rewriter never scopes it).
-test("removeCustomer deletes invoices scoped to the current tenant when the column exists", async () => {
+test("removeCustomer preserves historical invoices and transactions", async () => {
   const txCalls = [];
   let txRan = false;
   const fakeMikrotik = {
@@ -162,10 +162,8 @@ test("removeCustomer deletes invoices scoped to the current tenant when the colu
     await controller.removeCustomer(req, res);
     assert.equal(res.statusCode, 200);
     assert.equal(txRan, true);
-    const invoices = txCalls.find((c) => c.sql.includes("DELETE FROM invoices"));
-    assert.ok(invoices, "invoices delete must run when the table exists");
-    assert.match(invoices.sql, /AND tenant_id=\$2/, "invoices delete must carry an explicit tenant filter");
-    assert.deepEqual(invoices.params, [7, 2]);
+    assert.ok(!txCalls.some(c => /DELETE FROM (invoices|transactions|audit_logs)/i.test(c.sql)), "financial and audit history must be retained");
+
   } finally {
     db.query = originalQuery;
     db.withTransaction = originalWithTransaction;

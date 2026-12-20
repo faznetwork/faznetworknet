@@ -52,7 +52,7 @@ test("F1: renew updates pppoe_users.profile to the restored package profile", as
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.renew({ body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    await customerController.renew({ tenantId: 1, body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const pppoeUpdate = calls.find((call) => call.sql.includes("UPDATE pppoe_users SET profile=$1"));
@@ -90,7 +90,7 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.renewCustomerById({ params: { id: "29" }, tenantScope: { global: true }, body: { amount: 500, paymentMethod: "cash" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    await customerController.renewCustomerById({ tenantId: 1, params: { id: "29" }, tenantScope: { global: true }, body: { amount: 500, paymentMethod: "cash" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const pppoeUpdate = calls.find((call) => call.sql.includes("UPDATE pppoe_users SET profile=$1"));
@@ -110,8 +110,10 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
 test("F2: POST /kick handler writes a KICK audit row when a session was kicked", async () => {
   const originalQuery = db.query;
   const originalKick = mikrotik.kickActiveUser;
+  const originalRouter = mikrotik.getMikroTikService;
   const calls = [];
   try {
+    mikrotik.getMikroTikService=async()=>mikrotik;
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: true, count: 1, message: "Active PPPoE session disconnected." });
     db.query = async (sql, params = []) => {
       calls.push({ sql, params });
@@ -119,7 +121,7 @@ test("F2: POST /kick handler writes a KICK audit row when a session was kicked",
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.kickActiveUserByUsername({ body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "10.0.0.1" }, res);
+    await customerController.kickActiveUserByUsername({ tenantId: 1, body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "10.0.0.1" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(res.body.kicked, true);
@@ -133,18 +135,21 @@ test("F2: POST /kick handler writes a KICK audit row when a session was kicked",
   } finally {
     db.query = originalQuery;
     mikrotik.kickActiveUser = originalKick;
+    mikrotik.getMikroTikService = originalRouter;
   }
 });
 
 test("F2: POST /kick handler writes no audit row when the user was already offline", async () => {
   const originalQuery = db.query;
   const originalKick = mikrotik.kickActiveUser;
+  const originalRouter = mikrotik.getMikroTikService;
   const calls = [];
   try {
+    mikrotik.getMikroTikService=async()=>mikrotik;
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: false, count: 0, message: "Customer is already offline; no active PPPoE session was found." });
-    db.query = async (sql, params = []) => { calls.push({ sql, params }); return { rows: [] }; };
+    db.query = async (sql, params = []) => { calls.push({ sql, params }); return { rows: sql.includes("SELECT id,router_id FROM customers")?[{id:29,router_id:3}]:[] }; };
     const res = responseRecorder();
-    await customerController.kickActiveUserByUsername({ body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "10.0.0.1" }, res);
+    await customerController.kickActiveUserByUsername({ tenantId: 1, body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "10.0.0.1" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(res.body.kicked, false);
@@ -152,12 +157,14 @@ test("F2: POST /kick handler writes no audit row when the user was already offli
   } finally {
     db.query = originalQuery;
     mikrotik.kickActiveUser = originalKick;
+    mikrotik.getMikroTikService = originalRouter;
   }
 });
 
 test("F2: pppoeController.kickUser writes a KICK audit row when a session was kicked", async () => {
   const originalQuery = db.query;
   const originalKick = mikrotik.kickActiveUser;
+  const originalRouter = mikrotik.getMikroTikService;
   const calls = [];
   try {
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: true, count: 1, message: "Active PPPoE session disconnected." });

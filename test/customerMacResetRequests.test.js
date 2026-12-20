@@ -69,6 +69,7 @@ function selfCareCustomerRow(overrides = {}) {
 
 function adminReq(id, body) {
   return {
+    tenantId: 1,
     params: { id: String(id) },
     body: body || {},
     query: {},
@@ -670,7 +671,8 @@ test("admin list filters MAC reset requests by status and customer_id", async (t
     assert.equal(res.payload.requests.length, 1);
     const list = calls.find((c) => c.sql.includes("FROM mac_reset_requests r"));
     assert.ok(list);
-    assert.deepEqual(list.params, ["pending", "29", null]);
+    assert.deepEqual(list.params, ["pending", 29, null, 1]);
+    assert.match(list.sql, /r\.tenant_id=\$4/);
     assert.match(list.sql, /ORDER BY r\.created_at DESC LIMIT 100/);
 
     const badRes = mockRes();

@@ -82,7 +82,7 @@ test("markPaid inserts a cash transactions row so the renewal shows in 360", asy
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.markPaid({ body: { username: "user1" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    await customerController.markPaid({ tenantId: 1, body: { username: "user1" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const tx = calls.find((c) => c.sql.startsWith("INSERT INTO transactions"));
@@ -122,7 +122,7 @@ test("markPaid for a router-only customer still records the payment row", async 
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.markPaid({ body: { username: "user1" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    await customerController.markPaid({ tenantId: 1, body: { username: "user1" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const tx = calls.find((c) => c.sql.startsWith("INSERT INTO transactions"));

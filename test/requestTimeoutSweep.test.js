@@ -93,7 +93,7 @@ test("frontend: customer renew (all four call sites), mark-paid, kick, MAC lock/
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/customers/renew'"),1);
   assert.equal(everyCallSiteHasTimeout("btn.dataset.nocRenew)+'/renew'"),1);
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/customers/mark-paid'"),1);
-  assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/customers/kick'"),1);
+  assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/customers/'+encodeURIComponent(m.dataset.customerId)+'/kick'"),1);
   assert.equal(everyCallSiteHasTimeout("'/mac-unlock'"),1);
   assert.equal(everyCallSiteHasTimeout("'/mac-lock'"),2);
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/customers/update'"),2);
@@ -164,7 +164,7 @@ function customerDb(fixture){
 }
 
 const auditLogger={logAuditAction:async()=>{},getAdminId:()=>1,getIpAddress:()=>"127.0.0.1"};
-const customerReq=(body,params)=>({body:body||{},params:params||{},tenantScope:{global:true},user:{id:1},session:{userId:1}});
+const customerReq=(body,params)=>({tenantId:1,body:body||{},params:params||{},tenantScope:{global:true},user:{id:1},session:{userId:1}});
 
 test("backend: PPPoE kick and toggle pass the 30s router budget",async()=>{
   const calls={toggleSecret:[],kickActiveUser:[]};
@@ -248,6 +248,7 @@ test("backend: hotspot archive (remove) passes the 30s router budget to the purg
 test("backend: customer kick, renew and mark-paid pass the 30s router budget",async()=>{
   const calls={updateSecret:[],kickActiveUser:[]};
   const mikrotik=mockMikrotik(calls);
+  mikrotik.getMikroTikService=async()=>mikrotik;
   const fixture={
     customers:[{id:7,username:"user1",password:"pw",profile:"30 Mbps",package_name:"30 Mbps",expiration_date:"2026-12-01",billing_cycle:"monthly",monthly_bill:500,phone:"01700000000",full_name:"Test User",remarks:""}],
     pppoeUsers:[{username:"user1",password:"pw",profile:"30 Mbps",phone:"01700000000"}],
@@ -307,9 +308,9 @@ test("backend source: customer controller passes the 30s budget on every swept a
     "await mikrotikService.updateSecret(username,{password:customer?.password||routerUser?.password||\"\",profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS)",
-    "await mikrotikService.setSecretCallerId(username,targetMac,SLOW_ROUTER_TIMEOUTS)",
-    "await mikrotikService.setSecretCallerId(username,\"\",SLOW_ROUTER_TIMEOUTS)",
-    "await mikrotikService.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS)",
+    "await targetRouter.setSecretCallerId(username,targetMac,SLOW_ROUTER_TIMEOUTS)",
+    "await targetRouter.setSecretCallerId(username,\"\",SLOW_ROUTER_TIMEOUTS)",
+    "await targetRouter.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.syncPanelCustomerSecrets(customers,SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.syncPppoeExpiryComments(eligible,SLOW_ROUTER_TIMEOUTS)",
     "await routerService.fetchExistingProfiles(SLOW_ROUTER_TIMEOUTS)",

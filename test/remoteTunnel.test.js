@@ -11,9 +11,9 @@ function fakeDb() {
       // customers: id 34 = username 10006 (Customer 360 key), id 5 = cust5; both tenant 1.
       const customers = [{ id: 34, tenant_id: 1, username: '10006' }, { id: 5, tenant_id: 1, username: 'cust5' }];
       const key = String(p[0]);
-      const hits = customers.filter((c) => (String(c.id) === key || c.username.toLowerCase() === key.toLowerCase())
-        && (p[1] === true || c.tenant_id === p[2]));
-      hits.sort((a, b) => (a.username.toLowerCase() === key.toLowerCase() ? 0 : 1) - (b.username.toLowerCase() === key.toLowerCase() ? 0 : 1));
+      const hits = customers.filter((c) => (p[2] ? c.username.toLowerCase() === key.toLowerCase() : /^\d+$/.test(key) ? String(c.id) === key : c.username.toLowerCase() === key.toLowerCase())
+        && c.tenant_id === p[1]);
+      hits.sort((a, b) => (String(a.id) === key ? 0 : 1) - (String(b.id) === key ? 0 : 1));
       return { rows: hits.slice(0, 1) };
     }
     if (/INSERT INTO remote_router_sessions/.test(sql)) {
@@ -168,16 +168,14 @@ test('wiring: global code endpoints, code_6digit status, nullable schema, modal,
 
 test('Customer 360 username key resolves to customers.id', async () => {
   const db = fakeDb();
-  const out = await svc.createSession({ tenantId: 1, customerId: '10006', query: db.query });
+  const out = await svc.createSession({ tenantId: 1, customerId: '10006', byUsername: true, query: db.query });
   assert.match(out.code, /^\d{6}$/);
   assert.equal(db.rows[0].customer_id, 34, 'username 10006 stored as customers.id 34');
   const byId = await svc.createSession({ tenantId: 1, customerId: 34, query: db.query });
   assert.equal(db.rows[1].customer_id, 34);
-  await assert.rejects(() => svc.createSession({ tenantId: 2, customerId: '10006', query: db.query }), /not found/, 'tenant isolation');
-  const sup = await svc.createSession({ tenantId: 2, customerId: '10006', allowAnyTenant: true, query: db.query });
-  assert.equal(db.rows[2].customer_id, 34);
-  assert.equal(db.rows[2].tenant_id, 1, 'super-admin session belongs to customer tenant');
-  assert.ok(sup.code);
+  await assert.rejects(() => svc.createSession({ tenantId: 2, customerId: '10006', byUsername: true, query: db.query }), /not found/, 'tenant isolation');
+  await assert.rejects(() => svc.createSession({ tenantId: 2, customerId: '10006', byUsername: true, allowAnyTenant: true, query: db.query }), /not found/, 'even privileged callers cannot cross tenant boundaries');
+  assert.equal(db.rows.length, 2);
 });
 
 test('modal error hides waiting banner; routes resolve id-or-username', () => {

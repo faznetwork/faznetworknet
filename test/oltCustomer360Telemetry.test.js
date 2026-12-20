@@ -30,7 +30,7 @@ function mockRes() {
 }
 
 function req(params = {}, body = {}, query = {}) {
-  return { tenantId: 1, params, body, query, headers: {}, ip: "127.0.0.1", session: { adminUser: "tester" } };
+  return { tenantId: 42, auth: {role:"admin"}, params, body, query, headers: {}, ip: "127.0.0.1", session: { adminUser: "tester" } };
 }
 
 function installProxyStub(name, fn) {
@@ -99,7 +99,7 @@ function inventoryRow(overrides = {}) {
 function installTelemetryDbStub(t, { customer, inventory }) {
   t.mock.method(db, "query", async (sql) => {
     if (sql.includes("FROM customers WHERE (id=$1")) return { rows: [customer] };
-    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: inventory ? [inventory] : [] };
+    if (sql.includes("FROM olt_onu_inventory WHERE tenant_id=$1 AND olt_device_id=$2")) return { rows: inventory ? [inventory] : [] };
     if (sql.includes("FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2")) return { rows: inventory ? [inventory] : [] };
     if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
     if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
@@ -287,11 +287,11 @@ test("refresh path serves the fresh reading when the poll succeeds", async (t) =
       customerReads += 1;
       return { rows: [customerReads === 1 ? staleCustomer : freshCustomer] };
     }
-    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) {
+    if (sql.includes("FROM olt_onu_inventory WHERE tenant_id=$1 AND olt_device_id=$2")) {
       return { rows: [inventoryRow({ rxPowerDbm: -19.9, txPowerDbm: 2.0, observedAt: freshAt })] };
     }
     if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "VSOL-OLT-1" }] };
-    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [DEVICE_ROW] };
+    if (sql.includes("FROM network_devices WHERE id=$1 AND device_type='olt'")) return { rows: [{...DEVICE_ROW,tenantId:43}] };
     if (sql.includes("WHERE tenant_id=$1 AND ($2::text IS NULL")) {
       return { rows: [{ id: 5, username: "cust5", fullName: "Customer Five", phone: "01700000005", routerMac: null, onuMac: "AA:BB:CC:DD:EE:01", onuSerial: "VSOL0001", oltPonPort: "EPON0/1" }] };
     }
@@ -299,7 +299,7 @@ test("refresh path serves the fresh reading when the poll succeeds", async (t) =
   });
   try {
     const res = mockRes();
-    await oltController.customerTelemetry(req({ id: "5" }, {}, { refresh: "1" }), res);
+    await oltController.customerTelemetry({...req({ id: "5" }, {}, { refresh: "1" }), tenantId:43}, res);
     assert.equal(res.statusCode, 200);
     assert.equal(poll.mock.calls.length, 1);
     assert.equal(customerReads, 2, "handler must re-read the customer after a successful refresh");
@@ -378,17 +378,17 @@ test("telemetry resolves a customer by username/code when it differs from the in
   // new id-or-username form matches both.
   t.mock.method(db, "query", async (sql, params = []) => {
     if (sql.includes("FROM customers WHERE")) {
-      if (sql.includes("LOWER(username)")) return { rows: (params[0] === 10003 || params[0] === 1) ? [dulal] : [] };
+      if (sql.includes("LOWER(username)")) return { rows: (params[1] === '10003' || params[0] === 1) ? [dulal] : [] };
       return { rows: params[0] === 1 ? [dulal] : [] };
     }
-    if (sql.includes("FROM olt_onu_inventory WHERE onu_mac=$1::macaddr")) return { rows: [inventory] };
+    if (sql.includes("FROM olt_onu_inventory WHERE tenant_id=$1 AND olt_device_id=$2")) return { rows: [inventory] };
     if (sql.includes("FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2")) return { rows: [inventory] };
     if (sql.includes("SELECT name FROM network_devices WHERE id=$1")) return { rows: [{ name: "V-SOL-V1601E04-DP" }] };
     return { rows: [], rowCount: 1 };
   });
 
   const byCode = mockRes();
-  await oltController.customerTelemetry(req({ id: "10003" }), byCode);
+  await oltController.customerTelemetry(req({ id: "10003" }, {}, {by:"username"}), byCode);
   assert.equal(byCode.statusCode, 200);
   assert.equal(byCode.payload.success, true);
   assert.equal(byCode.payload.ponPort, "EPON0/29");

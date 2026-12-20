@@ -38,7 +38,7 @@ test('Customer 360, live metrics, and usage retrieval carry the authenticated PO
  const source=fs.readFileSync(path.join(root,'controllers/customerController.js'),'utf8');
  assert.match(source,/async function resolveCustomer360\(idValue,tenantScope\)/);
  assert.match(source,/AND \(\$2::bigint\[\] IS NULL OR pop_id=ANY\(\$2::bigint\[\]\)\)/);
- assert.match(source,/resolveCustomer360\(req\.params\.id,req\.tenantScope\)/);
+ assert.match(source,/resolveCustomer360\(req\.tenantCustomer\?\.id\?\?req\.params\.id,req\.tenantScope\)/);
 });
 test('ownership middleware rejects mismatched route and body customer identifiers',()=>{
  const source=fs.readFileSync(path.join(root,'middleware/tenantScope.js'),'utf8');

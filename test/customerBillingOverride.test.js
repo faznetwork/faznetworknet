@@ -25,7 +25,7 @@ test("updateCustomer accepts past next_billing_date and preserves line under exp
       if(sql.startsWith("UPDATE customers SET"))return {rows:[{...baseCustomer(),expiration_date:"2020-02-29",billing_cycle:"custom_days",billing_duration_days:45,billing_expiry_override:true,status:"expired"}]};
       return {rows:[]};
     };
-    const req={params:{id:"42"},tenantScope:{global:true},body:{id:"42",username:"01712345678",billing_expiry_date:"2020-02-29",billing_cycle:"custom_days",billing_duration_days:"45",billing_expiry_override:true},ip:"test"};
+    const req={tenantId:1,params:{id:"42"},tenantScope:{global:true},body:{id:"42",username:"01712345678",billing_expiry_date:"2020-02-29",billing_cycle:"custom_days",billing_duration_days:"45",billing_expiry_override:true},ip:"test"};
     const res=responseRecorder();
     await customerController.updateCustomer(req,res);
     assert.equal(res.statusCode,200);
@@ -59,11 +59,11 @@ test("updateCustomer rejects invalid calendar dates and invalid custom durations
     let customerQueries=0;
     db.query=async(sql)=>{customerQueries++;if(sql.includes("SELECT * FROM customers WHERE (id::text=$1"))return {rows:[baseCustomer()]};return {rows:[]};};
     const invalidDate=responseRecorder();
-    await customerController.updateCustomer({params:{id:"42"},tenantScope:{global:true},body:{billing_expiry_date:"2026-02-31"}},invalidDate);
+    await customerController.updateCustomer({tenantId:1,params:{id:"42"},tenantScope:{global:true},body:{billing_expiry_date:"2026-02-31"}},invalidDate);
     assert.equal(invalidDate.statusCode,400);
     assert.match(invalidDate.body.message,/valid DD\/MM\/YYYY.*legacy YYYY-MM-DD/i);
     const invalidDuration=responseRecorder();
-    await customerController.updateCustomer({params:{id:"42"},tenantScope:{global:true},body:{billing_cycle:"custom_days",billing_duration_days:"0"}},invalidDuration);
+    await customerController.updateCustomer({tenantId:1,params:{id:"42"},tenantScope:{global:true},body:{billing_cycle:"custom_days",billing_duration_days:"0"}},invalidDuration);
     assert.equal(invalidDuration.statusCode,400);
     assert.match(invalidDuration.body.message,/between 1 and 3650/i);
     assert.equal(customerQueries,2);

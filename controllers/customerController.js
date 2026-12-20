@@ -15,7 +15,8 @@ const path=require("path");
 const multer=require("multer");
 const crypto = require("crypto");
 
-function churnTenantId(req){return Number(req?.tenantId||req?.tenant?.id||1)||1;}
+const {positiveId,requestTenantId}=require("../utils/customerIdentity");
+function churnTenantId(req){return requestTenantId(req);}
 function recordChurn(req,entry){return churnService.recordStatusHistorySafe(db.query.bind(db),{tenantId:churnTenantId(req),changedBy:getAdminId(req),...entry});}
 async function stampWinbackReactivation(customerId){
   if(!customerId)return;
@@ -138,7 +139,7 @@ function resolveCustomerRouterId(customer) {
 }
 
 async function getCustomerRouterService(target) {
-  const mikrotik = require("../services/mikrotikService");
+  const mikrotik = mikrotikService;
   let routerId = resolveCustomerRouterId(target);
   if (!routerId && target && target.pop_id != null) {
     const popId = Number(target.pop_id);
@@ -146,7 +147,8 @@ async function getCustomerRouterService(target) {
       const popRow = await db.query(
         "SELECT router_id FROM public.pops WHERE id=$1 LIMIT 1",
         [popId]
-      ).catch(() => ({ rows: [] }));
+      );
+      if(!popRow.rows?.length)throw Object.assign(new Error("Customer POP router assignment not found."),{statusCode:409});
       routerId = resolveCustomerRouterId(popRow.rows?.[0]);
     }
   }
@@ -399,7 +401,7 @@ function nextUnusedIp(ranges,used,exclude){
 async function maybeAutoAssignStaticIp(customer){
   try{
     const tenantContext=require("../services/tenantContext");
-    const tid=tenantContext.parseValidTenantId(customer?.tenantId??customer?.tenant_id??tenantContext.getCurrentTenantId());
+    const tid=tenantContext.parseValidTenantId(customer?.tenantId??customer?.tenant_id??tenantContext.getTenantStore()?.tenantId);
     if(!tid||!customer?.username||customer.remoteAddress)return null;
     const candidates=[];
     if(customer.poolName)candidates.push(String(customer.poolName).trim());
@@ -638,7 +640,7 @@ async function createCustomer(req, res) {
       let resellerWholesaleCharge = Number(packageDefinition.price || 0);
       if (isReseller) {
         const tenantContextMod = require("../services/tenantContext");
-        const pkgTenantId = tenantContextMod.parseValidTenantId(req.tenantId ?? tenantContextMod.getTenantContext()?.tenantId ?? tenantContextMod.getCurrentTenantId());
+        const pkgTenantId = tenantContextMod.parseValidTenantId(requestTenantId(req));
         const allowedPkgSvc = require("../services/resellerAllowedPackagesService");
         const pricing = await allowedPkgSvc.resolveResellerPppoePackagePricing(client.query.bind(client), {
           tenantId: pkgTenantId,
@@ -837,7 +839,7 @@ async function createCustomer(req, res) {
     // inside the transaction: post DR 2300 (prepaid) / DR 1100 (postpaid) and CR 4000
     // (NEVER DR 1000 Cash which would double-count cash alongside the reseller top-up).
     const tenantContext = require("../services/tenantContext");
-    const createTenantId = tenantContext.parseValidTenantId(req.tenantId ?? inserted.rows[0].tenant_id ?? tenantContext.getCurrentTenantId());
+    const createTenantId = tenantContext.parseValidTenantId(requestTenantId(req));
     if (isReseller && Number(creation.resellerWholesaleCharge || 0) > 0 && createTenantId) {
       const amount = Number(creation.resellerWholesaleCharge);
       const billingMode = String(creation.billing?.billingMode || "prepaid").toLowerCase() === "postpaid" ? "postpaid" : "prepaid";
@@ -1004,12 +1006,12 @@ async function syncPanelCustomersToMikroTik(req,res){
 }
 async function syncSingleCustomerToMikroTik(req,res){
   try{
-    const key=clean(req.params.id,100);
-    const found=await db.query(`SELECT c.id,c.router_id,c.username,c.password,c.profile,c.full_name,c.phone,c.router_mac,c.expiration_date,c.remarks,c.status,c.billing_expiry_override,c.fup_throttled,c.fup_active_profile,u.disabled AS router_disabled,u.caller_id AS stored_caller_id
+    const key=clean(req.tenantCustomer?.id??req.params.id,100);
+    const found=await db.query(`SELECT c.id,c.router_id,c.pop_id,c.username,c.password,c.profile,c.full_name,c.phone,c.router_mac,c.expiration_date,c.remarks,c.status,c.billing_expiry_override,c.fup_throttled,c.fup_active_profile,u.disabled AS router_disabled,u.caller_id AS stored_caller_id
       FROM customers c LEFT JOIN pppoe_users u ON LOWER(u.username)=LOWER(c.username)
-      WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1))
+      WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND (c.id::text=$1 OR $1 !~ '^[0-9]+$')
         AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[]))
-      LIMIT 1`,[key,tenantPopIds(req)]);
+      ORDER BY CASE WHEN c.id::text=$1 THEN 0 ELSE 1 END,c.id LIMIT 1`,[key,tenantPopIds(req)]);
     const row=found.rows[0];
     if(!row)return res.status(404).json({success:false,message:"Customer not found or is marked deleted."});
     const username=clean(row.username,100),password=clean(row.password,255),expiry=normalizeDate(row.expiration_date);
@@ -1258,7 +1260,7 @@ async function listCustomers(req,res){
 async function getCustomer(req, res) {
   try {
     const id = clean(req.params.id, 50);
-    const result = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id,tenantPopIds(req)]);
+    const result = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1", [id,tenantPopIds(req)]);
     if (!result.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
     const customer = result.rows[0];
     if (customer.pop_id != null) {
@@ -1501,7 +1503,7 @@ function walletErrorResponse(res,e){const status=WALLET_HTTP_STATUS[e?.code]||50
 // here are defense in depth so a bad request never reaches the ledger.
 async function getWallet(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const wallet=await walletService.getWallet(payload.customer.id);
     return res.json({success:true,wallet:{balance:Number(wallet.balance),currency:"BDT",history:wallet.history}});
@@ -1509,7 +1511,7 @@ async function getWallet(req,res){
 }
 async function adjustWallet(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const type=String(req.body?.type||"").trim();
     const amount=Number(req.body?.amount);
@@ -1528,7 +1530,7 @@ async function adjustWallet(req,res){
 // log is written here after commit. No admin UI page is built for this.
 async function approveTopupRequest(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const result=await walletService.approveTopupRequest({customerId:payload.customer.id,requestId:req.params.requestId,adminId:getAdminId(req)});
     await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"WALLET_TOPUP_APPROVE",details:{message:"Wallet top-up request approved: credited ৳"+Number(result.amount).toFixed(2)+" for TrxID "+result.trxId,amount:result.amount,trxId:result.trxId,method:result.method,channel:result.channel,balanceAfter:result.balanceAfter,ledgerId:result.ledgerId},ipAddress:getIpAddress(req)});
@@ -1537,7 +1539,7 @@ async function approveTopupRequest(req,res){
 }
 async function rejectTopupRequest(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const requestId=Number(String(req.params.requestId||"").trim());
     if(!Number.isFinite(requestId)||requestId<=0)return res.status(400).json({success:false,message:"A valid top-up request id is required."});
@@ -1557,7 +1559,7 @@ async function rejectTopupRequest(req,res){
 
 async function getAuditLogs(req,res){
   try{
-    const id=clean(req.params.id,50);
+    const id=clean(req.tenantCustomer?.id??req.params.id,50);
     const result=await db.query(`SELECT id,customer_id,admin_id,action,details,ip_address,created_at FROM audit_logs WHERE customer_id::text=$1 AND ($2::bigint[] IS NULL OR customer_id IN (SELECT id FROM customers WHERE pop_id=ANY($2::bigint[]))) ORDER BY created_at DESC LIMIT 30`,[id,tenantPopIds(req)]);
     return res.json({success:true,logs:result.rows});
   }catch(error){return errorResponse(res,error);}
@@ -1567,6 +1569,7 @@ async function markPaid(req,res){
   const username=clean(req.body?.username,100);
   if(!username)return res.status(400).json({success:false,message:"Username is required."});
   try{
+    churnTenantId(req);
     const customerResult=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[username,tenantPopIds(req)]);
     const pppoeResult=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
     const customer=customerResult.rows[0]||null,routerUser=pppoeResult.rows[0]||null;
@@ -1602,6 +1605,7 @@ async function renew(req,res){
   const username=clean(req.body?.username,100);
   if(!username)return res.status(400).json({success:false,message:"Username is required."});
   try{
+    churnTenantId(req);
     const customerResult=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
     const pppoeResult=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
     const customer=customerResult.rows[0]||null, routerUser=pppoeResult.rows[0]||null;
@@ -1645,10 +1649,11 @@ async function removeCustomer(req,res){
   let routerCleanup={terminatedSessions:0,removed:false};
 
   try{
+    churnTenantId(req);
     // Username is the durable join key across customers and pppoe_users.
     const customerResult=requestedUsername
       ? await db.query("SELECT id,username,status FROM customers WHERE LOWER(username)=LOWER($1) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[requestedUsername,tenantPopIds(req)])
-      : await db.query("SELECT id,username,status FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[target,tenantPopIds(req)]);
+      : await db.query("SELECT id,username,status FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[target,tenantPopIds(req)]);
     if(customerResult.rows.length){
       customerId=customerResult.rows[0].id;
       previousStatus=customerResult.rows[0].status||null;
@@ -1676,6 +1681,10 @@ async function removeCustomer(req,res){
     }
 
     if(!username)username=target;
+    if(customerId){
+      const ledger=await db.query("SELECT 1 FROM customer_wallet_transactions WHERE tenant_id=$1 AND customer_id=$2 LIMIT 1",[churnTenantId(req),customerId]);
+      if(ledger.rows.length)return res.status(409).json({success:false,message:"Customer has wallet history. Suspend or mark the account left instead of deleting it."});
+    }
 
     // RouterOS deletion must be confirmed (or the secret verified absent)
     // before removing the database record. On connection/API failure, preserve
@@ -1697,47 +1706,9 @@ async function removeCustomer(req,res){
     // PostgreSQL disappear with the customer row via ON DELETE CASCADE.
     let legacyIdentityPaths = [];
     await db.withTransaction(async(client)=>{
-      await client.query(
-        "DELETE FROM transactions WHERE LOWER(COALESCE(matched_username,''))=LOWER($1)",
-        [username]
-      );
-
-      if(customerId){
-        await client.query("DELETE FROM audit_logs WHERE customer_id=$1",[customerId]);
-      }else{
-        // No customer row is required for deletion, but remove any orphaned
-        // audit rows that can be associated by username when that schema exists.
-        const auditUsernameColumn=await client.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='audit_logs' AND column_name='username' LIMIT 1"
-        );
-        if(auditUsernameColumn.rows.length){
-          await client.query("DELETE FROM audit_logs WHERE LOWER(username)=LOWER($1)",[username]);
-        }
-      }
-
-      const invoiceTable=await client.query(
-        "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='invoices' LIMIT 1"
-      );
-      if(invoiceTable.rows.length&&customerId){
-        const invoiceCustomerColumn=await client.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='invoices' AND column_name='customer_id' LIMIT 1"
-        );
-        if(invoiceCustomerColumn.rows.length){
-          // P2-20: invoices is not in TENANT_SCOPED_TABLES, so the rewriter
-          // never scopes this delete. Bind it to the current tenant
-          // explicitly when the column exists; customerId is globally
-          // unique, so the unfiltered form stays as the legacy fallback.
-          const invoiceTenantColumn=await client.query(
-            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='invoices' AND column_name='tenant_id' LIMIT 1"
-          );
-          if(invoiceTenantColumn.rows.length){
-            await client.query("DELETE FROM invoices WHERE customer_id=$1 AND tenant_id=$2",[customerId,Number(req.tenantId||req.tenant?.id||1)]);
-          }else{
-            await client.query("DELETE FROM invoices WHERE customer_id=$1",[customerId]);
-          }
-        }
-      }
-
+      // Financial and support history is retained. Invoices and audit rows
+      // use ON DELETE SET NULL; never delete their history or invoice lines.
+      // The tenant was validated before any router or database mutation.
       if(customerId){
         // Usage rows are keyed by customer_id, which is NOT NULL. The live
         // database still carries ON DELETE SET NULL on these FKs (schema.sql
@@ -1780,8 +1751,8 @@ async function removeCustomer(req,res){
     return errorResponse(res,error);
   }
 }
-async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenantId:req.tenantId,username:req.body?.username||req.params.id,profile:req.body?.profile||req.body?.packageName});}catch(_){}
-  const body=req.body||{},id=clean(req.params.id||body.id||body.username,100);
+async function updateCustomer(req,res){try{churnTenantId(req);}catch(error){return errorResponse(res,error);}
+  const body=req.body||{},id=clean(req.tenantCustomer?.id??(req.params.id||body.id||body.username),100);
   const role=req.auth?.role;
   const isReseller=role==='reseller';
   const hasPopAssignment=Object.prototype.hasOwnProperty.call(body,'pop_id');
@@ -1802,7 +1773,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
     }else{
       // Keep backwards compatibility for other panel screens that still submit
       // a database ID rather than the PPPoE username.
-      current=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[id,tenantPopIds(req)]);
+      current=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[id,tenantPopIds(req)]);
     }
     // Online Customer rows may exist only in MikroTik. When an admin edits one,
     // import its edited identity into billing first instead of returning 404 or
@@ -1924,7 +1895,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
         const parsedZone=parseRequestedPopId(rawZone);
         if(parsedZone?.invalid||parsedZone===null)return res.status(400).json({success:false,message:"A valid positive integer Zone ID is required."});
         const tenantContext=require("../services/tenantContext");
-        const effectiveTenantId=tenantContext.parseValidTenantId(req.tenantId??row.tenant_id??tenantContext.getCurrentTenantId());
+        const effectiveTenantId=tenantContext.parseValidTenantId(churnTenantId(req));
         if(!effectiveTenantId)return res.status(403).json({success:false,message:"Tenant context is required."});
         const zRes=await db.query("SELECT id,name FROM public.zones WHERE id=$1 AND tenant_id=$2 LIMIT 1",[parsedZone,effectiveTenantId]);
         if(!zRes.rows.length)return res.status(400).json({success:false,message:"Selected Zone / Area does not exist."});
@@ -1945,7 +1916,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
         const parsedSz=parseRequestedPopId(rawSz);
         if(parsedSz?.invalid||parsedSz===null)return res.status(400).json({success:false,message:"A valid positive integer Sub-Zone ID is required."});
         const tenantContext=require("../services/tenantContext");
-        const effectiveTenantId=tenantContext.parseValidTenantId(req.tenantId??row.tenant_id??tenantContext.getCurrentTenantId());
+        const effectiveTenantId=tenantContext.parseValidTenantId(churnTenantId(req));
         if(!effectiveTenantId)return res.status(403).json({success:false,message:"Tenant context is required."});
         const szRes=await db.query("SELECT id,name FROM public.sub_zones WHERE id=$1 AND zone_id=$2 AND tenant_id=$3 LIMIT 1",[parsedSz,nextZoneId,effectiveTenantId]);
         if(!szRes.rows.length)return res.status(400).json({success:false,message:"Selected Sub-Zone does not belong to the selected Zone."});
@@ -2078,6 +2049,8 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
       routerSyncWarning="Saved in panel, but MikroTik sync failed: "+(routerError.message||"router unreachable")+". Use Sync to MikroTik to retry.";
       console.warn("[CUSTOMER UPDATE] Router sync warning:",routerError.message);
     }
+    // Auto-assignment is best-effort only after a validated edit was persisted.
+    if(packageChanged&&!remoteAddress)await maybeAutoAssignStaticIp({...row,tenantId:churnTenantId(req),username,profile:effectiveRouterProfile,remoteAddress});
     await recordChurn(req,{customerId:row.id,username,oldStatus:row.status,newStatus:nextStatus,reason:nextStatus==="left"?leftReason:null,note:nextStatus==="left"?leftNote:null});
     if(hasPopAssignment&&Number(row.pop_id)!==Number(nextPopId)){
       await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:"POP_REASSIGN",details:{message:"Customer POP assignment changed by administrator.",previousPopId:row.pop_id,nextPopId,actorRole:role},ipAddress:getIpAddress(req)});
@@ -2096,7 +2069,7 @@ async function updateCustomer(req,res){ try{await maybeAutoAssignStaticIp({tenan
 async function resolveCustomer360(idValue,tenantScope){
   const key=clean(idValue,100);
   const popIds=tenantScope?.global ? null : (tenantScope?.popIds || []);
-  const customerResult=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[key,popIds]);
+  const customerResult=await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[key,popIds]);
   const customer=customerResult.rows[0]||null;
   if(!customer)return null;
   const username=clean(customer.username,100);
@@ -2155,7 +2128,7 @@ async function resolveCustomer360(idValue,tenantScope){
   try{wallet={balance:Number(customer.wallet_balance||0),currency:"BDT",history:await walletService.getHistory(customer.id,50)};}catch(walletError){console.warn("[Customer 360] Wallet history lookup failed:",walletError.message);}
   const liveStatus=session?"online":"offline";
   return {
-    customer:{id:customer.id,tenant_id:customer.tenant_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
+    customer:{id:customer.id,tenant_id:customer.tenant_id,pop_id:customer.pop_id,router_id:resolveCustomerRouterId(customer),routerStatus,name:clean(customer.full_name,200),fullName:clean(customer.full_name,200),phone:formattedPhone,rawPhone:clean(customer.phone,40),email:clean(customer.email,254),whatsapp_phone:clean(customer.whatsapp_phone,40),telegram_link:clean(customer.telegram_link,255),facebook_link:clean(customer.facebook_link,500),alternativePhone:clean(customer.alternative_phone,40),nid:clean(customer.nid,100),photo_url:clean(customer.photo_url,500)||null,nid_front_url:clean(customer.nid_front_url,500)||null,nid_back_url:clean(customer.nid_back_url,500)||null,phone_verified_at:customer.phone_verified_at||null,email_verified_at:customer.email_verified_at||null,verified:Boolean(customer.phone_verified_at),installationAddress:clean(customer.installation_address,1000),areaZone:clean(customer.area_zone,150),zone_id:customer.zone_id??null,sub_zone_id:customer.sub_zone_id??null,subZone:clean(customer.sub_zone,150),connectionDate:customer.connection_date,username,packageName:clean(customer.package_name||secret?.profile,120),profile:clean(customer.profile||secret?.profile,120),expirationDate:expiration||null,status,disabled,splitterBox:clean(customer.distribution_box||customer.fiber_box,150),routerMac:clean(customer.router_mac,100),fiberCore:clean(customer.fiber_drop_core,80),fiberDropCore:clean(customer.fiber_drop_core,80),onuSerial:clean(customer.onu_serial,150),remarks:clean(customer.remarks,1000),password:clean(secret?.password||customer.password,255),remoteAddress:clean(secret?.remote_address||customer.remote_address,100),poolName:clean(packageDef?.poolName,100),billingCycle:clean(customer.billing_cycle||"monthly",30),billingDurationDays:customer.billing_duration_days==null?null:Number(customer.billing_duration_days),billingExpiryOverride:Boolean(customer.billing_expiry_override),billingStatus:clean(customer.billing_status||"unpaid",30),lastDisconnectReason:clean(customer.last_disconnect_reason,255),routerRemotePort:customer.router_remote_port==null?null:Number(customer.router_remote_port),routerRemoteProtocol:clean(customer.router_remote_protocol,10).toLowerCase()||"http",routerBrand:clean(customer.router_brand,80),leftAt:customer.left_at||null,leftReason:customer.left_reason||null,leftNote:customer.left_note||null,remainingDays,billing_status:billing.status,billing_badge_class:billing.badgeClass,badgeClass:billing.badgeClass,billing_label:billing.label,days_left:billing.daysLeft,latitude:customer.latitude==null?null:Number(customer.latitude),longitude:customer.longitude==null?null:Number(customer.longitude),location_url:clean(customer.location_url,1000)||null},
     live:{status:liveStatus,isLive:Boolean(session),online:Boolean(session),router_status:routerStatus,ip:clean(session?.address||"",100),mac:clean(session?.callerId||storedMac,100),routerMac:clean(session?.callerId||storedMac||customer.router_mac,100),uptime:clean(session?.uptime||"",100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},lastDisconnectReason:clean(customer.last_disconnect_reason,255),receivedAt:session?.receivedAt||null,lastSeenAt:session?.receivedAt||customer.last_seen_at||null},
     macLock,
     package:packageDef?{...packageDef,price:Number(packageDef.price||0),durationMonths:Number(packageDef.durationMonths||1),rateLimit:clean(packageDef.rateLimit,100)}:{name:clean(customer.package_name,120),profileName:clean(customer.profile,120),price:Number(customer.monthly_bill||0),durationMonths:1,rateLimit:"",poolName:""},
@@ -2164,7 +2137,7 @@ async function resolveCustomer360(idValue,tenantScope){
     wallet
   };
 }
-async function getCustomerProfileById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
+async function getCustomerProfileById(req,res){try{const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});return res.json({success:true,...payload});}catch(error){console.warn("[Customer 360] Snapshot/profile lookup failed:",error.message);return errorResponse(res,error);}}
 async function getCustomerLiveSession(req,res){
   const offlineLive=(mac="",reason="",sync="offline",routerStatus="unreachable",lastSeenAt=null)=>({
     status:"offline",isLive:false,online:false,router_status:routerStatus,ip:"",mac:clean(mac,100),uptime:"",lastSeenAt:lastSeenAt||null,
@@ -2173,8 +2146,8 @@ async function getCustomerLiveSession(req,res){
     ...(reason?{diagnostic:reason}: {})
   });
   try{
-    const key=clean(req.params.id,100);
-    const result=await db.query("SELECT id,username,router_id,last_seen_at FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+    const key=clean(req.tenantCustomer?.id??req.params.id,100);
+    const result=await db.query("SELECT id,username,router_id,last_seen_at FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
     const q=await db.query("SELECT caller_id FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[customer.username]);
@@ -2218,7 +2191,7 @@ async function getCustomerLiveSession(req,res){
       livePoolName=null;
     }
     const bytesIn=String(session.bytesIn??session.bytes_in??0),bytesOut=String(session.bytesOut??session.bytes_out??0);
-    return res.json({success:true,live:{status:"online",isLive:true,online:true,router_status:proberResult.routerStatus,ip:liveIp,mac:clean(session.callerId||session.caller_id||storedMac,100),poolName:livePoolName,uptime:clean(session.uptime,100),bytesIn,bytesOut,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},service:clean(session.service,50),receivedAt:session.receivedAt||new Date().toISOString(),checkedAt:new Date().toISOString(),stale:fromCache,live_sync:fromCache?"cached":"ok",source:"target-router-active-list"},liveStatusAvailable:true,statusSource:"target-router-active-list"});
+    return res.json({success:true,live:{status:"online",isLive:true,online:true,router_status:proberResult.routerStatus,ip:liveIp,mac:clean(session.callerId||session.caller_id,100),poolName:livePoolName,uptime:clean(session.uptime,100),bytesIn,bytesOut,download:session.download??null,upload:session.upload??null,traffic:{bytesIn:Number(bytesIn)||0,bytesOut:Number(bytesOut)||0},service:clean(session.service,50),receivedAt:session.receivedAt||new Date().toISOString(),checkedAt:new Date().toISOString(),stale:fromCache,live_sync:fromCache?"cached":"ok",source:"target-router-active-list"},liveStatusAvailable:true,statusSource:"target-router-active-list"});
   }catch(error){
     console.error("[Customer 360 live status] Database/handler error:",error.message);
     return res.status(500).json({success:false,message:"Unable to determine live customer status.",code:"CUSTOMER_LIVE_STATUS_DATABASE_ERROR"});
@@ -2228,8 +2201,8 @@ async function getCustomerLiveSession(req,res){
 const customerUsageService=require("../services/customerUsageService");
 async function getCustomerUsageRecords(req,res){
   try{
-    const key=clean(req.params.id,100);
-    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_baseline_bytes,c.fup_baseline_cycle_start,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
+    const key=clean(req.tenantCustomer?.id??req.params.id,100);
+    const result=await db.query("SELECT c.id,c.username,c.expiration_date,c.billing_cycle,c.billing_duration_days,c.connection_date,c.last_paid_at,pay.last_payment_date,c.fup_throttled,c.fup_throttled_at,c.fup_cycle_bytes,c.fup_baseline_bytes,c.fup_baseline_cycle_start,c.fup_override_mode,c.fup_custom_cap_bytes,c.fup_custom_rate_limit,c.fup_custom_throttle_profile,c.fup_custom_reset_mode,c.fup_custom_action_mode,c.fup_manual_forced,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode FROM customers c LEFT JOIN LATERAL (SELECT pk.fup_enabled,pk.fup_cap_bytes,pk.fup_rate_limit,pk.fup_throttle_profile,pk.fup_reset_mode,pk.fup_warn_percent,pk.fup_action_mode FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE LEFT JOIN LATERAL (SELECT (t.created_at AT TIME ZONE 'Asia/Dhaka')::date AS last_payment_date FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND t.status IN ('PAID','processed') AND t.used=TRUE AND COALESCE(t.service_type,'pppoe')='pppoe' AND COALESCE(t.claim_flow,'') NOT IN ('wallet','hotspot','force_hotspot','saas') AND t.amount>0 ORDER BY t.created_at DESC LIMIT 1) pay ON TRUE WHERE (c.id::text=$1 OR LOWER(c.username)=LOWER($1)) AND (c.id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN c.id::text=$1 THEN 0 ELSE 1 END,c.id LIMIT 1",[key,tenantPopIds(req)]);
     const customer=result.rows[0];
     if(!customer)return res.status(404).json({success:false,message:"Customer not found."});
     // Shared with Customer Self-Care (services/customerUsageService.js):
@@ -2245,10 +2218,12 @@ async function kickActiveUserByUsername(req,res){
   const username=clean(req.body?.username,100);
   if(!username)return res.status(400).json({success:false,message:'Username is required.'});
   try{
-    const result=await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
+    const found=await db.query("SELECT id,router_id FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
+    const row=found.rows[0]||null;
+    if(!row)return res.status(404).json({success:false,message:"Customer not found."});
+    const routerService=await getCustomerRouterService(row);
+    const result=await routerService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
     if(result.kicked){
-      const found=await db.query("SELECT id,router_id FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
-      const row=found.rows[0]||null;
       console.info("[CUSTOMER KICK] "+username+" kicked by "+getAdminId(req)+" sessions="+(result.count||0));
       await logAuditAction({customerId:row?.id||null,adminId:getAdminId(req),action:"KICK",details:{message:"Customer PPPoE session force-disconnected from target MikroTik",username,routerId:row?resolveCustomerRouterId(row):"",sessions:result.count||0},ipAddress:getIpAddress(req)});
     }
@@ -2258,7 +2233,7 @@ async function kickActiveUserByUsername(req,res){
     return res.status(503).json({success:false,message:error.message||'Unable to disconnect active session.'});
   }
 }
-async function kickCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const routerService=await getCustomerRouterService(payload.customer);const result=await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);if(result.kicked){await db.query("UPDATE customers SET last_disconnect_reason=$1,updated_at=NOW() WHERE id=$2",["Manual kick by admin",payload.customer.id]);await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"KICK",details:{message:"Customer PPPoE session force-disconnected from target MikroTik",username:payload.customer.username,routerId:resolveCustomerRouterId(payload.customer),sessions:result.count||0},ipAddress:getIpAddress(req)});}return res.json({success:true,...result});}catch(error){return errorResponse(res,error);}}
+async function kickCustomerById(req,res){try{const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const routerService=await getCustomerRouterService(payload.customer);const result=await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);if(result.kicked){await db.query("UPDATE customers SET last_disconnect_reason=$1,updated_at=NOW() WHERE id=$2",["Manual kick by admin",payload.customer.id]);await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"KICK",details:{message:"Customer PPPoE session force-disconnected from target MikroTik",username:payload.customer.username,routerId:resolveCustomerRouterId(payload.customer),sessions:result.count||0},ipAddress:getIpAddress(req)});}return res.json({success:true,...result});}catch(error){return errorResponse(res,error);}}
 // MAC lock = the PPPoE secret's RouterOS caller-id. Locking binds the line to
 // one router MAC; unlocking clears it so a changed router can dial in.
 // The panel is the source of truth for the lock: both handlers write the
@@ -2270,9 +2245,10 @@ async function kickCustomerById(req,res){try{const payload=await resolveCustomer
 // never disagree silently.
 async function lockCustomerMac(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const username=clean(payload.customer.username,100);
+    const targetRouter=payload.customer.router_id||payload.customer.pop_id?await getCustomerRouterService(payload.customer):mikrotikService;
     const suppliedMac=normalizeMacAddress(req.body?.mac);
     if(req.body?.mac!==undefined&&req.body?.mac!==null&&String(req.body.mac).trim()!==""&&!suppliedMac)
       return res.status(400).json({success:false,message:"Invalid MAC address. Use AA:BB:CC:DD:EE:FF."});
@@ -2281,7 +2257,7 @@ async function lockCustomerMac(req,res){
     // router change the stored MAC is the OLD router.
     let sessionMac="";
     try{
-      const liveResult=await withTimeout(()=>mikrotikService.getActiveSessionsSafe(undefined,{maxAttempts:1,operationTimeoutMs:30000,handshakeTimeoutMs:30000,preflightTimeoutMs:30000}),30000);
+      const liveResult=await withTimeout(()=>targetRouter.getActiveSessionsSafe(undefined,{maxAttempts:1,operationTimeoutMs:30000,handshakeTimeoutMs:30000,preflightTimeoutMs:30000}),30000);
       if(liveResult&&!["timeout","unavailable"].includes(liveResult.live_sync)&&Array.isArray(liveResult.sessions)){
         const session=findActiveSession(liveResult.sessions,username);
         sessionMac=normalizeMacAddress(session?.callerId)||"";
@@ -2289,19 +2265,19 @@ async function lockCustomerMac(req,res){
     }catch(liveError){console.warn("[CUSTOMER MAC LOCK] Live session lookup failed:",liveError.message);}
     const targetMac=suppliedMac||sessionMac;
     if(!targetMac)return res.status(400).json({success:false,message:"Customer is offline and no MAC address was provided. Connect the new router first, or provide the MAC address to lock (AA:BB:CC:DD:EE:FF)."});
-    const secret=await withTimeout(()=>mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
+    const secret=await withTimeout(()=>targetRouter.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
     if(!secret)return res.status(404).json({success:false,message:'PPPoE secret "'+username+'" was not found on MikroTik.'});
     const previousMac=normalizeMacAddress(secret.callerId)||"";
     if(previousMac===targetMac)return res.json({success:true,locked:true,lockedMac:targetMac,liveMac:sessionMac,alreadyLocked:true,message:"MAC is already locked to "+targetMac+"."});
-    await mikrotikService.setSecretCallerId(username,targetMac,SLOW_ROUTER_TIMEOUTS);
-    const verified=await withTimeout(()=>mikrotikService.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
+    await targetRouter.setSecretCallerId(username,targetMac,SLOW_ROUTER_TIMEOUTS);
+    const verified=await withTimeout(()=>targetRouter.getPppoeSecret(username,SLOW_ROUTER_TIMEOUTS),30000);
     if(normalizeMacAddress(verified?.callerId)!==targetMac)return res.status(502).json({success:false,message:"MikroTik did not confirm the MAC lock. No panel record was changed."});
     // If the line is online from a different MAC, drop that session so the
     // new router re-dials and binds to the locked MAC. A failed kick never
     // fails the lock itself: new dials are already bound.
     let sessionDisconnected=false;
     if(sessionMac&&sessionMac!==targetMac){
-      try{const kick=await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);sessionDisconnected=Boolean(kick?.kicked);}catch(kickError){console.warn("[CUSTOMER MAC LOCK] Session disconnect warning:",kickError.message);}
+      try{const kick=await targetRouter.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);sessionDisconnected=Boolean(kick?.kicked);}catch(kickError){console.warn("[CUSTOMER MAC LOCK] Session disconnect warning:",kickError.message);}
     }
     try{
       await db.query("UPDATE customers SET router_mac=$1,updated_at=NOW() WHERE id=$2",[targetMac,payload.customer.id]);
@@ -2321,18 +2297,19 @@ async function lockCustomerMac(req,res){
 // never a copy of it. The panel is only changed after the router profile
 // change succeeds. Returns {plan, effective, expired, sessionDisconnected}.
 async function applyPackageChange(payload, plan) {
+  const targetRouter=payload.customer.router_id||payload.customer.pop_id?await getCustomerRouterService(payload.customer):mikrotikService;
   const expired = payload.customer.expirationDate && dateStatus(payload.customer.expirationDate) === "expired";
   const effective = expired ? clean(process.env.EXPIRED_PROFILE_NAME || "EXPIRED-PROFILE", 100) : clean(plan.profile_name || plan.plan_name, 120);
 
   // Standard package changes MUST update only the PPP profile.
   // MikroTik assigns the IP from the selected /ppp/profile pool.
   // Never send remote-address from this endpoint.
-  await mikrotikService.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS);
+  await targetRouter.changeSecretProfile(payload.customer.username,effective,SLOW_ROUTER_TIMEOUTS);
 
   // Force an immediate PPPoE reconnect so the new profile/pool takes effect.
   let disconnected = false;
   try {
-    const kickResult = await mikrotikService.kickActiveUser(payload.customer.username, SLOW_ROUTER_TIMEOUTS);
+    const kickResult = await targetRouter.kickActiveUser(payload.customer.username, SLOW_ROUTER_TIMEOUTS);
     disconnected = Boolean(kickResult?.kicked);
   } catch (kickError) {
     console.warn("[CUSTOMER PACKAGE] Active session disconnect warning:", kickError.message);
@@ -2358,14 +2335,15 @@ async function applyPackageChange(payload, plan) {
 // {previousMac, alreadyUnlocked}. Throws with statusCode on failure so
 // the caller maps it to the right HTTP status.
 async function applyMacUnlock(payload, adminId) {
+  const targetRouter=payload.customer.router_id||payload.customer.pop_id?await getCustomerRouterService(payload.customer):mikrotikService;
   const username = clean(payload.customer.username, 100);
-  const secret = await withTimeout(() => mikrotikService.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
+  const secret = await withTimeout(() => targetRouter.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
   if (!secret) throw Object.assign(new Error('PPPoE secret "' + username + '" was not found on MikroTik.'), { statusCode: 404 });
   const previousMac = normalizeMacAddress(secret.callerId) || "";
   const storedMac = normalizeMacAddress(payload.macLock?.storedMac) || "";
   if (!previousMac && !storedMac) return { previousMac: "", alreadyUnlocked: true };
-  await mikrotikService.setSecretCallerId(username,"",SLOW_ROUTER_TIMEOUTS);
-  const verified = await withTimeout(() => mikrotikService.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
+  await targetRouter.setSecretCallerId(username,"",SLOW_ROUTER_TIMEOUTS);
+  const verified = await withTimeout(() => targetRouter.getPppoeSecret(username, SLOW_ROUTER_TIMEOUTS), 30000);
   if (normalizeMacAddress(verified?.callerId)) throw Object.assign(new Error("MikroTik did not confirm the MAC unlock. No panel record was changed."), { statusCode: 502 });
   try {
     await db.query("UPDATE customers SET router_mac=NULL,updated_at=NOW() WHERE id=$1", [payload.customer.id]);
@@ -2379,7 +2357,7 @@ async function applyMacUnlock(payload, adminId) {
 }
 async function unlockCustomerMac(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const username=clean(payload.customer.username,100);
     const result=await applyMacUnlock(payload,getAdminId(req));
@@ -2388,8 +2366,8 @@ async function unlockCustomerMac(req,res){
     return res.json({success:true,locked:false,lockedMac:"",previousMac:result.previousMac||null,message:"MAC lock removed. The customer can now connect from a new router — lock it again once the new router is online."});
   }catch(error){return errorResponse(res,error);}
 }
-async function toggleCustomerStatus(req,res){try{const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1::text,left_at=CASE WHEN $1::text='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1::text='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1::text='active' THEN NULL ELSE left_note END,fup_throttled=CASE WHEN $3::boolean THEN FALSE ELSE fup_throttled END,fup_throttled_at=CASE WHEN $3::boolean THEN NULL ELSE fup_throttled_at END,fup_active_profile=CASE WHEN $3::boolean THEN NULL ELSE fup_active_profile END,fup_warned_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warned_at END,fup_warn_only_sent_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warn_only_sent_at END,fup_manual_forced=CASE WHEN $3::boolean THEN FALSE ELSE fup_manual_forced END,fup_cycle_bytes=CASE WHEN $3::boolean THEN 0 ELSE fup_cycle_bytes END,fup_cycle_start=CASE WHEN $3::boolean THEN NULL ELSE fup_cycle_start END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id,!suspend]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
-async function renewCustomerById(req,res){try{const payload=await resolveCustomer360(req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays,payload.package?.durationMonths ?? 1);
+async function toggleCustomerStatus(req,res){try{churnTenantId(req);const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1::text,left_at=CASE WHEN $1::text='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1::text='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1::text='active' THEN NULL ELSE left_note END,fup_throttled=CASE WHEN $3::boolean THEN FALSE ELSE fup_throttled END,fup_throttled_at=CASE WHEN $3::boolean THEN NULL ELSE fup_throttled_at END,fup_active_profile=CASE WHEN $3::boolean THEN NULL ELSE fup_active_profile END,fup_warned_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warned_at END,fup_warn_only_sent_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warn_only_sent_at END,fup_manual_forced=CASE WHEN $3::boolean THEN FALSE ELSE fup_manual_forced END,fup_cycle_bytes=CASE WHEN $3::boolean THEN 0 ELSE fup_cycle_bytes END,fup_cycle_start=CASE WHEN $3::boolean THEN NULL ELSE fup_cycle_start END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id,!suspend]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
+async function renewCustomerById(req,res){try{churnTenantId(req);const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays,payload.package?.durationMonths ?? 1);
     // Always restore the configured package profile, never EXPIRED.
     const activeProfile=clean(payload.package?.profileName||payload.customer.profile,100);
     if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
@@ -2415,7 +2393,7 @@ async function renewCustomerById(req,res){try{const payload=await resolveCustome
     return res.json({success:true,newExpDate,trxId,amount,method,message:"Payment recorded and customer renewed. Notification delivery is tracked separately."});}catch(error){return errorResponse(res,error);}}
 async function changeCustomerPackage(req,res){
   try{
-    const payload=await resolveCustomer360(req.params.id,req.tenantScope);
+    const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);
     if(!payload)return res.status(404).json({success:false,message:"Customer not found."});
     const packageId=clean(req.body?.packageId,50);
     const p=await db.query("SELECT id,plan_name,profile_name,pool_name,price,duration_months,rate_limit,remote_address FROM packages WHERE id::text=$1 LIMIT 1",[packageId]);
@@ -2489,21 +2467,23 @@ async function listPackageChangeRequests(req, res) {
   try {
     const status = String(req.query?.status || "pending").trim().toLowerCase();
     if (!["pending", "approved", "rejected", "all"].includes(status)) return res.status(400).json({ success: false, message: "status must be pending, approved, rejected or all." });
-    const customerId = String(req.query?.customer_id || "").trim();
+    const tenantId = requestTenantId(req);
+    const customerId = positiveId(req.query?.customer_id);
+    if(req.query?.customer_id!==undefined && !customerId)return res.status(400).json({success:false,message:"Invalid customer_id."});
     const result = await db.query(
       "SELECT r.id,r.customer_id,r.current_package_id,r.requested_package_id,r.note,r.status,r.admin_note,r.reviewed_by,r.created_at,r.updated_at,r.reviewed_at," +
       "c.username,c.full_name,c.phone," +
       "cp.plan_name AS current_plan_name,cp.price AS current_price," +
       "rp.plan_name AS requested_plan_name,rp.price AS requested_price,rp.rate_limit AS requested_rate_limit " +
       "FROM package_change_requests r " +
-      "LEFT JOIN customers c ON c.id=r.customer_id " +
-      "LEFT JOIN packages cp ON cp.id=r.current_package_id " +
-      "LEFT JOIN packages rp ON rp.id=r.requested_package_id " +
+      "LEFT JOIN customers c ON c.id=r.customer_id AND c.tenant_id=r.tenant_id " +
+      "LEFT JOIN packages cp ON cp.id=r.current_package_id AND cp.tenant_id=r.tenant_id " +
+      "LEFT JOIN packages rp ON rp.id=r.requested_package_id AND rp.tenant_id=r.tenant_id " +
       "WHERE ($1::text='all' OR r.status=$1::text) " +
-      "AND ($2::text='' OR r.customer_id::text=$2) " +
+      "AND ($2::bigint IS NULL OR r.customer_id=$2) AND r.tenant_id=$4 " +
       "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
       "ORDER BY r.created_at DESC LIMIT 100",
-      [status, customerId, tenantPopIds(req)]
+      [status, customerId, tenantPopIds(req), tenantId]
     );
     return res.json({ success: true, requests: result.rows });
   } catch (error) { return errorResponse(res, error); }
@@ -2613,17 +2593,19 @@ async function listMacResetRequests(req, res) {
   try {
     const status = String(req.query?.status || "pending").trim().toLowerCase();
     if (!["pending", "approved", "rejected", "all"].includes(status)) return res.status(400).json({ success: false, message: "status must be pending, approved, rejected or all." });
-    const customerId = String(req.query?.customer_id || "").trim();
+    const tenantId = requestTenantId(req);
+    const customerId = positiveId(req.query?.customer_id);
+    if(req.query?.customer_id!==undefined && !customerId)return res.status(400).json({success:false,message:"Invalid customer_id."});
     const result = await db.query(
       "SELECT r.id,r.customer_id,r.note,r.status,r.admin_note,r.reviewed_by,r.created_at,r.updated_at,r.reviewed_at," +
       "c.username,c.full_name,c.phone,c.router_mac " +
       "FROM mac_reset_requests r " +
-      "LEFT JOIN customers c ON c.id=r.customer_id " +
+      "LEFT JOIN customers c ON c.id=r.customer_id AND c.tenant_id=r.tenant_id " +
       "WHERE ($1::text='all' OR r.status=$1::text) " +
-      "AND ($2::text='' OR r.customer_id::text=$2) " +
+      "AND ($2::bigint IS NULL OR r.customer_id=$2) AND r.tenant_id=$4 " +
       "AND ($3::bigint[] IS NULL OR c.pop_id=ANY($3::bigint[])) " +
       "ORDER BY r.created_at DESC LIMIT 100",
-      [status, customerId, tenantPopIds(req)]
+      [status, customerId, tenantPopIds(req), tenantId]
     );
     return res.json({ success: true, requests: result.rows });
   } catch (error) { return errorResponse(res, error); }
@@ -2971,8 +2953,8 @@ async function completeCustomerVerification(req, res) {
       return res.status(400).json({ success: false, message: "Choose WhatsApp or email verification." });
     }
     if (!token) return res.status(400).json({ success: false, message: "Verification token is required." });
-    const id = clean(req.params.id, 100);
-    const found = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    const id = clean(req.tenantCustomer?.id??req.params.id, 100);
+    const found = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1", [id, tenantPopIds(req)]);
     const row = found.rows[0] || null;
     if (!row) return res.status(404).json({ success: false, message: "Customer not found." });
     const target = channel === "whatsapp" ? normalizeVerificationPhone(row.phone) : normalizeVerificationEmail(row.email);
@@ -3025,10 +3007,10 @@ function identityPhotoUploadError(err, _req, res, next) {
 }
 
 async function uploadIdentityPhotos(req, res) {
-  const id = clean(req.params.id, 100);
+  const id = clean(req.tenantCustomer?.id??req.params.id, 100);
   if (!id) return res.status(400).json({ success: false, message: "Customer ID or username is required." });
   try {
-    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1", [id, tenantPopIds(req)]);
     if (!current.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
     const row = current.rows[0];
     const files = req.files || {};
@@ -3089,12 +3071,12 @@ async function uploadIdentityPhotos(req, res) {
 // survives redeploys and restarts; a replaced photo keeps the same URL
 // and is therefore served with no-cache (the bytes are re-read).
 async function getCustomerMedia(req, res) {
-  const id = clean(req.params.id, 100);
+  const id = clean(req.tenantCustomer?.id??req.params.id, 100);
   const slot = String(req.params.slot || "");
   if (!id) return res.status(400).json({ success: false, message: "Customer ID or username is required." });
   if (!IDENTITY_MEDIA_SLOTS.includes(slot)) return res.status(404).json({ success: false, message: "Unknown media slot." });
   try {
-    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1", [id, tenantPopIds(req)]);
+    const current = await db.query("SELECT * FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1", [id, tenantPopIds(req)]);
     if (!current.rows.length) return res.status(404).json({ success: false, message: "Customer not found." });
     const media = await db.query("SELECT mime, data, size_bytes FROM customer_identity_media WHERE customer_id=$1 AND slot=$2 LIMIT 1", [current.rows[0].id, slot]);
     const mediaRow = media.rows[0] || null;
@@ -3109,15 +3091,11 @@ async function getCustomerMedia(req, res) {
 }
 
 
-async function loadCustomerForInvoice(idOrUsername, tenantId) {
+async function loadCustomerForInvoice(idOrUsername, tenantId, { byUsername = false } = {}) {
   const raw = String(idOrUsername || '').trim();
   if (!raw) return null;
-  // Canonical id-or-username lookup (same as getCustomer / resolveCustomer360).
-  // A numeric customer code (e.g. "10003") is a PPPoE username, NOT the
-  // internal id - the old numeric branch queried WHERE id=10003 and returned
-  // "Customer not found" for almost every customer. LEFT JOINs only: a
-  // customer without a matching package row or router must still resolve
-  // and generate a PDF.
+  // Numeric paths select a database ID. Explicit username callers opt in to
+  // username-only matching; a numeric PPPoE username cannot select another ID.
   // tenantId (when given, e.g. from a signed public-invoice token) is an
   // explicit filter on top of ALS scoping: a token for another tenant can
   // never load this tenant's customer.
@@ -3132,8 +3110,8 @@ async function loadCustomerForInvoice(idOrUsername, tenantId) {
        FROM customers c
        LEFT JOIN packages p ON LOWER(p.plan_name) = LOWER(c.package_name)
        LEFT JOIN router_devices r ON r.id::text = c.router_id
-      WHERE (c.id::text = $1 OR LOWER(c.username) = LOWER($1))${tenantFilter}
-      LIMIT 1`,
+      WHERE ${byUsername ? 'LOWER(c.username) = LOWER($1)' : "(c.id::text = $1 OR LOWER(c.username) = LOWER($1)) AND (c.id::text=$1 OR $1 !~ '^[0-9]+$')"}${tenantFilter}
+      ORDER BY CASE WHEN c.id::text=$1 THEN 0 ELSE 1 END,c.id LIMIT 1`,
     params
   );
   const row = res.rows?.[0] || null;
@@ -3209,7 +3187,7 @@ async function ensurePersistentInvoice(customer, payment, tenantId) {
 
 async function downloadInvoicePdf(req, res) {
   try {
-    const customer = await loadCustomerForInvoice(req.params.id);
+    const customer = await loadCustomerForInvoice(req.tenantCustomer?.id ?? req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
     const pdfBranding = require('../services/pdfBranding');
     const invoicePdfService = require('../services/invoicePdfService');
@@ -3235,7 +3213,7 @@ async function downloadInvoicePdf(req, res) {
 
 async function emailInvoicePdf(req, res) {
   try {
-    const customer = await loadCustomerForInvoice(req.params.id);
+    const customer = await loadCustomerForInvoice(req.tenantCustomer?.id ?? req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
     const recipient = String(req.body?.email || customer.email || '').trim();
     if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
@@ -3272,9 +3250,7 @@ async function emailInvoicePdf(req, res) {
 
 async function downloadTransactionReceiptPdf(req, res) {
   try {
-    const customer = req.tenantCustomer?.username
-      ? await loadCustomerForInvoice(req.tenantCustomer.username)
-      : await loadCustomerForInvoice(req.params.id);
+    const customer = await loadCustomerForInvoice(req.tenantCustomer?.id ?? req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
     const tx = await loadTransactionReceipt(customer.username, req.params.txId);
     if (!tx) return res.status(404).json({ success: false, message: 'Receipt not found.' });
@@ -3299,7 +3275,7 @@ async function downloadTransactionReceiptPdf(req, res) {
 // + kick pattern; expired/suspended/left/inactive lines can NEVER be
 // un-throttled into active internet from here.
 async function loadCustomerFupRow(req){
-  const key=clean(req.params.id,100);
+  const key=clean(req.tenantCustomer?.id??req.params.id,100);
   const result=await db.query("SELECT c.*,pkg.profile_name AS pkg_profile_name,pkg.fup_enabled,pkg.fup_cap_bytes,pkg.fup_rate_limit,pkg.fup_throttle_profile,pkg.fup_reset_mode,pkg.fup_warn_percent,pkg.fup_action_mode,pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss FROM customers c LEFT JOIN LATERAL (SELECT pk.* FROM packages pk WHERE pk.tenant_id=c.tenant_id AND (LOWER(pk.plan_name)=LOWER(c.package_name) OR LOWER(pk.profile_name)=LOWER(c.profile)) ORDER BY pk.id ASC LIMIT 1) pkg ON TRUE WHERE (c.id::text=$1::text OR LOWER(c.username)=LOWER($1::text)) AND ($2::bigint[] IS NULL OR c.pop_id=ANY($2::bigint[])) LIMIT 1",[key,tenantPopIds(req)]);
   return result.rows[0]||null;
 }
@@ -3465,11 +3441,11 @@ const isIpv4=(v)=>/^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\
 async function setStaticIp(req,res){
   try{
     const tenantContext=require("../services/tenantContext");
-    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
+    const tid=requestTenantId(req);
     if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
     const ip=String(req.body?.ip||"").trim();
     if(ip&&!isIpv4(ip))return res.status(400).json({success:false,code:"INVALID_IPV4",message:"Invalid IPv4 address."});
-    const c=await db.query("SELECT id,username,router_id,remote_address FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1",[String(req.params.id),tid]);
+    const c=await db.query("SELECT id,username,router_id,remote_address FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND tenant_id=$2 ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1",[String(req.tenantCustomer?.id??req.params.id),tid]);
     if(!c.rows[0])return res.status(404).json({success:false,message:"Customer not found."});
     const customerRow=c.rows[0];
     if(ip){
@@ -3616,7 +3592,7 @@ async function clearPoolStaticIps(tid,poolRanges,mt){
 async function pinAllStatic(req,res){
   try{
     const tenantContext=require("../services/tenantContext");
-    const tid=tenantContext.parseValidTenantId(req.tenantId??tenantContext.getCurrentTenantId());
+    const tid=requestTenantId(req);
     if(!tid)return res.status(400).json({success:false,code:"INVALID_TENANT_ID",message:"tenant_id is required."});
     let poolRanges=null,poolName=null,poolGateway=null;
     const poolId=req.body?.pool_id;

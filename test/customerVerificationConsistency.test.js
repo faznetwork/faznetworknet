@@ -195,7 +195,7 @@ function updateBody(overrides) {
 }
 
 function adminReq(body, params) {
-  return { body: body || {}, params: params || {}, query: {}, auth: { role: "super_admin" }, tenantScope: { global: true } };
+  return { tenantId: 1, body: body || {}, params: params || {}, query: {}, auth: { role: "super_admin" }, tenantScope: { global: true } };
 }
 
 async function listVerified(req) {
