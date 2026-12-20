@@ -637,7 +637,7 @@ test("admin panel has the Package Change Requests view, nav link, route and load
   assert.match(view, /id="view-package-change-requests"/);
   assert.match(view, /id="packageChangeRequestsBody"/);
   assert.match(view, /id="packageChangeStatusFilter"/);
-  assert.match(view, /href="\/admin\/package-change-requests"/);
+  assert.match(view, /href="\/admin\/support\/service-requests"/);
   assert.match(view, /'\/admin\/package-change-requests': \{ view: 'package-change-requests' \}/);
   assert.match(view, /window\.loadPackageChangeRequests = async function/);
   assert.match(view, /data-package-change-approve=/);

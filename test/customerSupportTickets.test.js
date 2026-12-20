@@ -42,7 +42,7 @@ function sessionReq(username, phone) {
 
 function selfCareCustomerRow(overrides = {}) {
   return {
-    id: CUSTOMER_ID,
+    id: CUSTOMER_ID, tenant_id: 1,
     username: USERNAME,
     phone: PHONE,
     whatsapp_phone: PHONE,
@@ -63,7 +63,7 @@ function mockSelfCareDb(t, customer, ticketsByCustomerId) {
       return { rows: [customer] };
     }
     if (String(sql).includes('INSERT INTO support_tickets')) {
-      return { rows: [{ id: TICKET_ID, category: params[4], status: 'open', created_at: '2026-12-07T00:00:00.000Z' }] };
+      return { rows: [{ id: TICKET_ID, category: params[5], status: 'open', created_at: '2026-12-07T00:00:00.000Z' }] };
     }
     if (String(sql).includes('FROM support_tickets WHERE customer_id=$1')) {
       return { rows: (ticketsByCustomerId && ticketsByCustomerId[params[0]]) || [] };
@@ -105,7 +105,7 @@ function adminReq(id, body) {
   return {
     params: { id: String(id) },
     body,
-    session: { userId: 1, adminUser: 'admin' },
+    session: { userId: 1, adminUser: 'admin', tenantId: 1 },
     auth: { role: 'admin' },
     ip: '127.0.0.1'
   };
@@ -139,7 +139,7 @@ test('self-care creates a ticket with the category label as title and returns 20
   assert.ok(res.payload.ticket.created_at);
   const insert = seen.find((q) => q.sql.includes('INSERT INTO support_tickets'));
   assert.ok(insert);
-  assert.deepEqual(insert.params, [CUSTOMER_ID, USERNAME, 'Red Light (LOS)', 'The red LOS light is on and the internet is down.', 'red_light_los', USERNAME]);
+  assert.deepEqual(insert.params, [1, CUSTOMER_ID, USERNAME, 'Red Light (LOS)', 'The red LOS light is on and the internet is down.', 'red_light_los', USERNAME]);
 });
 
 test('self-care rejects an invalid category and a missing or empty description', async (t) => {
@@ -189,7 +189,7 @@ test('self-care lists only the logged-in customer tickets, newest first', async 
   assert.deepEqual(res.payload.tickets, [own]);
   const list = seen.find((q) => q.sql.includes('FROM support_tickets WHERE customer_id=$1'));
   assert.ok(list);
-  assert.deepEqual(list.params, [CUSTOMER_ID]);
+  assert.deepEqual(list.params, [CUSTOMER_ID, 1]);
   assert.match(list.sql, /ORDER BY created_at DESC LIMIT 50/);
 });
 
@@ -299,7 +299,7 @@ test('admin list accepts the customer filter and returns customer_id and admin_n
     return { rows };
   });
   const res = mockRes();
-  await adminSecurity.listTickets({ query: { category: 'customer' }, auth: { role: 'admin' }, session: { userId: 1 } }, res);
+  await adminSecurity.listTickets({ query: { category: 'customer' }, auth: { role: 'admin' }, session: { userId: 1, tenantId: 1 } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.category, 'customer');

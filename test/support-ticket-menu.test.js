@@ -20,7 +20,7 @@ test('support ticket UI calls the existing authenticated ticket APIs', () => {
   assert.ok(adminView.includes("window.jsonFetch('/api/admin/security/tickets?category=' + encodeURIComponent(currentSupportCategory)"));
   assert.ok(adminView.includes("window.jsonFetch('/api/admin/security/tickets', {method:'POST'"));
   assert.ok(adminView.includes("method: 'PATCH', body: JSON.stringify({status, assigned_to_user_id: assignee, admin_note: adminNote})"));
-  assert.ok(routes.includes('router.get(\'/tickets\',requireRole([\'super_admin\',\'admin\',\'staff\']),controller.listTickets)'));
+  assert.ok(routes.includes('router.get(\'/tickets\',requireRole([\'super_admin\',\'tenant_admin\',\'admin\',\'staff\']),controller.listTickets)'));
 });
 
 test('ticket categories are validated and safely migrated for existing databases', () => {

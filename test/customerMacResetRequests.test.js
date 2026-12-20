@@ -706,7 +706,7 @@ test("admin panel has the MAC Reset Requests view, nav link, route and loader", 
   assert.match(view, /id="view-mac-reset-requests"/);
   assert.match(view, /id="macResetRequestsBody"/);
   assert.match(view, /id="macResetStatusFilter"/);
-  assert.match(view, /href="\/admin\/mac-reset-requests"/);
+  assert.match(view, /href="\/admin\/support\/service-requests"/);
   assert.match(view, /'\/admin\/mac-reset-requests': \{ view: 'mac-reset-requests' \}/);
   assert.match(view, /window\.loadMacResetRequests = async function/);
   assert.match(view, /data-mac-reset-approve=/);
