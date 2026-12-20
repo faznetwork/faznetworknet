@@ -338,6 +338,10 @@
       '</tbody></table></div></section>';
   }
 
+  function canManageSubZoneCustomers() {
+    return ['super_admin', 'tenant_admin', 'admin'].includes(String(document.body?.dataset.userRole || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  }
+
   function renderZonesTabHtml() {
     const list = filteredZones();
     const popOptions = state.pops.map(function (p) {
@@ -351,7 +355,7 @@
       const subZoneChipsHtml = subZones.length
         ? subZones.map(function (sz) {
             const scope = '?zone_id=' + encodeURIComponent(z.id) + '&amp;sub_zone_id=' + encodeURIComponent(sz.id);
-            const canAssign = active && sz.is_active !== false && ['super_admin', 'tenant_admin', 'admin'].includes(String(document.body?.dataset.userRole || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+            const canAssign = active && sz.is_active !== false && canManageSubZoneCustomers();
             return '<div class="fpr-subzone-item"><div class="d-flex align-items-center gap-2">' +
               '<strong class="small">' + escapeHtml(sz.name) + '</strong>' +
               ' <span class="small text-muted">' + Number(sz.customer_count || 0) + ' customers</span>' +
@@ -2864,6 +2868,7 @@
       }
       if (mode === 'canvas') {
         window.renderZoneCanvas(host, state.zones, state.pops, {
+          canManageCustomers: canManageSubZoneCustomers(),
           onAddSubZone: function (zoneId, name) { return addCanvasSubZone(section, tenant, zoneId, name); }
         });
       } else {

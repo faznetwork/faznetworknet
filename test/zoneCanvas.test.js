@@ -85,3 +85,93 @@ test('view toggle reuses existing edit modal and validated sub-zone API, with vi
   assert.doesNotMatch(drag, /fetch\(|apiRequest\(|onAddSubZone\(|\.parent\s*=|\.zone_id\s*=|\.pop_id\s*=/);
   assert.match(drag, /session\.offsets\[completed\.n\.key\]/);
 });
+
+test('canvas exposes complete scoped customer actions on node and full controls, respecting access and archive status', () => {
+  const { subZoneActions, customerControls, initialSelection } = require('../public/js/zone-canvas');
+  const z = zones[0], sub = z.sub_zones[1];
+  for (const compact of [false, true]) {
+    const html = subZoneActions(z, sub, true, compact);
+    assert.match(html, /data-action="assign-sub-zone-customers" data-zone-id="10" data-id="102"/);
+    assert.match(html, /href="\/admin\/customers\/add\?zone_id=10&amp;sub_zone_id=102"/);
+    assert.match(html, /href="\/admin\/customers\/all\?zone_id=10&amp;sub_zone_id=102"/);
+    for (const label of ['Assign Customers', 'Add New Customer', 'View Customers']) assert.ok(html.includes(label));
+  }
+  for (const html of [
+    subZoneActions(z, sub, false),
+    subZoneActions({ ...z, is_active: false }, sub, true),
+    subZoneActions(z, { ...sub, is_active: false }, true)
+  ]) {
+    assert.doesNotMatch(html, /data-action="assign-sub-zone-customers"|\/admin\/customers\/add/);
+    assert.match(html, /\/admin\/customers\/all\?zone_id=10&amp;sub_zone_id=102/);
+  }
+  assert.equal(subZoneActions(z, { id: 999, name: 'Wrong area' }, true), '');
+  assert.equal(subZoneActions({ ...z, id: null }, sub, true), '');
+  const g = layoutGraph(zones, new Set(), {});
+  assert.equal(initialSelection(g.nodes), 's:101', 'first active sub-zone is ready on entering canvas');
+  const parentHtml = customerControls(zones, node(g, 'z:10'), true);
+  assert.match(parentHtml, /Choose a Sub-Zone/);
+  assert.match(parentHtml, /<option value="s:102">Dakshin Para/);
+  assert.doesNotMatch(parentHtml, /data-action="assign-sub-zone-customers"/, 'never assign until exact sub-zone is selected');
+  const selectedHtml = customerControls(zones, node(g, 's:102'), true);
+  assert.match(selectedHtml, /value="s:102" selected/);
+  assert.match(selectedHtml, /Satmatha \/ <strong>Dakshin Para<\/strong>/);
+  assert.match(selectedHtml, /data-id="102"/);
+  assert.doesNotMatch(selectedHtml, /data-id="101"/);
+  assert.match(subZoneActions(z, { ...sub, name: '<script>"bad"' }, true), /&lt;script&gt;&quot;bad&quot;/);
+});
+
+test('renderer opens an exact selected child from mobile and desktop controls, even if its parent is collapsed', () => {
+  const vm = require('node:vm');
+  // Exercise real renderZoneCanvas event handlers without a browser dependency.
+  const element = () => ({
+    innerHTML: '', style: {}, dataset: {}, hidden: false, listeners: {},
+    addEventListener(type, cb) { this.listeners[type] = cb; },
+    contains() { return true; }, querySelector() { return { focus() {} }; }
+  });
+  const shell = element(), canvas = { ...element(), clientWidth: 380, clientHeight: 440 };
+  const world = element(), svg = element(), nodes = element(), inspector = element(), mobile = element();
+  const minimap = element(), search = element(), empty = element(), zoom = element();
+  const map = { '.zc-canvas': canvas, '.zc-world': world, '.zc-svg': svg, '.zc-nodes': nodes,
+    '.zc-inspector': inspector, '.zc-mobile-customer-controls': mobile, '.zc-minimap': minimap,
+    '.zc-search': search, '.zc-empty': empty, '.zc-zoom': zoom };
+  shell.querySelector = selector => map[selector];
+  const host = { ...element(), querySelector: selector => selector === '.zc-shell' ? shell : null };
+  const picker = { value: 's:102', closest: selector => selector === '.zc-subzone-select' ? picker : null };
+  mobile.contains = el => el === picker;
+  const window = { document: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {} };
+  vm.runInNewContext(read('public/js/zone-canvas.js'), { window });
+  window.renderZoneCanvas(host, zones, [], { canManageCustomers: true });
+  assert.match(host.innerHTML, /zc-mobile-customer-controls[\s\S]*zc-canvas/);
+  assert.match(nodes.innerHTML, /data-node-key="s:101"[\s\S]*Assign Customers/);
+  assert.match(mobile.innerHTML, /data-id="101"/);
+  assert.match(inspector.innerHTML, /data-id="101"/);
+  assert.equal(mobile.hidden, false);
+  const click = dataset => shell.listeners.click({ target: { closest: () => ({ dataset }) } });
+  click({ collapse: 'z:10' });
+  assert.doesNotMatch(nodes.innerHTML, /data-node-key="s:102"/);
+  assert.match(mobile.innerHTML, /Choose a Sub-Zone/);
+  shell.listeners.change({ target: picker });
+  assert.match(nodes.innerHTML, /zc-node--sub is-selected" data-node-key="s:102"/);
+  for (const region of [mobile, inspector]) {
+    assert.match(region.innerHTML, /data-zone-id="10" data-id="102"/);
+    assert.match(region.innerHTML, /\/admin\/customers\/add\?zone_id=10&amp;sub_zone_id=102/);
+    assert.match(region.innerHTML, /\/admin\/customers\/all\?zone_id=10&amp;sub_zone_id=102/);
+    assert.doesNotMatch(region.innerHTML, /data-id="101"/);
+  }
+  // Same delegated assignment handler accepts an inline node button or a panel button.
+  const list = read('public/js/pop-reseller-admin.js');
+  const source = list.slice(list.indexOf('  function bindSection(section, kind)'), list.indexOf('  async function savePopForm'));
+  let clicked, handler;
+  const section = { dataset: {}, contains: () => true, addEventListener: (name, cb) => { if (name === 'click') handler = cb; } };
+  vm.runInNewContext(source + '\nbindSection(section, "pop");', {
+    section, openSubZoneCustomerPicker: (_section, zoneId, subId) => { clicked = [zoneId, subId]; }
+  });
+  return handler({ target: { closest: () => ({ dataset: { action: 'assign-sub-zone-customers', zoneId: '10', id: '102' } }) } }).then(() => {
+    assert.deepEqual(clicked, ['10', '102']);
+    assert.match(list, /canManageCustomers: canManageSubZoneCustomers\(\)/);
+    const css = read('public/css/admin-app.css');
+    assert.match(css, /@media \(max-width: 767\.98px\)[\s\S]*\.zc-mobile-customer-controls \{ display: block/);
+    assert.match(css, /\.zc-mobile-customer-controls \.zc-customer-actions > a \{ min-height: 44px/);
+  });
+});
