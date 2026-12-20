@@ -571,7 +571,7 @@
                     const cpuBarClass = cpu != null ? (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') : 'bg-secondary';
                     const ramBarClass = memPct != null ? (memPct >= 85 ? 'bg-danger' : memPct >= 65 ? 'bg-warning' : 'bg-primary') : 'bg-secondary';
 
-                    return '<div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3">' +
+                    return '<div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mk-metrics-grid">' +
                         '<div class="col"><div class="mk-metric-tile">' +
                             '<div class="mk-metric-label"><i class="bi bi-cpu me-1 text-success"></i>CPU Load</div>' +
                             '<div class="mk-metric-value" data-mk-cpu="' + rid + '">' + (cpu != null ? cpu + '%' : '—') + '</div>' +
@@ -579,14 +579,14 @@
                         '</div></div>' +
                         '<div class="col"><div class="mk-metric-tile">' +
                             '<div class="mk-metric-label"><i class="bi bi-memory me-1 text-primary"></i>Memory (RAM)</div>' +
-                            '<div class="d-flex align-items-baseline justify-content-between gap-2"><div class="mk-metric-value" data-mk-ram="' + rid + '">' + (memPct != null ? memPct + '%' : '—') + '</div><div class="small text-muted" data-mk-ram-mb="' + rid + '">' + (memTotal ? (memUsed + ' / ' + memTotal + ' MB') : '') + '</div></div>' +
+                            '<div class="d-flex align-items-baseline justify-content-between gap-2 mk-ram-row"><div class="mk-metric-value" data-mk-ram="' + rid + '">' + (memPct != null ? memPct + '%' : '—') + '</div><div class="small text-muted mk-ram-mb" data-mk-ram-mb="' + rid + '">' + (memTotal ? (memUsed + ' / ' + memTotal + ' MB') : '') + '</div></div>' +
                             '<div class="progress mt-2" style="height:6px;border-radius:999px"><div data-mk-ram-bar="' + rid + '" class="progress-bar ' + ramBarClass + '" style="width:' + (memPct != null ? Math.min(100, Math.max(0, memPct)) : 0) + '%"></div></div>' +
                         '</div></div>' +
                         '<div class="col"><div class="mk-metric-tile" data-router-bandwidth="' + rid + '">' +
-                            '<div class="d-flex align-items-center justify-content-between gap-1"><div class="mk-metric-label"><i class="bi bi-speedometer2 me-1 text-success"></i>Bandwidth</div><span class="small font-monospace text-muted text-truncate" style="max-width:90px" data-mk-iface-label="' + rid + '">' + esc(ifaceLabel) + '</span></div>' +
+                            '<div class="d-flex align-items-center justify-content-between gap-1"><div class="mk-metric-label"><i class="bi bi-speedometer2 me-1 text-success"></i>Bandwidth</div><span class="small font-monospace text-muted text-truncate mk-bw-iface" style="max-width:90px" data-mk-iface-label="' + rid + '">' + esc(ifaceLabel) + '</span></div>' +
                             '<div class="d-flex flex-column gap-1 mt-1 font-monospace">' +
-                                '<div class="fw-bold" style="color:#059669;font-size:.95rem" data-mk-rx="' + rid + '">↓ ' + (rxMbps != null ? rxMbps.toFixed(2) + ' Mbps' : '—') + '</div>' +
-                                '<div class="fw-bold" style="color:#2563eb;font-size:.95rem" data-mk-tx="' + rid + '">↑ ' + (txMbps != null ? txMbps.toFixed(2) + ' Mbps' : '—') + '</div>' +
+                                '<div class="fw-bold mk-bw-rate" style="color:#059669;font-size:.95rem" data-mk-rx="' + rid + '">↓ ' + (rxMbps != null ? rxMbps.toFixed(2) + ' Mbps' : '—') + '</div>' +
+                                '<div class="fw-bold mk-bw-rate" style="color:#2563eb;font-size:.95rem" data-mk-tx="' + rid + '">↑ ' + (txMbps != null ? txMbps.toFixed(2) + ' Mbps' : '—') + '</div>' +
                             '</div>' +
                         '</div></div>' +
                         '<div class="col"><div class="mk-metric-tile">' +
@@ -596,10 +596,10 @@
                                 '<span class="badge rounded-pill text-bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2 py-1">Hotspot: <strong data-mk-hotspot="' + rid + '">' + (hsCount != null ? hsCount : '—') + '</strong></span>' +
                             '</div>' +
                         '</div></div>' +
-                        '<div class="col"><div class="mk-metric-tile">' +
+                        '<div class="col mk-metric-col-uptime"><div class="mk-metric-tile mk-metric-tile-uptime">' +
                             '<div class="mk-metric-label"><i class="bi bi-clock-history me-1 text-secondary"></i>Uptime &amp; Status</div>' +
-                            '<div class="fw-bold text-dark mt-1" style="font-size:1.05rem" data-mk-uptime="' + rid + '">' + esc(uptime) + '</div>' +
-                            '<div class="mt-2">' + syncBadge + '</div>' +
+                            '<div class="fw-bold text-dark mt-1 mk-uptime-value" style="font-size:1.05rem" data-mk-uptime="' + rid + '">' + esc(uptime) + '</div>' +
+                            '<div class="mt-2 mk-uptime-badge">' + syncBadge + '</div>' +
                         '</div></div>' +
                     '</div>';
                 };
@@ -624,7 +624,7 @@
 
                     return '<article class="mk-router-card mb-3" data-router-card="' + esc(router.id) + '" aria-label="' + esc(mt('mikrotik_col_router', 'Router')) + ': ' + esc(router.router_name) + '">' +
                         '<div class="mk-router-card-head">' +
-                            '<div class="d-flex align-items-start gap-3 min-w-0">' +
+                            '<div class="d-flex align-items-start gap-3 min-w-0 mk-router-head-main">' +
                                 '<div class="mk-router-icon flex-shrink-0"><i class="bi bi-router-fill"></i></div>' +
                                 '<div class="min-w-0">' +
                                     '<div class="d-flex flex-wrap align-items-center gap-2">' +
@@ -636,10 +636,10 @@
                                     '<div class="small text-muted mt-1 text-break" data-router-subtitle="' + esc(router.id) + '">' + esc(buildRouterSubtitle(router, router.telemetry_json)) + '</div>' +
                                 '</div>' +
                             '</div>' +
-                            '<div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0" aria-label="' + esc(mt('mikrotik_col_actions', 'Actions')) + '">' +
-                                '<select class="form-select form-select-sm" style="width:auto;min-width:130px" data-router-iface="' + esc(router.id) + '" aria-label="Select interface for ' + esc(router.router_name) + '"><option value="">Auto WAN</option></select>' +
-                                '<a class="btn btn-success btn-sm px-3 fw-semibold" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
-                                '<button type="button" class="btn btn-outline-secondary btn-sm px-3" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime, Sessions &amp; Sync"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
+                            '<div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0 mk-router-actions" aria-label="' + esc(mt('mikrotik_col_actions', 'Actions')) + '">' +
+                                '<select class="form-select form-select-sm mk-router-iface-select" data-router-iface="' + esc(router.id) + '" aria-label="Select interface for ' + esc(router.router_name) + '"><option value="">Auto WAN</option></select>' +
+                                '<a class="btn btn-success btn-sm px-3 fw-semibold mk-router-manage-btn" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm px-3 mk-router-refresh-btn" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime, Sessions &amp; Sync"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
                                 '<div class="mk-menu-wrap position-relative">' +
                                     '<button type="button" class="btn btn-outline-secondary btn-sm mk-more-btn" data-router-menu-toggle="' + esc(router.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More router actions"><i class="bi bi-three-dots-vertical"></i></button>' +
                                     '<ul class="dropdown-menu dropdown-menu-end shadow-sm mk-more-menu" role="menu" data-router-menu="' + esc(router.id) + '">' +
@@ -669,6 +669,7 @@
                     '.mk-router-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:18px 22px;border-bottom:1px solid #eef0ee}' +
                     '.mk-router-card-body{padding:18px 22px}' +
                     '.mk-router-icon{width:44px;height:44px;border-radius:12px;background:#ecfdf5;color:#059669;display:inline-flex;align-items:center;justify-content:center;font-size:1.25rem}' +
+                    '.mk-router-iface-select{width:auto;min-width:130px}' +
                     '.mk-metric-tile{background:var(--faz-surface-subtle,#f9fafb);border:1px solid #e5e7eb;border-radius:12px;padding:13px 15px;height:100%}' +
                     '.mk-metric-label{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#64748b}' +
                     '.mk-metric-value{font-size:1.35rem;font-weight:700;color:#0f172a;line-height:1.25;margin-top:4px}' +
@@ -676,6 +677,34 @@
                     '.mk-more-menu{min-width:210px;border-radius:12px;border:1px solid #e5e7eb;padding:6px;z-index:1060}' +
                     '.mk-more-menu.show{display:block;position:absolute;right:0;top:calc(100% + 6px)}' +
                     '.mk-more-menu .dropdown-item{border-radius:8px;padding:7px 11px;font-size:13px}' +
+                    '@media (max-width:768px){' +
+                        '.mk-router-card-head{padding:12px 14px;gap:10px;align-items:stretch}' +
+                        '.mk-router-head-main{width:100%;min-width:0;gap:10px !important}' +
+                        '.mk-router-icon{width:38px;height:38px;border-radius:10px;font-size:1.1rem}' +
+                        '.mk-router-card-head h4{font-size:1rem}' +
+                        '.mk-router-actions{width:100%;min-width:0;flex-shrink:1 !important;gap:6px !important}' +
+                        '.mk-router-iface-select{flex:1 1 0%;width:0;min-width:0;max-width:100%;text-overflow:ellipsis}' +
+                        '.mk-router-manage-btn,.mk-router-refresh-btn{flex-shrink:0;padding:.25rem .6rem !important;white-space:nowrap}' +
+                        '.mk-menu-wrap{flex-shrink:0}' +
+                        '.mk-router-card-body{padding:12px 14px}' +
+                        '.mk-metrics-grid{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px !important;margin:0 !important;--bs-gutter-x:0;--bs-gutter-y:0}' +
+                        '.mk-metrics-grid>.col{width:100% !important;max-width:100% !important;padding:0 !important;margin:0 !important}' +
+                        '.mk-metric-tile{padding:10px 12px;border-radius:10px}' +
+                        '.mk-metric-label{font-size:10.5px}' +
+                        '.mk-metric-value{font-size:1.15rem;margin-top:2px}' +
+                        '.mk-ram-row{flex-direction:column !important;align-items:flex-start !important;gap:2px !important}' +
+                        '.mk-ram-mb{font-size:11px !important;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}' +
+                        '.mk-bw-iface{display:none !important}' +
+                        '.mk-bw-rate{font-size:.85rem !important;line-height:1.25;white-space:nowrap}' +
+                        '.mk-metric-col-uptime{grid-column:1 / -1}' +
+                        '.mk-metric-tile-uptime{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;height:auto}' +
+                        '.mk-metric-tile-uptime .mk-metric-label{flex-shrink:0}' +
+                        '.mk-metric-tile-uptime .mk-uptime-value{margin-top:0 !important;font-size:.88rem !important;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}' +
+                        '.mk-metric-tile-uptime .mk-uptime-badge{margin-top:0 !important;flex-shrink:0}' +
+                    '}' +
+                    '@media (max-width:339.98px){' +
+                        '.mk-router-iface-select{flex:1 1 100%;width:100%}' +
+                    '}' +
                     '</style>';
 
                 dynamic.innerHTML =
@@ -7976,10 +8005,10 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 </div>
                             </div>
                             <div id="customerBillingTabs" class="customer-filter-tabs">
-                                <button type="button" class="btn btn-sm btn-outline-secondary active" data-billing-filter="all" aria-pressed="true" onclick="setCustomerBillingFilter('all',this)">All Customers (<span>${counts.all}</span>)</button>
-                                <button type="button" class="btn btn-sm btn-outline-success" data-billing-filter="paid" aria-pressed="false" onclick="setCustomerBillingFilter('paid',this)">Paid / Active (<span>${counts.paid}</span>)</button>
-                                <button type="button" class="btn btn-sm btn-outline-warning" data-billing-filter="due" aria-pressed="false" onclick="setCustomerBillingFilter('due',this)">Due Soon (<span>${counts.due}</span>)</button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" data-billing-filter="unpaid" aria-pressed="false" onclick="setCustomerBillingFilter('unpaid',this)">Unpaid / Expired (<span>${counts.unpaid}</span>)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary active" data-billing-filter="all" aria-pressed="true" onclick="setCustomerBillingFilter('all',this)">All Customers <span class="customer-filter-count-wrap">(<span>${counts.all}</span>)</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-success" data-billing-filter="paid" aria-pressed="false" onclick="setCustomerBillingFilter('paid',this)">Paid / Active <span class="customer-filter-count-wrap">(<span>${counts.paid}</span>)</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-warning" data-billing-filter="due" aria-pressed="false" onclick="setCustomerBillingFilter('due',this)">Due Soon <span class="customer-filter-count-wrap">(<span>${counts.due}</span>)</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-billing-filter="unpaid" aria-pressed="false" onclick="setCustomerBillingFilter('unpaid',this)">Unpaid / Expired <span class="customer-filter-count-wrap">(<span>${counts.unpaid}</span>)</span></button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary customer-offline-filter" data-billing-filter="offline" aria-pressed="false" onclick="setCustomerBillingFilter('offline',this)">Offline <span class="customer-filter-count customer-filter-count-offline">${counts.offline}</span></button>
                                 <button type="button" class="btn btn-sm btn-outline-success customer-online-filter" data-billing-filter="online" aria-pressed="false" onclick="setCustomerBillingFilter('online',this)">Online <span class="customer-filter-count customer-filter-count-online">${counts.online}</span></button>
                             </div>
