@@ -9033,15 +9033,62 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             }
         }
 
+        function customerAddCoverageScope() {
+            if (window.location.pathname.replace(/\/+$/, '') !== '/admin/customers/add') return null;
+            const params = new URLSearchParams(window.location.search);
+            if (!params.has('zone_id') && !params.has('sub_zone_id')) return null;
+            const zoneId = params.get('zone_id'), subZoneId = params.get('sub_zone_id');
+            const valid = v => /^\d+$/.test(v || '') && Number.isSafeInteger(Number(v)) && Number(v) > 0;
+            return { zoneId, subZoneId, valid: valid(zoneId) && valid(subZoneId) };
+        }
+
+        let addCoverageRequest = 0;
+        async function prefillAddCustomerCoverage(scope, form, request) {
+            const notice = document.getElementById('customerAddCoverageNotice');
+            if (!scope || !form) return;
+            form.dataset.coveragePrefill = 'pending';
+            notice.className = 'alert alert-info py-2 small mb-3';
+            notice.textContent = 'Loading selected zone and sub-zone…';
+            const current = () => request === addCoverageRequest && customerAddCoverageScope()?.zoneId === scope.zoneId &&
+                customerAddCoverageScope()?.subZoneId === scope.subZoneId;
+            try {
+                if (!scope.valid || !isCustomerAdmin) throw new Error('Invalid or unauthorized area selection.');
+                const zones = await ensureCustomerZoneOptions();
+                const zone = zones.find(z => String(z.id) === scope.zoneId && z.is_active !== false);
+                const sub = zone && (zone.sub_zones || []).find(sz => String(sz.id) === scope.subZoneId && sz.is_active !== false);
+                if (!zone || !sub) throw new Error('This zone or sub-zone is no longer available.');
+                if (!current()) return;
+                const popId = zone.pop_id == null ? '' : String(zone.pop_id);
+                if (!await loadCustomerPopOptions(popId, false)) throw new Error('POP options could not be loaded.');
+                if (!current()) return;
+                if (document.getElementById('customerPopSelect')?.value !== popId) throw new Error('The selected zone’s POP is not available.');
+                renderCustomerZoneOptions(scope.zoneId, popId, scope.subZoneId, '');
+                bindCustomerZoneCascade();
+                if (document.getElementById('customerZoneSelect')?.value !== scope.zoneId ||
+                    document.getElementById('subZone')?.value !== scope.subZoneId) throw new Error('Could not select the requested area.');
+                form.dataset.coveragePrefill = 'ready';
+                notice.className = 'alert alert-success py-2 small mb-3';
+                notice.textContent = 'Preselected area: ' + zone.name + ' / ' + sub.name + '. Review the details before saving.';
+            } catch (error) {
+                if (!current()) return;
+                form.dataset.coveragePrefill = 'failed';
+                notice.className = 'alert alert-danger py-2 small mb-3';
+                notice.textContent = error.message + ' Return to Zones & Areas and try again, or open Add Customer to choose manually.';
+            }
+        }
+
         async function showAddCustomerForm() {
             purgeStuckBackdrops(); switchView('add-customer');
-            const form=document.getElementById('addCustomerForm'); if(form){form.reset();form.classList.remove('was-validated');}
+            const scope = customerAddCoverageScope(), request = ++addCoverageRequest;
+            const form=document.getElementById('addCustomerForm'); if(form){form.reset();form.classList.remove('was-validated');delete form.dataset.coveragePrefill;}
+            const coverageNotice = document.getElementById('customerAddCoverageNotice');
+            if (coverageNotice) { coverageNotice.classList.add('d-none'); coverageNotice.textContent = ''; }
             phoneVerification.reset();emailVerification.reset();
             const today=localDateValue(), connection=document.getElementById('connectionDate'), activation=document.getElementById('activationDate'), expiration=document.getElementById('expirationDate'), editId=document.getElementById('customerEditId');
             setCustomerDateValue(connection,today);setCustomerDateValue(activation,today);setCustomerDateValue(expiration,addCalendarMonths(today,1));if(editId)editId.value='';
             selectedBillingDurationLabel='1 Month';
             document.querySelectorAll('.billing-preset').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.months)===1));updateCustomerValidityStatus();
-            await Promise.all([loadCustomerPackages(), prefillNextPppoeUsername()]);
+            await Promise.all([loadCustomerPackages(), prefillNextPppoeUsername(), scope ? prefillAddCustomerCoverage(scope, form, request) : loadCustomerPopOptions('', false)]);
             const save=document.getElementById('saveCustomerBtn');if(save)save.innerHTML='<i class="bi bi-person-plus-fill me-1"></i><span>Save & Provision Customer</span>';
             if(window.__customerFormDirtyApi)window.__customerFormDirtyApi.setMode('create','<i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span>');
             if(window.innerWidth<=768&&typeof closeSidebarMobile==='function')closeSidebarMobile();
@@ -9331,7 +9378,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 if (!document.getElementById('customerPopStatus')?.classList.contains('text-danger')) {
                     setCustomerPopStatus(isEdit ? 'Current customer POP loaded. Review before changing.' : 'Active POPs loaded. Choose one to assign; leave empty for the core/direct default.', 'success');
                 }
-                if (!isEdit) void loadCustomerZoneOptions('', selectedId || '');
+                if (!isEdit) await loadCustomerZoneOptions('', selectedId || '');
                 return true;
             } catch (error) {
                 const select = document.getElementById('customerPopSelect');
@@ -9385,6 +9432,9 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 const profile = String(valueOf('packageSelect')).trim();
                 const option = select?.options?.[select.selectedIndex] || null;
                 const editId = String(valueOf('customerEditId')).trim();
+                if (!editId && customerAddCoverageScope() && form.dataset.coveragePrefill !== 'ready') {
+                    throw new Error('The selected sub-zone has not been loaded. Return to Zones & Areas and try again.');
+                }
 
                 const payload = {
                     ...(isCustomerAdmin && (!editId || String(valueOf('customerPopSelect')).trim() !== String(document.getElementById('customerPopSelect')?.dataset.initialValue || '').trim()) ? { pop_id: String(valueOf('customerPopSelect')).trim() || null } : {}),
@@ -10186,7 +10236,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
         document.getElementById('identityCameraModal')?.addEventListener('hidden.bs.modal', () => { stopIdentityCamera(); identityCameraShotBlob = null; });
 
         bindCustomerPopSearch();
-        loadCustomerPopOptions('', false).catch(error => {
+        if (!customerAddCoverageScope()) loadCustomerPopOptions('', false).catch(error => {
             console.error('[CUSTOMER POP UI] Initial POP selector setup failed:', error);
             setCustomerPopStatus('POP selector unavailable. Customer form remains usable; retry when the service is restored.', 'error');
         });
@@ -11355,6 +11405,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 // Keep explicit zone/sub-zone links when restoring the same customer
                 // page. A regular menu navigation still clears the area filter.
                 if (replace && url === '/admin/customers/all' && customerCoverageScope()) url += window.location.search;
+                if (replace && url === '/admin/customers/add' && customerAddCoverageScope()) url += window.location.search;
                 if (window.location.pathname + window.location.search !== url) {
                     const method = replace ? 'replaceState' : 'pushState';
                     window.history[method]({ fazAdminRoute: normalized }, '', url);
