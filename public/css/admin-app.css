@@ -2293,14 +2293,22 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
   min-height: 40px;
   margin: 0 !important;
   padding: 6px 8px;
+  font-size: 12.5px;
   line-height: 1.25;
   text-align: center;
   white-space: normal;
+}
+#view-customer-filter #customerBillingTabs .customer-filter-count-wrap {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 #view-customer-filter .customer-geography-filters {
   grid-area: geography;
