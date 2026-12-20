@@ -2236,3 +2236,193 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
   .zc-mobile-customer-controls .zc-customer-actions > a { min-height: 44px; justify-content: center; text-align: center; }
   .zc-mobile-customer-controls .zc-subzone-select { min-height: 44px; font-size: 14px; }
 }
+
+/* Customer Records: only the rendered records toolbar/filter layout. */
+#view-customer-filter > .card-custom { min-width: 0; margin-top: 0; }
+#view-customer-filter .customer-enterprise-header {
+  min-height: 0;
+  margin: 0;
+  padding: 12px 16px;
+  gap: 10px;
+}
+#view-customer-filter .customer-enterprise-header .customer-header-left,
+#view-customer-filter .customer-enterprise-header .customer-header-right {
+  min-width: 0 !important;
+  margin: 0 !important;
+}
+#view-customer-filter .customer-toolbar-actions > .btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 !important;
+  line-height: 1.25;
+}
+#view-customer-filter .customer-toolbar-actions > [hidden] { display: none !important; }
+#view-customer-filter .customer-toolbar-actions > .btn > i { margin-inline-end: 0 !important; flex-shrink: 0; }
+#view-customer-filter .customer-record-filters {
+  display: grid;
+  grid-template-areas: "search" "status" "geography";
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 16px 8px;
+  min-width: 0;
+}
+#view-customer-filter .customer-record-filters .customer-toolbar-search {
+  grid-area: search;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0 !important;
+}
+#view-customer-filter .customer-record-filters .input-group { width: 100%; min-width: 0; flex-wrap: nowrap; }
+#view-customer-filter .customer-record-filters .input-group > .form-control { min-width: 0; }
+#view-customer-filter #customerBillingTabs {
+  grid-area: status;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(40px, 1fr);
+  gap: 8px !important;
+  width: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-width: 0;
+}
+#view-customer-filter #customerBillingTabs > .btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0 !important;
+  padding: 6px 8px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+#view-customer-filter .customer-geography-filters {
+  grid-area: geography;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+#view-customer-filter .customer-geography-filters > select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  min-height: 40px;
+}
+#view-customer-filter .customer-record-filters .input-group-text,
+#view-customer-filter .customer-record-filters .form-control { min-height: 40px; }
+
+@media (max-width: 767.98px) {
+  #view-customer-filter .customer-enterprise-header { padding: 12px; gap: 8px; }
+  #view-customer-filter .customer-enterprise-header .customer-header-right { width: 100%; }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(40px, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions > .btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    padding: 7px 8px;
+    font-size: 13px;
+    white-space: normal;
+  }
+  #view-customer-filter .customer-record-filters { padding: 8px 12px; }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions > .btn { min-height: 40px; }
+  #view-customer-filter #customerBillingTabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 992px) {
+  #view-customer-filter { margin-top: 0; padding-top: 0; }
+  #view-customer-filter .customer-enterprise-header {
+    display: grid !important;
+    grid-template-columns: minmax(130px, 1fr) minmax(0, max-content);
+    gap: 8px !important;
+    align-items: center !important;
+    padding: 10px 16px;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-header-left {
+    width: auto !important;
+    min-width: 0 !important;
+    flex-wrap: wrap;
+    gap: 5px !important;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-header-right {
+    width: auto !important;
+    min-width: 0 !important;
+    justify-content: safe flex-end !important;
+    overflow-x: auto;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions {
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    gap: 5px !important;
+    margin: 0 !important;
+  }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions > .btn {
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 6px 8px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+  #view-customer-filter .customer-record-filters {
+    grid-template-areas: "search geography" "status status";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 10px 16px 4px;
+  }
+  #view-customer-filter .customer-geography-filters {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+  }
+  #view-customer-filter .customer-record-filters .input-group-text,
+  #view-customer-filter .customer-record-filters .form-control,
+  #view-customer-filter .customer-geography-filters > select {
+    height: 36px;
+    min-height: 36px;
+  }
+  #view-customer-filter #customerBillingTabs.customer-filter-tabs {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    padding: 0 !important;
+    justify-content: flex-start !important;
+  }
+  #view-customer-filter #customerBillingTabs > .btn {
+    flex: 0 1 auto;
+    height: 34px !important;
+    min-height: 34px !important;
+    font-size: 12px !important;
+    padding: 4px 7px !important;
+    gap: 3px !important;
+    white-space: normal !important;
+  }
+  #view-customer-filter #customerBillingTabs > .customer-offline-filter { margin-left: auto !important; }
+}
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  #view-customer-filter .customer-enterprise-header .customer-header-right { justify-content: flex-start !important; }
+  #view-customer-filter .customer-enterprise-header .customer-toolbar-actions > .btn { padding-inline: 6px !important; font-size: 11.5px !important; }
+}

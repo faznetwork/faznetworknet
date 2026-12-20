@@ -7886,12 +7886,6 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 <span class="customer-router-pill"><i class="bi bi-circle-fill"></i><span data-key="router_live">${escapeHtml(t.router_live)}</span></span>
                             </div>
                             <div class="customer-header-right">
-                                <div class="customer-search-wrap customer-toolbar-search">
-                                    <div class="input-group">
-                                        <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-secondary"></i></span>
-                                        <input id="customerLiveSearch" name="customer-filter-query" type="search" value="" readonly autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" autocapitalize="none" spellcheck="false" class="form-control border-start-0 ps-0" placeholder="${escapeHtml(t.search_customers)}" data-placeholder-key="search_customers" oninput="scheduleCustomerSearch(this.value)" aria-label="Search by customer name, phone, PPPoE username or IP">
-                                    </div>
-                                </div>
                                 <div class="customer-toolbar-actions">
                                     <a href="/admin/reports/usage?type=pppoe" class="btn btn-outline-success btn-sm" title="PPPoE data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a>
                                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="openCustomerImportWizard()" title="Import customers from CSV"><i class="bi bi-upload me-1"></i>Import</button>
@@ -7904,18 +7898,26 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             </div>
                         </div>
                         ${coverageScope ? '<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap px-3 pt-3"><span class="badge text-bg-success-subtle text-success-emphasis border"><i class="bi bi-geo-alt me-1"></i>' + escapeHtml(coverageLabel) + '</span><a class="btn btn-sm btn-outline-secondary" href="/admin/customers/all">Clear area filter</a></div>' : ''}
-                        <div id="customerBillingTabs" class="customer-filter-tabs px-3 pt-3 d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-sm btn-outline-secondary active" data-billing-filter="all" aria-pressed="true" onclick="setCustomerBillingFilter('all',this)">All Customers (<span>${counts.all}</span>)</button>
-                            <button type="button" class="btn btn-sm btn-outline-success" data-billing-filter="paid" aria-pressed="false" onclick="setCustomerBillingFilter('paid',this)">Paid / Active (<span>${counts.paid}</span>)</button>
-                            <button type="button" class="btn btn-sm btn-outline-warning" data-billing-filter="due" aria-pressed="false" onclick="setCustomerBillingFilter('due',this)">Due Soon (<span>${counts.due}</span>)</button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" data-billing-filter="unpaid" aria-pressed="false" onclick="setCustomerBillingFilter('unpaid',this)">Unpaid / Expired (<span>${counts.unpaid}</span>)</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary customer-offline-filter" data-billing-filter="offline" aria-pressed="false" onclick="setCustomerBillingFilter('offline',this)">Offline <span class="customer-filter-count customer-filter-count-offline">${counts.offline}</span></button>
-                            <button type="button" class="btn btn-sm btn-outline-success customer-online-filter" data-billing-filter="online" aria-pressed="false" onclick="setCustomerBillingFilter('online',this)">Online <span class="customer-filter-count customer-filter-count-online">${counts.online}</span></button>
-                            <div class="d-flex flex-wrap gap-2 ms-md-auto px-3 pb-2 pb-md-0" role="group" aria-label="Filter customers by POP and zone">
-                <select id="customerPopFilter" class="form-select form-select-sm" style="min-width:170px;max-width:240px" aria-label="Filter by assigned POP"><option value="">All POPs</option><option value="direct">Direct Only</option>
+                        <div class="customer-record-filters">
+                            <div class="customer-search-wrap customer-toolbar-search">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-secondary"></i></span>
+                                    <input id="customerLiveSearch" name="customer-filter-query" type="search" value="" readonly autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" autocapitalize="none" spellcheck="false" class="form-control border-start-0 ps-0" placeholder="${escapeHtml(t.search_customers)}" data-placeholder-key="search_customers" oninput="scheduleCustomerSearch(this.value)" aria-label="Search by customer name, phone, PPPoE username or IP">
+                                </div>
+                            </div>
+                            <div id="customerBillingTabs" class="customer-filter-tabs">
+                                <button type="button" class="btn btn-sm btn-outline-secondary active" data-billing-filter="all" aria-pressed="true" onclick="setCustomerBillingFilter('all',this)">All Customers (<span>${counts.all}</span>)</button>
+                                <button type="button" class="btn btn-sm btn-outline-success" data-billing-filter="paid" aria-pressed="false" onclick="setCustomerBillingFilter('paid',this)">Paid / Active (<span>${counts.paid}</span>)</button>
+                                <button type="button" class="btn btn-sm btn-outline-warning" data-billing-filter="due" aria-pressed="false" onclick="setCustomerBillingFilter('due',this)">Due Soon (<span>${counts.due}</span>)</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-billing-filter="unpaid" aria-pressed="false" onclick="setCustomerBillingFilter('unpaid',this)">Unpaid / Expired (<span>${counts.unpaid}</span>)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary customer-offline-filter" data-billing-filter="offline" aria-pressed="false" onclick="setCustomerBillingFilter('offline',this)">Offline <span class="customer-filter-count customer-filter-count-offline">${counts.offline}</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-success customer-online-filter" data-billing-filter="online" aria-pressed="false" onclick="setCustomerBillingFilter('online',this)">Online <span class="customer-filter-count customer-filter-count-online">${counts.online}</span></button>
+                            </div>
+                            <div class="customer-geography-filters" role="group" aria-label="Filter customers by POP and zone">
+                                <select id="customerPopFilter" class="form-select form-select-sm" aria-label="Filter by assigned POP"><option value="">All POPs</option><option value="direct">Direct Only</option>
                                     ${(Array.isArray(customerFilterPopOptions)&&customerFilterPopOptions.length?customerFilterPopOptions.map(pop=>[String(pop.id),String(pop.name||('POP #'+pop.id))]):Array.from(new Map(visibleUsers.filter(user=>user.pop_id!=null&&user.pop_name).map(user=>[String(user.pop_id),String(user.pop_name)])).entries())).sort((x,y)=>x[1].localeCompare(y[1])).map(([id,label])=>'<option value="'+escapeHtml(id)+'">'+escapeHtml(label)+'</option>').join('')}
                                 </select>
-                <select id="customerZoneFilter" class="form-select form-select-sm" style="min-width:160px;max-width:220px" aria-label="Filter by assigned Zone"><option value="">All Zones</option>
+                                <select id="customerZoneFilter" class="form-select form-select-sm" aria-label="Filter by assigned Zone"><option value="">All Zones</option>
                                     ${(Array.isArray(customerZoneOptions)&&customerZoneOptions.length?customerZoneOptions.filter(z=>z.is_active!==false).map(z=>[String(z.id),String(z.name||('Zone #'+z.id))]):Array.from(new Map(visibleUsers.filter(user=>user.zone_id!=null&&user.zone_name).map(user=>[String(user.zone_id),String(user.zone_name)])).entries())).sort((x,y)=>x[1].localeCompare(y[1])).map(([id,label])=>'<option value="'+escapeHtml(id)+'">'+escapeHtml(label)+'</option>').join('')}
                                 </select>
                             </div>
