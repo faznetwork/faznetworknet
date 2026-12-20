@@ -485,6 +485,95 @@ async function remove(req, res) {
   }
 }
 
+// Bulk assignment is additive and deliberately does not change POP ownership,
+// move customers from another zone/sub-zone, or provision network devices.
+async function subZoneAssignmentTarget(client, tenantId, zoneId, subZoneId, lock = false) {
+  const result = await client.query(
+    `SELECT z.id AS zone_id, z.name AS zone_name, sz.id AS sub_zone_id, sz.name AS sub_zone_name,
+            CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN NULL ELSE z.pop_id END AS pop_id
+       FROM public.zones z
+       JOIN public.sub_zones sz ON sz.zone_id=z.id AND sz.tenant_id=z.tenant_id
+       LEFT JOIN public.pops p ON p.id=z.pop_id AND p.tenant_id=z.tenant_id
+      WHERE z.tenant_id=$1 AND z.id=$2 AND sz.id=$3
+        AND z.is_active=TRUE AND sz.is_active=TRUE${lock ? ' FOR UPDATE OF z, sz' : ''}`,
+    [tenantId, zoneId, subZoneId]
+  );
+  if (!result.rows?.length) {
+    throw Object.assign(new Error('Active zone or sub-zone not found.'), { statusCode: 404, code: 'SUB_ZONE_NOT_FOUND' });
+  }
+  return result.rows[0];
+}
+
+async function eligibleSubZoneCustomers(client, tenantId, target, ids = null) {
+  // NULL and the legacy internal Direct POP represent the same ownership.
+  // No other POP or reseller assignment may be changed by this action.
+  const result = await client.query(
+    `SELECT c.id, c.full_name AS name, c.username, c.phone, c.zone_id
+       FROM public.customers c
+      WHERE c.tenant_id=$1
+        AND (c.zone_id=$2 OR c.zone_id IS NULL)
+        AND (c.sub_zone_id IS NULL${ids ? ' OR c.sub_zone_id=$4' : ''})
+        AND (c.pop_id IS NOT DISTINCT FROM $3::integer
+          OR ($3::integer IS NULL AND c.pop_id IN
+            (SELECT p.id FROM public.pops p WHERE p.tenant_id=$1 AND p.reseller_id IS NULL AND p.name='FAZ Main (Direct)')))
+        AND LOWER(COALESCE(c.status,'active')) NOT IN ('inactive','left','deleted','archived')
+        ${ids ? 'AND c.id=ANY($5::bigint[]) ORDER BY c.id FOR UPDATE OF c' : "ORDER BY LOWER(COALESCE(c.full_name,c.username,'')), c.id"}`,
+    ids ? [tenantId, target.zone_id, target.pop_id, target.sub_zone_id, ids] : [tenantId, target.zone_id, target.pop_id]
+  );
+  return result.rows || [];
+}
+
+function assignmentIds(body) {
+  const raw = body?.customer_ids;
+  if (!Array.isArray(raw) || !raw.length || raw.length > 500 ||
+      raw.some(id => !['string', 'number'].includes(typeof id) || !/^\d+$/.test(String(id)) || !validId(id))) {
+    throw Object.assign(new Error('Select between 1 and 500 valid customer IDs.'), { statusCode: 400, code: 'INVALID_CUSTOMER_IDS' });
+  }
+  return [...new Set(raw.map(Number))];
+}
+
+async function subZoneAssignableCustomers(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneId = validId(req.params.id), subZoneId = validId(req.params.subZoneId);
+    if (!zoneId || !subZoneId) return res.status(400).json({ success: false, message: 'Invalid zone or sub-zone ID.' });
+    const target = await subZoneAssignmentTarget(db, tenantId, zoneId, subZoneId);
+    return res.json({ success: true, customers: await eligibleSubZoneCustomers(db, tenantId, target) });
+  } catch (error) {
+    return fail(res, error, 'SubZoneAssignableCustomers');
+  }
+}
+
+async function assignSubZoneCustomers(req, res) {
+  try {
+    const tenantId = requireTenantId(req);
+    const zoneId = validId(req.params.id), subZoneId = validId(req.params.subZoneId);
+    if (!zoneId || !subZoneId) return res.status(400).json({ success: false, message: 'Invalid zone or sub-zone ID.' });
+    const ids = assignmentIds(req.body);
+    const assigned = await db.withTransaction(async client => {
+      const target = await subZoneAssignmentTarget(client, tenantId, zoneId, subZoneId, true);
+      const eligible = await eligibleSubZoneCustomers(client, tenantId, target, ids);
+      if (new Set(eligible.map(c => Number(c.id))).size !== ids.length) {
+        throw Object.assign(new Error('Some customers are no longer eligible. Refresh the list and try again. No customers were changed.'), { statusCode: 409, code: 'SUB_ZONE_CUSTOMERS_INELIGIBLE' });
+      }
+      const result = await client.query(
+        `UPDATE public.customers
+            SET zone_id=$1, area_zone=$2, sub_zone_id=$3, sub_zone=$4, updated_at=NOW()
+          WHERE tenant_id=$5 AND id=ANY($6::bigint[])
+          RETURNING id`,
+        [target.zone_id, target.zone_name, target.sub_zone_id, target.sub_zone_name, tenantId, ids]
+      );
+      if (result.rows.length !== ids.length) {
+        throw Object.assign(new Error('Assignment changed while saving. Please retry.'), { statusCode: 409, code: 'SUB_ZONE_ASSIGNMENT_CONFLICT' });
+      }
+      return result.rows.length;
+    });
+    return res.json({ success: true, assigned_count: assigned });
+  } catch (error) {
+    return fail(res, error, 'AssignSubZoneCustomers');
+  }
+}
+
 async function createSubZone(req, res) {
   try {
     const tenantId = requireTenantId(req);
@@ -579,6 +668,8 @@ module.exports = {
   update,
   updateStatus,
   remove,
+  subZoneAssignableCustomers,
+  assignSubZoneCustomers,
   createSubZone,
   updateSubZone,
   removeSubZone,

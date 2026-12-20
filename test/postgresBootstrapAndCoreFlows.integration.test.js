@@ -404,6 +404,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
     });
     app.use('/api/olt', require('../routes/oltRoutes'));
     app.use('/api/devices', require('../routes/devicesRoutes'));
+    app.use('/api/zones', require('../routes/zoneRoutes'));
     const server = app.listen(0, '127.0.0.1');
     st.after(() => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }));
     await require('node:events').once(server, 'listening');
@@ -638,5 +639,61 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
       assert.equal(custUnlinked.rows[0].sub_zone_id, null);
       assert.ok(bazarId > 0);
     }); });
+
+    await st.test('12. Sub-zone bulk assignment uses real PostgreSQL locks, tenant and POP eligibility', async () => {
+      const fixture = await tenantContext.runUnscoped(async () => {
+        const pops = await db.query("SELECT id FROM pops WHERE tenant_id=42 AND name IN ('Linked POP','Second POP') ORDER BY name");
+        const [popId, wrongPop] = pops.rows.map(row => row.id);
+        assert.ok(popId && wrongPop);
+        const zones = await db.query("INSERT INTO zones (tenant_id,name,pop_id) VALUES (42,'Assignment target',$1),(42,'Other assignment zone',$1) RETURNING id", [popId]);
+        const [zoneId, otherZone] = zones.rows.map(row => row.id);
+        const areas = await db.query("INSERT INTO sub_zones (tenant_id,zone_id,name) VALUES (42,$1,'North'),(42,$1,'South'),(42,$2,'Elsewhere') RETURNING id", [zoneId, otherZone]);
+        const [subId, otherSub, mismatchedSub] = areas.rows.map(row => row.id);
+        const customers = [];
+        for (const [i, tuple] of [
+          [42, popId, zoneId, null, 'active'], [42, popId, null, null, 'active'],
+          [42, wrongPop, null, null, 'active'], [42, popId, otherZone, null, 'active'],
+          [42, popId, zoneId, otherSub, 'active'], [43, null, null, null, 'active'],
+          [42, popId, zoneId, null, 'inactive']
+        ].entries()) {
+          const [tenant, pop, zone, sub, status] = tuple;
+          const result = await db.query(`INSERT INTO customers (tenant_id,username,full_name,phone,connection_date,password,
+            package_name,profile,monthly_bill,status,pop_id,zone_id,sub_zone_id)
+            VALUES ($1,$2::text,$2::text,$3,CURRENT_DATE,'test','Basic','Basic',600,$4,$5,$6,$7) RETURNING id`,
+            [tenant, 'subzone-assignment-' + i, '0170000270' + i, status, pop, zone, sub]);
+          customers.push(Number(result.rows[0].id));
+        }
+        return { zoneId, subId, mismatchedSub, customers };
+      });
+      const { zoneId, subId, mismatchedSub, customers } = fixture;
+      const base = 'zones/' + zoneId + '/sub-zones/' + subId;
+      const snapshot = () => tenantContext.runUnscoped(async () => (await db.query(
+        'SELECT id,tenant_id,zone_id,sub_zone_id,sub_zone,area_zone,pop_id,monthly_bill,status FROM customers WHERE id=ANY($1::bigint[]) ORDER BY id',
+        [customers])).rows);
+      const before = await snapshot();
+      const list = await request(base + '/assignable-customers', 42);
+      const eligible = new Set(list.customers.map(c => Number(c.id)));
+      assert.ok(eligible.has(customers[0]) && eligible.has(customers[1]));
+      assert.ok(customers.slice(2).every(id => !eligible.has(id)));
+      await request(base + '/assignable-customers', 43, 404);
+      await request('zones/' + zoneId + '/sub-zones/' + mismatchedSub + '/customers', 42, 404, 'POST', { customer_ids: [customers[0]] });
+      for (const forbidden of customers.slice(2)) {
+        await request(base + '/customers', 42, 409, 'POST', { customer_ids: [customers[0], forbidden] });
+        assert.deepEqual(await snapshot(), before, 'invalid batch must roll back every assignment');
+      }
+      const response = await request(base + '/customers', 42, 200, 'POST', { customer_ids: customers.slice(0, 2) });
+      assert.equal(response.assigned_count, 2);
+      const after = await snapshot();
+      for (let i = 0; i < 2; i++) {
+        assert.equal(Number(after[i].zone_id), Number(zoneId));
+        assert.equal(Number(after[i].sub_zone_id), Number(subId));
+        assert.equal(after[i].sub_zone, 'North');
+        assert.equal(after[i].area_zone, 'Assignment target');
+        assert.equal(after[i].pop_id, before[i].pop_id);
+        assert.equal(after[i].monthly_bill, before[i].monthly_bill);
+        assert.equal(after[i].status, before[i].status);
+      }
+      assert.deepEqual(after.slice(2), before.slice(2));
+    });
   });
 });

@@ -350,17 +350,22 @@
       const subZones = Array.isArray(z.sub_zones) ? z.sub_zones : [];
       const subZoneChipsHtml = subZones.length
         ? subZones.map(function (sz) {
-            return '<span class="badge rounded-pill text-bg-light border text-dark d-inline-flex align-items-center gap-1 fw-normal">' +
-              escapeHtml(sz.name) +
-              (sz.customer_count ? ' <span class="text-muted">(' + Number(sz.customer_count) + ')</span>' : '') +
-              '<button type="button" class="btn-close ms-1" style="font-size:.5rem" aria-label="Delete sub-zone ' + escapeHtml(sz.name) + '" data-action="delete-sub-zone" data-zone-id="' + escapeHtml(z.id) + '" data-id="' + escapeHtml(sz.id) + '" data-name="' + escapeHtml(sz.name) + '" data-count="' + Number(sz.customer_count || 0) + '"></button>' +
-            '</span>';
-          }).join(' ')
+            const scope = '?zone_id=' + encodeURIComponent(z.id) + '&amp;sub_zone_id=' + encodeURIComponent(sz.id);
+            const canAssign = active && sz.is_active !== false && ['super_admin', 'tenant_admin', 'admin'].includes(String(document.body?.dataset.userRole || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+            return '<div class="fpr-subzone-item"><div class="d-flex align-items-center gap-2">' +
+              '<strong class="small">' + escapeHtml(sz.name) + '</strong>' +
+              ' <span class="small text-muted">' + Number(sz.customer_count || 0) + ' customers</span>' +
+              '<button type="button" class="btn-close ms-auto" style="font-size:.5rem" aria-label="Delete sub-zone ' + escapeHtml(sz.name) + '" data-action="delete-sub-zone" data-zone-id="' + escapeHtml(z.id) + '" data-id="' + escapeHtml(sz.id) + '" data-name="' + escapeHtml(sz.name) + '" data-count="' + Number(sz.customer_count || 0) + '"></button></div>' +
+              '<div class="fpr-subzone-actions">' +
+              (canAssign ? '<button type="button" class="btn btn-sm btn-outline-success" data-action="assign-sub-zone-customers" data-zone-id="' + escapeHtml(z.id) + '" data-id="' + escapeHtml(sz.id) + '"><i class="bi bi-person-check me-1"></i>Assign Customers</button>' +
+              '<a class="btn btn-sm btn-outline-secondary" href="/admin/customers/add' + scope + '"><i class="bi bi-person-plus me-1"></i>Add New Customer</a>' : '') +
+              '<a class="btn btn-sm btn-outline-secondary" href="/admin/customers/all' + scope + '"><i class="bi bi-people me-1"></i>View Customers</a></div></div>';
+          }).join('')
         : (z.sub_zone ? '<span class="small fpr-muted">' + escapeHtml(z.sub_zone) + '</span>' : '');
       return '<tr>' +
         '<td class="text-secondary">' + (index + 1) + '</td>' +
         '<td><strong>' + escapeHtml(z.name) + '</strong>' +
-          '<div class="d-flex flex-wrap align-items-center gap-1 mt-1">' + subZoneChipsHtml +
+          '<div class="d-flex flex-column align-items-start gap-2 mt-2">' + subZoneChipsHtml +
             ' <button type="button" class="btn btn-sm btn-link text-success p-0 text-decoration-none fw-semibold" style="font-size:.78rem" data-action="toggle-add-sub-zone" data-id="' + escapeHtml(z.id) + '" data-name="' + escapeHtml(z.name) + '"><i class="bi bi-plus-circle me-1"></i>Add Sub-Zone</button>' +
           '</div>' +
           '<div class="input-group input-group-sm mt-1 d-none" data-subzone-box="' + escapeHtml(z.id) + '" style="max-width:290px">' +
@@ -1373,6 +1378,112 @@
     if (state.activeView === 'view-zones-areas' && section.isConnected && !section.hidden && section.style.display !== 'none') await window.loadZonesAreas();
   }
 
+  async function openSubZoneCustomerPicker(section, zoneId, subZoneId) {
+    const zone = state.zones.find(z => String(z.id) === String(zoneId));
+    const sub = zone && (zone.sub_zones || []).find(sz => String(sz.id) === String(subZoneId));
+    const tenant = zone && String(zone.tenant_id || '');
+    if (!zone || !sub || zone.is_active === false || sub.is_active === false ||
+        !/^[1-9]\d*$/.test(tenant)) throw new Error('Valid active sub-zone and tenant context required.');
+    if (document.getElementById('fprSubZoneCustomerModal')) return;
+    const modal = document.createElement('div');
+    modal.className = 'modal fade';
+    modal.id = 'fprSubZoneCustomerModal';
+    modal.tabIndex = -1;
+    modal.setAttribute('aria-labelledby', 'fprSubZoneCustomerTitle');
+    modal.innerHTML = '<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><form class="modal-content">' +
+      '<div class="modal-header"><div><h2 class="modal-title fs-5" id="fprSubZoneCustomerTitle">Assign Customers</h2>' +
+      '<div class="small text-muted">' + escapeHtml(zone.name) + ' / ' + escapeHtml(sub.name) + '</div></div>' +
+      '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+      '<div class="modal-body"><p class="small text-muted">Select customers in this zone without a sub-zone, or unassigned customers with the same POP. Customers already assigned elsewhere will not be moved.</p>' +
+      '<label class="form-label" for="fprSubZoneCustomerSearch">Search customers</label>' +
+      '<input type="search" id="fprSubZoneCustomerSearch" class="form-control mb-3" placeholder="Name, username or phone" autocomplete="off" disabled>' +
+      '<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2"><span data-selection-count class="badge text-bg-success">0 selected</span>' +
+      '<div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" type="button" data-select-visible disabled>Select visible</button>' +
+      '<button class="btn btn-sm btn-outline-secondary" type="button" data-clear-selection disabled>Clear</button></div></div>' +
+      '<div data-picker-list class="fpr-subzone-picker-list border rounded-3" aria-live="polite">Loading customers…</div>' +
+      '<div data-picker-error class="small text-danger mt-2" role="alert"></div></div>' +
+      '<div class="modal-footer"><button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>' +
+      '<button class="btn btn-success" type="submit" disabled>Assign Customers</button></div></form></div>';
+    document.body.appendChild(modal);
+    const instance = modalInstance(modal.id);
+    const form = modal.querySelector('form'), search = modal.querySelector('input[type="search"]');
+    const list = modal.querySelector('[data-picker-list]'), errorHost = modal.querySelector('[data-picker-error]');
+    const count = modal.querySelector('[data-selection-count]'), submit = modal.querySelector('[type="submit"]');
+    const selectVisible = modal.querySelector('[data-select-visible]'), clear = modal.querySelector('[data-clear-selection]');
+    const selected = new Set();
+    let customers = [], loaded = false, saving = false, assigned = false;
+    const base = '/zones/' + encodeURIComponent(zoneId) + '/sub-zones/' + encodeURIComponent(subZoneId);
+    const visible = () => customers.filter(c => [c.name, c.username, c.phone].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
+    function render() {
+      const matches = visible();
+      count.textContent = selected.size + ' selected';
+      search.disabled = !loaded || saving;
+      selectVisible.disabled = !loaded || saving || !matches.length;
+      clear.disabled = saving || !selected.size;
+      submit.disabled = !loaded || saving || !selected.size;
+      list.innerHTML = matches.length ? matches.map(c =>
+        '<label class="d-flex align-items-center gap-3 px-3 py-2 border-bottom"><input type="checkbox" class="form-check-input mt-0" data-customer-id="' + escapeHtml(c.id) + '"' + (selected.has(String(c.id)) ? ' checked' : '') + (saving ? ' disabled' : '') + '>' +
+        '<span class="flex-grow-1"><strong class="d-block small">' + escapeHtml(c.name || c.username || ('Customer #' + c.id)) + '</strong><span class="small text-muted">' + escapeHtml([c.username, c.phone].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="small text-muted">' + (c.zone_id == null ? 'No zone' : 'In this zone') + '</span></label>').join('') :
+        '<div class="p-3 text-center small text-muted">' + (loaded ? (customers.length ? 'No matching customers.' : 'No eligible customers found.') : 'Customer list unavailable.') + '</div>';
+    }
+    search.addEventListener('input', render);
+    list.addEventListener('change', event => {
+      const checkbox = event.target.closest('[data-customer-id]');
+      if (!checkbox || saving) return;
+      const id = checkbox.dataset.customerId;
+      if (checkbox.checked && selected.size >= 500) { checkbox.checked = false; errorHost.textContent = 'Select up to 500 customers at a time.'; return; }
+      if (checkbox.checked) selected.add(id); else selected.delete(id);
+      errorHost.textContent = '';
+      count.textContent = selected.size + ' selected';
+      clear.disabled = !selected.size;
+      submit.disabled = !selected.size;
+    });
+    selectVisible.addEventListener('click', () => {
+      visible().forEach(c => { if (selected.size < 500) selected.add(String(c.id)); });
+      errorHost.textContent = selected.size === 500 ? 'Maximum 500 customers per assignment.' : '';
+      render();
+    });
+    clear.addEventListener('click', () => { selected.clear(); errorHost.textContent = ''; render(); });
+    modal.addEventListener('hide.bs.modal', event => { if (saving) event.preventDefault(); });
+    modal.addEventListener('hidden.bs.modal', async () => {
+      instance.dispose(); modal.remove();
+      if (assigned && section.isConnected && !section.hidden && section.style.display !== 'none') {
+        if (state.activeView === 'view-zones-areas') await window.loadZonesAreas();
+        else if (state.activeView === 'view-pop-management') await window.loadPopManagement();
+      }
+    }, { once: true });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!loaded || saving || !selected.size) return;
+      if (!state.zones.some(z => String(z.tenant_id) === tenant && String(z.id) === String(zoneId))) {
+        errorHost.textContent = 'Tenant or zone changed. Close and reopen this dialog.'; return;
+      }
+      saving = true; errorHost.textContent = ''; submit.textContent = 'Assigning…'; render();
+      try {
+        const result = await apiRequest(base + '/customers', { method: 'POST', body: { customer_ids: Array.from(selected) } });
+        assigned = true;
+        showToast(result.assigned_count + ' customer(s) assigned to ' + sub.name + '.', 'success');
+        if (typeof window.invalidateCustomerZonesCache === 'function') window.invalidateCustomerZonesCache();
+      } catch (err) {
+        errorHost.textContent = err.message || 'Assignment failed.';
+      } finally {
+        saving = false; submit.textContent = 'Assign Customers'; render();
+        if (assigned) instance.hide();
+      }
+    });
+    instance.show();
+    try {
+      const result = await apiRequest(base + '/assignable-customers');
+      if (!modal.isConnected) return;
+      customers = Array.isArray(result.customers) ? result.customers : [];
+      loaded = true;
+    } catch (err) {
+      errorHost.textContent = err.message || 'Unable to load customers.';
+    }
+    if (modal.isConnected) render();
+  }
+
   function bindSection(section, kind) {
     if (section.dataset.fprBound === '1') return;
     section.dataset.fprBound = '1';
@@ -1399,6 +1510,7 @@
         if (action === 'new-zone') return openZoneModal(null, null);
         if (action === 'new-zone-for-pop') return openZoneModal(null, button.dataset.popId || null);
         if (action === 'edit-zone') return openZoneModal(state.zones.find(function (item) { return String(item.id) === String(id); }), null);
+        if (action === 'assign-sub-zone-customers') return await openSubZoneCustomerPicker(section, button.dataset.zoneId, id);
         if (action === 'toggle-add-sub-zone') {
           const box = document.querySelector('[data-subzone-box="' + String(id) + '"]');
           if (box) {

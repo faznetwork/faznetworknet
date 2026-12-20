@@ -2126,3 +2126,24 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
 @container(max-width:720px){.zc-workspace{grid-template-columns:minmax(0,1fr)}.zc-inspector{border-left:0;border-top:1px solid var(--zc-line)}.zc-inspector .zc-actions{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}.zc-canvas{height:490px}}
 @media(max-width:767.98px){#view-zones-areas .zc-heading-actions{width:100%}#view-zones-areas .zc-view-toggle{flex:1}#view-zones-areas .zc-view-toggle button{flex:1}#view-zones-areas .zc-heading-actions>.btn{width:auto;flex:1}.zc-workspace{grid-template-columns:minmax(0,1fr)}.zc-inspector{border-left:0;border-top:1px solid var(--zc-line)}.zc-canvas{height:440px}.zc-toolbar{padding:8px}.zc-toolbar .zc-search-wrap{max-width:none;flex-basis:100%}.zc-minimap{display:none}.zc-shell .zc-icon-btn{width:38px;height:38px}}
 @media(prefers-reduced-motion:reduce){.zc-shell button,.zc-shell .zc-action-link{transition:none}}
+
+
+/* Sub-zone customer actions share the existing theme and keep list rows compact. */
+.fpr-subzone-item {
+  width: 100%;
+  min-width: 220px;
+  padding: .5rem .625rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .65rem;
+  background: var(--bs-tertiary-bg);
+}
+.fpr-subzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-top: .4rem;
+}
+.fpr-subzone-actions .btn { font-size: .72rem; padding: .22rem .45rem; white-space: nowrap; }
+.fpr-subzone-picker-list { max-height: 45vh; overflow: auto; }
+.fpr-subzone-picker-list label { cursor: pointer; }
+.fpr-subzone-picker-list label:last-child { border-bottom: 0 !important; }

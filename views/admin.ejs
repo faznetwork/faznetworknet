@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="/css/hotspot-server-profiles.css?v=1">
     <script src="/js/i18n.js"></script>
     <link rel="stylesheet" href="/css/faz-tokens.css?v=polish-20261213">
-    <link rel="stylesheet" href="/css/admin-app.css?v=voucher-gen-20261216-mk-noc-20261220-zone-canvas-modern-v2">
+    <link rel="stylesheet" href="/css/admin-app.css?v=voucher-gen-20261216-mk-noc-20261220-zone-canvas-modern-v2-subzone-customers-v1">
     <link rel="stylesheet" href="/css/vat-sections.css?v=vat-main-content-20261214">
 <script src="/js/date-format.js"></script>
 <script src="/js/olt-signal-health.js"></script>
@@ -987,6 +987,7 @@
                     </div>
 
                     <form id="addCustomerForm" novalidate>
+                        <div id="customerAddCoverageNotice" class="d-none" role="status" aria-live="polite"></div>
                         <input type="hidden" id="customerEditId" name="customerEditId" value="">
                         <input type="hidden" id="customerLatitude" value="">
                         <input type="hidden" id="customerLongitude" value="">
@@ -1022,6 +1023,9 @@
                                             </div>
                                         </div>
                                     </div>
+                                </div>
+                                <div class="row g-3 mt-1">
+                                        <div class="col-md-6"><label for="subZone" class="form-label">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="subZone"><option value="">No sub-zone assigned</option></select></div>
                                 </div>
                                 <div id="customerPopResellerView" class="d-none">
                                     <span class="small text-muted d-block mb-1">Assigned POP (locked)</span>
@@ -1164,7 +1168,6 @@
                                         <div class="col-md-6"><label for="nidNumber" class="form-label">NID / Smart Card Number</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-person-vcard"></i></span><input type="text" class="form-control" id="nidNumber" placeholder="Optional"></div></div>
                                         <div class="col-md-6"><label for="alternativePhone" class="form-label">Alternative / Emergency Phone</label><input type="tel" class="form-control" id="alternativePhone" placeholder="Optional"></div>
                                         <div class="col-md-6"><label for="installationAddress" class="form-label">Installation Address</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-geo-alt"></i></span><input type="text" class="form-control" id="installationAddress" placeholder="House, road, area or zone"><button type="button" class="btn btn-outline-success" id="installationMapBtn" title="Pick location on Google Maps"><i class="bi bi-geo-alt-fill"></i></button></div><div id="customerLocationStatus" class="form-text d-none"></div></div>
-                                        <div class="col-md-6"><label for="subZone" class="form-label">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="subZone"><option value="">No sub-zone assigned</option></select></div>
                                         <div class="col-md-4"><label for="customerOltDevice" class="form-label">OLT Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="customerOltDevice"><option value="">Select registered OLT (optional)</option></select></div>
                                         <div class="col-md-4"><label for="fiberBox" class="form-label">Distribution Box / Splitter</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-diagram-3"></i></span><input type="text" class="form-control" id="fiberBox" list="splitterBoxSuggestions" placeholder="Pick existing or type new (e.g. TJ-01)"><datalist id="splitterBoxSuggestions"></datalist></div></div>
                                         <div class="col-md-4"><label for="fiberDropCore" class="form-label">Fiber Drop Core</label><input type="text" class="form-control" id="fiberDropCore" placeholder="Optional — Blue / Orange / Green"></div>
@@ -1389,7 +1392,7 @@
     <script src="/js/customerFormHelpers.js"></script>
     <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
     <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-olt-rail-cleanup-20261220-zone-coverage-v2-olt-noc-v4-20261220"></script>
+    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-olt-noc-v4-20261220"></script>
     <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218" defer></script>
     <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217" defer></script>
     
@@ -1463,8 +1466,8 @@
 <script src="/js/hotspot-users-clean.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-server-profiles.js?v=hotspot-audit-20261217" defer></script>
 <script src="/js/hotspot-portal-settings.js?v=dirty-save-20261217" defer></script>
-<script src="/js/zone-canvas.js?v=zone-canvas-modern-v2"></script>
-<script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218-subzone-20261220-zone-canvas-modern-v2"></script>
+<script src="/js/zone-canvas.js?v=zone-canvas-modern-v2-subzone-customers-v1"></script>
+<script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218-subzone-20261220-zone-canvas-modern-v2-subzone-customers-v1"></script>
 <script src="/js/mikrotik-network.js?v=mikrotik-resilience-20261218"></script>
 <script src="/js/daily-digest-settings.js?v=dirty-save-20261217" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>
