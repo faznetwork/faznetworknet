@@ -2426,3 +2426,6 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
   #view-customer-filter .customer-enterprise-header .customer-header-right { justify-content: flex-start !important; }
   #view-customer-filter .customer-enterprise-header .customer-toolbar-actions > .btn { padding-inline: 6px !important; font-size: 11.5px !important; }
 }
+
+.support-desk{display:grid;grid-template-columns:380px 1fr;gap:16px}@media(max-width:767px){.support-desk{grid-template-columns:1fr}}
+.diag-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}@media(max-width:767px){.diag-tiles{grid-template-columns:1fr 1fr}}
