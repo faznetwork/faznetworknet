@@ -9,10 +9,11 @@ function clean(v, max = 500) {
   return String(v ?? "").trim().slice(0, max);
 }
 
-async function listTechnicians({ query = db.query.bind(db), tenantId = 1 } = {}) {
+function requireTenant(tenantId){const id=Number(tenantId);if(!Number.isSafeInteger(id)||id<1)throw Object.assign(new Error('Tenant context required.'),{statusCode:403,code:'TENANT_CONTEXT_REQUIRED'});return id;}
+async function listTechnicians({ query = db.query.bind(db), tenantId } = {}) { tenantId=requireTenant(tenantId);
   const empRes = await query(
     "SELECT id, full_name AS name, phone, designation FROM hr_employees WHERE tenant_id=$1 AND LOWER(COALESCE(status,'active'))='active' AND (is_technician=TRUE OR designation ILIKE '%technician%') ORDER BY full_name ASC",
-    [Number(tenantId) || 1]).catch(() => ({ rows: [] }));
+    [tenantId]).catch(() => ({ rows: [] }));
   return (empRes.rows || []).filter((e) => clean(e.name, 160)).map((e) => ({
     userId: null, employeeId: e.id, name: clean(e.name, 160),
     role: e.designation || "Technician", phone: e.phone || "", source: "hr_employees" }));
@@ -63,8 +64,9 @@ async function updateDispatch({
   dispatchStatus = undefined,
   completionNote = undefined,
   query = db.query.bind(db),
-  notify = notifyCustomerDispatch
-} = {}) {
+  notify = notifyCustomerDispatch,
+  tenantId
+} = {}) { tenantId=requireTenant(tenantId);
   if (table !== "connection_requests" && table !== "support_tickets") {
     throw Object.assign(new Error("Unsupported dispatch target table."), { statusCode: 400 });
   }
@@ -84,7 +86,7 @@ async function updateDispatch({
   let techName = assignedStaffName !== undefined ? clean(assignedStaffName, 160) : null;
 
   if (techUserId && Number.isSafeInteger(techUserId) && techUserId > 0) {
-    const uRes = await query("SELECT id, username, email FROM admin_users WHERE id=$1 LIMIT 1", [techUserId]);
+    const uRes = await query("SELECT id, username, email FROM admin_users WHERE id=$1 AND tenant_id=$2 LIMIT 1", [techUserId, tenantId]);
     if (uRes.rows?.[0]) {
       techName = techName || uRes.rows[0].username || uRes.rows[0].email;
     } else {
@@ -103,31 +105,35 @@ async function updateDispatch({
 
   const note = completionNote !== undefined ? clean(completionNote, 1000) || null : null;
 
+  const prev=(await query('SELECT status, dispatch_status FROM '+table+' WHERE id=$1 AND tenant_id=$2 LIMIT 1',[rowId,tenantId])).rows?.[0];
+  if(!prev) throw Object.assign(new Error("Record not found."),{statusCode:404});
+  if(prev.status==='closed' && status==='completed') throw Object.assign(new Error("Closed ticket cannot be completed."),{statusCode:409});
+  const explicitUnassign = assignedToUserId===null || assignedToUserId==='';
   const sql = table === "connection_requests"
     ? `UPDATE connection_requests
-          SET assigned_to_user_id = COALESCE($2, assigned_to_user_id),
-              assigned_staff_name = COALESCE($3, assigned_staff_name),
+          SET assigned_to_user_id = CASE WHEN $7 THEN NULL ELSE COALESCE($2, assigned_to_user_id) END,
+              assigned_staff_name = CASE WHEN $7 THEN NULL ELSE COALESCE($3, assigned_staff_name) END,
               dispatch_status = $4::varchar,
               assigned_at = CASE WHEN $4::varchar IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
               completed_at = CASE WHEN $4::varchar = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
               completion_note = COALESCE($5, completion_note),
               status = CASE WHEN $4::varchar = 'completed' THEN 'installed' WHEN $4::varchar IN ('assigned','on_the_way') AND status = 'pending' THEN 'contacted' ELSE status END,
               updated_at = NOW()
-        WHERE id = $1
+        WHERE id = $1 AND tenant_id = $6
         RETURNING *`
     : `UPDATE support_tickets
-          SET assigned_to_user_id = COALESCE($2, assigned_to_user_id),
-              assigned_staff_name = COALESCE($3, assigned_staff_name),
+          SET assigned_to_user_id = CASE WHEN $7 THEN NULL ELSE COALESCE($2, assigned_to_user_id) END,
+              assigned_staff_name = CASE WHEN $7 THEN NULL ELSE COALESCE($3, assigned_staff_name) END,
               dispatch_status = $4::varchar,
               assigned_at = CASE WHEN $4::varchar IN ('assigned','on_the_way','completed') THEN COALESCE(assigned_at, NOW()) ELSE assigned_at END,
               completed_at = CASE WHEN $4::varchar = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
               completion_note = COALESCE($5, completion_note),
               status = CASE WHEN $4::varchar = 'completed' THEN 'resolved' WHEN $4::varchar IN ('assigned','on_the_way') AND status = 'open' THEN 'in_progress' ELSE status END,
               updated_at = NOW()
-        WHERE id = $1
+        WHERE id = $1 AND tenant_id = $6
         RETURNING *`;
 
-  const updated = await query(sql, [rowId, techUserId, techName, status, note]);
+  const updated = await query(sql, [rowId, techUserId, techName, status, note, tenantId, explicitUnassign]);
   const row = updated.rows?.[0];
   if (!row) throw Object.assign(new Error("Record not found."), { statusCode: 404 });
 
@@ -136,7 +142,7 @@ async function updateDispatch({
   let customerName = row.name || row.customer_name || null;
   if (!customerPhone && row.customer_id) {
     try {
-      const cRes = await query("SELECT full_name, phone FROM customers WHERE id=$1 LIMIT 1", [row.customer_id]);
+      const cRes = await query("SELECT full_name, phone FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1", [row.customer_id, tenantId]);
       if (cRes.rows?.[0]) {
         customerPhone = cRes.rows[0].phone;
         customerName = customerName || cRes.rows[0].full_name;
@@ -144,7 +150,7 @@ async function updateDispatch({
     } catch (_) {}
   }
 
-  if (customerPhone && ["assigned", "on_the_way", "completed"].includes(status) && typeof notify === "function") {
+  if (customerPhone && prev.dispatch_status!==status && ["assigned", "on_the_way", "completed"].includes(status) && typeof notify === "function") {
     void Promise.resolve(notify({
       phone: customerPhone,
       customerName,
