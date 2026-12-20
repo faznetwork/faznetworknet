@@ -190,7 +190,8 @@
                     { href: '/admin/network/firewall', icon: 'bi-shield-lock', key: 'network_firewall', label: 'Firewall & Mangle' },
                     { href: '/admin/packages', icon: 'bi-box-seam', key: 'plan_packages', label: 'Plan & Packages' },
                     { href: '/admin/network/ip-pools', icon: 'bi-diagram-3', key: 'ip_pools', label: 'IP Pools' },
-                    { href: '/admin/network/diagram', icon: 'bi-share', key: 'network_diagram', label: 'Network Diagram' }
+                    { href: '/admin/network/diagram', icon: 'bi-share', key: 'network_diagram', label: 'Network Diagram' },
+                    { href: '/admin/network/zones-areas', icon: 'bi-map', key: 'zones_areas', label: 'Zones & Areas' }
                 ]
             }
         };
