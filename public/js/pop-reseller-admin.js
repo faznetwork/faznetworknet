@@ -1365,6 +1365,14 @@
     }
   });
 
+  async function addCanvasSubZone(section, tenant, zoneId, name) {
+    if (!tenant || window.zoneCanvasTenantKey(state.zones) !== tenant || !state.zones.some(z => String(z.id) === String(zoneId))) throw new Error('Valid tenant and zone context is required.');
+    await apiRequest('/zones/' + encodeURIComponent(zoneId) + '/sub-zones', { method: 'POST', body: { name: name } });
+    showToast('Sub-zone added successfully.', 'success');
+    if (typeof window.invalidateCustomerZonesCache === 'function') window.invalidateCustomerZonesCache();
+    if (state.activeView === 'view-zones-areas' && section.isConnected && !section.hidden && section.style.display !== 'none') await window.loadZonesAreas();
+  }
+
   function bindSection(section, kind) {
     if (section.dataset.fprBound === '1') return;
     section.dataset.fprBound = '1';
@@ -2707,33 +2715,57 @@
     const totalCustomers = state.zones.reduce(function (sum, z) { return sum + Number(z.customer_count || 0); }, 0);
     const totalOnline = state.zones.reduce(function (sum, z) { return sum + Number(z.online_count || 0); }, 0);
     const totalDue = state.zones.reduce(function (sum, z) { return sum + Number(z.total_due || 0); }, 0);
+    const totalSubZones = state.zones.reduce(function (sum, z) { return sum + (Array.isArray(z.sub_zones) ? z.sub_zones.length : 0); }, 0);
+    const tenant = typeof window.zoneCanvasTenantKey === 'function' ? window.zoneCanvasTenantKey(state.zones) : null;
+    const viewKey = tenant ? 'zoneViewPref:' + tenant : null;
+    const priorView = tenant && section.dataset.zoneViewTenant === tenant ? section.dataset.zoneViewMode : null;
+    let pref = 'list';
+    if (!error && priorView) pref = priorView;
+    else if (!error && window.innerWidth >= 768 && viewKey) {
+      try { pref = localStorage.getItem(viewKey) || localStorage.getItem('zoneViewPref') || 'list'; } catch (_) {}
+    }
+    if (typeof window.disposeZoneCanvas === 'function') window.disposeZoneCanvas(section.querySelector('#fprTabContent'));
     section.innerHTML = sharedStyles() +
-      '<div class="fpr-heading"><div><div class="small text-success fw-semibold text-uppercase">Coverage Areas</div><h1 class="h4 fw-bold mb-1">Zones &amp; Areas</h1><p class="text-muted small mb-0">Every zone belongs to a POP. Sub-Zone and Fiber TJ / Splitter Box are optional.</p></div>' +
-      '<div class="d-flex gap-2"><div class="btn-group" role="group"><button class="btn btn-outline-success" type="button" data-zone-view="list">List View</button><button class="btn btn-outline-success" type="button" data-zone-view="canvas">Canvas View</button></div><button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button></div></div>' +
+      '<div class="fpr-heading"><div><h1 class="h4 fw-bold mb-1">Zones &amp; Areas</h1><p class="text-muted small mb-0">Manage network coverage and customer areas.</p></div>' +
+      '<div class="zc-heading-actions"><button class="btn btn-success" type="button" data-action="new-zone"><i class="bi bi-plus-lg me-2"></i>Add Zone</button></div></div>' +
       (error ? errorBanner(error) : '') +
       '<div class="fpr-kpis">' +
-        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + state.zones.length.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-map"></i></div></article>' +
+        '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Zones</div><div class="fpr-kpi-value">' + state.zones.length.toLocaleString('en-BD') + '</div><div class="zc-subzone-summary">' + totalSubZones.toLocaleString('en-BD') + ' sub-zones</div></div><div class="fpr-kpi-icon fpr-kpi-icon--amber"><i class="bi bi-map"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Zone Customers</div><div class="fpr-kpi-value">' + totalCustomers.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--emerald"><i class="bi bi-people"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Online Now</div><div class="fpr-kpi-value">' + totalOnline.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--teal"><i class="bi bi-wifi"></i></div></article>' +
         '<article class="fpr-kpi"><div><div class="fpr-kpi-label">Total Due</div><div class="fpr-kpi-value">৳' + totalDue.toLocaleString('en-BD') + '</div></div><div class="fpr-kpi-icon fpr-kpi-icon--indigo"><i class="bi bi-cash-stack"></i></div></article>' +
       '</div>' +
+      '<div class="zc-view-toggle mb-3" role="group" aria-label="Zones and areas view"><button type="button" data-zone-view="list" aria-pressed="true"><i class="bi bi-list-ul" aria-hidden="true"></i>List View</button><button type="button" data-zone-view="canvas" aria-pressed="false"><i class="bi bi-diagram-3" aria-hidden="true"></i>Canvas View</button></div>' +
       '<div id="fprTabContent">' + renderZonesTabHtml() + '</div>' +
       zoneModalHtml();
     bindPopControls(section);
     bindSection(section, 'pop');
-    var pref = window.innerWidth < 768 ? 'list' : (localStorage.getItem('zoneViewPref') || 'list');
-    function applyView(v) {
-      localStorage.setItem('zoneViewPref', v);
-      var host = section.querySelector('#fprTabContent');
-      if (v === 'canvas' && window.renderZoneCanvas) window.renderZoneCanvas(host, state.zones, state.pops);
-      else host.innerHTML = renderZonesTabHtml();
+    function applyView(v, remember) {
+      const host = section.querySelector('#fprTabContent');
+      const mode = v === 'canvas' && typeof window.renderZoneCanvas === 'function' ? 'canvas' : 'list';
+      if (typeof window.disposeZoneCanvas === 'function') window.disposeZoneCanvas(host);
+      section.dataset.zoneViewMode = mode;
+      section.dataset.zoneViewTenant = tenant || '';
+      section.querySelectorAll('[data-zone-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.zoneView === mode)); });
+      if (remember && window.innerWidth >= 768 && viewKey) {
+        try { localStorage.setItem(viewKey, mode); } catch (_) {}
+      }
+      if (mode === 'canvas') {
+        window.renderZoneCanvas(host, state.zones, state.pops, {
+          onAddSubZone: function (zoneId, name) { return addCanvasSubZone(section, tenant, zoneId, name); }
+        });
+      } else {
+        host.innerHTML = renderZonesTabHtml();
+        bindPopControls(section);
+      }
     }
-    section.querySelectorAll('[data-zone-view]').forEach(function (b) { b.onclick = function () { applyView(b.dataset.zoneView); }; });
-    if (pref === 'canvas') applyView('canvas');
+    section.querySelectorAll('[data-zone-view]').forEach(function (b) { b.onclick = function () { if (section.dataset.zoneViewMode !== b.dataset.zoneView) applyView(b.dataset.zoneView, true); }; });
+    applyView(pref, false);
   }
 
   async function loadZonesAreas() {
     const section = rootView('view-zones-areas', 'Zones & Areas');
+    if (typeof window.disposeZoneCanvas === 'function') window.disposeZoneCanvas(section.querySelector('#fprTabContent'));
     section.innerHTML = sharedStyles() + '<div class="fpr-loading"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading zones and areas…</div>';
     try {
       const results = await Promise.all([apiRequest('/zones'), apiRequest('/pops')]);
@@ -2741,6 +2773,8 @@
       state.pops = Array.isArray(results[1].pops) ? results[1].pops : [];
       renderZonesAreas(section, '');
     } catch (error) {
+      state.zones = [];
+      state.pops = [];
       renderZonesAreas(section, error.message || 'Unable to load zones.');
       return false;
     }

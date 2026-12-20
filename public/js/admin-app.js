@@ -7847,6 +7847,15 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             openCustomerImportWizard();
         }
 
+        function customerCoverageScope() {
+            if (window.location.pathname.replace(/\/+$/, '') !== '/admin/customers/all') return null;
+            const params = new URLSearchParams(window.location.search);
+            const validId = value => /^\d+$/.test(value || '') && Number.isSafeInteger(Number(value)) && Number(value) > 0;
+            const zoneId = params.get('zone_id');
+            const subZoneId = params.get('sub_zone_id');
+            if (!validId(zoneId) || (subZoneId !== null && !validId(subZoneId))) return null;
+            return { zoneId, subZoneId };
+        }
         function renderCustomerTable(users) {
             const sourceUsers = Array.isArray(users) ? users : [];
             const deletedIds = window.__deletedCustomerIds instanceof Set ? window.__deletedCustomerIds : new Set();
@@ -7861,6 +7870,10 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             const lang = localStorage.getItem('faz_preferred_lang') || 'en';
             const t = translations[lang] || translations.en;
             const counts=customerBillingCounts(visibleUsers);
+            const coverageScope = customerCoverageScope();
+            const coverageZone = coverageScope && (customerZoneOptions || []).find(z => String(z.id) === coverageScope.zoneId);
+            const coverageSubZone = coverageScope?.subZoneId && (coverageZone?.sub_zones || []).find(s => String(s.id) === coverageScope.subZoneId);
+            const coverageLabel = coverageScope && (coverageScope.subZoneId ? coverageSubZone?.name || 'Sub-zone #' + coverageScope.subZoneId : coverageZone?.name || 'Zone #' + coverageScope.zoneId);
             const content = document.getElementById('view-customer-filter');
             if (!content) return;
             content.innerHTML = `
@@ -7890,6 +7903,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 </div>
                             </div>
                         </div>
+                        ${coverageScope ? '<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap px-3 pt-3"><span class="badge text-bg-success-subtle text-success-emphasis border"><i class="bi bi-geo-alt me-1"></i>' + escapeHtml(coverageLabel) + '</span><a class="btn btn-sm btn-outline-secondary" href="/admin/customers/all">Clear area filter</a></div>' : ''}
                         <div id="customerBillingTabs" class="customer-filter-tabs px-3 pt-3 d-flex flex-wrap gap-2">
                             <button type="button" class="btn btn-sm btn-outline-secondary active" data-billing-filter="all" aria-pressed="true" onclick="setCustomerBillingFilter('all',this)">All Customers (<span>${counts.all}</span>)</button>
                             <button type="button" class="btn btn-sm btn-outline-success" data-billing-filter="paid" aria-pressed="false" onclick="setCustomerBillingFilter('paid',this)">Paid / Active (<span>${counts.paid}</span>)</button>
@@ -8477,7 +8491,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 // Use the billing panel's canonical customers table for every customer
                 // submenu. The PPPoE-only endpoint can include orphaned, old RouterOS
                 // records and omit current panel customers without a matching secret.
-                const data = await jsonFetch('/api/customers?status=all', { cache: 'no-store', timeout: 20000 });
+                const coverageScope = filterType === 'all' ? customerCoverageScope() : null;
+                const customerQuery = new URLSearchParams({ status: 'all' });
+                if (coverageScope) {
+                    customerQuery.set('zone_id', coverageScope.zoneId);
+                    if (coverageScope.subZoneId) customerQuery.set('sub_zone_id', coverageScope.subZoneId);
+                }
+                const data = await jsonFetch('/api/customers?' + customerQuery.toString(), { cache: 'no-store', timeout: 20000 });
                 if (!data || data.success === false || !Array.isArray(data.users || data.customers)) {
                     throw new Error(data?.message || data?.error || 'Unable to load current customer records.');
                 }
@@ -11331,7 +11351,10 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             }
             function commitRoute(route, replace) {
                 const normalized = cleanRoute(route);
-                const url = routeUrl(normalized);
+                let url = routeUrl(normalized);
+                // Keep explicit zone/sub-zone links when restoring the same customer
+                // page. A regular menu navigation still clears the area filter.
+                if (replace && url === '/admin/customers/all' && customerCoverageScope()) url += window.location.search;
                 if (window.location.pathname + window.location.search !== url) {
                     const method = replace ? 'replaceState' : 'pushState';
                     window.history[method]({ fazAdminRoute: normalized }, '', url);
