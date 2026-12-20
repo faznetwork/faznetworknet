@@ -16,7 +16,7 @@ test('Monitor feature is removed from sidebar, routing and server', () => {
 test('shared active-session API stays for Dashboard/Online/Customer 360', () => {
   assert.ok(read('routes/pppoeRoutes.js').includes('router.get("/active",requireRole(["super_admin","admin"]),controller.active)'));
   const app = read('public/js/admin-app.js');
-  assert.ok((app.match(/\/api\/pppoe\/active/g) || []).length >= 2);
+  assert.ok((app.match(/\/api\/pppoe\/active/g) || []).length >= 1);
 });
 
 test('Reports label is Data Usage Report in en/bn', () => {

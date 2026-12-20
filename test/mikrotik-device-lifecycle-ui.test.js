@@ -103,15 +103,15 @@ test('MikroTik rows expose test, activate, edit, and safe delete actions with cl
   assert.ok(routerRoutes.includes("router.delete('/devices/:id', controller.deleteDevice);"));
 });
 
-test('dashboard PPPoE and traffic polling requires a verified gateway and dashboard route', () => {
+test('dashboard refresh delegates to NOC/Business overview without dead-DOM PPPoE polling, while traffic polling verifies gateway', () => {
   const dashboardStart = adminView.indexOf('async function refreshDashboard()');
   const dashboardEnd = adminView.indexOf('async function loadRouterMetrics()', dashboardStart);
   const dashboardCode = adminView.slice(dashboardStart, dashboardEnd);
-  const verifyAt = dashboardCode.indexOf('await ensureActiveGatewayVerified()');
-  const pppoeAt = dashboardCode.indexOf("jsonFetch('/api/pppoe/users'");
   assert.ok(dashboardCode.includes('isAdminDashboardRoute()'));
-  assert.ok(verifyAt >= 0 && pppoeAt > verifyAt, 'gateway must be verified before PPPoE fetches');
-  assert.ok(dashboardCode.includes('if (gatewayVerified)'));
+  assert.ok(!dashboardCode.includes("'/api/pppoe/users'"), 'refreshDashboard must not fire dead-DOM /api/pppoe/users');
+  assert.ok(!dashboardCode.includes("'/api/pppoe/active'"), 'refreshDashboard must not fire dead-DOM /api/pppoe/active');
+  assert.ok(!dashboardCode.includes("'/api/router/resources'"), 'refreshDashboard must not fire dead-DOM /api/router/resources');
+  assert.ok(!dashboardCode.includes("'/api/payments/summary'"), 'refreshDashboard must not fire dead-DOM /api/payments/summary');
   const trafficStart = adminView.indexOf('async function pollTraffic()');
   const trafficEnd = adminView.indexOf('function startTrafficPolling()', trafficStart);
   const trafficCode = adminView.slice(trafficStart, trafficEnd);

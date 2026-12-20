@@ -164,7 +164,7 @@ test("lockCustomerMac: online customer locks to the live session MAC, updates DB
   const restoreKick = installProxyStub("kickActiveUser", async (username) => { kickCalls.push(username); return { username, kicked: true, count: 1 }; });
   try {
     const res = responseRecorder();
-    await customerController.lockCustomerMac(handlerReq("10019"), res);
+    await require("../services/tenantContext").run(1, () => customerController.lockCustomerMac(handlerReq("10019"), res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(res.body.locked, true);
@@ -198,7 +198,7 @@ test("lockCustomerMac: offline customer with no supplied MAC is refused", async 
   const restoreSetCaller = installProxyStub("setSecretCallerId", async (username, callerId) => { setCalls.push({ username, callerId }); return { username, callerId }; });
   try {
     const res = responseRecorder();
-    await customerController.lockCustomerMac(handlerReq("10019"), res);
+    await require("../services/tenantContext").run(1, () => customerController.lockCustomerMac(handlerReq("10019"), res));
     assert.equal(res.statusCode, 400);
     assert.equal(res.body.success, false);
     assert.match(res.body.message, /offline/i);
@@ -219,7 +219,7 @@ test("lockCustomerMac: offline customer locks to an admin-supplied MAC", async (
   const restoreSetCaller = installProxyStub("setSecretCallerId", async (username, callerId) => { setCalls.push({ username, callerId }); secretNow = callerId; return { username, callerId }; });
   try {
     const res = responseRecorder();
-    await customerController.lockCustomerMac(handlerReq("10019", { mac: "aa-bb-cc-dd-ee-01" }), res);
+    await require("../services/tenantContext").run(1, () => customerController.lockCustomerMac(handlerReq("10019", { mac: "aa-bb-cc-dd-ee-01" }), res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.lockedMac, "AA:BB:CC:DD:EE:01");
     assert.equal(setCalls[0].callerId, "AA:BB:CC:DD:EE:01");
@@ -238,7 +238,7 @@ test("lockCustomerMac: already locked to the same MAC is a no-op", async () => {
   const restoreSetCaller = installProxyStub("setSecretCallerId", async (username, callerId) => { setCalls.push({ username, callerId }); return { username, callerId }; });
   try {
     const res = responseRecorder();
-    await customerController.lockCustomerMac(handlerReq("10019"), res);
+    await require("../services/tenantContext").run(1, () => customerController.lockCustomerMac(handlerReq("10019"), res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.alreadyLocked, true);
     assert.equal(setCalls.length, 0, "must not rewrite the router secret when already locked");
@@ -258,7 +258,7 @@ test("unlockCustomerMac: clears the router caller-id and both stored MACs, audit
   const restoreSetCaller = installProxyStub("setSecretCallerId", async (username, callerId) => { setCalls.push({ username, callerId }); if (callerId === "") secretNow = ""; return { username, callerId }; });
   try {
     const res = responseRecorder();
-    await customerController.unlockCustomerMac(handlerReq("10019"), res);
+    await require("../services/tenantContext").run(1, () => customerController.unlockCustomerMac(handlerReq("10019"), res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(res.body.locked, false);
@@ -287,7 +287,7 @@ test("unlockCustomerMac: already unlocked is a no-op", async () => {
   const restoreSetCaller = installProxyStub("setSecretCallerId", async (username, callerId) => { setCalls.push({ username, callerId }); return { username, callerId }; });
   try {
     const res = responseRecorder();
-    await customerController.unlockCustomerMac(handlerReq("10019"), res);
+    await require("../services/tenantContext").run(1, () => customerController.unlockCustomerMac(handlerReq("10019"), res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.alreadyUnlocked, true);
     assert.equal(setCalls.length, 0, "must not touch the router when already unlocked");
@@ -343,7 +343,7 @@ test("getCustomerProfileById: macLock is present for the dedicated 360 page", as
   const restoreRuntime = installRuntimeStub({ sessions: [], secret: { name: "10019", callerId: "AA:BB:CC:DD:EE:FF" } });
   try {
     const res = responseRecorder();
-    await customerController.getCustomerProfileById({ params: { id: "10019" }, tenantScope: { global: true } }, res);
+    await require("../services/tenantContext").run(1, () => customerController.getCustomerProfileById({ params: { id: "10019" }, tenantScope: { global: true } }, res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.macLock.locked, true);
     assert.equal(res.body.macLock.lockedMac, "AA:BB:CC:DD:EE:FF");

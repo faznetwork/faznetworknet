@@ -90,7 +90,8 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.renewCustomerById({ tenantId: 1, params: { id: "29" }, tenantScope: { global: true }, body: { amount: 500, paymentMethod: "cash" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    const tenantContext = require("../services/tenantContext");
+    await tenantContext.run(1, () => customerController.renewCustomerById({ tenantId: 1, params: { id: "29" }, tenantScope: { global: true }, body: { amount: 500, paymentMethod: "cash" }, session: { adminUser: "rabbi" }, ip: "test" }, res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const pppoeUpdate = calls.find((call) => call.sql.includes("UPDATE pppoe_users SET profile=$1"));

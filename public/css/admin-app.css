@@ -273,6 +273,7 @@
 
         .dashboard-view.hidden { display: none !important; }
         html.admin-route-initial #view-main-dashboard { display: none !important; }
+        #view-main-dashboard [hidden] { display: none !important; }
         .main-content {
             margin-left: var(--sidebar-width);
             transition: all 0.3s ease;

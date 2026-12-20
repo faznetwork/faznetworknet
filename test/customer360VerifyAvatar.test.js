@@ -248,7 +248,8 @@ test("profile() returns email, whatsapp_phone, phone_verified_at and email_verif
   const fakes = installFakes([seedCustomer({ phone_verified_at: verifiedAt })]);
   try {
     const res = mockRes();
-    await controller.profile({ query: { username: "cust1" }, tenantScope: { global: true } }, res);
+    const tenantContext = require("../services/tenantContext");
+    await tenantContext.run(1, () => controller.profile({ query: { username: "cust1" }, tenantScope: { global: true } }, res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.customer.email, EMAIL);
@@ -262,7 +263,8 @@ test("profile() returns the four fields as null for a legacy unverified customer
   const fakes = installFakes([seedCustomer({ email: null, whatsapp_phone: null })]);
   try {
     const res = mockRes();
-    await controller.profile({ query: { username: "cust1" }, tenantScope: { global: true } }, res);
+    const tenantContext = require("../services/tenantContext");
+    await tenantContext.run(1, () => controller.profile({ query: { username: "cust1" }, tenantScope: { global: true } }, res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
     assert.equal(res.payload.customer.email, null);
     assert.equal(res.payload.customer.whatsapp_phone, null);

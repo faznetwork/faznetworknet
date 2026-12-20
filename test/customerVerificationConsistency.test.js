@@ -200,14 +200,16 @@ function adminReq(body, params) {
 
 async function listVerified(req) {
   const res = mockRes();
-  await controller.listCustomers(req || adminReq({}, {}), res);
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.run(1, () => controller.listCustomers(req || adminReq({}, {}), res));
   assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
   return res.payload.users;
 }
 
 async function profile360(id, tenantScope) {
   const res = mockRes();
-  await controller.getCustomerProfileById({ params: { id }, tenantScope: tenantScope || { global: true } }, res);
+  const tenantContext = require("../services/tenantContext");
+  await tenantContext.run(1, () => controller.getCustomerProfileById({ params: { id }, tenantScope: tenantScope || { global: true } }, res));
   assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
   return res.payload.customer;
 }

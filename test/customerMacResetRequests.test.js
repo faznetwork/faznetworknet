@@ -489,7 +489,7 @@ test("admin approve clears the router caller-id and both stored MACs, audits, an
   const waCalls = stubWhatsApp(t, [], true);
   try {
     const res = mockRes();
-    await customerController.approveMacResetRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approveMacResetRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.previousMac, "AA:BB:CC:DD:EE:FF");
@@ -524,7 +524,7 @@ test("admin approve on a non-pending MAC reset request returns 409 and changes n
   const waCalls = stubWhatsApp(t, [], true);
   try {
     const res = mockRes();
-    await customerController.approveMacResetRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approveMacResetRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 409);
     assert.equal(res.payload.code, "REQUEST_NOT_PENDING");
     assert.equal(setCalls.length, 0);
@@ -563,7 +563,7 @@ test("admin approve releases the claim back to pending when the router does not 
   const waCalls = stubWhatsApp(t, [], true);
   try {
     const res = mockRes();
-    await customerController.approveMacResetRequest(adminReq(REQUEST_ID), res);
+    await require("../services/tenantContext").run(1, () => customerController.approveMacResetRequest(adminReq(REQUEST_ID), res));
     assert.equal(res.statusCode, 502);
     assert.equal(res.payload.success, false);
     assert.equal(setCalls.length, 1, "the router clear was attempted");

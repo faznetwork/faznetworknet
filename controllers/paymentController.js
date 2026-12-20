@@ -327,7 +327,7 @@ async function list(req,res){
   // narrowed transactions status CHECK is the DB-level guard, this filter
   // is the read-path guard, so a stale row can never surface in
   // /admin/payments/all even if the CHECK has not applied yet.
-  conditions.push("t.status IN ('processed','PAID','processing')");
+  conditions.push("LOWER(t.status) IN ('processed','paid','processing')");
   if(["cash","bank","bkash","nagad","rocket","upay","sslcommerz","aamarpay"].includes(gateway)){filterParams.push(gateway);conditions.push("LOWER(t.channel)=$"+filterParams.length);}
   // The hotspot_vouchers EXISTS below must only run when the transaction
   // actually names a user/MAC: without the non-empty guard, a NULL
@@ -344,7 +344,7 @@ async function list(req,res){
   const pageParams=filterParams.concat([limit,offset]);
   const querySql="SELECT t.*, CASE WHEN "+pppoeTransactionSql+" THEN 'pppoe' WHEN EXISTS (SELECT 1 FROM hotspot_voucher_payments hp JOIN hotspot_vouchers hv ON hv.id=hp.voucher_id WHERE hp.transaction_id=t.id) OR "+hotspotTransactionSql+" THEN 'hotspot' ELSE 'unassigned' END AS customer_type FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC LIMIT $"+(filterParams.length+1)+" OFFSET $"+(filterParams.length+2);
   const r=await db.query(querySql,pageParams);
-  const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE t.status IN ('processed','PAID')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions FROM transactions t"+where,filterParams);
+  const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE LOWER(t.status) IN ('processed','paid')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions FROM transactions t"+where,filterParams);
   return res.json({success:true,gateway,service_type:serviceType,page,limit,total,total_pages:Math.max(1,Math.ceil(total/limit)),transactions:r.rows,summary:summary.rows[0]});
  }catch(e){return errorResponse(res,e,503);}
 }

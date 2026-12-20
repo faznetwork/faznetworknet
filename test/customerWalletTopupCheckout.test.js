@@ -980,7 +980,8 @@ test('admin approve handler returns the credit and writes the audit log', async 
   });
   t.mock.method(db, 'withTransaction', txDb.withTransaction);
   const res = mockRes();
-  await customerController.approveTopupRequest(adminReq(), res);
+  const tenantContext = require('../services/tenantContext');
+  await tenantContext.run(1, () => customerController.approveTopupRequest(adminReq(), res));
   assert.equal(res.statusCode, 200, JSON.stringify(res.payload));
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.balance, 1200);
@@ -997,7 +998,8 @@ test('admin reject handler rejects a pending request and a second reject is 409'
   });
   t.mock.method(db, 'query', adminFake.fakeQuery);
   const first = mockRes();
-  await customerController.rejectTopupRequest(adminReq({ body: { note: 'Not our number' } }), first);
+  const tenantContext = require('../services/tenantContext');
+  await tenantContext.run(1, () => customerController.rejectTopupRequest(adminReq({ body: { note: 'Not our number' } }), first));
   assert.equal(first.statusCode, 200, JSON.stringify(first.payload));
   assert.equal(first.payload.success, true);
   assert.equal(adminFake.state.requests[0].status, 'rejected');
@@ -1005,7 +1007,7 @@ test('admin reject handler rejects a pending request and a second reject is 409'
   assert.equal(adminFake.state.audit.length, 1);
   assert.equal(adminFake.state.audit[0].action, 'WALLET_TOPUP_REJECT');
   const second = mockRes();
-  await customerController.rejectTopupRequest(adminReq({ body: { note: 'Again' } }), second);
+  await tenantContext.run(1, () => customerController.rejectTopupRequest(adminReq({ body: { note: 'Again' } }), second));
   assert.equal(second.statusCode, 409);
   assert.equal(second.payload.code, 'TOPUP_REQUEST_NOT_PENDING');
 });

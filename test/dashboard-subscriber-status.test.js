@@ -3,6 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const Module=require("node:module");
 const path=require("node:path");
+const tenantContext=require("../services/tenantContext");
 
 function response(){
   return{statusCode:200,headers:{},body:null,set(name,value){this.headers[name]=value;return this;},status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};
@@ -64,7 +65,7 @@ test("subscriber summary matches unique active MikroTik sessions to current pane
  const{customers,sessions}=fixture();
  const controller=load({customers,sessions});
  const res=response();
- await controller.stats({query:{interface:"aggregate"}},res);
+ await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
  assert.equal(res.statusCode,200);
  assert.deepEqual(
   {total:res.body.subscribers.total,online:res.body.subscribers.online,offline:res.body.subscribers.offline},
@@ -78,7 +79,7 @@ test("an unrelated month-to-date query failure does not zero subscriber metrics"
  const{customers,sessions}=fixture();
  const controller=load({customers,sessions,failMonthQuery:true});
  const res=response();
- await controller.stats({query:{interface:"aggregate"}},res);
+ await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
  assert.equal(res.body.subscribers.total,21);
  assert.equal(res.body.subscribers.online,18);
  assert.equal(res.body.subscribers.availability,18/21*100);
@@ -88,7 +89,7 @@ test("unavailable live session source is marked unavailable rather than reported
  const{customers}=fixture();
  const controller=load({customers,sessions:[],failSessions:true});
  const res=response();
- await controller.stats({query:{interface:"aggregate"}},res);
+ await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
  assert.equal(res.body.subscribers.available,false);
 });
 
@@ -96,7 +97,7 @@ test("dashboard controller no longer queries retired OLT telemetry",async()=>{
  const{customers,sessions}=fixture();
  const controller=load({customers,sessions});
  const res=response();
- await controller.stats({query:{interface:"aggregate"}},res);
+ await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
  assert.equal(res.statusCode,200);
 });
 
@@ -104,7 +105,7 @@ test("stats reports router.online true from the prober cache",async()=>{
   const{customers,sessions}=fixture();
   const controller=load({customers,sessions});
   const res=response();
-  await controller.stats({query:{interface:"aggregate"}},res);
+  await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
   assert.equal(res.statusCode,200);
   assert.equal(res.body.router.online,true);
   assert.equal(res.body.routerStatus.state,"online");
@@ -117,7 +118,7 @@ test("stats reports Checking (router.online null) before any probe succeeds",asy
   const{customers,sessions}=fixture();
   const controller=load({customers,sessions,proberState:"checking"});
   const res=response();
-  await controller.stats({query:{interface:"aggregate"}},res);
+  await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
   assert.equal(res.statusCode,200);
   assert.equal(res.body.router.online,null);
   assert.equal(res.body.routerStatus.state,"checking");
@@ -128,7 +129,7 @@ test("stats reports Offline (router.online false) when the prober reports a fail
   const{customers,sessions}=fixture();
   const controller=load({customers,sessions,proberState:"offline"});
   const res=response();
-  await controller.stats({query:{interface:"aggregate"}},res);
+  await tenantContext.run(1,()=>controller.stats({query:{interface:"aggregate"}},res));
   assert.equal(res.statusCode,200);
   assert.equal(res.body.router.online,false);
   assert.equal(res.body.routerStatus.state,"offline");

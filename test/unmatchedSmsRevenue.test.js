@@ -15,6 +15,7 @@ const assert = require("node:assert/strict");
 const db = require("../db");
 const paymentController = require("../controllers/paymentController");
 const dashboardController = require("../controllers/dashboardController");
+const tenantContext = require("../services/tenantContext");
 const reportController = require("../controllers/reportController");
 const walletService = require("../services/customerWalletService");
 
@@ -87,8 +88,8 @@ function installFake(t, rows) {
     // total_transactions is a ledger diagnostic (all rows). There is no
     // unmatched_count any more.
     if (s.includes("AS total_received")) {
-      const filteredSum = /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/.test(s)
-        ? sum(rows.filter((r) => r.status === "processed" || r.status === "PAID"))
+      const filteredSum = /SUM\(t\.amount\) FILTER \(WHERE (?:LOWER\()?t\.status(?:\))? IN \('processed','(?:PAID|paid)'\)\)/.test(s)
+        ? sum(rows.filter((r) => ["processed", "paid"].includes(String(r.status || "").toLowerCase())))
         : sum(rows);
       return { rows: [{ total_received: filteredSum, total_transactions: rows.length }] };
     }
@@ -138,6 +139,7 @@ function installFake(t, rows) {
 
 // Run every revenue total the fix touched against the same fixture rows.
 async function runAllTotals(rows, iface) {
+  return tenantContext.run(1, async () => {
   const paymentSummary = res();
   await paymentController.summary({}, paymentSummary);
   const listRes = res();
@@ -171,6 +173,7 @@ async function runAllTotals(rows, iface) {
     hotspotSales: Number(hotspotRes.body.summary.sales),
     hotspotUsers: Number(hotspotRes.body.summary.users)
   };
+  });
 }
 
 test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", async (t) => {
@@ -203,7 +206,7 @@ test("inbox-only SMS contributes ৳0: mixed statuses sum only processed/PAID", 
   // The SQL itself must carry the strict filter — no `OR used=TRUE` loophole.
   const sql = calls.join("\n");
   assert.match(sql, /FROM transactions WHERE created_at >= \(\(NOW\(\) AT TIME ZONE 'Asia\/Dhaka'\)::date\)::timestamp AT TIME ZONE 'Asia\/Dhaka' AND created_at < \(\(\(NOW\(\) AT TIME ZONE 'Asia\/Dhaka'\)::date \+ 1\)::timestamp AT TIME ZONE 'Asia\/Dhaka'\) AND LOWER\(status\) IN \('processed','paid'\)/);
-  assert.match(sql, /SUM\(t\.amount\) FILTER \(WHERE t\.status IN \('processed','PAID'\)\)/);
+  assert.match(sql, /SUM\(t\.amount\) FILTER \(WHERE (?:LOWER\()?t\.status(?:\))? IN \('processed','(?:PAID|paid)'\)\)/);
   assert.match(sql, /LOWER\(status\) IN \('processed','paid'\)/);
   assert.match(sql, /LOWER\(t\.status\) IN \('processed','paid'\)/);
   assert.match(sql, /hp\.transaction_id IS NOT NULL OR COALESCE\(t\.claim_flow,''\) IN \('hotspot','manual_hotspot'\)/);
