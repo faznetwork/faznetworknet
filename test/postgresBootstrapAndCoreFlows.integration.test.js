@@ -659,7 +659,7 @@ test('real PostgreSQL 16 bootstrap and core SQL flows', {
           const [tenant, pop, zone, sub, status] = tuple;
           const result = await db.query(`INSERT INTO customers (tenant_id,username,full_name,phone,connection_date,password,
             package_name,profile,monthly_bill,status,pop_id,zone_id,sub_zone_id)
-            VALUES ($1,$2,$2,$3,CURRENT_DATE,'test','Basic','Basic',600,$4,$5,$6,$7) RETURNING id`,
+            VALUES ($1,$2::text,$2::text,$3,CURRENT_DATE,'test','Basic','Basic',600,$4,$5,$6,$7) RETURNING id`,
             [tenant, 'subzone-assignment-' + i, '0170000270' + i, status, pop, zone, sub]);
           customers.push(Number(result.rows[0].id));
         }
