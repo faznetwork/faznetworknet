@@ -43,12 +43,16 @@ async function loadTenantScope(req,res,next){
 function createCustomerOwnershipGuard(options={}){
  const notFoundStatus=options.notFoundStatus===403?403:404;
  return async function customerOwnershipGuard(req,res,next){
+  let tenantId;
+  try{tenantId=require('../utils/customerIdentity').requestTenantId(req);}catch(error){return res.status(403).json({success:false,message:error.message});}
   const scope=req.tenantScope;
   if(!scope)return res.status(403).json({success:false,message:'Tenant scope is missing.'});
   const key=String(req.params?.id??req.query?.username??req.body?.id??req.body?.username??'').trim();
   if(!key)return res.status(400).json({success:false,message:'Customer identifier is required.'});
   try{
-   const result=await db.query('SELECT id,username,pop_id FROM customers WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) LIMIT 1',[key,scope.global?null:scope.popIds]);
+   const usernameOnly=(req.query?.by==='username' && String(req.originalUrl||'').startsWith('/admin/customers/')) || req.query?.username!==undefined && req.params?.id===undefined || req.params?.id===undefined && req.body?.username!==undefined && (req.body?.id===undefined || String(req.body.id)===String(req.body.username));
+   const predicate=usernameOnly?'LOWER(username)=LOWER($1)':`(id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$')`;
+   const result=await db.query('SELECT id,username,pop_id FROM customers WHERE '+predicate+' AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) AND tenant_id=$3 ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1',[key,scope.global?null:scope.popIds,tenantId]);
    const customer=result.rows[0];
    if(!customer){
     // Uniform response prevents enumerating whether a customer identifier belongs to another reseller or the main ISP.

@@ -557,7 +557,7 @@ async function downloadInvoicePdf(req,res){
  if(!resolved)return;
  try{
   const {loadCustomerForInvoice,loadLatestQualifyingPayment}=require("./customerController");
-  const customer=await loadCustomerForInvoice(resolved.customer.username);
+  const customer=await loadCustomerForInvoice(resolved.customer.id);
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const pdfBranding=require("../services/pdfBranding");
   const invoicePdfService=require("../services/invoicePdfService");
@@ -583,7 +583,7 @@ async function downloadReceiptPdf(req,res){
   // is this customer's username, so another customer's trxId is a 404 here.
   const tx=await loadTransactionReceipt(resolved.customer.username,req.params.txId);
   if(!tx)return res.status(404).json({success:false,message:"Receipt not found."});
-  const customer=await loadCustomerForInvoice(resolved.customer.username);
+  const customer=await loadCustomerForInvoice(resolved.customer.id);
   if(!customer)return res.status(404).json({success:false,message:"PPPoE account could not be found."});
   const pdfBranding=require("../services/pdfBranding");
   const invoicePdfService=require("../services/invoicePdfService");

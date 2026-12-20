@@ -241,7 +241,7 @@ async function getCustomerRemoteState(query, tenantId, customerId, options = {})
     `SELECT id, username, status, router_remote_port, router_remote_protocol, router_brand,
             router_remote_detected_port, router_remote_detected_protocol, router_remote_detected_at
        FROM customers
-      WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND tenant_id=$2 LIMIT 1`,
+      WHERE (id::text=$1 OR LOWER(username)=LOWER($1)) AND (id::text=$1 OR $1 !~ '^[0-9]+$') AND tenant_id=$2 ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1`,
     [String(customerId), tenantId]
   );
   const customer = customerRes.rows?.[0];
@@ -381,7 +381,7 @@ async function updateCustomerRemoteSettings(query, tenantId, customerId, body) {
   const result = await query(
     `UPDATE customers
         SET router_remote_port=$1, router_remote_protocol=$2, router_brand=$3, updated_at=NOW()
-      WHERE (id::text=$4 OR LOWER(username)=LOWER($4)) AND tenant_id=$5
+      WHERE id=(SELECT id FROM customers WHERE (id::text=$4 OR LOWER(username)=LOWER($4)) AND (id::text=$4 OR $4 !~ '^[0-9]+$') AND tenant_id=$5 ORDER BY CASE WHEN id::text=$4 THEN 0 ELSE 1 END,id LIMIT 1) AND tenant_id=$5
       RETURNING id, router_remote_port, router_remote_protocol, router_brand`,
     [settings.router_remote_port, settings.router_remote_protocol, settings.router_brand, String(customerId), tenantId]
   );
@@ -483,7 +483,7 @@ async function closeTempForward({ query, tenantId, customerId, forwardId, mikrot
     `SELECT f.id, f.mikrotik_rule_id, f.comment_token FROM router_temp_forwards f
        JOIN customers c ON c.id=f.customer_id AND c.tenant_id=f.tenant_id
       WHERE f.id=$1 AND f.tenant_id=$2
-        AND (c.id::text=$3 OR LOWER(c.username)=LOWER($3)) AND f.status='active' LIMIT 1`,
+        AND (c.id::text=$3 OR LOWER(c.username)=LOWER($3)) AND (c.id::text=$3 OR $3 !~ '^[0-9]+$') AND f.status='active' LIMIT 1`,
     [forwardId, tenantId, String(customerId)]
   );
   const row = result.rows?.[0];

@@ -1195,35 +1195,38 @@ async function unbindOnu(req, res) {
   }
 }
 
+const customerTelemetryRefreshes = new Map();
 // GET /api/olt/customers/:id/telemetry — admin/staff. DB CACHE ONLY, unless
 // ?refresh=1 (bounded poll, cache fallback on failure).
 async function customerTelemetry(req, res) {
   try {
-    // The Customer 360 page calls this with the customer's USERNAME
-    // (e.g. "shafikul404" or "10006"), not always the numeric id. The old
-    // parseId guard rejected every alphanumeric username with 400
-    // "Invalid customer ID." before the id-or-username query ever ran.
-    // Resolve by numeric id OR username: $1 is the parsed id (or NULL
-    // when the key is not numeric), $2 is the raw key for the username.
+    // Customer 360 uses canonical IDs; explicit legacy username requests
+    // select only usernames, including numeric PPPoE usernames.
+    const tenantId = requireOltTenantId(req);
     const key = String(req.params.id || '').trim();
     if (!key) return sendError(res, 400, 'Invalid customer ID.');
-    const id = parseId(key);
+    const id = req.query?.by==='username'?null:require('../utils/customerIdentity').positiveId(key);
+    const lookupUsername = id===null?key:null;
     let customerResult = await db.query(
       `SELECT id, username, onu_mac AS "onuMac", onu_serial AS "onuSerial",
               olt_pon_port AS "oltPonPort",
               onu_rx_power_dbm AS "rxPowerDbm",
               onu_rx_power_observed_at AS "observedAt",
               onu_rx_power_source_device_id AS "sourceDeviceId"
-         FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1`,
-      [id, key]
+         FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) AND tenant_id=$3 ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END,id LIMIT 1`,
+      [id, lookupUsername, tenantId]
     );
     let customer = customerResult.rows[0];
     if (!customer) return sendError(res, 404, 'Customer not found.');
 
-    if (String(req.query.refresh || '') === '1' && customer.sourceDeviceId) {
+    const refreshKey = tenantId + ':' + customer.sourceDeviceId;
+    const mayRefresh = ['admin','tenant_admin','super_admin'].includes(req.auth?.role);
+    if (String(req.query?.refresh || '') === '1' && customer.sourceDeviceId && mayRefresh && !customerTelemetryRefreshes.has(refreshKey)) {
+      // Per tenant/device cooldown and in-flight guard, including failed polls.
+      customerTelemetryRefreshes.set(refreshKey, true);
       try {
-        const device = await loadOltDevice(customer.sourceDeviceId);
-        if (device) {
+        const device = await loadOltDevice(customer.sourceDeviceId, tenantId);
+        if (device && Number(device.tenantId) === tenantId) {
           let refreshed = false;
           if (isPrivateIp(device.managementIp)) {
             const webui = await refreshFromWebui(device, { timeoutMs: 5000 });
@@ -1253,8 +1256,8 @@ async function customerTelemetry(req, res) {
                       onu_rx_power_dbm AS "rxPowerDbm",
                       onu_rx_power_observed_at AS "observedAt",
                       onu_rx_power_source_device_id AS "sourceDeviceId"
-                 FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) LIMIT 1`,
-              [id, key]
+                 FROM customers WHERE (id=$1 OR LOWER(username)=LOWER($2)) AND tenant_id=$3 ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END,id LIMIT 1`,
+              [customer.id, null, tenantId]
             );
             customer = customerResult.rows[0] || customer;
           }
@@ -1262,24 +1265,28 @@ async function customerTelemetry(req, res) {
       } catch (error) {
         // Refresh is best-effort: any poll failure falls back to cached values.
         console.warn('[OLT] Customer telemetry refresh failed; serving cache:', error.message);
+      } finally {
+        const timer = setTimeout(() => customerTelemetryRefreshes.delete(refreshKey), 30000);
+        timer.unref?.();
       }
     }
 
     let inventoryRow = null;
     const onuMac = normalizeMac(customer.onuMac);
-    if (onuMac) {
+    const serial = String(customer.onuSerial || '').trim();
+    // A PON port is shared by many subscribers. Only a unique identity on
+    // the assigned tenant/device is acceptable; never use same-PON fallback.
+    if (customer.sourceDeviceId && (onuMac || serial)) {
       const result = await db.query(
-        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE onu_mac=$1::macaddr ORDER BY observed_at DESC LIMIT 1',
-        [onuMac]
+        'SELECT ' + INVENTORY_COLUMNS + ` FROM olt_onu_inventory WHERE tenant_id=$1 AND olt_device_id=$2 AND (($3::macaddr IS NOT NULL AND onu_mac=$3::macaddr) OR ($4::text<>'' AND LOWER(onu_serial)=LOWER($4))) LIMIT 2`,
+        [tenantId, customer.sourceDeviceId, onuMac || null, serial]
       );
-      inventoryRow = result.rows[0] || null;
-    }
-    if (!inventoryRow && customer.oltPonPort && customer.sourceDeviceId) {
-      const result = await db.query(
-        'SELECT ' + INVENTORY_COLUMNS + ' FROM olt_onu_inventory WHERE olt_device_id=$1 AND pon_port=$2 ORDER BY observed_at DESC LIMIT 1',
-        [customer.sourceDeviceId, customer.oltPonPort]
-      );
-      inventoryRow = result.rows[0] || null;
+      if (result.rows.length === 1) {
+        const candidate = result.rows[0];
+        // Conflicting known identities are not a verified match.
+        if ((!onuMac || !candidate.onuMac || normalizeMac(candidate.onuMac) === onuMac) &&
+            (!serial || !candidate.onuSerial || String(candidate.onuSerial).toLowerCase() === serial.toLowerCase())) inventoryRow = candidate;
+      }
     }
 
     let deviceName = null;
@@ -1287,27 +1294,29 @@ async function customerTelemetry(req, res) {
     let deviceId = customer.sourceDeviceId || (inventoryRow ? inventoryRow.oltDeviceId : null);
     if (deviceId) {
       try {
-        const deviceResult = await db.query('SELECT name FROM network_devices WHERE id=$1 LIMIT 1', [deviceId]);
+        const deviceResult = await db.query('SELECT name FROM network_devices WHERE id=$1 AND tenant_id=$2 LIMIT 1', [deviceId, tenantId]);
         deviceName = deviceResult.rows[0]?.name || null;
       } catch (_) { /* name is enrichment only */ }
       try {
-        const techResult = await db.query('SELECT technology FROM network_devices WHERE id=$1 LIMIT 1', [deviceId]);
+        const techResult = await db.query('SELECT technology FROM network_devices WHERE id=$1 AND tenant_id=$2 LIMIT 1', [deviceId, tenantId]);
         deviceTechnology = techResult.rows[0]?.technology || null;
       } catch (_) { /* technology is enrichment only */ }
     }
 
-    const custRx = customer.rxPowerDbm === null || customer.rxPowerDbm === undefined ? null : Number(customer.rxPowerDbm);
+    const custRx = !inventoryRow || customer.rxPowerDbm === null || customer.rxPowerDbm === undefined ? null : Number(customer.rxPowerDbm);
     const invRx = inventoryRow?.rxPowerDbm === null || inventoryRow?.rxPowerDbm === undefined ? null : Number(inventoryRow.rxPowerDbm);
     const custObsMs = customer.observedAt ? new Date(customer.observedAt).getTime() : 0;
     const invObsRaw = inventoryRow?.opticalObservedAt || inventoryRow?.observedAt || null;
     const invObsMs = invObsRaw ? new Date(invObsRaw).getTime() : 0;
     const useInvRx = invRx !== null && (custRx === null || invObsMs > custObsMs);
     const rxPowerDbm = useInvRx ? invRx : custRx;
-    const observedAt = useInvRx ? invObsRaw : (customer.observedAt || invObsRaw || null);
+    const observedAt = !inventoryRow ? null : useInvRx ? invObsRaw : (customer.observedAt || invObsRaw || null);
     const status = inventoryRow?.status || 'unknown';
     const hasOnu = Boolean(onuMac || customer.oltPonPort || inventoryRow);
     return res.json({
       success: true,
+      mappingVerified: Boolean(inventoryRow),
+      message: inventoryRow ? undefined : 'ONU mapping unverified',
       ponPort: customer.oltPonPort || inventoryRow?.ponPort || null,
       onuId: inventoryRow?.onuId || null,
       onuMac: onuMac || (inventoryRow?.onuMac ? normalizeMac(inventoryRow.onuMac) : null),
@@ -1325,7 +1334,7 @@ async function customerTelemetry(req, res) {
     });
   } catch (error) {
     console.error('[OLT customer telemetry]', error?.message || error);
-    return sendError(res, 503, 'OLT telemetry lookup failed: ' + String(error?.message || error).slice(0, 240));
+    return sendError(res, error.statusCode || 503, 'OLT telemetry lookup failed: ' + String(error?.message || error).slice(0, 240));
   }
 }
 

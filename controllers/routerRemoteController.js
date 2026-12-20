@@ -8,11 +8,7 @@ const db = require("../db");
 const service = require("../services/routerRemoteService");
 const { audit } = require("../services/auditService");
 
-function tenantIdOf(req) {
-  const id = Number(req?.tenantId || req?.tenant?.id || req?.session?.tenantId || require("../services/tenantContext").getCurrentTenantId());
-  if (!Number.isSafeInteger(id) || id < 1) throw Object.assign(new Error("tenant_id is required."), { statusCode: 400 });
-  return id;
-}
+const { requestTenantId: tenantIdOf } = require('../utils/customerIdentity');
 
 // requireCustomerOwnership already resolved id-or-username to the row.
 function customerKeyOf(req) {

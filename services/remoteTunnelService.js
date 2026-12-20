@@ -199,39 +199,36 @@ function isPrivateGateway(ip) {
 }
 function q(query) { return query || require('../db').query; }
 
-// Customer 360 URLs carry the PPPoE username (e.g. 10006), not
-// customers.id — same id-or-username resolution as resolveCustomer360 /
-// requireCustomerOwnership. Username match wins: the 360 key IS the
-// username, and a numeric username must not resolve to an unrelated
-// customer whose id happens to equal it. Tenant-scoped, except a
-// super-admin (global scope, like the other 360 endpoints) may resolve
-// across tenants; the session then belongs to the customer's tenant.
-async function resolveCustomer({ tenantId, customerKey, allowAnyTenant = false, query }) {
+// Customer 360 uses canonical customer IDs. Explicit username callers can
+// opt in; even super-admin requests stay inside the authenticated tenant.
+async function resolveCustomer({ tenantId, customerKey, query, byUsername = false }) {
+  if (!require('./tenantContext').parseValidTenantId(tenantId)) throw Object.assign(new Error('Valid tenant context required.'), {status:403});
   const key = String(customerKey ?? '').trim();
   if (!key) return null;
   const r = await q(query)(
     `SELECT id, tenant_id, username FROM customers
       WHERE (id::text=$1 OR LOWER(username)=LOWER($1))
-        AND ($2::boolean OR tenant_id=$3)
-      ORDER BY CASE WHEN LOWER(username)=LOWER($1) THEN 0 ELSE 1 END, id
+        AND tenant_id=$2 AND (CASE WHEN $3::boolean THEN LOWER(username)=LOWER($1) WHEN $1 ~ '^[0-9]+$' THEN id::text=$1 ELSE LOWER(username)=LOWER($1) END)
+      ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END, id
       LIMIT 1`,
-    [key, Boolean(allowAnyTenant), tenantId]);
+    [key, tenantId, byUsername]);
   return r.rows[0] || null;
 }
 
-async function createSession({ tenantId, customerId, createdBy, query, now = Date.now(), allowAnyTenant = false }) {
+async function createSession({ tenantId, customerId, createdBy, query, now = Date.now(), byUsername = false }) {
+  if (!require('./tenantContext').parseValidTenantId(tenantId)) throw Object.assign(new Error('Valid tenant context required.'), {status:403});
   const run = q(query);
   // customerId is optional: a global code (admin sidebar / Customers header)
   // is not tied to any customer; the gateway comes from the app at pairing.
   // When given it may be customers.id OR the PPPoE username (Customer 360).
   let cid = null;
   if (customerId != null && customerId !== '') {
-    const cust = await resolveCustomer({ tenantId, customerKey: customerId, allowAnyTenant, query });
+    const cust = await resolveCustomer({ tenantId, customerKey: customerId, query, byUsername });
     if (!cust) { const e = new Error('Customer not found'); e.status = 404; throw e; }
     cid = cust.id;
-    tenantId = cust.tenant_id ?? tenantId;
+    if (Number(cust.tenant_id) !== Number(tenantId)) throw Object.assign(new Error('Customer not found'), {status:404});
   }
-  await cleanupExpired({ query, now });
+  await cleanupExpired({ query, now, tenantId });
   for (let i = 0; i < 10; i++) {
     const code = generateCode();
     const appSecret = crypto.randomBytes(24).toString('hex');
@@ -303,8 +300,9 @@ async function allow({ code, appSecret, query, now = Date.now() }) {
 // Public startup branding for the app's initial screen (before a code
 // is entered): root helpline on the root host, the tenant's own on a
 // tenant host. A tenant never receives the root name/number.
-async function publicBranding({ tenantId = 1, brandLoader } = {}) {
-  const tid = Number(tenantId) || 1;
+async function publicBranding({ tenantId, brandLoader } = {}) {
+  const tid = require('./tenantContext').parseValidTenantId(tenantId);
+  if(!tid) throw Object.assign(new Error('Valid tenant context required.'), {status:403});
   let brandName = ''; let logo = ''; let helpline = '';
   try {
     const loadBrand = brandLoader || ((t) => require('./appSettings').getBrandSettings(t));
@@ -330,9 +328,9 @@ async function stop({ sessionToken, code, stoppedBy, query }) {
   const s = r.rows[0]; if (s) closeTunnel(s.id, 'stopped');
   return s || null;
 }
-async function cleanupExpired({ query, now = Date.now() } = {}) {
+async function cleanupExpired({ query, now = Date.now(), tenantId } = {}) {
   const r = await q(query)(`UPDATE remote_router_sessions SET status='expired',ended_at=NOW()
-    WHERE (status='pending' AND pair_expires_at<$1) OR (status='active' AND expires_at<$1) RETURNING id`, [new Date(now)]);
+    WHERE ((status='pending' AND pair_expires_at<$1) OR (status='active' AND expires_at<$1))${tenantId != null?' AND tenant_id=$2':''} RETURNING id`, tenantId != null?[new Date(now),tenantId]:[new Date(now)]);
   for (const row of r.rows) closeTunnel(row.id, 'expired');
   return r.rows.length;
 }

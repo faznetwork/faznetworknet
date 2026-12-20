@@ -204,7 +204,7 @@ test('admin moves a customer ticket open -> in_progress and WhatsApps the custom
   assert.equal(res.payload.ticket.admin_note, 'A technician is checking your line.');
   const update = seen.find((q) => q.sql.includes('UPDATE support_tickets SET status=$1'));
   assert.ok(update);
-  assert.deepEqual(update.params, ['in_progress', 'A technician is checking your line.', null, TICKET_ID]);
+  assert.deepEqual(update.params, ['in_progress', 'A technician is checking your line.', null, TICKET_ID, 1]);
   assert.equal(waCalls.length, 1);
   assert.equal(waCalls[0].to, PHONE);
   assert.match(waCalls[0].message, /FAZ NETWORK: Your support ticket \(Red Light \(LOS\)\) is now In Progress\./);
@@ -263,7 +263,7 @@ test('admin note-only save keeps the status and sends no WhatsApp', async (t) =>
   assert.equal(res.payload.ticket.admin_note, 'Still checking the fibre.');
   const update = seen.find((q) => q.sql.includes('UPDATE support_tickets SET status=$1'));
   assert.ok(update);
-  assert.deepEqual(update.params, ['open', 'Still checking the fibre.', null, TICKET_ID]);
+  assert.deepEqual(update.params, ['open', 'Still checking the fibre.', null, TICKET_ID, 1]);
   assert.equal(waCalls.length, 0);
 });
 

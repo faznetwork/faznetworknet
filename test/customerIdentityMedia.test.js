@@ -233,7 +233,7 @@ test("removeCustomer removes the customer with media rows cascading and unlinks 
       return null;
     };
     const res = responseRecorder();
-    await fresh.removeCustomer({ body: { username: "user1" }, params: {}, tenantScope: { global: true } }, res);
+    await fresh.removeCustomer({ tenantId: 1, body: { username: "user1" }, params: {}, tenantScope: { global: true } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(txRan, true);

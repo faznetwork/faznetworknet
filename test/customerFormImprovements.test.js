@@ -195,7 +195,7 @@ function createBody(overrides) {
 }
 
 function createReq(body) {
-  return { body, auth: { role: "super_admin" }, tenantScope: { global: true } };
+  return { tenantId: 1, body, auth: { role: "super_admin" }, tenantScope: { global: true } };
 }
 
 function legacyCustomerRow(overrides) {
@@ -223,7 +223,7 @@ function updateBody(overrides) {
 }
 
 function updateReq(body) {
-  return { body, params: { id: "cust1" }, auth: { role: "super_admin" }, tenantScope: { global: true } };
+  return { tenantId: 1, body, params: { id: "cust1" }, auth: { role: "super_admin" }, tenantScope: { global: true } };
 }
 
 // ---- pure helpers: phone canonicalisation ----

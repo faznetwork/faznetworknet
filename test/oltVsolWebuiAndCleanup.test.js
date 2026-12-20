@@ -303,7 +303,7 @@ test('customerTelemetry accepts alphanumeric username shafikul404 and returns fr
         }]
       };
     }
-    if (sql.includes('FROM olt_onu_inventory WHERE onu_mac=$1::macaddr')) {
+    if (sql.includes('FROM olt_onu_inventory WHERE tenant_id=$1 AND olt_device_id=$2')) {
       return {
         rows: [{
           id: 1, oltDeviceId: 11, onuId: 'EPON0/1:1', ponPort: 'EPON0/1',
@@ -320,7 +320,7 @@ test('customerTelemetry accepts alphanumeric username shafikul404 and returns fr
   });
 
   const res = mockRes();
-  await oltController.customerTelemetry({ params: { id: 'shafikul404' }, query: {} }, res);
+  await oltController.customerTelemetry({ tenantId: 1, params: { id: 'shafikul404' }, query: {} }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.success, true);
   assert.equal(res.payload.rxPowerDbm, -19.59);

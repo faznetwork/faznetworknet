@@ -308,7 +308,7 @@ test('Part 3 Privacy Fix #1: Uniform 404 anti-enumeration in tenantScope and res
   // tenantScope default (API) returns 404 with only ONE scoped query (no second unscoped lookup)
   const guard = requireCustomerOwnership();
   const res1 = resMock();
-  await guard({ tenantScope: { global: false, role: 'reseller', resellerId: 5, popIds: [10] }, params: { id: 'foreign_user' } }, res1, () => {});
+  await guard({ tenantId: 1, tenantScope: { global: false, role: 'reseller', resellerId: 5, popIds: [10] }, params: { id: 'foreign_user' } }, res1, () => {});
   assert.equal(res1.statusCode, 404);
   assert.equal(res1.payload.message, 'Customer not found.');
   assert.equal(queryCount, 1, 'must NOT issue a second unscoped existence query');

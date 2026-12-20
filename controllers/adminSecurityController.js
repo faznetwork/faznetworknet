@@ -36,8 +36,10 @@ async function listTickets(req,res){
     const role=req.auth?.role;
     const category=String(req.query?.category||'all').trim().toLowerCase();
     if(!['all','general','software','website','customer'].includes(category))return res.status(400).json({success:false,message:'Invalid ticket category.'});
-    const customerId=Number(req.query?.customer_id);
-    const tenantId=Number(req.session?.tenantId||req.tenantId); if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({success:false,message:'Tenant context required.'}); const params=[tenantId]; const where=['t.tenant_id=$1'];
+    const {positiveId,requestTenantId}=require('../utils/customerIdentity');
+    const customerId=positiveId(req.query?.customer_id);
+    if(req.query?.customer_id!==undefined && !customerId)return res.status(400).json({success:false,message:'Invalid customer_id.'});
+    let tenantId;try{tenantId=requestTenantId(req);}catch(e){return res.status(403).json({success:false,message:e.message});} const params=[tenantId]; const where=['t.tenant_id=$1'];
     if(category==='customer'){where.push("t.category IN ('red_light_los','slow_speed','no_internet','router_wifi_setup','billing_other')");}
     else if(category!=='all'){params.push(category);where.push(`t.category=$${params.length}`);}
     if(Number.isSafeInteger(customerId)&&customerId>0){params.push(customerId);where.push(`t.customer_id=$${params.length}`);}
@@ -147,7 +149,8 @@ async function updateTicket(req,res){
   if(!Number.isSafeInteger(id)||id<1||!['open','in_progress','resolved','closed'].includes(status))return res.status(400).json({success:false,message:'Invalid ticket or status.'});
   if(providedNote!==null&&providedNote.length>2000)return res.status(400).json({success:false,message:'Admin note must be 2000 characters or less.'});
   try{
-    const current=await db.query('SELECT id,title,category,status,admin_note,customer_id,customer_username,assigned_to_user_id FROM support_tickets WHERE id=$1 AND tenant_id=$2',[id,Number(req.session?.tenantId||req.tenantId)]);
+    const tenantId=require('../utils/customerIdentity').requestTenantId(req);
+    const current=await db.query('SELECT id,title,category,status,admin_note,customer_id,customer_username,assigned_to_user_id FROM support_tickets WHERE id=$1 AND tenant_id=$2',[id,tenantId]);
     const ticket=current.rows[0]||null;
     if(!ticket)return res.status(404).json({success:false,message:'Ticket not found.'});
     // assigned_to_user_id omitted = keep the current assignee; null/'' = unassign.
@@ -157,14 +160,14 @@ async function updateTicket(req,res){
     else assigned=Number(req.body.assigned_to_user_id);
     if(assigned!==null&&!Number.isSafeInteger(assigned))return res.status(400).json({success:false,message:'Invalid assignee.'});
     if(assigned!==null&&assigned!==ticket.assigned_to_user_id){
-      const staff=await db.query("SELECT id FROM admin_users WHERE id=$1 AND role='staff' AND status='active'",[assigned]);
+      const staff=await db.query("SELECT id FROM admin_users WHERE id=$1 AND tenant_id=$2 AND role='staff' AND status='active'",[assigned,tenantId]);
       if(!staff.rows.length)return res.status(400).json({success:false,message:'Select an active staff account.'});
     }
     const isCustomerTicket=CUSTOMER_TICKET_CATEGORIES.includes(ticket.category);
     if(isCustomerTicket&&ticket.status!==status&&!CUSTOMER_TICKET_NEXT_STATUS[ticket.status].includes(status))return res.status(400).json({success:false,message:'Ticket cannot move from '+ticket.status+' to '+status+'.'});
     // An omitted admin_note keeps the saved note; an explicit empty string clears it.
     const adminNote=providedNote===null?(ticket.admin_note||''):providedNote;
-    const result=await db.query('UPDATE support_tickets SET status=$1,admin_note=$2,assigned_to_user_id=$3,updated_at=NOW() WHERE id=$4 RETURNING id,title,category,status,admin_note,assigned_to_user_id,updated_at',[status,adminNote,assigned,id]);
+    const result=await db.query('UPDATE support_tickets SET status=$1,admin_note=$2,assigned_to_user_id=$3,updated_at=NOW() WHERE id=$4 AND tenant_id=$5 RETURNING id,title,category,status,admin_note,assigned_to_user_id,updated_at',[status,adminNote,assigned,id,tenantId]);
     if(!result.rows.length)return res.status(404).json({success:false,message:'Ticket not found.'});
     await db.query('INSERT INTO admin_audit_logs(actor_user_id,actor_username,actor_role,action,target_user_id,details,ip_address) VALUES($1,$2,$3,$4,NULL,$5::jsonb,$6)',[req.session.userId||null,req.session.adminUser||'admin',req.auth?.role||'super_admin','support_ticket_updated',JSON.stringify({ticket_id:id,status,assigned_to_user_id:assigned}),String(req.ip||'').slice(0,64)||null]).catch(()=>{});
     // WhatsApp status update for a ticket that belongs to a customer whose
@@ -174,8 +177,8 @@ async function updateTicket(req,res){
     if(hasCustomer&&ticket.status!==status&&(status==='in_progress'||status==='resolved')){
       try{
         let phoneRow=null;
-        if(ticket.customer_id){const byId=await db.query('SELECT phone,whatsapp_phone FROM customers WHERE id=$1 LIMIT 1',[ticket.customer_id]);phoneRow=byId.rows[0]||null;}
-        if(!phoneRow&&ticket.customer_username){const byUsername=await db.query('SELECT phone,whatsapp_phone FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1',[ticket.customer_username]);phoneRow=byUsername.rows[0]||null;}
+        if(ticket.customer_id){const byId=await db.query('SELECT phone,whatsapp_phone FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1',[ticket.customer_id,tenantId]);phoneRow=byId.rows[0]||null;}
+        if(!phoneRow&&ticket.customer_username){const byUsername=await db.query('SELECT phone,whatsapp_phone FROM customers WHERE LOWER(username)=LOWER($1) AND tenant_id=$2 LIMIT 1',[ticket.customer_username,tenantId]);phoneRow=byUsername.rows[0]||null;}
         const to=String(phoneRow?.whatsapp_phone||phoneRow?.phone||'').trim();
         if(to){
           const categoryLabel=CUSTOMER_TICKET_CATEGORY_LABELS[ticket.category]||ticket.category;
@@ -188,7 +191,7 @@ async function updateTicket(req,res){
       }catch(notifyError){console.error('[Security] Ticket WhatsApp update failed:',notifyError.message);}
     }
     return res.json({success:true,ticket:result.rows[0]});
-  }catch(error){console.error('[Security] Ticket update failed:',error.message);return res.status(500).json({success:false,message:'Unable to update support ticket.'});}
+  }catch(error){console.error('[Security] Ticket update failed:',error.message);return res.status(error.statusCode||500).json({success:false,message:'Unable to update support ticket.'});}
 }
 async function listStaff(req,res){
   try{const result=await db.query("SELECT id,username,email FROM admin_users WHERE tenant_id=$1 AND role='staff' AND status='active' ORDER BY username ASC",[Number(req.session?.tenantId||req.tenantId)]);return res.json({success:true,staff:result.rows});}

@@ -134,12 +134,12 @@ test("invoice loader resolves a numeric customer code as a username, not the int
     seenParams = params;
     return { rows: [CUSTOMER] };
   });
-  const row = await customerController.loadCustomerForInvoice("10003");
+  const row = await customerController.loadCustomerForInvoice("10003", undefined, { byUsername: true });
   assert.equal(row.id, 1);
   assert.equal(row.username, "10003");
   // The old code branched on /^\d+$/ and queried WHERE id=10003 (no row).
   assert.ok(seenSql.includes("LOWER(c.username)"), "lookup must match by username");
-  assert.ok(seenSql.includes("c.id::text"), "lookup must also match by internal id");
+  assert.match(seenSql, /WHERE LOWER\(c\.username\) = LOWER\(\$1\)/, "explicit numeric usernames must not match an unrelated internal ID");
   assert.ok(!/WHERE id=\$1/.test(seenSql), "must not use the numeric-id-only branch");
   assert.deepEqual(seenParams, ["10003"]);
 });
@@ -160,7 +160,7 @@ test("invoice loader uses LEFT JOINs: a customer without a package or router sti
     seenSql = String(sql);
     return { rows: [{ ...CUSTOMER, package_price: null, package_plan_name: null, router_name: null }] };
   });
-  const row = await customerController.loadCustomerForInvoice("10003");
+  const row = await customerController.loadCustomerForInvoice("10003", undefined, { byUsername: true });
   assert.ok(row, "customer must resolve even with no package/router rows");
   assert.ok(seenSql.includes("LEFT JOIN packages"), "package join must be a LEFT JOIN");
   assert.ok(seenSql.includes("LEFT JOIN router_devices"), "router join must be a LEFT JOIN");
@@ -205,7 +205,7 @@ test("transaction receipt PDF uses the same design and renders a paid transactio
 
 test("admin receipt endpoint downloads an own-POP receipt and 404s another customer's trx", async (t) => {
   t.mock.method(db, "query", makeDbMock({ customer: CUSTOMER, tx: TX }));
-  const okReq = { tenantCustomer: { username: "10003" }, params: { id: "10003", txId: "BK1234567890" } };
+  const okReq = { tenantCustomer: { id: 1, username: "10003" }, params: { id: "1", txId: "BK1234567890" } };
   const okRes = pdfResponse();
   await customerController.downloadTransactionReceiptPdf(okReq, okRes);
   assert.equal(okRes.headers["Content-Type"], "application/pdf");
@@ -213,7 +213,7 @@ test("admin receipt endpoint downloads an own-POP receipt and 404s another custo
   assert.equal(okRes.body.slice(0, 5).toString(), "%PDF-");
   assert.match(okRes.headers["Content-Disposition"], /FAZ-Receipt-BK1234567890\.pdf/);
 
-  const otherReq = { tenantCustomer: { username: "10003" }, params: { id: "10003", txId: "BK9999999999" } };
+  const otherReq = { tenantCustomer: { id: 1, username: "10003" }, params: { id: "1", txId: "BK9999999999" } };
   const otherRes = pdfResponse();
   await customerController.downloadTransactionReceiptPdf(otherReq, otherRes);
   assert.equal(otherRes.statusCode, 404);

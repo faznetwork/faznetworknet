@@ -98,7 +98,7 @@ function editBody(overrides = {}) {
 }
 
 function req(body, id = "10009") {
-  return { body, params: { id }, query: {}, auth: { role: "super_admin" }, tenantScope: { global: true } };
+  return { tenantId: 1, body, params: { id }, query: {}, auth: { role: "super_admin" }, tenantScope: { global: true } };
 }
 
 test("Edit Info persists name, phone, address, NID and remote port/protocol (numeric code)", async () => {

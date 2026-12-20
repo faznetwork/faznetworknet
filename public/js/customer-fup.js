@@ -7,6 +7,7 @@
   var card = document.getElementById('fup360Card');
   if (!app || !card) return;
   var id = app.dataset.id;
+  var canEdit = ['admin','super_admin','tenant_admin'].includes(String(app.dataset.userRole||'').trim().toLowerCase().replace(/[\s-]+/g,'_'));
   var $ = function (x) { return document.getElementById(x); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var tr = function (k, f) {
@@ -105,6 +106,7 @@
   }
   document.addEventListener('DOMContentLoaded', function () {
     load();
+    if(!canEdit){['fup360EditBtn','fup360RestoreBtn','fup360SaveBtn'].forEach(function(key){var el=$(key);if(el)el.classList.add('d-none');});return;}
     var editBtn = $('fup360EditBtn');
     if (editBtn) editBtn.addEventListener('click', function () {
       fillModal();

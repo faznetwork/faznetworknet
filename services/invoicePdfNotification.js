@@ -63,7 +63,7 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
     if (customer.monthly_bill == null && customer.username) {
       try {
         const { loadCustomerForInvoice } = require("../controllers/customerController");
-        const loaded = await loadCustomerForInvoice(customer.username);
+        const loaded = await loadCustomerForInvoice(customer.username, customer.tenant_id, { byUsername: true });
         if (loaded) customer = loaded;
       } catch (_) { /* fall through with the partial row */ }
     }

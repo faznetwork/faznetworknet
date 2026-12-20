@@ -8,6 +8,7 @@ const {loadTenantScope,requireCustomerOwnership,requireAdminOnly}=require('../mi
 const {requireStepUp}=require('../middleware/stepUp');
 const requireFup=require('../services/tenantEntitlementService').requireFeature('fup');
 router.use(loadTenantScope);
+router.use((req,res,next)=>{try{require("../utils/customerIdentity").requestTenantId(req);return next();}catch(error){return res.status(403).json({success:false,message:error.message});}});
 function requireExactDeleteUsername(req,res,next){
  const username=String(req.body?.username||'').trim();
  if(!username)return res.status(400).json({success:false,code:'CUSTOMER_DELETE_USERNAME_REQUIRED',message:'Exact PPPoE username is required. No customer records were changed.'});
@@ -28,7 +29,7 @@ router.post('/sync-expiry-dates',requireAdminOnly,controller.syncExpiryDatesToMi
 router.post('/sync-panel-to-mikrotik',requireAdminOnly,controller.syncPanelCustomersToMikroTik);
 router.get('/diagnostics/counts',requireAdminOnly,controller.getCustomerSyncDiagnostics);
 router.post('/pin-all-static',requireAdminOnly,controller.pinAllStatic);
-router.post('/:id/static-ip',requireAdminOnly,controller.setStaticIp);
+router.post('/:id/static-ip',requireCustomerOwnership,requireAdminOnly,controller.setStaticIp);
 router.get('/',controller.listCustomers);
 router.post('/',requireAdminOnly,controller.createCustomer);
 router.post('/provision',requireAdminOnly,controller.createCustomer);
