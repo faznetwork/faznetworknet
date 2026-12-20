@@ -19,4 +19,6 @@ router.patch('/tickets/:id',requireRole(['super_admin','tenant_admin','admin']),
 router.patch('/tickets/:id/dispatch',requireRole(['super_admin','tenant_admin','admin']),controller.dispatchTicket);
 router.get('/staff',requireRole(['super_admin','tenant_admin','admin']),controller.listStaff);
 router.get('/technicians',requireRole(['super_admin','tenant_admin','admin','staff']),controller.listTechnicians);
+router.get('/tickets/:id/diagnosis',requireRole(['super_admin','tenant_admin','admin','staff']),controller.ticketDiagnosis);
+router.patch('/tickets/:id/field-update',requireRole(['super_admin','tenant_admin','admin','staff']),controller.fieldUpdate);
 module.exports=router;

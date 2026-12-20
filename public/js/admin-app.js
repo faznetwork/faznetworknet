@@ -11910,3 +11910,7 @@ window.setStaticIp=async function(id,ip,kick){var r=await fetch('/api/customers/
 
 // Collapse blank gap above customer toolbar
 (function(){var st=document.createElement('style');st.textContent='.customer-toolbar{margin-top:0!important;padding-top:0!important}.customer-toolbar-actions{margin-top:0!important}';document.head.appendChild(st);})();
+
+        // Support Desk 2-column NOC: diagnosis tiles + lineman closeout
+        window.loadTicketDiagnosis = async function(id){ return window.jsonFetch('/api/admin/security/tickets/'+id+'/diagnosis'); };
+        window.fieldUpdateTicket = async function(id,status,note){ return window.jsonFetch('/api/admin/security/tickets/'+id+'/field-update',{method:'PATCH',body:JSON.stringify({dispatch_status:status,completion_note:note})}); };

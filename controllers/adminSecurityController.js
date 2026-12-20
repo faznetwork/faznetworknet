@@ -147,4 +147,39 @@ async function dispatchTicket(req,res){
     return res.json({success:true,message:'Ticket dispatch updated.',ticket:updated});
   }catch(error){return res.status(error?.statusCode||500).json({success:false,message:error?.message||'Unable to update ticket dispatch.'});}
 }
-module.exports={listAuditLogs,exportAuditLogs,queryAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket};
+async function ticketDiagnosis(req,res){
+  const tenantId=Number(req.session?.tenantId||req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({success:false,message:'Tenant context required.'});
+  try{
+    const t=(await db.query('SELECT * FROM support_tickets WHERE id=$1 AND tenant_id=$2',[Number(req.params.id),tenantId])).rows[0];
+    if(!t)return res.status(404).json({success:false,message:'Ticket not found.'});
+    let c=null;
+    if(t.customer_id)c=(await db.query('SELECT c.*,z.name AS zone_name,p.name AS pop_name,r.router_name FROM customers c LEFT JOIN zones z ON z.id=c.zone_id AND z.tenant_id=c.tenant_id LEFT JOIN pops p ON p.id=c.pop_id AND p.tenant_id=c.tenant_id LEFT JOIN router_devices r ON r.id=c.router_id AND r.tenant_id=c.tenant_id WHERE c.id=$1 AND c.tenant_id=$2',[t.customer_id,tenantId])).rows[0];
+    else if(t.customer_username)c=(await db.query('SELECT c.*,z.name AS zone_name,p.name AS pop_name,r.router_name FROM customers c LEFT JOIN zones z ON z.id=c.zone_id AND z.tenant_id=c.tenant_id LEFT JOIN pops p ON p.id=c.pop_id AND p.tenant_id=c.tenant_id LEFT JOIN router_devices r ON r.id=c.router_id AND r.tenant_id=c.tenant_id WHERE LOWER(c.username)=LOWER($1) AND c.tenant_id=$2',[t.customer_username,tenantId])).rows[0];
+    if(!c)return res.json({success:true,diagnosis:{billing:null,location:null,pppoe:{status:'unavailable',source:'none',freshness:'unavailable'},onu:null,incident:null,hint:'Telemetry Unavailable'}});
+    const expired=c.status==='expired'||(c.expiration_date&&new Date(c.expiration_date)<new Date());
+    const billing={status:expired?'expired':'paid',package_name:c.package_name||c.profile,expiry_date:c.expiration_date,due_balance:c.due_amount||0};
+    let pppoe={status:'unavailable',source:'pppoe_live_sessions',freshness:'unavailable'};
+    try{const live=(await db.query('SELECT * FROM pppoe_live_sessions WHERE tenant_id=$1 AND LOWER(username)=LOWER($2) ORDER BY updated_at DESC LIMIT 1',[tenantId,c.username])).rows[0];
+      if(live)pppoe={status:'online',source:'pppoe_live_sessions',freshness:'cached'};}catch(e){}
+    let onu=null,incident=null;
+    try{onu=(await db.query('SELECT i.pon_port,i.onu_id,i.status AS onu_status,i.rx_power_dbm AS rx_power,i.observed_at,d.name AS olt_name,i.olt_device_id FROM olt_onu_inventory i JOIN network_devices d ON d.id=i.olt_device_id AND d.tenant_id=i.tenant_id WHERE i.tenant_id=$1 AND i.onu_mac=$2::macaddr ORDER BY i.observed_at DESC LIMIT 1',[tenantId,c.onu_mac])).rows[0]||null;}catch(e){}
+    if(onu)try{incident=(await db.query("SELECT * FROM olt_outage_events WHERE tenant_id=$1 AND olt_device_id=$2 AND status='active' AND (scope_key=$3 OR scope_type='pon') LIMIT 1",[tenantId,onu.olt_device_id,onu.pon_port])).rows[0]||null;}catch(e){}
+    let hint='Customer Wi-Fi/Router';
+    if(expired)hint='Billing';else if(incident)hint='Shared Fiber Incident';
+    else if(pppoe.status==='unavailable')hint='Telemetry Unavailable';
+    else if(pppoe.status!=='online'&&onu&&(onu.onu_status==='los'||onu.onu_status==='offline'))hint='Drop Cable / Dispatch';
+    else if(pppoe.status==='online'&&onu&&Number(onu.rx_power)<-26)hint='Optical Connector';
+    return res.json({success:true,diagnosis:{billing,location:{zone_name:c.zone_name,sub_zone:c.sub_zone,pop_name:c.pop_name,router_name:c.router_name},pppoe,onu,incident,hint,customer_id:c.id}});
+  }catch(e){return res.status(500).json({success:false,message:'Diagnosis unavailable.'});}
+}
+async function fieldUpdate(req,res){
+  const tenantId=Number(req.session?.tenantId||req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({success:false,message:'Tenant context required.'});
+  const t=(await db.query('SELECT * FROM support_tickets WHERE id=$1 AND tenant_id=$2',[Number(req.params.id),tenantId])).rows[0];
+  if(!t)return res.status(404).json({success:false,message:'Ticket not found.'});
+  if(req.auth?.role==='staff'&&Number(t.assigned_to_user_id)!==Number(req.session.userId))return res.status(403).json({success:false,message:'Not assigned to you.'});
+  try{const updated=await require('../services/dispatchService').updateDispatch({table:'support_tickets',id:t.id,tenantId,assignedToUserId:t.assigned_to_user_id,assignedStaffName:t.assigned_staff_name,dispatchStatus:req.body?.dispatch_status,completionNote:req.body?.completion_note});
+    return res.json({success:true,ticket:updated});}catch(e){return res.status(e.statusCode||500).json({success:false,message:e.message});}
+}
+module.exports={listAuditLogs,exportAuditLogs,queryAuditLogs,listTickets,createTicket,updateTicket,listStaff,listTechnicians,dispatchTicket,ticketDiagnosis,fieldUpdate};
