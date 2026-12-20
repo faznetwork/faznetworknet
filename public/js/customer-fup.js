@@ -61,11 +61,18 @@
     var restoreBtn = $('fup360RestoreBtn');
     if (restoreBtn) restoreBtn.disabled = !current.throttled && !current.manualForced;
   }
+  var loading = null;
   function load() {
-    return api('/api/customers/' + encodeURIComponent(id) + '/usage-records')
-      .then(function (d) { render(d.fup); })
-      .catch(function (e) { status(e.message, false); });
+    if (loading) return loading;
+    status('', true);
+    var request = window.Customer360Workspace ? window.Customer360Workspace.getUsageData()
+      : api('/api/customers/' + encodeURIComponent(id) + '/usage-records');
+    loading = request.then(function (d) { render(d.fup); return true; })
+      .catch(function (e) { $('fup360Body').textContent = 'Usage data unavailable. Refresh Network to retry.'; status(e.message, false); return false; })
+      .finally(function () { loading = null; });
+    return loading;
   }
+  window.Customer360Fup = {load:load};
   var fupDirtyApi = null;
   function modalError(msg) {
     var modalEl = $('fup360Modal');
@@ -105,13 +112,14 @@
     document.querySelectorAll('.fup360-custom').forEach(function (el) { el.classList.toggle('d-none', !show); });
   }
   document.addEventListener('DOMContentLoaded', function () {
-    load();
+    if(!window.Customer360Workspace||app.querySelector('[data-c360-tab="network"][aria-selected="true"]'))load();
     if(!canEdit){['fup360EditBtn','fup360RestoreBtn','fup360SaveBtn'].forEach(function(key){var el=$(key);if(el)el.classList.add('d-none');});return;}
     var editBtn = $('fup360EditBtn');
-    if (editBtn) editBtn.addEventListener('click', function () {
+    if (editBtn) editBtn.addEventListener('click', async function () {
+      if(!current && !await load())return;
       fillModal();
       var modal = window.bootstrap && bootstrap.Modal.getOrCreateInstance($('fup360Modal'));
-      if (modal) modal.show();
+      if (modal) {const trigger=document.activeElement;$('fup360Modal').addEventListener('hidden.bs.modal',()=>trigger?.focus?.(),{once:true});modal.show(trigger);}
     });
     var modeSel = $('fup360Mode');
     if (modeSel) modeSel.addEventListener('change', toggleCustom);
