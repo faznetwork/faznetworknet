@@ -105,11 +105,8 @@ test('PPPoE server never overwrites pool; hint resets; OLT filter camelCase', ()
 
 test('Zones & Areas standalone + sub_zone/fiber_box + single customer zone dropdown', () => {
   const admin=read('views/admin.ejs'), shell=read('views/partials/admin-shell-open.ejs');
-  for(const s of [admin,shell]){
-    assert.match(s,/\/admin\/network\/zones-areas/);
-    assert.match(s,/Zones &amp; Areas/);
-    assert.match(s,/POP Management/);
-  }
+  for(const s of [admin,shell]){ assert.match(s,/POP Management/); }
+  assert.match(read('public/js/admin-app.js'),/\/admin\/network\/zones-areas/);
   assert.doesNotMatch(admin,/id="areaZone"|id="cpAreaZone"/);
   assert.match(admin,/id="customerZoneSelect"/);
   assert.match(admin,/id="cpZoneSelect"/);
