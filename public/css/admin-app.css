@@ -2438,3 +2438,8 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
 
 .support-desk{display:grid;grid-template-columns:380px 1fr;gap:16px}@media(max-width:767px){.support-desk{grid-template-columns:1fr}}
 .diag-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}@media(max-width:767px){.diag-tiles{grid-template-columns:1fr 1fr}}
+/* Dashboard Phase 2 OLT-NOC */
+#view-main-dashboard{width:100%;max-width:none;background:#ebeeea}
+#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;box-shadow:none;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] #view-main-dashboard{background:#0f172a}
+html[data-theme="dark"] #view-main-dashboard .business-kpi,html[data-theme="dark"] #view-main-dashboard .noc-kpi,html[data-theme="dark"] #view-main-dashboard .dashboard-kpi-card{background:#1e293b;border-color:#334155}
