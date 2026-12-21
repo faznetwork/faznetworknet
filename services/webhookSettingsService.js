@@ -44,7 +44,7 @@ function decryptFromStorage(stored) {
 }
 
 async function ensure() {
-  const tenantId = tenantContext.getCurrentTenantId();
+  const tenantId = tenantContext.requireTenantId();
   if (readyByTenant.has(tenantId)) return;
   if (tenantId === 1) {
     const legacySecretVal = await appSettings.getSetting("personal_payment_webhook_secret", 1).catch(() => "");
@@ -70,7 +70,7 @@ async function ensure() {
 }
 
 async function get() {
-  const tenantId = tenantContext.getCurrentTenantId();
+  const tenantId = tenantContext.requireTenantId();
   await ensure();
   const r = await db.query(
     "SELECT secret_key, sender_ids, recipient_numbers, updated_at FROM webhook_settings WHERE tenant_id = $1 LIMIT 1",
@@ -95,7 +95,7 @@ function sanitize(s) {
 }
 
 async function save(input, actor) {
-  const tenantId = tenantContext.getCurrentTenantId();
+  const tenantId = tenantContext.requireTenantId();
   await ensure();
   const current = await get();
   const senders = {};
@@ -123,7 +123,7 @@ async function save(input, actor) {
 }
 
 async function regenerate(actor) {
-  const tenantId = tenantContext.getCurrentTenantId();
+  const tenantId = tenantContext.requireTenantId();
   await ensure();
   const secret = crypto.randomBytes(32).toString("hex");
   const storedSecret = encryptForStorage(secret);
@@ -136,7 +136,7 @@ async function regenerate(actor) {
   return secret;
 }
 
-async function syncLegacy(storedSecret, recipients, tenantId = tenantContext.getCurrentTenantId()) {
+async function syncLegacy(storedSecret, recipients, tenantId = tenantContext.requireTenantId()) {
   const vals = {
     personal_payment_webhook_secret: storedSecret,
     mfs_bkash_number: recipients.bkash,

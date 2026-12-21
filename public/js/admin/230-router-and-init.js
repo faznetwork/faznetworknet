@@ -130,6 +130,7 @@
                     '/admin/customers/expiring-next-7-days': { view: 'customers', filter: 'expire_7_days', title: 'expire_7_days' },
                     '/admin/customers/new': { view: 'customers', filter: 'new', title: 'new_customer' },
                     '/admin/customers/due': { view: 'customers', filter: 'due', title: 'due_collection' },
+                    '/admin/payments': { view: 'payments', filter: 'all', title: 'all_payments' },
                     '/admin/payments/all': { view: 'payments', filter: 'all', title: 'all_payments' },
                     '/admin/payments/pppoe': { view: 'payments', filter: 'all', title: 'PPPoE Payments', serviceType: 'pppoe' },
                     '/admin/payments/hotspot': { view: 'payments', filter: 'all', title: 'Hotspot Payments', serviceType: 'hotspot' },

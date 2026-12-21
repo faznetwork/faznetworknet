@@ -900,7 +900,7 @@ test('admin approve marks an arrived TrxID used/PAID so it cannot be claimed aga
   });
   t.mock.method(db, 'withTransaction', fake.withTransaction);
   // The TrxID arrives in the SMS logs between the request and the approval.
-  fake.state.sms = { ...cashInTx(), claimed_at: null, transaction_id: null };
+  fake.state.sms = { ...cashInTx({ channel: 'nagad' }), claimed_at: null, transaction_id: null };
   const result = await wallet.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: 'admin' });
   assert.equal(result.balanceAfter, 3350);
   assert.ok(fake.state.sms.claimed_at, 'the arrived SMS row is marked claimed');

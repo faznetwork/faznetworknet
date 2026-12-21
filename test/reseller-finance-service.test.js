@@ -18,7 +18,7 @@ test('prepaid top-up writes the live settlement contract and canonical wallet_to
   if(sql.includes('INSERT INTO public.reseller_ledger_entries'))return{rowCount:1,rows:[{id:'2001'}]};
   throw new Error('Unexpected SQL: '+sql);
  });
- const result=await finance.walletTopup(input);assert.equal(result.replayed,false);
+ const result=await require('../services/tenantContext').runWithTenant(1, () => finance.walletTopup(input));assert.equal(result.replayed,false);
  assert.ok(calls.some(c=>/FOR UPDATE/.test(c.sql)));
  const settlement=calls.find(c=>c.sql.includes('INSERT INTO public.reseller_settlements'));
  assert.match(settlement.sql,/\(billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes\)/);
@@ -40,7 +40,7 @@ test('postpaid settlement is exclusive and reduces receivable',async t=>{
   if(sql.includes('INSERT INTO public.reseller_ledger_entries'))return{rowCount:1,rows:[{id:'2002'}]};
   throw new Error('Unexpected SQL: '+sql);
  });
- await finance.receivableSettlement(input);
+ await require('../services/tenantContext').runWithTenant(1, () => finance.receivableSettlement(input));
  const update=calls.find(c=>c.sql.includes('UPDATE public.reseller_billing_accounts'));
  assert.match(update.sql,/receivable_balance=receivable_balance-\$1::numeric/);
  const ledger=calls.find(c=>c.sql.includes('INSERT INTO public.reseller_ledger_entries'));
@@ -52,7 +52,7 @@ test('mode crossover is rejected before posting',async t=>{
   if(sql.includes('FOR UPDATE'))return{rows:[{id:'802',reseller_id:41,billing_mode:'prepaid',wallet_balance:'10.00',receivable_balance:'0.00',credit_limit:'0.00',currency:'BDT',account_status:'active'}]};
   throw new Error('Unexpected SQL: '+sql);
  });
- await assert.rejects(finance.receivableSettlement(input),e=>e.code==='BILLING_MODE_OPERATION_MISMATCH');
+ await assert.rejects(require('../services/tenantContext').runWithTenant(1, () => finance.receivableSettlement(input)),e=>e.code==='BILLING_MODE_OPERATION_MISMATCH');
  assert.equal(calls.some(c=>c.sql.includes('INSERT INTO public.reseller_settlements')),false);
 });
 test('credit limit cannot be reduced below outstanding receivable',async t=>{
@@ -70,7 +70,7 @@ test('global idempotency replay prevents a second settlement and ledger write',a
   if(sql.includes('WHERE reseller_id=$1 LIMIT 1'))return{rows:[{id:'801',reseller_id:41,billing_mode:'prepaid'}]};
   throw new Error('Unexpected SQL: '+sql);
  });
- const result=await finance.walletTopup(input);assert.equal(result.replayed,true);assert.equal(result.ledgerEntryId,'2001');
+ const result=await require('../services/tenantContext').runWithTenant(1, () => finance.walletTopup(input));assert.equal(result.replayed,true);assert.equal(result.ledgerEntryId,'2001');
  assert.equal(calls.some(c=>c.sql.includes('INSERT INTO public.reseller_settlements')),false);
 });
 test('global idempotency rejects a conflicting amount',async t=>{
@@ -80,7 +80,7 @@ test('global idempotency rejects a conflicting amount',async t=>{
   if(sql.includes('WHERE reseller_id=$1 LIMIT 1'))return{rows:[{id:'801',reseller_id:41,billing_mode:'prepaid'}]};
   throw new Error('Unexpected SQL: '+sql);
  });
- await assert.rejects(finance.walletTopup({...input,amount:'26.00'}),e=>e.code==='IDEMPOTENCY_KEY_CONFLICT');
+ await assert.rejects(require('../services/tenantContext').runWithTenant(1, () => finance.walletTopup({...input,amount:'26.00'})),e=>e.code==='IDEMPOTENCY_KEY_CONFLICT');
 });
 test('finance amount and idempotency inputs are bounded',()=>{
  assert.throws(()=>finance.amountCents('0'),e=>e.code==='INVALID_AMOUNT');

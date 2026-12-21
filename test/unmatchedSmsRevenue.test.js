@@ -258,16 +258,15 @@ test("boundary: a stuck `processing` claim with used=true is NOT revenue", async
 // ---------------------------------------------------------------------------
 // Fix 7: wallet approveTopupRequest claims an arrived SMS from
 // mfs_sms_inbox and records a verified PAID transactions row for it.
-// The fake mirrors Postgres: the INSERT is ON CONFLICT (trx_id) DO NOTHING,
-// so a TrxID that already has a verified row is linked, never duplicated;
-// an already-claimed SMS is never re-claimed.
+// A conflict or an existing claim cannot authorize another credit.
+const cashInSms = "Cash In Received. Amount: Tk 1200.00 TxnID: 76TEST001";
 // ---------------------------------------------------------------------------
 const CUSTOMER_ID = 10006;
 function createWalletFake({ sms, existingTx }) {
   const state = {
     balanceCents: 0,
     ledger: [],
-    sms: sms ? { ...sms } : null,
+    sms: sms ? { raw_sms: cashInSms, ...sms } : null,
     txRows: existingTx ? [{ ...existingTx }] : [],
     requests: [{ id: 1, customer_id: CUSTOMER_ID, trx_id: "76TEST001", amount: "1200.00", method: "nagad", channel: "cash_in", status: "pending" }]
   };
@@ -304,18 +303,17 @@ function createWalletFake({ sms, existingTx }) {
         state.txRows.push(row);
         return { rows: [{ id: row.id }] };
       }
-      if (sql.startsWith("SELECT id FROM transactions WHERE UPPER(TRIM(trx_id))")) {
-        const found = state.txRows.find((row) => String(row.trx_id).toUpperCase() === String(values[0]).toUpperCase());
-        return { rows: found ? [{ id: found.id }] : [] };
-      }
       if (sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()")) {
-        if (state.sms && state.sms.id === Number(values[3])) {
-          state.sms.claimed_at = new Date().toISOString();
-          state.sms.claimed_by = values[0];
-          state.sms.claim_flow = values[1];
-          state.sms.transaction_id = values[2];
-        }
-        return { rowCount: 1, rows: [] };
+        assert.match(sql, /claimed_at IS NULL/);
+        if (!state.sms || state.sms.claimed_at || state.sms.id !== values[2]) return { rows: [] };
+        Object.assign(state.sms, {claimed_at:new Date().toISOString(), claimed_by:values[0], claim_flow:values[1]});
+        return { rowCount: 1, rows: [{...state.sms}] };
+      }
+      if (sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1")) {
+        assert.equal(state.sms.id, values[1]);
+        assert.ok(state.sms.claimed_at);
+        state.sms.transaction_id = values[0];
+        return { rowCount: 1, rows: [{id:state.sms.id}] };
       }
       if (sql.includes("UPDATE wallet_topup_requests SET status='approved'")) {
         const row = state.requests.find((r) => r.id === Number(values[1]) && r.status === "pending");
@@ -332,7 +330,7 @@ function createWalletFake({ sms, existingTx }) {
 test("wallet approve claims an arrived SMS as a verified PAID row", async (t) => {
   const fake = createWalletFake({ sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: null, transaction_id: null } });
   t.mock.method(db, "withTransaction", fake.withTransaction);
-  const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
+  const result = await tenantContext.run(1, () => walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" }));
   assert.equal(result.balanceAfter, 1200);
   assert.equal(fake.state.txRows.length, 1, "one verified PAID transactions row is recorded");
   assert.equal(fake.state.txRows[0].status, "PAID");
@@ -344,24 +342,34 @@ test("wallet approve claims an arrived SMS as a verified PAID row", async (t) =>
 test("wallet approve must NOT re-claim an SMS that is already claimed", async (t) => {
   const fake = createWalletFake({ sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: "2026-12-07T00:00:00.000Z", claimed_by: "customer-10006", claim_flow: "wallet", transaction_id: 7001 }, existingTx: { id: 7001, trx_id: "76TEST001", status: "PAID", used: true } });
   t.mock.method(db, "withTransaction", fake.withTransaction);
-  const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
-  assert.equal(result.balanceAfter, 1200, "the wallet credit itself still succeeds");
+  await assert.rejects(
+    tenantContext.run(1, () => walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" })),
+    {code:"TRX_ALREADY_USED"}
+  );
+  assert.equal(fake.state.balanceCents, 0);
+  assert.equal(fake.state.ledger.length, 0);
+  assert.equal(fake.state.requests[0].status, "pending");
   assert.equal(fake.state.txRows.length, 1, "no second transactions row is created");
   assert.equal(fake.state.sms.claimed_at, "2026-12-07T00:00:00.000Z", "the earlier claim is untouched");
   assert.equal(fake.state.sms.transaction_id, 7001);
-  assert.equal(fake.state.requests[0].status, "approved");
+  assert.equal(fake.state.txRows[0].status, "PAID");
 });
 
-test("wallet approve links the SMS to the existing verified row instead of duplicating it", async (t) => {
+test("wallet approve rejects an existing verified TrxID without crediting or relinking the SMS", async (t) => {
   const fake = createWalletFake({
     sms: { id: 55, trx_id: "76TEST001", channel: "nagad", sender_phone: "01712345678", amount: 1200, reference_user: null, claimed_at: null, transaction_id: null },
     existingTx: { id: 7001, trx_id: "76TEST001", status: "PAID", used: true }
   });
   t.mock.method(db, "withTransaction", fake.withTransaction);
-  const result = await walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" });
-  assert.equal(result.balanceAfter, 1200);
+  await assert.rejects(
+    tenantContext.run(1, () => walletService.approveTopupRequest({ customerId: CUSTOMER_ID, requestId: 1, adminId: "admin" })),
+    {code:"TRX_ALREADY_USED"}
+  );
+  assert.equal(fake.state.balanceCents, 0);
+  assert.equal(fake.state.ledger.length, 0);
+  assert.equal(fake.state.requests[0].status, "pending");
   assert.equal(fake.state.txRows.length, 1, "ON CONFLICT DO NOTHING leaves the one verified row");
-  assert.ok(fake.state.sms.claimed_at, "the SMS row is marked claimed");
-  assert.equal(fake.state.sms.transaction_id, 7001, "the SMS row links to the existing verified row");
-  assert.equal(fake.state.requests[0].status, "approved");
+  assert.equal(fake.state.sms.claimed_at, null);
+  assert.equal(fake.state.sms.transaction_id, null);
+  assert.deepEqual(fake.state.txRows[0], { id: 7001, trx_id: "76TEST001", status: "PAID", used: true });
 });

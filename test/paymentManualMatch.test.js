@@ -90,7 +90,7 @@ test("manual match modal exposes PPPoE and Hotspot fields and sends service_type
  assert.match(source,/\/api\/hotspot\/profiles/);
 });
 
-test("manual PPPoE match normalizes Date expiry before renewal validation and RouterOS update",async()=>{
+test("manual PPPoE match normalizes Date expiry before renewal validation and RouterOS update",async(t)=>{
  const oldQuery=db.query,oldTransaction=db.withTransaction,oldUpdate=mikrotik.updateSecret,oldKick=mikrotik.kickActiveUser,oldDispatchNow=notifications.dispatchNow,oldDispatch=notifications.dispatchNotification;
  const customer={id:9,username:"10006",full_name:"Test Customer",phone:"01712345678",package_name:"Pack 525",plan_name:"Pack 525",price:10,duration_months:1,profile_name:"default",pool_name:"pool1",password:"test-password",expiration_date:new Date("2030-10-25T00:00:00.000Z"),expiry_date:"2030-10-25T00:00:00.000Z"};
  const seen={updates:[],router:0};
@@ -103,7 +103,6 @@ test("manual PPPoE match normalizes Date expiry before renewal validation and Ro
    if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:77}]};
    if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:702}]};
    if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:77}]};
-   if(sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'"))return {rows:[{id:702}]};
    if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:77}]};
    if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[{id:702}]};
    if(sql.startsWith("INSERT INTO payment_reconciliation_audit"))return {rows:[]};
@@ -120,7 +119,7 @@ test("manual PPPoE match normalizes Date expiry before renewal validation and Ro
   notifications.dispatchNow=async()=>({success:true,results:[]});
   notifications.dispatchNotification=()=>{};
   const res=responseRecorder();
-  await controller.manualMatch({body:{trxId:"TX-MANUAL-77",service_type:"pppoe",username:"10006"},session:{userId:9}},res);
+  await require("./paymentRenewalFixture")(t, mikrotik, () => controller.manualMatch({body:{trxId:"TX-MANUAL-77",service_type:"pppoe",username:"10006"},session:{userId:9}},res));
   assert.equal(res.statusCode,200,JSON.stringify(res.body));
   assert.equal(res.body.success,true);
   assert.match(res.body.expiration,/^2030-11-25$/);

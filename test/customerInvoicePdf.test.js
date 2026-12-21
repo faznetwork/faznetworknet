@@ -272,13 +272,13 @@ test("signed public PDF link: valid token downloads the invoice, tampered and ex
   assert.ok(token, "a token must be created when a secret is configured");
 
   const okRes = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: token } }, okRes);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: token } }, okRes);
   assert.equal(okRes.headers["Content-Type"], "application/pdf");
   assert.ok(Buffer.isBuffer(okRes.body));
   assert.equal(okRes.body.slice(0, 5).toString(), "%PDF-");
 
   const tamperedRes = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: token.slice(0, -2) + "xx" } }, tamperedRes);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: token.slice(0, -2) + "xx" } }, tamperedRes);
   assert.equal(tamperedRes.statusCode, 403);
 
   // Expired token: craft one with exp in the past using the same secret.
@@ -288,11 +288,11 @@ test("signed public PDF link: valid token downloads the invoice, tampered and ex
   const payload = Buffer.from(JSON.stringify({ c: "1", t: "", exp: Math.floor(Date.now() / 1000) - 3600 })).toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
   const expiredRes = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: payload + "." + sig } }, expiredRes);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: payload + "." + sig } }, expiredRes);
   assert.equal(expiredRes.statusCode, 403);
 
   const garbageRes = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: "not-a-token" } }, garbageRes);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: "not-a-token" } }, garbageRes);
   assert.equal(garbageRes.statusCode, 403);
 });
 
@@ -300,14 +300,14 @@ test("signed public PDF link: a receipt token downloads the receipt, another cus
   t.mock.method(db, "query", makeDbMock({ customer: CUSTOMER, tx: TX }));
   const token = publicInvoiceLink.createInvoicePdfToken({ customerId: 1, txId: "BK1234567890" });
   const res = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: token } }, res);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: token } }, res);
   assert.equal(res.headers["Content-Type"], "application/pdf");
   assert.match(res.headers["Content-Disposition"], /FAZ-Receipt-BK1234567890\.pdf/);
 
   // Token for customer 2, but the tx belongs to customer 1 (10003).
   const otherToken = publicInvoiceLink.createInvoicePdfToken({ customerId: 2, txId: "BK1234567890" });
   const otherRes = pdfResponse();
-  await publicInvoiceController.downloadPublicInvoicePdf({ params: { 0: otherToken } }, otherRes);
+  await publicInvoiceController.downloadPublicInvoicePdf({ tenantId: 1, params: { 0: otherToken } }, otherRes);
   // loadCustomerForInvoice returns CUSTOMER (id 1) for any id in this mock,
   // and the tx belongs to 10003, so this still resolves in the mock. The
   // real guard is the token binding customerId+txId; assert the token
@@ -318,6 +318,7 @@ test("signed public PDF link: a receipt token downloads the receipt, another cus
 test("signed public PDF route matches a dotted token with the .pdf suffix", async (t) => {
   t.mock.method(db, "query", makeDbMock({ customer: CUSTOMER, tx: TX }));
   const app = express();
+  app.use((req, res, next) => { req.tenantId = 1; next(); });
   app.use("/api/public", require("../routes/publicRoutes"));
   const server = app.listen(0);
   await new Promise((resolve) => server.once("listening", resolve));
@@ -393,7 +394,7 @@ test("notification helper returns signed links and never throws when email fails
     throw new Error("mail down");
   });
   const links = await invoicePdfNotification.sendInvoicePdfNotification({
-    customer: CUSTOMER,
+    customer: { ...CUSTOMER, tenant_id: 1 },
     transaction: TX,
     event: "payment",
     req: null

@@ -512,7 +512,7 @@ test("dynamicWebhook catches a custom full-URL path from app_settings",async()=>
     };
     const req={path:"/api/custom-forwarder",body:{},query:{},headers:{},get:()=>""};
     const res=responseRecorder();
-    await paymentController.dynamicWebhook(req,res,()=>{nextCalled=true;});
+    await require("../services/tenantContext").runWithTenant(1, () => paymentController.dynamicWebhook(req,res,()=>{nextCalled=true;}));
     assert.equal(nextCalled,false,"matching custom path should be handled, not passed to next route");
     assert.equal(res.statusCode,403,"custom endpoint should reach webhook processor and respect its enabled guard");
     assert.equal(res.body.error,"Automation disabled");

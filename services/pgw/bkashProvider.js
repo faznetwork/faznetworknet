@@ -74,8 +74,8 @@ async function verifyPayment({ session, callbackParams = {}, config, fetchImpl =
   if (cbStatus === "failure" || cbStatus === "failed") {
     return { verified: false, status: "failed", raw: callbackParams };
   }
-  const paymentID = String(callbackParams.paymentID || session.gateway_payment_id || "").trim();
-  if (!paymentID) {
+  const paymentID = String(session.gateway_payment_id || "").trim();
+  if (!paymentID || (callbackParams.paymentID && callbackParams.paymentID !== paymentID)) {
     return { verified: false, status: "failed", reason: "missing_payment_id", raw: callbackParams };
   }
 
@@ -103,15 +103,19 @@ async function verifyPayment({ session, callbackParams = {}, config, fetchImpl =
       body: JSON.stringify({ paymentID })
     });
     const qData = await qRes.json().catch(() => ({}));
-    if (String(qData.transactionStatus || "") === "Completed") {
+    if (qRes.ok && String(qData.transactionStatus || "") === "Completed") {
+      res = qRes;
       data = qData;
     }
   }
 
   const completed = String(data.transactionStatus || "") === "Completed";
-  const amountMatches = Math.round(Number(data.amount || 0) * 100) === Math.round(Number(session.amount) * 100);
-  if (!completed || !amountMatches || !data.trxID) {
-    return { verified: false, status: "failed", reason: !completed ? "not_completed" : "amount_mismatch", raw: data };
+  const matches = require("./settlement").reconciles(
+    {...session,provider:"bkash_tokenized"},
+    {verified:true,raw:data,gatewayPaymentId:paymentID,gatewayTrxId:data.trxID}
+  );
+  if (!res.ok || !matches) {
+    return {verified:false,status:"failed",reason:completed ? "settlement_mismatch" : "not_completed",raw:data};
   }
 
   return {

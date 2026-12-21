@@ -77,7 +77,7 @@ async function verifyPayment({ session, callbackParams = {}, config, fetchImpl =
     verified: true,
     status: "completed",
     gatewayPaymentId: String(data.pg_txnid || session.tran_id),
-    gatewayTrxId: String(data.pg_txnid || data.bank_trxid || session.tran_id),
+    gatewayTrxId: String(data.pg_txnid || data.bank_trxid || ""),
     amount: Number(data.amount),
     raw: data
   };

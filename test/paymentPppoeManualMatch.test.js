@@ -10,7 +10,7 @@ const controller=require("../controllers/paymentController");
 
 function responseRecorder(){return {statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
 
-test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only the claimed transaction",async()=>{
+test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only the claimed transaction",async(t)=>{
  const originalQuery=db.query,originalTransaction=db.withTransaction;
  const originalUpdate=mikrotik.updateSecret,originalKick=mikrotik.kickActiveUser;
  const originalDispatch=notifications.dispatchNotification,originalDispatchNow=notifications.dispatchNow;
@@ -24,7 +24,6 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
    if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NOW()"))return {rows:[{id:701}],rowCount:1};
    if(sql.startsWith("INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,raw_sms,used,claimed_at,claimed_by,claim_flow,service_type,reference_user,sale_type)"))return {rows:[{id:702}],rowCount:1};
    if(sql.startsWith("UPDATE mfs_sms_inbox SET transaction_id=$1"))return {rows:[{id:701}],rowCount:1};
-   if(sql.startsWith("DELETE FROM transactions WHERE id=$1 AND status='processing'"))return {rows:[{id:702}],rowCount:1};
    if(sql.startsWith("UPDATE mfs_sms_inbox SET claimed_at=NULL"))return {rows:[{id:701}],rowCount:1};
    if(sql.startsWith("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c"))return {rows:[{id:10006,username:"customer-10006",full_name:"Test Customer",phone:"01712345678",password:"secret",package_name:"Home 500",profile:"HOME-500",plan_name:"Home 500",pool_name:"",price:500,duration_months:1,profile_name:"HOME-500",expiration_date:"2026-10-25"}]};
    if(sql.startsWith("UPDATE transactions SET needs_reconciliation=true"))return {rows:[{id:701}]};
@@ -43,7 +42,7 @@ test("PPPoE manual match renews RouterOS, persists expiry, and finalizes only th
   notifications.dispatchNow=async()=>({success:true,results:[]});
   notifications.dispatchNotification=()=>({task:Promise.resolve({success:true})});
   const res=responseRecorder();
-  await controller.manualMatch({body:{trxId:"TX-PPPOE-701",service_type:"pppoe",username:"customer-10006"},session:{userId:9}},res);
+  await require("./paymentRenewalFixture")(t, mikrotik, () => controller.manualMatch({body:{trxId:"TX-PPPOE-701",service_type:"pppoe",username:"customer-10006"},session:{userId:9}},res));
   assert.equal(res.statusCode,200);
   assert.equal(res.body.success,true);
   assert.equal(res.body.username,"customer-10006");

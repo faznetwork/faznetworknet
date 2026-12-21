@@ -10,7 +10,7 @@ const controller=require("../controllers/paymentController");
 
 function responseRecorder(){return {statusCode:200,body:null,status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
 
-test("SMS Ref customer ID auto-renews PPPoE when service_type is omitted",async()=>{
+test("SMS Ref customer ID auto-renews PPPoE when service_type is omitted",async(t)=>{
  const oldQuery=db.query,oldTransaction=db.withTransaction;
  const oldUpdate=mikrotik.updateSecret,oldKick=mikrotik.kickActiveUser;
  const oldGet=webhookSettings.get,oldDispatch=notifications.dispatchNotification,oldDispatchNow=notifications.dispatchNow;
@@ -48,7 +48,7 @@ test("SMS Ref customer ID auto-renews PPPoE when service_type is omitted",async(
   notifications.dispatchNotification=()=>({task:Promise.resolve({success:true})});
   const req={body:{sender:"bKash",message:"bKash Payment Received Tk 500.00 from 01712345678 Ref 10006 TrxID ABC123456"},query:{},headers:{},get(name){return name.toLowerCase()==="x-webhook-token"?"test-webhook-secret":"";}};
   const res=responseRecorder();
-  await controller.webhook(req,res);
+  await require("./paymentRenewalFixture")(t, mikrotik, () => controller.webhook(req,res));
   assert.equal(res.statusCode,200);
   assert.equal(res.body.success,true);
   assert.equal(res.body.status,"PAID");

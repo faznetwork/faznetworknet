@@ -2306,6 +2306,10 @@ async function initializeDatabase() {
     await syncReferralSchema();
     await syncPgwSchema();
     await syncMultiTenantSchema();
+    await db.query("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS renewal_key TEXT, ADD COLUMN IF NOT EXISTS renewal_customer_id BIGINT, ADD COLUMN IF NOT EXISTS renewal_expiry DATE");
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_direct_renewal_key ON transactions(tenant_id,renewal_key) WHERE renewal_key IS NOT NULL");
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_pgw_external_trx ON pgw_checkout_sessions(UPPER(BTRIM(gateway_trx_id))) WHERE gateway_trx_id IS NOT NULL");
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_normalized_trx ON transactions(UPPER(BTRIM(trx_id))) WHERE NULLIF(BTRIM(trx_id),'') IS NOT NULL");
     await syncRateLimitsAndIndexes();
     await syncHotspotServerProfilesTable();
     await syncZonesAndPopModernization();

@@ -184,6 +184,7 @@ test("(a) initializeDatabase runs the cleanup BEFORE applying the schema", async
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
+      if (/^(ALTER TABLE transactions ADD COLUMN IF NOT EXISTS renewal_key|CREATE UNIQUE INDEX IF NOT EXISTS idx_(direct_renewal_key|pgw_external_trx|transactions_normalized_trx) )/.test(sql)) return { rows: [] };
       if (String(sql).includes("network_devices_router_id_fkey") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||
@@ -226,6 +227,7 @@ test("(a) a cleanup failure never fails the boot", async () => {
     db.testConnection = async () => true;
     db.query = async (sql) => {
       calls.push(String(sql));
+      if (/^(ALTER TABLE transactions ADD COLUMN IF NOT EXISTS renewal_key|CREATE UNIQUE INDEX IF NOT EXISTS idx_(direct_renewal_key|pgw_external_trx|transactions_normalized_trx) )/.test(sql)) return { rows: [] };
       if (String(sql).includes("network_devices_router_id_fkey") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS customer_wallet_transactions") ||
           String(sql).includes("CREATE TABLE IF NOT EXISTS public.pop_hotspot_bindings") ||

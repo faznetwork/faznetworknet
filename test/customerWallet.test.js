@@ -216,6 +216,17 @@ function createRenewFakeDb({ balanceCents }) {
     async query(sql, values) {
       if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
       if (sql.includes('FROM packages WHERE tenant_id=')) return {rows:[{plan_name:RENEW_PKG.plan_name,price:RENEW_PKG.price,duration_months:1,profile_name:RENEW_PKG.profile_name}]};
+      if (sql.includes('c.pending_pgw_sync')) {
+        assert.match(sql, /FOR UPDATE OF c/);
+        assert.equal(values[0], 2);
+        return { rows: state.pending === values[2] ? [{ ...RENEW_PKG, tenant_id: 2, profile: RENEW_PKG.profile_name,
+          expiration_date: state.persistedCustomerExpiry, pending_pgw_sync: state.pending }] : [] };
+      }
+      if (sql.startsWith('UPDATE customers SET pending_pgw_sync=NULL')) {
+        assert.equal(values[2], state.pending);
+        state.pending = null;
+        return { rowCount: 1, rows: [] };
+      }
       if (sql.includes('FROM customers WHERE id=$1 AND tenant_id=$2 LIMIT 1 FOR UPDATE')) {
         assert.equal(values[1], 2);
         return { rows: [{ ...RENEW_PKG, expiration_date: state.persistedCustomerExpiry ?? RENEW_PKG.expiration_date, phone: '01700000000', wallet_balance: centsToDecimal(state.balanceCents) }] };
@@ -226,6 +237,7 @@ function createRenewFakeDb({ balanceCents }) {
       }
       if (sql.includes('UPDATE customers SET package_name=')) {
         state.persistedCustomerExpiry = values[3];
+        state.pending = values[6];
         return { rowCount: 1, rows: [] };
       }
       if (sql.includes('UPDATE pppoe_users SET profile=')) {
@@ -296,6 +308,7 @@ function stubMikrotik(routerCalls) {
     filename: mikrotikPath,
     loaded: true,
     exports: {
+      getMikroTikService: async function () { return this; },
       updateSecret: async (username, opts) => { routerCalls.push({ kind: 'updateSecret', username, opts }); },
       kickActiveUser: async (username) => { routerCalls.push({ kind: 'kick', username }); }
     }
@@ -336,12 +349,14 @@ test('successful plan renewal from wallet', async (t) => {
   assert.equal(routerCalls[0].opts.profile, 'test-45');
   assert.equal(routerCalls[0].opts.comment, 'EXP: 2027-02-15');
   // Replay with the same idempotency key: same ledger row, no second debit,
-  // balance unchanged (the router step is re-attempted on replay).
+  // balance unchanged, and acknowledged provisioning is never repeated.
   const replay = await renewScoped({ customerId: CUSTOMER_ID, idempotencyKey: RENEW_KEY, createdBy: 'self-care:' + USERNAME });
   assert.equal(replay.replayed, true);
   assert.equal(replay.ledgerId, result.ledgerId);
   assert.equal(replay.balanceAfter, 500);
   assert.equal(replay.newExpiration, '2027-02-15');
+  assert.equal(fake.state.pending, null);
+  assert.deepEqual(routerCalls.map(call => call.kind), ['updateSecret', 'kick']);
   assert.equal(fake.state.ledger.length, 1);
   assert.equal(fake.state.balanceCents, 50000);
   assert.equal(fake.state.walletTransactions.length, 1);

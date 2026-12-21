@@ -464,7 +464,7 @@ async function initiateCheckout(req, res) {
               gateway_payment_id = COALESCE($2, gateway_payment_id),
               gateway_payload = gateway_payload || $3::jsonb,
               updated_at = NOW()
-        WHERE id = $1`,
+        WHERE id = $1 AND credited_at IS NULL`,
       [
         sessionRow.id,
         initResult.gatewayPaymentId || null,
@@ -547,11 +547,15 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       };
     }
 
+    const tenantId = require("../services/tenantContext").requireTenantId();
+    if (tenantId !== Number(locked.tenant_id) || !require("../services/pgw/settlement").reconciles(locked,verifiedResult)) {
+      throw Object.assign(new Error("Settlement does not match the locked checkout."), {code:"PGW_SETTLEMENT_MISMATCH"});
+    }
     const amountCents = moneyCents(locked.amount);
     const amountDecimal = centsToDecimal(amountCents);
     const amountNumber = amountCents / 100;
     const channel = pgw.mapProviderToChannel(locked.provider);
-    const safeGatewayTrx = clean(verifiedResult.gatewayTrxId || verifiedResult.gatewayPaymentId || locked.tran_id, 90);
+    const safeGatewayTrx = verifiedResult.gatewayTrxId;
     const txLedgerTrxId = clean(`PGW-${locked.tran_id}`, 100);
     const existingPayload = locked.gateway_payload && typeof locked.gateway_payload === "object"
       ? locked.gateway_payload
@@ -606,8 +610,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       await client.query(
         `INSERT INTO transactions
            (channel, trx_id, sender_phone, amount, status, matched_username, service_type, claim_flow, used, claimed_at, claimed_by)
-         VALUES ($1, $2, $3, $4::numeric, 'PAID', $5, 'pppoe', 'wallet', TRUE, NOW(), $5)
-         ON CONFLICT (trx_id) DO NOTHING`,
+         VALUES ($1, $2, $3, $4::numeric, 'PAID', $5, 'pppoe', 'wallet', TRUE, NOW(), $5)`,
         [channel, txLedgerTrxId, customer.phone || null, amountDecimal, customer.username]
       );
 
@@ -677,8 +680,7 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
       await client.query(
         `INSERT INTO transactions
            (channel, trx_id, sender_phone, amount, status, matched_username, service_type, claim_flow, used, claimed_at, claimed_by)
-         VALUES ($1, $2, $3, $4::numeric, 'PAID', $5, 'pppoe', 'pppoe', TRUE, NOW(), $5)
-         ON CONFLICT (trx_id) DO NOTHING`,
+         VALUES ($1, $2, $3, $4::numeric, 'PAID', $5, 'pppoe', 'pppoe', TRUE, NOW(), $5)`,
         [channel, txLedgerTrxId, customer.phone || null, amountDecimal, customer.username]
       );
 
@@ -714,7 +716,6 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
         `INSERT INTO transactions
            (channel, trx_id, sender_phone, amount, status, matched_username, service_type, claim_flow, used, claimed_at, claimed_by)
          VALUES ($1, $2, $3, $4::numeric, 'processed', $5, 'hotspot', 'hotspot', TRUE, NOW(), $5)
-         ON CONFLICT (trx_id) DO UPDATE SET status = 'processed', used = TRUE
          RETURNING id`,
         [channel, txLedgerTrxId, phone || null, amountDecimal, voucherCode]
       );
@@ -888,7 +889,10 @@ async function fulfillVerifiedPgwSession(tranId, verifiedResult, options = {}) {
 
     if (postCommitEffects.pppoeRouterSync) {
       try {
-        await require("../services/pgwProvisioning").provision(postCommitEffects.pppoeRouterSync, dbModule, options.mikrotikService);
+        const target = postCommitEffects.pppoeRouterSync;
+        const provisioning = require("../services/pgwProvisioning");
+        if (options.mikrotikService) await provisioning.provision(target,dbModule,options.mikrotikService);
+        else await provisioning.syncPending(target.id,target.pending_pgw_sync,dbModule);
       } catch (err) {
         console.warn("[PGW] Provisioning pending automatic retry:", err.message);
       }
@@ -1102,7 +1106,7 @@ async function handleCallbackForSession(req, res, { session, provider, providerI
       config: providerConfig
     });
 
-    if (!verified.verified) {
+    if (!require("../services/pgw/settlement").reconciles(session,verified)) {
       const failedStatus = verified.status === "cancelled" ? "cancelled" : "failed";
       await db.query(
         `UPDATE pgw_checkout_sessions

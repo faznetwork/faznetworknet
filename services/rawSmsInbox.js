@@ -139,15 +139,13 @@ async function finalizeTransaction(query, { id, status, matchedUsername }) {
   return (result.rows && result.rows[0]) || null;
 }
 
-// Deletes an intermediate 'processing' row after a pre-router failure.
-// The guard (id + status='processing') means a finalised or reconciled
-// row can never be removed by this call.
-async function deleteIntermediateTransaction(query, id) {
+// Preserve the original claim and ledger history for reconciliation.
+async function flagIntermediateTransaction(query, id) {
   const result = await query(
-    "DELETE FROM transactions WHERE id=$1 AND status='processing' RETURNING id",
+    "UPDATE transactions SET needs_reconciliation=true WHERE id=$1 AND status='processing' AND used=true RETURNING id",
     [id]
   );
-  return (result.rows && result.rows[0]) || null;
+  return result.rows?.[0] || null;
 }
 
 module.exports = {
@@ -162,5 +160,5 @@ module.exports = {
   linkSmsToTransaction,
   createVerifiedTransaction,
   finalizeTransaction,
-  deleteIntermediateTransaction
+  flagIntermediateTransaction
 };

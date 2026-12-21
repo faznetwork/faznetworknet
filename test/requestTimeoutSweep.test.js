@@ -255,8 +255,14 @@ test("backend: customer kick, renew and mark-paid pass the 30s router budget",as
     packages:[{profile_name:"30 Mbps"}],
     customerIds:[{id:7,router_id:3}]
   };
-  const controller=loadModule("controllers/customerController.js",{
-    "../db":customerDb(fixture),
+ const renewalDb=customerDb(fixture);
+ renewalDb.withTransaction=async fn=>fn({async query(sql,params){
+  if(sql.includes("c.pending_pgw_sync"))return {rows:[{...fixture.customers[0],tenant_id:1,pending_pgw_sync:params[2]}]};
+  if(sql.includes("FOR UPDATE OF c"))return {rows:[{...fixture.customers[0],...fixture.packages[0],tenant_id:1}]};
+  return renewalDb.query(sql,params);
+ }});
+ const controller=loadModule("controllers/customerController.js",{
+  "../db":renewalDb,
     "../utils/activeSessionMatching":{normalizeUsername:v=>v,createActiveSessionMap:()=>new Map(),findActiveSession:()=>null},
     "../services/mikrotikService":mikrotik,
     "../services/routerStatusProber":{getRouterStatusSnapshot:()=>({state:"online",sessions:[]})},
@@ -271,7 +277,10 @@ test("backend: customer kick, renew and mark-paid pass the 30s router budget",as
   assert.equal(kickRes.body.success,true);
   assert.deepEqual(calls.kickActiveUser[0].options,SLOW);
   const renewRes=recorder();
-  await controller.renew(customerReq({username:"user1"}),renewRes);
+ const provisioning=loadModule("services/pgwProvisioning.js",{"../db":renewalDb});
+ const direct=loadModule("services/directRenewal.js",{"../db":renewalDb,"./pgwProvisioning":provisioning});
+ await withMocks({"../services/directRenewal":direct,"../controllers/customerController":controller,"../db":renewalDb},
+  ()=>require("../services/tenantContext").runWithTenant(1,()=>controller.renew(customerReq({username:"user1"}),renewRes)));
   assert.equal(renewRes.body.success,true);
   assert.ok(renewRes.body.newExpDate);
   assert.deepEqual(calls.updateSecret[0].options,SLOW);
@@ -314,11 +323,12 @@ test("backend source: customer controller passes the 30s budget on every swept a
     "await mikrotikService.syncPanelCustomerSecrets(customers,SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.syncPppoeExpiryComments(eligible,SLOW_ROUTER_TIMEOUTS)",
     "await routerService.fetchExistingProfiles(SLOW_ROUTER_TIMEOUTS)",
-    "await routerService.updateSecret(payload.customer.username,{password:payload.customer.password,profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS)",
-    "await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS)",
     "await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS)",
     "await mikrotikService.testConnection(undefined,SLOW_ROUTER_TIMEOUTS)"
   ]) assert.ok(src.includes(fragment),"missing 30s budget: "+fragment);
+ const renewal=readSource("services/renewalService.js");
+ assert.match(renewal,/await mikrotikService\.updateSecret\(username, \{ password, profile, comment, disabled \}, SLOW_ROUTER_TIMEOUTS\)/);
+ assert.match(renewal,/await mikrotikService\.kickActiveUser\(username, SLOW_ROUTER_TIMEOUTS\)/);
 });
 
 test("backend source: hotspot, PPPoE, payment and deletion paths pass the 30s budget",()=>{

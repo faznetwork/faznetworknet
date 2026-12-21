@@ -73,23 +73,32 @@ async function lockedAccount(client, resellerId) {
   if (!['prepaid', 'postpaid'].includes(account.billing_mode)) throw financeError('Reseller billing mode is invalid.', 409, 'INVALID_BILLING_MODE');
   return account;
 }
-async function post(input, mode) {
+async function post(input, mode, transaction) {
   const resellerId = Number(positiveId(input.resellerId, 'reseller'));
   const actor = actorId(input.actorUserId, true);
   const amount = amountCents(input.amount);
   const key = idempotencyKey(input.idempotencyKey);
-  const entryType = mode === 'prepaid' ? 'wallet_topup' : 'receivable_settlement';
   const settlementType = mode === 'prepaid' ? 'wallet_topup' : 'receivable_payment';
   const accountType = mode === 'prepaid' ? 'wallet' : 'receivable';
   const provider = normalizeProvider(input.paymentProvider);
   const reference = normalizeOptional(input.externalReference, 'external reference', 120);
   const notes = normalizeOptional(input.notes, 'notes', 2000);
-  return db.withTransaction(async client => {
+  const tenantId = require('./tenantContext').requireTenantId();
+  const execute = async client => {
     // P2-25: namespace the lock by tenant. The replay lookup is ALS-scoped,
     // but the bare idempotency key would serialize a tenant-2 posting
     // against an unrelated tenant-1 posting with the same key.
-    const tenantId = require('./tenantContext').getCurrentTenantId();
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId + ':' + key]);
+    // Upgraded databases retain required settlement columns from v1. Fresh
+    // v1.3 installs use posted/credit entries. Both contracts are append-only.
+    const contract = await client.query(
+      "SELECT pg_advisory_xact_lock(hashtext($1)), " +
+      "EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.reseller_settlements'::regclass AND attname='settlement_type' AND NOT attisdropped) AS legacy, " +
+      "EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_settlements'::regclass AND conname='reseller_settlements_status_check' AND pg_get_constraintdef(oid) LIKE '%posted%') AS posted, " +
+      "EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_ledger_entries'::regclass AND conname='reseller_ledger_entries_entry_type_check' AND pg_get_constraintdef(oid) NOT LIKE '%wallet_topup%') AS credit_only",
+      [tenantId + ':' + key]);
+    const { legacy, posted, credit_only: creditOnly } = contract.rows[0] || {};
+    const entryType = creditOnly ? (mode === 'prepaid' ? 'wallet_credit' : 'receivable_payment')
+      : mode === 'prepaid' ? 'wallet_topup' : 'receivable_settlement';
     const prior = await client.query(
       'SELECT id,billing_account_id AS account_id,reseller_id,account_type,entry_type,amount,settlement_id,idempotency_key ' +
       'FROM public.reseller_ledger_entries WHERE idempotency_key=$1 LIMIT 1',
@@ -120,11 +129,15 @@ async function post(input, mode) {
       throw financeError('Settlement amount exceeds the outstanding receivable balance.', 409, 'SETTLEMENT_EXCEEDS_RECEIVABLE');
     }
 
+    const columns = legacy ? ',account_id,settlement_type,payment_provider,received_by' : '';
+    const values = legacy ? ',$1,$10,$11,$12' : '';
+    const params = [account.id, resellerId, key, amountText, account.currency, provider, reference, actor, notes];
+    if (legacy) params.push(settlementType,provider,actor);
     const settlementResult = await client.query(
       'INSERT INTO public.reseller_settlements ' +
-      '(billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes) ' +
-      "VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,$8,'completed',NOW(),$9) RETURNING id",
-      [account.id, resellerId, key, amountText, account.currency, provider, reference, actor, notes]
+      '(billing_account_id,reseller_id,idempotency_key,amount,currency,payment_method,external_reference,actor_user_id,status,received_at,notes' + columns + ') ' +
+      "VALUES ($1,$2,$3,$4::numeric,$5,$6,$7,$8,'" + (posted ? 'posted' : 'completed') + "',NOW(),$9" + values + ") RETURNING id",
+      params
     );
     const settlement = settlementResult.rows?.[0];
     if (!settlement) throw financeError('Finance settlement record was not persisted.', 503, 'SETTLEMENT_PERSIST_FAILED');
@@ -153,32 +166,26 @@ async function post(input, mode) {
     );
     if (ledgerResult.rowCount !== 1) throw financeError('Append-only finance ledger posting failed.', 503, 'LEDGER_POST_FAILED');
     return { replayed: false, ledgerEntryId: String(ledgerResult.rows[0].id), settlementId: String(settlement.id), account: updated.rows[0] };
-  });
+  };
+  return transaction ? execute(transaction) : db.withTransaction(execute);
 }
-async function walletTopup(input) {
-  const result = await post(input, 'prepaid');
-  if (!result.replayed) {
-    const gl = require('./glService');
-    void gl.postSafely(gl.resellerTopupEntry({
-      tenantId: require('./tenantContext').getCurrentTenantId(),
-      sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
-      channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
-    }));
-  }
+function postFinanceGl(input, mode, result) {
+  if (result.replayed) return;
+  const gl = require('./glService');
+  const entry = mode === 'prepaid' ? gl.resellerTopupEntry : gl.resellerReceivableSettlementEntry;
+  void gl.postSafely(entry({
+    tenantId: require('./tenantContext').requireTenantId(),
+    sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
+    channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
+  }));
+}
+async function postStandalone(input, mode) {
+  const result = await post(input, mode);
+  postFinanceGl(input, mode, result);
   return result;
 }
-async function receivableSettlement(input) {
-  const result = await post(input, 'postpaid');
-  if (!result.replayed) {
-    const gl = require('./glService');
-    void gl.postSafely(gl.resellerReceivableSettlementEntry({
-      tenantId: require('./tenantContext').getCurrentTenantId(),
-      sourceId: 'reseller-ledger:' + result.ledgerEntryId, amount: input.amount,
-      channel: input.paymentProvider, postedBy: String(input.actorUserId || 'admin')
-    }));
-  }
-  return result;
-}
+async function walletTopup(input) { return postStandalone(input, 'prepaid'); }
+async function receivableSettlement(input) { return postStandalone(input, 'postpaid'); }
 async function updateCreditLimit(input) {
   const resellerId = Number(positiveId(input.resellerId, 'reseller'));
   const actor = actorId(input.actorUserId);
@@ -425,35 +432,39 @@ async function approveTopupRequest({ tenantId, requestId, adminNote = null, acto
   const reqId = Number(positiveId(requestId, 'top-up request'));
   const actor = actorId(actorUserId, true);
 
-  const found = await db.query(
-    'SELECT id, reseller_id, request_type, amount, payment_method, reference_code, notes, status FROM public.reseller_topup_requests WHERE id=$1 AND tenant_id=$2 LIMIT 1',
-    [reqId, tid]
-  );
-  const request = found.rows?.[0];
-  if (!request) throw financeError('Top-up request not found.', 404, 'TOPUP_REQUEST_NOT_FOUND');
-  if (request.status !== 'pending') throw financeError('This top-up request has already been ' + request.status + '.', 409, 'TOPUP_REQUEST_ALREADY_PROCESSED');
+  if (tid !== require('./tenantContext').requireTenantId()) throw financeError('Invalid tenant.', 403, 'INVALID_TENANT_ID');
+  const outcome = await db.withTransaction(async client => {
+    const found = await client.query(
+      'SELECT id, reseller_id, request_type, amount, payment_method, reference_code, notes, status FROM public.reseller_topup_requests WHERE id=$1 AND tenant_id=$2 LIMIT 1 FOR UPDATE',
+      [reqId, tid]
+    );
+    const request = found.rows?.[0];
+    if (!request) throw financeError('Top-up request not found.', 404, 'TOPUP_REQUEST_NOT_FOUND');
+    if (request.status !== 'pending') throw financeError('This top-up request has already been ' + request.status + '.', 409, 'TOPUP_REQUEST_ALREADY_PROCESSED');
 
-  const postInput = {
-    resellerId: request.reseller_id,
-    amount: String(request.amount),
-    paymentProvider: request.payment_method,
-    externalReference: request.reference_code,
-    notes: adminNote ? String(adminNote).slice(0, 500) : (request.notes || ('Approved top-up request #' + request.id)),
-    actorUserId: actor,
-    idempotencyKey: 'topup-req:' + String(request.id)
-  };
-  const financeOutcome = request.request_type === 'receivable_settlement'
-    ? await receivableSettlement(postInput)
-    : await walletTopup(postInput);
-
-  const updated = await db.query(
-    `UPDATE public.reseller_topup_requests
-     SET status='approved', admin_note=$1, reviewed_by=$2, reviewed_at=NOW(), ledger_entry_id=$3, updated_at=NOW()
-     WHERE id=$4 AND tenant_id=$5 AND status='pending'
-     RETURNING *`,
-    [normalizeOptional(adminNote, 'admin note', 500), String(actorLabel || actor).slice(0, 100), Number(financeOutcome.ledgerEntryId) || null, reqId, tid]
-  );
-  return { request: updated.rows[0] || { ...request, status: 'approved' }, finance: financeOutcome };
+    const postInput = {
+      resellerId: request.reseller_id,
+      amount: String(request.amount),
+      paymentProvider: request.payment_method,
+      externalReference: request.reference_code,
+      notes: adminNote ? String(adminNote).slice(0, 500) : (request.notes || ('Approved top-up request #' + request.id)),
+      actorUserId: actor,
+      idempotencyKey: 'topup-req:' + String(request.id)
+    };
+    const mode = request.request_type === 'receivable_settlement' ? 'postpaid' : 'prepaid';
+    const financeOutcome = await post(postInput, mode, client);
+    const updated = await client.query(
+      `UPDATE public.reseller_topup_requests
+       SET status='approved', admin_note=$1, reviewed_by=$2, reviewed_at=NOW(), ledger_entry_id=$3, updated_at=NOW()
+       WHERE id=$4 AND tenant_id=$5 AND status='pending'
+       RETURNING *`,
+      [normalizeOptional(adminNote, 'admin note', 500), String(actorLabel || actor).slice(0, 100), Number(financeOutcome.ledgerEntryId) || null, reqId, tid]
+    );
+    if (!updated.rows[0]) throw financeError('Request changed during approval.', 409, 'TOPUP_REQUEST_NOT_PENDING');
+    return { request: updated.rows[0], finance: financeOutcome, postInput, mode };
+  });
+  postFinanceGl(outcome.postInput, outcome.mode, outcome.finance);
+  return { request: outcome.request, finance: outcome.finance };
 }
 
 async function rejectTopupRequest({ tenantId, requestId, adminNote = null, actorLabel = 'admin' }) {

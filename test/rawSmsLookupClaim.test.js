@@ -188,7 +188,7 @@ function inboxRow(trxId, referenceUser) {
   return { id: 703, trx_id: trxId, channel: "bkash", sender_phone: "01712345678", amount: 500, reference_user: referenceUser, service_type: null, raw_sms: "sms", claimed_at: null };
 }
 
-test("(c) PPPoE: valid Reference + exact amount → verified PAID and renewed", async () => {
+test("(c) PPPoE: valid Reference + exact amount → verified PAID and renewed", async (t) => {
   const calls = [];
   const restore = installWebhookMocks(calls);
   try {
@@ -206,7 +206,7 @@ test("(c) PPPoE: valid Reference + exact amount → verified PAID and renewed", 
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
-    await paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 Ref 10006 TrxID ABC123456"), res);
+    await require("./paymentRenewalFixture")(t, mikrotik, () => paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 Ref 10006 TrxID ABC123456"), res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.equal(res.body.status, "PAID");
     assert.equal(res.body.matched_username, "customer-10006");

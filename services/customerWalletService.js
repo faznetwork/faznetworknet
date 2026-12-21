@@ -386,15 +386,14 @@ async function topupWithCashIn({ customerId, trxId, amount, method, createdBy })
 
 // Approves a pending Cash In top-up request (admin). ONE transaction:
 // lock the request row, then the customer row, replay-check the ledger,
-// credit via postCredit, mark the request approved, and mark the TrxID
-// used/PAID in transactions if it has since arrived — so it can never be
-// claimed again. The audit log is written by the controller after commit.
+// Admin-confirmed Cash In reserves the unique payment even when SMS delivery
+// is delayed. An arrived SMS must reconcile before the wallet is credited.
 async function approveTopupRequest({ customerId, requestId, adminId }) {
   const numericRequestId = Number(requestId);
   if (!Number.isFinite(numericRequestId) || numericRequestId <= 0) {
     throw walletError('TOPUP_REQUEST_NOT_FOUND', 'Top-up request was not found.');
   }
-  return db.withTransaction(async (client) => {
+  const result = await db.withTransaction(async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['wallet:topup-request:' + numericRequestId]);
     const requestResult = await client.query(
       'SELECT * FROM wallet_topup_requests WHERE id=$1 AND customer_id=$2 LIMIT 1 FOR UPDATE',
@@ -422,6 +421,30 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
     );
     const customer = customerResult.rows && customerResult.rows[0];
     if (!customer) throw walletError('WALLET_NOT_FOUND', 'Customer was not found.');
+    if (!normalizedTrx || request.channel !== 'cash_in' || !['bkash','nagad'].includes(request.method))
+      throw walletError('TRX_NOT_ELIGIBLE', 'Invalid Cash In request.');
+    const sms = await rawSms.findByTrxIdForUpdate(client.query, normalizedTrx);
+    if (sms) {
+      if (sms.claimed_at || sms.transaction_id) throw walletError('TRX_ALREADY_USED', 'Payment already claimed.');
+      const reference = String(sms.reference_user || '').trim().toLowerCase();
+      if (String(sms.channel).toLowerCase() !== request.method ||
+          (sms.service_type && sms.service_type !== 'pppoe') || classifyPaymentKind(sms.raw_sms) !== 'cash_in' ||
+          (reference && ![String(customer.id), customer.username.toLowerCase()].includes(reference))) {
+        throw walletError('TRX_NOT_ELIGIBLE', 'Cash In details do not match this request.');
+      }
+      if (moneyCents(sms.amount) !== moneyCents(amount)) throw walletError('TRX_AMOUNT_MISMATCH', 'Payment amount mismatch.');
+    }
+    const inserted = await client.query(
+      "INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,used,claimed_at,claimed_by,claim_flow,service_type,reference_user) " +
+      "VALUES($1,$2,$3,$4::numeric,'PAID',$5,true,NOW(),$5,'wallet','pppoe',$6) ON CONFLICT DO NOTHING RETURNING id",
+      [request.method, normalizedTrx, sms?.sender_phone || null, amount, customer.username, sms?.reference_user || null]
+    );
+    if (!inserted.rows[0]) throw walletError('TRX_ALREADY_USED', 'Payment already recorded.');
+    if (sms) {
+      const claimed = await rawSms.claimSms(client.query, { id:sms.id, claimedBy:customer.username, claimFlow:'wallet' });
+      if (!claimed || !await rawSms.linkSmsToTransaction(client.query, { id:sms.id, transactionId:inserted.rows[0].id }))
+        throw walletError('TRX_ALREADY_USED', 'Payment already claimed.');
+    }
     const credited = await postCredit(client, {
       customerId: customer.id,
       lockedBalanceCents: moneyCents(customer.wallet_balance),
@@ -432,27 +455,6 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
       createdBy: adminId || null,
       idempotencyKey: 'topup-request-' + request.id
     });
-    // If the TrxID has since arrived in the SMS logs, claim it now and
-    // record the verified PAID row, so it can never be credited a second
-    // time through any path. Best-effort: no SMS row means nothing to mark.
-    const arrived = await client.query(
-      'SELECT * FROM mfs_sms_inbox WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1 FOR UPDATE',
-      [normalizedTrx]
-    );
-    const sms = arrived.rows && arrived.rows[0];
-    if (sms && !sms.claimed_at) {
-      const inserted = await client.query(
-        "INSERT INTO transactions(channel,trx_id,sender_phone,amount,status,matched_username,used,claimed_at,claimed_by,claim_flow,service_type,reference_user) " +
-        "VALUES($1,$2,$3,$4::numeric,'PAID',$5,true,NOW(),$5,'wallet','pppoe',$6) ON CONFLICT (trx_id) DO NOTHING RETURNING id",
-        [sms.channel || null, normalizedTrx, sms.sender_phone || null, sms.amount, customer.username, sms.reference_user || null]
-      );
-      const txRow = (inserted.rows && inserted.rows[0]) ||
-        (await client.query('SELECT id FROM transactions WHERE UPPER(TRIM(trx_id))=$1 LIMIT 1', [normalizedTrx])).rows?.[0] || null;
-      await client.query(
-        'UPDATE mfs_sms_inbox SET claimed_at=NOW(), claimed_by=$1, claim_flow=$2, transaction_id=$3 WHERE id=$4',
-        [customer.username, 'wallet', txRow ? txRow.id : null, sms.id]
-      );
-    }
     // reviewed_by is BIGINT: the admin identity is a username string, so it
     // is stored only when it is numeric, otherwise NULL.
     const adminIdValue = String(adminId ?? '');
@@ -464,9 +466,10 @@ async function approveTopupRequest({ customerId, requestId, adminId }) {
     if (marked.rowCount !== 1) {
       throw walletError('TOPUP_REQUEST_NOT_PENDING', 'This top-up request has already been reviewed.');
     }
-    void require('./referralService').creditReferralBonusIfEligible({ referredCustomerId: customer.id, paymentAmount: Number(amount) }).catch(() => {});
     return { replayed: false, balanceAfter: credited.balanceAfter, ledgerId: credited.ledgerId, amount, trxId: normalizedTrx, method: request.method, channel: request.channel };
   });
+  void require('./referralService').creditReferralBonusIfEligible({ referredCustomerId: customerId, paymentAmount: result.amount }).catch(() => {});
+  return result;
 }
 
 async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
@@ -505,7 +508,7 @@ async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
       type: 'renewal_debit', referenceTrxId: null, note: 'Renew ' + pkg.plan_name + ' to ' + expiry,
       createdBy: createdBy || null, idempotencyKey: key, renewalResult: result
     });
-    await paymentController.persistCustomerRenewal(client.query.bind(client), pkg, renewal);
+    await paymentController.persistCustomerRenewal(client.query.bind(client), pkg, { ...renewal, token:walletTrxId });
     await client.query(
       "INSERT INTO transactions (channel, trx_id, sender_phone, amount, status, matched_username, used, service_type, sale_type, reference_user, tenant_id) " +
       "VALUES ('cash', $1, $2, $3::numeric, 'PAID', $4, TRUE, 'pppoe', 'manual', $4, $5)",
@@ -533,37 +536,15 @@ async function renewWithWallet({ customerId, idempotencyKey, createdBy }) {
   };
   issueWalletRenewalInvoice({ customerId }, receipt);
   glPostWallet(receipt, 'renewal', receipt.price);
-  // Router sync AFTER commit. updateSecret failing means the charge stands
-  // but provisioning is pending (caller maps to 503; a retry with the same
-  // idempotency key replays the charge and re-attempts the router). A kick
-  // failure is logged and ignored — the renewal stands.
-  const mikrotikService = require('../services/mikrotikService');
-
   try {
-    let routerId = head.router_id;
-    if (head.pop_id) {
-      const pop = await db.query('SELECT router_id FROM public.pops WHERE id=$1 AND tenant_id=$2', [head.pop_id, tenantId]);
-      routerId = pop.rows[0]?.router_id ?? routerId;
-    }
-    const router = routerId ? await mikrotikService.getMikroTikService(routerId) : mikrotikService;
-    await renewalService.applyRouterRenewal(router, head.username, {
-      password: head.password,
-      staticIp: head.static_ip ?? null,
-      profile: renewal.profile,
-      comment: renewal.comment,
-      disabled: false
-    });
+    await require('./pgwProvisioning').syncPending(head.id, walletTrxId);
   } catch (routerError) {
-    if (routerError.stage === 'kick') {
-      console.error('[CustomerWallet] Router kick failed after wallet renewal for ' + head.username + ':', routerError.message);
-    } else {
-      const error = walletError('ROUTER_PROVISIONING_PENDING', 'Renewal was charged but router provisioning is pending. Retry with the same idempotency key.');
-      error.stage = routerError.stage;
-      error.charged = true;
-      error.newExpiration = expiry;
-      error.balanceAfter = charged.balanceAfter;
-      throw error;
-    }
+    const error = walletError('ROUTER_PROVISIONING_PENDING', 'Renewal was charged. Router provisioning will retry automatically.');
+    error.stage = routerError.stage;
+    error.charged = true;
+    error.newExpiration = expiry;
+    error.balanceAfter = charged.balanceAfter;
+    throw error;
   }
   return receipt;
 }
@@ -644,7 +625,7 @@ function glPostWallet(result, kind, amount) {
   if (!result || result.replayed || result.pending || !result.ledgerId) return;
   try {
     const gl = require('./glService');
-    const tenantId = require('./tenantContext').getCurrentTenantId();
+    const tenantId = require('./tenantContext').requireTenantId();
     const entry = kind === 'renewal'
       ? gl.walletRenewalEntry({ tenantId, sourceId: 'wallet-ledger:' + result.ledgerId, amount })
       : gl.walletTopupEntry({ tenantId, sourceId: 'wallet-ledger:' + result.ledgerId, amount });
@@ -654,7 +635,7 @@ function glPostWallet(result, kind, amount) {
 function issueWalletRenewalInvoice(args, result) {
   if (!result || result.replayed || !result.ledgerId || !(Number(result.price) > 0)) return;
   try {
-    const tenantId = require('./tenantContext').getCurrentTenantId();
+    const tenantId = require('./tenantContext').requireTenantId();
     if (!Number.isSafeInteger(Number(tenantId)) || Number(tenantId) < 1) return;
     void require('./invoiceService').issueInvoiceSafe({
       tenantId,

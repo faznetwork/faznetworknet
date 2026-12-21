@@ -84,22 +84,60 @@ async function renewalExpirationDate(durationMonths,currentExpiryDate=null,now=n
  return renewalService.cycleExpiry(currentExpiryDate, {...cycleInfo,durationMonths},now);
 }
 async function getCustomerPackage(username){const r=await db.query("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]);return r.rows[0]||null;}
-async function renewCustomer(c,{persist=true,query=db.query,onRouterMutation=()=>{},transaction=null}={}){
-  const currentExpiry=renewalService.normalizeDate(c.expiration_date??c.expiry_date);
-  const expiration=await renewalExpirationDate(c.duration_months,currentExpiry,new Date(),c);
-  const profile=c.profile_name||c.profile,pool=c.pool_name||"",comment="EXP: "+expiration;
-  const renewal={expiration,profile,pool,comment};
-  // The uncommitted UPDATE locks out billing expiry until the router and
-  // payment finalization succeed. A router error rolls back both mirrors.
-  const locked=transaction ? await persistCustomerRenewal(transaction.query.bind(transaction),c,renewal) : null;
-  await renewalService.applyRouterRenewal(mikrotikService,c.username,{
-    password:c.password,staticIp:locked?.static_ip??c.static_ip??null,profile,comment,disabled:false,onMutation:onRouterMutation
-  });
-  if(persist&&!transaction)await persistCustomerRenewal(query,c,renewal);
+const provisioning = require("../services/pgwProvisioning");
+async function renewCustomer(c, { persist=true, transaction, token, onRouterMutation }={}) {
+  if (persist) {
+    if (!transaction || !token) throw new Error("Payment transaction and renewal token required.");
+    const tenant = require("../services/tenantContext").requireTenantId();
+    const locked = await transaction.query(
+      `SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name
+         FROM customers c JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) AND p.tenant_id=$2
+        WHERE c.id=$1 AND c.tenant_id=$2 AND c.username=$3 LIMIT 1 FOR UPDATE OF c`,
+      [c.id,tenant,c.username]);
+    const current = locked.rows[0];
+    if (!current || moneyCents(current.price)!==moneyCents(c.price)) throw new Error("Customer or bill changed during payment.");
+    c = current;
+  }
+  const expiration = await renewalExpirationDate(c.duration_months,c.expiration_date ?? c.expiry_date,new Date(),c);
+  const profile = c.profile_name || c.profile;
+  if (!profile || /^EXPIRED(-PROFILE)?$/i.test(profile)) throw new Error("Active billing profile required.");
+  const renewal = {expiration,profile,pool:c.pool_name || "",comment:"EXP: "+expiration,token};
+  if (persist) await persistCustomerRenewal(transaction.query.bind(transaction),c,renewal);
+  else {
+    const router = c.router_id || c.pop_id ? await require("./customerController").getCustomerRouterService(c) : mikrotikService;
+    await renewalService.applyRouterRenewal(router,c.username,{
+      password:c.password,staticIp:c.static_ip ?? null,profile,comment:renewal.comment,disabled:false,onMutation:onRouterMutation
+    });
+  }
   return renewal;
 }
+
+// The row lock, inbox claim, ledger, expiry, and email outbox share one commit.
+// A failed transaction leaves the original SMS available for review.
+async function settlePppoe(customer, sms, notification) {
+  const dispatcher = require("../services/notificationDispatcher");
+  const token = crypto.randomUUID();
+  const renewal = await db.withTransaction(async client => {
+    const result = await renewCustomer(customer,{transaction:client,token});
+    const claim = {id:sms.id,claimedBy:customer.username,claimFlow:"pppoe"};
+    if (!await rawSms.claimSms(client.query,claim)) throw Object.assign(new Error("Payment already claimed."),{statusCode:409});
+    const tx = await rawSms.createVerifiedTransaction(client.query,{...claim,sms,matchedUsername:customer.username,serviceType:"pppoe"});
+    if (!tx || !await rawSms.linkSmsToTransaction(client.query,{id:sms.id,transactionId:tx.id})) throw new Error("Payment claim missing.");
+    const finalized = await client.query("UPDATE transactions SET status='PAID',used=true,matched_username=$1,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[customer.username,tx.id]);
+    if (!finalized.rows.length) throw new Error("Payment could not be finalized.");
+    const payload = notification(result,tx.id);
+    const email = await dispatcher.dispatchNow({...payload,channels:["email"],emailClient:client});
+    if (!email.success) throw new Error("Payment email enqueue failed.");
+    return { ...result, payload };
+  });
+  const synced = await provisioning.attempt(customer.id,token);
+  try { dispatcher.dispatchNotification({...renewal.payload,excludeChannels:["email"]}); }
+  catch { console.warn("[Payment] Notification dispatch failed after settlement",customer.id); }
+  return {expiration:renewal.expiration,provisioningPending:!synced};
+}
 async function persistCustomerRenewal(query,c,renewal){
-  const updated=await query("UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,expiration_date=$4,paid_until=$4,billing_status='paid',last_paid_at=NOW(),left_at=NULL,left_reason=NULL,left_note=NULL,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5 AND username=$6 RETURNING static_ip",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id,c.username]);
+  if (!renewal.token) throw new Error("Missing payment provisioning token.");
+  const updated=await query("UPDATE customers SET package_name=$1,pending_pgw_sync=$7,pgw_retry_at=NOW()+INTERVAL '5 minutes',profile=$2,monthly_bill=$3,expiration_date=$4,paid_until=$4,billing_status='paid',last_paid_at=NOW(),left_at=NULL,left_reason=NULL,left_note=NULL,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5 AND username=$6 RETURNING static_ip",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id,c.username,renewal.token]);
   if(updated.rowCount===0)throw new Error("Renewal customer unavailable.");
   await query("UPDATE pppoe_users SET profile=$1,disabled=false,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$2,expiry_date=$2,comment=$3,updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[renewal.profile,renewal.expiration,renewal.comment,c.username]);
   return updated.rows?.[0];
@@ -160,7 +198,6 @@ async function quarantineWebhookResponse(req,res,reason) {
 }
 async function webhook(req,res){
  const {companyName}=await loadTenantBrand();
- let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const configured=await db.query("SELECT key,value FROM app_settings WHERE key IN ('personal_payment_webhook_enabled','personal_payment_webhook_secret','mfs_bkash_number','mfs_nagad_number','mfs_rocket_number','mfs_upay_number')");
   const settings=Object.fromEntries((configured.rows||[]).map(row=>[row.key,row.value]));
@@ -228,41 +265,14 @@ async function webhook(req,res){
      await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:"pppoe",rawSms:payment.rawSms});
      return res.status(400).json({success:false,message:`Payment rejected. Exact bill amount of ৳${expectedAmount.toFixed(2)} is required to activate or renew service.`,expectedAmount,paidAmount:payment.amount});
     }
-    // Record the SMS, claim it, then persist the verified claim before
-    // calling RouterOS. The unique TrxID constraint arbitrates concurrent webhook retries.
     const smsRecord=await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:"pppoe",rawSms:payment.rawSms});
     const sms=smsRecord.row;
     if(!sms)throw new Error("Could not record the incoming SMS.");
-    const claimedSms=await rawSms.claimSms(db.query,{id:sms.id,claimedBy:user.username,claimFlow:"pppoe"});
-    if(!claimedSms)return res.status(409).json({success:false,status:"duplicate",error:"This TrxID has already been received or claimed."});
-    claimedSmsId=sms.id;
-    let claim;
-    try{
-     const verified=await rawSms.createVerifiedTransaction(db.query,{sms,matchedUsername:user.username,claimedBy:user.username,claimFlow:"pppoe",serviceType:"pppoe"});
-     if(!verified)throw new Error("Could not persist the payment claim.");
-     claim={rows:[verified]};
-     await rawSms.linkSmsToTransaction(db.query,{id:sms.id,transactionId:verified.id});
-    }catch(claimError){
-     if(claimError?.code==="23505"){await rawSms.releaseSms(db.query,sms.id);claimedSmsId=null;return res.status(409).json({success:false,status:"duplicate",error:"This TrxID has already been received or claimed."});}
-     throw claimError;
-    }
-    if(!claim.rows.length)throw new Error("Could not persist the payment claim.");
-    claimedTransactionId=claim.rows[0].id;
-    let renewal,notificationPayload;
-    const notificationDispatcher=require("../services/notificationDispatcher");
-    await db.withTransaction(async client=>{
-     renewal=await renewCustomer(customer,{transaction:client,onRouterMutation:()=>{routerSucceeded=true;}});
-     notificationPayload={userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your "+companyName+" service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
-     const finalized=await client.query("UPDATE transactions SET status='PAID',used=true,matched_username=$1,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.username,claimedTransactionId]);
-     if(!finalized.rows.length)throw new Error("Renewal completed but payment finalization did not update the claimed transaction.");
-     const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
-     if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
-    });
+    if(!smsRecord.created)return res.json({success:true,status:"duplicate_ignored",code:"DUPLICATE_IGNORED"});
+    const renewal=await settlePppoe(customer,sms,(renewal,claimedTransactionId)=>({userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your "+companyName+" service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}}));
 void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer.tenant_id,customer,amount:Number(payment.amount),paidAmount:Number(payment.amount),sourceType:"transaction",sourceId:payment.trxId});
 void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer.tenant_id,sourceId:"trx:"+payment.trxId,amount:Number(payment.amount),channel:payment.channel}));})();
-    claimedTransactionId=null;claimedSmsId=null;
-    notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
-    return res.json({success:true,status:"PAID",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user.username,amount:payment.amount,channel:payment.channel});
+    return res.json({success:true,provisioningPending:renewal.provisioningPending,status:"PAID",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user.username,amount:payment.amount,channel:payment.channel});
    }
   }
   // No auto-match: record the SMS in the raw-SMS inbox only. It never
@@ -273,20 +283,11 @@ void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.pay
   await rawSms.recordRawSms(db.query,{channel:payment.channel,trxId:payment.trxId,senderPhone:payment.senderPhone,amount:payment.amount,referenceUser:payment.customerRef||null,serviceType:serviceType==="pppoe"?"pppoe":serviceType==="hotspot"?"hotspot":null,rawSms:payment.rawSms});
   return res.json({success:true,status:"received",code:"SMS_RECORDED",trx_id:payment.trxId,customerRef:payment.customerRef,matched_username:user?user.username:null,amount:payment.amount,channel:payment.channel});
  }catch(error){
-  if(claimedTransactionId!==null&&!routerSucceeded){
-   // Pre-router failure: the intermediate verified row never became a
-   // payment — delete it and release the SMS claim so it stays claimable.
-   try{await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);}catch(deleteError){console.error("[Payment Webhook] Failed to remove intermediate transaction after RouterOS failure",claimedTransactionId,deleteError?.message||deleteError);}
-   try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[Payment Webhook] Failed to release SMS claim after RouterOS failure",claimedSmsId,rollbackError?.message||rollbackError);}
-  }else if(claimedTransactionId!==null&&routerSucceeded){
-   const detail={flow:"pppoe",transactionId:claimedTransactionId,trxId:req.body?.trxId||req.body?.trx_id||null,error:error?.message||String(error),recordedAt:new Date().toISOString()};
-   try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);await db.query("INSERT INTO payment_reconciliation_audit(transaction_id,flow,account_identifier,details) VALUES($1,'pppoe',$2,$3::jsonb)",[claimedTransactionId,String(req.body?.username||""),JSON.stringify(detail)]);}catch(auditError){console.error("[CRITICAL] Webhook reconciliation audit write failed",claimedTransactionId,auditError?.message||auditError);}
-   console.error("[CRITICAL_PARTIAL_PROVISION] Webhook PPPoE renewal succeeded on MikroTik but DB finalization failed; transaction remains processing for reconciliation.",detail);
-  }
+  if(error.code==="23505")return res.status(409).json({success:false,status:"duplicate",error:"Payment already recorded."});
   if(error?.code==="UNTRUSTED_FORWARDER_SENDER"||error?.code==="INVALID_RECIPIENT"){
     return quarantineWebhookResponse(req,res,error.code);
    }
-  return errorResponse(res,error,claimedTransactionId!==null&&routerSucceeded?500:(error?.statusCode||400));
+  return errorResponse(res,error,error?.statusCode||400);
  }
 }
 // In-memory cache of the configured personal webhook path, per tenant.
@@ -299,10 +300,10 @@ const DYNAMIC_WEBHOOK_CACHE_TTL_MS=30000;
 const dynamicWebhookPathCache=new Map(); // tenantId -> {path, expiresAt}
 function invalidateDynamicWebhookCache(tenantId){
  if(tenantId==null){dynamicWebhookPathCache.clear();return;}
- dynamicWebhookPathCache.delete(Number(tenantId)||1);
+ dynamicWebhookPathCache.delete(require("../services/tenantContext").parseValidTenantId(tenantId));
 }
 function dynamicWebhookTenantId(){
- try{return Number(require("../services/tenantContext").getCurrentTenantId())||1;}catch(_){return 1;}
+ return require("../services/tenantContext").requireTenantId();
 }
 async function configuredWebhookPath(tenantId){
  const cached=dynamicWebhookPathCache.get(tenantId);
@@ -328,6 +329,31 @@ async function dynamicWebhook(req,res,next){
   return next();
  }
 }
+// Read-only price hint. The actual claim still validates the SMS and package.
+async function matchAmount(req,res){
+ try {
+  const tenant = require("../services/tenantContext").requireTenantId();
+  const id = String(req.query.trxId || "").trim().toUpperCase();
+  if (!id || id.length > 100) return res.status(400).json({success:false,error:"Invalid transaction ID."});
+  const result = await db.query(
+   "SELECT amount FROM mfs_sms_inbox WHERE tenant_id=$1 AND UPPER(TRIM(trx_id))=$2 AND claimed_at IS NULL AND transaction_id IS NULL AND LOWER(COALESCE(service_type,'hotspot'))='hotspot' LIMIT 1",
+   [tenant,id]);
+  return res.set("Cache-Control","no-store").json({success:true,amount:result.rows[0]?.amount ?? null});
+ } catch(error){return errorResponse(res,error,503);}
+}
+
+function paymentCsvCell(value){
+ const text=String(value ?? "");
+ const safe=/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(text) ? "'"+text : text;
+ return '"'+safe.replace(/"/g,'""')+'"';
+}
+
+function ledgerDate(value){
+ if(!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value))return false;
+ const date=new Date(value+"T00:00:00Z");
+ return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===value;
+}
+
 async function list(req,res){
  try{
   const gateway=String(req.query.gateway||req.query.channel||"all").trim().toLowerCase();
@@ -335,7 +361,7 @@ async function list(req,res){
   if(!allowedGateways.includes(gateway))return res.status(400).json({success:false,error:"Invalid payment gateway filter."});
   const serviceType=String(req.query.service_type||"all").trim().toLowerCase();
   if(!["all","pppoe","hotspot"].includes(serviceType))return res.status(400).json({success:false,error:"Invalid payment service_type filter."});
-  const page=Math.max(1,Number.parseInt(req.query.page||"1",10)||1);
+  const page=Math.min(2147483647,Math.max(1,Number.parseInt(req.query.page||"1",10)||1));
   const limit=Math.min(200,Math.max(1,Number.parseInt(req.query.limit||"50",10)||50));
   const offset=(page-1)*limit;
   const conditions=[],filterParams=[];
@@ -347,20 +373,47 @@ async function list(req,res){
   // /admin/payments/all even if the CHECK has not applied yet.
   conditions.push("LOWER(t.status) IN ('processed','paid','processing')");
   if(["cash","bank","bkash","nagad","rocket","upay","sslcommerz","aamarpay"].includes(gateway)){filterParams.push(gateway);conditions.push("LOWER(t.channel)=$"+filterParams.length);}
+  const status=String(req.query.status||"all").trim().toLowerCase();
+  const q=String(req.query.q||"").trim();
+  const from=String(req.query.from||"").trim(),to=String(req.query.to||"").trim();
+  if (!["all","paid","processed","processing"].includes(status) || q.length>150 || q.includes("\0"))
+   return res.status(400).json({success:false,error:"Invalid payment search or status."});
+  if ((from && !ledgerDate(from)) || (to && !ledgerDate(to)) || (from && to && from>to))
+   return res.status(400).json({success:false,error:"Invalid payment date range."});
+  const bind=value=>"$"+filterParams.push(value);
+  if(status!=="all") conditions.push("LOWER(t.status)="+bind(status));
+  if(from) conditions.push("t.created_at >= ("+bind(from)+"::date::timestamp AT TIME ZONE 'Asia/Dhaka')");
+  if(to) conditions.push("t.created_at < (("+bind(to)+"::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')");
+  if(q){
+   const term=bind(q);
+   conditions.push("("+["trx_id","sender_phone","matched_username","channel","amount","status","service_type"]
+    .map(column=>"STRPOS(LOWER(t."+column+"::text),LOWER("+term+"::text))>0").join(" OR ")+")");
+  }
   // The hotspot_vouchers EXISTS below must only run when the transaction
   // actually names a user/MAC: without the non-empty guard, a NULL
   // matched_username on an unmatched row COALESCEs to '' on both sides and
   // matches ANY voucher with a NULL/empty mac_address (''=''), mislabelling
   // the row as Hotspot. The MAC-regex disjunct cannot match '' on its own.
-  const hotspotTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='hotspot' OR UPPER(TRIM(COALESCE(t.trx_id,''))) LIKE 'SCRATCH-%' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hvp WHERE hvp.transaction_id=t.id) OR (BTRIM(COALESCE(t.matched_username,''))<>'' AND EXISTS (SELECT 1 FROM hotspot_vouchers hv WHERE LOWER(TRIM(COALESCE(hv.mac_address,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.username,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.password,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))))) OR BTRIM(COALESCE(t.matched_username,'')) ~* '^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$')";
-  const pppoeTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='pppoe' OR EXISTS (SELECT 1 FROM pppoe_users pu WHERE LOWER(BTRIM(pu.username))=LOWER(BTRIM(t.matched_username))) OR EXISTS (SELECT 1 FROM customers cu WHERE LOWER(BTRIM(cu.username))=LOWER(BTRIM(t.matched_username))))";
+  const hotspotTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='hotspot' OR (LOWER(TRIM(COALESCE(t.service_type,'')))<>'pppoe' AND (UPPER(TRIM(COALESCE(t.trx_id,''))) LIKE 'SCRATCH-%' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hvp WHERE hvp.transaction_id=t.id) OR (BTRIM(COALESCE(t.matched_username,''))<>'' AND EXISTS (SELECT 1 FROM hotspot_vouchers hv WHERE LOWER(TRIM(COALESCE(hv.mac_address,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.username,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))) OR LOWER(TRIM(COALESCE(hv.password,'')))=LOWER(TRIM(COALESCE(t.matched_username,''))))) OR BTRIM(COALESCE(t.matched_username,'')) ~* '^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$')))";
+  const pppoeTransactionSql="(LOWER(TRIM(COALESCE(t.service_type,'')))='pppoe' OR (LOWER(TRIM(COALESCE(t.service_type,'')))<>'hotspot' AND (EXISTS (SELECT 1 FROM pppoe_users pu WHERE LOWER(BTRIM(pu.username))=LOWER(BTRIM(t.matched_username))) OR EXISTS (SELECT 1 FROM customers cu WHERE LOWER(BTRIM(cu.username))=LOWER(BTRIM(t.matched_username))))))";
+  // Explicit service tags win. Legacy rows use the same PPPoE-first precedence as the badge.
+  if(serviceType==="hotspot") conditions.push("NOT "+pppoeTransactionSql);
   if(serviceType==="hotspot")conditions.push(hotspotTransactionSql);
   else if(serviceType==="pppoe")conditions.push(pppoeTransactionSql);
   const where=conditions.length?" WHERE "+conditions.join(" AND "):"";
+  const classification="CASE WHEN "+pppoeTransactionSql+" THEN 'pppoe' WHEN EXISTS (SELECT 1 FROM hotspot_voucher_payments hp JOIN hotspot_vouchers hv ON hv.id=hp.voucher_id WHERE hp.transaction_id=t.id) OR "+hotspotTransactionSql+" THEN 'hotspot' ELSE 'unassigned' END AS customer_type";
+  if(req.query.format==="csv"){
+   const fields="t.trx_id,t.channel,t.amount,t.sender_phone,t.matched_username,t.status,to_char(t.created_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI:SS') AS dhaka_time";
+   const result=await db.query("SELECT "+fields+", "+classification+" FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC",filterParams);
+   res.set("Cache-Control","no-store").attachment("payments.csv").type("text/csv; charset=utf-8");
+   const records=result.rows.map(row=>[row.trx_id,row.channel,row.amount,row.sender_phone,row.matched_username,row.customer_type,row.status,row.dhaka_time]
+    .map(paymentCsvCell).join(","));
+   return res.send("\uFEFFTransaction ID,Gateway,Amount (BDT),Sender phone,Customer,Service,Status,Date (Dhaka)\r\n"+records.join("\r\n"));
+  }
   const countQuery=await db.query("SELECT COUNT(*)::int AS count FROM transactions t"+where,filterParams);
   const total=Number(countQuery.rows[0]?.count||0);
   const pageParams=filterParams.concat([limit,offset]);
-  const querySql="SELECT t.*, CASE WHEN "+pppoeTransactionSql+" THEN 'pppoe' WHEN EXISTS (SELECT 1 FROM hotspot_voucher_payments hp JOIN hotspot_vouchers hv ON hv.id=hp.voucher_id WHERE hp.transaction_id=t.id) OR "+hotspotTransactionSql+" THEN 'hotspot' ELSE 'unassigned' END AS customer_type FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC LIMIT $"+(filterParams.length+1)+" OFFSET $"+(filterParams.length+2);
+  const querySql="SELECT t.*, "+classification+" FROM transactions t"+where+" ORDER BY t.created_at DESC, t.id DESC LIMIT $"+(filterParams.length+1)+" OFFSET $"+(filterParams.length+2);
   const r=await db.query(querySql,pageParams);
   const summary=await db.query("SELECT COALESCE(SUM(t.amount) FILTER (WHERE LOWER(t.status) IN ('processed','paid')),0)::numeric AS total_received, COUNT(*)::int AS total_transactions FROM transactions t"+where,filterParams);
   return res.json({success:true,gateway,service_type:serviceType,page,limit,total,total_pages:Math.max(1,Math.ceil(total/limit)),transactions:r.rows,summary:summary.rows[0]});
@@ -455,7 +508,6 @@ async function manualMatchHotspot(req,res,tx,trxId){
 
 async function manualMatch(req,res){
  const {companyName}=await loadTenantBrand();
- let claimedTransactionId=null,claimedSmsId=null,routerSucceeded=false;
  try{
   const trxId=String(req.body.trxId||req.body.trxid||req.body.txnId||"").trim().toUpperCase();
   const serviceType=String(req.body.service_type||req.body.serviceType||"pppoe").trim().toLowerCase();
@@ -481,55 +533,14 @@ async function manualMatch(req,res){
   if(!customer||!customer.plan_name)return res.status(400).json({success:false,error:"Customer has no linked billing package."});
   const expected=Number(customer.price||0);
   if(moneyCents(tx.amount)!==moneyCents(expected))return res.status(400).json({success:false,message:"Payment rejected. Exact bill amount of ৳"+expected.toFixed(2)+" is required to activate or renew service.",expectedAmount:expected,paidAmount:Number(tx.amount)});
-  const claimed=await rawSms.claimSms(db.query,{id:tx.id,claimedBy:user.rows[0].username,claimFlow:"pppoe"});
-  if(!claimed)return res.status(409).json({success:false,error:"This transaction has already been claimed by another request."});
-  claimedSmsId=tx.id;
-  let verifiedTx;
-  try{
-   verifiedTx=await rawSms.createVerifiedTransaction(db.query,{sms:tx,matchedUsername:user.rows[0].username,claimedBy:user.rows[0].username,claimFlow:"pppoe",serviceType:"pppoe"});
-  }catch(claimError){
-   if(claimError?.code==="23505"){await rawSms.releaseSms(db.query,tx.id);claimedSmsId=null;return res.status(409).json({success:false,error:"This TrxID has already been received or claimed."});}
-   throw claimError;
-  }
-  if(!verifiedTx)throw new Error("Could not persist the payment claim.");
-  await rawSms.linkSmsToTransaction(db.query,{id:tx.id,transactionId:verifiedTx.id});
-  claimedTransactionId=verifiedTx.id;
-  let renewal,notificationPayload;
-  const notificationDispatcher=require("../services/notificationDispatcher");
-  await db.withTransaction(async client=>{
-   renewal=await renewCustomer(customer,{transaction:client,onRouterMutation:()=>{routerSucceeded=true;}});
-   notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your "+companyName+" service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
-   const finalized=await client.query("UPDATE transactions SET status='PAID',matched_username=$1,used=true,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.rows[0].username,claimedTransactionId]);
-   if(!finalized.rows.length)throw new Error("Renewal completed but payment finalization did not update the claimed transaction.");
-   const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
-   if(!emailResult.success)throw new Error("Payment was not finalized because its transactional email outbox enqueue failed: "+JSON.stringify(emailResult.results||[]));
-  });
+  const renewal=await settlePppoe(customer,tx,(renewal,claimedTransactionId)=>({userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your "+companyName+" service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}}));
 void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer.tenant_id,customer,amount:Number(tx.amount),paidAmount:Number(tx.amount),sourceType:"transaction",sourceId:trxId});
 void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer.tenant_id,sourceId:"trx:"+trxId,amount:Number(tx.amount),channel:tx.channel}));})();
-  claimedTransactionId=null;
-  notificationDispatcher.dispatchNotification({...notificationPayload,excludeChannels:["email"]});
-  return res.json({success:true,trxId:tx.trx_id,username:user.rows[0].username,expiration:renewal.expiration,message:"Exact payment accepted; customer renewed and MikroTik service activated."});
+  return res.json({success:true,trxId:tx.trx_id,username:user.rows[0].username,...renewal,
+    message:renewal.provisioningPending?"Payment accepted. Router activation queued for retry.":"Exact payment accepted; customer renewed and MikroTik service activated."});
  }catch(e){
-  if(claimedTransactionId!==null&&!routerSucceeded){
-   // Pre-router failure: the intermediate verified row never became a
-   // payment — delete it and release the SMS claim so it stays claimable.
-   try{const deleted=await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);if(!deleted)console.error("[Manual Match] Claim rollback found no processing row for transaction",claimedTransactionId);}
-   catch(deleteError){console.error("[Manual Match] Failed to remove intermediate transaction claim",claimedTransactionId,deleteError?.message||deleteError);}
-   try{await rawSms.releaseSms(db.query,claimedSmsId);}
-   catch(rollbackError){console.error("[Manual Match] Failed to rollback SMS claim",claimedSmsId,rollbackError?.message||rollbackError);}
-  }else if(claimedTransactionId!==null&&routerSucceeded){
-   const detail={flow:"pppoe",transactionId:claimedTransactionId,username:req.body?.username||null,error:e?.message||String(e),recordedAt:new Date().toISOString()};
-   try{
-    await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1 AND status='processing' AND used=true",[claimedTransactionId]);
-    await db.query("INSERT INTO payment_reconciliation_audit(transaction_id,flow,account_identifier,details) VALUES($1,'pppoe',$2,$3::jsonb)",[claimedTransactionId,String(req.body?.username||""),JSON.stringify(detail)]);
-   }catch(auditError){
-    console.error("[CRITICAL] Manual Match reconciliation audit write failed",{transactionId:claimedTransactionId,error:auditError?.message||String(auditError)});
-   }
-   console.error("[CRITICAL_PARTIAL_PROVISION] Manual PPPoE renewal succeeded on MikroTik but DB finalization failed; transaction remains processing for reconciliation.",detail);
-   return res.status(503).json({success:false,code:"PARTIAL_PROVISION_REQUIRES_RECONCILIATION",message:"MikroTik renewal was applied, but payment finalization failed. Do not retry this TrxID; an administrator must reconcile it.",error:e?.message||"Database finalization failed."});
-  }
-  console.error("[Manual Match] Renewal failed:",e?.message||e);
-  return errorResponse(res,e,500);
+  if(e.code==="23505")return res.status(409).json({success:false,error:"Payment already recorded."});
+  return errorResponse(res,e,e.statusCode||500);
  }
 }
 
@@ -672,6 +683,7 @@ async function forceProvisionHotspot(req,res){
     throw claimError;
    }
    if(!verifiedTx)throw new Error("Could not persist the payment claim.");
+   claimedTransactionId=verifiedTx.id;
    await rawSms.linkSmsToTransaction(db.query,{id:tx.id,transactionId:verifiedTx.id});
    tx={...tx,id:verifiedTx.id,status:"processing",matched_username:mac,service_type:"hotspot"};
    claimedTransactionId=verifiedTx.id;
@@ -731,28 +743,20 @@ samePayment=Boolean(target&&Number(target.transaction_id)===Number(tx.id))||Bool
   routerSucceeded=true;
   const finalizedVoucher=await db.query("UPDATE hotspot_vouchers SET username=$1,password=$1,mac_address=$1,status='active',profile=$2,comment=$3,first_login_at=COALESCE(first_login_at,NOW()),expires_at=$4::timestamptz,expired_at=NULL,cleanup_status='not_required',cleanup_error=NULL,router_removed_at=NULL,updated_at=NOW() WHERE id=$5::bigint RETURNING id,username,profile,profile_id,status,phone,mac_address,expires_at,transaction_id",[mac,profile.name,comment,expiresAt,stagedVoucherId]);
   if(!finalizedVoucher.rows?.length)throw new Error("RouterOS provisioning succeeded but the voucher could not be finalized in PostgreSQL.");
-  const finalizedTx=await db.query("UPDATE transactions SET status=CASE WHEN LOWER(status)='processing' THEN 'processed' ELSE status END,used=true,matched_username=$1,needs_reconciliation=false,claim_flow='force_hotspot' WHERE id=$2::bigint AND LOWER(status) IN ('processing','processed','paid') RETURNING id,status",[mac,tx.id]);
+  const finalizedTx=originalStatus==='paid' ? {rows:[tx]} : await db.query("UPDATE transactions SET status=CASE WHEN LOWER(status)='processing' THEN 'processed' ELSE status END,used=true,matched_username=$1,needs_reconciliation=false,claim_flow='force_hotspot' WHERE id=$2::bigint AND LOWER(status) IN ('processing','processed','paid') AND LOWER(status)=$3 RETURNING id,status",[mac,tx.id,originalStatus==='processed'?'processed':'processing']);
   if(!finalizedTx.rows?.length)throw new Error("RouterOS provisioning succeeded but the payment transaction could not be finalized.");
   claimedTransactionId=null;claimedSmsId=null;
   const autoAuthReady=Boolean(routerResult?.macAuthEnabled);
   const message=autoAuthReady?"Hotspot user provisioned. MAC auto-auth is enabled and will reconnect on the device’s next traffic.":"Hotspot user provisioned. Instant MAC auto-auth is not enabled on the applicable Hotspot server profile. Enable login-by=mac there or the client must complete portal login.";
   return res.json({success:true,status:finalizedTx.rows[0].status,trxId:tx.trx_id,mac,phone,profile:profile.name,amount,autoAuthReady,clearedActiveSessions:Number(routerResult?.clearedActiveSessions||0),clearedCookies:Number(routerResult?.clearedCookies||0),expires_at:expiresAt?new Date(expiresAt).toISOString():null,voucher:finalizedVoucher.rows[0],message});
  }catch(error){
-  if(claimedSmsId!==null&&!routerSucceeded){
-   // Pre-router failure on the SMS path: the intermediate verified row
-   // never became a payment — delete it and release the SMS claim.
-   try{await rawSms.deleteIntermediateTransaction(db.query,claimedTransactionId);}catch(deleteError){console.error("[Force Provision] Failed to remove intermediate transaction",claimedTransactionId,deleteError?.message||deleteError);}
-   try{await rawSms.releaseSms(db.query,claimedSmsId);}catch(rollbackError){console.error("[Force Provision] Failed to restore SMS claim",claimedSmsId,rollbackError?.message||rollbackError);}
-  }else if(claimedTransactionId!==null&&!routerSucceeded){
-   // Stale-processing verified row: keep it processing and flag it for
-   // reconciliation; it is never released.
-   try{
-    await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint AND status='processing' AND used=true",[claimedTransactionId]);
-   }catch(rollbackError){console.error("[Force Provision] Failed to restore payment claim",claimedTransactionId,rollbackError?.message||rollbackError);}
+  if(claimedTransactionId!==null&&!routerSucceeded){
+   try{await rawSms.flagIntermediateTransaction(db.query,claimedTransactionId);}
+   catch{console.error("[Force Provision] Reconciliation required",claimedTransactionId);}
   }else if(transactionId!==null&&routerSucceeded){
-   try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint",[transactionId]);}catch(auditError){console.error("[Force Provision] Failed to mark reconciliation",transactionId,auditError?.message||auditError);}
-  }else if(!routerSucceeded&&["processed","paid"].includes(originalStatus)){
-   try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint",[transactionId]);}catch(_){}
+   try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint AND LOWER(status) IN ('processing','processed')",[transactionId]);}catch(auditError){console.error("[Force Provision] Failed to mark reconciliation",transactionId,auditError?.message||auditError);}
+  }else if(!routerSucceeded&&originalStatus==="processed"){
+   try{await db.query("UPDATE transactions SET needs_reconciliation=true WHERE id=$1::bigint AND LOWER(status) IN ('processing','processed')",[transactionId]);}catch(_){}
   }
   const statusCode=error?.statusCode||500;
   console.error("[Force Provision] Failed:",error?.message||error);
@@ -920,4 +924,4 @@ async function verifyTrx(req,res){
 }
 function macFromBody(body){return normalizeMac(body?.mac||body?.device_mac||body?.macAddress||"");}
 
-module.exports={webhook,dynamicWebhook,invalidateDynamicWebhookCache,list,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer,getCustomerPackage,persistCustomerRenewal};
+module.exports={webhook,dynamicWebhook,invalidateDynamicWebhookCache,list,matchAmount,manualMatch,forceProvisionHotspot,summary,verifyTrx,renewalExpirationDate,renewCustomer,getCustomerPackage,persistCustomerRenewal};

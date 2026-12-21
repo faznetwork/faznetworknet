@@ -168,6 +168,7 @@ test("bKash Tokenized provider initiates checkout and enforces server-to-server 
         transactionStatus: "Completed",
         paymentID: "TR0011TEST",
         trxID: "BKH998877",
+        currency: "BDT", merchantInvoiceNumber: "PGW-BK-1",
         amount: "500.00"
       });
     }
@@ -181,7 +182,7 @@ test("bKash Tokenized provider initiates checkout and enforces server-to-server 
     username: "user",
     password: "pw"
   };
-  const session = { tran_id: "PGW-BK-1", amount: "500.00", customer_id: 42 };
+  const session = { currency: "BDT", tran_id: "PGW-BK-1", amount: "500.00", customer_id: 42 };
   const callbackUrls = pgw.buildCallbackUrls("https://isp.example.com", "bkash_tokenized", "PGW-BK-1");
 
   const init = await bkashProvider.initiateCheckout({ session, config, callbackUrls, fetchImpl: fetchMock });
@@ -293,7 +294,7 @@ test("aamarpay provider initiates jsonpost checkout and verifies via trxcheck AP
 test("fulfillVerifiedPgwSession enforces FOR UPDATE + credited_at idempotency and triggers referral bonus once", async () => {
   const state = {
     session: {
-      id: 10,
+      id: 10, tenant_id: 1, currency: "BDT",
       tran_id: "PGW-IDEM-1",
       provider: "sslcommerz",
       purpose: "wallet_topup",
@@ -368,11 +369,11 @@ test("fulfillVerifiedPgwSession enforces FOR UPDATE + credited_at idempotency an
     }
   };
 
-  const first = await fulfillVerifiedPgwSession(
+  const first = await require("../services/tenantContext").runWithTenant(1, () => fulfillVerifiedPgwSession(
     "PGW-IDEM-1",
-    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { ok: true } },
+    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { status: "VALID", tran_id: "PGW-IDEM-1", bank_tran_id: "SSLTRX-900", val_id: "VAL-1", currency: "BDT", amount: "500.00" } },
     { db: fakeDb, referralService: fakeReferral }
-  );
+  ));
 
   assert.equal(first.alreadyFulfilled, false);
   assert.equal(state.customer.wallet_balance, "650.00");
@@ -386,11 +387,11 @@ test("fulfillVerifiedPgwSession enforces FOR UPDATE + credited_at idempotency an
   assert.deepEqual(state.referralCalls[0], { referredCustomerId: 7, paymentAmount: 500 });
 
   // Second duplicate IPN / Success callback replay MUST NOT double-credit or re-trigger referral!
-  const second = await fulfillVerifiedPgwSession(
+  const second = await require("../services/tenantContext").runWithTenant(1, () => fulfillVerifiedPgwSession(
     "PGW-IDEM-1",
-    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { ok: true } },
+    { verified: true, gatewayPaymentId: "VAL-1", gatewayTrxId: "SSLTRX-900", raw: { status: "VALID", tran_id: "PGW-IDEM-1", bank_tran_id: "SSLTRX-900", val_id: "VAL-1", currency: "BDT", amount: "500.00" } },
     { db: fakeDb, referralService: fakeReferral }
-  );
+  ));
   await new Promise((r) => setTimeout(r, 15));
 
   assert.equal(second.alreadyFulfilled, true);
@@ -417,7 +418,7 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
           if (sql.includes("FROM pgw_checkout_sessions WHERE tran_id = $1 FOR UPDATE")) {
             return {
               rows: [{
-                id: 21, tenant_id: 2,
+                id: 21, tenant_id: 2, currency: "BDT", gateway_payment_id: "PAY-21",
                 tran_id: "PGW-BILL-21",
                 provider: "bkash_tokenized",
                 purpose: "bill_payment",
@@ -475,7 +476,7 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
   let routerSyncedUser = null;
   const billRes = await require("../services/tenantContext").runWithTenant(2,()=>fulfillVerifiedPgwSession(
     "PGW-BILL-21",
-    { verified: true, gatewayPaymentId: "PAY-21", gatewayTrxId: "BKTRX-21" },
+    { verified: true, gatewayPaymentId: "PAY-21", gatewayTrxId: "BKTRX-21", raw: { paymentID: "PAY-21", trxID: "BKTRX-21", merchantInvoiceNumber: "PGW-BILL-21", currency: "BDT", amount: "600.00", transactionStatus: "Completed" } },
     {
       db: billDb,
       referralService: { async creditReferralBonusIfEligible() {} },
@@ -502,7 +503,7 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
           if (sql.includes("FROM pgw_checkout_sessions WHERE tran_id = $1 FOR UPDATE")) {
             return {
               rows: [{
-                id: 31,
+                id: 31, tenant_id: 1, currency: "BDT",
                 tran_id: "PGW-HS-31",
                 provider: "aamarpay",
                 purpose: "hotspot_voucher",
@@ -552,14 +553,14 @@ test("fulfillVerifiedPgwSession fulfills bill_payment and hotspot_voucher atomic
     }
   };
 
-  const hsRes = await fulfillVerifiedPgwSession(
+  const hsRes = await require("../services/tenantContext").runWithTenant(1, () => fulfillVerifiedPgwSession(
     "PGW-HS-31",
-    { verified: true, gatewayPaymentId: "AAM-31", gatewayTrxId: "AAMTRX-31" },
+    { verified: true, gatewayPaymentId: "AAM-31", gatewayTrxId: "AAMTRX-31", raw: { mer_txnid: "PGW-HS-31", pg_txnid: "AAMTRX-31", pay_status: "Successful", amount: "150.00", currency: "BDT" } },
     {
       db: hsDb,
       mikrotikService: { async rechargeHotspotUser() {} }
     }
-  );
+  ));
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(hsRes.alreadyFulfilled, false);
   assert.equal(hsRes.voucherCode, "AA:BB:CC:DD:EE:FF");

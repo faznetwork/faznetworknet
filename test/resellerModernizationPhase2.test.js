@@ -340,23 +340,6 @@ test('Phase 2 Part 2: top-up request submit, approve (credits wallet), and rejec
         }]
       };
     }
-    if (/SELECT\s+id,\s+reseller_id,\s+request_type,\s+amount,\s+payment_method,\s+reference_code,\s+notes,\s+status\s+FROM\s+public\.reseller_topup_requests/i.test(sql)) {
-      return {
-        rows: [{
-          id: 501,
-          reseller_id: 19,
-          request_type: 'wallet_topup',
-          amount: '3000.00',
-          payment_method: 'bkash',
-          reference_code: 'TRX9988',
-          notes: 'Wallet topup',
-          status: 'pending'
-        }]
-      };
-    }
-    if (/UPDATE\s+public\.reseller_topup_requests\s+SET\s+status='approved'/i.test(sql)) {
-      return { rows: [{ id: 501, status: 'approved', ledger_entry_id: params[2] }] };
-    }
     if (/UPDATE\s+public\.reseller_topup_requests\s+SET\s+status='rejected'/i.test(sql)) {
       return { rows: [{ id: 501, status: 'rejected', admin_note: params[0] }] };
     }
@@ -365,7 +348,28 @@ test('Phase 2 Part 2: top-up request submit, approve (credits wallet), and rejec
 
   db.withTransaction = async (fn) => {
     const client = {
-      async query(sql) {
+      async query(sql, params) {
+        if (/SELECT\s+id,\s+reseller_id,\s+request_type,\s+amount,\s+payment_method,\s+reference_code,\s+notes,\s+status\s+FROM\s+public\.reseller_topup_requests/i.test(sql)) {
+          assert.match(sql, /FOR UPDATE/);
+          assert.deepEqual(params, [501, 6]);
+          return {
+            rows: [{
+              id: 501,
+              reseller_id: 19,
+              request_type: 'wallet_topup',
+              amount: '3000.00',
+              payment_method: 'bkash',
+              reference_code: 'TRX9988',
+              notes: 'Wallet topup',
+              status: 'pending'
+            }]
+          };
+        }
+        if (/UPDATE\s+public\.reseller_topup_requests\s+SET\s+status='approved'/i.test(sql)) {
+          assert.match(sql, /AND status='pending'/);
+          assert.deepEqual(params.slice(3), [501, 6]);
+          return { rows: [{ id: 501, status: 'approved', ledger_entry_id: params[2] }] };
+        }
         if (/SELECT\s+pg_advisory_xact_lock/i.test(sql)) return { rows: [] };
         if (/FROM\s+public\.reseller_ledger_entries\s+WHERE\s+idempotency_key/i.test(sql)) return { rows: [] };
         if (/FROM\s+public\.reseller_billing_accounts\s+WHERE\s+reseller_id=\$1/i.test(sql)) {

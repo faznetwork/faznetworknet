@@ -36,23 +36,24 @@ test("F1: effectiveProfile falls back to EXPIRED-PROFILE (never EXPIRED) for exp
   }
 });
 
-test("F1: renew updates pppoe_users.profile to the restored package profile", async () => {
+test("F1: renew updates pppoe_users.profile to the restored package profile", async t => {
+  t.mock.method(db, "withTransaction", async callback => callback(db));
   const originalQuery = db.query;
   const originalUpdate = mikrotik.updateSecret, originalKick = mikrotik.kickActiveUser;
   const restoreDispatcher = mockDispatcher();
   const calls = [];
   try {
+    t.mock.method(customerController, "getCustomerRouterService", async () => mikrotik);
     mikrotik.updateSecret = async () => ({ username: "10019" });
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: true, count: 1, message: "Active PPPoE session disconnected." });
     db.query = async (sql, params = []) => {
       calls.push({ sql, params });
-      if (sql.includes("SELECT * FROM customers WHERE LOWER(username)")) return { rows: [{ id: 29, username: "10019", full_name: "Stale Mirror", phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null }] };
-      if (sql.includes("SELECT * FROM pppoe_users WHERE LOWER(username)")) return { rows: [{ username: "10019", profile: "EXPIRED", password: "secret", phone: "01711111111" }] };
-      if (sql.includes("SELECT profile_name,duration_months FROM packages")) return { rows: [{ profile_name: "45 Mbps" }] };
+      if (sql.includes("FROM customers c LEFT JOIN packages")) return { rows: [{ tenant_id: 1, id: 29, profile_name: "45 Mbps", username: "10019", full_name: "Stale Mirror", phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null }] };
+      if (sql.includes("c.pending_pgw_sync")) return { rows: [{ id: 29, tenant_id: 1, username: "10019", profile: "45 Mbps", expiration_date: "2028-01-19", pending_pgw_sync: params[2] }] };
       return { rows: [] };
     };
     const res = responseRecorder();
-    await customerController.renew({ tenantId: 1, body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "test" }, res);
+    await require("../services/tenantContext").runWithTenant(1, () => customerController.renew({ tenantId: 1, tenantScope: { global: true }, body: { username: "10019" }, session: { adminUser: "rabbi" }, ip: "test" }, res));
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const pppoeUpdate = calls.find((call) => call.sql.includes("UPDATE pppoe_users SET profile=$1"));
@@ -77,6 +78,7 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
   try {
     mikrotik.runtimePool.getRuntime = () => mikrotik;
     mikrotik.getActiveSessionsSafe = async () => ({ live_sync: "unavailable", sessions: [] });
+    t.mock.method(customerController, "getCustomerRouterService", async () => mikrotik);
     mikrotik.updateSecret = async () => ({ username: "10019" });
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: true, count: 1, message: "Active PPPoE session disconnected." });
     const remote = t.mock.method(mikrotik, "setSecretRemoteAddress", async () => {});
@@ -84,8 +86,8 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
     db.query = async (sql, params = []) => {
       calls.push({ sql, params });
       if (sql.includes("FROM router_devices")) return { rows: [{ id: 3, router_name: "Test Router", host: "127.0.0.1", api_type: "native_api", api_port: 8728, is_active: true }] };
-      if (sql.startsWith("SELECT static_ip,expiration_date FROM customers")) return { rows: [customerRow] };
-      if (sql.startsWith("SELECT * FROM customers WHERE (id::text=$1")) return { rows: [customerRow] };
+      if (sql.includes("FROM customers c LEFT JOIN packages")) return { rows: [{ ...customerRow, tenant_id: 1, profile_name: "45 Mbps", plan_price: 500 }] };
+      if (sql.includes("c.pending_pgw_sync")) return { rows: [{ ...customerRow, tenant_id: 1, pending_pgw_sync: params[2] }] };
       if (sql.includes("FROM pppoe_users WHERE LOWER(username)")) return { rows: [{ username: "10019", profile: "EXPIRED", password: "secret" }] };
       if (sql.includes("FROM pppoe_live_sessions")) return { rows: [] };
       if (sql.includes("FROM packages ORDER BY price")) return { rows: [{ id: 1, name: "45 Mbps", profileName: "45 Mbps", poolName: "", price: 500, durationMonths: 1, rateLimit: "", remoteAddress: "" }] };

@@ -335,6 +335,22 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT 
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(100);
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS claim_flow VARCHAR(20);
+
+-- Preserve explicit service tags. Classify new cash and voucher payments
+-- by their known claim flow, without guessing from usernames or rewriting history.
+CREATE OR REPLACE FUNCTION classify_payment_service() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.service_type := CASE NEW.claim_flow
+    WHEN 'pppoe' THEN 'pppoe'
+    WHEN 'manual_hotspot' THEN 'hotspot'
+  END;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER classify_payment_before_insert
+  BEFORE INSERT ON transactions FOR EACH ROW
+  WHEN (NEW.service_type IS NULL AND NEW.claim_flow IN ('pppoe','manual_hotspot'))
+  EXECUTE FUNCTION classify_payment_service();
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS needs_reconciliation BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_transactions_processing_claimed_at
   ON transactions(claimed_at) WHERE status='processing';

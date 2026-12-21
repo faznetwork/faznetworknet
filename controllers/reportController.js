@@ -358,7 +358,7 @@ async function listCashHandovers(req,res){
   const tid=glTenantId(req);
   const [usersRes,cashTxRes,auditRes,handoversRes]=await Promise.all([
    db.query("SELECT id,username,email,role FROM admin_users WHERE tenant_id=$1 AND LOWER(COALESCE(status,'active')) NOT IN ('deleted') ORDER BY username ASC, id ASC",[tid]),
-   db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE tenant_id=$1 AND LOWER(COALESCE(channel,''))='cash' AND status IN ('processed','PAID') AND matched_username IS NOT NULL AND amount > 0",[tid]),
+   db.query("SELECT amount,trx_id,claimed_by FROM transactions WHERE tenant_id=$1 AND LOWER(COALESCE(channel,''))='cash' AND LOWER(status) IN ('processed','paid') AND matched_username IS NOT NULL AND amount > 0",[tid]),
    db.query(`SELECT a.admin_id, u.username AS admin_username,
                     NULLIF(CASE WHEN a.details ~ '^\s*\{' THEN (a.details::jsonb)->>'amount' END,'')::numeric AS amount,
                     CASE WHEN a.details ~ '^\s*\{' THEN (a.details::jsonb)->>'trxId' END AS trx_id

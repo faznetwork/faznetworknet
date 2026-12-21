@@ -11,6 +11,7 @@ const verifyTrxCors=cors({origin:"*",methods:["POST","OPTIONS"],allowedHeaders:[
 router.options("/verify-trx",verifyTrxCors);
 router.post("/verify-trx",verifyTrxCors,rateLimiter.verifyTrx,controller.verifyTrx);
 router.get("/payments/transactions",requireAdmin,requireRole(["super_admin","admin"]),controller.list);
+router.get("/payments/manual-match/amount",requireAdmin,requireRole(["super_admin","admin"]),controller.matchAmount);
 router.post("/payments/manual-match",requireAdmin,requireRole(["super_admin","admin"]),controller.manualMatch);
 router.post("/payments/force-provision",requireAdmin,requireRole(["super_admin","admin"]),controller.forceProvisionHotspot);
 router.get("/payments/summary",requireAdmin,requireRole(["super_admin","admin"]),controller.summary);

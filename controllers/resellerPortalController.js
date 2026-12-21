@@ -311,7 +311,7 @@ async function renewCustomer(req, res) {
         throw Object.assign(new Error('Valid tenant context is required for renewal.'), { statusCode: 400, code: 'TENANT_CONTEXT_REQUIRED' });
       }
       await client.query(
-        "INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE) ON CONFLICT (trx_id) DO NOTHING",
+        "INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,service_type) VALUES($1,'cash',$2,$3,'PAID',$4,$5,TRUE,'pppoe') ON CONFLICT (trx_id) DO NOTHING",
         [pricingTenantId, 'CASH-RESELLER-' + idempotencyKey, price, customer.username, customer.phone]
       );
       await client.query(
@@ -410,7 +410,8 @@ async function paymentHistory(req, res) {
          AND c.pop_id = ANY($2::bigint[])
          AND LOWER(t.matched_username) = LOWER(c.username)
          AND t.matched_username IS NOT NULL
-         AND t.status IN ('processed','PAID','processing')
+         AND (t.status IN ('processed','PAID','processing')
+              OR LOWER(t.status) IN ('processed','paid','processing'))
          AND t.service_type = 'pppoe'
        ORDER BY t.created_at DESC, t.id DESC
        LIMIT 100`,

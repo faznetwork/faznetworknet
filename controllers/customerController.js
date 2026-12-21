@@ -134,8 +134,7 @@ function clean(value, max = 255) {
 }
 
 function resolveCustomerRouterId(customer) {
-  const value = String(customer?.router_id ?? "").trim();
-  return /^[1-9]\d*$/.test(value) ? value : "";
+  return require("../utils/targetRouterId").parseTargetRouterId(customer?.router_id);
 }
 
 async function getCustomerRouterService(target) {
@@ -145,8 +144,8 @@ async function getCustomerRouterService(target) {
     const popId = Number(target.pop_id);
     if (Number.isSafeInteger(popId) && popId > 0) {
       const popRow = await db.query(
-        "SELECT router_id FROM public.pops WHERE id=$1 LIMIT 1",
-        [popId]
+      "SELECT router_id FROM public.pops WHERE id=$1 LIMIT 1",
+      [popId]
       );
       if(!popRow.rows?.length)throw Object.assign(new Error("Customer POP router assignment not found."),{statusCode:409});
       routerId = resolveCustomerRouterId(popRow.rows?.[0]);
@@ -1620,40 +1619,52 @@ async function markPaid(req,res){
     return res.json({success:true,username,paidUntil,profile:activeProfile,message:`Bill marked as paid. Package profile restored until ${paidUntil}; active session reset.`});
   }catch(error){return errorResponse(res,error);}
 }
-async function renew(req,res){
-  const username=clean(req.body?.username,100);
-  if(!username)return res.status(400).json({success:false,message:"Username is required."});
-  try{
-    churnTenantId(req);
-    const customerResult=await db.query("SELECT * FROM customers WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
-    const pppoeResult=await db.query("SELECT * FROM pppoe_users WHERE LOWER(username)=LOWER($1) LIMIT 1",[username]);
-    const customer=customerResult.rows[0]||null, routerUser=pppoeResult.rows[0]||null;
-    if(!customer&&!routerUser)return res.status(404).json({success:false,message:"Customer not found."});
-    const currentExp=normalizeDate(customer?.expiration_date||routerUser?.expiry_date);
-    const packageProfileResult=customer?.package_name
-      ? await db.query("SELECT profile_name,duration_months FROM packages WHERE LOWER(plan_name)=LOWER($1) LIMIT 1",[customer.package_name])
-      : {rows:[]};
-    const newExpDate=nextBillingExpiryDate(currentExp,customer?.billing_cycle,customer?.billing_duration_days,packageProfileResult.rows[0]?.duration_months ?? 1);
-    const phone=clean(customer?.phone||routerUser?.phone||"",40),fullName=clean(customer?.full_name||"",200);
-    const comment=buildExpirationComment(fullName,phone,newExpDate,clean(customer?.remarks||"",1000));
-    const activeProfile=clean(packageProfileResult.rows[0]?.profile_name||customer?.profile||routerUser?.profile||"",100);
-    if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
-    await mikrotikService.updateSecret(username,{password:customer?.password||routerUser?.password||"",profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
-    await mikrotikService.kickActiveUser(username,SLOW_ROUTER_TIMEOUTS);
-    await db.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE LOWER(username)=LOWER($2)",[newExpDate,username]);
-    await db.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,username]);
-    const paidAmount=Number(customer?.monthly_bill||routerUser?.price||0);
-    const trxId="CASH-"+Date.now()+"-"+(customer?.id||username);
-    await db.query("INSERT INTO transactions(tenant_id,channel,trx_id,amount,status,matched_username,sender_phone,used,claim_flow) VALUES($5,'cash',$1,$2,'PAID',$3,$4,TRUE,'pppoe')",[trxId,paidAmount,username,phone,Number(customer?.tenant_id||req.tenantId)]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:customer?.tenant_id,customer,amount:paidAmount,paidAmount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:customer?.tenant_id,sourceId:"trx:"+trxId,amount:paidAmount,channel:"cash"}));})();
-    if(customer?.id){await recordChurn(req,{customerId:customer.id,username,oldStatus:customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(customer.id);}
-    await logAuditAction({customerId:customer?.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${paidAmount.toFixed(2)} via cash (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount:paidAmount,method:"cash",trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
-    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
-    const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:customer||null,transaction:{trx_id:trxId,channel:"cash",amount:paidAmount,status:"PAID",created_at:new Date()},event:"renewal",req});
-    const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-    const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"renewal",customer:customer||routerUser,to:customer?.whatsapp_phone||customer?.whatsapp||customer?.phone||customer?.mobile||customer?.account_phone||customer?.mobile_number||customer?.contact_no||routerUser?.whatsapp_phone||routerUser?.whatsapp||routerUser?.phone||routerUser?.mobile||routerUser?.account_phone||routerUser?.mobile_number||routerUser?.contact_no||phone,username,message:"Your "+companyName+" service renewal is complete. New expiry: "+newExpDate+"."+pdfSuffix,variables:{name:fullName||username,username,amount:paidAmount,gateway:"cash",trx_id:trxId,new_expiry_date:newExpDate}});notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] All Customer notification delivery failed:",JSON.stringify({username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] All Customer notification result:",JSON.stringify({username,results:result?.results||[]}));});
-    return res.json({success:true,username,newExpDate,message:`User ${username} renewed until ${newExpDate}`});
-  }catch(error){return errorResponse(res,error);}
+async function directRenew(req,res,byId) {
+  try {
+    const tenantId = churnTenantId(req);
+    if (require("../services/tenantContext").requireTenantId() !== tenantId) throw new Error("Invalid renewal tenant.");
+    const id = byId ? positiveId(req.tenantCustomer?.id ?? req.params.id) : null;
+    const username = byId ? null : clean(req.body?.username,100);
+    if (byId ? (!id || req.body?.amount == null) : !username)
+      return res.status(400).json({success:false,message:"Customer and billing details required."});
+    const method = byId ? clean(req.body.paymentMethod || req.body.method || "cash",20).toLowerCase() : "cash";
+    const result = await require("../services/directRenewal").record({
+      id, username, popIds:req.tenantScope?.global ? null : req.tenantScope?.popIds || [],
+      amount:byId ? req.body.amount : null, method, trxId:req.body?.trxId,
+      key:req.get?.("Idempotency-Key") ?? req.headers?.["idempotency-key"] ?? req.body?.idempotencyKey,
+      actor:req.session?.adminUser || req.user?.username || String(getAdminId(req))
+    });
+    const {customer,amount,trxId,newExpDate,provisioningPending,replayed} = result;
+    if (!replayed) {
+      try {
+        await recordChurn(req,{customerId:customer.id,username:customer.username,oldStatus:customer.status,newStatus:"active",reason:"payment"});
+        await stampWinbackReactivation(customer.id);
+        void require("../services/invoiceService").issueInvoiceSafe({tenantId,customer,amount,paidAmount:amount,sourceType:"transaction",sourceId:trxId});
+        const gl = require("../services/glService");
+        void gl.postSafely(gl.paymentEntry({tenantId,sourceId:"trx:"+trxId,amount,channel:method}));
+        void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:customer.id,paymentAmount:amount}).catch(()=>{});
+        await logAuditAction({customerId:customer.id,adminId:getAdminId(req),action:"RENEW",
+          details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
+        const invoices = require("../services/invoicePdfNotification");
+        const pdf = await invoices.sendInvoicePdfNotification({customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
+        const companyName = await require("../services/tenantBrand").getTenantCompanyName();
+        const message = byId ? "আপনার "+companyName+" সংযোগ নবায়ন সম্পন্ন হয়েছে। নতুন মেয়াদ: "+newExpDate+"। ধন্যবাদ।" :
+          "Your "+companyName+" service renewal is complete. New expiry: "+newExpDate+".";
+        const dispatch = require("../services/notificationDispatcher").dispatchNotification({
+          userType:"pppoe",event:"renewal",customer,username:customer.username,
+          to:customer.whatsapp_phone||customer.whatsapp||customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,
+          message:message+invoices.pdfLinkSuffix(pdf),
+          variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name,
+            package_name:customer.package_name,amount,gateway:method,trx_id:trxId,new_expiry_date:newExpDate,expiry_date:newExpDate}
+        });
+        dispatch.task.catch(()=>console.warn("[Renewal] Notification delivery failed",customer.id));
+      } catch { console.warn("[Renewal] Follow-up required for committed renewal",customer.id); }
+    }
+    return res.json({success:true,username:customer.username,newExpDate,trxId,amount,method,replayed,provisioningPending,
+      message:"Payment recorded. Renewed until "+newExpDate+(provisioningPending?". Router activation queued for retry.":".")});
+  } catch (error) { return errorResponse(res,error); }
 }
+async function renew(req,res){ return directRenew(req,res,false); }
 async function removeCustomer(req,res){
   // When the client provides a username, it is the authoritative identity.
   // Never resolve a numeric pppoe_users.id against customers.id: those sequences
@@ -2389,42 +2400,7 @@ async function unlockCustomerMac(req,res){
   }catch(error){return errorResponse(res,error);}
 }
 async function toggleCustomerStatus(req,res){try{churnTenantId(req);const companyName=await require("../services/tenantBrand").getTenantCompanyName();const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const suspend=Boolean(req.body?.suspend);if(!suspend&&payload.customer.expirationDate&&dateStatus(payload.customer.expirationDate)==="expired")return res.status(409).json({success:false,message:"Customer is expired. Renew the package before reactivating the line."});const row=(await db.query("SELECT * FROM customers WHERE id=$1 LIMIT 1",[payload.customer.id])).rows[0];const targetProfile=suspend?clean(process.env.EXPIRED_PROFILE_NAME||"EXPIRED-PROFILE",100):clean(row.profile,100);const comment=buildExpirationComment(row.full_name,row.phone,normalizeDate(row.expiration_date)||bangladeshToday(),row.remarks);const routerService=await getCustomerRouterService(row);await routerService.updateSecret(row.username,{password:row.password,profile:targetProfile,remoteAddress:row.remote_address,comment,disabled:suspend},SLOW_ROUTER_TIMEOUTS);await db.query("UPDATE customers SET status=$1::text,left_at=CASE WHEN $1::text='active' THEN NULL ELSE left_at END,left_reason=CASE WHEN $1::text='active' THEN NULL ELSE left_reason END,left_note=CASE WHEN $1::text='active' THEN NULL ELSE left_note END,fup_throttled=CASE WHEN $3::boolean THEN FALSE ELSE fup_throttled END,fup_throttled_at=CASE WHEN $3::boolean THEN NULL ELSE fup_throttled_at END,fup_active_profile=CASE WHEN $3::boolean THEN NULL ELSE fup_active_profile END,fup_warned_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warned_at END,fup_warn_only_sent_at=CASE WHEN $3::boolean THEN NULL ELSE fup_warn_only_sent_at END,fup_manual_forced=CASE WHEN $3::boolean THEN FALSE ELSE fup_manual_forced END,fup_cycle_bytes=CASE WHEN $3::boolean THEN 0 ELSE fup_cycle_bytes END,fup_cycle_start=CASE WHEN $3::boolean THEN NULL ELSE fup_cycle_start END,updated_at=NOW() WHERE id=$2",[suspend?"suspended":"active",row.id,!suspend]);await recordChurn(req,{customerId:row.id,username:row.username,oldStatus:row.status,newStatus:suspend?"suspended":"active",reason:suspend?"admin_suspend":"admin_reactivate"});if(!suspend)await stampWinbackReactivation(row.id);await db.query("UPDATE pppoe_users SET profile=$1,disabled=$2,status=$3,updated_at=NOW(),synced_at=NOW() WHERE LOWER(username)=LOWER($4)",[targetProfile,suspend,suspend?"suspended":"active",row.username]);if(suspend)await routerService.kickActiveUser(row.username,SLOW_ROUTER_TIMEOUTS);await logAuditAction({customerId:row.id,adminId:getAdminId(req),action:suspend?"SUSPEND":"REACTIVATE",details:{message:suspend?`Account suspended. Moved to ${targetProfile} profile in MikroTik`:`Account reactivated. Restored to ${row.profile} profile`,previousStatus:row.status,newStatus:suspend?"suspended":"active",previousProfile:row.profile,newProfile:targetProfile},ipAddress:getIpAddress(req)});if(suspend&&String(row.status||"").toLowerCase()!=="suspended")require("../services/notificationDispatcher").dispatchNotification({userType:"pppoe",event:"suspension",customer:row,username:row.username,to:row.whatsapp_phone||row.whatsapp||row.phone||row.mobile||row.account_phone||row.mobile_number||row.contact_no,message:"আপনার "+companyName+" ইন্টারনেট সংযোগ অ্যাডমিন কর্তৃক সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে সাপোর্টে যোগাযোগ করুন।",variables:{name:row.full_name||row.username,username:row.username,expiry_date:normalizeDate(row.expiration_date)||"",package:row.package_name||row.profile||""}});return res.json({success:true,suspended:suspend,profile:targetProfile,message:suspend?"Customer line suspended.":"Customer line reactivated."});}catch(error){return errorResponse(res,error);}}
-async function renewCustomerById(req,res){try{churnTenantId(req);const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);if(!payload)return res.status(404).json({success:false,message:"Customer not found."});const amount=Number(req.body?.amount),method=clean(req.body?.paymentMethod||req.body?.method||"cash",20).toLowerCase();let trxId=clean(req.body?.trxId,100);const price=Number(payload.package?.price||0);if(!Number.isFinite(amount)||Math.abs(amount-price)>0.009)return res.status(400).json({success:false,message:"Payment amount must exactly match the current package price of ৳"+price.toFixed(2)+"."});if(!["cash","bkash","nagad","rocket"].includes(method))return res.status(400).json({success:false,message:"Unsupported payment method."});if(method!=="cash"&&!trxId)return res.status(400).json({success:false,message:"Trx ID is required for mobile banking payments."});if(!trxId)trxId="CASH-"+Date.now()+"-"+payload.customer.id;const currentExp=normalizeDate(payload.customer.expirationDate),newExpDate=nextBillingExpiryDate(currentExp,payload.customer.billingCycle,payload.customer.billingDurationDays,payload.package?.durationMonths ?? 1);
-    // Always restore the configured package profile, never EXPIRED.
-    const activeProfile=clean(payload.package?.profileName||payload.customer.profile,100);
-    if(!activeProfile||activeProfile.toUpperCase()==="EXPIRED"||activeProfile.toUpperCase()==="EXPIRED-PROFILE")throw new Error("Customer package profile is missing or invalid.");
-    const comment=buildExpirationComment(payload.customer.name,payload.customer.phone,newExpDate,"Renewed via "+method);
-    const routerService=await getCustomerRouterService(payload.customer);
-    await db.withTransaction(async client=>{
-      const {rows:[locked]}=await client.query(
-        "SELECT static_ip,expiration_date FROM customers WHERE id=$1 AND tenant_id=$2 AND username=$3 FOR UPDATE",
-        [payload.customer.id,churnTenantId(req),payload.customer.username]);
-      if(!locked)throw new Error("Renewal customer unavailable.");
-      if(locked.expiration_date&&normalizeDate(locked.expiration_date)!==currentExp)throw new Error("Customer expiry changed. Refresh before renewing.");
-      await routerService.updateSecret(payload.customer.username,{password:payload.customer.password,profile:activeProfile,comment,disabled:false},SLOW_ROUTER_TIMEOUTS);
-      const staticIp=String(locked.static_ip||"").trim();
-      if(staticIp)await routerService.setSecretRemoteAddress(payload.customer.username,staticIp);
-      await routerService.kickActiveUser(payload.customer.username,SLOW_ROUTER_TIMEOUTS);
-      await client.query("UPDATE customers SET expiration_date=$1,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$1,provisioning_status='provisioned',left_at=NULL,left_reason=NULL,left_note=NULL,fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$2",[newExpDate,payload.customer.id]);
-      await client.query("UPDATE pppoe_users SET profile=$1,expiry_date=$2,status='active',disabled=FALSE,comment=$3,billing_status='paid',last_paid_at=NOW(),paid_until=$2,synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[activeProfile,newExpDate,comment,payload.customer.username]);
-    });
-    await recordChurn(req,{customerId:payload.customer.id,username:payload.customer.username,oldStatus:payload.customer.status,newStatus:"active",reason:"payment"});await stampWinbackReactivation(payload.customer.id);await db.query("INSERT INTO transactions(channel,trx_id,amount,status,matched_username,sender_phone,used) VALUES($1,$2,$3,'PAID',$4,$5,TRUE)",[method,trxId,amount,payload.customer.username,payload.customer.phone]);void require("../services/invoiceService").issueInvoiceSafe({tenantId:payload.customer.tenant_id,customer:payload.customer,amount,paidAmount:amount,sourceType:"transaction",sourceId:trxId});void (()=>{const gl=require("../services/glService");return gl.postSafely(gl.paymentEntry({tenantId:payload.customer.tenant_id,sourceId:"trx:"+trxId,amount,channel:method}));})();void require("../services/referralService").creditReferralBonusIfEligible({referredCustomerId:payload.customer.id,paymentAmount:amount}).catch(()=>{});await logAuditAction({customerId:payload.customer.id,adminId:getAdminId(req),action:"RENEW",details:{message:`Received ৳${amount.toFixed(2)} via ${method} (TrxID: ${trxId}). Extended validity to ${newExpDate}`,amount,method,trxId,newExpiration:newExpDate},ipAddress:getIpAddress(req)});
-    const notificationName=payload.customer.name||payload.customer.fullName||payload.customer.username;
-    const packageName=payload.package?.name||payload.package?.planName||payload.customer.packageName||payload.customer.profile||"";
-    const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer:payload.customer,transaction:{trx_id:trxId,channel:method,amount,status:"PAID",created_at:new Date()},event:"renewal",req});
-    const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-    const companyName=await require("../services/tenantBrand").getTenantCompanyName();
-    const notificationDispatch=require("../services/notificationDispatcher").dispatchNotification({
-      userType:"pppoe",
-      event:"renewal",
-      customer:payload.customer,
-      to:payload.customer.whatsapp_phone||payload.customer.whatsapp||payload.customer.phone||payload.customer.mobile||payload.customer.account_phone||payload.customer.mobile_number||payload.customer.contact_no,
-            username:payload.customer.username,
-      message:"আপনার "+companyName+" সংযোগ নবায়ন সম্পন্ন হয়েছে। নতুন মেয়াদ: "+newExpDate+"। ধন্যবাদ।"+pdfSuffix,
-      variables:{name:notificationName,username:payload.customer.username,package:packageName,package_name:packageName,amount,gateway:method,trx_id:trxId,new_expiry_date:newExpDate,expiry_date:newExpDate}
-    });
-    notificationDispatch.task.then(result=>{if(!result?.success)console.error("[Manual Renewal] Customer 360 notification delivery failed:",JSON.stringify({username:payload.customer.username,results:result?.results||[],error:result?.error||null}));else console.info("[Manual Renewal] Customer 360 notification result:",JSON.stringify({username:payload.customer.username,results:result?.results||[]}));});
-    return res.json({success:true,newExpDate,trxId,amount,method,message:"Payment recorded and customer renewed. Notification delivery is tracked separately."});}catch(error){return errorResponse(res,error);}}
+async function renewCustomerById(req,res){ return directRenew(req,res,true); }
 async function changeCustomerPackage(req,res){
   try{
     const payload=await resolveCustomer360(req.tenantCustomer?.id??req.params.id,req.tenantScope);

@@ -23,16 +23,23 @@ function validEmail(v) {
 // own subdomain) — never the global env var, and never "" for a tenant just
 // because the caller has no request (billing cron / PGW). Runs inside the
 // customer's tenant context so every settings read is that tenant's.
+function invoiceTenant({tenantId,customer,req}) {
+  const context = require("./tenantContext");
+  const store = context.getTenantStore();
+  if (store?.unscoped) return null;
+  const ids = [tenantId,customer?.tenant_id,req?.tenantId,req?.tenant?.id,store?.tenantId]
+    .filter(value => value != null).map(context.parseValidTenantId);
+  return ids[0] && ids.every(value => value === ids[0]) ? ids[0] : null;
+}
+
 async function prepareInvoicePdfLinks({ customer, transaction, req, tenantId } = {}) {
   const out = { pdfLink: "", selfCareLink: "" };
   try {
     if (!customer || !customer.id) return out;
     const tenantContext = require("./tenantContext");
     const publicInvoiceLink = require("./publicInvoiceLink");
-    const tid = Number(
-      tenantId || customer.tenant_id || req?.tenantId || req?.tenant?.id
-        || tenantContext.getTenantId() || 1
-    );
+    const tid = invoiceTenant({tenantId,customer,req});
+    if (!tid) return out;
     const txId = transaction && transaction.trx_id ? String(transaction.trx_id) : "";
     const build = async () => ({
       pdfLink: await publicInvoiceLink.buildInvoicePdfLink({
@@ -40,9 +47,7 @@ async function prepareInvoicePdfLinks({ customer, transaction, req, tenantId } =
       }),
       selfCareLink: await publicInvoiceLink.buildSelfCareLink({ req })
     });
-    const built = Number.isSafeInteger(tid) && tid >= 1
-      ? await tenantContext.runWithTenant(tid, build)
-      : await build();
+    const built = await tenantContext.runWithTenant(tid, build);
     out.pdfLink = built.pdfLink;
     out.selfCareLink = built.selfCareLink;
   } catch (_) {
@@ -115,8 +120,11 @@ async function emailInvoicePdf({ customer, transaction, event = "invoice_pdf" } 
 // WhatsApp / SMS message text. Async: the links resolve against the
 // customer's tenant, so callers must await it before composing the message.
 async function sendInvoicePdfNotification({ customer, transaction, event, req, tenantId } = {}) {
-  const links = await prepareInvoicePdfLinks({ customer, transaction, req, tenantId });
-  emailInvoicePdf({ customer, transaction, event }).catch(() => {});
+  const tid = invoiceTenant({tenantId,customer,req});
+  if (!tid || !customer) return {pdfLink:"",selfCareLink:""};
+  const links = await prepareInvoicePdfLinks({ customer, transaction, req, tenantId:tid });
+  require("./tenantContext").runWithTenant(tid, () =>
+    emailInvoicePdf({ customer:{...customer,tenant_id:tid}, transaction, event })).catch(() => {});
   return links;
 }
 

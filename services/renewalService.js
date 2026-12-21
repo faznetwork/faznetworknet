@@ -77,11 +77,13 @@ async function calculateExpiry(options) {
   return cycleExpiry(options.currentExpiryDate, options, options.now);
 }
 
+const SLOW_ROUTER_TIMEOUTS = Object.freeze({operationTimeoutMs:30000,handshakeTimeoutMs:30000});
+
 async function applyRouterRenewal(mikrotikService, username, { password, profile, comment, disabled = false, staticIp, onMutation = () => {} }) {
   const stages = { profile: false, staticIp: false, kick: false };
   let stage = "profile";
   try {
-    await mikrotikService.updateSecret(username, { password, profile, comment, disabled });
+    await mikrotikService.updateSecret(username, { password, profile, comment, disabled }, SLOW_ROUTER_TIMEOUTS);
     stages.profile = true;
     onMutation();
     stage = "staticIp";
@@ -93,7 +95,7 @@ async function applyRouterRenewal(mikrotikService, username, { password, profile
     if (ip) await mikrotikService.setSecretRemoteAddress(username, ip);
     stages.staticIp = true;
     stage = "kick";
-    await mikrotikService.kickActiveUser(username);
+    await mikrotikService.kickActiveUser(username, SLOW_ROUTER_TIMEOUTS);
     stages.kick = true;
   } catch (error) {
     throw Object.assign(error, { stage, stages });
