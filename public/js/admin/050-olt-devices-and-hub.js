@@ -561,6 +561,18 @@
             return {devices,inventories};
         }
 
+        function oltCustomerProfileLink(customer, inlineUsername) {
+            const url = customer360ProfileUrl(customer.id, customer.username);
+            const name = escapeHtml(customer.fullName || customer.username || customer.id || 'Customer');
+            if (!url) return name;
+            const username = escapeHtml(customer.username || '');
+            const link = '<a href="' + url + '" class="fw-semibold text-decoration-none">' + name;
+            if (!username) return link + '</a>';
+            return inlineUsername
+                ? link + ' <span class="text-muted small font-monospace">(' + username + ')</span></a>'
+                : link + '</a><div class="small text-muted font-monospace">' + username + '</div>';
+        }
+
         async function renderOntInformationView(dynamic){
             const esc=escapeHtml;
             dynamic.innerHTML='<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading live ONU / ONT optical inventory…</div></section>';
@@ -676,7 +688,7 @@
                     const st=String(o.status||'unknown').toLowerCase();
                     const stCls=st==='online'?'text-bg-success':(st==='los'||st==='offline'||st==='power_off')?'text-bg-danger':'text-bg-secondary';
                     const custHtml=o.customer
-                        ?'<a href="/admin/customers/'+encodeURIComponent(o.customer.id||o.customer.username)+'" class="fw-semibold text-decoration-none">'+esc(o.customer.fullName||o.customer.username)+'</a><div class="small text-muted font-monospace">'+esc(o.customer.username)+'</div>'
+                        ?oltCustomerProfileLink(o.customer, false)
                         :'<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-bind-toggle="'+key+'">Bind</button>';
                     const rxText=o.rxPowerDbm!=null?Number(o.rxPowerDbm).toFixed(1)+' dBm':'—';
                     const txText=o.txPowerDbm!=null?Number(o.txPowerDbm).toFixed(1)+' dBm':'—';
@@ -743,7 +755,7 @@
                 const h=classify(o.rxPowerDbm,o.status);
                 const rxText=o.rxPowerDbm!=null?Number(o.rxPowerDbm).toFixed(1)+' dBm':'No OPM';
                 const cust=o.customer
-                    ?'<a href="/admin/customers/'+encodeURIComponent(o.customer.id||o.customer.username)+'" class="fw-semibold text-decoration-none">'+esc(o.customer.fullName||o.customer.username)+' <span class="text-muted small font-monospace">('+esc(o.customer.username)+')</span></a>'
+                    ?oltCustomerProfileLink(o.customer, true)
                     :'<span class="text-muted small">Unbound ONU</span>';
                 return '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 border-bottom bg-white">'
                     +'<div class="d-flex align-items-center gap-2 flex-wrap">'

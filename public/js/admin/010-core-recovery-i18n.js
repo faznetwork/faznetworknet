@@ -117,12 +117,18 @@
             document.body.style.pointerEvents = 'auto';
         }
 
-        window.navigateToCustomerProfile = function(customerId){
-            const id=String(customerId||'').trim();
-            if(!id)return;
+        function customer360ProfileUrl(customerId, username) {
+            const id = typeof customerId === 'string' ? customerId.trim()
+                : Number.isSafeInteger(customerId) ? String(customerId) : '';
+            if (/^[1-9][0-9]*$/.test(id)) return '/admin/customers/' + encodeURIComponent(id);
+            const name = typeof username === 'string' || Number.isSafeInteger(username) ? String(username).trim() : '';
+            return name ? '/admin/customers/' + encodeURIComponent(name) + '?by=username' : '';
+        }
+
+        window.navigateToCustomerProfile = function(customerId, username){
+            const target = customer360ProfileUrl(customerId, username);
+            if (!target || window.location.pathname + window.location.search === target) return;
             purgeStuckBackdrops();
-            const target='/admin/customers/'+encodeURIComponent(id);
-            if(window.location.pathname===target)return;
             // Normal navigation (never replace): browser Back must return to
             // the originating list, with return state saved first.
             if(window.FazAdminReturn)window.FazAdminReturn.saveCurrent();
