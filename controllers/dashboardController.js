@@ -127,6 +127,8 @@ exports.businessOverview=async(req,res)=>{
   res.set("Cache-Control","private, max-age=30, stale-while-revalidate=60");
   const isStaff=String(req?.user?.role||"").trim().toLowerCase()==="staff";
   try{
+    // Never use the default tenant for an unscoped customer aggregate.
+    const tenantId = tenantContext.getTenantStore() ? tenantContext.requireTenantId() : null;
     const [financial,customers,hotspot,infrastructure,operations]=await Promise.all([
       isStaff?Promise.resolve({rows:[{}]}):db.query(`WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),
         paid AS (SELECT COALESCE(SUM(t.amount),0)::numeric(14,2) AS total_income,
@@ -139,8 +141,12 @@ exports.businessOverview=async(req,res)=>{
         SELECT paid.*,due.* FROM paid CROSS JOIN due`),
       db.query(`SELECT COUNT(*)::int AS total_pppoe,
         COUNT(*) FILTER (WHERE status='active')::int AS active_pppoe,
-        COUNT(*) FILTER (WHERE status='active' AND expiration_date IS NOT NULL AND expiration_date::date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date)::int AS active_pppoe_current
-        FROM customers`),
+        COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'active'))='active' AND expiration_date::date > clock.today)::int AS active_pppoe_current,
+        COUNT(*) FILTER (WHERE expiration_date::date > clock.today + 3)::int AS paid_count,
+        COUNT(*) FILTER (WHERE expiration_date IS NULL OR expiration_date::date BETWEEN clock.today + 1 AND clock.today + 3)::int AS due_unpaid_count,
+        COUNT(*) FILTER (WHERE expiration_date::date <= clock.today)::int AS expired_count
+        FROM customers CROSS JOIN (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today) clock
+        WHERE customers.tenant_id = $1 AND LOWER(COALESCE(status, 'active')) NOT IN ('left', 'deleted', 'archived')`,[tenantId]),
       db.query(`SELECT COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_hotspot,
         COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','unused'))::int AS total_hotspot FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`),
       isStaff?db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops`):db.query(`SELECT (SELECT COUNT(*)::int FROM pops WHERE status='active' AND reseller_id IS NOT NULL) AS active_pops,
@@ -156,6 +162,10 @@ exports.businessOverview=async(req,res)=>{
       success:true,
       generatedAt:new Date().toISOString(),
       financial:isStaff?{totalIncome:null,weeklyIncome:null,monthlyIncome:null,yearlyIncome:null,todayCollection:null,outstandingDue:null,dueAccounts:null,redacted:true}:{totalIncome:Number(f.total_income||0),weeklyIncome:Number(f.weekly_income||0),monthlyIncome:Number(f.monthly_income||0),yearlyIncome:Number(f.yearly_income||0),todayCollection:Number(f.today_collection||0),outstandingDue:Number(f.outstanding_due||0),dueAccounts:Number(f.due_accounts||0)},
+      customerStatus:{
+        active:Number(c.active_pppoe_current||0), paid:Number(c.paid_count||0),
+        dueUnpaid:Number(c.due_unpaid_count||0), expired:Number(c.expired_count||0)
+      },
       customers:{activePppoe:Number(c.active_pppoe_current||0),totalPppoe:Number(c.total_pppoe||0),activeHotspot:Number(h.active_hotspot||0),totalHotspot:Number(h.total_hotspot||0)},
       infrastructure:isStaff?{activePops:Number(i.active_pops||0),activeResellers:null,activeStaff:null}:{activePops:Number(i.active_pops||0),activeResellers:Number(i.active_resellers||0),activeStaff:Number(i.active_staff||0)},
       operations:{expiringSoon:Number(o.expiring_soon||0)+Number(o.expiring_hotspot||0),openTickets:Number(o.open_tickets||0)},
