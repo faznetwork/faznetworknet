@@ -1,0 +1,60 @@
+/* Dashboard Phase 2 OLT-NOC */
+#view-main-dashboard{width:100%;max-width:none;background:#ebeeea}
+#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;box-shadow:none;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] #view-main-dashboard{background:#0f172a}
+html[data-theme="dark"] #view-main-dashboard .business-kpi,html[data-theme="dark"] #view-main-dashboard .noc-kpi,html[data-theme="dark"] #view-main-dashboard .dashboard-kpi-card{background:#1e293b;border-color:#334155}
+#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#ffffff;border:1px solid #dbe3df;color:#0f172a}
+#view-main-dashboard .business-kpi *{color:#0f172a}
+#view-main-dashboard .business-kpi-label{color:#475569}
+#view-main-dashboard .business-kpi:hover{background:#ffffff;border-color:#a8a29e;box-shadow:0 4px 14px rgba(15,23,42,.08)}
+html[data-theme="dark"] #view-main-dashboard .business-kpi,html[data-theme="dark"] #view-main-dashboard .noc-kpi,html[data-theme="dark"] #view-main-dashboard .dashboard-kpi-card{background:#1e293b;border-color:#334155;color:#fafaf9}
+html[data-theme="dark"] #view-main-dashboard .business-kpi *{color:#fafaf9}
+/* Dashboard vibrant OLT-NOC */
+#view-main-dashboard{background:#ebeeea}
+#view-main-dashboard .business-overview{background:transparent;border:none;box-shadow:none;padding:0}
+#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#ffffff;border:1px solid #d8e0dc;border-top:3px solid #059669;border-radius:14px;box-shadow:0 2px 10px rgba(15,23,42,.05);padding:16px 18px;color:#0f172a;transition:transform .15s,box-shadow .15s}
+#view-main-dashboard .business-kpi:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(15,23,42,.09);background:#ffffff}
+#view-main-dashboard .business-kpi-icon{width:36px;height:36px;border-radius:10px;background:#ecfdf5;color:#047857;border:none}
+#view-main-dashboard .business-kpi-label{color:#64748b;text-transform:uppercase;font-size:11px}
+html[data-theme="dark"] #view-main-dashboard{background:#0f172a}
+html[data-theme="dark"] #view-main-dashboard .business-kpi{background:#1e293b;border-color:#334155;color:#fafaf9}
+html[data-theme="dark"] #view-main-dashboard .business-kpi *{color:#fafaf9}
+/* Main dashboard KPI cards: mirrors OLT card design (olt-monitor.js card bg-white border rounded-3 shadow-sm,
+   subtle rounded-pill badges, btn-sm pills) + OLT-NOC .noc-kpi:before semantic accent bar. */
+#view-main-dashboard{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:clamp(12px,1.6vw,20px);border-radius:16px;overflow-x:clip}
+#view-main-dashboard .business-overview{box-sizing:border-box;width:100%;max-width:100%;margin:0 0 24px;padding:0}
+#view-main-dashboard #businessOverviewGrid{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:0;gap:14px}
+#view-main-dashboard #businessOverviewGrid .business-kpi{--tone:#0d6efd;--tone-subtle:#cfe2ff;--tone-border:#9ec5fe;--tone-text:#0a58ca;--tone-ink:#052c65;position:relative;box-sizing:border-box;min-width:0;padding:16px 16px 16px 20px;background:#fff;background-color:#fff;border:1px solid #dee2e6;border-top:1px solid #dee2e6;border-radius:.5rem;box-shadow:0 .125rem .25rem rgba(0,0,0,.075);color:#212529;overflow:hidden;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+#view-main-dashboard #businessOverviewGrid .business-kpi::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--tone)}
+#view-main-dashboard #businessOverviewGrid .business-kpi:hover,#view-main-dashboard #businessOverviewGrid .business-kpi:focus-visible{background:#fff!important;background-color:#fff!important;border-color:var(--tone-border);transform:translateY(-2px);box-shadow:0 .5rem 1rem rgba(0,0,0,.12)}
+#view-main-dashboard #businessOverviewGrid .business-kpi-label{color:#6c757d;font-family:var(--font-ui);font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+#view-main-dashboard #businessOverviewGrid .business-kpi-icon{width:36px;height:36px;flex:0 0 36px;border-radius:10px;border:1px solid var(--tone-border);background:var(--tone-subtle);background-color:var(--tone-subtle);color:var(--tone-text);font-size:1rem}
+#view-main-dashboard #businessOverviewGrid .business-kpi-icon i{color:var(--tone-text)}
+#view-main-dashboard #businessOverviewGrid .business-kpi-value{color:var(--tone-text);font-family:var(--font-ui);font-size:clamp(1.35rem,1.9vw,1.6rem);font-weight:700;letter-spacing:-.02em}
+#view-main-dashboard #businessOverviewGrid .business-kpi-badge{display:inline-flex;align-items:center;padding:.3em .7em;border:1px solid var(--tone-border);border-radius:999px;background:var(--tone-subtle);background-color:var(--tone-subtle);color:var(--tone-ink);font-size:.72rem;font-weight:600;line-height:1.35}
+#view-main-dashboard #businessOverviewGrid .business-kpi-badge+.business-kpi-badge{margin-top:6px}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button{display:inline-flex;align-items:center;gap:6px;padding:.25rem .75rem;border:1px solid #a3cfbb;border-radius:999px;background:#d1e7dd;color:#0a3622;font:600 .75rem/1.4 var(--font-ui);text-decoration:none;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button:hover{background:#198754;border-color:#198754;color:#fff}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button+button{border-color:#f1aeb5;background:#f8d7da;color:#58151c}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button+button:hover{background:#dc3545;border-color:#dc3545;color:#fff}
+#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button:focus-visible{outline:3px solid var(--tone-border);outline-offset:2px}
+#view-main-dashboard #businessOverviewGrid .olt-tone-blue{--tone:#0d6efd;--tone-subtle:#cfe2ff;--tone-border:#9ec5fe;--tone-text:#0a58ca;--tone-ink:#052c65}
+#view-main-dashboard #businessOverviewGrid .olt-tone-green{--tone:#198754;--tone-subtle:#d1e7dd;--tone-border:#a3cfbb;--tone-text:#146c43;--tone-ink:#0a3622}
+#view-main-dashboard #businessOverviewGrid .olt-tone-teal{--tone:#14b8a6;--tone-subtle:#ccfbf1;--tone-border:#99f6e4;--tone-text:#0f766e;--tone-ink:#134e4a}
+#view-main-dashboard #businessOverviewGrid .olt-tone-red{--tone:#dc3545;--tone-subtle:#f8d7da;--tone-border:#f1aeb5;--tone-text:#b02a37;--tone-ink:#58151c}
+#view-main-dashboard #businessOverviewGrid .olt-tone-purple{--tone:#8b5cf6;--tone-subtle:#ede9fe;--tone-border:#c4b5fd;--tone-text:#6d28d9;--tone-ink:#4c1d95}
+#view-main-dashboard #businessOverviewGrid .olt-tone-sky{--tone:#0ea5e9;--tone-subtle:#e0f2fe;--tone-border:#7dd3fc;--tone-text:#0369a1;--tone-ink:#0c4a6e}
+#view-main-dashboard #businessOverviewGrid .olt-tone-orange{--tone:#fd7e14;--tone-subtle:#ffe5d0;--tone-border:#fecba1;--tone-text:#c2410c;--tone-ink:#6a3005}
+#view-main-dashboard #businessOverviewGrid .olt-tone-pink{--tone:#d63384;--tone-subtle:#f7d6e6;--tone-border:#efadce;--tone-text:#ab296a;--tone-ink:#561435}
+#view-main-dashboard #businessOverviewGrid .olt-tone-slate{--tone:#6c757d;--tone-subtle:#e2e3e5;--tone-border:#c4c8cb;--tone-text:#495057;--tone-ink:#2b2f32}
+#view-main-dashboard #businessOverviewGrid .olt-tone-amber{--tone:#f59e0b;--tone-subtle:#fff3cd;--tone-border:#ffe69c;--tone-text:#997404;--tone-ink:#664d03}
+#view-main-dashboard #businessOverviewGrid .olt-tone-indigo{--tone:#6366f1;--tone-subtle:#e0e7ff;--tone-border:#a5b4fc;--tone-text:#4338ca;--tone-ink:#312e81}
+html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi,html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi:hover{background:#1e293b!important;background-color:#1e293b!important;border-color:#334155;box-shadow:0 .125rem .25rem rgba(0,0,0,.35)}
+html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-label{color:#d6d3d1}
+html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-value{color:#fafaf9}
+html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-icon,html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-icon i{background:color-mix(in srgb,var(--tone) 20%,transparent);border-color:color-mix(in srgb,var(--tone) 50%,transparent);color:#fafaf9}
+html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-badge{background:color-mix(in srgb,var(--tone) 18%,transparent);border-color:color-mix(in srgb,var(--tone) 45%,transparent);color:#f5f5f4}
+@media(max-width:767.98px){#view-main-dashboard{padding:10px;border-radius:12px}#view-main-dashboard #businessOverviewGrid{gap:10px}#view-main-dashboard #businessOverviewGrid .business-kpi{padding:13px 13px 13px 17px}}
+@media(prefers-reduced-motion:reduce){#view-main-dashboard #businessOverviewGrid .business-kpi{transition:none}#view-main-dashboard #businessOverviewGrid .business-kpi:hover{transform:none}}

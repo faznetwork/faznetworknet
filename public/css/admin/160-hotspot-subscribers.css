@@ -1,0 +1,92 @@
+/* Professional Hotspot subscriber card rows and profile modal */
+
+.hotspot-all-users-view .hotspot-desktop-table-wrap{overflow-x:auto;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
+.hotspot-all-users-view .hotspot-live-table{width:100%;min-width:1040px;border-collapse:separate!important;border-spacing:0 8px!important;margin:0;padding:0 8px 8px;background:#ebeeea}
+.hotspot-all-users-view .hotspot-live-table thead th{background:#0f172a!important;color:#f5f5f4!important;border:0!important;padding:14px 13px!important;font-size:12px!important;font-weight:700!important;letter-spacing:.6px!important;text-transform:uppercase;white-space:nowrap}
+.hotspot-all-users-view .hotspot-live-table thead th:first-child{border-radius:8px 0 0 8px}.hotspot-all-users-view .hotspot-live-table thead th:last-child{border-radius:0 8px 8px 0}
+.hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]{background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.02);outline:1px solid #e5e7eb;outline-offset:-1px;transition:transform .18s ease,box-shadow .18s ease,outline-color .18s ease}
+.hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]:hover{outline-color:#10b981;box-shadow:0 5px 14px rgba(16,185,129,.1);transform:translateY(-1px)}
+.hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]>td{background:#fff!important;border:0!important;padding:14px 12px!important;vertical-align:middle;color:#334155;font-size:12px}
+.hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]>td:first-child{border-radius:10px 0 0 10px}.hotspot-all-users-view .hotspot-live-table tbody tr[data-hotspot-row]>td:last-child{border-radius:0 10px 10px 0}
+.hotspot-all-users-view .hotspot-serial-pill{display:inline-flex;min-width:30px;height:30px;align-items:center;justify-content:center;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5;color:#334155;font:700 12px/1 ui-monospace,monospace}
+.hotspot-all-users-view .hotspot-identity-cell strong{color:#0f172a;font-size:14px;line-height:1.4}.hotspot-all-users-view .hotspot-phone{display:block;margin-top:4px;color:#334155;font-weight:600;font-size:12px}
+.hotspot-all-users-view .hotspot-mac-pill{display:inline-flex;max-width:190px;margin-top:5px;padding:4px 7px;border:1px solid #e5e7eb;border-radius:6px;background:#f5f5f4;color:#57534e;font:500 11px/1.25 ui-monospace,monospace;overflow-wrap:anywhere}
+.hotspot-all-users-view .hotspot-package-badge{display:inline-flex;align-items:center;padding:6px 9px;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5;color:#334155;font-size:11px;font-weight:800;white-space:normal}
+.hotspot-all-users-view .hotspot-package-badge.pkg-30{background:#eef2ff;color:#4338ca;border-color:#c7d2fe}.hotspot-all-users-view .hotspot-package-badge.pkg-15{background:#f0fdfa;color:#0f766e;border-color:#99f6e4}.hotspot-all-users-view .hotspot-package-badge.pkg-7{background:#fffbeb;color:#b45309;border-color:#fde68a}.hotspot-all-users-view .hotspot-package-badge.pkg-1{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.hotspot-all-users-view .hotspot-desktop-status-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid #a7f3d0;border-radius:999px;background:#ecfdf5;color:#059669!important;font-size:11px;font-weight:800}
+.hotspot-all-users-view tr[data-status="offline"] .hotspot-desktop-status-badge,.hotspot-all-users-view tr[data-status="expired"] .hotspot-desktop-status-badge{background:#f6f7f5;border-color:#e5e7eb;color:#64748b!important}
+.hotspot-all-users-view .hotspot-ip{display:block;color:#0f172a;font:600 12px/1.4 ui-monospace,monospace}.hotspot-all-users-view .hotspot-uptime{display:block;margin-top:4px;color:#64748b;font-size:11px}
+.hotspot-all-users-view .hotspot-exact-expiry{display:inline-block;color:#334155;font:600 11px/1.45 ui-monospace,monospace;white-space:nowrap}
+.hotspot-all-users-view .hotspot-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px}.hotspot-all-users-view .hotspot-row-actions .btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;min-width:34px;padding:0;border-radius:9px;background:#fff!important;box-shadow:0 1px 2px rgba(15,23,42,.05);transition:transform .15s ease,box-shadow .15s ease}
+.hotspot-all-users-view .hotspot-row-actions .btn:hover{transform:translateY(-1px);box-shadow:0 4px 10px rgba(15,23,42,.1)}
+.hotspot-all-users-view .hotspot-row-actions .btn[aria-label="View Details"]{color:#0284c7!important;border-color:#bae6fd!important;background:#f0f9ff!important}.hotspot-all-users-view .hotspot-row-actions .btn[aria-label="Edit Profile"]{color:#d97706!important;border-color:#fde68a!important;background:#fffbeb!important}.hotspot-all-users-view .hotspot-row-actions .btn[aria-label="Renew Package"]{color:#059669!important;border-color:#a7f3d0!important;background:#ecfdf5!important}.hotspot-all-users-view .hotspot-row-actions .btn[aria-label="Delete User"]{color:#dc2626!important;border-color:#fecaca!important;background:#fef2f2!important}
+.hotspot-all-users-view .hotspot-mobile-user-card{border:1px solid #e5e7eb;border-radius:14px;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.02);padding:14px;margin-bottom:10px;transition:border-color .18s ease,box-shadow .18s ease}.hotspot-all-users-view .hotspot-mobile-user-card:hover{border-color:#10b981;box-shadow:0 5px 14px rgba(16,185,129,.1)}
+.hotspot-all-users-view .hotspot-mobile-card-top{padding-bottom:10px;border-bottom:1px solid #f5f5f4}.hotspot-all-users-view .hotspot-mobile-identity>strong{display:block;color:#0f172a;font-size:14px;margin:5px 0}.hotspot-all-users-view .hotspot-mobile-identity .small{display:block;color:#334155!important;font-weight:600;overflow-wrap:anywhere}
+.hotspot-all-users-view .hotspot-mobile-card-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:11px 0;color:#57534e;font-size:11px;overflow-wrap:anywhere}.hotspot-all-users-view .hotspot-mobile-action-dock{border-top:1px solid #f5f5f4;padding-top:10px}.hotspot-all-users-view .hotspot-mobile-action-dock .hotspot-row-actions{justify-content:flex-start}
+@media(max-width:767.98px){.hotspot-all-users-view .hotspot-mobile-user-card{padding:12px}.hotspot-all-users-view .hotspot-mobile-card-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hotspot-all-users-view .hotspot-row-actions{gap:8px}.hotspot-all-users-view .hotspot-row-actions .btn{width:38px;height:38px;min-width:38px}}
+@media(prefers-reduced-motion:reduce){.hotspot-all-users-view *{transition:none!important}}
+
+.hotspot-profile-edit-modal .modal-dialog{max-width:680px}.hotspot-profile-edit-modal .modal-content{border:1px solid #dbe5e1;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(15,23,42,.24)}
+.hotspot-profile-edit-modal .modal-header{padding:18px 22px;background:#0f172a;color:#f6f7f5;border-bottom:1px solid #1e293b}
+.hotspot-profile-edit-modal .modal-header .modal-title{font-size:17px;font-weight:800;letter-spacing:-.02em}
+.hotspot-profile-edit-modal .modal-header .btn-close{filter:invert(1) grayscale(1);opacity:.85}
+.hotspot-profile-edit-modal .modal-body{padding:22px;background:#fff}.hotspot-profile-edit-modal .modal-body .alert{border-radius:10px;background:#f6f7f5;color:#57534e;font-size:12px}
+.hotspot-profile-edit-modal .modal-body .form-control,.hotspot-profile-edit-modal .modal-body .form-select{min-height:42px;border-radius:9px;border-color:#e5e7eb}
+.hotspot-profile-edit-modal .modal-body textarea.form-control{min-height:88px}
+.hotspot-profile-edit-modal .modal-footer{padding:14px 22px;background:#f6f7f5;border-top:1px solid #e5e7eb;gap:8px}
+.hotspot-profile-edit-modal .modal-footer .btn{min-height:40px;border-radius:9px;font-weight:700;padding:8px 16px}
+.hotspot-profile-edit-modal .modal-footer .btn-secondary{background:#f5f5f4;border-color:#e5e7eb;color:#334155}
+.hotspot-profile-edit-modal .modal-footer .btn-success{background:#059669;border-color:#059669}
+@media(max-width:575.98px){.hotspot-profile-edit-modal .modal-dialog{margin:10px}.hotspot-profile-edit-modal .modal-body{padding:16px}.hotspot-profile-edit-modal .modal-header,.hotspot-profile-edit-modal .modal-footer{padding:14px 16px}}
+
+.hotspot-all-users-view .hotspot-validity-remaining{display:block;margin-top:4px;color:#059669;font-size:10px;font-weight:800}.hotspot-all-users-view .hotspot-validity-remaining.is-expired{color:#dc2626}
+
+/* All Hotspot Users — high-contrast table, distinct rows, responsive icon actions */
+.hotspot-all-users-view .hotspot-desktop-table-wrap{border:1px solid #e5e7eb!important;border-radius:12px!important;overflow-x:auto;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.06)}
+.hotspot-all-users-view .hotspot-live-table{border-collapse:separate!important;border-spacing:0 8px!important;background:#ebeeea!important;padding:0 8px 8px!important}
+.hotspot-all-users-view .hotspot-table-header th{background:#0f172a!important;color:#f6f7f5!important;font-size:11px!important;font-weight:700!important;text-transform:uppercase!important;letter-spacing:.8px!important;padding:14px 16px!important;border:0!important;border-bottom:2px solid #334155!important;white-space:nowrap}
+.hotspot-all-users-view .hotspot-table-header th:first-child{border-radius:8px 0 0 8px}.hotspot-all-users-view .hotspot-table-header th:last-child{border-radius:0 8px 8px 0}
+.hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row{background:#fff!important;box-shadow:0 2px 8px rgba(15,23,42,.045)!important;outline:1px solid #e5e7eb;outline-offset:-1px;transition:all .2s cubic-bezier(.4,0,.2,1)}
+.hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row:hover{background:#f6f7f5!important;box-shadow:0 4px 12px rgba(15,23,42,.08)!important;outline-color:#e5e7eb;transform:translateY(-1px)}
+.hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row>td{padding:14px 16px!important;vertical-align:middle!important;background:transparent!important;border:0!important;color:#334155}
+.hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row>td:first-child{border-radius:10px 0 0 10px}.hotspot-all-users-view .hotspot-live-table tbody tr.hotspot-user-row>td:last-child{border-radius:0 10px 10px 0}
+.hotspot-all-users-view .hotspot-serial-pill{width:28px;height:28px;min-width:28px;padding:0;border:0;background:#f5f5f4;color:#334155;font-size:12px}
+.hotspot-all-users-view .hotspot-identity-cell strong{font-size:14px;color:#0f172a}.hotspot-all-users-view .hotspot-identity-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}.hotspot-all-users-view .hotspot-phone{display:inline-block;margin:0;color:#2563eb;font-size:12px;font-weight:600}
+.hotspot-all-users-view .hotspot-mac-pill{display:inline-flex;margin:0;max-width:190px;padding:4px 7px;background:#f5f5f4;color:#57534e;border:1px solid #e5e7eb;font-size:11px;overflow-wrap:anywhere}
+.hotspot-all-users-view .hotspot-package-badge{font-size:11px;line-height:1.35;font-weight:800}
+.hotspot-all-users-view .hotspot-desktop-status-badge{gap:7px;font-size:11px;padding:6px 9px;border:1px solid #a7f3d0!important;background:#ecfdf5!important;color:#047857!important}
+.hotspot-all-users-view .hotspot-desktop-status-badge.is-offline{border-color:#e5e7eb!important;background:#f5f5f4!important;color:#64748b!important}
+.hotspot-all-users-view .hotspot-desktop-status-badge.is-expired{border-color:#fecaca!important;background:#fef2f2!important;color:#b91c1c!important}
+.hotspot-all-users-view .hotspot-status-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.14),0 0 8px rgba(16,185,129,.5)}
+.hotspot-all-users-view .hotspot-desktop-status-badge.is-offline .hotspot-status-dot{background:#a8a29e;box-shadow:none}
+.hotspot-all-users-view .hotspot-desktop-status-badge.is-expired .hotspot-status-dot{background:#ef4444;box-shadow:none}
+.hotspot-all-users-view .hotspot-exact-expiry{font-size:11px;white-space:nowrap}
+.hotspot-all-users-view .hotspot-validity-remaining{display:inline-flex;width:max-content;max-width:100%;align-items:center;margin-top:5px;padding:4px 7px;border:1px solid #a7f3d0;border-radius:999px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:800;line-height:1.2}
+.hotspot-all-users-view .hotspot-validity-remaining.is-good{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+.hotspot-all-users-view .hotspot-validity-remaining.is-warning{background:#fffbeb;border-color:#fde68a;color:#b45309}
+.hotspot-all-users-view .hotspot-validity-remaining.is-danger,.hotspot-all-users-view .hotspot-validity-remaining.is-expired{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+.hotspot-all-users-view .hotspot-validity-remaining.is-neutral{background:#f5f5f4;border-color:#e5e7eb;color:#64748b}
+.hotspot-all-users-view .actions-cell-wrapper{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;white-space:nowrap!important;flex-wrap:nowrap}
+.hotspot-all-users-view .btn-hotspot-action{box-sizing:border-box;width:34px!important;height:34px!important;min-width:34px!important;flex:0 0 34px;padding:0!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;border-radius:8px!important;transition:transform .2s ease,filter .2s ease!important;text-decoration:none!important;border:1px solid transparent!important;font-size:14px;line-height:1}
+.hotspot-all-users-view .btn-action-view{background:#e0f2fe!important;color:#0284c7!important;border-color:#bae6fd!important}
+.hotspot-all-users-view .btn-action-renew{background:#dcfce7!important;color:#15803d!important;border-color:#bbf7d0!important}
+.hotspot-all-users-view .btn-action-edit{background:#fef3c7!important;color:#b45309!important;border-color:#fde68a!important}
+.hotspot-all-users-view .btn-action-delete{background:#fee2e2!important;color:#b91c1c!important;border-color:#fecaca!important}
+.hotspot-all-users-view .btn-hotspot-action:hover{transform:translateY(-2px)!important;filter:brightness(.95);box-shadow:0 4px 10px rgba(15,23,42,.1)}
+.hotspot-all-users-view .hotspot-mobile-user-card{border-radius:12px;box-shadow:0 3px 10px rgba(15,23,42,.045)}
+.hotspot-all-users-view .hotspot-mobile-identity .hotspot-identity-meta{margin-top:7px}
+.hotspot-all-users-view .hotspot-mobile-status{display:inline-flex;align-items:center;gap:7px;margin-top:8px;padding:5px 8px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:11px;font-weight:800}
+.hotspot-all-users-view .hotspot-mobile-status.is-offline{background:#f5f5f4;border-color:#e5e7eb;color:#64748b}
+.hotspot-all-users-view .hotspot-mobile-status.is-expired{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+.hotspot-all-users-view .hotspot-mobile-status.is-offline .hotspot-status-dot{background:#a8a29e;box-shadow:none}
+.hotspot-all-users-view .hotspot-mobile-status.is-expired .hotspot-status-dot{background:#ef4444;box-shadow:none}
+.hotspot-all-users-view .hotspot-row-actions{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;white-space:nowrap!important;flex-wrap:nowrap}
+.hotspot-all-users-view .hotspot-row-actions .btn-hotspot-action{width:34px!important;height:34px!important;min-width:34px!important}
+@media(max-width:767.98px){.hotspot-all-users-view .hotspot-desktop-table-wrap{display:none!important}.hotspot-all-users-view .hotspot-mobile-cards{display:block!important}.hotspot-all-users-view .hotspot-row-actions{gap:8px!important}.hotspot-all-users-view .btn-hotspot-action{width:38px!important;height:38px!important;min-width:38px!important;flex-basis:38px}.hotspot-all-users-view .hotspot-mobile-card-bottom{gap:10px}.hotspot-all-users-view .hotspot-mobile-action-dock{overflow-x:auto}}
+@media(min-width:768px){.hotspot-all-users-view .hotspot-desktop-table-wrap{display:block!important}.hotspot-all-users-view .hotspot-mobile-cards{display:none!important}}
+@media(prefers-reduced-motion:reduce){.hotspot-all-users-view .hotspot-user-row,.hotspot-all-users-view .btn-hotspot-action{transition:none!important}}
+
+
+.hotspot-all-users-view .hotspot-expiration-cell{min-width:190px}.hotspot-all-users-view .hotspot-expiration-cell .hotspot-exact-expiry{display:block}.hotspot-all-users-view .hotspot-expiration-cell .hotspot-validity-remaining{display:inline-flex}
+.hotspot-all-users-view .hotspot-mobile-card-bottom .hotspot-validity-remaining{display:inline-flex;margin-left:0}
+

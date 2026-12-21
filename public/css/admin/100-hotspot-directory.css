@@ -1,0 +1,79 @@
+        /* Hotspot directory: constrain every layout to the content column and keep the complete table reachable. */
+        .hotspot-all-users-view{width:100%;max-width:100%;min-width:0;overflow:visible}
+        .hotspot-all-users-view>.card{width:100%;max-width:100%;min-width:0}
+        .hotspot-all-users-view .card-header,.hotspot-all-users-view .card-body{min-width:0;max-width:100%}
+        .hotspot-all-users-view .hotspot-controls-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(140px,190px) minmax(140px,190px) auto;align-items:center;gap:10px;width:100%;min-width:0}
+        .hotspot-all-users-view .hotspot-controls-grid>div{min-width:0}
+        .hotspot-all-users-view .hotspot-controls-grid .form-control,.hotspot-all-users-view .hotspot-controls-grid .form-select{width:100%;min-width:0;min-height:40px;padding:7px 10px}
+        .hotspot-all-users-view .hotspot-controls-grid .hotspot-refresh-control{justify-self:end}
+        .hotspot-all-users-view .hotspot-controls-grid .hotspot-refresh-control .btn{width:44px;min-width:44px;min-height:40px;padding:8px}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table{width:100%;min-width:1120px;table-layout:auto;margin:0}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table th,.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table td{white-space:nowrap}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table th:nth-child(2),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table td:nth-child(2){min-width:190px;white-space:normal}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table th:nth-child(7),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table td:nth-child(7){min-width:185px;font-family:var(--font-telemetry,ui-monospace,monospace);font-variant-numeric:tabular-nums}
+        .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table th:nth-child(5),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table td:nth-child(5),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table th:nth-child(6),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table td:nth-child(6){font-family:var(--font-telemetry,ui-monospace,monospace);font-variant-numeric:tabular-nums}
+        /* Desktop Hotspot directory: readable 52px rows, defined cell separators, and stronger text hierarchy. */
+        @media(min-width:768px){
+          .hotspot-all-users-view .hotspot-desktop-table-wrap{border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.06);overflow:hidden;background:#fff}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table{border-collapse:separate;border-spacing:0}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table thead th{padding:13px 14px!important;min-height:52px;line-height:1.35;font-size:11px!important;font-weight:700!important;color:#57534e!important;background:#f6f7f5!important;border-bottom:1px solid #e5e7eb!important;border-right:1px solid #e5e7eb!important;vertical-align:middle}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table thead th:last-child{border-right:0!important}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td{padding:12px 14px!important;min-height:52px;line-height:1.4;font-size:13px!important;color:#334155;border-bottom:1px solid rgba(226,232,240,.9)!important;border-right:1px solid #f5f5f4!important;vertical-align:middle}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:last-child{border-right:0!important}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody tr:last-child td{border-bottom:0!important}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody tr{transition:background-color .16s ease}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody tr:hover td{background:#f6f7f5!important}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:nth-child(2)>strong{display:inline-block;font-size:13px;font-weight:700;color:#0f172a;line-height:1.4}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:nth-child(2)>.hotspot-desktop-comment{display:block;margin-top:2px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;color:#64748b;overflow-wrap:anywhere}
+          .hotspot-all-users-view .hotspot-desktop-profile-pill{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid #dbeafe;border-radius:6px;background:#eff6ff;color:#1e40af;font-size:11px;font-weight:650;line-height:1.35;white-space:nowrap}
+          .hotspot-all-users-view .hotspot-desktop-status-badge{display:inline-flex;align-items:center;padding:5px 10px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:700;line-height:1.25;white-space:nowrap}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:nth-child(5),.hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:nth-child(6){font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px!important;font-weight:500;color:#334155;font-variant-numeric:tabular-nums}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:nth-child(7){font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px!important;font-weight:500;color:#64748b;font-variant-numeric:tabular-nums}
+          .hotspot-all-users-view .hotspot-desktop-table-wrap>.hotspot-live-table tbody td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px!important;font-weight:700;color:#64748b}
+        }
+        @media(min-width:768px){.hotspot-all-users-view .hotspot-kpi-filter-bar{flex-wrap:nowrap}.hotspot-all-users-view .hotspot-kpi-pill{font-size:clamp(.72rem,.8vw,.82rem);padding:7px clamp(8px,.8vw,12px)}.hotspot-all-users-view .hotspot-desktop-table-wrap{display:block!important}.hotspot-all-users-view .hotspot-mobile-cards{display:none!important}}
+        @media(max-width:767.98px){.hotspot-all-users-view .hotspot-controls-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.hotspot-all-users-view .hotspot-controls-grid .hotspot-search-control{grid-column:1/-1}.hotspot-all-users-view .hotspot-controls-grid .hotspot-profile-control,.hotspot-all-users-view .hotspot-controls-grid .hotspot-server-control{grid-column:auto}.hotspot-all-users-view .hotspot-controls-grid .hotspot-refresh-control{grid-column:auto;justify-self:end;align-self:stretch}.hotspot-all-users-view .hotspot-controls-grid .hotspot-refresh-control .btn{width:40px;min-width:40px;height:100%;min-height:40px;padding:7px}.hotspot-all-users-view .hotspot-controls-grid .form-select{padding-right:1.65rem;font-size:.76rem}.hotspot-all-users-view .hotspot-mobile-card-bottom{grid-template-columns:minmax(0,1fr);gap:4px}}
+        /* Hotspot directory: isolate desktop table and mobile cards with authoritative viewport rules. */
+        .hotspot-all-users-view .hotspot-desktop-table-wrap{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;border:1px solid #e5e7eb;border-radius:12px;background:#fff}
+        .hotspot-all-users-view .hotspot-mobile-cards{display:none}
+        .hotspot-all-users-view .hotspot-kpi-pill{background:#f6f7f5;color:#57534e;border:1px solid rgba(226,232,240,.9);font-weight:500;box-shadow:none;transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
+        .hotspot-all-users-view .hotspot-kpi-pill:hover{background:rgba(241,245,249,.8);border-color:#dbe3ec}
+        .hotspot-all-users-view .hotspot-kpi-pill strong{margin-left:6px;border-radius:999px;background:rgba(226,232,240,.6);color:#334155;padding:2px 8px;font:500 .75rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+        .hotspot-all-users-view .hotspot-kpi-pill:not(.is-selected) strong{background:rgba(226,232,240,.6);color:#334155}
+        .hotspot-all-users-view .hotspot-kpi-pill.is-selected{background:rgba(236,253,245,.9);color:#065f46;border-color:rgba(110,231,183,.9);font-weight:600;box-shadow:0 1px 2px rgba(16,185,129,.08);outline:1px solid rgba(167,243,208,.5);outline-offset:0}
+        .hotspot-all-users-view .hotspot-kpi-pill.is-selected strong{background:rgba(167,243,208,.7);color:#064e3b}
+        .hotspot-all-users-view .hotspot-mobile-serial{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border-radius:7px;background:#f5f5f4;color:#57534e;font:600 .72rem/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+        @media(max-width:767.98px){.hotspot-all-users-view .hotspot-desktop-table-wrap{display:none!important}.hotspot-all-users-view .hotspot-mobile-cards{display:flex!important;flex-direction:column;gap:10px;width:100%}}
+        @media(min-width:768px){.hotspot-all-users-view .hotspot-desktop-table-wrap{display:block!important}.hotspot-all-users-view .hotspot-mobile-cards{display:none!important}}
+        .hotspot-dynamic-view .hotspot-live-dot{font-size:1.05rem}
+        .hotspot-dynamic-view .hotspot-live-dot:after{width:8px;height:8px}
+        .hotspot-dynamic-view .hotspot-user-icon{width:36px;height:36px;border:1px solid #d1fae5;background:linear-gradient(145deg,#ecfdf5,#d9fbe8);font-size:14px}
+        .hotspot-dynamic-view .hotspot-empty-icon{width:64px;height:64px;border:1px solid #d1fae5;background:linear-gradient(145deg,#f0fdf4,#dcfce7);box-shadow:0 6px 18px rgba(16,185,129,.08)}
+        .hotspot-dynamic-view .hotspot-profile-avatar{width:44px;height:44px;border:1px solid #d1fae5;background:linear-gradient(145deg,#ecfdf5,#d1fae5);border-radius:14px}
+        .hotspot-dynamic-view .hotspot-profile-table{border:1px solid #e4ece7;border-radius:13px;overflow:hidden}
+        .hotspot-dynamic-view .hotspot-profile-table thead th{background:#f5f9f6}
+        .hotspot-dynamic-view .voucher-grid{gap:16px}
+        .hotspot-dynamic-view .voucher-qr{display:flex;justify-content:center;margin:6px auto 8px;min-height:86px}.hotspot-dynamic-view .voucher-qr img{display:block;margin:auto}
+        .hotspot-dynamic-view .voucher-card{border:1px dashed #b9cec0;border-radius:13px;background:linear-gradient(145deg,#fff,#f8fcf9);box-shadow:0 3px 12px rgba(15,35,25,.04);padding:17px}
+        .hotspot-dynamic-view .voucher-brand{font-family:'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;font-size:14px;letter-spacing:.07em}
+        .hotspot-dynamic-view .voucher-credential{display:inline-block;background:#f2faf5;border:1px solid #dcefe3;border-radius:7px;padding:5px 8px;font-size:16px;letter-spacing:.025em;overflow-wrap:anywhere}
+        .hotspot-dynamic-view .voucher-cut{border-color:#d6e5db}
+        @media(max-width:767.98px){
+          .hotspot-dynamic-view{font-size:14px}
+          .hotspot-dynamic-view .card-custom,.hotspot-dynamic-view .card{border-radius:14px!important}
+          .hotspot-dynamic-view .card-header,.hotspot-dynamic-view .card-custom-header{padding:14px!important}
+          .hotspot-dynamic-view .card-body{padding:14px}
+          .hotspot-dynamic-view .hotspot-kpi .card-body{padding:16px}
+          .hotspot-dynamic-view .btn{min-height:40px;padding:.55rem .75rem}
+          .hotspot-dynamic-view .hotspot-enterprise-search,.hotspot-dynamic-view .hotspot-search{min-width:0;width:100%}
+          .hotspot-dynamic-view .table-responsive{border-radius:10px}
+          .hotspot-dynamic-view .table thead th,.hotspot-dynamic-view .table tbody td{padding:11px 12px!important}
+          .hotspot-dynamic-view .modal-body{padding:16px}
+          .hotspot-dynamic-view .voucher-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+          .hotspot-dynamic-view .voucher-card{padding:12px;min-height:0}
+          .hotspot-dynamic-view .voucher-credential{font-size:14px}
+        }
+        @media(max-width:420px){.hotspot-dynamic-view .voucher-grid{grid-template-columns:1fr}}
+
+

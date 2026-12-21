@@ -1,0 +1,20 @@
+/* --- extracted inline style block 10 --- */
+.hotspot-subnav{display:flex;gap:.45rem;align-items:center;overflow-x:auto;white-space:nowrap;padding:.55rem;margin:0 0 1rem;background:#fff;border:1px solid #e5e7eb;border-radius:14px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.hotspot-subnav .hotspot-subnav-link{flex:0 0 auto;display:inline-flex;align-items:center;gap:.4rem;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5;color:#334155;padding:.55rem .8rem;font-size:.82rem;font-weight:650;text-decoration:none;min-height:38px}
+.hotspot-subnav .hotspot-subnav-link:hover,.hotspot-subnav .hotspot-subnav-link:focus{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
+.hotspot-voucher-mobile-list{display:grid;gap:.55rem}
+.hotspot-voucher-card{border:1px solid #e5e7eb;border-radius:12px;background:#fff;padding:.7rem;min-width:0;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.hotspot-voucher-row1{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) auto;align-items:center;gap:.45rem}
+.hotspot-voucher-row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem;align-items:center;margin-top:.55rem;padding-top:.55rem;border-top:1px solid #f5f5f4;font-size:.76rem}
+.hotspot-voucher-user,.hotspot-voucher-profile,.hotspot-voucher-expiry{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.hotspot-voucher-user{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;font-weight:750}
+.hotspot-voucher-profile{font-size:.76rem;color:#64748b}
+.hotspot-voucher-status{font-size:.68rem;line-height:1.15;padding:.3rem .45rem;border-radius:999px;white-space:nowrap}
+.hotspot-voucher-actions{display:flex;gap:.3rem;justify-content:flex-end;grid-column:1/-1}
+.hotspot-voucher-actions .btn{font-size:.72rem;padding:.32rem .5rem;min-height:32px}
+.hotspot-voucher-desktop-wrap{min-width:0}
+.hotspot-voucher-desktop-wrap table{font-size:.84rem}
+.hotspot-voucher-desktop-wrap th,.hotspot-voucher-desktop-wrap td{vertical-align:middle;white-space:nowrap}
+.hotspot-voucher-desktop-wrap td:first-child{white-space:normal;max-width:180px;overflow-wrap:anywhere}
+@media(max-width:767.98px){.hotspot-subnav{margin-left:-.2rem;margin-right:-.2rem;border-radius:10px}.hotspot-subnav .hotspot-subnav-link{font-size:.76rem;padding:.5rem .68rem}.hotspot-voucher-row1{grid-template-columns:minmax(0,1fr) minmax(0,.7fr) auto}.hotspot-voucher-card{padding:.62rem}.hotspot-voucher-actions .btn{min-height:34px}.hotspot-dynamic-view .card-custom-header{gap:.5rem}.hotspot-dynamic-view .card-body{padding:.7rem}}
+<style id="all-customers-desktop-typography">

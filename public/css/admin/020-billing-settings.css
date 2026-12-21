@@ -1,0 +1,24 @@
+        .billing-policy-tile{height:100%;display:flex;flex-direction:column;gap:10px;padding:18px 20px;border:1px solid #e5e7eb;border-radius:14px;background:#ffffff}
+        .billing-policy-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+        .billing-policy-icon{display:grid;width:34px;height:34px;flex:0 0 34px;place-items:center;border-radius:10px;background:#e7f7ef;color:#0a7a4d;font-size:1rem}
+        .billing-pill{padding:3px 9px;border:1px solid #bfe9d4;border-radius:999px;background:#ecfdf5;color:#0a7a4d;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+        .billing-policy-value{font-family:var(--font-heading);font-size:1.12rem;font-weight:600;color:#17283d;letter-spacing:-.015em;line-height:1.3}
+        .billing-policy-desc{margin:0;color:#5b6b7e;font-size:.85rem;line-height:1.55}
+        .billing-policy-desc code{color:#0a7a4d;background:#ecfdf5;padding:1px 5px;border-radius:5px;font-size:.8rem}
+        .billing-grace{margin-top:16px;padding:20px;border:1px solid #e5e7eb;border-radius:14px;background:#fff}
+        .billing-grace-label{font-size:.92rem;font-weight:600;color:#17283d;margin-bottom:4px}
+        .billing-grace-desc{margin:0;color:#5b6b7e;font-size:.85rem;line-height:1.55}
+        .billing-stepper{display:inline-flex;align-items:center;gap:2px;padding:4px;border:1px solid #e5e7eb;border-radius:999px;background:#f6f7f5}
+        .billing-stepper button{width:38px;height:38px;border:0;border-radius:50%;background:#fff;color:#0a3d2e;font-size:1.15rem;line-height:1;box-shadow:0 1px 3px rgba(15,23,42,.12);cursor:pointer}
+        .billing-stepper button:hover{background:#ecfdf5}
+        .billing-stepper button:active{transform:scale(.96)}
+        .billing-stepper button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
+        .billing-stepper input{width:74px;border:0;background:transparent;text-align:center;font-size:1.15rem;font-weight:700;color:#17283d;font-variant-numeric:tabular-nums;outline:none;-moz-appearance:textfield}
+        .billing-stepper input::-webkit-outer-spin-button,.billing-stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+        .billing-stepper-unit{padding-right:12px;color:#65758b;font-size:.82rem;font-weight:600}
+        .billing-stepper-wrap{display:flex;align-items:center;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+        .billing-stepper-range{color:#8a99ab;font-size:.75rem;white-space:nowrap}
+        .billing-preview{display:flex;gap:9px;align-items:flex-start;margin-top:16px;padding:11px 14px;border:1px solid #d1fae5;border-radius:11px;background:#ecfdf5;color:#14532d;font-size:.85rem;line-height:1.5}
+        .billing-preview i{flex:0 0 auto;margin-top:2px;color:#0a7a4d}
+        .billing-preview strong{font-weight:700}
+        @media(max-width:991.98px){.billing-stepper-wrap{justify-content:flex-start}}

@@ -1,0 +1,205 @@
+        /* All Customers: explicit high-specificity desktop styles on the rendered table cells.
+           These rules intentionally override Bootstrap utility classes and inherited table typography. */
+        @media (min-width: 992px) {
+            .customer-enterprise-header {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 16px !important;
+                width: 100% !important;
+                flex-wrap: nowrap !important;
+            }
+            .customer-enterprise-header .customer-header-left {
+                display: flex !important;
+                align-items: center !important;
+                gap: 9px !important;
+                flex: 0 0 auto !important;
+                min-width: max-content !important;
+            }
+            .customer-enterprise-header .customer-header-right {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: flex-end !important;
+                gap: 10px !important;
+                flex: 1 1 auto !important;
+                min-width: 0 !important;
+                margin-left: auto !important;
+            }
+            .customer-enterprise-header .customer-toolbar-search {
+                flex: 0 1 270px !important;
+                width: clamp(160px, 18vw, 270px) !important;
+                min-width: 160px !important;
+                max-width: 270px !important;
+            }
+            .customer-enterprise-header .customer-toolbar-actions {
+                display: flex !important;
+                flex: 0 0 auto !important;
+                align-items: center !important;
+                justify-content: flex-end !important;
+                gap: 7px !important;
+                flex-wrap: nowrap !important;
+                white-space: nowrap !important;
+            }
+            .customer-enterprise-header .customer-toolbar-actions .btn {
+                flex: 0 0 auto !important;
+                white-space: nowrap !important;
+                min-height: 38px !important;
+                padding: 7px 10px !important;
+                font-size: 13px !important;
+                font-weight: 700 !important;
+            }
+            .customer-enterprise-header .customer-toolbar-actions .btn-add-customer {
+                padding-inline: 12px !important;
+            }
+            .customer-enterprise-header .form-control,
+            .customer-enterprise-header .input-group-text {
+                min-height: 40px !important;
+                font-size: 14px !important;
+            }
+            #customerBillingTabs.customer-filter-tabs {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: flex-start !important;
+                gap: 8px !important;
+                padding-left: 16px !important;
+                padding-right: 16px !important;
+                padding-bottom: 10px !important;
+            }
+            #customerBillingTabs .btn {
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 5px !important;
+                min-height: 36px !important;
+                font-size: 13px !important;
+                font-weight: 700 !important;
+                white-space: nowrap !important;
+            }
+            #customerBillingTabs .customer-filter-count {
+                display: inline-flex !important;
+                min-width: 22px !important;
+                height: 22px !important;
+                padding: 0 6px !important;
+                align-items: center !important;
+                justify-content: center !important;
+                border-radius: 999px !important;
+                font-size: 12px !important;
+                font-weight: 800 !important;
+            }
+            #customerBillingTabs .customer-filter-count-offline {
+                color: #b91c1c !important;
+                background: #fee2e2 !important;
+                border: 1px solid #fecaca !important;
+            }
+            #customerBillingTabs .customer-filter-count-online {
+                color: #047857 !important;
+                background: #d1fae5 !important;
+                border: 1px solid #a7f3d0 !important;
+            }
+            #customerBillingTabs .customer-online-filter.active {
+                color: #065f46 !important;
+                background: #ecfdf5 !important;
+                border-color: #6ee7b7 !important;
+            }
+            #customerBillingTabs .customer-offline-filter.active {
+                color: #991b1b !important;
+                background: #fef2f2 !important;
+                border-color: #fca5a5 !important;
+            }
+            #customerFilterBody > tr > td:not(.mobile-customer-card-cell) {
+                padding: 16px 16px !important;
+                vertical-align: middle !important;
+                line-height: 1.45 !important;
+                font-size: 14px !important;
+            }
+            #customerFilterBody > tr > td.customer-serial-cell .customer-serial,
+            #customerFilterBody > tr > td:first-child .customer-serial {
+                font-size: 16px !important;
+                font-weight: 700 !important;
+                color: #334155 !important;
+                line-height: 1.4 !important;
+            }
+            #customerFilterBody > tr > td.customer-identity-cell .customer-profile-link {
+                font-size: 16px !important;
+                font-weight: 700 !important;
+                color: #0f172a !important;
+                line-height: 1.45 !important;
+            }
+            #customerFilterBody > tr > td.customer-identity-cell .customer-phone {
+                font-size: 14px !important;
+                font-weight: 500 !important;
+                color: #57534e !important;
+                line-height: 1.45 !important;
+            }
+            #customerFilterBody > tr > td.customer-pppoe-cell .customer-username {
+                font-size: 15px !important;
+                font-weight: 600 !important;
+                font-family: monospace !important;
+                line-height: 1.45 !important;
+                padding: 6px 10px !important;
+            }
+            #customerFilterBody > tr > td.customer-package-cell .customer-package {
+                font-size: 15px !important;
+                font-weight: 700 !important;
+                padding: 6px 14px !important;
+                line-height: 1.4 !important;
+            }
+            #customerFilterBody > tr > td.customer-connection-cell .customer-connection-value {
+                font-size: 15px !important;
+                font-weight: 700 !important;
+                color: #1e293b !important;
+                line-height: 1.45 !important;
+            }
+            #customerFilterBody > tr > td.customer-connection-cell .customer-connection-meta {
+                font-size: 13px !important;
+                font-weight: 600 !important;
+                font-family: monospace !important;
+                color: #57534e !important;
+                line-height: 1.45 !important;
+                margin-top: 5px !important;
+            }
+            #customerFilterBody > tr > td.customer-status-cell .customer-status-badge {
+                font-size: 14px !important;
+                font-weight: 700 !important;
+                line-height: 1.4 !important;
+                padding: 6px 10px !important;
+            }
+            #customerFilterBody > tr > td.customer-status-cell .customer-session {
+                font-size: 13px !important;
+                line-height: 1.45 !important;
+                font-weight: 600 !important;
+            }
+            #customerFilterBody > tr > td.customer-validity-cell .customer-validity-date {
+                font-size: 15px !important;
+                font-weight: 700 !important;
+                color: #0f172a !important;
+                line-height: 1.45 !important;
+            }
+            #customerFilterBody > tr > td.customer-validity-cell .customer-days-pill {
+                font-size: 13px !important;
+                font-weight: 700 !important;
+                line-height: 1.35 !important;
+                padding: 4px 8px !important;
+            }
+            #customerFilterBody > tr > td.customer-actions-cell .customer-action-group .btn {
+                width: 38px !important;
+                min-width: 38px !important;
+                height: 38px !important;
+                min-height: 38px !important;
+                font-size: 15px !important;
+            }
+            .customer-live-table { min-width: 1180px !important; }
+        }
+        @media (min-width: 992px) and (max-width: 1199.98px) {
+            .customer-enterprise-header { flex-wrap: wrap !important; }
+            .customer-enterprise-header .customer-header-left { width: 100% !important; }
+            .customer-enterprise-header .customer-header-right { width: 100% !important; justify-content: flex-end !important; }
+            .customer-enterprise-header .customer-toolbar-search { width: 220px !important; flex-basis: 220px !important; }
+        }
+        @media (max-width: 991.98px) {
+            .customer-enterprise-header { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+            .customer-enterprise-header .customer-header-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .customer-enterprise-header .customer-header-right { display: flex; align-items: stretch; flex-direction: column; gap: 10px; width: 100%; }
+            .customer-enterprise-header .customer-toolbar-search { width: 100%; min-width: 0; max-width: none; }
+            .customer-enterprise-header .customer-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        }
+

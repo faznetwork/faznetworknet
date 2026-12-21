@@ -1,0 +1,11 @@
+/* MikroTik Live NOC Telemetry Panel */
+.mk-noc-panel{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 1px 3px rgba(15,23,42,.05);overflow:hidden}
+.mk-noc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid #eef0ee}
+.mk-noc-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:6px;animation:nocPulse 1.5s infinite}
+.mk-noc-live-dot.is-paused{background:#9ca3af;animation:none}
+.mk-noc-body{padding:18px 20px}
+.mk-noc-chart-box{position:relative;height:230px;width:100%}
+.mk-noc-specs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.mk-noc-spec-item{background:#f6f7f5;border:1px solid #eef0ee;border-radius:10px;padding:9px 11px;min-width:0}
+.mk-noc-spec-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
+.mk-noc-spec-val{font-size:.84rem;font-weight:600;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
