@@ -24,8 +24,8 @@ async function collectCustomerUsage(){
     try{
       lease=await acquireJobLease(db,USAGE_COLLECTOR_LOCK_KEY,{jobName:"customer_usage_collector",ttlMs:USAGE_COLLECTOR_LEASE_TTL_MS});
       if(!lease.acquired){console.log("[USAGE RECORD] Skipped: another collector holds the lease.");return {skipped:true,reason:"lock-held"};}
-    }catch(lockError){console.warn("[USAGE RECORD] Lease unavailable ("+lockError.message+"); sampling without it.");}
-    const customers=await db.query("SELECT id,username FROM customers WHERE COALESCE(username,'')<> '' AND LOWER(COALESCE(status,'')) NOT IN ('left') ORDER BY id");
+    }catch(lockError){console.warn("[USAGE RECORD] Lease unavailable ("+lockError.message+"); skipping tick.");return {skipped:true,reason:"lease-unavailable"};}
+    const customers=await db.query("SELECT id,username,NOW()::text AS pass_started FROM customers WHERE COALESCE(username,'')<> '' AND LOWER(COALESCE(status,'')) NOT IN ('left') ORDER BY id");
     const date=dhakaDate();
     const ipdrSnapshot=[];
     // Shared per-customer sample logic for both the bulk snapshot path and
@@ -56,18 +56,31 @@ async function collectCustomerUsage(){
         uploadDelta=upload>=Number(prev.upload_bytes)?upload-Number(prev.upload_bytes):upload;
         if(prev.session_id&&live.sessionId&&prev.session_id!==live.sessionId){downloadDelta=download;uploadDelta=upload;}
       }
-      await db.query(
-        "INSERT INTO customer_usage_counters(customer_id,username,interface_name,download_bytes,upload_bytes,session_id,sampled_at) VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(customer_id) DO UPDATE SET username=EXCLUDED.username,interface_name=EXCLUDED.interface_name,download_bytes=EXCLUDED.download_bytes,upload_bytes=EXCLUDED.upload_bytes,session_id=EXCLUDED.session_id,sampled_at=NOW()",
-        [customer.id,customer.username,live.interface||null,download,upload,live.sessionId||null]
-      );
-      if(downloadDelta||uploadDelta){
-        await db.query(
-          "INSERT INTO customer_usage_daily(customer_id,usage_date,download_bytes,upload_bytes,updated_at) VALUES($1,$2::date,$3,$4,NOW()) ON CONFLICT(customer_id,usage_date) DO UPDATE SET download_bytes=customer_usage_daily.download_bytes+EXCLUDED.download_bytes,upload_bytes=customer_usage_daily.upload_bytes+EXCLUDED.upload_bytes,updated_at=NOW()",
-          [customer.id,date,downloadDelta,uploadDelta]
+      // Compare-and-swap the exact baseline read before this sample. Concurrent
+      // collectors cannot both advance it, even when a lease expires mid-pass.
+      const applied=await db.withTransaction(async client=>{
+        const saved=await client.query(
+          `INSERT INTO customer_usage_counters(customer_id,username,interface_name,download_bytes,upload_bytes,session_id,sampled_at) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()) ON CONFLICT(customer_id) DO UPDATE SET username=EXCLUDED.username,interface_name=EXCLUDED.interface_name,download_bytes=EXCLUDED.download_bytes,upload_bytes=EXCLUDED.upload_bytes,session_id=EXCLUDED.session_id,sampled_at=clock_timestamp()
+           WHERE $7::boolean AND customer_usage_counters.tenant_id=EXCLUDED.tenant_id
+             AND customer_usage_counters.sampled_at=$8::timestamptz
+             AND customer_usage_counters.sampled_at <= $12::timestamptz
+             AND customer_usage_counters.download_bytes=$9 AND customer_usage_counters.upload_bytes=$10
+             AND customer_usage_counters.session_id IS NOT DISTINCT FROM $11`,
+          [customer.id,customer.username,live.interface||null,download,upload,live.sessionId||null,Boolean(prev),prev?.sample_version,prev?.download_bytes,prev?.upload_bytes,prev?.session_id,customer.pass_started]
         );
-      }else{
-        await db.query("INSERT INTO customer_usage_daily(customer_id,usage_date) VALUES($1,$2::date) ON CONFLICT(customer_id,usage_date) DO NOTHING",[customer.id,date]);
-      }
+        if(saved.rowCount!==1)return false;
+        if(downloadDelta||uploadDelta){
+          const daily=await client.query(
+            "INSERT INTO customer_usage_daily(customer_id,usage_date,download_bytes,upload_bytes,updated_at) VALUES($1,$2::date,$3,$4,NOW()) ON CONFLICT(customer_id,usage_date) DO UPDATE SET download_bytes=customer_usage_daily.download_bytes+EXCLUDED.download_bytes,upload_bytes=customer_usage_daily.upload_bytes+EXCLUDED.upload_bytes,updated_at=NOW() WHERE customer_usage_daily.tenant_id=EXCLUDED.tenant_id",
+            [customer.id,date,downloadDelta,uploadDelta]
+          );
+          if(daily.rowCount===0)throw new Error("Usage aggregate was not updated.");
+        }else{
+          await client.query("INSERT INTO customer_usage_daily(customer_id,usage_date) VALUES($1,$2::date) ON CONFLICT(customer_id,usage_date) DO NOTHING",[customer.id,date]);
+        }
+        return true;
+      });
+      if(!applied)return;
       sampled++;
     };
     // Bulk path: one router snapshot + one previous-counters query for the
@@ -86,7 +99,7 @@ async function collectCustomerUsage(){
       const onlineIds=customers.rows.filter(c=>snapshot.has(String(c.username).toLowerCase())).map(c=>c.id);
       prevByCustomer=new Map();
       if(onlineIds.length){
-        const prevResult=await db.query("SELECT customer_id,download_bytes,upload_bytes,session_id,interface_name FROM customer_usage_counters WHERE customer_id = ANY($1)",[onlineIds]);
+        const prevResult=await db.query("SELECT customer_id,download_bytes,upload_bytes,session_id,interface_name,sampled_at::text AS sample_version FROM customer_usage_counters WHERE customer_id = ANY($1)",[onlineIds]);
         for(const row of prevResult.rows)prevByCustomer.set(row.customer_id,row);
       }
     }catch(snapshotError){
@@ -106,7 +119,7 @@ async function collectCustomerUsage(){
           const live=await mikrotikService.getPppoeLiveTraffic(customer.username);
           if(!live.online)continue;
           await processCustomer(customer,live,async()=>{
-            const prevResult=await db.query("SELECT download_bytes,upload_bytes,session_id,interface_name FROM customer_usage_counters WHERE customer_id=$1",[customer.id]);
+            const prevResult=await db.query("SELECT download_bytes,upload_bytes,session_id,interface_name,sampled_at::text AS sample_version FROM customer_usage_counters WHERE customer_id=$1",[customer.id]);
             return prevResult.rows[0];
           });
         }catch(error){failed++;console.warn("[USAGE RECORD] Failed for "+customer.username+": "+error.message);}

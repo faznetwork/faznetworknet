@@ -2,6 +2,26 @@
             return openCustomerProfile(decodeURIComponent(encodedUsername||''));
         }
 
+        function filterLiveCustomers(users, sessions, liveSync, filterType) {
+            if (liveSync !== 'ok' && liveSync !== 'partial') return [];
+            const byName = new Map();
+            for (const session of sessions) {
+                const name = String(session?.username || session?.name || session?.user || '').trim().toLowerCase();
+                if (name && !byName.has(name)) byName.set(name, session);
+            }
+            const matches = [];
+            for (const user of users) {
+                const session = byName.get(String(user.username || '').trim().toLowerCase()) || null;
+                if (filterType === 'online' ? !session : session || liveSync !== 'ok') continue;
+                matches.push({
+                    ...user, online: Boolean(session), active: Boolean(session), session,
+                    session_ip: session?.address || null, session_uptime: session?.uptime || null,
+                    session_caller_id: session?.callerId || session?.caller_id || null
+                });
+            }
+            return matches;
+        }
+
         async function loadCustomerSection(filterType, titleKey) {
             const requestId = (window.__customerSectionRequestId = (window.__customerSectionRequestId || 0) + 1);
             purgeStuckBackdrops();
@@ -48,32 +68,13 @@
                 }
                 let users = Array.isArray(data.users) ? data.users.slice() : data.customers.slice();
 
+                let liveSync = data.liveSync;
                 if (filterType === 'online' || filterType === 'offline') {
-                    // Require a successful live-session response; never guess network state.
-                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 });
-                    if (!liveData || liveData.success === false || !Array.isArray(liveData.sessions)) {
-                        throw new Error(liveData?.message || liveData?.error || 'Live MikroTik sessions are unavailable. Online/offline status was not guessed.');
-                    }
-                    const sessionByUsername = new Map();
-                    liveData.sessions.forEach(function(session) {
-                        const name = String(session?.username || session?.name || '').trim().toLowerCase();
-                        if (name && !sessionByUsername.has(name)) sessionByUsername.set(name, session);
-                    });
-                    users = users.map(function(user) {
-                        const username = String(user?.username || '').trim().toLowerCase();
-                        const session = username ? (sessionByUsername.get(username) || null) : null;
-                        return {
-                            ...user,
-                            online: Boolean(session),
-                            active: Boolean(session),
-                            session: session,
-                            session_ip: session?.address || null,
-                            session_uptime: session?.uptime || null,
-                            session_caller_id: session?.callerId || session?.caller_id || null
-                        };
-                    }).filter(function(user) {
-                        return filterType === 'online' ? user.online : !user.online;
-                    });
+                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 })
+                        .catch(() => null);
+                    liveSync = liveData?.success !== false && Array.isArray(liveData?.sessions)
+                        ? liveData.liveSync : 'unavailable';
+                    users = filterLiveCustomers(users, liveData?.sessions, liveSync, filterType);
                 } else if (filterType === 'active') {
                     users = users.filter(function(user) {
                         const status = customerStatus(user);
@@ -125,7 +126,7 @@
                 // Rapid menu changes must never let a previous response overwrite the selected submenu.
                 if (isCustomerAdmin) { try { await Promise.all([ensureCustomerFilterPopOptions(), ensureCustomerZoneOptions().catch(()=>[])]); } catch (popError) { console.warn('[Customer POP Filter]', popError?.message || popError); } }
                 if (requestId !== window.__customerSectionRequestId) return;
-                renderCustomerTable(users);
+                renderCustomerTable(users, liveSync);
             } catch (error) {
                 if (requestId !== window.__customerSectionRequestId) return;
                 customerView.style.display = 'block';
@@ -219,7 +220,7 @@
                 document.body.appendChild(modalEl);
             }
             const live = user.session || {};
-            const online = Boolean(customerStatus(user).online || user.session_ip || live.ip || user.online || user.is_online);
+            const online = customerStatus(user).online;
             const ip = live.ip || user.session_ip || user.remote_address || user.remoteAddress || 'Not assigned';
             const mac = live.mac || user.session_caller_id || user.caller_id || user.mac || user.router_mac || 'Not available';
             const packageName = user.package_name || user.profile || 'No package';
@@ -239,7 +240,7 @@
                   </div>
                   <div class="modal-body p-4">
                     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-                      <span id="quickViewStatus" class="quick-status ${online?'online':'offline'}"><i class="bi bi-circle-fill"></i>${online?'Online':'Offline'}</span>
+                      <span id="quickViewStatus" class="quick-status ${online == null ? 'unknown' : online?'online':'offline'}"><i class="bi bi-circle-fill"></i>${online == null ? 'Unknown' : online?'Online':'Offline'}</span>
                       <span class="customer-package"><i class="bi bi-speedometer2 me-1"></i><span id="quickViewPackage">${escapeHtml(packageName)}</span></span>
                     </div>
                     <div class="row g-2">
@@ -291,9 +292,10 @@
                 const customer = response.customer || {};
                 const liveData = response.live || {};
                 const isOnline = Boolean(liveData.online);
-                const liveAvailable = response.liveStatusAvailable !== false && !['timeout','unavailable'].includes(String(response.live_sync||'').toLowerCase());
+                const sync = response.liveSync || response.live_sync || liveData.live_sync;
+                const liveAvailable = response.liveStatusAvailable ?? (sync ? sync === 'ok' || (sync === 'partial' && isOnline) : isOnline || online != null);
                 const status = modalEl.querySelector('#quickViewStatus');
-                if (status) { status.className = 'quick-status ' + (isOnline?'online':'offline'); status.innerHTML = '<i class="bi bi-circle-fill"></i>' + (liveAvailable?(isOnline?'Online':'Offline'):'Live status unavailable'); }
+                if (status) { status.className = 'quick-status ' + (!liveAvailable ? 'unknown' : isOnline?'online':'offline'); status.innerHTML = '<i class="bi bi-circle-fill"></i>' + (liveAvailable?(isOnline?'Online':'Offline'):'Live status unavailable'); }
                 const setQuick = (id,value) => { const el=modalEl.querySelector('#'+id); if(el)el.textContent=value || '—'; };
                 setQuick('quickViewUptime', isOnline ? (liveData.uptime || '—') : '—');
                 setQuick('quickViewIp', liveData.ip || customer.remote_address || ip);

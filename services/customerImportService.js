@@ -56,7 +56,9 @@ function dhakaToday() {
 
 function addMonths(isoDate, months) {
   const [y, m, d] = isoDate.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1 + months, d));
+  const date = new Date(Date.UTC(y, m - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
+  date.setUTCDate(Math.min(d, lastDay));
   return date.toISOString().slice(0, 10);
 }
 
@@ -136,7 +138,7 @@ async function validateRows(rows, options = {}) {
   // (limit - current). Excess otherwise-valid rows get a quota error.
   let allowance = Infinity;
   if (options.quotaChecker) {
-    const quota = await options.quotaChecker("customers", { tenantId });
+    const quota = await options.quotaChecker("customers", { tenantId, db: { query } });
     if (quota && !quota.isRoot && Number.isFinite(quota.limit)) {
       allowance = Math.max(0, quota.limit - Number(quota.current || 0));
       if (!quota.allowed) allowance = 0;
@@ -217,8 +219,17 @@ const INSERT_COLUMNS = [
 ];
 
 async function commitRows(rows, options = {}) {
-  const query = options.query;
   const tenantId = resolveImportTenantId(options);
+  // An injected query belongs to the caller's transaction. HTTP commits
+  // use one tenant-scoped client for validation and every insert batch.
+  const scoped = { ...options, tenantId };
+  if (options.query) return commitBatches(rows, scoped);
+  return require("../db").withTransaction(client =>
+    commitBatches(rows, { ...scoped, query: client.query.bind(client) }));
+}
+
+async function commitBatches(rows, options) {
+  const { query, tenantId } = options;
   const validation = await validateRows(rows, options);
   const valid = validation.rows.filter(r => r.valid);
   const today = dhakaToday();
@@ -235,7 +246,7 @@ async function commitRows(rows, options = {}) {
         r.packageDef.name, r.packageDef.profile, r.packageDef.price,
         r.nid || null, r.address || null, r.areaZone || null, r.remarks || null,
         r.expirationDate, "unpaid", "pending",
-        r.expirationDate && r.expirationDate < today ? "expired" : "active",
+        r.expirationDate && r.expirationDate <= today ? "expired" : "active",
         r.email || null, r.phone, r.popId, null, null
       );
       return "(" + INSERT_COLUMNS.map((_, j) => `$${base + j + 1}`).join(",") + ",NOW(),NOW())";

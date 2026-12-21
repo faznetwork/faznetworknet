@@ -84,8 +84,26 @@ async function renewalExpirationDate(durationMonths,currentExpiryDate=null,now=n
  return renewalService.cycleExpiry(currentExpiryDate, {...cycleInfo,durationMonths},now);
 }
 async function getCustomerPackage(username){const r=await db.query("SELECT c.*,p.plan_name,p.pool_name,p.price,p.duration_months,p.profile_name FROM customers c LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) WHERE LOWER(c.username)=LOWER($1) LIMIT 1",[username]);return r.rows[0]||null;}
-async function renewCustomer(c,{persist=true,query=db.query,onRouterMutation=()=>{}}={}){const currentExpiry=renewalService.normalizeDate(c.expiration_date??c.expiry_date);const expiration=await renewalExpirationDate(c.duration_months,currentExpiry,new Date(),c),profile=c.profile_name||c.profile,pool=c.pool_name||"",comment="EXP: "+expiration;await renewalService.applyRouterRenewal(mikrotikService,c.username,{password:c.password,staticIp:c.static_ip??null,profile,comment,disabled:false,onMutation:onRouterMutation});const renewal={expiration,profile,pool,comment};if(persist)await persistCustomerRenewal(query,c,renewal);return renewal;}
-async function persistCustomerRenewal(query,c,renewal){await query("UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,expiration_date=$4,paid_until=$4,billing_status='paid',last_paid_at=NOW(),left_at=NULL,left_reason=NULL,left_note=NULL,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id]);await query("UPDATE pppoe_users SET profile=$1,disabled=false,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$2,expiry_date=$2,comment=$3,updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[renewal.profile,renewal.expiration,renewal.comment,c.username]);}
+async function renewCustomer(c,{persist=true,query=db.query,onRouterMutation=()=>{},transaction=null}={}){
+  const currentExpiry=renewalService.normalizeDate(c.expiration_date??c.expiry_date);
+  const expiration=await renewalExpirationDate(c.duration_months,currentExpiry,new Date(),c);
+  const profile=c.profile_name||c.profile,pool=c.pool_name||"",comment="EXP: "+expiration;
+  const renewal={expiration,profile,pool,comment};
+  // The uncommitted UPDATE locks out billing expiry until the router and
+  // payment finalization succeed. A router error rolls back both mirrors.
+  const locked=transaction ? await persistCustomerRenewal(transaction.query.bind(transaction),c,renewal) : null;
+  await renewalService.applyRouterRenewal(mikrotikService,c.username,{
+    password:c.password,staticIp:locked?.static_ip??c.static_ip??null,profile,comment,disabled:false,onMutation:onRouterMutation
+  });
+  if(persist&&!transaction)await persistCustomerRenewal(query,c,renewal);
+  return renewal;
+}
+async function persistCustomerRenewal(query,c,renewal){
+  const updated=await query("UPDATE customers SET package_name=$1,profile=$2,monthly_bill=$3,expiration_date=$4,paid_until=$4,billing_status='paid',last_paid_at=NOW(),left_at=NULL,left_reason=NULL,left_note=NULL,status='active',fup_throttled=FALSE,fup_throttled_at=NULL,fup_active_profile=NULL,fup_warned_at=NULL,fup_warn_only_sent_at=NULL,fup_notice_sent_at=NULL,fup_manual_forced=FALSE,fup_cycle_bytes=0,fup_cycle_start=NULL,updated_at=NOW() WHERE id=$5 AND username=$6 RETURNING static_ip",[c.plan_name,renewal.profile,c.price,renewal.expiration,c.id,c.username]);
+  if(updated.rowCount===0)throw new Error("Renewal customer unavailable.");
+  await query("UPDATE pppoe_users SET profile=$1,disabled=false,status='active',billing_status='paid',last_paid_at=NOW(),paid_until=$2,expiry_date=$2,comment=$3,updated_at=NOW() WHERE LOWER(username)=LOWER($4)",[renewal.profile,renewal.expiration,renewal.comment,c.username]);
+  return updated.rows?.[0];
+}
 const webhookQuarantineBuckets=new Map();
 function allowWebhookQuarantine(req) {
  const key=String(req.ip||req.socket?.remoteAddress||"unknown"),now=Date.now();
@@ -230,11 +248,11 @@ async function webhook(req,res){
     }
     if(!claim.rows.length)throw new Error("Could not persist the payment claim.");
     claimedTransactionId=claim.rows[0].id;
-    const renewal=await renewCustomer(customer,{persist:false,onRouterMutation:()=>{routerSucceeded=true;}});
+    let renewal,notificationPayload;
     const notificationDispatcher=require("../services/notificationDispatcher");
-    const notificationPayload={userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your "+companyName+" service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
     await db.withTransaction(async client=>{
-     await persistCustomerRenewal(client.query.bind(client),customer,renewal);
+     renewal=await renewCustomer(customer,{transaction:client,onRouterMutation:()=>{routerSucceeded=true;}});
+     notificationPayload={userType:"pppoe",event:"payment",customer,to:customer.phone||customer.mobile||customer.account_phone||customer.mobile_number||customer.contact_no,username:customer.username,message:"Payment received: Tk "+Number(payment.amount).toFixed(2)+". TrxID "+payment.trxId+". Your "+companyName+" service has been renewed.",variables:{name:customer.full_name||customer.fullName||customer.name||customer.username,username:customer.username,amount:payment.amount,gateway:payment.channel,trx_id:payment.trxId,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
      const finalized=await client.query("UPDATE transactions SET status='PAID',used=true,matched_username=$1,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.username,claimedTransactionId]);
      if(!finalized.rows.length)throw new Error("Renewal completed but payment finalization did not update the claimed transaction.");
      const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
@@ -476,11 +494,11 @@ async function manualMatch(req,res){
   if(!verifiedTx)throw new Error("Could not persist the payment claim.");
   await rawSms.linkSmsToTransaction(db.query,{id:tx.id,transactionId:verifiedTx.id});
   claimedTransactionId=verifiedTx.id;
-  const renewal=await renewCustomer(customer,{persist:false,onRouterMutation:()=>{routerSucceeded=true;}});
+  let renewal,notificationPayload;
   const notificationDispatcher=require("../services/notificationDispatcher");
-  const notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your "+companyName+" service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
   await db.withTransaction(async client=>{
-   await persistCustomerRenewal(client.query.bind(client),customer,renewal);
+   renewal=await renewCustomer(customer,{transaction:client,onRouterMutation:()=>{routerSucceeded=true;}});
+   notificationPayload={userType:"pppoe",event:"renewal",to:customer.phone,customer,username:user.rows[0].username,message:"Your "+companyName+" service renewal is complete. New expiry: "+String(renewal.expiration||"")+".",variables:{name:customer.full_name||customer.name||user.rows[0].username,username:user.rows[0].username,amount:tx.amount,gateway:tx.channel,trx_id:tx.trx_id,new_expiry_date:renewal.expiration,email_idempotency_key:"pppoe-payment:"+String(claimedTransactionId)+":paid"}};
    const finalized=await client.query("UPDATE transactions SET status='PAID',matched_username=$1,used=true,needs_reconciliation=false WHERE id=$2 AND status='processing' AND used=true RETURNING id",[user.rows[0].username,claimedTransactionId]);
    if(!finalized.rows.length)throw new Error("Renewal completed but payment finalization did not update the claimed transaction.");
    const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});

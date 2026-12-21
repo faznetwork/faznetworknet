@@ -20,7 +20,8 @@ async function withBillingLock(lockKey,label,fn,jobName){
         return {skipped:true,reason:"lock-held"};
       }
     }catch(lockErr){
-      console.warn("["+label+"] Lease unavailable ("+lockErr.message+"); running without it.");
+      console.warn("["+label+"] Lease unavailable ("+lockErr.message+"); skipping tick.");
+      return {skipped:true,reason:"lease-unavailable"};
     }
     return await fn();
   }finally{
@@ -286,91 +287,113 @@ async function runBillingExpiration(){
             }
           }
         }
-        const fresh=await db.query(`SELECT id FROM customers WHERE ${eligible}`,bindings);
-        if(!fresh.rows.length)continue;
-        let disconnected=false,quarantineRouter;
-        if(!overridden){
-          const routerSvc=resolvedRouterSvc ?? (targetId===null
-            ? mikrotikService : await mikrotikService.getMikroTikService(targetId));
-          quarantineRouter=routerSvc;
-          const routerKey=targetId ?? "default";
-          if(!ensuredRouters.has(routerKey)&&typeof routerSvc.ensureExpiredProfile==="function"){
-            await routerSvc.ensureExpiredProfile();
-            ensuredRouters.add(routerKey);
-          }
-          // Quarantine only: the secret stays enabled and MAC binding intact
-          // while the expired profile limits the line. Secrets are never
-          // disabled here (disabled secrets flood MikroTik logs with
-          // repeated authentication failures).
-          const liveRemoteAddress=liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||"").trim():"";
-          if(liveRemoteAddress&&liveRemoteAddress!=="0.0.0.0"){
-            if(!String(customer.static_ip||"").trim()){
-              await db.query("UPDATE customers SET static_ip=$1,updated_at=NOW() WHERE id=$2 AND tenant_id=$3 AND (static_ip IS NULL OR BTRIM(static_ip)='')",[liveRemoteAddress,customer.id,tenantId]);
-            }
-            if(typeof routerSvc.setSecretRemoteAddress==="function")await routerSvc.setSecretRemoteAddress(customer.username,"");
-          }
-          await routerSvc.toggleSecret(customer.username,false);
-          await routerSvc.changeSecretProfile(customer.username,EXPIRED_PROFILE);
-          // Do not mark billing expiry complete when RouterOS session removal fails.
-          // A confirmed empty active-session list is also a successful disconnect outcome.
-          const result=await routerSvc.kickActiveUser(customer.username);
-          if(result?.kicked===true){
-            disconnected=true;
-          }else if(result?.count===0 && /already offline|no active pppoe session/i.test(String(result?.message||""))){
-            disconnected=false;
-          }else{
-            throw new Error("RouterOS did not confirm active PPPoE session removal.");
-          }
-        }
-
+        let disconnected=false,quarantineRouter,savedRemote;
         const notificationDispatcher=require("../services/notificationDispatcher");
         const expiryDate=String(customer.expiration_date||"").slice(0,10);
         let notificationPayload;
-        const committed=await db.withTransaction(async client=>{
-          const changed=await client.query(
-            `UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE ${eligible}`,bindings);
-          if(changed.rowCount!==1)return false;
-          const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"pppoe_expired",req:null});
-          const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
-          notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার "+companyName+" সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।"+pdfSuffix,variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
-          await churnService.recordStatusHistory(client.query.bind(client),{
-            tenantId:customer.tenant_id,customerId:customer.id,username:customer.username,
-            oldStatus:customer.status,newStatus:"expired",reason:"billing_expiry",changedBy:"billing-cron"
+        try{
+          const committed=await db.withTransaction(async client=>{
+            // Renewals lock this same customer before touching the secret.
+            // Do not wait on a payment or act on a stale candidate.
+            const fresh=await client.query(
+              `SELECT id FROM customers WHERE ${eligible} AND username=$4 FOR UPDATE SKIP LOCKED`,
+              [...bindings,customer.username]);
+            if(!(fresh.rowCount ?? fresh.rows.length))return false;
+            if(!overridden){
+              const routerSvc=resolvedRouterSvc ?? (targetId===null
+                ? mikrotikService : await mikrotikService.getMikroTikService(targetId));
+              const routerKey=targetId ?? "default";
+              if(!ensuredRouters.has(routerKey)&&typeof routerSvc.ensureExpiredProfile==="function"){
+                await routerSvc.ensureExpiredProfile();
+                ensuredRouters.add(routerKey);
+              }
+              // Quarantine only: the secret stays enabled and MAC binding intact
+              // while the expired profile limits the line. Secrets are never
+              // disabled here (disabled secrets flood MikroTik logs with
+              // repeated authentication failures).
+              const liveRemoteAddress=liveSecret?String(liveSecret.remoteAddress||liveSecret["remote-address"]||"").trim():"";
+              if(liveRemoteAddress&&liveRemoteAddress!=="0.0.0.0"){
+                if(!String(customer.static_ip||"").trim()){
+                  await client.query("UPDATE customers SET static_ip=$1,updated_at=NOW() WHERE id=$2 AND tenant_id=$3 AND (static_ip IS NULL OR BTRIM(static_ip)='')",[liveRemoteAddress,customer.id,tenantId]);
+                }
+                quarantineRouter=routerSvc;
+                savedRemote=liveRemoteAddress;
+                await routerSvc.setSecretRemoteAddress(customer.username,"");
+              }
+              quarantineRouter=routerSvc;
+              await routerSvc.toggleSecret(customer.username,false);
+              await routerSvc.changeSecretProfile(customer.username,EXPIRED_PROFILE);
+              // Do not mark billing expiry complete when RouterOS session removal fails.
+              // A confirmed empty active-session list is also a successful disconnect outcome.
+              const result=await routerSvc.kickActiveUser(customer.username);
+              if(result?.kicked===true){
+                disconnected=true;
+              }else if(result?.count===0 && /already offline|no active pppoe session/i.test(String(result?.message||""))){
+                disconnected=false;
+              }else{
+                throw new Error("RouterOS did not confirm active PPPoE session removal.");
+              }
+            }
+            const changed=await client.query(
+              `UPDATE customers SET status='expired',billing_status='unpaid',updated_at=NOW() WHERE ${eligible}`,bindings);
+            if(changed.rowCount!==1)throw new Error("Expiry eligibility changed during quarantine.");
+            const pdfNotify=await require("../services/invoicePdfNotification").sendInvoicePdfNotification({customer,transaction:null,event:"pppoe_expired",req:null});
+            const pdfSuffix=require("../services/invoicePdfNotification").pdfLinkSuffix(pdfNotify);
+            notificationPayload={userType:"pppoe",event:"pppoe_expired",customer,to:customer.phone,username:customer.username,message:"প্রিয় {name}, আপনার "+companyName+" সংযোগের মেয়াদ আজ শেষ হয়েছে এবং সংযোগটি সাময়িকভাবে বন্ধ রয়েছে। সংযোগটি পুনরায় চালু করতে রিচার্জ করুন। ধন্যবাদ।"+pdfSuffix,variables:{name:customer.full_name||customer.username,username:customer.username,package:customer.package_name||"",expiry_date:expiryDate,email_idempotency_key:"pppoe-expired:"+String(customer.id)+":"+expiryDate}};
+            await churnService.recordStatusHistory(client.query.bind(client),{
+              tenantId:customer.tenant_id,customerId:customer.id,username:customer.username,
+              oldStatus:customer.status,newStatus:"expired",reason:"billing_expiry",changedBy:"billing-cron"
+            });
+            if(overridden){
+              // Persist the billing state only; preserve profile, disabled flag and
+              // active session for an explicitly overridden migration customer.
+              await client.query(
+                "UPDATE pppoe_users SET status='expired',billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($1)",
+                [customer.username]
+              );
+            }else{
+              // Quarantine only: profile switches to EXPIRED-PROFILE, the
+              // secret stays enabled (disabled=FALSE).
+              await client.query(
+                "UPDATE pppoe_users SET profile=$1,status='expired',disabled=FALSE,billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2)",
+                [EXPIRED_PROFILE,customer.username]
+              );
+            }
+            if(!overridden&&!alreadyExpired&&customer.phone){
+              const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
+              if(!emailResult.success)throw new Error("Billing expiration was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
+            }
+            return true;
           });
-          if(overridden){
-            // Persist the billing state only; preserve profile, disabled flag and
-            // active session for an explicitly overridden migration customer.
-            await client.query(
-              "UPDATE pppoe_users SET status='expired',billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($1)",
-              [customer.username]
-            );
-          }else{
-            // Quarantine only: profile switches to EXPIRED-PROFILE, the
-            // secret stays enabled (disabled=FALSE).
-            await client.query(
-              "UPDATE pppoe_users SET profile=$1,status='expired',disabled=FALSE,billing_status='unpaid',synced_at=NOW(),updated_at=NOW() WHERE LOWER(username)=LOWER($2)",
-              [EXPIRED_PROFILE,customer.username]
-            );
-          }
-          if(!overridden&&!alreadyExpired&&customer.phone){
-            const emailResult=await notificationDispatcher.dispatchNow({...notificationPayload,channels:["email"],emailClient:client});
-            if(!emailResult.success)throw new Error("Billing expiration was not committed because transactional email enqueue failed: "+JSON.stringify(emailResult.results||[]));
-          }
-          return true;
-        });
-        if(!committed){
+          if(!committed)continue;
+        }catch(error){
+          // A database rollback cannot undo RouterOS. Re-read under lock so
+          // compensation uses the current active package, including a renewal.
           if(quarantineRouter){
-            const {rows}=await db.query(
-              "SELECT username,profile,static_ip FROM customers WHERE id=$1 AND tenant_id=$2 AND status='active'",
-              [customer.id,tenantId]);
-            const active=rows[0];
-            if(active){
-              await quarantineRouter.changeSecretProfile(active.username,active.profile);
-              if(active.static_ip)await quarantineRouter.setSecretRemoteAddress(active.username,active.static_ip);
-              await quarantineRouter.kickActiveUser(active.username);
+            try{
+              await db.withTransaction(async client=>{
+                const {rows}=await client.query(
+                  "SELECT username,profile,static_ip,fup_throttled,fup_active_profile FROM customers WHERE id=$1 AND tenant_id=$2 AND status='active' AND username=$3 FOR UPDATE",
+                  [customer.id,tenantId,customer.username]);
+                const active=rows[0];
+                if(!active)return;
+                const profile=active.fup_throttled&&active.fup_active_profile||active.profile;
+                const address=active.static_ip||savedRemote;
+                const failures=[];
+                for(const restore of [
+                  ()=>quarantineRouter.changeSecretProfile(active.username,profile),
+                  ()=>address&&quarantineRouter.setSecretRemoteAddress(active.username,address),
+                  ()=>quarantineRouter.kickActiveUser(active.username)
+                ]){
+                  try{await restore();}catch(err){failures.push(err.message);}
+                }
+                if(failures.length)throw new Error(failures.join(", "));
+              });
+            }catch(restoreError){
+              throw new Error(error.message+"; router restore failed: "+restoreError.message);
             }
           }
-          continue;
+          throw error;
         }
         if(!overridden)quarantined++;
         if(!overridden&&!alreadyExpired&&customer.phone){

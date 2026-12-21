@@ -67,7 +67,8 @@ test("F1: renew updates pppoe_users.profile to the restored package profile", as
   }
 });
 
-test("F1: renewCustomerById updates pppoe_users.profile to the restored package profile", async () => {
+test("F1: renewCustomerById updates pppoe_users.profile to the restored package profile", async t => {
+  t.mock.method(db, "withTransaction", async callback => callback(db));
   const originalQuery = db.query;
   const originalUpdate = mikrotik.updateSecret, originalKick = mikrotik.kickActiveUser;
   const originalGetRuntime = mikrotik.runtimePool.getRuntime, originalSessions = mikrotik.getActiveSessionsSafe;
@@ -78,10 +79,12 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
     mikrotik.getActiveSessionsSafe = async () => ({ live_sync: "unavailable", sessions: [] });
     mikrotik.updateSecret = async () => ({ username: "10019" });
     mikrotik.kickActiveUser = async () => ({ username: "10019", kicked: true, count: 1, message: "Active PPPoE session disconnected." });
-    const customerRow = { id: 29, username: "10019", full_name: "Stale Mirror", phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null, billing_expiry_override: false, status: "active" };
+    const remote = t.mock.method(mikrotik, "setSecretRemoteAddress", async () => {});
+    const customerRow = { static_ip: "192.0.2.29", id: 29, username: "10019", full_name: "Stale Mirror", phone: "01711111111", password: "secret", package_name: "45 Mbps", profile: "45 Mbps", monthly_bill: 500, expiration_date: "2027-12-19", billing_cycle: "monthly", billing_duration_days: null, billing_expiry_override: false, status: "active" };
     db.query = async (sql, params = []) => {
       calls.push({ sql, params });
       if (sql.includes("FROM router_devices")) return { rows: [{ id: 3, router_name: "Test Router", host: "127.0.0.1", api_type: "native_api", api_port: 8728, is_active: true }] };
+      if (sql.startsWith("SELECT static_ip,expiration_date FROM customers")) return { rows: [customerRow] };
       if (sql.startsWith("SELECT * FROM customers WHERE (id::text=$1")) return { rows: [customerRow] };
       if (sql.includes("FROM pppoe_users WHERE LOWER(username)")) return { rows: [{ username: "10019", profile: "EXPIRED", password: "secret" }] };
       if (sql.includes("FROM pppoe_live_sessions")) return { rows: [] };
@@ -95,6 +98,7 @@ test("F1: renewCustomerById updates pppoe_users.profile to the restored package 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     const pppoeUpdate = calls.find((call) => call.sql.includes("UPDATE pppoe_users SET profile=$1"));
+    assert.deepEqual(remote.mock.calls.map(c => c.arguments), [["10019", "192.0.2.29"]]);
     assert.ok(pppoeUpdate, "renewCustomerById must update pppoe_users.profile");
     assert.equal(pppoeUpdate.params[0], "45 Mbps", "stale EXPIRED mirror must be restored to the package profile");
     assert.equal(pppoeUpdate.params[3], "10019");

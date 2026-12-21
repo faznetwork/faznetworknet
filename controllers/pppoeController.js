@@ -29,17 +29,28 @@ function clean(value, max = 255) {
   return String(value ?? "").trim().slice(0, max);
 }
 
+function sessionFields(session, liveSync) {
+  const online = session ? true : liveSync === "ok" ? false : null;
+  return {
+    online, active: online,
+    session_status: online === null ? "Unknown" : online ? "Online" : "Offline",
+    session: session || null,
+    session_ip: session?.address || null,
+    session_uptime: session?.uptime || null,
+    session_caller_id: session?.callerId || null
+  };
+}
+
 async function readGlobalActiveSessions(context) {
   try {
     const report = await mikrotikService.getAllActiveSessionsWithStatus();
     if (!report || !Array.isArray(report.sessions)) {
       throw new Error("MikroTik returned an invalid multi-router active-session result.");
     }
-    // This installation has one core gateway. If it is missing or any configured
-    // active gateway is unreachable, no partial/stale list may claim customers Online.
-    return report.liveSync === "ok" ? report : { ...report, sessions: [] };
+    // A partial poll proves presence, never absence.
+    return ["ok", "partial"].includes(report.liveSync) ? report : { ...report, sessions: [] };
   } catch (error) {
-    console.error(`[PPPoE ${context}] Live router status unavailable; database accounts will be shown Offline.`, {
+    console.error(`[PPPoE ${context}] Live router status unavailable; unmatched sessions are unknown.`, {
       message: error?.message || String(error),
       code: error?.code || null
     });
@@ -399,19 +410,13 @@ async function users(req, res) {
         badgeClass:billing.badgeClass,
         billing_label:billing.label,
         days_left:billing.daysLeft,
-        active: Boolean(session),
-        online: Boolean(session),
-        session_status: session ? "Online" : "Offline",
-        session: session || null,
-        session_ip: session?.address || null,
-        session_uptime: session?.uptime || null,
-        session_caller_id: session?.callerId || null,
+        ...sessionFields(session, sessionReport.liveSync),
         computed_status:billing.status
       };
     });
 
     if (filter === "online") users = users.filter(user => user.online);
-    if (filter === "offline") users = users.filter(user => !user.online);
+    if (filter === "offline") users = users.filter(user => user.session_status === "Offline");
 
     return res.json({
       success: true,
@@ -438,6 +443,17 @@ async function profiles(req, res) {
   }
 }
 
+// Staff only need session matching and display fields, not the PPPoE
+// directory, router names, failure details or arbitrary RouterOS fields.
+async function staffActive(req, res) {
+  const report = await readGlobalActiveSessions("STAFF ACTIVE LIST");
+  const sessions = report.sessions.map(s => ({
+    username: s.username || s.name || s.user,
+    address: s.address, uptime: s.uptime, callerId: s.callerId || s.caller_id
+  }));
+  return res.json({success: true, liveSync: report.liveSync, count: sessions.length, sessions});
+}
+
 async function active(req, res) {
   try {
     // Query database users first so this endpoint can still render every account
@@ -452,13 +468,7 @@ async function active(req, res) {
       const session = sessionMap.get(normalizeUsername(user.username)) || null;
       return {
         ...user,
-        online: Boolean(session),
-        active: Boolean(session),
-        session_status: session ? "Online" : "Offline",
-        session: session || null,
-        session_ip: session?.address || null,
-        session_uptime: session?.uptime || null,
-        session_caller_id: session?.callerId || null
+        ...sessionFields(session, sessionReport.liveSync)
       };
     });
     const source = sessionReport.liveSync === "ok"
@@ -593,4 +603,4 @@ async function removeUser(req,res){
   return customerController.removeCustomer(req,res);
 }
 
-module.exports = { users, profiles, active, syncSessions, createUser, updateUser, toggleUser, kickUser, createProfile, removeUser, syncFromRouter };
+module.exports = { users, profiles, active, staffActive, syncSessions, createUser, updateUser, toggleUser, kickUser, createProfile, removeUser, syncFromRouter };

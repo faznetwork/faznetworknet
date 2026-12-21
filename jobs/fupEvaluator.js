@@ -37,7 +37,8 @@ async function runFupEvaluation(deps = {}) {
         return { skipped: true, reason: 'lock-held' };
       }
     } catch (lockError) {
-      console.warn('[FUP] Lease unavailable (' + lockError.message + '); evaluating without it.');
+      console.warn('[FUP] Lease unavailable (' + lockError.message + '); skipping tick.');
+      return { skipped: true, reason: 'lease-unavailable' };
     }
     const totals = { checked: 0, warned: 0, throttled: 0, restored: 0, failed: 0 };
     const results = await tenantContext.forEachActiveTenant(async (tenantId) => evaluate({ tenantId }));

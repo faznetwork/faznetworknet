@@ -57,34 +57,37 @@
             }
         }
 
+        const customerCalendar = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Dhaka', year:'numeric', month:'2-digit', day:'2-digit'});
+        function customerExpiry(user) {
+            const raw = String(user?.expiration_date || user?.expiry_date || '').trim();
+            const local = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+            const instant = /^\d{4}-\d{2}-\d{2}[T\s]/.test(raw) ? Date.parse(raw) : NaN;
+            const date = local ? local[3] + '-' + local[2] + '-' + local[1]
+                : Number.isFinite(instant) ? customerCalendar.format(instant) : raw;
+            const today = customerCalendar.format(new Date());
+            const days = /^\d{4}-\d{2}-\d{2}$/.test(date) ? (Date.parse(date) - Date.parse(today)) / 86400000 : NaN;
+            return { date, today, days, expired: days <= 0 };
+        }
+
         function customerStatus(user) {
-            const expiry = String(user?.expiration_date || user?.expiry_date || '').trim();
-            let expired = false;
-            if (/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
-                const expDateObj = new Date(expiry + 'T23:59:59.999+06:00');
-                expired = !Number.isNaN(expDateObj.getTime()) && Date.now() > expDateObj.getTime();
-            } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(expiry)) {
-                const parsed = FazDate.parse(expiry);
-                if (parsed) {
-                    const endOfDay = new Date(parsed.getTime() + 86400000 - 1);
-                    expired = Date.now() > endOfDay.getTime();
-                }
-            }
+            const validity = customerExpiry(user);
+            const online = user?.liveSync === 'ok' ? Boolean(user.online)
+                : user?.liveSync === 'partial' && user.online === true ? true : null;
+            const { date: expiry, expired } = validity;
             // Ignore stale router/computed flags when the canonical customer expiry is still valid.
-            if (expired || (!expiry && String(user?.computed_status || '').toLowerCase() === 'expired')) return { key: 'expired_status', cls: 'bg-danger', online: Boolean(user?.online) };
-            if (user?.online) return { key: 'online_status', cls: 'bg-success', online: true };
-            return { key: 'offline_status', cls: 'bg-secondary', online: false };
+            if (expired || (!expiry && String(user?.computed_status || '').toLowerCase() === 'expired')) return { expiry: validity, key: 'expired_status', cls: 'bg-danger', online };
+            if (online == null) return { expiry: validity, key: 'unknown_status', cls: 'bg-secondary', online };
+            if (online) return { expiry: validity, key: 'online_status', cls: 'bg-success', online: true };
+            return { expiry: validity, key: 'offline_status', cls: 'bg-secondary', online: false };
         }
 
         function isCustomerPaidCurrentCycle(user) {
             const billingStatus = String(user?.billing_status || '').trim().toLowerCase();
             const paidUntil = String(user?.paid_until || '').slice(0, 10);
-            const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-            const expiryRaw = String(user?.expiry_date || '').slice(0, 10);
-            const expired = /^\d{4}-\d{2}-\d{2}$/.test(expiryRaw) && Date.now() > new Date(expiryRaw + 'T23:59:59.999+06:00').getTime();
+            const { today, expired } = customerExpiry(user);
             const accountState = String(user?.status || '').trim().toLowerCase();
-            const suspended = Boolean(user?.disabled) || ['expired','suspended','disabled','left','terminated','due'].includes(accountState);
-            return billingStatus === 'paid' && /^\d{4}-\d{2}-\d{2}$/.test(paidUntil) && paidUntil >= today && !suspended && !expired;
+            const suspended = Boolean(user?.disabled || user?.pppoe_disabled) || ['expired','inactive','suspended','disabled','left','terminated','due'].includes(accountState);
+            return billingStatus === 'paid' && /^\d{4}-\d{2}-\d{2}$/.test(paidUntil) && paidUntil > today && !suspended && !expired;
         }
 
         let customerSearchDebounceTimer = null;
@@ -110,18 +113,20 @@
             const q = String(query || '').trim().toLowerCase();
             const activeTab = document.querySelector('#customerBillingTabs button[data-billing-filter].active');
             const wanted = String(activeTab?.getAttribute('data-billing-filter') || 'all').toLowerCase();
+            const subZone = customerCoverageScope()?.subZoneId;
             document.querySelectorAll('#customerFilterBody tr[data-customer-row]').forEach(row => {
                 const rowStatus = String(row.getAttribute('data-billing-status') || 'unpaid').toLowerCase();
-                const isOnline = String(row.getAttribute('data-online') || 'false') === 'true';
+                const live = row.dataset.online;
                 const matchesStatus = wanted === 'all' ||
-                    (wanted === 'online' ? isOnline : wanted === 'offline' ? !isOnline : rowStatus === wanted);
+                    (wanted === 'online' ? live === 'true' : wanted === 'offline' ? live === 'false' : rowStatus === wanted);
                 const searchIndex = String(row.dataset.search || row.innerText || '').toLowerCase();
                 const matchesSearch = !q || searchIndex.includes(q);
                 const selectedPop=String(document.getElementById('customerPopFilter')?.value||'');
                 const matchesPop=!selectedPop||(selectedPop==='direct'?(!row.dataset.popId||row.dataset.popName==='Direct'):String(row.dataset.popId||'')===selectedPop);
                 const selectedZone=String(document.getElementById('customerZoneFilter')?.value||'');
                 const matchesZone=!selectedZone||String(row.dataset.zoneId||'')===selectedZone;
-                row.style.display=matchesStatus&&matchesSearch&&matchesPop&&matchesZone?'':'none';
+                const matchesSubZone=!subZone||row.dataset.subZoneId===subZone;
+                row.style.display=matchesStatus&&matchesSearch&&matchesPop&&matchesZone&&matchesSubZone?'':'none';
             });
             syncCustomerListQuery(query, wanted, document.getElementById('customerPopFilter')?.value || '');
         }
@@ -385,7 +390,9 @@
             return (users || []).reduce(function(counts, user) {
                 const status = String(user?.billing_status || 'unpaid').toLowerCase();
                 if (status === 'paid') counts.paid++; else if (status === 'due') counts.due++; else counts.unpaid++;
-                if (customerStatus(user).online) counts.online++; else counts.offline++;
+                const online = customerStatus(user).online;
+                if (online === true) counts.online++;
+                if (online === false) counts.offline++;
                 counts.all++; return counts;
             }, {all:0,paid:0,due:0,unpaid:0,offline:0,online:0});
         }
@@ -401,7 +408,12 @@
             filterCustomerRows(document.getElementById('customerLiveSearch')?.value || '');
         }
         function exportAllCustomersCsv() {
-            const users = Array.isArray(window.cachedCustomers) ? window.cachedCustomers : currentCustomerUsers;
+            // Apply a pending debounced search before reading the filtered DOM.
+            filterCustomerRows(document.getElementById('customerLiveSearch')?.value || '');
+            const byId = new Map(currentCustomerUsers.map(user => [String(user.customer_id || user.id || user.username), user]));
+            const users = Array.from(document.querySelectorAll('#customerFilterBody tr[data-customer-row]'))
+                .filter(row => !row.hidden && row.style.display !== 'none')
+                .map(row => byId.get(row.dataset.customerId || row.dataset.username)).filter(Boolean);
             if (!Array.isArray(users) || !users.length) {
                 alert('There are no customer records to export.');
                 return;
@@ -416,7 +428,11 @@
                 ['Status', user => String(user.billing_status || 'unpaid')],
                 ['Validity Date', user => user.expiry_date || user.expiration_date || '']
             ];
-            const csvCell = value => '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+            const csvCell = value => {
+                const raw = String(value ?? '');
+                const safe = /^\s*[=+@\-\t\r\n]/.test(raw) ? "'" + raw : raw;
+                return '"' + safe.replace(/"/g, '""') + '"';
+            };
             const csv = [columns.map(column => csvCell(column[0])).join(',')].concat(
                 users.map(user => columns.map(column => csvCell(column[1](user))).join(','))
             ).join('\r\n');
@@ -642,7 +658,10 @@
             if (!validId(zoneId) || (subZoneId !== null && !validId(subZoneId))) return null;
             return { zoneId, subZoneId };
         }
-        function renderCustomerTable(users) {
+        function renderCustomerTable(users, liveSync) {
+            const staff = customerActorRole === 'staff';
+            const availability = liveSync === 'partial' ? 'Partial live status' : 'Live status unavailable';
+            const liveUnavailable = ['online','offline'].includes(currentCustomerFilter) && liveSync !== 'ok';
             const sourceUsers = Array.isArray(users) ? users : [];
             const deletedIds = window.__deletedCustomerIds instanceof Set ? window.__deletedCustomerIds : new Set();
             const deletedUsernames = window.__deletedCustomerUsernames instanceof Set ? window.__deletedCustomerUsernames : new Set();
@@ -650,7 +669,7 @@
                 const id = String(user?.customer_id || user?.id || '').trim();
                 const username = String(user?.username || '').trim().toLowerCase();
                 return !deletedIds.has(id) && !deletedUsernames.has(username);
-            });
+            }).map(user => ({ ...user, liveSync }));
             currentCustomerUsers = visibleUsers;
             window.cachedCustomers = visibleUsers.slice();
             const lang = localStorage.getItem('faz_preferred_lang') || 'en';
@@ -669,16 +688,20 @@
                                 <i class="bi bi-people text-success fs-5"></i>
                                 <span class="fw-bold" data-key="customer_table">${escapeHtml(t.customer_table)}</span>
                                 <span class="customer-count-pill">${visibleUsers.length}</span>
-                                <span class="customer-router-pill"><i class="bi bi-circle-fill"></i><span data-key="router_live">${escapeHtml(t.router_live)}</span></span>
+                                ${liveSync === 'ok'
+                                    ? '<span class="customer-router-pill"><i class="bi bi-circle-fill"></i><span data-key="router_live">' + escapeHtml(t.router_live) + '</span></span>'
+                                    : '<span class="badge bg-secondary">' + availability + '</span>'}
                             </div>
                             <div class="customer-header-right">
                                 <div class="customer-toolbar-actions">
                                     <a href="/admin/reports/usage?type=pppoe" class="btn btn-outline-success btn-sm" title="PPPoE data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a>
+                                    ${staff ? '' : `
                                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="openCustomerImportWizard()" title="Import customers from CSV"><i class="bi bi-upload me-1"></i>Import</button>
-                                    <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">
+                                    <input id="customerImportFile" type="file" accept=".csv,text/csv" hidden onchange="handleCustomerImportSelection(this)">`}
                                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportAllCustomersCsv()" title="Export customer records to CSV"><i class="bi bi-download me-1"></i>Export</button>
+                                    ${staff ? '' : `
                                     <button type="button" class="btn btn-success btn-add-customer" onclick="showAddCustomerForm()"><i class="bi bi-plus-lg me-1"></i>Add Customer</button>
-                                    <button type="button" class="btn btn-success btn-sm" title="Push current Billing Panel customers: update existing PPPoE secrets and create missing ones." onclick="syncPanelCustomersToMikroTik(this)"><i class="bi bi-cloud-arrow-up me-1"></i>Sync from Panel</button>
+                                    <button type="button" class="btn btn-success btn-sm" title="Push current Billing Panel customers: update existing PPPoE secrets and create missing ones." onclick="syncPanelCustomersToMikroTik(this)"><i class="bi bi-cloud-arrow-up me-1"></i>Sync from Panel</button>`}
                                     <button type="button" class="btn btn-outline-success btn-sm" onclick="refreshCustomerSection()" title="Refresh customer records" aria-label="Refresh customer records"><i class="bi bi-arrow-clockwise"></i></button>
                                 </div>
                             </div>
@@ -725,7 +748,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="customerFilterBody">
-                                    ${visibleUsers.length ? visibleUsers.map((user, index) => customerRowHtml(user, index + 1, t)).join('') : `<tr><td colspan="10" class="text-center py-5 text-muted" data-key="no_customers">${escapeHtml(t.no_customers)}</td></tr>`}
+                                    ${visibleUsers.length ? visibleUsers.map((user, index) => customerRowHtml(user, index + 1, t)).join('') : `<tr><td colspan="10" class="text-center py-5 text-muted" ${liveUnavailable ? '' : 'data-key="no_customers"'}>${liveUnavailable ? availability : escapeHtml(t.no_customers)}</td></tr>`}
                                 </tbody>
                             </table>
                         </div>
@@ -777,32 +800,29 @@
             document.getElementById('customerPopFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
             document.getElementById('customerZoneFilter')?.addEventListener('change',()=>filterCustomerRows(document.getElementById('customerLiveSearch')?.value||''));
             const presetZoneId=new URLSearchParams(window.location.search).get('zone_id')||'';
-            if(presetZoneId){const zf=document.getElementById('customerZoneFilter');if(zf&&Array.from(zf.options).some(o=>o.value===presetZoneId)){zf.value=presetZoneId;filterCustomerRows('');}}
+            if(presetZoneId){const zf=document.getElementById('customerZoneFilter');if(zf&&Array.from(zf.options).some(o=>o.value===presetZoneId)){zf.value=presetZoneId;filterCustomerRows(customerSearchInput?.value || '');}}
             updateLanguage(lang);
         }
 
         function customerRowHtml(user, index, t) {
             const serial = Number(index) || 1;
+            const staff = typeof customerActorRole !== 'undefined' && customerActorRole === 'staff';
             const networkStatus = customerStatus(user);
+            const unknown = networkStatus.online == null;
             const metadata = parseCustomerMetadata(user);
             const billingStatus = String(user?.billing_status || 'unpaid').toLowerCase();
             const billingLabel = String(user?.billing_label || 'Unpaid / Expired');
             const ip = user.session_ip || user.remote_address || user.remoteAddress || '-';
             const caller = user.session_caller_id || user.caller_id || '-';
-            const expiryRaw = String(user?.expiry_date || user?.expiration_date || '').trim();
-            const displayExp = formatDhakaExpiration(expiryRaw, metadata.rawComment);
-            const expiryDateMatch = expiryRaw.match(/^\d{4}-\d{2}-\d{2}$/);
+            const { date: expiryRaw, days: diffDays } = networkStatus.expiry || {};
+            const displayExp = formatDhakaExpiration(expiryRaw || user.expiration_date || user.expiry_date || '', metadata.rawComment);
+            const expiryDateMatch = expiryRaw?.match(/^\d{4}-\d{2}-\d{2}$/);
             let validityLabel = displayExp.replace(/^EXP:\s*/i, '');
             let daysLabel = '';
             let daysClass = 'days-positive';
-            if (expiryDateMatch) {
-                const todayDhaka = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-                const todayStart = new Date(todayDhaka + 'T00:00:00+06:00');
-                const expiryEnd = new Date(expiryRaw + 'T23:59:59+06:00');
-                const diffDays = Math.ceil((expiryEnd.getTime() - todayStart.getTime()) / 86400000);
+            if (expiryDateMatch && Number.isFinite(diffDays)) {
                 validityLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(expiryRaw + 'T00:00:00+06:00'));
-                if (diffDays < 0) { daysLabel = 'Expired'; daysClass = 'days-expired'; }
-                else if (diffDays === 0) { daysLabel = 'Expires today'; daysClass = 'days-today'; }
+                if (diffDays <= 0) { daysLabel = 'Expired'; daysClass = 'days-expired'; }
                 else { daysLabel = diffDays + ' day' + (diffDays === 1 ? '' : 's') + ' left'; }
             }
             const initials = metadata.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('') || 'CU';
@@ -813,16 +833,19 @@
             const walletBalance=Number(user?.wallet_balance||0);
             const walletBadge=walletBalance>0?' <span class="badge text-bg-success-subtle border border-success-subtle text-success-emphasis" title="Wallet balance">৳'+walletBalance.toLocaleString('en-BD',{minimumFractionDigits:2,maximumFractionDigits:2})+'</span>':'';
             const sessionMeta = networkStatus.online ? '<div class="customer-session text-success"><i class="bi bi-broadcast"></i> ' + escapeHtml(t.uptime) + ': ' + escapeHtml(user.session_uptime || '-') + '</div>' : '';
-            const routerStatusBadge = '<br><span class="customer-status-badge ' + (networkStatus.online ? 'status-paid' : 'status-unpaid') + '"><i class="bi ' + (networkStatus.online ? 'bi-wifi' : 'bi-wifi-off') + '"></i>' + (networkStatus.online ? 'Router Online' : 'Router Offline') + '</span>';
-            const isExpired = billingStatus === 'expired' || networkStatus.key === 'expired_status';
-            const statusLabel = isExpired ? 'Expired' : 'Active';
-            const statusClass = isExpired ? 'status-expired' : 'status-paid';
+            const routerStatusBadge = unknown ? '<br><span class="customer-status-badge text-muted">Unknown</span>' : '<br><span class="customer-status-badge ' + (networkStatus.online ? 'status-paid' : 'status-unpaid') + '"><i class="bi ' + (networkStatus.online ? 'bi-wifi' : 'bi-wifi-off') + '"></i>' + (networkStatus.online ? 'Router Online' : 'Router Offline') + '</span>';
+            const isExpired = networkStatus.key === 'expired_status' || (!expiryRaw && (billingStatus === 'expired' || user.status === 'expired'));
+            const state = String(user.status || '').trim().toLowerCase();
+            const blocked = ['inactive','suspended','left','disabled','terminated'].includes(state)
+                ? state[0].toUpperCase() + state.slice(1) : user.disabled || user.pppoe_disabled ? 'Disabled' : '';
+            const statusLabel = blocked || (isExpired ? 'Expired' : 'Active');
+            const statusClass = blocked || isExpired ? 'status-expired' : 'status-paid';
             const customerId = user.customer_id || user.id || '';
             const popId=user.pop_id==null?'':String(user.pop_id),zoneId=user.zone_id==null?'':String(user.zone_id),resellerId=user.reseller_id==null?'':String(user.reseller_id);
             const popName=String(user.pop_name||'Direct'),zoneName=String(user.zone_name||''),resellerName=String(user.reseller_name||'Direct / No reseller');
             const zoneBadgeHtml=zoneName?' <span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis mt-1"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'';
             const networkBadges='<div class="d-flex flex-wrap gap-1 mt-2"><span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis"><i class="bi bi-diagram-3 me-1"></i>'+escapeHtml(popName)+'</span>'+(zoneName?'<span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis"><i class="bi bi-geo-alt me-1"></i>'+escapeHtml(zoneName)+'</span>':'')+'<span class="badge rounded-pill text-bg-primary-subtle border border-primary-subtle text-primary-emphasis"><i class="bi bi-person-check me-1"></i>'+escapeHtml(resellerName)+'</span></div>';
-            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,zoneName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (networkStatus.online ? 'true' : 'false') + '" data-pop-id="'+escapeHtml(popId)+'" data-pop-name="'+escapeHtml(popName)+'" data-zone-id="'+escapeHtml(zoneId)+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
+            return '<tr data-search="' + escapeHtml([metadata.displayName, metadata.displayPhone, user.username || '', ip, caller, user.package_name || user.profile || '',popName,zoneName,resellerName].join(' ')) + '" data-customer-row data-customer-id="' + escapeHtml(customerId) + '" data-billing-status="' + escapeHtml(billingStatus === 'expired' ? 'unpaid' : billingStatus) + '" data-online="' + (unknown ? 'unknown' : String(networkStatus.online)) + '" data-pop-id="'+escapeHtml(popId)+'" data-pop-name="'+escapeHtml(popName)+'" data-zone-id="'+escapeHtml(zoneId)+'" data-sub-zone-id="'+escapeHtml(user.sub_zone_id ?? '')+'" data-reseller-id="'+escapeHtml(resellerId)+'" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' +
                 '<td class="ps-3 px-4 py-4 customer-serial-cell"><span class="customer-serial">#' + String(serial).padStart(2, '0') + '</span></td>' +
                 '<td class="customer-identity-cell px-4 py-4"><div class="d-flex align-items-center gap-2"><span class="customer-avatar" aria-hidden="true">' + avatarImg + '<span' + (photoUrl ? ' style="display:none"' : '') + '>' + escapeHtml(initials) + '</span></span><div class="min-w-0">' +
                     '<a href="/admin/customers/' + encodeURIComponent(customerId || user.username) + (customerId?'':'?by=username') + '" class="customer-profile-link fw-semibold text-decoration-none d-inline-flex align-items-center" data-customer-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' + escapeHtml(metadata.displayName) + verifiedBadge + walletBadge + '</a>' +
@@ -835,21 +858,21 @@
                 '<td class="customer-status-cell px-4 py-4"><span class="customer-status-badge ' + statusClass + '"><i class="bi ' + (billingStatus === 'paid' ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill') + '"></i>' + escapeHtml(statusLabel) + '</span>' + routerStatusBadge + sessionMeta + '</td>' +
                 '<td class="customer-validity-cell px-4 py-4"><span class="customer-validity-date"><i class="bi bi-calendar3 me-1 text-primary"></i>' + escapeHtml(validityLabel) + '</span>' + (daysLabel ? '<span class="customer-days-pill ' + daysClass + '">' + escapeHtml(daysLabel) + '</span>' : '') + '</td>' +
                 '<td class="text-end pe-3 px-4 py-4 text-nowrap customer-actions-cell"><div class="customer-action-group">' +
-                    '<button type="button" class="btn btn-sm ' + (billingStatus === 'paid' ? 'btn-success text-white' : 'btn-outline-danger') + ' px-2 py-1 action-paid-btn" data-username="' + escapeHtml(user.username || '') + '" data-status="' + escapeHtml(billingStatus) + '" title="' + (billingStatus === 'paid' ? 'Already paid / active' : 'Mark as Paid') + '">' + (billingStatus === 'paid' ? '<i class="bi bi-check2"></i>' : '<i class="bi bi-cash-coin"></i>') + '</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-success px-2 py-1 action-renew-btn" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-price="' + Number(user.monthly_bill || user.monthlyBill || 0) + '" data-expiry="' + escapeHtml(expiryRaw) + '" title="Renew for 1 Month" aria-label="Renew customer for one month" onclick="event.preventDefault(); event.stopPropagation(); window.handleOpenRenewConfirm({id:this.dataset.id,name:this.dataset.name,username:this.dataset.username,price:Number(this.dataset.price||0),expiry:this.dataset.expiry},this)"><i class="bi bi-arrow-repeat"></i></button>' +
+                    (staff ? '' : '<button type="button" class="btn btn-sm ' + (billingStatus === 'paid' ? 'btn-success text-white' : 'btn-outline-danger') + ' px-2 py-1 action-paid-btn" data-username="' + escapeHtml(user.username || '') + '" data-status="' + escapeHtml(billingStatus) + '" title="' + (billingStatus === 'paid' ? 'Already paid / active' : 'Mark as Paid') + '">' + (billingStatus === 'paid' ? '<i class="bi bi-check2"></i>' : '<i class="bi bi-cash-coin"></i>') + '</button>') +
+                    (staff ? '' : '<button type="button" class="btn btn-sm btn-outline-success px-2 py-1 action-renew-btn" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-price="' + Number(user.monthly_bill || user.monthlyBill || 0) + '" data-expiry="' + escapeHtml(expiryRaw) + '" title="Renew for 1 Month" aria-label="Renew customer for one month" onclick="event.preventDefault(); event.stopPropagation(); window.handleOpenRenewConfirm({id:this.dataset.id,name:this.dataset.name,username:this.dataset.username,price:Number(this.dataset.price||0),expiry:this.dataset.expiry},this)"><i class="bi bi-arrow-repeat"></i></button>') +
                     '<button type="button" class="btn btn-sm btn-outline-info px-2 py-1 action-view-btn" data-username="' + escapeHtml(user.username || '') + '" title="View Summary"><i class="bi bi-eye"></i></button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-primary px-2 py-1 action-edit-btn" data-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" title="Edit Customer" aria-label="Edit ' + escapeHtml(metadata.displayName || user.username || 'customer') + '" ><i class="bi bi-pencil-square"></i></button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-danger px-2 py-1 action-delete-btn" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '" title="Delete from MikroTik & DB" onclick="window.deleteCustomer(this.dataset.id, this.dataset.username)"><i class="bi bi-trash3"></i></button>' +
+                    (staff ? '' : '<button type="button" class="btn btn-sm btn-outline-primary px-2 py-1 action-edit-btn" data-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" title="Edit Customer" aria-label="Edit ' + escapeHtml(metadata.displayName || user.username || 'customer') + '" ><i class="bi bi-pencil-square"></i></button>') +
+                    (staff ? '' : '<button type="button" class="btn btn-sm btn-outline-danger px-2 py-1 action-delete-btn" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '" title="Delete from MikroTik & DB" onclick="window.deleteCustomer(this.dataset.id, this.dataset.username)"><i class="bi bi-trash3"></i></button>') +
                 '</div></td>' +
                 '<td class="mobile-customer-card-cell" colspan="10">' +
-                  '<div class="mc-row mc-head"><span class="mc-avatar">' + avatarImg + '<span' + (photoUrl ? ' style="display:none"' : '') + '>' + escapeHtml(initials) + '</span></span><div class="mc-identity"><a href="/admin/customers/' + encodeURIComponent(customerId || user.username) + (customerId?'':'?by=username') + '" class="customer-profile-link mc-name fw-bold text-decoration-none" data-customer-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' + escapeHtml(metadata.displayName) + verifiedBadge + walletBadge + '</a><a class="mc-call mc-call-inline" href="tel:' + escapeHtml(metadata.displayPhone || '') + '" aria-label="Call ' + escapeHtml(metadata.displayName || 'customer') + '"><i class="bi bi-telephone-fill"></i></a><a class="mc-phone" href="tel:' + escapeHtml(metadata.displayPhone || '') + '"><i class="bi bi-telephone-fill"></i> ' + escapeHtml(metadata.displayPhone || '-') + '</a>' + networkBadges + '</div><div class="mc-dock"><span class="mc-live ' + (networkStatus.online ? 'online' : 'offline') + '"><i></i>' + escapeHtml(networkStatus.online ? (user.session_uptime || 'Online') : 'Router Offline') + '</span><span class="mc-package">⚡ ' + escapeHtml(user.package_name || user.profile || 'N/A') + '</span></div></div>' +
-                  '<div class="mc-telemetry-grid"><div class="mc-telemetry-item"><span>🔑 PPPoE</span><code>' + escapeHtml(user.username || '-') + '</code></div><div class="mc-telemetry-item"><span>🌐 IP</span><code>' + escapeHtml(ip || 'Dynamic') + '</code></div><div class="mc-telemetry-item mc-mac"><span>MAC</span><code>' + escapeHtml(user.mac || user.router_mac || user.routerMac || caller || '--') + '</code><span class="mc-session-status ' + (networkStatus.online ? 'is-online' : 'is-offline') + '"><i></i>' + escapeHtml(networkStatus.online ? 'ROUTER ONLINE' : 'ROUTER OFFLINE') + '</span></div></div>' +
+                  '<div class="mc-row mc-head"><span class="mc-avatar">' + avatarImg + '<span' + (photoUrl ? ' style="display:none"' : '') + '>' + escapeHtml(initials) + '</span></span><div class="mc-identity"><a href="/admin/customers/' + encodeURIComponent(customerId || user.username) + (customerId?'':'?by=username') + '" class="customer-profile-link mc-name fw-bold text-decoration-none" data-customer-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '">' + escapeHtml(metadata.displayName) + verifiedBadge + walletBadge + '</a><a class="mc-call mc-call-inline" href="tel:' + escapeHtml(metadata.displayPhone || '') + '" aria-label="Call ' + escapeHtml(metadata.displayName || 'customer') + '"><i class="bi bi-telephone-fill"></i></a><a class="mc-phone" href="tel:' + escapeHtml(metadata.displayPhone || '') + '"><i class="bi bi-telephone-fill"></i> ' + escapeHtml(metadata.displayPhone || '-') + '</a>' + networkBadges + '</div><div class="mc-dock"><span class="mc-live ' + (unknown ? 'unknown' : networkStatus.online ? 'online' : 'offline') + '"><i></i>' + escapeHtml(unknown ? 'Unknown' : networkStatus.online ? (user.session_uptime || 'Online') : 'Router Offline') + '</span><span class="mc-package">⚡ ' + escapeHtml(user.package_name || user.profile || 'N/A') + '</span></div></div>' +
+                  '<div class="mc-telemetry-grid"><div class="mc-telemetry-item"><span>🔑 PPPoE</span><code>' + escapeHtml(user.username || '-') + '</code></div><div class="mc-telemetry-item"><span>🌐 IP</span><code>' + escapeHtml(ip || 'Dynamic') + '</code></div><div class="mc-telemetry-item mc-mac"><span>MAC</span><code>' + escapeHtml(user.mac || user.router_mac || user.routerMac || caller || '--') + '</code><span class="mc-session-status ' + (unknown ? 'is-unknown' : networkStatus.online ? 'is-online' : 'is-offline') + '"><i></i>' + escapeHtml(unknown ? 'UNKNOWN' : networkStatus.online ? 'ROUTER ONLINE' : 'ROUTER OFFLINE') + '</span></div></div>' +
                   '<div class="mc-row mc-foot"><div class="mc-validity"><span>📅 Exp: ' + escapeHtml(validityLabel || '—') + '</span>' + (daysLabel ? '<small class="' + daysClass + '">' + escapeHtml(daysLabel) + '</small>' : '') + '</div><div class="mc-actions">' +
-                    '<button type="button" class="btn mc-pay action-paid-btn" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-status="' + escapeHtml(billingStatus) + '" title="' + (billingStatus === 'paid' ? 'Already paid for current cycle' : 'Mark as Paid') + '" aria-label="' + (billingStatus === 'paid' ? 'Already paid' : 'Mark customer as paid') + '"><i class="bi ' + (billingStatus === 'paid' ? 'bi-check2' : 'bi-cash-coin') + '"></i></button>' +
-                    '<button type="button" class="btn mc-sync" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-price="' + Number(user.monthly_bill || user.monthlyBill || 0) + '" data-expiry="' + escapeHtml(expiryRaw) + '" title="Renew for 1 Month" aria-label="Renew customer for one month" onclick="event.preventDefault();event.stopPropagation();if(typeof window.handleOpenRenewConfirm===\'function\')window.handleOpenRenewConfirm({id:this.dataset.id,name:this.dataset.name,username:this.dataset.username,price:Number(this.dataset.price||0),expiry:this.dataset.expiry},this);else alert(\'Renewal confirmation is unavailable. Please refresh the page.\')"><i class="bi bi-arrow-repeat"></i></button>' +
+                    (staff ? '' : '<button type="button" class="btn mc-pay action-paid-btn" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-status="' + escapeHtml(billingStatus) + '" title="' + (billingStatus === 'paid' ? 'Already paid for current cycle' : 'Mark as Paid') + '" aria-label="' + (billingStatus === 'paid' ? 'Already paid' : 'Mark customer as paid') + '"><i class="bi ' + (billingStatus === 'paid' ? 'bi-check2' : 'bi-cash-coin') + '"></i></button>') +
+                    (staff ? '' : '<button type="button" class="btn mc-sync" data-id="' + escapeHtml(customerId) + '" data-name="' + escapeHtml(metadata.displayName || user.username || '') + '" data-username="' + escapeHtml(user.username || '') + '" data-price="' + Number(user.monthly_bill || user.monthlyBill || 0) + '" data-expiry="' + escapeHtml(expiryRaw) + '" title="Renew for 1 Month" aria-label="Renew customer for one month" onclick="event.preventDefault();event.stopPropagation();if(typeof window.handleOpenRenewConfirm===\'function\')window.handleOpenRenewConfirm({id:this.dataset.id,name:this.dataset.name,username:this.dataset.username,price:Number(this.dataset.price||0),expiry:this.dataset.expiry},this);else alert(\'Renewal confirmation is unavailable. Please refresh the page.\')"><i class="bi bi-arrow-repeat"></i></button>') +
                     '<button type="button" class="btn mc-view action-view-btn" data-username="' + escapeHtml(user.username || '') + '" title="View Summary" aria-label="View customer summary"><i class="bi bi-eye"></i></button>' +
-                    '<button type="button" class="btn mc-edit action-edit-btn" data-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" title="Edit Customer" aria-label="Edit customer" ><i class="bi bi-pencil-square"></i></button>' +
-                    '<button type="button" class="btn mc-delete action-delete-btn" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '" title="Delete from MikroTik & DB" aria-label="Delete customer" onclick="window.deleteCustomer(this.dataset.id, this.dataset.username)"><i class="bi bi-trash3"></i></button>' +
+                    (staff ? '' : '<button type="button" class="btn mc-edit action-edit-btn" data-id="' + escapeHtml(customerId) + '" data-username="' + escapeHtml(user.username || '') + '" title="Edit Customer" aria-label="Edit customer" ><i class="bi bi-pencil-square"></i></button>') +
+                    (staff ? '' : '<button type="button" class="btn mc-delete action-delete-btn" data-username="' + escapeHtml(user.username || '') + '" data-id="' + escapeHtml(customerId) + '" title="Delete from MikroTik & DB" aria-label="Delete customer" onclick="window.deleteCustomer(this.dataset.id, this.dataset.username)"><i class="bi bi-trash3"></i></button>') +
                   '</div></div></td>' +
             '</tr>';
         }

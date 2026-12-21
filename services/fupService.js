@@ -251,13 +251,16 @@ async function sendPoliteUpgradeOnce(options = {}) {
 //   tenantId, companyName, lang
 async function evaluateRows(rows, usageByCustomer, deps = {}) {
   const query = deps.query;
-  const router = deps.router;
   const today = deps.today || dhakaToday();
   const tenantId = requireValidTenantId(deps.tenantId, 'evaluateRows');
   const result = { checked: 0, warned: 0, throttled: 0, restored: 0, skippedBlocked: 0, skippedThrottled: 0, failed: 0 };
   for (const row of rows || []) {
     result.checked++;
     try {
+      const resolveRouter = async () => {
+        const target = require('../utils/targetRouterId').parseTargetRouterId(row.target_router_id);
+        return target == null ? deps.router : deps.router.getMikroTikService(target);
+      };
       const cfg = getEffectiveFupConfig(row);
       const enabled = cfg.enabled;
       const periodStart = enabled ? fupPeriodStart(row, today, cfg) : null;
@@ -289,6 +292,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       // cap in a fresh period. Blocked lines are NEVER un-throttled.
       if (!alreadyThrottled && row.fup_throttled === true && (!enabled || cfg.actionMode === 'warn_only' || ((!cfg.manualForced || (daily && !sameCycle)) && (!sameCycle || pct < 100)))) {
         if (blocked) { result.skippedBlocked++; continue; }
+        const router = await resolveRouter();
         const fullSpeedProfile = resolveFullSpeedProfile(row);
         const previousFupProfile = String(row.fup_active_profile || cfg.throttleProfile || '').trim();
         await router.changeSecretProfile(row.username, fullSpeedProfile);
@@ -375,7 +379,8 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
       // profile = zero router writes, so no disconnect loop.
       if (alreadyThrottled) {
         const expected = String(row.fup_active_profile || cfg.throttleProfile || '').trim();
-        if (expected && pct >= 100 && !blocked && router && typeof router.getSecretProfile === 'function') {
+        const router = expected && pct >= 100 && !blocked ? await resolveRouter() : null;
+        if (router && typeof router.getSecretProfile === 'function') {
           const current = await router.getSecretProfile(row.username).catch(() => null);
           if (current && String(current.profile || '').trim().toLowerCase() !== expected.toLowerCase()) {
             const ensured = await router.ensureFupProfile({
@@ -401,6 +406,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
 
       // --- Normal -> throttled transition: exactly one profile write + kick.
       if (throttleDue) {
+        const router = await resolveRouter();
         const ensured = await router.ensureFupProfile({
           name: cfg.throttleProfile,
           rateLimit: cfg.rateLimit,
@@ -437,6 +443,7 @@ async function evaluateRows(rows, usageByCustomer, deps = {}) {
 
 const CANDIDATES_SQL = `
   SELECT c.id,c.username,c.full_name,c.phone,c.whatsapp_phone,c.status,c.profile,
+         COALESCE(NULLIF(BTRIM(c.router_id::text),''),pop.router_id::text) AS target_router_id,
          c.package_name,c.expiration_date,c.billing_cycle,c.billing_duration_days,
          c.fup_throttled,c.fup_throttled_at,c.fup_active_profile,c.fup_warned_at,c.fup_warn_only_sent_at,c.fup_notice_sent_at,c.fup_cycle_bytes,c.fup_cycle_start,
          c.fup_baseline_bytes,c.fup_baseline_cycle_start,
@@ -448,6 +455,7 @@ const CANDIDATES_SQL = `
          pkg.local_address AS pkg_local_address,pkg.remote_address AS pkg_remote_address,
          pkg.dns_server AS pkg_dns_server,pkg.change_tcp_mss AS pkg_change_tcp_mss
     FROM customers c
+    LEFT JOIN public.pops pop ON pop.id=c.pop_id AND pop.tenant_id=c.tenant_id
     LEFT JOIN LATERAL (
       SELECT pk.* FROM packages pk
        WHERE pk.tenant_id=$1

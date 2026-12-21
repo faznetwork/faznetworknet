@@ -40,6 +40,7 @@ function makeDb({ customers, prevCounters, lockHeld = true }) {
   };
   const calls = { countersUpserts: [], dailyUpserts: [], dailyNoop: [] };
   const db = {
+    withTransaction: async callback => callback(db),
     query: async (sql, params) => {
       seenSql.push(sql);
       if (sql.includes("CREATE TABLE IF NOT EXISTS job_leases")) {
@@ -63,7 +64,7 @@ function makeDb({ customers, prevCounters, lockHeld = true }) {
         const [customerId, username, interfaceName, download, upload, sessionId] = params;
         counters.set(customerId, { download_bytes: download, upload_bytes: upload, session_id: sessionId, interface_name: interfaceName });
         calls.countersUpserts.push({ customerId, download, upload, sessionId });
-        return { rows: [] };
+        return { rows: [], rowCount: 1 };
       }
       if (sql.includes("INTO customer_usage_daily")) {
         const [customerId, date] = params;
@@ -231,4 +232,42 @@ test("FUP reconnect does not oscillate usage: repeated same-session samples add 
   await second.collectCustomerUsage();
   assert.equal(state.calls.dailyUpserts.length, 2);
   assert.deepEqual([state.calls.dailyUpserts[1].download, state.calls.dailyUpserts[1].upload], [50, 30]);
+});
+
+test("overlapping sample loses the baseline comparison and cannot add its delta", async () => {
+  const {db, calls} = makeDb({
+    customers:[{id:1,username:"user1",pass_started:"2026-12-21 10:01:00+00"}],
+    prevCounters:{1:{download_bytes:1000,upload_bytes:2000,session_id:"s1",sample_version:"2026-12-21 10:00:00+00"}}
+  });
+  let compared=false;
+  db.withTransaction=async callback=>callback({query:async(sql,args)=>{
+    assert.match(sql,/ON CONFLICT.*DO UPDATE/s);
+    assert.match(sql,/customer_usage_counters\.sampled_at=\$8/);
+    assert.match(sql,/tenant_id=EXCLUDED.tenant_id/);
+    assert.deepEqual(args.slice(6),[true,"2026-12-21 10:00:00+00",1000,2000,"s1","2026-12-21 10:01:00+00"]);
+    compared=true;
+    return {rowCount:0};
+  }});
+  const result=await loadCollector(db,makeLive({user1:liveRow()})).collectCustomerUsage();
+  assert.ok(compared);
+  assert.equal(result.failed,0);
+  assert.equal(result.sampled,0);
+  assert.equal(calls.dailyUpserts.length,0);
+});
+
+test("aggregate error aborts the same transaction as the baseline write", async () => {
+  const {db} = makeDb({
+    customers:[{id:1,username:"user1"}],
+    prevCounters:{1:{download_bytes:1000,upload_bytes:2000,session_id:"s1"}}
+  });
+  const writes=[];
+  db.withTransaction=async callback=>callback({query:async sql=>{
+    writes.push(sql.split("(")[0]);
+    if(sql.includes("customer_usage_daily"))throw new Error("aggregate failure");
+    return {rowCount:1};
+  }});
+  const result=await loadCollector(db,makeLive({user1:liveRow()})).collectCustomerUsage();
+  assert.deepEqual(writes,["INSERT INTO customer_usage_counters","INSERT INTO customer_usage_daily"]);
+  assert.equal(result.failed,1);
+  assert.equal(result.sampled,0);
 });

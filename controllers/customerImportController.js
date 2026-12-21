@@ -44,7 +44,7 @@ async function commit(req, res) {
   if (!guard(req, res)) return;
   try {
     const result = await importService.commitRows(req.body?.rows, {
-      query: db.query.bind(db), tenantId: req.tenantId, quotaChecker: checkTenantQuota
+      tenantId: req.tenantId, quotaChecker: checkTenantQuota
     });
     return res.json({
       success: true, total: result.total, validCount: result.validCount,

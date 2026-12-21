@@ -2,11 +2,13 @@ const express=require("express");
 const controller=require("../controllers/pppoeController");
 const customerController=require("../controllers/customerController");
 const router=express.Router();
-const {requireRole}=require("../middleware/rbac");
+const {requireRole,currentRole}=require("../middleware/rbac");
 router.get("/users",controller.users);
 router.post("/users",customerController.createCustomer);
 router.post("/provision",customerController.createCustomer);
 router.get("/profiles",requireRole(["super_admin","admin"]),controller.profiles);
+router.get("/active", (req,res,next)=>currentRole(req)==="staff" ? next() : next("route"),
+  requireRole(["staff"]), controller.staffActive);
 router.get("/active",requireRole(["super_admin","admin"]),controller.active);
 router.post("/create-user",controller.createUser);
 router.post("/users/create",controller.createUser);

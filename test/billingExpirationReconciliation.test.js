@@ -130,6 +130,14 @@ test('H-03 concurrent renewal during quarantine restores profile and address wit
   t.after(()=>{db.query=query;});
   let updates=0;
   db.withTransaction=async fn=>fn({query:async(sql,args)=>{
+    if(sql.includes("FOR UPDATE SKIP LOCKED")){
+      assert.deepEqual(args,[base.id,1,0,base.username]);
+      return {rows:[base],rowCount:1};
+    }
+    if(sql.includes('SELECT username,profile,static_ip')){
+      assert.match(sql,/tenant_id=\$2.*FOR UPDATE/);
+      return db.query(sql,args);
+    }
     updates++;
     assert.match(sql,/tenant_id=\$2.*expiration_date/s);
     assert.match(sql,/billing_expiry_override IS NOT TRUE/);
@@ -177,4 +185,43 @@ test('billing fails closed without a tenant or active tenant registry',async()=>
     throw Object.assign(new Error('missing tenant registry'),{code:'42P01'});
   }}}),{code:'42P01'});
   assert.equal(runs,0);
+});
+
+test('payment holds customer lock: no quarantine, remote clear or kick', async t=>{
+  const calls=[];
+  const svc=routerSvc([{name:base.username,profile:'HOME',remoteAddress:'192.0.2.1'}],calls);
+  svc.setSecretRemoteAddress=async()=>calls.push('clear');
+  setup(t,{customer:{...base,status:'active'},routers:{1:svc}});
+  let checked=false;
+  db.withTransaction=async callback=>callback({query:async sql=>{
+    assert.match(sql,/expiration_date <= .*Asia\/Dhaka.*FOR UPDATE SKIP LOCKED/s);
+    checked=true;
+    return {rows:[],rowCount:0};
+  }});
+  const result=await require('../services/tenantContext').runWithTenant(1,()=>billingCron.runBillingExpiration());
+  assert.ok(checked);
+  assert.equal(result.failed,0);
+  assert.equal(result.expired,0);
+  assert.deepEqual(calls,[]);
+});
+
+test('partial profile failure restores current active profile and saved IP under lock', async t=>{
+  const calls=[];
+  const svc=routerSvc([{name:base.username,profile:'HOME',remoteAddress:'192.0.2.1'}],calls);
+  svc.setSecretRemoteAddress=async(_,ip)=>calls.push(ip);
+  svc.changeSecretProfile=async(_,profile)=>{
+    calls.push(profile);
+    if(profile==='EXPIRED-PROFILE')throw Error('read-back failed');
+  };
+  setup(t,{customer:{...base,status:'active'},routers:{1:svc}});
+  db.withTransaction=async callback=>callback({query:async sql=>{
+    if(sql.startsWith('SELECT username,profile,static_ip')){
+      assert.match(sql,/FOR UPDATE/);
+      return {rows:[{username:base.username,profile:'RESTORED'}]};
+    }
+    return {rowCount:1};
+  }});
+  const result=await require('../services/tenantContext').runWithTenant(1,()=>billingCron.runBillingExpiration());
+  assert.equal(result.failed,1);
+  assert.deepEqual(calls.slice(-3),['RESTORED','192.0.2.1',['kick',base.username]]);
 });
