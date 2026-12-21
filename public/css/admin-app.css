@@ -2438,63 +2438,388 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
 
 .support-desk{display:grid;grid-template-columns:380px 1fr;gap:16px}@media(max-width:767px){.support-desk{grid-template-columns:1fr}}
 .diag-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}@media(max-width:767px){.diag-tiles{grid-template-columns:1fr 1fr}}
-/* Dashboard Phase 2 OLT-NOC */
-#view-main-dashboard{width:100%;max-width:none;background:#ebeeea}
-#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;box-shadow:none;font-variant-numeric:tabular-nums}
-html[data-theme="dark"] #view-main-dashboard{background:#0f172a}
-html[data-theme="dark"] #view-main-dashboard .business-kpi,html[data-theme="dark"] #view-main-dashboard .noc-kpi,html[data-theme="dark"] #view-main-dashboard .dashboard-kpi-card{background:#1e293b;border-color:#334155}
-#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#ffffff;border:1px solid #dbe3df;color:#0f172a}
-#view-main-dashboard .business-kpi *{color:#0f172a}
-#view-main-dashboard .business-kpi-label{color:#475569}
-#view-main-dashboard .business-kpi:hover{background:#ffffff;border-color:#a8a29e;box-shadow:0 4px 14px rgba(15,23,42,.08)}
-html[data-theme="dark"] #view-main-dashboard .business-kpi,html[data-theme="dark"] #view-main-dashboard .noc-kpi,html[data-theme="dark"] #view-main-dashboard .dashboard-kpi-card{background:#1e293b;border-color:#334155;color:#fafaf9}
-html[data-theme="dark"] #view-main-dashboard .business-kpi *{color:#fafaf9}
-/* Dashboard vibrant OLT-NOC */
-#view-main-dashboard{background:#ebeeea}
-#view-main-dashboard .business-overview{background:transparent;border:none;box-shadow:none;padding:0}
-#view-main-dashboard .business-kpi,#view-main-dashboard .noc-kpi,#view-main-dashboard .dashboard-kpi-card{background:#ffffff;border:1px solid #d8e0dc;border-top:3px solid #059669;border-radius:14px;box-shadow:0 2px 10px rgba(15,23,42,.05);padding:16px 18px;color:#0f172a;transition:transform .15s,box-shadow .15s}
-#view-main-dashboard .business-kpi:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(15,23,42,.09);background:#ffffff}
-#view-main-dashboard .business-kpi-icon{width:36px;height:36px;border-radius:10px;background:#ecfdf5;color:#047857;border:none}
-#view-main-dashboard .business-kpi-label{color:#64748b;text-transform:uppercase;font-size:11px}
-html[data-theme="dark"] #view-main-dashboard{background:#0f172a}
-html[data-theme="dark"] #view-main-dashboard .business-kpi{background:#1e293b;border-color:#334155;color:#fafaf9}
-html[data-theme="dark"] #view-main-dashboard .business-kpi *{color:#fafaf9}
-/* Main dashboard KPI cards: mirrors OLT card design (olt-monitor.js card bg-white border rounded-3 shadow-sm,
-   subtle rounded-pill badges, btn-sm pills) + OLT-NOC .noc-kpi:before semantic accent bar. */
-#view-main-dashboard{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:clamp(12px,1.6vw,20px);border-radius:16px;overflow-x:clip}
-#view-main-dashboard .business-overview{box-sizing:border-box;width:100%;max-width:100%;margin:0 0 24px;padding:0}
-#view-main-dashboard #businessOverviewGrid{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:0;gap:14px}
-#view-main-dashboard #businessOverviewGrid .business-kpi{--tone:#0d6efd;--tone-subtle:#cfe2ff;--tone-border:#9ec5fe;--tone-text:#0a58ca;--tone-ink:#052c65;position:relative;box-sizing:border-box;min-width:0;padding:16px 16px 16px 20px;background:#fff;background-color:#fff;border:1px solid #dee2e6;border-top:1px solid #dee2e6;border-radius:.5rem;box-shadow:0 .125rem .25rem rgba(0,0,0,.075);color:#212529;overflow:hidden;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
-#view-main-dashboard #businessOverviewGrid .business-kpi::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--tone)}
-#view-main-dashboard #businessOverviewGrid .business-kpi:hover,#view-main-dashboard #businessOverviewGrid .business-kpi:focus-visible{background:#fff!important;background-color:#fff!important;border-color:var(--tone-border);transform:translateY(-2px);box-shadow:0 .5rem 1rem rgba(0,0,0,.12)}
-#view-main-dashboard #businessOverviewGrid .business-kpi-label{color:#6c757d;font-family:var(--font-ui);font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-#view-main-dashboard #businessOverviewGrid .business-kpi-icon{width:36px;height:36px;flex:0 0 36px;border-radius:10px;border:1px solid var(--tone-border);background:var(--tone-subtle);background-color:var(--tone-subtle);color:var(--tone-text);font-size:1rem}
-#view-main-dashboard #businessOverviewGrid .business-kpi-icon i{color:var(--tone-text)}
-#view-main-dashboard #businessOverviewGrid .business-kpi-value{color:var(--tone-text);font-family:var(--font-ui);font-size:clamp(1.35rem,1.9vw,1.6rem);font-weight:700;letter-spacing:-.02em}
-#view-main-dashboard #businessOverviewGrid .business-kpi-badge{display:inline-flex;align-items:center;padding:.3em .7em;border:1px solid var(--tone-border);border-radius:999px;background:var(--tone-subtle);background-color:var(--tone-subtle);color:var(--tone-ink);font-size:.72rem;font-weight:600;line-height:1.35}
-#view-main-dashboard #businessOverviewGrid .business-kpi-badge+.business-kpi-badge{margin-top:6px}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button{display:inline-flex;align-items:center;gap:6px;padding:.25rem .75rem;border:1px solid #a3cfbb;border-radius:999px;background:#d1e7dd;color:#0a3622;font:600 .75rem/1.4 var(--font-ui);text-decoration:none;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button:hover{background:#198754;border-color:#198754;color:#fff}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button+button{border-color:#f1aeb5;background:#f8d7da;color:#58151c}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button+button:hover{background:#dc3545;border-color:#dc3545;color:#fff}
-#view-main-dashboard #businessOverviewGrid .business-kpi-quick-actions button:focus-visible{outline:3px solid var(--tone-border);outline-offset:2px}
-#view-main-dashboard #businessOverviewGrid .olt-tone-blue{--tone:#0d6efd;--tone-subtle:#cfe2ff;--tone-border:#9ec5fe;--tone-text:#0a58ca;--tone-ink:#052c65}
-#view-main-dashboard #businessOverviewGrid .olt-tone-green{--tone:#198754;--tone-subtle:#d1e7dd;--tone-border:#a3cfbb;--tone-text:#146c43;--tone-ink:#0a3622}
-#view-main-dashboard #businessOverviewGrid .olt-tone-teal{--tone:#14b8a6;--tone-subtle:#ccfbf1;--tone-border:#99f6e4;--tone-text:#0f766e;--tone-ink:#134e4a}
-#view-main-dashboard #businessOverviewGrid .olt-tone-red{--tone:#dc3545;--tone-subtle:#f8d7da;--tone-border:#f1aeb5;--tone-text:#b02a37;--tone-ink:#58151c}
-#view-main-dashboard #businessOverviewGrid .olt-tone-purple{--tone:#8b5cf6;--tone-subtle:#ede9fe;--tone-border:#c4b5fd;--tone-text:#6d28d9;--tone-ink:#4c1d95}
-#view-main-dashboard #businessOverviewGrid .olt-tone-sky{--tone:#0ea5e9;--tone-subtle:#e0f2fe;--tone-border:#7dd3fc;--tone-text:#0369a1;--tone-ink:#0c4a6e}
-#view-main-dashboard #businessOverviewGrid .olt-tone-orange{--tone:#fd7e14;--tone-subtle:#ffe5d0;--tone-border:#fecba1;--tone-text:#c2410c;--tone-ink:#6a3005}
-#view-main-dashboard #businessOverviewGrid .olt-tone-pink{--tone:#d63384;--tone-subtle:#f7d6e6;--tone-border:#efadce;--tone-text:#ab296a;--tone-ink:#561435}
-#view-main-dashboard #businessOverviewGrid .olt-tone-slate{--tone:#6c757d;--tone-subtle:#e2e3e5;--tone-border:#c4c8cb;--tone-text:#495057;--tone-ink:#2b2f32}
-#view-main-dashboard #businessOverviewGrid .olt-tone-amber{--tone:#f59e0b;--tone-subtle:#fff3cd;--tone-border:#ffe69c;--tone-text:#997404;--tone-ink:#664d03}
-#view-main-dashboard #businessOverviewGrid .olt-tone-indigo{--tone:#6366f1;--tone-subtle:#e0e7ff;--tone-border:#a5b4fc;--tone-text:#4338ca;--tone-ink:#312e81}
-html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi,html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi:hover{background:#1e293b!important;background-color:#1e293b!important;border-color:#334155;box-shadow:0 .125rem .25rem rgba(0,0,0,.35)}
-html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-label{color:#d6d3d1}
-html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-value{color:#fafaf9}
-html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-icon,html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-icon i{background:color-mix(in srgb,var(--tone) 20%,transparent);border-color:color-mix(in srgb,var(--tone) 50%,transparent);color:#fafaf9}
-html[data-theme="dark"] #view-main-dashboard #businessOverviewGrid .business-kpi-badge{background:color-mix(in srgb,var(--tone) 18%,transparent);border-color:color-mix(in srgb,var(--tone) 45%,transparent);color:#f5f5f4}
-@media(max-width:767.98px){#view-main-dashboard{padding:10px;border-radius:12px}#view-main-dashboard #businessOverviewGrid{gap:10px}#view-main-dashboard #businessOverviewGrid .business-kpi{padding:13px 13px 13px 17px}}
-@media(prefers-reduced-motion:reduce){#view-main-dashboard #businessOverviewGrid .business-kpi{transition:none}#view-main-dashboard #businessOverviewGrid .business-kpi:hover{transform:none}}
+/* Dashboard only. The shared admin theme also styles cards, tables and badges. */
+#view-main-dashboard {
+  --surface: #ffffff;
+  --line: #dee2e6;
+  --ink: #212529;
+  --muted: #596572;
+  --primary: #0d6efd;
+  --strip: #eef5ff;
+  --shadow: 0 .125rem .25rem rgba(0,0,0,.075);
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  background: #ebeeea;
+  color: var(--ink);
+}
+html[data-theme="dark"] #view-main-dashboard {
+  --surface: #111827;
+  --line: #334155;
+  --ink: #fafaf9;
+  --muted: #b6c2d3;
+  --primary: #93c5fd;
+  --strip: #172845;
+  background: #0f172a;
+}
+#view-main-dashboard .business-overview {
+  margin: 0 0 16px;
+  padding: 0;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+}
+#view-main-dashboard #businessOverviewGrid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+#view-main-dashboard .noc-kpi-grid { gap: 16px; }
+@media (min-width: 992px) {
+  #view-main-dashboard #businessOverviewGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #view-main-dashboard .summary-revenue[hidden] + .summary-subscribers { grid-column: 1 / -1; }
+}
+@media (max-width: 991.98px) {
+  #view-main-dashboard :is(.noc-kpi-grid, .noc-hardware-grid) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767.98px) {
+  #view-main-dashboard { padding: 10px; }
+}
+
+#view-main-dashboard :is(.olt-tone-blue, .noc-blue) { --tone: #3b82f6; }
+#view-main-dashboard .olt-tone-green { --tone: #10b981; }
+#view-main-dashboard .olt-tone-red { --tone: #ef4444; }
+#view-main-dashboard .olt-tone-purple { --tone: #8b5cf6; }
+#view-main-dashboard .olt-tone-slate { --tone: #64748b; }
+#view-main-dashboard :is(.olt-tone-amber, .noc-amber) { --tone: #f59e0b; }
+
+/* Override legacy solid fills, including the important hover and focus rules. */
+#view-main-dashboard :is(.summary-card, .noc-kpi, .noc-panel) {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--surface) !important;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#view-main-dashboard :is(.summary-card, .noc-kpi) {
+  display: flex;
+  flex-direction: column;
+  min-height: 148px;
+}
+#view-main-dashboard .noc-kpi::before { content: none; }
+#view-main-dashboard .noc-kpi * { color: inherit !important; }
+#view-main-dashboard .noc-kpi[data-dashboard-action]:is(:hover, :focus-visible) {
+  background: var(--surface) !important;
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--line));
+  box-shadow: 0 3px 10px rgba(0,0,0,.09);
+  transform: none;
+  color: var(--ink);
+}
+#view-main-dashboard :is([data-dashboard-action], button):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+#view-main-dashboard :is(.summary-title, .noc-kpi-top, .noc-panel .card-custom-header) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 16px;
+  min-height: 53px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: 600 14px/1.4 var(--font-ui);
+  letter-spacing: normal;
+}
+#view-main-dashboard .summary-title { margin: 0; font-size: 16px; }
+#view-main-dashboard :is(.summary-icon, .noc-kpi-icon) {
+  order: -1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 8px;
+  border: none;
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+  color: var(--tone) !important;
+  font-size: 17px;
+}
+#view-main-dashboard .noc-kpi-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 16px;
+  flex: 1;
+}
+#view-main-dashboard .noc-kpi-value {
+  max-width: 100%;
+  margin: 0;
+  color: var(--ink) !important;
+  font: 700 clamp(24px, 1.9vw, 26px)/1.2 var(--font-ui);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+/* Chart.js canvases share one footprint and a DOM center label. */
+#view-main-dashboard .overview-chart {
+  display: grid;
+  grid-template-columns: clamp(112px, 9vw, 120px) minmax(0, 1fr);
+  align-items: center;
+  flex: 1;
+  gap: clamp(12px, 1.4vw, 22px);
+  padding: 14px 16px;
+  container-type: inline-size;
+}
+#view-main-dashboard .overview-ring {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  font: 500 11px/1.4 var(--font-ui);
+  color: var(--muted) !important;
+}
+#view-main-dashboard .overview-ring canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+#view-main-dashboard .overview-ring :is(strong, span) { pointer-events: none; }
+#view-main-dashboard .overview-ring .ring-tip {
+  position: absolute;
+  bottom: 100%;
+  left: -5px;
+  width: max-content;
+  max-width: min(260px, 95cqi);
+  background: #252523;
+  color: white !important;
+  padding: 6px 10px;
+  font: 500 12px/1.4 var(--font-ui);
+  border-radius: 6px;
+  z-index: 4;
+  pointer-events: none;
+}
+#view-main-dashboard [data-slice] small {
+  color: var(--muted) !important;
+  font: 500 12px/1.4 var(--font-ui);
+  white-space: nowrap;
+}
+#view-main-dashboard .billing-strip {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--strip);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+#view-main-dashboard .billing-stat { display: flex; gap: 5px; }
+#view-main-dashboard .billing-stat span { color: var(--muted); }
+#view-main-dashboard .overview-legend [hidden] { display: none !important; }
+@container (max-width: 385px) {
+  #view-main-dashboard .overview-legend .business-kpi[data-slice] { grid-template-columns: minmax(0, 1fr); }
+  #view-main-dashboard .overview-legend [data-slice] .business-kpi-value { grid-area: auto; }
+  #view-main-dashboard .overview-legend .business-kpi-badge { display: none; }
+}
+#view-main-dashboard .overview-ring strong {
+  color: var(--ink) !important;
+  font: 700 20px/1.2 var(--font-ui);
+  letter-spacing: -.035em;
+}
+#view-main-dashboard .overview-legend { min-width: 0; }
+#view-main-dashboard .metric-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 7px 3px;
+  font: 500 13px/1.4 var(--font-ui);
+}
+#view-main-dashboard .metric-line:not(:first-child) { border-top: 1px solid var(--line); }
+#view-main-dashboard .metric-line span { display: inline-flex; align-items: center; gap: 7px; }
+#view-main-dashboard .metric-line strong {
+  margin-left: auto;
+  text-align: right;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#view-main-dashboard .metric-note { padding: 6px 3px; font-size: 12px; color: var(--muted) !important; }
+#view-main-dashboard .summary-title { flex-wrap: wrap; }
+#view-main-dashboard #dashboardRouterStatus.bg-success {
+  background-color: #198754 !important;
+  border: 0;
+}
+#view-main-dashboard .summary-subscribers { container-type: inline-size; }
+@container (max-width: 390px) {
+  #view-main-dashboard .summary-subscribers .business-kpi-quick-actions { justify-content: center; }
+  #view-main-dashboard .summary-subscribers #businessPppoeLive { flex-basis: 100%; text-align: center; }
+  #view-main-dashboard .summary-subscribers .business-kpi-quick-actions button { padding-inline: 6px; font-size: 12px; }
+}
+#view-main-dashboard .summary-title .badge { margin-left: auto; color: white !important; font-size: 12px; }
+#view-main-dashboard :is(.noc-kpi-grid,.noc-hardware-grid) { margin-bottom: 16px !important; }
+#view-main-dashboard .summary-revenue .overview-legend { display: grid; align-self: stretch; }
+#view-main-dashboard .overview-legend .business-kpi { align-content: center; }
+
+/* Each legend row retains its own click, keyboard and role bindings. */
+#view-main-dashboard .overview-legend .business-kpi {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 36px;
+  padding: 7px 3px;
+  background: transparent !important;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
+}
+#view-main-dashboard .business-kpi + .business-kpi { border-top: 1px solid var(--line); }
+#view-main-dashboard .overview-legend .business-kpi:is(:hover, :focus-visible) {
+  background: var(--strip) !important;
+  outline-offset: -3px;
+}
+#view-main-dashboard .business-kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font: 500 13px/1.4 var(--font-ui);
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+#view-main-dashboard [data-slice] > span:first-child::before {
+  content: "";
+  display: inline-block;
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--slice);
+}
+#view-main-dashboard .business-kpi-value {
+  grid-area: 1 / 2 / 3 / 3;
+  margin: 0;
+  text-align: right;
+  color: var(--ink);
+  font: 700 15px/1.3 var(--font-ui);
+  letter-spacing: -.02em;
+}
+#view-main-dashboard .business-kpi-badge {
+  grid-column: 1;
+  margin: 0 0 0 15px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted) !important;
+  font: 400 12px/1.4 var(--font-ui);
+}
+#view-main-dashboard .summary-revenue .business-kpi-badge:not([data-business-badge="outstandingDue"]) {
+  display: none;
+}
+#view-main-dashboard .summary-revenue .business-kpi {
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+}
+@container (max-width: 355px) {
+  #view-main-dashboard .summary-revenue .business-kpi { grid-template-columns: minmax(0, 1fr); }
+  #view-main-dashboard .summary-revenue .business-kpi-value { grid-area: auto; }
+  #view-main-dashboard .business-kpi-label { font-size: 12px; }
+}
+#view-main-dashboard .collection-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 16px;
+  min-height: 52px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+#view-main-dashboard #businessPppoeLive { margin-right: auto; color: var(--muted); }
+#view-main-dashboard .business-kpi-quick-actions button::before {
+  display: inline-block;
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#view-main-dashboard :is(.business-kpi-quick-actions, .noc-kpi-footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  font: 500 12px/1.4 var(--font-ui);
+}
+#view-main-dashboard .business-kpi-quick-actions button {
+  --action: #198754;
+  padding: 5px 9px;
+  border: 1px solid var(--action);
+  border-radius: 999px;
+  color: var(--action);
+  font: 600 13px/1.4 var(--font-ui);
+  text-decoration: none;
+}
+#view-main-dashboard .business-kpi-quick-actions button + button { --action: #dc3545; }
+html[data-theme="dark"] #view-main-dashboard .business-kpi-quick-actions button {
+  color: color-mix(in srgb, var(--action) 45%, white);
+  border-color: currentColor;
+}
+#view-main-dashboard .business-kpi-quick-actions button:is(:hover, :focus-visible) {
+  color: white !important;
+  border-color: var(--action) !important;
+  background: var(--action) !important;
+}
+
+/* Network telemetry and ledger panels. */
+#view-main-dashboard .noc-kpi-sub {
+  color: var(--muted) !important;
+  margin: 0;
+  font-size: 13px;
+}
+#view-main-dashboard .noc-kpi-sub i { color: var(--tone) !important; }
+#view-main-dashboard .noc-kpi-footer .noc-kpi-action-link {
+  margin: 0 0 0 auto;
+  color: var(--primary) !important;
+  font-size: 13px;
+}
+#view-main-dashboard .noc-panel .card-custom-header { flex-wrap: wrap; }
+#view-main-dashboard .noc-panel .card-custom-header .badge { margin-left: auto; }
+#view-main-dashboard .noc-panel :is(.card-body, .card-body strong, .table td) {
+  color: var(--ink);
+}
+#view-main-dashboard .noc-panel :is(.text-muted, .small, .noc-progress-row span, .noc-olt-stats span, .noc-empty) {
+  color: var(--muted) !important;
+}
+#view-main-dashboard .noc-panel .table {
+  --bs-table-bg: var(--surface);
+  --bs-table-color: var(--ink);
+  --bs-table-border-color: var(--line);
+  --bs-table-hover-bg: var(--strip);
+  --bs-table-hover-color: var(--ink);
+}
+#view-main-dashboard .noc-panel .table th {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--line) 24%, var(--surface));
+}
+#view-main-dashboard .noc-panel .table :is(th, td) { border-color: var(--line); }
+html[data-theme="dark"] #view-main-dashboard .noc-panel .badge {
+  background-color: #243449 !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
