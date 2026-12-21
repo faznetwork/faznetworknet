@@ -1,0 +1,729 @@
+        window.loadAccountDashboard = async function() {
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return false;
+            if (typeof purgeStuckBackdrops === 'function') purgeStuckBackdrops();
+            if (typeof trafficTimer !== 'undefined' && trafficTimer) { clearInterval(trafficTimer); trafficTimer = null; }
+            let root = document.getElementById('fazDynamicModuleRoot');
+            if (!root) { root = document.createElement('div'); root.id = 'fazDynamicModuleRoot'; root.className = 'admin-view'; dynamic.appendChild(root); }
+            document.querySelectorAll('.admin-view').forEach(view => view.style.display = 'none');
+            root.style.display = 'block';
+            if (window.innerWidth < 768 && typeof window.closeSidebarMobile === 'function') window.closeSidebarMobile();
+            setPageTitleSafe('Account & Support — Dashboard');
+            root.innerHTML = '<section class="p-2 p-md-3"><div class="card border-0 shadow-sm rounded-4"><div class="card-body p-3 p-md-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><div class="small text-success fw-bold text-uppercase">' + (document.body.dataset.voucherBrand || 'FAZ NETWORK') + ' · Account & Support</div><h2 class="h5 fw-bold mb-1">Account & Support Dashboard</h2><p class="small text-muted mb-0">Overview of the accounts, invitations, and support tickets visible to your role.</p></div><a href="/admin/account/manage" class="btn btn-success"><i class="bi bi-people me-2"></i>Manage Accounts</a></div><div id="accountDashboardContent"><div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Loading account overview…</div></div></div></div></section>';
+            const content = root.querySelector('#accountDashboardContent');
+            try {
+                const results = await Promise.all([
+                    window.jsonFetchStrict('/api/admin/users'),
+                    window.jsonFetchStrict('/api/admin/users/invitations'),
+                    window.jsonFetchStrict('/api/admin/security/tickets?category=all')
+                ]);
+                const users = Array.isArray(results[0].users) ? results[0].users : [];
+                const invitations = Array.isArray(results[1].invitations) ? results[1].invitations : [];
+                const tickets = Array.isArray(results[2].tickets) ? results[2].tickets : [];
+                const activeUsers = users.filter(user => user.status === 'active').length;
+                const openTickets = tickets.filter(ticket => ['open','in_progress'].includes(ticket.status)).length;
+                const pendingInvitations = invitations.filter(item => item.status === 'pending').length;
+                const card = (label,value,icon,tint) => '<div class="col-12 col-sm-6 col-xl-3"><div class="border rounded-4 p-3 h-100"><div class="d-flex align-items-center justify-content-between gap-2"><span class="small text-muted">' + label + '</span><span class="rounded-3 d-flex align-items-center justify-content-center" style="width:38px;height:38px;background:' + tint + ';color:#065f46"><i class="bi ' + icon + '"></i></span></div><div class="h3 fw-bold mt-2 mb-0">' + Number(value) + '</div></div></div>';
+                const recentUsers = users.slice().sort((a,b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0,5);
+                const recentTickets = tickets.filter(ticket => ['open','in_progress'].includes(ticket.status)).slice(0,5);
+                content.innerHTML =
+                    '<div class="row g-3 mb-4">' +
+                    card('Accounts visible',users.length,'bi-people','#ecfdf5') +
+                    card('Active accounts',activeUsers,'bi-person-check','#ecfdf5') +
+                    card('Pending invitations',pendingInvitations,'bi-envelope-paper','#eff6ff') +
+                    card('Open support tickets',openTickets,'bi-headset','#fff7ed') +
+                    '</div><div class="alert alert-info small">Counts reflect the records your role is permitted to view. The Admin role sees staff accounts only.</div>' +
+                    '<div class="row g-3"><div class="col-12 col-xl-6"><div class="card border rounded-4 h-100"><div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Recently created accounts</strong><a class="btn btn-sm btn-outline-success" href="/admin/account/manage">View all</a></div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Username</th><th>Role</th><th>Status</th></tr></thead><tbody>' +
+                    (recentUsers.length ? recentUsers.map(user => '<tr><td class="fw-semibold">' + escapeHtml(user.username) + '</td><td>' + escapeHtml(user.role) + '</td><td><span class="badge ' + (user.status === 'active' ? 'text-bg-success' : 'text-bg-secondary') + '">' + escapeHtml(user.status || 'unknown') + '</span></td></tr>').join('') : '<tr><td colspan="3" class="text-center text-muted py-4">No accounts found.</td></tr>') +
+                    '</tbody></table></div></div></div><div class="col-12 col-xl-6"><div class="card border rounded-4 h-100"><div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Open support tickets</strong><a class="btn btn-sm btn-outline-success" href="/admin/support/tickets">View tickets</a></div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Ticket</th><th>Priority</th><th>Status</th></tr></thead><tbody>' +
+                    (recentTickets.length ? recentTickets.map(ticket => '<tr><td><div class="fw-semibold">' + escapeHtml(ticket.title) + '</div><div class="small text-muted">#' + Number(ticket.id) + '</div></td><td>' + escapeHtml(ticket.priority || 'normal') + '</td><td>' + escapeHtml(ticket.status) + '</td></tr>').join('') : '<tr><td colspan="3" class="text-center text-muted py-4">No open tickets.</td></tr>') +
+                    '</tbody></table></div></div></div></div>';
+                return true;
+            } catch (error) {
+                content.innerHTML = '<div class="alert alert-danger mb-0" role="alert">' + escapeHtml(error.message || 'Unable to load account overview.') + '</div>';
+                return false;
+            }
+        };
+
+
+        window.loadIpdrReportsModule = async function loadIpdrReportsModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('IPDR & BTRC Reports');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            const fmtBytes = (b) => {
+                const n = Number(b || 0);
+                if (n >= 1024 ** 4) return (n / (1024 ** 4)).toFixed(2) + ' TB';
+                if (n >= 1024 ** 3) return (n / (1024 ** 3)).toFixed(2) + ' GB';
+                if (n >= 1024 ** 2) return (n / (1024 ** 2)).toFixed(1) + ' MB';
+                if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+                return n + ' B';
+            };
+            const fmtTime = (v) => v ? new Date(v).toLocaleString() : '—';
+            let currentTab = 'ipdr';
+            let currentPage = 1;
+
+            dynamic.innerHTML = `<section class="admin-view p-3" id="ipdrReportsView">
+              <style>
+                #ipdrReportsView input.form-control::placeholder { color: #94a3b8; opacity: 1; }
+                #ipdrReportsView input[type="date"]:invalid, #ipdrReportsView input[type="date"]:not(:focus):placeholder-shown { color: #64748b; }
+              </style>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold">REGULATORY &amp; COMPLIANCE</div>
+                  <h3 class="mb-1">IPDR Session Logs &amp; BTRC Reports</h3>
+                  <div class="text-muted small">Historical PPPoE &amp; Hotspot IP/MAC session archive and dynamic BTRC subscriber compliance breakdown.</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrPrintBtn"><i class="bi bi-printer me-1"></i>Print Report</button>
+                </div>
+              </div>
+              <div id="ipdrErrorBanner" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
+              <ul class="nav nav-tabs mb-3" role="tablist">
+                <li class="nav-item"><button type="button" class="nav-link active" data-ipdr-tab="ipdr"><i class="bi bi-search me-1"></i>IPDR Lookup &amp; Export</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-ipdr-tab="btrc"><i class="bi bi-file-earmark-spreadsheet me-1"></i>BTRC Subscriber Summary</button></li>
+              </ul>
+
+              <div id="ipdrTabPanel">
+                <div class="card border-0 shadow-sm mb-3"><div class="card-body">
+                  <form id="ipdrFilterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterIp">Framed IP</label><input id="ipdrFilterIp" class="form-control form-control-sm" placeholder="e.g. 103.x.x.x" autocomplete="off"></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterMac">MAC Address</label><input id="ipdrFilterMac" class="form-control form-control-sm" placeholder="AA:BB:CC:..." autocomplete="off"></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterUser">Username</label><input id="ipdrFilterUser" class="form-control form-control-sm" placeholder="PPPoE / Hotspot ID" autocomplete="off"></div>
+                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterService">Service</label><select id="ipdrFilterService" class="form-select form-select-sm"><option value="all">All</option><option value="pppoe">PPPoE</option><option value="hotspot">Hotspot</option></select></div>
+                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterStatus">Status</label><select id="ipdrFilterStatus" class="form-select form-select-sm"><option value="all">All</option><option value="active">Active</option><option value="closed">Closed</option></select></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterFrom">From</label><input id="ipdrFilterFrom" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterTo">To</label><input id="ipdrFilterTo" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-12 d-flex flex-wrap gap-2 justify-content-between align-items-center mt-2">
+                      <div class="small text-muted" id="ipdrMetaSummary" aria-live="polite">Loading IPDR records…</div>
+                      <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-success btn-sm" id="ipdrSearchBtn"><i class="bi bi-search me-1"></i>Search</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrResetBtn"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="ipdrExportBtn" data-export-url="/api/reports/ipdr/export"><i class="bi bi-download me-1"></i>Export IPDR CSV</button>
+                      </div>
+                    </div>
+                  </form>
+                </div></div>
+                <div class="card border-0 shadow-sm"><div class="table-responsive">
+                  <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th>Service</th><th>Username / Customer</th><th>Framed IP</th><th>MAC (Calling Station)</th><th>Status</th><th>Started</th><th>Ended / Last Seen</th><th>Data (↓ / ↑)</th></tr></thead>
+                    <tbody id="ipdrRowsBody"><tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading IPDR sessions…</td></tr></tbody>
+                  </table>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                  <span class="small text-muted" id="ipdrPageInfo">—</span>
+                  <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary" id="ipdrPrevBtn" disabled>Previous</button>
+                    <button type="button" class="btn btn-outline-secondary" id="ipdrNextBtn" disabled>Next</button>
+                  </div>
+                </div></div>
+              </div>
+
+              <div id="btrcTabPanel" style="display:none">
+                <div class="card border-0 shadow-sm mb-3"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <div>
+                    <div class="fw-bold" id="btrcOrgTitle">BTRC Subscriber Compliance Summary</div>
+                    <div class="small text-muted" id="btrcOrgSub" aria-live="polite">Loading dynamic ISP &amp; license metadata…</div>
+                  </div>
+                  <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-success btn-sm" id="btrcRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btrcExportBtn" data-export-url="/api/reports/btrc-summary/export"><i class="bi bi-download me-1"></i>Export BTRC CSV</button>
+                  </div>
+                </div></div>
+                <div class="row g-3 mb-3" id="btrcServiceCards"></div>
+                <div class="row g-3">
+                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div></div></div>
+                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div></div></div>
+                </div>
+              </div>
+            </section>`;
+
+            const setBtnLoading = (btn, loading, loadingText) => {
+                if (!btn) return;
+                if (loading) {
+                    if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+                    btn.disabled = true;
+                    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>${esc(loadingText)}`;
+                } else {
+                    btn.disabled = false;
+                    if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+                }
+            };
+            const showIpdrError = (msg) => {
+                const banner = document.getElementById('ipdrErrorBanner');
+                if (banner) {
+                    if (msg) {
+                        banner.textContent = msg;
+                        banner.classList.remove('d-none');
+                    } else {
+                        banner.textContent = '';
+                        banner.classList.add('d-none');
+                    }
+                }
+                if (msg && typeof window.showToast === 'function') window.showToast(msg, 'danger');
+            };
+            const nowClock = () => new Date().toLocaleTimeString();
+
+            const buildIpdrQuery = () => {
+                const p = new URLSearchParams();
+                const map = {
+                    ip: document.getElementById('ipdrFilterIp')?.value.trim(),
+                    mac: document.getElementById('ipdrFilterMac')?.value.trim(),
+                    username: document.getElementById('ipdrFilterUser')?.value.trim(),
+                    serviceType: document.getElementById('ipdrFilterService')?.value,
+                    status: document.getElementById('ipdrFilterStatus')?.value,
+                    from: document.getElementById('ipdrFilterFrom')?.value,
+                    to: document.getElementById('ipdrFilterTo')?.value
+                };
+                for (const [k, v] of Object.entries(map)) if (v && v !== 'all') p.set(k, v);
+                return p;
+            };
+
+            const triggerCsvDownload = async (btn, url, fallbackFilename) => {
+                showIpdrError('');
+                setBtnLoading(btn, true, 'Exporting…');
+                try {
+                    const resp = await fetch(url, { credentials: 'same-origin' });
+                    if (!resp.ok) {
+                        let msg = 'Export failed (HTTP ' + resp.status + ')';
+                        try { const j = await resp.json(); if (j?.message) msg = j.message; } catch (_) {}
+                        throw new Error(msg);
+                    }
+                    const blob = await resp.blob();
+                    const cd = resp.headers.get('content-disposition') || '';
+                    const m = cd.match(/filename="([^"]+)"/i);
+                    const filename = m ? m[1] : fallbackFilename;
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = filename;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+                    if (typeof window.showToast === 'function') window.showToast('CSV exported: ' + filename);
+                } catch (err) {
+                    showIpdrError(err?.message || 'Unable to export CSV.');
+                } finally {
+                    setBtnLoading(btn, false);
+                }
+            };
+
+            const loadIpdr = async (page = 1, { triggerBtn = null, loadingLabel = 'Searching…', statusPrefix = 'Updated' } = {}) => {
+                currentPage = page;
+                showIpdrError('');
+                const params = buildIpdrQuery();
+                const expBtn = document.getElementById('ipdrExportBtn');
+                if (expBtn) expBtn.dataset.exportUrl = '/api/reports/ipdr/export' + (params.toString() ? '?' + params.toString() : '');
+                params.set('page', String(page));
+                params.set('limit', '50');
+                const body = document.getElementById('ipdrRowsBody');
+                const metaEl = document.getElementById('ipdrMetaSummary');
+                setBtnLoading(triggerBtn, true, loadingLabel);
+                if (metaEl) metaEl.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>${esc(loadingLabel)}`;
+                if (body) body.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>${esc(loadingLabel)}</td></tr>`;
+                try {
+                    const res = await jsonFetch('/api/reports/ipdr?' + params.toString());
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load IPDR logs');
+                    const rows = Array.isArray(res.rows) ? res.rows : [];
+                    const pg = res.pagination || { page: 1, total: 0, totalPages: 1 };
+                    if (metaEl) metaEl.textContent = `${statusPrefix} at ${nowClock()} · ${pg.total} session record(s) · ISP: ${res.meta?.companyName || ''}${res.meta?.btrcLicense ? ' · BTRC License: ' + res.meta.btrcLicense : ''}`;
+                    const infoEl = document.getElementById('ipdrPageInfo');
+                    if (infoEl) infoEl.textContent = `Page ${pg.page} of ${pg.totalPages} (${pg.total} total)`;
+                    document.getElementById('ipdrPrevBtn').disabled = pg.page <= 1;
+                    document.getElementById('ipdrNextBtn').disabled = pg.page >= pg.totalPages;
+                    if (!rows.length) {
+                        body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No IPDR session logs match these filters yet.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = rows.map(r => `<tr>
+                      <td><span class="badge ${r.service_type === 'pppoe' ? 'text-bg-primary' : 'text-bg-info'}">${esc(String(r.service_type || '').toUpperCase())}</span></td>
+                      <td><div class="fw-semibold">${esc(r.username)}</div><div class="small text-muted">${esc(r.customer_name && r.customer_name !== r.username ? r.customer_name : (r.package_name || ''))}</div></td>
+                      <td><code>${esc(r.framed_ip || '—')}</code></td>
+                      <td><code class="small">${esc(r.calling_station_id || '—')}</code></td>
+                      <td><span class="badge ${r.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}">${esc(r.status)}</span></td>
+                      <td class="small">${esc(fmtTime(r.started_at))}</td>
+                      <td class="small">${esc(fmtTime(r.ended_at || r.last_seen_at))}</td>
+                      <td class="small">↓ ${esc(fmtBytes(r.rx_bytes))} · ↑ ${esc(fmtBytes(r.tx_bytes))}</td>
+                    </tr>`).join('');
+                } catch (err) {
+                    const errMsg = err?.message || 'Failed to load IPDR logs';
+                    showIpdrError(errMsg);
+                    if (metaEl) metaEl.textContent = `Error at ${nowClock()}: ${errMsg}`;
+                    if (body) body.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3">${esc(errMsg)}</td></tr>`;
+                } finally {
+                    setBtnLoading(triggerBtn, false);
+                }
+            };
+
+            const loadBtrc = async ({ triggerBtn = null } = {}) => {
+                showIpdrError('');
+                const subEl = document.getElementById('btrcOrgSub');
+                const pkgBody = document.getElementById('btrcPackageBody');
+                const areaBody = document.getElementById('btrcAreaBody');
+                setBtnLoading(triggerBtn, true, 'Refreshing…');
+                if (subEl) subEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Refreshing BTRC summary…';
+                if (pkgBody && !pkgBody.children.length) pkgBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr>';
+                if (areaBody && !areaBody.children.length) areaBody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr>';
+                try {
+                    const res = await jsonFetch('/api/reports/btrc-summary');
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load BTRC summary');
+                    const m = res.meta || {};
+                    const s = res.summary || {};
+                    document.getElementById('btrcOrgTitle').textContent = `${m.companyName || ''} — BTRC Compliance Summary`;
+                    if (subEl) subEl.textContent = `Updated at ${nowClock()} · License: ${m.btrcLicense || 'Not set in Brand Identity'} · IPDR Archived Sessions: ${s.ipdrStats?.total_sessions || 0} (${s.ipdrStats?.active_sessions || 0} active)`;
+                    document.getElementById('btrcServiceCards').innerHTML = (s.byService || []).map(row => `<div class="col-md-6"><div class="card border-0 shadow-sm"><div class="card-body d-flex justify-content-between align-items-center"><div><div class="small text-muted fw-semibold">${esc(row.service_type)} SUBSCRIBERS</div><div class="fs-3 fw-bold">${esc(row.total)}</div><div class="small"><span class="text-success fw-semibold">${esc(row.active)} Active</span> · <span class="text-danger">${esc(row.expired)} Expired</span></div></div><i class="bi ${row.service_type === 'PPPoE' ? 'bi-ethernet' : 'bi-wifi'} fs-1 text-success opacity-50"></i></div></div></div>`).join('');
+                    pkgBody.innerHTML = (s.byPackage || []).length
+                        ? s.byPackage.map(p => `<tr><td class="fw-semibold">${esc(p.package_name)}</td><td class="small text-muted">${esc(p.rate_limit || '—')}</td><td class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td class="text-end fw-semibold">${esc(p.total)}</td><td class="text-end text-success">${esc(p.active)}</td><td class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
+                        : '<tr><td colspan="6" class="text-center text-muted py-3">No subscriber package data.</td></tr>';
+                    areaBody.innerHTML = (s.byArea || []).length
+                        ? s.byArea.map(a => `<tr><td class="fw-semibold">${esc(a.area_zone)}</td><td class="text-end fw-semibold">${esc(a.total)}</td><td class="text-end text-success">${esc(a.active)}</td><td class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
+                        : '<tr><td colspan="4" class="text-center text-muted py-3">No area data.</td></tr>';
+                } catch (err) {
+                    const errMsg = err?.message || 'Failed to load BTRC summary';
+                    showIpdrError(errMsg);
+                    if (subEl) subEl.textContent = `Error at ${nowClock()}: ${errMsg}`;
+                } finally {
+                    setBtnLoading(triggerBtn, false);
+                }
+            };
+
+            dynamic.querySelectorAll('[data-ipdr-tab]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentTab = btn.dataset.ipdrTab;
+                    dynamic.querySelectorAll('[data-ipdr-tab]').forEach(b => b.classList.toggle('active', b === btn));
+                    document.getElementById('ipdrTabPanel').style.display = currentTab === 'ipdr' ? '' : 'none';
+                    document.getElementById('btrcTabPanel').style.display = currentTab === 'btrc' ? '' : 'none';
+                    if (currentTab === 'btrc') void loadBtrc();
+                });
+            });
+            document.getElementById('ipdrFilterForm')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                void loadIpdr(1, { triggerBtn: document.getElementById('ipdrSearchBtn'), loadingLabel: 'Searching…', statusPrefix: 'Updated' });
+            });
+            document.getElementById('ipdrResetBtn')?.addEventListener('click', () => {
+                const form = document.getElementById('ipdrFilterForm');
+                if (form) form.reset();
+                ['ipdrFilterIp', 'ipdrFilterMac', 'ipdrFilterUser', 'ipdrFilterFrom', 'ipdrFilterTo'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = '';
+                });
+                ['ipdrFilterService', 'ipdrFilterStatus'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = 'all';
+                });
+                void loadIpdr(1, { triggerBtn: document.getElementById('ipdrResetBtn'), loadingLabel: 'Resetting…', statusPrefix: 'Filters cleared & refreshed' });
+            });
+            document.getElementById('ipdrExportBtn')?.addEventListener('click', (e) => {
+                const btn = e.currentTarget;
+                const params = buildIpdrQuery();
+                const url = '/api/reports/ipdr/export' + (params.toString() ? '?' + params.toString() : '');
+                void triggerCsvDownload(btn, url, 'ipdr-logs.csv');
+            });
+            document.getElementById('btrcExportBtn')?.addEventListener('click', (e) => {
+                void triggerCsvDownload(e.currentTarget, '/api/reports/btrc-summary/export', 'btrc-summary.csv');
+            });
+            document.getElementById('ipdrPrevBtn')?.addEventListener('click', () => { if (currentPage > 1) void loadIpdr(currentPage - 1, { loadingLabel: 'Loading page…' }); });
+            document.getElementById('ipdrNextBtn')?.addEventListener('click', () => void loadIpdr(currentPage + 1, { loadingLabel: 'Loading page…' }));
+            document.getElementById('btrcRefreshBtn')?.addEventListener('click', (e) => void loadBtrc({ triggerBtn: e.currentTarget }));
+            document.getElementById('ipdrPrintBtn')?.addEventListener('click', () => window.print());
+
+            await loadIpdr(1, { loadingLabel: 'Loading…', statusPrefix: 'Updated' });
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
+        window.loadCashHandoverModule = async function loadCashHandoverModule() {
+            purgeStuckBackdrops();
+            setPageTitleSafe('Staff Cash Handover');
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            const esc = escapeHtml;
+            const role = String(document.body?.dataset?.userRole || '').toLowerCase();
+            const canVerify = role === 'super_admin' || role === 'tenant_admin' || role === 'admin';
+            const fmtTk = (v) => '৳' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const fmtDate = (v) => v ? String(v).slice(0, 10) : '—';
+
+            dynamic.innerHTML = `<section class="admin-view p-3" id="cashHandoverView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold">FINANCIAL CONTROL &amp; RECONCILIATION</div>
+                  <h3 class="mb-1">Staff Cash Handover Reconciliation</h3>
+                  <div class="text-muted small">Track collector cash receipts vs. verified office/bank deposits and net cash in hand.</div>
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="chRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                  <button type="button" class="btn btn-success btn-sm" id="chToggleFormBtn"><i class="bi bi-plus-lg me-1"></i>Record Handover</button>
+                </div>
+              </div>
+              <div id="chFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+              <div id="chFormCard" class="card border shadow-sm mb-3 d-none"><div class="card-body">
+                <h6 class="fw-bold mb-3"><i class="bi bi-cash-stack text-success me-2"></i>Record Staff Cash Handover</h6>
+                <form id="chCreateForm" class="row g-2 align-items-end">
+                  <div class="col-md-3" id="chStaffWrap"><label class="form-label small fw-semibold" for="chStaffSelect">Staff Member</label><select id="chStaffSelect" class="form-select form-select-sm"></select></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chAmount">Amount (৳)</label><input id="chAmount" type="number" step="0.01" min="1" class="form-control form-control-sm" required placeholder="0.00"></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chDate">Handover Date</label><input id="chDate" type="date" class="form-control form-control-sm" value="${new Date().toISOString().slice(0,10)}" required></div>
+                  <div class="col-md-2"><label class="form-label small fw-semibold" for="chMethod">Method</label><select id="chMethod" class="form-select form-select-sm"><option value="cash">Cash</option><option value="bank">Bank Deposit</option><option value="mfs">MFS (bKash/Nagad)</option></select></div>
+                  <div class="col-md-3"><label class="form-label small fw-semibold" for="chNote">Reference / Note</label><input id="chNote" class="form-control form-control-sm" maxlength="500" placeholder="Receipt / deposit ref"></div>
+                  <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="chCancelBtn">Cancel</button>
+                    <button type="submit" class="btn btn-success btn-sm" id="chSubmitBtn"><i class="bi bi-check2-circle me-1"></i>Save Handover</button>
+                  </div>
+                </form>
+              </div></div>
+              <div class="row g-3 mb-3" id="chKpiRow"></div>
+              <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-white fw-bold small">Per-Staff Cash Reconciliation (Collected − Verified = Cash in Hand)</div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light"><tr><th>Staff Member</th><th>Role</th><th class="text-end">Cash Collected</th><th class="text-end">Verified Handed Over</th><th class="text-end">Pending Verification</th><th class="text-end">Net Cash in Hand</th></tr></thead>
+                  <tbody id="chStaffSummaryBody"><tr><td colspan="6" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading reconciliation…</td></tr></tbody>
+                </table></div>
+              </div>
+              <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white fw-bold small">Handover History Ledger</div>
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
+                  <thead class="table-light"><tr><th>Date</th><th>Staff</th><th class="text-end">Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Verified By</th><th class="text-end">Action</th></tr></thead>
+                  <tbody id="chHistoryBody"><tr><td colspan="8" class="text-center text-muted py-4">Loading handovers…</td></tr></tbody>
+                </table></div>
+              </div>
+            </section>`;
+
+            const loadData = async () => {
+                const fb = document.getElementById('chFeedback');
+                try {
+                    const res = await jsonFetch('/api/reports/cash-handovers');
+                    if (!res || res.success === false) throw new Error(res?.message || 'Unable to load cash handovers');
+                    const t = res.totals || {};
+                    document.getElementById('chKpiRow').innerHTML = `
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Staff Cash Collected</div><div class="fs-4 fw-bold text-dark">${esc(fmtTk(t.total_collected))}</div>${t.unattributed_cash > 0 ? `<div class="small text-muted">+ ${esc(fmtTk(t.unattributed_cash))} legacy unattributed</div>` : ''}</div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Verified Handed Over</div><div class="fs-4 fw-bold text-success">${esc(fmtTk(t.total_verified))}</div></div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Pending Verification</div><div class="fs-4 fw-bold text-warning-emphasis">${esc(fmtTk(t.total_pending))}</div></div></div></div>
+                      <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Net Cash in Hand</div><div class="fs-4 fw-bold ${Number(t.total_cash_in_hand) > 0 ? 'text-danger' : 'text-success'}">${esc(fmtTk(t.total_cash_in_hand))}</div></div></div></div>`;
+
+                    const sel = document.getElementById('chStaffSelect');
+                    if (sel) {
+                        const opts = Array.isArray(res.staffOptions) ? res.staffOptions : [];
+                        sel.innerHTML = opts.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
+                        if (!canVerify) document.getElementById('chStaffWrap')?.classList.add('d-none');
+                    }
+
+                    const staffRows = Array.isArray(res.staffSummary) ? res.staffSummary : [];
+                    document.getElementById('chStaffSummaryBody').innerHTML = staffRows.length
+                        ? staffRows.map(r => `<tr>
+                            <td class="fw-semibold">${esc(r.staff_name)}</td>
+                            <td><span class="badge text-bg-light border">${esc(r.role)}</span></td>
+                            <td class="text-end">${esc(fmtTk(r.cash_collected))}</td>
+                            <td class="text-end text-success fw-semibold">${esc(fmtTk(r.verified_handed_over))}</td>
+                            <td class="text-end text-warning-emphasis">${esc(fmtTk(r.pending_verification))}</td>
+                            <td class="text-end fw-bold ${r.net_cash_in_hand > 0 ? 'text-danger' : 'text-success'}">${esc(fmtTk(r.net_cash_in_hand))}</td>
+                          </tr>`).join('')
+                        : '<tr><td colspan="6" class="text-center text-muted py-3">No staff accounts found.</td></tr>';
+
+                    const hist = Array.isArray(res.handovers) ? res.handovers : [];
+                    document.getElementById('chHistoryBody').innerHTML = hist.length
+                        ? hist.map(h => `<tr>
+                            <td class="small">${esc(fmtDate(h.handover_date))}</td>
+                            <td class="fw-semibold">${esc(h.staff_name)}</td>
+                            <td class="text-end fw-semibold">${esc(fmtTk(h.amount))}</td>
+                            <td><span class="badge text-bg-light border text-uppercase">${esc(h.payment_method)}</span></td>
+                            <td class="small text-muted">${esc(h.reference_note || '—')}</td>
+                            <td><span class="badge ${h.status === 'verified' ? 'text-bg-success' : 'text-bg-warning text-dark'}">${esc(h.status)}</span></td>
+                            <td class="small text-muted">${esc(h.verified_by || '—')}</td>
+                            <td class="text-end">${h.status === 'pending' && canVerify ? `<button type="button" class="btn btn-sm btn-outline-success" data-ch-verify="${esc(h.id)}"><i class="bi bi-check2-circle me-1"></i>Verify</button>` : '<span class="small text-muted">—</span>'}</td>
+                          </tr>`).join('')
+                        : '<tr><td colspan="8" class="text-center text-muted py-4">No cash handovers recorded yet.</td></tr>';
+
+                    dynamic.querySelectorAll('[data-ch-verify]').forEach(btn => {
+                        btn.addEventListener('click', async () => {
+                            const id = btn.dataset.chVerify;
+                            btn.disabled = true;
+                            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+                            try {
+                                const r = await jsonFetch('/api/reports/cash-handovers/' + encodeURIComponent(id) + '/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                                if (!r || r.success === false) throw new Error(r?.message || 'Verification failed');
+                                if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Handover verified.'; }
+                                await loadData();
+                            } catch (err) {
+                                btn.disabled = false;
+                                btn.textContent = 'Verify';
+                                if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Verification failed'; }
+                            }
+                        });
+                    });
+                } catch (err) {
+                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Unable to load cash handovers'; }
+                }
+            };
+
+            document.getElementById('chToggleFormBtn')?.addEventListener('click', () => document.getElementById('chFormCard')?.classList.toggle('d-none'));
+            document.getElementById('chCancelBtn')?.addEventListener('click', () => document.getElementById('chFormCard')?.classList.add('d-none'));
+            document.getElementById('chRefreshBtn')?.addEventListener('click', () => void loadData());
+            document.getElementById('chCreateForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = document.getElementById('chSubmitBtn');
+                const fb = document.getElementById('chFeedback');
+                btn.disabled = true;
+                try {
+                    const payload = {
+                        staffUserId: canVerify ? document.getElementById('chStaffSelect')?.value : undefined,
+                        amount: document.getElementById('chAmount')?.value,
+                        handoverDate: document.getElementById('chDate')?.value,
+                        paymentMethod: document.getElementById('chMethod')?.value,
+                        referenceNote: document.getElementById('chNote')?.value
+                    };
+                    const r = await jsonFetch('/api/reports/cash-handovers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    if (!r || r.success === false) throw new Error(r?.message || 'Unable to record handover');
+                    e.target.reset();
+                    document.getElementById('chDate').value = new Date().toISOString().slice(0, 10);
+                    document.getElementById('chFormCard')?.classList.add('d-none');
+                    if (fb) { fb.className = 'small mb-2 text-success'; fb.textContent = r.message || 'Cash handover recorded.'; }
+                    await loadData();
+                } catch (err) {
+                    if (fb) { fb.className = 'small mb-2 text-danger'; fb.textContent = err.message || 'Unable to record handover'; }
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+
+            await loadData();
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+        };
+        window.loadUsageAnalyticsModule = async function loadUsageAnalyticsModule(initialType) {
+            purgeStuckBackdrops();
+            const lang = localStorage.getItem('faz_preferred_lang') || 'en';
+            const dict = translations[lang] || translations.en || {};
+            const tr = (key, fallback) => dict[key] || fallback;
+            setPageTitleSafe(tr('usage_analytics', 'Data Usage Report'));
+            hideAdminViews();
+            removeHotspotView();
+            const dynamic = document.getElementById('dynamicPageContent');
+            if (!dynamic) return;
+            dynamic.style.display = 'block';
+            dynamic.hidden = false;
+            const esc = escapeHtml;
+            const state = {
+                type: initialType === 'hotspot' ? 'hotspot' : 'pppoe',
+                period: 'today', startDate: '', endDate: '',
+                popId: '', search: '', sort: 'desc', page: 1, limit: 50,
+                pops: [], maxTotal: 0
+            };
+            const fmtBytes = (value) => {
+                let bytes = Number(value || 0);
+                if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+                const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+                let unit = 0;
+                while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+                const text = unit <= 2 ? bytes.toFixed(unit === 2 ? 1 : 0) : bytes.toFixed(2);
+                return text.replace(/\.0+$/, '') + ' ' + units[unit];
+            };
+            const periodPills = [
+                ['today', tr('usage_today', 'Today')],
+                ['yesterday', tr('usage_yesterday', 'Yesterday')],
+                ['month', tr('usage_this_month', 'This Month')],
+                ['30d', tr('usage_last_30_days', 'Last 30 Days')],
+                ['custom', tr('usage_custom', 'Custom')]
+            ];
+            dynamic.innerHTML = `<section class="admin-view p-3" id="usageAnalyticsView">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                  <div class="small text-success fw-bold text-uppercase">${esc(tr('report', 'Report'))}</div>
+                  <h3 class="mb-1">${esc(tr('usage_analytics', 'Data Usage Report'))}</h3>
+                  <div class="text-muted small" id="uaRangeLabel"></div>
+                </div>
+                <button type="button" class="btn btn-success btn-sm" id="uaExportBtn"><i class="bi bi-download me-1"></i>${esc(tr('usage_export_csv', 'Export CSV'))}</button>
+              </div>
+              <div class="d-flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Usage type">
+                <button type="button" class="btn btn-sm" id="uaTabPppoe" role="tab"><i class="bi bi-router me-1"></i>${esc(tr('usage_pppoe', 'PPPoE Usage'))}</button>
+                <button type="button" class="btn btn-sm" id="uaTabHotspot" role="tab"><i class="bi bi-wifi me-1"></i>${esc(tr('usage_hotspot', 'Hotspot Usage'))}</button>
+              </div>
+              <div class="card border-0 shadow-sm mb-3"><div class="card-body py-3">
+                <div class="d-flex flex-wrap align-items-end gap-2">
+                  <div class="d-flex flex-wrap gap-1" id="uaPeriodPills">
+                    ${periodPills.map(([value, label]) => `<button type="button" class="btn btn-sm btn-outline-success" data-ua-period="${value}">${esc(label)}</button>`).join('')}
+                  </div>
+                  <div id="uaCustomWrap" class="d-none flex-wrap align-items-end gap-2">
+                    <div><label class="form-label small fw-semibold mb-1" for="uaStartDate">${esc(tr('start_date', 'Start Date'))}</label><input type="date" class="form-control form-control-sm" id="uaStartDate"></div>
+                    <div><label class="form-label small fw-semibold mb-1" for="uaEndDate">${esc(tr('end_date', 'End Date'))}</label><input type="date" class="form-control form-control-sm" id="uaEndDate"></div>
+                    <button type="button" class="btn btn-sm btn-success" id="uaCustomApply">${esc(tr('apply', 'Apply'))}</button>
+                  </div>
+                  <div class="ms-md-auto d-flex flex-wrap gap-2">
+                    <input type="search" class="form-control form-control-sm" id="uaSearch" style="min-width:210px" placeholder="${esc(tr('usage_search_placeholder', 'Search name, username or phone'))}" aria-label="${esc(tr('search', 'Search'))}">
+                    <select class="form-select form-select-sm" id="uaPopFilter" style="min-width:150px" aria-label="POP"><option value="">${esc(tr('usage_all_pops', 'All POPs'))}</option><option value="direct">Direct Only</option></select>
+                    <select class="form-select form-select-sm" id="uaSort" style="min-width:140px" aria-label="Sort">
+                      <option value="desc">${esc(tr('usage_sort_highest', 'Highest first'))}</option>
+                      <option value="asc">${esc(tr('usage_sort_lowest', 'Lowest first'))}</option>
+                    </select>
+                  </div>
+                </div>
+              </div></div>
+              <div id="uaFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+              <div class="row g-3 mb-3" id="uaKpiRow"></div>
+              <div class="card border-0 shadow-sm">
+                <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                  <thead class="table-light" id="uaTableHead"></thead>
+                  <tbody id="uaTableBody"><tr><td class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr></tbody>
+                </table></div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3">
+                  <div class="small text-muted" id="uaPageInfo"></div>
+                  <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="uaPrevPage"><i class="bi bi-chevron-left"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="uaNextPage"><i class="bi bi-chevron-right"></i></button>
+                  </div>
+                </div>
+              </div>
+            </section>`;
+
+            const params = (extra) => {
+                const p = new URLSearchParams({ type: state.type, period: state.period, sort: state.sort });
+                if (state.period === 'custom') { p.set('startDate', state.startDate); p.set('endDate', state.endDate); }
+                if (state.popId) p.set('popId', state.popId);
+                if (state.search) p.set('search', state.search);
+                Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+                return p;
+            };
+            const syncControls = () => {
+                const pppoeTab = document.getElementById('uaTabPppoe');
+                const hotspotTab = document.getElementById('uaTabHotspot');
+                if (pppoeTab) { pppoeTab.className = 'btn btn-sm ' + (state.type === 'pppoe' ? 'btn-success' : 'btn-outline-success'); pppoeTab.setAttribute('aria-selected', state.type === 'pppoe' ? 'true' : 'false'); }
+                if (hotspotTab) { hotspotTab.className = 'btn btn-sm ' + (state.type === 'hotspot' ? 'btn-success' : 'btn-outline-success'); hotspotTab.setAttribute('aria-selected', state.type === 'hotspot' ? 'true' : 'false'); }
+                document.querySelectorAll('[data-ua-period]').forEach(btn => {
+                    const active = btn.dataset.uaPeriod === state.period;
+                    btn.classList.toggle('btn-success', active);
+                    btn.classList.toggle('btn-outline-success', !active);
+                });
+                const customWrap = document.getElementById('uaCustomWrap');
+                if (customWrap) { customWrap.classList.toggle('d-none', state.period !== 'custom'); customWrap.classList.toggle('d-flex', state.period === 'custom'); }
+            };
+            const kpiCard = (label, value, sub, icon) => `<div class="col-6 col-lg-3"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted fw-semibold"><i class="bi ${icon} me-1 text-success"></i>${esc(label)}</div>
+                <div class="fs-4 fw-bold mt-1">${esc(value)}</div>
+                <div class="small text-muted">${esc(sub || '')}</div></div></div></div>`;
+            const renderData = (data) => {
+                const summary = data.summary || {};
+                const rows = Array.isArray(data.rows) ? data.rows : [];
+                state.maxTotal = rows.reduce((max, r) => Math.max(max, Number(r.total_bytes || 0)), 0);
+                const rangeLabel = document.getElementById('uaRangeLabel');
+                if (rangeLabel && data.range) rangeLabel.textContent = data.range.startDate === data.range.endDate ? data.range.startDate : data.range.startDate + ' → ' + data.range.endDate;
+                const top = summary.top_consumer;
+                const topName = top ? (top.full_name || top.customer_name || top.username || '—') : '—';
+                const kpiRow = document.getElementById('uaKpiRow');
+                if (kpiRow) kpiRow.innerHTML =
+                    kpiCard(tr('usage_total_download', 'Total Download'), fmtBytes(summary.total_download_bytes), '', 'bi-arrow-down-circle') +
+                    kpiCard(tr('usage_total_upload', 'Total Upload'), fmtBytes(summary.total_upload_bytes), '', 'bi-arrow-up-circle') +
+                    kpiCard(tr('usage_combined', 'Combined Traffic'), fmtBytes(summary.total_bytes), Number(summary.active_consumers_count || 0) + ' ' + tr('usage_active_consumers', 'Active consumers'), 'bi-activity') +
+                    kpiCard(tr('usage_top_consumer', 'Top Data Consumer'), top ? fmtBytes(top.total_bytes) : '—', topName + (top && top.username ? ' (' + top.username + ')' : ''), 'bi-trophy');
+                const head = document.getElementById('uaTableHead');
+                const body = document.getElementById('uaTableBody');
+                const quotaHead = state.type === 'hotspot' ? `<th class="text-end">${esc(tr('usage_quota', 'Quota / Limit'))}</th>` : '';
+                const fupHead = state.type === 'pppoe' ? `<th>${esc(tr('fup_status', 'FUP Status'))}</th>` : '';
+                const cycleHead = state.type === 'pppoe' ? `<th class="text-end" style="min-width:150px">${esc(tr('usage_billing_cycle', 'Billing Cycle Usage'))}</th>` : '';
+                if (head) head.innerHTML = `<tr><th>#</th><th>${esc(tr('customer', 'Customer'))}</th><th>POP / ${esc(tr('package', 'Package'))}</th><th class="text-end">${esc(tr('usage_download', 'Download'))}</th><th class="text-end">${esc(tr('usage_upload', 'Upload'))}</th><th style="min-width:170px">${esc(tr('usage_total_used', 'Total Used'))}</th>${quotaHead}${cycleHead}${fupHead}<th>${esc(tr('status', 'Status'))}</th></tr>`;
+                if (body) {
+                    if (!rows.length) {
+                        body.innerHTML = `<tr><td colspan="${state.type === 'pppoe' ? 9 : 8}" class="text-center text-muted py-4">${esc(tr('usage_no_data', 'No usage recorded for this period.'))}</td></tr>`;
+                    } else {
+                        body.innerHTML = rows.map((row, index) => {
+                            const name = row.full_name || row.customer_name || row.username || '—';
+                            const nameCell = state.type === 'pppoe' && row.customer_id
+                                ? `<a href="/admin/customers/${encodeURIComponent(row.customer_id)}" class="fw-semibold text-decoration-none">${esc(name)}</a>`
+                                : `<span class="fw-semibold">${esc(name)}</span>`;
+                            const pct = state.maxTotal > 0 ? Math.max(2, Math.round(Number(row.total_bytes || 0) / state.maxTotal * 100)) : 0;
+                            const quotaCell = state.type === 'hotspot'
+                                ? `<td class="text-end">${Number(row.quota_bytes || 0) > 0 ? esc(fmtBytes(row.quota_bytes)) : esc(tr('usage_unlimited', 'Unlimited'))}</td>` : '';
+                            const fupCell = state.type === 'pppoe'
+                                ? (row.fup_throttled
+                                    ? `<td><span class="badge text-bg-danger">${esc(tr('fup_throttled_badge', 'Throttled (FUP)'))}</span><div class="small text-muted mt-1">${esc(fmtBytes(row.fup_cycle_bytes))} / ${esc(fmtBytes(row.fup_cap_bytes))}</div></td>`
+                                    : (row.fup_enabled
+                                        ? `<td><span class="badge text-bg-light border">${esc(tr('fup_on', 'FUP on'))} ${esc(String(row.fup_percent ?? 0))}%</span><div class="progress mt-1" style="height:5px"><div class="progress-bar ${Number(row.fup_percent||0)>=Number(row.fup_warn_percent||80)?'bg-warning':'bg-success'}" style="width:${Math.min(100,Number(row.fup_percent||0))}%"></div></div></td>`
+                                        : `<td class="text-muted">—</td>`))
+                                : '';
+                            const cycleCell = state.type === 'pppoe'
+                                ? `<td class="text-end"><div class="fw-semibold">${esc(fmtBytes(row.cycle_total_bytes))}</div><div class="small text-muted mt-1">${esc(row.cycle_start_date || '—')} → ${esc(row.cycle_end_date || '—')}</div></td>` : '';
+                            const onlineBadge = row.is_online
+                                ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
+                                : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
+                            return `<tr>
+                              <td class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
+                              <td>${nameCell}<div class="small text-muted">${esc(row.username || '')}${row.phone ? ' · ' + esc(row.phone) : ''}</div></td>
+                              <td><span class="badge text-bg-light border">${esc(row.pop_name || '—')}</span><div class="small text-muted mt-1">${esc(row.package_name || row.profile || '')}</div></td>
+                              <td class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
+                              <td class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
+                              <td><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
+                              ${quotaCell}${cycleCell}${fupCell}
+                              <td>${onlineBadge}</td>
+                            </tr>`;
+                        }).join('');
+                    }
+                }
+                const pagination = data.pagination || {};
+                const pageInfo = document.getElementById('uaPageInfo');
+                if (pageInfo) pageInfo.textContent = (pagination.total_rows || 0) + ' · ' + state.page + ' / ' + (pagination.total_pages || 1);
+                const prev = document.getElementById('uaPrevPage');
+                const next = document.getElementById('uaNextPage');
+                if (prev) prev.disabled = state.page <= 1;
+                if (next) next.disabled = state.page >= (pagination.total_pages || 1);
+                if (Array.isArray(data.pops)) {
+                    const popSelect = document.getElementById('uaPopFilter');
+                    if (popSelect && popSelect.options.length <= 1) {
+                        data.pops.forEach(pop => {
+                            const option = document.createElement('option');
+                            option.value = String(pop.id);
+                            option.textContent = pop.name;
+                            popSelect.appendChild(option);
+                        });
+                        popSelect.value = state.popId;
+                    }
+                }
+            };
+            let requestSeq = 0;
+            const loadData = async () => {
+                const seq = ++requestSeq;
+                const feedback = document.getElementById('uaFeedback');
+                if (feedback) feedback.textContent = '';
+                syncControls();
+                try {
+                    const data = await jsonFetch('/api/reports/usage-analytics?' + params({ page: state.page, limit: state.limit }).toString());
+                    if (seq !== requestSeq) return;
+                    if (!data || data.success === false) throw new Error(data?.message || 'Unable to load usage analytics.');
+                    renderData(data);
+                } catch (error) {
+                    if (seq !== requestSeq) return;
+                    if (feedback) feedback.innerHTML = '<span class="text-danger">' + esc(error.message || 'Unable to load usage analytics.') + '</span>';
+                    const body = document.getElementById('uaTableBody');
+                    if (body) body.innerHTML = '<tr><td colspan="' + (state.type === 'pppoe' ? 9 : 8) + '" class="text-center text-danger py-4">' + esc(error.message || 'Unable to load usage analytics.') + '</td></tr>';
+                }
+            };
+            document.getElementById('uaTabPppoe')?.addEventListener('click', () => { state.type = 'pppoe'; state.page = 1; void loadData(); });
+            document.getElementById('uaTabHotspot')?.addEventListener('click', () => { state.type = 'hotspot'; state.page = 1; void loadData(); });
+            document.querySelectorAll('[data-ua-period]').forEach(btn => btn.addEventListener('click', () => {
+                state.period = btn.dataset.uaPeriod;
+                state.page = 1;
+                if (state.period === 'custom') { syncControls(); return; }
+                void loadData();
+            }));
+            document.getElementById('uaCustomApply')?.addEventListener('click', () => {
+                state.startDate = document.getElementById('uaStartDate')?.value || '';
+                state.endDate = document.getElementById('uaEndDate')?.value || '';
+                state.page = 1;
+                void loadData();
+            });
+            let searchTimer = null;
+            document.getElementById('uaSearch')?.addEventListener('input', (event) => {
+                window.clearTimeout(searchTimer);
+                searchTimer = window.setTimeout(() => { state.search = event.target.value.trim(); state.page = 1; void loadData(); }, 350);
+            });
+            document.getElementById('uaPopFilter')?.addEventListener('change', (event) => { state.popId = event.target.value; state.page = 1; void loadData(); });
+            document.getElementById('uaSort')?.addEventListener('change', (event) => { state.sort = event.target.value; state.page = 1; void loadData(); });
+            document.getElementById('uaPrevPage')?.addEventListener('click', () => { if (state.page > 1) { state.page--; void loadData(); } });
+            document.getElementById('uaNextPage')?.addEventListener('click', () => { state.page++; void loadData(); });
+            document.getElementById('uaExportBtn')?.addEventListener('click', () => {
+                window.location.assign('/api/reports/usage-analytics?' + params({ format: 'csv' }).toString());
+            });
+            if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
+            await loadData();
+        };
