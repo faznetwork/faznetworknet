@@ -55,7 +55,27 @@ function createCustomerOwnershipGuard(options={}){
    const result=await db.query('SELECT id,username,pop_id FROM customers WHERE '+predicate+' AND ($2::bigint[] IS NULL OR pop_id=ANY($2::bigint[])) AND tenant_id=$3 ORDER BY CASE WHEN id::text=$1 THEN 0 ELSE 1 END,id LIMIT 1',[key,scope.global?null:scope.popIds,tenantId]);
    const customer=result.rows[0];
    if(!customer){
-    // Uniform response prevents enumerating whether a customer identifier belongs to another reseller or the main ISP.
+    // Missing and inaccessible customers get the same response within each format.
+    if (notFoundStatus === 404 && req.method === 'GET' &&
+        String(req.originalUrl || '').startsWith('/admin/customers/') &&
+        req.accepts('json', 'html') === 'html') {
+      return res.status(404).set('Cache-Control', 'private, no-store').vary('Accept').type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer not found</title>
+  <style>
+    body{margin:0;display:grid;place-items:center;min-height:100vh;background:#ebeeea;color:#212529;font:16px/1.5 system-ui,sans-serif}
+    main{margin:1rem;padding:2rem;border:1px solid #dee2e6;border-radius:12px;background:white;text-align:center}
+    h1{margin:0 0 1.25rem;font-size:1.5rem}
+    a{display:inline-block;padding:.65rem 1rem;border-radius:6px;background:#047857;color:white;text-decoration:none;font-weight:600}
+    a:hover{background:#065f46}
+  </style>
+</head>
+<body><main><h1>Customer not found</h1><a href="/admin/customers/all">Back to Customers</a></main></body>
+</html>`);
+    }
     return res.status(notFoundStatus).json({success:false,message:notFoundStatus===403?'Customer access is forbidden.':'Customer not found.'});
    }
    req.tenantCustomer=customer;
