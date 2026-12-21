@@ -1,0 +1,94 @@
+<script src="/js/cf-challenge.js?v=cf-challenge-20261219"></script>
+<script src="/js/admin-app-early.js?v=cf-challenge-20261219"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="/js/olt-signal-health.js?v=olt-noc-v4-20261220"></script>
+    <script src="/js/olt-monitor.js?v=olt-noc-v4-20261220"></script>
+    <script src="/js/customerFormHelpers.js"></script>
+    <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
+    <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
+    <script src="/js/admin-app.js?v=no-sync-expired-btn-20261219-c360-phase1-network-incidents-v1-olt-rail-cleanup-20261220-zone-coverage-v2-subzone-customers-v1-mobile-ui-fix-20261220-customer-toolbar-v1-olt-noc-v4-20261220-zones-rail-20261220-dashboard-phase1-20261220-customer-toolbar-v1-olt-noc-v4-20261220"></script>
+    <script src="/js/router-remote.js?v=static-ip-pool-modal-20261218-manage-router-v1-c360-phase1" defer></script>
+    <script src="/js/rbac-sidebar.js?v=hotspot-hardening-20261217-manage-router-v1" defer></script>
+    
+
+    <!-- Dedicated MikroTik router onboarding; does not modify the shared Core connection or customer records. -->
+    
+
+    <div class="modal fade" id="mikrotikAddRouterModal" tabindex="-1" aria-labelledby="mikrotikAddRouterTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+          <div class="modal-header bg-white border-bottom">
+            <div><div class="small fw-semibold text-success">CORE NETWORK INFRASTRUCTURE</div><h5 class="modal-title text-dark" id="mikrotikAddRouterTitle"><i class="bi bi-router text-success me-2"></i>Add MikroTik Router</h5></div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <form id="mikrotikAddRouterForm" novalidate>
+            <div class="modal-body p-3 p-md-4">
+              <div class="alert alert-light border small"><i class="bi bi-shield-lock text-success me-1"></i>Credentials are encrypted before storage. Saving requires a fresh successful RouterOS handshake. Existing shared MikroTik settings and customer/billing records are not changed.</div>
+              <div class="row g-3">
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceName">Router name *</label><input class="form-control" id="routerDeviceName" name="router_name" maxlength="120" required autocomplete="off" placeholder="e.g. Main RB4011"></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceHost">Host IP / hostname *</label><input class="form-control font-monospace" id="routerDeviceHost" name="host" maxlength="253" required autocomplete="off" placeholder="10.20.0.1 or router.example.net"><div class="form-text">Enter IPv4 or DNS hostname only. Do not include protocol or port.</div></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePort">Port *</label><input class="form-control font-monospace" id="routerDevicePort" name="api_port" type="number" min="1" max="65535" step="1" inputmode="numeric" required placeholder="e.g. 1102"></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceUsername">Username *</label><input class="form-control" id="routerDeviceUsername" name="username" maxlength="160" required autocomplete="username" placeholder="RouterOS API user"></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePassword">Password *</label><div class="input-group"><input class="form-control" id="routerDevicePassword" name="password" type="password" maxlength="1024" required autocomplete="new-password"><button class="btn btn-outline-secondary" type="button" id="routerDeviceTogglePassword" aria-label="Show password"><i class="bi bi-eye"></i></button></div></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceTimeout">Handshake timeout</label><input class="form-control" id="routerDeviceTimeout" name="timeout" type="number" value="30000" readonly aria-readonly="true"><div class="form-text">Maximum handshake time: 30 seconds.</div></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerPublicAccessHost" data-key="router_public_access_host">Public access host (optional)</label><input class="form-control font-monospace" id="routerPublicAccessHost" name="public_access_host" maxlength="253" autocomplete="off" placeholder="103.1.2.3 or vpn.example.net"></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerTempForwardRange" data-key="router_temp_forward_range">Temp forward port range (optional)</label><input class="form-control font-monospace" id="routerTempForwardRange" name="temp_forward_port_range" maxlength="20" autocomplete="off" placeholder="1075-1090"><div class="form-text" data-key="router_public_access_hint">For temporary public links to customer routers. Leave both empty to disable.</div></div>
+                <div class="col-12"><div id="routerDeviceTestResult" class="alert alert-secondary mb-0 py-2" role="status" aria-live="polite"><i class="bi bi-info-circle me-1"></i>Enter the connection details, then test the connection before saving.</div></div>
+                <div class="col-12 d-none" id="routerDeviceTestDetails"><div class="row g-2 small"><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">Latency</div><strong id="routerDeviceLatency">—</strong></div></div><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">Board model</div><strong id="routerDeviceBoard">—</strong></div></div><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">RouterOS</div><strong id="routerDeviceVersion">—</strong></div></div><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">CPU load</div><strong id="routerDeviceCpu">—</strong></div></div><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">Architecture</div><strong id="routerDeviceArchitecture">—</strong></div></div><div class="col-6 col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">Uptime</div><strong id="routerDeviceUptime">—</strong></div></div></div></div>
+              </div>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+              <button type="button" class="btn btn-outline-success" id="routerDeviceTestBtn"><i class="bi bi-plug me-1"></i>Test Connection</button>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="routerDeviceSaveBtn" disabled><i class="bi bi-check2-circle me-1"></i>Save Router</button></div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    
+
+    <!-- Mobile All Customer payment modal (kept in the live admin DOM, not the print-slip template). -->
+<div class="modal fade" id="mobileCustomerRenewalModal" tabindex="-1" aria-labelledby="mobileCustomerRenewalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="mobileCustomerRenewalForm">
+          <div class="modal-header">
+            <h5 class="modal-title" id="mobileCustomerRenewalTitle"><i class="bi bi-credit-card me-2 text-success"></i>Payment / Renew</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="small text-muted mb-3">Customer: <strong id="mobileRenewCustomerName">—</strong></div>
+            <input type="hidden" id="mobileRenewCustomerId">
+            <label class="form-label" for="mobileRenewAmount">Amount (৳)</label>
+            <input class="form-control mb-3" type="number" id="mobileRenewAmount" min="0.01" step="0.01" required>
+            <label class="form-label" for="mobileRenewMethod">Payment method</label>
+            <select class="form-select mb-3" id="mobileRenewMethod" required>
+              <option value="CASH">Cash</option><option value="BKASH">bKash</option><option value="NAGAD">Nagad</option><option value="ROCKET">Rocket</option>
+            </select>
+            <label class="form-label" for="mobileRenewTrx">Transaction ID (required for MFS)</label>
+            <input class="form-control" id="mobileRenewTrx" maxlength="120" autocomplete="off" placeholder="Enter transaction ID for mobile banking">
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success" id="mobileRenewSubmit"><i class="bi bi-check2-circle me-1"></i>Confirm Payment & Renew</button>
+          </div>
+        </form>
+      </div>
+    </div>
+<div class="modal fade" id="customerRenewConfirmModal" tabindex="-1" aria-labelledby="customerRenewConfirmTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content customer-renew-confirm-card"><div class="modal-header border-0 pb-1"><div class="d-flex align-items-center gap-2"><span class="customer-renew-confirm-icon"><i class="bi bi-calendar-check"></i></span><div><h5 class="modal-title mb-0" id="customerRenewConfirmTitle">Renew for 1 Month?</h5><div class="small text-muted">Review the renewal details</div></div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cancel renewal"></button></div><div class="modal-body pt-2"><div class="customer-renew-confirm-summary"><div class="customer-renew-detail"><span>Customer</span><strong id="renewConfirmName">Loading…</strong></div><div class="customer-renew-detail"><span>PPPoE ID</span><code id="renewConfirmUsername">—</code></div><div class="customer-renew-detail"><span>Package rate</span><strong id="renewConfirmRate">—</strong></div><div class="customer-renew-detail"><span>New expiry date</span><strong id="renewConfirmExpiry">Calculating…</strong></div></div><div id="renewConfirmStatus" class="small text-muted mt-3" role="status" aria-live="polite">Loading current package and billing details…</div></div><div class="modal-footer border-0 pt-1"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" id="renewConfirmSubmit" disabled><i class="bi bi-check2-circle me-1"></i>Confirm Renewal</button></div></div></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/js/remaining-time.js?v=remaining-time-20261025"></script>
+<script src="/js/hotspot-users-clean.js?v=hotspot-audit-20261217" defer></script>
+<script src="/js/hotspot-server-profiles.js?v=hotspot-audit-20261217" defer></script>
+<script src="/js/hotspot-portal-settings.js?v=dirty-save-20261217" defer></script>
+<script src="/js/zone-canvas.js?v=zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2"></script>
+<script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218-subzone-20261220-zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2"></script>
+<script src="/js/mikrotik-network.js?v=mikrotik-resilience-20261218"></script>
+<script src="/js/daily-digest-settings.js?v=dirty-save-20261217" defer></script>
+<script src="/js/backup-history.js?v=p07c-20261213" defer></script>
+<script src="/js/ipam-registry.js?v=fix-ipam-mt2-20261213" defer></script>
+
+<script src="/js/entitlements-ui.js?v=pr3-entitlements-20261213" defer></script>
+</body>
+</html>

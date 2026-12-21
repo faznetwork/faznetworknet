@@ -1,0 +1,16 @@
+[
+  "010-head.ejs",
+  "020-sidebar.ejs",
+  "030-topbar-and-shell.ejs",
+  "040-main-dashboard.ejs",
+  "050-hotspot-dashboard.ejs",
+  "060-support-and-requests.ejs",
+  "070-security-staff-mikrotik.ejs",
+  "080-settings-general.ejs",
+  "090-settings-notifications.ejs",
+  "100-settings-payments-webhooks.ejs",
+  "110-customers-modals-shared.ejs",
+  "120-customers-add-and-list.ejs",
+  "130-customer360-and-verify-modals.ejs",
+  "140-scripts-and-mobile-modals.ejs"
+]

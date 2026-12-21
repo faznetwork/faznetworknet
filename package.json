@@ -9,7 +9,7 @@
     "dev": "node --watch server.js",
     "test": "node --test",
     "collect:olt": "node scripts/olt-collector.js",
-    "build": "node scripts/build-admin-css.js && node scripts/verify-build.js"
+    "build": "node scripts/build-admin-css.js && node scripts/build-admin-ejs.js && node scripts/verify-build.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.1.0",

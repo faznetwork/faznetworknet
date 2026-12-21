@@ -1,0 +1,55 @@
+            <!-- VIEW: SECURITY AUDIT LOGS -->
+            <section id="view-audit-logs" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 class="h4 fw-bold mb-1" data-key="audit_logs_title">Security Audit Logs</h2><p class="text-muted mb-0" data-key="audit_logs_subtitle">All admin changes: money, settings, router, package, reseller, inventory, HR and SaaS.</p></div><div class="d-flex gap-2"><a class="btn btn-outline-secondary btn-sm" id="auditExportBtn" href="/api/admin/security/audit-logs/export" data-key="audit_export_csv">Export CSV</a><button class="btn btn-outline-success btn-sm" onclick="window.loadAuditLogs(1)"><i class="bi bi-arrow-clockwise me-1"></i><span data-key="audit_refresh">Refresh</span></button></div></div>
+              <div class="card card-custom mb-3"><div class="card-body"><div class="row g-2 align-items-end">
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_actor">Actor</label><input id="auditFilterActor" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_action">Action</label><input id="auditFilterAction" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_resource">Resource</label><input id="auditFilterResource" class="form-control form-control-sm" placeholder="customers / settings"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_from">From</label><input id="auditFilterFrom" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label small" data-key="audit_filter_to">To</label><input id="auditFilterTo" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><button class="btn btn-success btn-sm w-100" onclick="window.loadAuditLogs(1)" data-key="audit_filter_apply">Apply filters</button></div>
+              </div></div></div>
+              <div class="card card-custom mb-3"><div class="card-body">
+                <h3 class="h6 fw-bold" data-key="totp_title">Two-factor authentication (2FA)</h3>
+                <p class="text-muted small mb-2" id="totpStatusText">…</p>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                  <button class="btn btn-outline-success btn-sm" id="totpSetupBtn" data-key="totp_setup">Set up authenticator</button>
+                  <span id="totpQrWrap"></span>
+                  <input id="totpCodeInput" class="form-control form-control-sm" style="width:170px" maxlength="11" placeholder="6-digit / backup code" aria-label="2FA code">
+                  <button class="btn btn-success btn-sm" id="totpEnableBtn" data-key="totp_enable">Verify &amp; enable</button>
+                  <button class="btn btn-outline-danger btn-sm" id="totpDisableBtn" data-key="totp_disable">Disable 2FA</button>
+                  <label class="small ms-2"><span data-key="totp_policy">Policy</span> <select id="totpPolicySelect" class="form-select form-select-sm d-inline-block" style="width:auto"><option value="optional">Optional</option><option value="mandatory">Mandatory</option></select></label>
+                </div>
+                <div id="totpResult" class="small mt-2" role="status"></div>
+              </div></div>
+              <div class="card card-custom"><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Time</th><th>Actor</th><th>Role</th><th>Action</th><th>Resource</th><th>Change (before → after)</th><th>IP</th></tr></thead><tbody id="rbacAuditBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading audit logs…</td></tr></tbody></table></div>
+              <div class="card-footer d-flex justify-content-between align-items-center"><button class="btn btn-outline-secondary btn-sm" id="auditPrevBtn" data-key="audit_prev">Previous</button><span class="small text-muted" id="auditPageInfo"></span><button class="btn btn-outline-secondary btn-sm" id="auditNextBtn" data-key="audit_next">Next</button></div></div>
+            </section>
+            <!-- VIEW: ROLE-RESTRICTED STAFF MANAGEMENT -->
+            <section id="view-staff-management" class="admin-view" style="display:none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4"><div><h2 id="rbacStaffHeading" class="h4 fw-bold mb-1">Staff Management</h2><p class="text-muted mb-0">Create and manage individual accounts with first-login email verification.</p></div><span class="d-flex gap-2 align-items-center"><button type="button" class="btn btn-success" id="rbacInviteFocusBtn" onclick="document.getElementById('rbacEmail')?.focus();document.getElementById('rbacEmail')?.scrollIntoView({behavior:'smooth',block:'center'})"><i class="bi bi-person-plus me-1"></i><span id="rbacInviteFocusLabel">Invite / Create Account</span></button><span class="badge text-bg-success">RBAC enabled</span></span></div>
+              <div class="card card-custom mb-4"><div class="card-custom-header"><i class="bi bi-person-plus text-success fs-5"></i><span id="rbacCreateAccountHeading">Create Admin / Staff Account</span></div><div class="card-body p-4">
+                <form id="rbacCreateUserForm" class="row g-3">
+                  <div class="col-md-6"><label class="form-label" for="rbacEmail">Email</label><input id="rbacEmail" name="email" type="email" class="form-control" maxlength="254" autocomplete="email" required></div>
+                  <div class="col-md-6"><label class="form-label" for="rbacRole">Role</label><select id="rbacRole" name="role" class="form-select" required><option value="staff">Staff</option><option value="admin">Admin</option><option value="super_admin" data-super-admin-only>Super Admin</option></select></div>
+                  <div class="col-12"><div class="alert alert-info py-2 mb-0">An invitation link will be emailed to this address. The account is created only after email OTP verification and password setup. Invitations expire after 24 hours.</div></div>
+                  <div class="col-12"><div id="rbacCreateUserResult" class="small" role="status" aria-live="polite"></div><button class="btn btn-success" type="submit" id="rbacCreateUserBtn"><i class="bi bi-envelope-paper me-1"></i>Send invitation</button></div>
+                </form>
+              </div></div>
+              <div class="card card-custom mb-4"><div class="card-custom-header"><i class="bi bi-envelope-check text-success fs-5"></i><span id="rbacInvitationsHeading">Pending Invitations</span><button class="btn btn-outline-success btn-sm ms-auto" type="button" onclick="window.loadStaffInvitations()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Username</th><th>Email</th><th>Role</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead><tbody id="rbacInvitationsBody"><tr><td colspan="6" class="text-center text-muted py-4">Loading invitations…</td></tr></tbody></table></div></div>
+              <div class="card card-custom"><div class="card-custom-header"><i class="bi bi-people text-success fs-5"></i><span id="rbacAccountsHeading">Accounts</span><button class="btn btn-outline-success btn-sm ms-auto" type="button" onclick="window.loadStaffManagement(window.__fazStaffMode || 'all')"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div><div class="card-body p-0 table-responsive"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Username</th><th>Email</th><th>Role</th><th>First Login</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody id="rbacUsersBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading accounts…</td></tr></tbody></table></div></div>
+            </section>
+
+            <!-- MikroTik Core & Sync is kept mounted so existing form handlers remain intact; loadDevices relocates it into Core System. -->
+            <div id="mikrotikCorePanelHolder" style="display:none">              <div id="general-settings-panel-router" class="general-settings-panel">
+                <div class="card card-custom border-0 shadow-sm"><div class="card-custom-header"><i class="bi bi-router text-success fs-5"></i><div><div class="fw-semibold">MikroTik Router Configuration</div><small class="text-muted fw-normal">Credentials are saved in PostgreSQL and used by the shared RouterOS service.</small></div><span id="generalRouterBadge" class="badge bg-secondary ms-auto">Not tested</span></div>
+                  <div class="card-body p-4"><form id="generalRouterForm" novalidate><div class="row g-3">
+                    <div class="col-md-6"><label class="form-label" for="generalRouterHost">Router Host / IP</label><input id="generalRouterHost" class="form-control" maxlength="253" placeholder="103.54.37.182" required></div>
+                    <div class="col-md-6"><label class="form-label" for="generalRouterPort">API Port</label><input id="generalRouterPort" class="form-control" type="number" min="1" max="65535" placeholder="8728" required></div>
+                    <div class="col-md-6"><label class="form-label" for="generalRouterUser">API Username</label><input id="generalRouterUser" class="form-control" maxlength="128" autocomplete="username" placeholder="smsbot" required></div>
+                    <div class="col-md-6"><label class="form-label" for="generalRouterPassword">API Password</label><input id="generalRouterPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved password"><div id="generalRouterPasswordHint" class="form-text">Password is never returned to the browser.</div></div>
+                  </div><div id="generalRouterResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex flex-wrap gap-2 justify-content-end mt-4"><button type="button" id="generalRouterTestBtn" class="btn btn-outline-success"><i class="bi bi-plug me-1"></i>Test Connection</button><button type="button" id="adminDiagnosticTestBtn" class="btn btn-outline-dark"><i class="bi bi-clipboard2-pulse me-1"></i>Run Diagnostics</button><button type="button" id="generalRouterSyncBtn" class="btn btn-outline-primary"><i class="bi bi-arrow-repeat me-1"></i>Sync Packages</button><button type="submit" id="generalRouterSaveBtn" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save &amp; Sync Router</button></div></form></div>
+                </div>
+              </div>
+            </div>
+

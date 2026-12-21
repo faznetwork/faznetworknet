@@ -1,0 +1,42 @@
+    <div class="main-content" id="mainContent">
+        <nav id="adminTopBar" class="navbar navbar-expand-lg navbar-light bg-white rounded shadow-sm mb-4 p-2" aria-label="Admin workspace">
+            <div id="mobilePageLoadingBar" class="mobile-page-loading-bar" aria-hidden="true"></div>
+            <div class="container-fluid admin-topbar-container gap-2">
+                <div class="admin-topbar-main">
+                    <button id="mobileSidebarToggle" type="button" class="btn btn-outline-success" aria-label="Open navigation" title="Open navigation" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar(); return false;">
+                        <i class="bi bi-list" aria-hidden="true"></i>
+                    </button>
+                    <div class="admin-topbar-heading">
+                        <span class="admin-topbar-brand"><span class="brand-name-text"><%= brandName %></span></span>
+                        <span class="fs-6 fw-semibold text-secondary" id="pageTitle" data-key="dashboard" title="Dashboard">Dashboard</span>
+                    </div>
+                </div>
+                <div class="admin-topbar-actions">
+                    <button id="fazThemeToggle" type="button" class="btn btn-outline-secondary btn-sm" aria-label="Toggle dark mode" title="Toggle dark mode"><i class="bi bi-moon-stars" aria-hidden="true"></i></button>
+                    <span id="mobileHeaderStatus" class="mobile-header-status d-md-none" aria-live="polite"><span class="mobile-header-status-dot"></span><span id="mobileHeaderStatusText">READY</span></span>
+                    <div class="admin-topbar-user text-end d-none d-sm-block">
+                        <div class="small fw-semibold text-dark d-flex align-items-center justify-content-end gap-2"><% if (brandSettings && brandSettings.admin_avatar_url) { %><img src="<%= brandSettings.admin_avatar_url %>" alt="Admin profile" class="rounded-circle" style="width:30px;height:30px;object-fit:cover"><% } else { %><i class="bi bi-person-circle"></i><% } %><%= typeof currentAdminUser !== 'undefined' ? currentAdminUser : 'admin' %></div>
+                        <div class="small text-muted"><%= (typeof currentRole !== 'undefined' && currentRole === 'tenant_admin') ? 'ISP Admin' : String(typeof currentRole !== 'undefined' ? currentRole : 'super_admin').replace('_', ' ') %></div>
+                    </div>
+                    <form method="POST" action="/logout" class="topbar-mobile-logout d-md-none" onsubmit="return confirm('Are you sure you want to sign out?');">
+                        <button type="submit" class="btn btn-outline-secondary" aria-label="Sign out" title="Sign out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
+                    </form>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Static Hotspot sync toolbar: CSS reveals it only while All Hotspot Users is active. -->
+        <div id="hotspotStaticSyncToolbar" class="d-none align-items-center justify-content-end flex-wrap gap-2 mb-3" role="group" aria-label="Hotspot synchronization actions">
+            <button type="button" class="btn btn-outline-info btn-sm fw-bold d-inline-flex align-items-center gap-1" id="btnImportFromMikrotik">
+                <span data-key="import_from_mikrotik">📥 Import from MikroTik</span>
+            </button>
+            <button type="button" class="btn btn-outline-success btn-sm fw-bold d-inline-flex align-items-center gap-1" id="btnPushToMikrotik">
+                <span data-key="push_to_mikrotik">📤 Push to MikroTik</span>
+            </button>
+        </div>
+
+        <div id="adminWorkspaceShell" class="admin-workspace-shell">
+        <aside id="deviceContextRightRail" class="device-context-rail d-none" aria-label="Device section navigation"></aside>
+        <div class="admin-workspace-center">
+        <div id="tenantWorkspaceWidgetHost" class="mb-3" style="display:none"></div>
+        <div id="dynamicPageContent">

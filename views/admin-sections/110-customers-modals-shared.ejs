@@ -1,0 +1,57 @@
+            <!-- Shared Add/Edit Customer Form Modal. The existing Add Customer form is moved here for editing and restored when closed. -->
+            <div class="modal fade" id="customerEditFormModal" tabindex="-1" aria-labelledby="customerEditFormModalTitle" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                    <div class="modal-content border-0 shadow-lg">
+                        <div class="modal-header bg-light">
+                            <div><h5 class="modal-title fw-bold" id="customerEditFormModalTitle">Edit Customer</h5><div class="small text-muted">Update customer details and sync PPPoE settings to MikroTik.</div></div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body p-3 p-md-4" id="customerEditFormModalBody"></div>
+                    </div>
+                </div>
+            </div>
+
+
+            <div class="modal fade" id="identityCameraModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg">
+                        <div class="modal-header"><h5 class="modal-title fw-bold"><i class="bi bi-camera me-1"></i>Take Photo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                        <div class="modal-body text-center">
+                            <video id="identityCameraVideo" class="w-100 rounded-3 bg-dark" autoplay playsinline style="max-height:320px;object-fit:cover"></video>
+                            <canvas id="identityCameraCanvas" class="d-none"></canvas>
+                            <img id="identityCameraShot" class="img-fluid rounded-3 d-none" style="max-height:320px" alt="Captured photo">
+                            <div id="identityCameraError" class="alert alert-warning small mt-3 d-none"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" id="identityCameraRetake" disabled>Retake</button>
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-success" id="identityCameraCapture"><i class="bi bi-camera me-1"></i>Capture</button>
+                            <button type="button" class="btn btn-success d-none" id="identityCameraUse"><i class="bi bi-check2 me-1"></i>Use Photo</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Customer location picker (Google Maps, no API key) -->
+            <div class="modal fade" id="customerLocationModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg">
+                        <div class="modal-header"><h5 class="modal-title fw-bold"><i class="bi bi-geo-alt-fill me-1"></i>Customer Location</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                        <div class="modal-body">
+                            <p class="small text-muted">Pin the customer's exact house so technicians can open directions without calling for landmarks. No map is embedded — pick the pin in Google Maps and paste the link or coordinates back here.</p>
+                            <div class="d-grid gap-2 mb-3">
+                                <button type="button" class="btn btn-outline-success" id="customerLocationGpsBtn"><i class="bi bi-crosshair me-1"></i>Use my current location</button>
+                                <button type="button" class="btn btn-outline-primary" id="customerLocationOpenMapsBtn"><i class="bi bi-box-arrow-up-right me-1"></i>Open Google Maps to pick a pin</button>
+                            </div>
+                            <label for="customerLocationPaste" class="form-label">Paste a Google Maps link or coordinates</label>
+                            <input type="text" class="form-control" id="customerLocationPaste" placeholder="e.g. 23.8103, 90.4125 or a Google Maps link">
+                            <div id="customerLocationModalStatus" class="form-text mt-2"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-danger" id="customerLocationClearBtn">Clear location</button>
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-success" id="customerLocationSaveBtn"><i class="bi bi-check2 me-1"></i>Save location</button>
+                        </div>
+                    </div>
+                </div>
+            </div>

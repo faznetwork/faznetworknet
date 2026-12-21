@@ -1,0 +1,162 @@
+<div id="general-settings-panel-webhook" class="general-settings-panel" style="display:none">
+                <div class="card card-custom border-0 shadow-sm"><div class="card-custom-header"><i class="bi bi-webhook text-success fs-5"></i><div><div class="fw-semibold">Universal Payment Webhook</div><small class="text-muted fw-normal">Works with MacroDroid, Tasker and custom SMS forwarders.</small></div><span id="generalWebhookBadge" class="badge bg-secondary ms-auto">Disabled</span></div>
+                  <div class="card-body p-4"><form id="generalWebhookForm" novalidate><div class="row g-3">
+                    <div class="col-12"><label class="form-label" for="generalWebhookPath">Inbound Endpoint Path or Full URL</label><input id="generalWebhookPath" class="form-control font-monospace" placeholder="/api/webhooks/macrodroid-sms" required><div class="form-text">Use a unique absolute path. Changes take effect immediately after saving; no server restart is needed.</div></div>
+                    <div class="col-12"><div class="p-3 rounded border bg-light"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><span class="small fw-semibold text-muted">Full endpoint URL</span><button id="generalWebhookCopyBtn" type="button" class="btn btn-sm btn-outline-secondary"><i class="bi bi-clipboard me-1"></i>Copy URL</button></div><code id="generalWebhookFullUrl" class="d-block text-break mt-2"></code></div></div>
+                    <div class="col-md-8"><label class="form-label" for="generalWebhookSecret">Secret Key / Token</label><input id="generalWebhookSecret" class="form-control font-monospace" type="password" autocomplete="new-password" placeholder="Leave blank to keep existing secret"><div id="generalWebhookSecretHint" class="form-text">Secret is write-only and never sent back to the browser.</div></div>
+                    <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch mb-2"><input class="form-check-input" id="generalWebhookEnabled" type="checkbox" role="switch"><label class="form-check-label fw-semibold" for="generalWebhookEnabled">Automation Enabled</label></div></div>
+                  </div><div id="generalWebhookResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-4"><button id="generalWebhookSaveBtn" type="submit" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Webhook Settings</button></div></form></div>
+                </div>
+              </div>
+              <div id="general-settings-panel-pgw" class="general-settings-panel" style="display:none">
+                <div class="card card-custom border-0 shadow-sm mb-3">
+                  <div class="card-custom-header">
+                    <i class="bi bi-credit-card-2-front text-success fs-5"></i>
+                    <div>
+                      <div class="fw-semibold">Official Payment Gateway (PGW) Plugins</div>
+                      <small class="text-muted fw-normal">Instant tokenized checkout via bKash Official, SSLCommerz, or aamarpay. All API secrets are AES-256-GCM encrypted at rest.</small>
+                    </div>
+                    <span id="pgwStatusBadge" class="badge bg-secondary ms-auto">Disabled</span>
+                  </div>
+                  <div class="card-body p-4">
+                    <form id="generalPgwForm" novalidate autocomplete="off">
+                      <div class="row g-3">
+                        <div class="col-md-6">
+                          <label class="form-label fw-semibold" for="pgwActiveProvider">Active Gateway Plugin</label>
+                          <select id="pgwActiveProvider" class="form-select">
+                            <option value="none">None (Personal MFS Only)</option>
+                            <option value="bkash_tokenized">bKash Official (Tokenized Checkout)</option>
+                            <option value="sslcommerz">SSLCommerz (Cards / MFS / NetBanking)</option>
+                            <option value="aamarpay">aamarpay (Cards / MFS)</option>
+                          </select>
+                        </div>
+                        <div class="col-md-6 d-flex flex-column justify-content-end gap-2">
+                          <div class="form-check form-switch">
+                            <input class="form-check-input" id="pgwEnabled" type="checkbox" role="switch">
+                            <label class="form-check-label fw-semibold" for="pgwEnabled">Enable Official Online Checkout</label>
+                          </div>
+                          <div class="form-check form-switch">
+                            <input class="form-check-input" id="pgwSandboxMode" type="checkbox" role="switch" checked>
+                            <label class="form-check-label" for="pgwSandboxMode">Sandbox / Test Environment</label>
+                          </div>
+                        </div>
+                        <div class="col-12">
+                          <div class="form-check form-switch border rounded-3 bg-light p-3 ps-5">
+                            <input class="form-check-input" id="pgwAllowPersonalFallback" type="checkbox" role="switch" checked>
+                            <label class="form-check-label fw-semibold" for="pgwAllowPersonalFallback">Keep Personal MFS Send Money + TrxID fallback active</label>
+                            <div class="small text-muted">When enabled, subscribers can pay either via instant Official PGW checkout or via Personal MFS Send Money + TrxID.</div>
+                          </div>
+                        </div>
+                        <div class="col-12" id="pgwFieldsBkash" style="display:none">
+                          <div class="border rounded-3 p-3">
+                            <h6 class="fw-bold mb-3"><i class="bi bi-shield-lock text-success me-2"></i>bKash Tokenized Checkout Credentials</h6>
+                            <div class="row g-3">
+                              <div class="col-md-6">
+                                <label cabel" for="pgwBkashUsername">Merchant Username</label>
+                                <input id="pgwBkashUsername" class="form-control" maxlength="160" autocomplete="off" placeholder="bKash API username">
+                              </div>
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwBkashPassword">Merchant Password</label>
+                                <input id="pgwBkashPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved password">
+                                <div id="pgwBkashPasswordHint" class="form-text">Not configured yet.</div>
+                              </div>
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwBkashAppKey">App Key</label>
+                                <input id="pgwBkashAppKey" class="form-control font-monospace" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved App Key">
+                                <div id="pgwBkashAppKeyHint" class="form-text">Not configured yet.</div>
+                              </div>
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwBkashAppSecret">App Secret</label>
+                                <input id="pgwBkashAppSecret" class="form-control font-monospace" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved App Secret">
+                                <div id="pgwBkashAppSecretHint" class="form-text">Not configured yet.</div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="col-12" id="pgwFieldsSslcommerz" style="display:none">
+                          <div class="border rounded-3 p-3">
+                            <h6 class="fw-bold mb-3"><i class="bi bi-shield-lock text-success me-2"></i>SSLCommerz Store Credentials</h6>
+                            <div class="row g-3">
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwSslStoreId">Store ID</label>
+                                <input id="pgwSslStoreId" class="form-control" maxlength="160" autocomplete="off" placeholder="SSLCommerz Store ID">
+                              </div>
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwSslStorePasswd">Store Password / API Secret</label>
+                                <input id="pgwSslStorePasswd" class="form-control font-monospace" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved Store Password">
+                                <div id="pgwSslStorePasswdHint" class="form-text">Not configured yet.</div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="col-12" id="pgwFieldsAamarpay" style="display:none">
+                          <div class="border rounded-3 p-3">
+                            <h6 class="fw-bold mb-3"><i class="bi bi-shield-lock text-success me-2"></i>aamarpay Merchant Credentials</h6>
+                            <div class="row g-3">
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwAamarpayStoreId">Store ID</label>
+                                <input id="pgwAamarpayStoreId" class="form-control" maxlength="160" autocomplete="off" placeholder="e.g. aamarpaytest or live Store ID">
+                              </div>
+                              <div class="col-md-6">
+                                <label class="form-label" for="pgwAamarpaySignatureKey">Signature Key</label>
+                                <input id="pgwAamarpaySignatureKey" class="form-control font-monospace" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved Signature Key">
+                                <div id="pgwAamarpaySignatureKeyHint" class="form-text">Not configured yet.</div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div id="generalPgwResult" class="small mt-3" role="status" aria-live="polite"></div>
+                      <div class="d-flex justify-content-end mt-4">
+                        <button id="generalPgwSaveBtn" type="submit" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Payment Gateway</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+              <div id="general-settings-panel-mfs" class="general-settings-panel" style="display:none">
+                <div class="card card-custom border-0 shadow-sm"><div class="card-custom-header"><i class="bi bi-wallet2 text-success fs-5"></i><div><div class="fw-semibold">Personal MFS Send Money Accounts</div><small class="text-muted fw-normal">Saved numbers appear in the subscriber self-care portal.</small></div></div>
+                  <div class="card-body p-4"><form id="generalMfsForm" novalidate><div class="row g-3">
+                    <div class="col-md-6"><label class="form-label" for="generalMfsBkash">bKash Personal Number</label><input id="generalMfsBkash" class="form-control" inputmode="tel" maxlength="24" placeholder="01XXXXXXXXX"></div>
+                    <div class="col-md-6"><label class="form-label" for="generalMfsNagad">Nagad Personal Number</label><input id="generalMfsNagad" class="form-control" inputmode="tel" maxlength="24" placeholder="01XXXXXXXXX"></div>
+                    <div class="col-md-6"><label class="form-label" for="generalMfsRocket">Rocket Personal Number</label><input id="generalMfsRocket" class="form-control" inputmode="tel" maxlength="24" placeholder="01XXXXXXXXX"></div>
+                    <div class="col-md-6"><label class="form-label" for="generalMfsUpay">Upay Personal Number</label><input id="generalMfsUpay" class="form-control" inputmode="tel" maxlength="24" placeholder="01XXXXXXXXX"></div>
+                  </div><div id="generalMfsResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-4"><button id="generalMfsSaveBtn" type="submit" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Numbers</button></div></form></div>
+                </div>
+              </div>
+              <div id="general-settings-panel-webhook-logs" class="general-settings-panel" style="display:none">
+                <div class="card card-custom border-0 shadow-sm">
+                  <div class="card-custom-header d-flex flex-wrap align-items-center gap-2">
+                    <i class="bi bi-journal-code text-success fs-5"></i>
+                    <div>
+                      <div class="fw-semibold" data-key="webhook_logs">Webhook Logs</div>
+                      <small class="text-muted fw-normal" data-key="webhook_logs_subtitle">Tenant-scoped quarantined &amp; rejected incoming webhook events.</small>
+                    </div>
+                    <button id="webhookLogsRefreshBtn" type="button" class="btn btn-outline-success btn-sm ms-auto"><i class="bi bi-arrow-clockwise me-1"></i><span data-key="refresh">Refresh</span></button>
+                  </div>
+                  <div class="card-body p-0">
+                    <div id="webhookLogsStatus" class="small text-muted px-3 pt-3"></div>
+                    <div class="table-responsive">
+                      <table class="table table-hover align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th data-key="accounts_date">Received (Asia/Dhaka)</th>
+                            <th data-key="accounts_status">Status</th>
+                            <th data-key="webhook_rejection_code">Reason Code</th>
+                            <th data-key="webhook_payload">Payload</th>
+                          </tr>
+                        </thead>
+                        <tbody id="webhookLogsBody">
+                          <tr><td colspan="4" class="text-center text-muted py-4">Loading webhook logs…</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <%- include('automation-call') %>
+
+
+</section>
+

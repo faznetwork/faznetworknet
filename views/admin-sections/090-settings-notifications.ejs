@@ -1,0 +1,220 @@
+              <div id="general-settings-panel-sms" class="general-settings-panel" style="display:none">
+  <div class="card card-custom border-0 shadow-sm">
+    <div class="card-custom-header"><i class="bi bi-broadcast-pin text-success fs-5"></i><div><div class="fw-semibold">Universal Notification Hub</div><small class="text-muted fw-normal">Configure SMS, WhatsApp, and Email independently. Notifications are sent asynchronously and never block billing actions.</small></div></div>
+    <div class="card-body p-4">
+      <ul class="nav nav-pills gap-2 mb-4" id="notificationHubTabs" role="tablist">
+        <li class="nav-item"><button class="nav-link active" type="button" data-notify-tab="sms">SMS Gateway</button></li>
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="sms-history"><i class="bi bi-clock-history me-1"></i>SMS History</button></li>
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="whatsapp">WhatsApp</button></li>
+
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="email"><i class="bi bi-envelope me-1"></i>Email</button></li>
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="rules">Notification Rules</button></li>
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="templates"><i class="bi bi-file-earmark-text me-1"></i>Message Templates</button></li>
+        <li class="nav-item"><button class="nav-link" type="button" data-notify-tab="broadcast"><i class="bi bi-megaphone me-1"></i>Bulk Broadcast</button></li>
+      </ul>
+      <form id="systemSmsForm" novalidate>
+        <section data-notify-panel="sms">
+          <div class="form-check form-switch mb-3"><input class="form-check-input" id="notifySmsEnabled" type="checkbox"><label class="form-check-label fw-semibold" for="notifySmsEnabled">Enable SMS notifications</label></div>
+          <div class="row g-3">
+            <div class="col-lg-6"><label class="form-label" for="setSmsMode">SMS Engine Mode</label><select id="setSmsMode" class="form-select"><option value="personal_device">Android Phone Gateway (SIM SMS)</option><option value="provider_preset">Bangladesh Provider Presets</option><option value="custom_http">Custom Universal HTTP API</option><option value="disabled">Disabled</option></select></div>
+            <div class="col-lg-6" id="smsPresetWrap"><label class="form-label" for="smsProviderPreset">Provider Preset</label><select id="smsProviderPreset" class="form-select"><option value="greenweb">Greenweb</option><option value="alpha_sms">Alpha SMS</option><option value="elitbuzz">Elitbuzz</option><option value="custom">Custom Provider</option></select></div>
+            <div class="col-12" id="smsHttpFields"><div class="row g-3">
+              <div class="col-lg-8"><label class="form-label" for="setSmsApiUrl">API Endpoint URL</label><input id="setSmsApiUrl" class="form-control" type="url" placeholder="https://api.greenweb.com.bd/api.php"></div>
+              <div class="col-lg-4"><label class="form-label" for="setSmsApiMethod">HTTP Method / Payload</label><select id="setSmsApiMethod" class="form-select"><option value="POST_JSON">POST (JSON)</option><option value="POST_FORM">POST (Form-Data / x-www-form-urlencoded)</option><option value="GET">GET</option></select></div>
+              <div class="col-md-6"><label class="form-label" for="setSmsApiKey">API Token / Secret Key / Password</label><input id="setSmsApiKey" class="form-control" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"><div id="setSmsApiKeyHint" class="form-text"></div></div>
+              <div class="col-md-6"><label class="form-label" for="setSmsSender">Sender ID / Masking Name (optional)</label><input id="setSmsSender" class="form-control" maxlength="80" placeholder="Approved Sender ID"></div>
+              <div class="col-12"><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><label class="form-label mb-0">Dynamic Parameter Mapping</label><button class="btn btn-sm btn-outline-primary" type="button" id="smsMappingAdd"><i class="bi bi-plus-lg me-1"></i>Add parameter</button></div><div id="smsMappingRows" class="d-grid gap-2"></div><div class="form-text">Map provider-specific keys (for example receiver, api_key, msg) to values such as {to}, {token}, {message}, {sender_id}, or {event}.</div></div>
+            </div></div>
+            <div class="col-12" id="smsAndroidFields"><div class="row g-3">
+              <div class="col-lg-8"><label class="form-label" for="setSmsDeviceUrl">Gateway API URL</label><input id="setSmsDeviceUrl" class="form-control" type="url" placeholder="http://192.168.1.50:8080/send"></div>
+              <div class="col-lg-4"><label class="form-label" for="setSmsDeviceToken">API Token / Secret Key</label><input id="setSmsDeviceToken" class="form-control" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved token"><div id="setSmsDeviceTokenHint" class="form-text"></div></div>
+              <div class="col-md-4"><label class="form-label" for="smsDeviceMethod">Gateway Method</label><select id="smsDeviceMethod" class="form-select"><option value="POST_JSON">POST (JSON)</option><option value="POST_FORM">POST (Form-Data)</option><option value="GET">GET</option></select></div>
+              <div class="col-md-8"><div class="alert alert-info py-2 mb-0 small">The Android gateway sends SMS through the phone's SIM. Ensure the gateway URL is reachable from the application server and is protected with a secret token.</div></div>
+              <div class="col-12"><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><label class="form-label mb-0">Android Gateway Parameter Mapping</label><button class="btn btn-sm btn-outline-primary" type="button" id="smsDeviceMappingAdd"><i class="bi bi-plus-lg me-1"></i>Add parameter</button></div><div id="smsDeviceMappingRows" class="d-grid gap-2"></div></div>
+            </div></div>
+            <div class="col-12"><div id="smsModeNote" class="alert alert-secondary py-2 mb-0 small"></div></div>
+          </div>
+          <hr class="my-4">
+          <h6 class="fw-bold mb-3">Live SMS Test</h6><div class="row g-3 align-items-end"><div class="col-md-4"><label class="form-label" for="notifySmsTestTo">Recipient Mobile</label><input id="notifySmsTestTo" class="form-control" placeholder="01XXXXXXXXX" autocomplete="tel"></div><div class="col-md-6"><label class="form-label" for="notifySmsTestMessage">Sample Message</label><input id="notifySmsTestMessage" class="form-control" maxlength="500" value="Test SMS"></div><div class="col-md-2 d-grid"><button type="button" id="notifySmsTestBtn" class="btn btn-outline-success">Send Test SMS</button></div></div>
+        </section>
+        <section data-notify-panel="sms-history" style="display:none">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+            <div><h6 class="fw-bold mb-1"><i class="bi bi-clock-history text-success me-2"></i>Unified Message History</h6><p class="small text-muted mb-0">Filter SMS, WhatsApp and email attempts in one place. Failed attempts show the error and can be retried; accepted means the provider/gateway accepted the request, not necessarily that the recipient read it.</p></div>
+            <div class="d-flex flex-grow-1 justify-content-end align-items-center gap-2 flex-wrap"><button type="button" id="smsHistoryDeleteSelectedBtn" class="btn btn-danger btn-sm px-4 py-2 fw-semibold" disabled><i class="bi bi-trash me-1"></i>Delete <span id="smsHistorySelectedCount" class="badge text-bg-light text-danger ms-1">0</span></button><button type="button" id="smsHistoryExportBtn" class="btn btn-outline-secondary btn-sm px-3 py-2"><i class="bi bi-download me-1"></i>Export CSV</button><button type="button" id="smsHistoryRefreshBtn" class="btn btn-outline-success btn-sm px-3 py-2"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6 col-md-2"><label class="form-label small" for="smsHistoryUserType">Customer Type</label><select id="smsHistoryUserType" class="form-select"><option value="all" selected>All customers</option><option value="pppoe">PPPoE</option><option value="hotspot">Hotspot</option><option value="unclassified">Unclassified / legacy</option></select></div>
+            <div class="col-12 col-md-3"><label class="form-label small" for="smsHistorySearch">Search recipient / message / error</label><input type="search" id="smsHistorySearch" class="form-control" maxlength="120" placeholder="Phone, message text, event…"></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="smsHistoryChannel">Channel</label><select id="smsHistoryChannel" class="form-select"><option value="">All channels</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="smsHistoryStatus">Status</label><select id="smsHistoryStatus" class="form-select"><option value="">All statuses</option><option value="sent">Provider accepted</option><option value="failed">Failed</option><option value="skipped">Skipped</option></select></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="smsHistoryEvent">Event</label><select id="smsHistoryEvent" class="form-select"><option value="">All events</option><option value="manual">Manual / test</option><option value="broadcast">Bulk broadcast</option><option value="payment">Payment</option><option value="payment_receipt">Payment receipt</option><option value="renewal">Renewal</option><option value="welcome">Welcome</option><option value="expiry_warning">Expiry warning</option><option value="expired">Expired / line expiry</option></select></div>
+            <div class="col-6 col-md-1"><label class="form-label small" for="smsHistoryFrom">From</label><input type="date" id="smsHistoryFrom" class="form-control"></div>
+            <div class="col-6 col-md-2"><label class="form-label small" for="smsHistoryTo">To</label><input type="date" id="smsHistoryTo" class="form-control"></div>
+          </div>
+          <div class="row g-2 mb-3" id="smsHistoryStats">
+            <div class="col-6 col-lg-3"><div class="border rounded-3 p-3"><div class="small text-muted">Logged attempts</div><div class="fs-4 fw-bold" id="smsHistoryTotal">—</div></div></div>
+            <div class="col-6 col-lg-3"><div class="border rounded-3 p-3"><div class="small text-muted">Provider accepted</div><div class="fs-4 fw-bold text-success" id="smsHistorySent">—</div></div></div>
+            <div class="col-6 col-lg-3"><div class="border rounded-3 p-3"><div class="small text-muted">Failed</div><div class="fs-4 fw-bold text-danger" id="smsHistoryFailed">—</div></div></div>
+            <div class="col-6 col-lg-3"><div class="border rounded-3 p-3"><div class="small text-muted">Skipped</div><div class="fs-4 fw-bold text-secondary" id="smsHistorySkipped">—</div></div></div>
+          </div>
+          <div class="table-responsive border rounded-3"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th><input type="checkbox" id="smsHistorySelectPage" class="form-check-input sms-history-select-control" aria-label="Select all history on this page"></th><th>Time</th><th>Channel</th><th>Recipient</th><th>Message</th><th>Event</th><th>Gateway</th><th>Status</th><th>Details / action</th></tr></thead><tbody id="smsHistoryRows"><tr><td colspan="9" class="text-center text-muted py-4">Open SMS History to load records.</td></tr></tbody></table></div>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3"><small class="text-muted" id="smsHistoryPageInfo">No records loaded.</small><div class="btn-group btn-group-sm"><button type="button" id="smsHistoryPrev" class="btn btn-outline-secondary" disabled>Previous</button><button type="button" id="smsHistoryNext" class="btn btn-outline-secondary" disabled>Next</button></div></div>
+          <div id="smsHistoryResult" class="small mt-2" role="status" aria-live="polite"></div>
+        </section>
+        <section data-notify-panel="whatsapp" style="display:none">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3"><div><h6 class="fw-bold mb-1">Self-hosted WhatsApp Gateway</h6><p class="small text-muted mb-0">Baileys credentials and linked-account metadata are stored in PostgreSQL, so they survive Render restarts.</p></div><span id="whatsappStatusPill" class="badge text-bg-secondary">Disconnected</span></div>
+          <div class="form-check form-switch mb-3"><input class="form-check-input" id="notifyWhatsappEnabled" type="checkbox"><label class="form-check-label fw-semibold" for="notifyWhatsappEnabled">Enable WhatsApp notifications</label></div>
+          <div class="d-flex flex-wrap gap-2 mb-3"><button type="button" id="whatsappConnectBtn" class="btn btn-success"><i class="bi bi-qr-code me-1"></i>Connect / Reconnect</button><button type="button" id="whatsappStatusBtn" class="btn btn-outline-secondary">Refresh status</button><button type="button" id="whatsappUnlinkBtn" class="btn btn-outline-danger" style="display:none">Unlink device</button></div>
+          <div id="whatsappQrWrap" class="border rounded-3 p-3 text-center" style="min-height:100px"><div class="text-muted small">Press Connect / Reconnect to request a QR code.</div></div>
+          <div id="whatsappAccountCard" class="card border-0 bg-light mt-3" style="display:none"><div class="card-body"><div class="d-flex align-items-center justify-content-between mb-3"><h6 class="fw-bold mb-0"><i class="bi bi-whatsapp text-success me-2"></i>Linked WhatsApp Account</h6><span id="whatsappSocketReady" class="badge text-bg-success">Active &amp; Ready</span></div><div class="row g-3"><div class="col-sm-4"><div class="small text-muted">Connected Number</div><div id="whatsappAccountPhone" class="fw-semibold">—</div></div><div class="col-sm-4"><div class="small text-muted">Account Name</div><div id="whatsappAccountName" class="fw-semibold">—</div></div><div class="col-sm-4"><div class="small text-muted">Linked Since</div><div id="whatsappLinkedSince" class="fw-semibold">—</div></div></div></div></div>
+          <div id="whatsappStatusMessage" class="small mt-2" role="status" aria-live="polite"></div>
+          <div class="card border mt-4"><div class="card-body"><h6 class="fw-bold mb-1"><i class="bi bi-send me-2 text-success"></i>Send Test WhatsApp</h6><p class="small text-muted mb-3">Send a real test message through the connected WhatsApp socket to confirm delivery.</p><div class="row g-3 align-items-end"><div class="col-md-4"><label class="form-label" for="whatsappTestTo">Recipient Mobile</label><input id="whatsappTestTo" class="form-control" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX or 8801XXXXXXXXX" required></div><div class="col-md-6"><label class="form-label" for="whatsappTestMessage">Test Message</label><input id="whatsappTestMessage" class="form-control" maxlength="4000" value="WhatsApp test message" required></div><div class="col-md-2 d-grid"><button type="button" id="whatsappTestBtn" class="btn btn-outline-success" disabled>Send Test WhatsApp</button></div></div><div id="whatsappTestResult" class="small mt-3" role="status" aria-live="polite"></div><div class="small text-muted mt-2">Automated PPPoE renewals also require WhatsApp channel enabled and the PPPoE → Renewal → WhatsApp rule checked below.</div></div></div>
+        </section>
+
+        <section data-notify-panel="email" style="display:none">
+          <div class="form-check form-switch mb-3"><input class="form-check-input" id="notifyEmailEnabled" type="checkbox"><label class="form-check-label fw-semibold" for="notifyEmailEnabled">Enable Email Notifications</label></div>
+          <div class="mb-3"><h6 class="fw-bold mb-1">Email Delivery Engine</h6><p class="small text-muted mb-0">Uses Resend HTTP API by default for fast, reliable delivery of OTPs, staff/reseller invitations, and billing alerts. Custom SMTP is optional.</p></div>
+          <div class="row g-3 mt-1">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="emailProviderMode">Email Provider</label>
+              <select id="emailProviderMode" class="form-select">
+                <option value="resend" selected>Resend (Recommended)</option>
+                <option value="smtp">Custom SMTP (Optional)</option>
+              </select>
+            </div>
+            <div class="col-md-6" id="emailResendFields">
+              <label class="form-label fw-semibold" for="resendApiKey">Resend API Key</label>
+              <div class="input-group">
+                <input id="resendApiKey" type="password" class="form-control" autocomplete="new-password" maxlength="300" placeholder="re_•••••••• (leave blank to keep saved key)">
+                <button type="button" class="btn btn-outline-secondary" id="resendApiKeyToggle" aria-label="Show Resend API key"><i class="bi bi-eye"></i></button>
+              </div>
+              <div id="resendApiKeyHint" class="form-text"></div>
+            </div>
+            <div class="col-md-4"><label class="form-label" for="emailFromName">From Name</label><input id="emailFromName" class="form-control" maxlength="160" value="<%= brandSettings && brandSettings.company_name || '' %>" placeholder="<%= brandSettings && brandSettings.company_name || '' %>"></div>
+            <div class="col-md-4"><label class="form-label" for="emailFromAddress">From Email <span class="text-muted small">(verified domain)</span></label><input id="emailFromAddress" type="email" class="form-control" maxlength="254" placeholder="billing@<%= String(typeof portalBaseUrl!=='undefined'?portalBaseUrl:'').replace(/^https?:\/\//,'').replace(/\/.*$/,'')||'example.com' %>"></div>
+            <div class="col-md-4"><label class="form-label" for="emailReplyTo">Reply-To Email <span class="text-muted small">(optional)</span></label><input id="emailReplyTo" type="email" class="form-control" maxlength="254" placeholder="support@<%= String(typeof portalBaseUrl!=='undefined'?portalBaseUrl:'').replace(/^https?:\/\//,'').replace(/\/.*$/,'')||'example.com' %>"></div>
+          </div>
+          <div id="emailSmtpFields" class="row g-3 mt-2 pt-2 border-top" style="display:none">
+            <div class="col-12"><div class="small fw-semibold text-secondary">Custom SMTP Server Settings</div></div>
+            <div class="col-md-8"><label class="form-label" for="smtpHost">SMTP Host</label><input id="smtpHost" class="form-control" maxlength="253" placeholder="smtp.gmail.com"></div>
+            <div class="col-md-4"><label class="form-label" for="smtpPort">SMTP Port</label><input id="smtpPort" type="number" class="form-control" min="1" max="65535" value="587"></div>
+            <div class="col-md-4"><div class="form-check form-switch mt-md-4 pt-md-2"><input class="form-check-input" id="smtpSecure" type="checkbox"><label class="form-check-label" for="smtpSecure">Secure SSL/TLS (typically port 465)</label></div></div>
+            <div class="col-md-8"><label class="form-label" for="smtpUsername">Username / Email Address</label><input id="smtpUsername" type="email" class="form-control" autocomplete="username" maxlength="254" placeholder="billing@example.com"></div>
+            <div class="col-md-6"><label class="form-label" for="smtpPassword">SMTP Password / App Password</label><div class="input-group"><input id="smtpPassword" type="password" class="form-control" autocomplete="new-password" placeholder="Leave blank to keep saved password"><button type="button" class="btn btn-outline-secondary" id="smtpPasswordToggle" aria-label="Show SMTP password"><i class="bi bi-eye"></i></button></div><div id="smtpPasswordHint" class="form-text"></div></div>
+          </div>
+          <div class="alert alert-light border small mt-3 mb-0"><i class="bi bi-shield-lock me-1 text-success"></i>API keys and SMTP passwords are encrypted at rest (AES-256-GCM) in PostgreSQL and never returned to the browser.</div>
+          <hr class="my-4">
+          <div class="row g-3">
+            <div class="col-md-5"><label class="form-label" for="emailTestRecipient">Recipient Email</label><input id="emailTestRecipient" type="email" class="form-control" maxlength="254" placeholder="you@example.com" required></div>
+            <div class="col-md-7"><label class="form-label" for="emailTestSubject">Test Subject</label><input id="emailTestSubject" class="form-control" maxlength="200" value="Test email" required></div>
+            <div class="col-12"><button type="button" id="emailTestBtn" class="btn btn-outline-primary"><i class="bi bi-send me-1"></i>Send Test Email</button></div>
+            <div class="col-12"><div id="emailTestResult" class="alert alert-secondary py-2 small mb-0" role="status" aria-live="polite">Save your active provider settings, then send a test email to validate delivery.</div></div>
+          </div>
+        </section>
+
+        <section data-notify-panel="rules" style="display:none">
+          <h6 class="fw-bold mb-1">Notification Trigger Matrix</h6><p class="small text-muted">Choose the event and channel combinations that may send alerts. Channel-level enable switches above still apply.</p>
+          <div class="table-responsive"><table class="table table-sm table-bordered align-middle"><thead class="table-light"><tr><th>Subscriber Type</th><th>Trigger</th><th>SMS</th><th>WhatsApp</th><th>Email</th></tr></thead><tbody id="notificationRulesBody"></tbody></table></div>
+          <div class="card border mt-4">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                  <h6 class="fw-bold mb-0"><i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>Automated PON / Splitter Bulk Fiber-Cut Alerts</h6>
+                  <div class="small text-muted">Automatically alert admins via WhatsApp, Email (and SMS if enabled) when multiple ONUs on the same PON port or Splitter drop offline together, and send a recovery alert once restored.</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" id="oltOutageAlertEnabled" type="checkbox" checked>
+                  <label class="form-check-label fw-semibold" for="oltOutageAlertEnabled">Enabled</label>
+                </div>
+              </div>
+              <div class="row g-3 mt-1">
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageMinOfflineCount">Min Offline ONUs</label>
+                  <input id="oltOutageMinOfflineCount" type="number" min="2" max="500" class="form-control" value="3">
+                  <div class="form-text">Trigger when ≥ N ONUs drop on one PON or Splitter.</div>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageCooldownMinutes">Re-Alert Cooldown (min)</label>
+                  <input id="oltOutageCooldownMinutes" type="number" min="1" max="1440" class="form-control" value="30">
+                  <div class="form-text">Prevents repeat spam unless outage worsens after cooldown.</div>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageAlertPhones">Admin WhatsApp / SMS Numbers</label>
+                  <input id="oltOutageAlertPhones" type="text" class="form-control" maxlength="500" placeholder="017..., 018... (blank = primary)">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold" for="oltOutageAlertEmails">Admin Alert Emails</label>
+                  <input id="oltOutageAlertEmails" type="text" class="form-control" maxlength="500" placeholder="noc@isp.com (blank = default)">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card border mt-3">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                  <h6 class="fw-bold mb-0"><i class="bi bi-cpu-fill text-warning me-2"></i>Router Overload &amp; WAN Saturation Alerts</h6>
+                  <div class="small text-muted">Alert admins via WhatsApp &amp; Email (using the alert recipients above) when MikroTik CPU, RAM, or WAN bandwidth exceeds thresholds, plus automatic recovery notice.</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" id="routerHealthAlertEnabled" type="checkbox" checked>
+                  <label class="form-check-label fw-semibold" for="routerHealthAlertEnabled">Enabled</label>
+                </div>
+              </div>
+              <div class="row g-3 mt-1">
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerCpuThresholdPct">CPU Threshold (%)</label><input id="routerCpuThresholdPct" type="number" min="50" max="100" class="form-control" value="85"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerRamThresholdPct">RAM Threshold (%)</label><input id="routerRamThresholdPct" type="number" min="50" max="100" class="form-control" value="90"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerWanThresholdPct">WAN Bandwidth (%)</label><input id="routerWanThresholdPct" type="number" min="50" max="100" class="form-control" value="90"></div>
+                <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="routerHealthCooldownMinutes">Cooldown (min)</label><input id="routerHealthCooldownMinutes" type="number" min="1" max="1440" class="form-control" value="30"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div id="systemSmsResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-4"><button type="submit" id="systemSmsSaveBtn" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Notification Hub</button></div>
+      </form>
+      <section data-notify-panel="templates" style="display:none">
+        <div class="card border-0 bg-light-subtle"><div class="card-body p-3 p-lg-4">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3"><div><h6 class="fw-bold mb-1">Custom Message Templates</h6><p class="small text-muted mb-0">Customize messages for each event and delivery channel. Unsaved templates continue to use the existing default messages.</p></div><span class="badge text-bg-success">Live variable preview</span></div>
+          <div class="row g-3">
+            <div class="col-md-7"><label class="form-label" for="notifyTemplateEvent">Notification Event</label><select id="notifyTemplateEvent" class="form-select">
+              <option value="pppoe_renewal">PPPoE Renewal</option><option value="pppoe_payment">PPPoE Payment Receipt</option><option value="pppoe_expiry_warning">PPPoE Expiry Warning</option><option value="pppoe_expired">PPPoE Expired / Disconnected</option><option value="hotspot_purchase">Hotspot Purchase</option><option value="hotspot_renewal">Hotspot Recharge / Renewal</option><option value="hotspot_expiry_warning">Hotspot Expiry Warning</option><option value="hotspot_expired">Hotspot Expired / Plan Ended</option><option value="welcome_message">Welcome Message</option>
+            </select></div>
+            <div class="col-md-5"><label class="form-label" for="notifyTemplateChannel">Channel</label><select id="notifyTemplateChannel" class="form-select"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option></select></div>
+            <div class="col-12" id="notifyTemplateSubjectWrap" style="display:none"><label class="form-label" for="notifyTemplateSubject">Email Subject</label><input id="notifyTemplateSubject" class="form-control" maxlength="200" placeholder="Service renewal confirmed - {company_name}"></div>
+            <div class="col-12"><label class="form-label" for="notifyTemplateBody">Message Template <span class="text-muted small">(HTML/rich text supported for Email)</span></label><textarea id="notifyTemplateBody" class="form-control font-monospace" rows="5" maxlength="4000" placeholder="Dear {name}, your package {package} is renewed until {expiry_date}."></textarea><div class="d-flex justify-content-between gap-2 mt-1"><small class="text-muted">Click a variable to insert it at the cursor.</small><small id="notifyTemplateCharCount" class="text-muted">0 / 4000</small></div></div>
+            <div class="col-12"><div class="small fw-semibold mb-2">Available Variables</div><div class="d-flex flex-wrap gap-2" id="notifyTemplateVariables">
+              <button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{name}">+ {name}</button><button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{username}">+ {username}</button><button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{package}">+ {package}</button><button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{amount}">+ {amount}</button><button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{expiry_date}">+ {expiry_date}</button><button type="button" class="btn btn-sm btn-outline-success" data-template-variable="{company_name}">+ {company_name}</button>
+            </div></div>
+            <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" id="notifyTemplateActive" type="checkbox" checked><label class="form-check-label fw-semibold" for="notifyTemplateActive">Use this custom template for this event and channel</label></div></div>
+            <div class="col-12"><div class="border rounded-3 bg-white p-3"><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><span class="small fw-bold text-muted">CUSTOMER PREVIEW</span><span id="notifyTemplatePreviewLength" class="small text-muted">0 characters</span></div><div id="notifyTemplatePreview" class="text-break" style="white-space:pre-wrap">Your message preview will appear here.</div></div></div>
+          </div>
+          <div id="notifyTemplateResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-3"><button type="button" id="notifyTemplateSaveBtn" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Save Templates</button></div>
+        </div></div>
+      </section>
+      <section data-notify-panel="broadcast" style="display:none">
+        <div class="card border-0 bg-light-subtle"><div class="card-body p-3 p-lg-4">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3"><div><h6 class="fw-bold mb-1">Promotional &amp; Service Broadcast</h6><p class="small text-muted mb-0">Messages are sent to saved, valid customer phone numbers only, with a randomized 1.5–3 second pause between recipients.</p></div><span class="badge text-bg-warning">Confirm before sending</span></div>
+          <div class="row g-3">
+            <div class="col-md-7"><label class="form-label" for="broadcastTitle">Broadcast Title</label><input id="broadcastTitle" class="form-control" maxlength="200" placeholder="Eid greetings / Planned maintenance" required></div>
+            <div class="col-md-5"><label class="form-label" for="broadcastAudience">Target Audience</label><select id="broadcastAudience" class="form-select"><option value="all">All Customers</option><option value="pppoe">PPPoE Only</option><option value="hotspot">Hotspot Only</option><option value="expired_due">Expired / Due Users Only</option><option value="left_30" data-key="broadcast_left_30">Left in last 30 days (win-back)</option><option value="left_60" data-key="broadcast_left_60">Left in last 60 days (win-back)</option><option value="left_90" data-key="broadcast_left_90">Left in last 90 days (win-back)</option></select></div>
+            <div class="col-md-3"><label class="form-label" for="broadcastCooldown"><span data-key="broadcast_cooldown">Cooldown (days)</span></label><input id="broadcastCooldown" type="number" min="0" max="365" step="1" value="14" class="form-control"></div><div class="col-md-3"><label class="form-label" for="broadcastPackageFilter">Package (optional)</label><input id="broadcastPackageFilter" class="form-control" maxlength="120" placeholder="All packages"></div><div class="col-md-3"><label class="form-label" for="broadcastPopFilter">POP (optional)</label><select id="broadcastPopFilter" class="form-select"><option value="">All POPs</option></select></div><div class="col-md-3"><label class="form-label" for="broadcastZoneFilter">Zone / Area (optional)</label><select id="broadcastZoneFilter" class="form-select"><option value="">All Zones</option></select></div>
+            <div class="col-12"><div class="border rounded-3 bg-white p-3 d-flex flex-wrap align-items-center justify-content-between gap-3"><div><div class="small text-muted">Eligible unique recipients</div><div class="fs-3 fw-bold text-success" id="broadcastRecipientCount">—</div><div class="small text-muted" id="broadcastRecipientNote">Counting valid phone numbers…</div></div><button type="button" id="broadcastRefreshCount" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise me-1"></i>Refresh count</button></div></div>
+            <div class="col-12"><span class="form-label d-block mb-2">Delivery Channels</span><div class="d-flex flex-wrap gap-4"><div class="form-check"><input class="form-check-input" type="checkbox" id="broadcastWhatsApp" value="whatsapp" checked><label class="form-check-label" for="broadcastWhatsApp"><i class="bi bi-whatsapp text-success me-1"></i>WhatsApp</label></div><div class="form-check"><input class="form-check-input" type="checkbox" id="broadcastSms" value="sms"><label class="form-check-label" for="broadcastSms"><i class="bi bi-chat-dots me-1"></i>SMS</label></div></div><div class="form-text">Enable the selected channel and configure its gateway in Notification Hub before sending.</div></div>
+            <div class="col-12"><label class="form-label" for="broadcastMessage">Message</label><textarea id="broadcastMessage" class="form-control" rows="5" maxlength="4000" placeholder="Dear {name}, {company_name} wishes you a joyful festival!"></textarea><div class="d-flex justify-content-between mt-1"><small class="text-muted">Personalization: {name}, {username}, {package}, {amount}, {expiry_date}, {company_name}</small><small id="broadcastMessageCount" class="text-muted">0 / 4000</small></div></div>
+            <div class="col-12"><div class="border rounded-3 bg-white p-3"><div class="small fw-bold text-muted mb-2">MESSAGE PREVIEW</div><div id="broadcastPreview" class="text-break" style="white-space:pre-wrap">Your broadcast preview will appear here.</div></div></div>
+          </div>
+          <div id="broadcastResult" class="small mt-3" role="status" aria-live="polite"></div><div class="d-flex justify-content-end mt-3"><button type="button" id="broadcastStartBtn" class="btn btn-success"><i class="bi bi-megaphone me-1"></i>Start Broadcast</button></div>
+          <div id="broadcastProgressCard" class="card border mt-4" style="display:none"><div class="card-body">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h6 class="fw-bold mb-0">Delivery Progress</h6><span id="broadcastStatusPill" class="badge text-bg-secondary">Queued</span></div>
+            <div class="progress mb-2" role="progressbar" aria-label="Broadcast delivery progress" aria-valuemin="0" aria-valuemax="100" id="broadcastProgressBarWrap"><div id="broadcastProgressBar" class="progress-bar bg-success progress-bar-striped progress-bar-animated" style="width:0%">0%</div></div>
+            <div class="d-flex flex-wrap justify-content-between gap-2 small mb-3"><span id="broadcastProgressSummary">Sent: 0 / 0</span><span id="broadcastProgressFailures" class="text-danger">Failed: 0</span></div>
+            <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Recipient</th><th>Phone</th><th>Status</th><th>Result</th></tr></thead><tbody id="broadcastDeliveryLog"><tr><td colspan="4" class="text-muted small">Waiting for the first delivery result…</td></tr></tbody></table></div>
+          </div></div>
+          <div class="mt-4"><div class="d-flex align-items-center justify-content-between gap-2 mb-2"><h6 class="fw-bold mb-0">Recent Broadcast History</h6><button type="button" id="broadcastHistoryRefresh" class="btn btn-sm btn-outline-secondary">Refresh history</button></div><div id="broadcastHistory" class="small text-muted">No history loaded.</div></div>
+        </div></div>
+      </section>
+      <div class="modal fade" id="notificationTestLogModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="notificationTestLogTitle">Notification Test Response</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><pre id="notificationTestLogBody" class="small text-wrap mb-0" style="max-height:55vh;overflow:auto"></pre></div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button></div></div></div></div>
+    </div>
+    </div>
+  </div>
+</div>

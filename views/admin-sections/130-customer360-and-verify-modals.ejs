@@ -1,0 +1,178 @@
+    <div class="modal fade" id="editCustomerModal" tabindex="-1" aria-labelledby="modalCustomerTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-light border-bottom">
+        <div class="d-flex align-items-center gap-3 flex-grow-1">
+          <div id="cpCustomerPhotoWrap" role="button" tabindex="0" title="Change customer photo" aria-label="Change customer photo" class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold" style="width:52px;height:52px;overflow:hidden;flex:0 0 auto;position:relative;cursor:pointer"><img id="cpCustomerPhoto" class="d-none" style="width:52px;height:52px;object-fit:cover" alt="Customer photo"><span id="cpCustomerPhotoInitials">?</span><span id="cpCustomerPhotoCamera" class="position-absolute bottom-0 end-0 bg-white text-primary rounded-circle d-flex align-items-center justify-content-center border" style="width:18px;height:18px;font-size:10px" title="Change customer photo"><i class="bi bi-camera-fill"></i></span></div><input type="file" id="cpAvatarFileInput" accept="image/*" class="d-none">
+          <div><h5 class="modal-title mb-1 fw-bold" id="modalCustomerTitle">Customer Profile</h5><div class="small text-muted">360° ISP Customer Management Hub</div></div>
+          <span id="cpCustomerVerifiedBadge" class="badge badge-verified rounded-pill px-3 py-2 d-none">Verified</span><span id="cpCustomerUnverifiedBadge" class="badge text-bg-warning rounded-pill px-3 py-2 d-none">Unverified</span><span id="cpWalletHeaderBadge" class="badge text-bg-success-subtle border border-success-subtle text-success-emphasis rounded-pill px-3 py-2">Wallet ৳0.00</span><button id="cpVerifyCustomerBtn" type="button" class="btn btn-sm btn-warning text-nowrap d-none"><i class="bi bi-shield-check me-1"></i>Verify Customer</button><button id="cpSyncBtn" type="button" class="btn btn-sm btn-outline-success ms-auto text-nowrap"><i class="bi bi-arrow-repeat me-1"></i> Sync to MikroTik</button><span id="modalCustomerLivePill" class="badge bg-secondary rounded-pill px-3 py-2">○ Offline</span>
+        </div>
+        <button type="button" class="btn-close ms-3" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div id="customerProfileLoading" class="position-absolute top-0 start-0 end-0 d-none" style="height:4px;z-index:1060"><div class="progress" style="height:4px"><div class="progress-bar progress-bar-striped progress-bar-animated w-100"></div></div></div>
+      <div class="modal-body bg-light">
+        <ul class="nav nav-pills nav-fill gap-2 mb-3 bg-white rounded-3 p-2 shadow-sm" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#cp-tab-live" type="button">🌐 Live Network & Session</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#cp-tab-billing" type="button">💳 Billing & Validity</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#cp-tab-info" type="button">📍 Customer & Fiber</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#cp-tab-tech" type="button">🔑 PPPoE & Technical</button></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="cp-tab-live">
+            <div class="row g-3">
+              <div class="col-lg-8"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3"><h6 class="fw-bold mb-0">Live Connection</h6><span id="cpLiveStatus" class="badge bg-secondary">Offline</span></div>
+                <div class="row g-3">
+                  <div class="col-md-4"><div class="small text-muted">Assigned IP</div><div id="cpAssignedIp" class="fw-bold mt-1">—</div></div>
+                  <div class="col-md-4"><div class="small text-muted">Live MAC</div><div id="cpCallerId" class="fw-bold mt-1 text-break">—</div></div>
+                  <div class="col-md-4"><div class="small text-muted">Uptime</div><div id="cpUptime" class="fw-bold mt-1">—</div></div>
+                  <div class="col-md-4"><div class="small text-muted">Locked MAC <span id="cpMacLockBadge" class="badge bg-secondary">Unlocked</span></div><div id="cpLockedMac" class="fw-bold mt-1 text-break">—</div></div>
+                  <div class="col-md-6"><div class="small text-muted">RX / Download</div><div id="cpRx" class="fw-bold mt-1">0 B</div></div>
+                  <div class="col-md-6"><div class="small text-muted">TX / Upload</div><div id="cpTx" class="fw-bold mt-1">0 B</div></div>
+                </div>
+              </div></div></div>
+              <div class="col-lg-4"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <h6 class="fw-bold">Quick Network Actions</h6>
+                <button id="cpKickBtn" type="button" class="btn btn-outline-danger w-100 mb-3"><i class="bi bi-plug me-1"></i> Disconnect / Kick Session</button>
+                <button id="cpMacUnlockBtn" type="button" class="btn btn-outline-warning w-100 mb-3 d-none"><i class="bi bi-unlock me-1"></i> Unlock MAC — allow new router</button>
+                <button id="cpMacLockBtn" type="button" class="btn btn-outline-success w-100 mb-3 d-none"><i class="bi bi-lock me-1"></i> Lock to connected MAC</button>
+                <div class="form-check form-switch border rounded-3 p-3 ps-5"><input id="cpSecretToggle" class="form-check-input" type="checkbox"><label class="form-check-label fw-semibold" for="cpSecretToggle">Secret Enabled</label><div class="small text-muted">Toggle disabled=yes/no on MikroTik</div></div>
+                <div class="mt-3 small text-muted">Live IP: <span id="cpLiveIp" class="fw-semibold text-dark">—</span></div>
+              </div></div></div>
+            </div>
+            <div class="row g-3 mt-1" id="cpOpticalTelemetryCards">
+              <div class="col-12 col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="small text-success fw-bold mb-2">ONU IDENTITY</div>
+                <div class="small text-muted">ONU MAC</div><div id="cpOnuIdentityMac" class="fw-semibold text-break mb-2">ONU MAC not assigned</div>
+                <div class="row g-2"><div class="col-6"><div class="small text-muted">ONU ID</div><code id="cpOnuIdentityId">—</code></div><div class="col-6"><div class="small text-muted">PON Port</div><code id="cpOnuIdentityPon">—</code></div></div>
+                <div class="row g-2 mt-1"><div class="col-6"><div class="small text-muted">ONU Status</div><span id="cpOnuStatus" class="badge text-bg-secondary">—</span></div><div class="col-6"><div class="small text-muted">Health</div><span id="cpOnuHealthBadge" class="badge text-bg-secondary">Awaiting reading</span></div><div class="col-6"><div class="small text-muted">RX Power</div><code id="cpOnuRxPower">—</code></div><div class="col-6"><div class="small text-muted">TX Power</div><code id="cpOnuTxPower">—</code></div></div>
+                <div id="cpOnuIdentitySource" class="small text-muted mt-3">Waiting for verified OLT telemetry</div>
+              </div></div></div>
+              <div class="col-12 col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-3"><div class="small text-success fw-bold">OPTICAL HEALTH</div><span id="cpOpticalHealthBadge" class="badge text-bg-secondary">RX not available</span></div>
+                <div class="row g-3"><div class="col-6"><div class="small text-muted">RX Power</div><div id="cpOpticalRx" class="fs-5 fw-bold">—</div></div><div class="col-6"><div class="small text-muted">TX Power</div><div id="cpOpticalTx" class="fs-5 fw-bold">—</div></div></div>
+                <div id="cpOpticalObservedAt" class="small text-muted mt-3">Live OLT data pending</div>
+              </div></div></div>
+            </div>
+            <div class="card border-0 shadow-sm mt-3"><div class="card-body">
+              <div class="d-flex align-items-center gap-2 mb-3"><i class="bi bi-diagram-3 text-success"></i><h6 class="fw-bold mb-0">Network / POP Details</h6><span class="badge text-bg-light border text-muted ms-auto">Informational only</span></div>
+              <div class="row g-3">
+                <div class="col-md-4"><div class="small text-muted">Assigned POP</div><div id="cpPopName" class="fw-semibold mt-1">—</div></div>
+                <div class="col-md-4"><div class="small text-muted">Reseller Owner</div><div id="cpResellerName" class="fw-semibold mt-1">—</div></div>
+                <div class="col-md-4"><div class="small text-muted">VLAN ID</div><div id="cpVlanId" class="fw-semibold mt-1">—</div></div>
+                <div class="col-md-4"><div class="small text-muted">MikroTik IP Pool</div><div id="cpMikrotikPool" class="fw-semibold mt-1 text-break">—</div></div>
+                <div class="col-md-4"><div class="small text-muted">Commission Type</div><div id="cpCommissionType" class="fw-semibold mt-1">—</div></div>
+                <div class="col-md-4"><div class="small text-muted">Commission Rate</div><div id="cpCommissionRate" class="fw-semibold mt-1">—</div></div>
+              </div><div class="small text-muted mt-3"><i class="bi bi-info-circle me-1"></i>Reference only; billing calculations, transactions and ledger balances are unchanged.</div>
+            </div></div>
+          </div>
+          <div class="tab-pane fade" id="cp-tab-billing">
+            <div class="row g-3">
+              <div class="col-lg-7"><div class="card border-0 shadow-sm"><div class="card-body">
+                <div class="row g-3">
+                  <div class="col-md-8"><label class="form-label fw-semibold">Current Package / Profile</label><select id="cpPlan" class="form-select"></select></div>
+                  <div class="col-md-4"><label class="form-label fw-semibold">Monthly Bill</label><input id="cpBillAmount" class="form-control fw-bold" readonly></div>
+                  <div class="col-12"><div class="rounded-3 border border-success-subtle bg-success-subtle bg-opacity-25 p-3"><div class="small text-muted">Current Active Expiry / Next Bill Date</div><div id="cpCurrentExpiry" class="fs-5 fw-bold text-success">—</div><div id="cpCurrentCycle" class="small text-muted mt-1">Billing cycle: Monthly</div></div></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold" for="cpExpiration">Billing Expiry Date / Next Due Date</label><input id="cpExpiration" type="text" class="form-control" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" autocomplete="off" maxlength="10" aria-describedby="cpExpiryHelp"><div id="cpExpiryHelp" class="form-text">Any past, present, or future date is allowed for migration.</div></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold">Validity Countdown</label><div id="cpRemaining" class="form-control bg-light">—</div></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold" for="cpBillingCycle">Billing Duration / Cycle</label><select id="cpBillingCycle" class="form-select"><option value="monthly">Monthly</option><option value="15_days">15 Days</option><option value="30_days">30 Days</option><option value="custom_days">Custom Days</option></select></div>
+                  <div class="col-md-6" id="cpCustomDaysWrap"><label class="form-label fw-semibold" for="cpBillingDays">Custom Duration (Days)</label><input id="cpBillingDays" type="number" min="1" max="3650" step="1" class="form-control" placeholder="e.g. 45"><div class="form-text">Used for the next renewal when Custom Days is selected.</div></div>
+                  <div class="col-12"><div class="form-check form-switch border rounded-3 bg-white p-3 ps-5"><input id="cpAutoExpire" class="form-check-input" type="checkbox"><label class="form-check-label fw-semibold" for="cpAutoExpire">Automatically enforce expiry</label><div class="small text-muted">When enabled, overdue accounts move to the EXPIRED profile and the active session is disconnected. Leave off for migration overrides to preserve connectivity.</div></div></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold" for="cpAccountStatus">Account Status</label><select id="cpAccountStatus" class="form-select"><option value="active">Active</option><option value="suspended">Suspended</option><option value="expired">Expired</option><option value="left" data-key="customer_left">Left</option></select><div class="form-text">Expired status requires an expiry date in the past.</div></div>
+                  <div class="col-md-6 d-none" id="cpLeftReasonWrap"><label class="form-label fw-semibold" for="cpLeftReason"><span data-key="customer_left_reason">Reason for leaving</span> *</label><select id="cpLeftReason" class="form-select"><option value="">—</option><option value="price" data-key="left_reason_price">Price too high</option><option value="service" data-key="left_reason_service">Service quality</option><option value="moved" data-key="left_reason_moved">Moved away</option><option value="competitor" data-key="left_reason_competitor">Went to competitor</option><option value="other" data-key="left_reason_other">Other</option></select><input id="cpLeftNote" class="form-control mt-2" maxlength="500" placeholder="Note (optional)"></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold">Billing Status</label><select id="cpBillingStatus" class="form-select"><option value="paid">Paid</option><option value="unpaid">Unpaid</option></select></div>
+                  <div class="col-md-6"><label class="form-label fw-semibold">Package</label><div id="cpPackageLabel" class="form-control bg-light">—</div></div>
+                </div>
+              </div></div></div>
+              <div class="col-lg-5"><div class="card border-0 shadow-sm"><div class="card-body"><h6 class="fw-bold mb-3">Recent Payments</h6><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Date</th><th>Amount</th><th>Gateway</th><th>TrxID</th></tr></thead><tbody id="cpPaymentsBody"></tbody></table></div></div></div><div class="card border-0 shadow-sm mt-3"><div class="card-body"><h6 class="fw-bold mb-1">Usage — Current Cycle</h6><div id="cpUsagePeriod" class="small text-muted mb-3">—</div><div class="row g-2 text-center"><div class="col-4"><div class="small text-muted">Download</div><div id="cpUsageDownload" class="fw-bold">—</div></div><div class="col-4"><div class="small text-muted">Upload</div><div id="cpUsageUpload" class="fw-bold">—</div></div><div class="col-4"><div class="small text-muted">Total</div><div id="cpUsageTotal" class="fw-bold">—</div></div></div><div id="cpFupBox" class="mt-3"></div><div id="cpUsageMonthlyList" class="small text-muted mt-3"></div></div></div><div class="card border-0 shadow-sm mt-3"><div class="card-body"><h6 class="fw-bold mb-1">Wallet</h6><div class="small text-muted mb-2">Customer wallet balance and ledger</div><div class="d-flex align-items-baseline gap-2"><span class="small text-muted">Balance</span><span id="cpWalletBalance" class="fs-5 fw-bold">৳0.00</span></div><div class="table-responsive mt-2"><table class="table table-sm align-middle mb-0"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Reference</th><th>Balance</th><th>Note</th></tr></thead><tbody id="cpWalletBody"><tr><td colspan="6" class="text-center text-muted py-3">No wallet activity yet.</td></tr></tbody></table></div><div class="row g-2 mt-3"><div class="col-5"><label class="form-label fw-semibold" for="cpWalletAmount">Amount (৳)</label><input id="cpWalletAmount" type="number" min="0.01" step="0.01" class="form-control" placeholder="0.00"></div><div class="col-7"><label class="form-label fw-semibold" for="cpWalletNote">Reason (required)</label><input id="cpWalletNote" type="text" maxlength="255" class="form-control" placeholder="Reason (required)"></div></div><div class="d-flex gap-2 mt-2"><button id="cpWalletCreditBtn" type="button" class="btn btn-success btn-sm">Credit</button><button id="cpWalletDebitBtn" type="button" class="btn btn-outline-danger btn-sm">Debit</button></div><div id="cpWalletStatus" class="small mt-2" role="status" aria-live="polite"></div></div></div></div>
+            </div>
+          </div>
+          <div class="tab-pane fade" id="cp-tab-info">
+            <div class="card border-0 shadow-sm"><div class="card-body"><div class="row g-3">
+            <div class="col-12"><div class="d-flex align-items-start gap-3 mb-1"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-person-vcard fs-5"></i></span><div><h6 class="fw-bold mb-0">Personal &amp; Compliance</h6><div class="small text-muted">Identity and contact details for this customer.</div></div></div></div>
+              <div class="col-md-6"><label class="form-label fw-semibold">Full Legal Name</label><input id="cpFullName" class="form-control"></div>
+              <div class="col-md-5"><label class="form-label fw-semibold">Primary Phone <span id="cpPhoneVerifiedBadge" class="badge badge-verified d-none">Verified</span></label><div class="input-group"><input id="cpPhone" class="form-control"><button id="cpPhoneVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpPhoneVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpPhoneVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpPhoneVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpPhoneVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpPhoneVerifyStatus" class="form-text"></div></div></div>
+              <div class="col-md-1 d-flex align-items-end"><a id="cpWhatsapp" class="btn btn-success w-100" target="_blank" rel="noopener" title="WhatsApp"><i class="bi bi-whatsapp"></i></a></div>
+              
+                <div class="col-md-6"><label class="form-label fw-semibold" for="cpEmail">Email Address <span id="cpEmailVerifiedBadge" class="badge badge-verified d-none">Verified</span></label><div class="input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input id="cpEmail" type="email" maxlength="254" class="form-control" placeholder="customer@example.com"><button id="cpEmailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="cpEmailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="cpEmailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="cpEmailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="cpEmailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="cpEmailVerifyStatus" class="form-text"></div></div></div>
+                <div class="col-md-6"><label class="form-label fw-semibold" for="cpWhatsappNumber">WhatsApp Number <span class="badge text-bg-light border">Optional override</span></label><div class="input-group"><span class="input-group-text text-success"><i class="bi bi-whatsapp"></i></span><input id="cpWhatsappNumber" type="tel" maxlength="40" class="form-control" placeholder="Leave blank to use Primary Phone"></div><div class="form-text">If left blank, a valid Primary Phone is used as the default WhatsApp contact.</div></div>
+
+
+                
+              <div class="col-md-4"><label class="form-label fw-semibold">Alternative / Emergency Phone</label><input id="cpAltPhone" class="form-control"></div>
+              <div class="col-md-4"><label class="form-label fw-semibold">Installation Address</label><input id="cpAddress" class="form-control"><a id="cpAddressMapLink" class="btn btn-sm btn-outline-success mt-2 d-none" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill me-1"></i>Open in Google Maps</a></div>
+              <div class="col-md-4"><label class="form-label fw-semibold" for="cpZoneSelect">Zone / Area <span class="text-muted fw-normal">(Optional)</span></label><select id="cpZoneSelect" class="form-select"><option value="">No zone assigned</option></select></div><div class="col-md-4"><label class="form-label fw-semibold" for="cpSubZone">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><select id="cpSubZone" class="form-select"><option value="">No sub-zone assigned</option></select></div>
+              <div class="col-md-4"><label class="form-label fw-semibold">OLT / PON Port</label><input id="cpOltPon" class="form-control" placeholder="OLT-1 / PON-3"></div>
+              <div class="col-md-4"><label class="form-label fw-semibold">Distribution Box / Splitter</label><input id="cpDistribution" class="form-control" placeholder="TJ Box #4 / 1:8 Splitter"></div>
+              <div class="col-md-4"><label class="form-label fw-semibold">ONU MAC</label><input id="cpOnuMac" class="form-control"></div>
+              <div class="col-md-6"><label class="form-label fw-semibold">ONU Serial</label><input id="cpOnuSerial" class="form-control"></div>
+              <div class="col-md-6"><label class="form-label fw-semibold">Fiber Drop Core</label><input id="cpFiberCore" class="form-control" placeholder="Blue / Orange / Green"></div>
+                <div class="col-12"><div class="border rounded-3 p-3 bg-light-subtle"><div class="d-flex align-items-center gap-2 mb-3"><span class="rounded-3 bg-success-subtle text-success p-2"><i class="bi bi-person-badge fs-5"></i></span><div><h6 class="fw-bold mb-0">Identity Verification</h6><div class="small text-muted">Customer photo and NID images saved from the Add / Edit Customer form.</div></div></div><div class="row g-3"><div class="col-md-4"><div class="small text-muted">NID Number</div><div id="cpNidNumber" class="fw-semibold">—</div></div><div class="col-md-4"><div class="small text-muted">NID Front</div><div><a id="cpNidFrontLink" href="#" target="_blank" rel="noopener" class="d-none"><img id="cpNidFrontImg" class="img-fluid rounded-3 border" style="max-height:140px" alt="NID front"></a><span id="cpNidFrontEmpty" class="text-muted">—</span></div><div class="d-flex flex-wrap gap-2 mt-2"><button type="button" id="cpNidFrontUploadBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" id="cpNidFrontCameraBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-camera me-1"></i>Camera</button></div><input type="file" id="cpNidFrontFileInput" accept="image/*" class="d-none"></div><div class="col-md-4"><div class="small text-muted">NID Back</div><div><a id="cpNidBackLink" href="#" target="_blank" rel="noopener" class="d-none"><img id="cpNidBackImg" class="img-fluid rounded-3 border" style="max-height:140px" alt="NID back"></a><span id="cpNidBackEmpty" class="text-muted">—</span></div><div class="d-flex flex-wrap gap-2 mt-2"><button type="button" id="cpNidBackUploadBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" id="cpNidBackCameraBtn" class="btn btn-sm btn-outline-secondary"><i class="bi bi-camera me-1"></i>Camera</button></div><input type="file" id="cpNidBackFileInput" accept="image/*" class="d-none"></div></div></div></div>
+            </div></div></div>
+          </div>
+          <div class="tab-pane fade" id="cp-tab-tech">
+            <div class="card border-0 shadow-sm"><div class="card-body"><div class="row g-3">
+              <div class="col-md-6"><label class="form-label fw-semibold">PPPoE Username</label><input id="cpUsername" class="form-control" readonly></div>
+              <div class="col-md-6"><label class="form-label fw-semibold" for="cpRemoteAddress">Static IPv4 Address</label><input id="cpRemoteAddress" class="form-control" placeholder="Optional static IPv4 address"></div>
+              <div class="col-md-6"><label class="form-label fw-semibold">PPPoE Password</label><div class="input-group"><input id="cpPassword" type="password" class="form-control"><button id="cpPasswordToggle" type="button" class="btn btn-outline-secondary"><i class="bi bi-eye"></i></button></div></div>
+              <div class="col-md-6"><label class="form-label fw-semibold">Admin Note / Comment</label><input id="cpRemarks" class="form-control" placeholder="Internal memo"></div>
+            </div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-white">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button id="cpRenewBtn" type="button" class="btn btn-success"><i class="bi bi-calendar-plus me-1"></i> Renew +1 Month</button>
+        <button id="cpSaveBtn" type="button" class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i> Save Changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="cpVerifyCustomerModal" tabindex="-1" aria-labelledby="cpVerifyCustomerModalTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title fw-bold" id="cpVerifyCustomerModalTitle"><i class="bi bi-shield-check me-2"></i>Verify Customer</h5>
+          <div class="small text-muted">One-time verification for this customer. Once verified, this prompt never shows again.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Phone (WhatsApp) <span id="cpvPhoneDone" class="badge badge-verified d-none">Verified</span></label>
+          <div class="fw-semibold mb-2" id="cpvPhoneText">—</div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button id="cpvPhoneSendBtn" type="button" class="btn btn-outline-success btn-sm">Send code</button>
+            <button id="cpvPhotoBtn" type="button" class="btn btn-outline-secondary btn-sm"><i class="bi bi-camera me-1"></i>Upload customer photo</button>
+          </div>
+          <div id="cpvPhoneCodeBox" class="mt-2 d-none">
+            <div class="input-group input-group-sm">
+              <input id="cpvPhoneCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+              <button id="cpvPhoneConfirmBtn" type="button" class="btn btn-success">Confirm</button>
+              <button id="cpvPhoneResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button>
+            </div>
+            <div id="cpvPhoneStatus" class="form-text"></div>
+          </div>
+        </div>
+        <div id="cpvEmailRow" class="d-none">
+          <label class="form-label fw-semibold">Email <span id="cpvEmailDone" class="badge badge-verified d-none">Verified</span></label>
+          <div class="fw-semibold mb-2 text-break" id="cpvEmailText">—</div>
+          <button id="cpvEmailSendBtn" type="button" class="btn btn-outline-success btn-sm">Send code</button>
+          <div id="cpvEmailCodeBox" class="mt-2 d-none">
+            <div class="input-group input-group-sm">
+              <input id="cpvEmailCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+              <button id="cpvEmailConfirmBtn" type="button" class="btn btn-success">Confirm</button>
+              <button id="cpvEmailResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button>
+            </div>
+            <div id="cpvEmailStatus" class="form-text"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

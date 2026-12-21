@@ -1,0 +1,230 @@
+            <!-- VIEW 2: ADD CUSTOMER -->
+            <section id="view-add-customer" class="admin-view" style="display:none">
+                <div class="customer-add-shell">
+                    <div class="customer-add-hero card-custom mb-4">
+                        <div>
+                            <div class="d-flex align-items-center gap-2 mb-2"><span class="customer-add-icon"><i class="bi bi-person-plus-fill"></i></span><span class="badge bg-success-subtle text-success border border-success-subtle">Broadband / PPPoE</span></div>
+                            <h2 class="h4 fw-bold mb-1">Add Customer</h2>
+                            <p class="text-muted mb-0">Create the customer record, assign a package, and provision the PPPoE account from one workflow.</p>
+                        </div>
+                        <div class="customer-add-hero-meta"><i class="bi bi-shield-check text-success"></i><span>Enterprise onboarding</span></div>
+                    </div>
+
+                    <form id="addCustomerForm" novalidate>
+                        <div id="customerAddCoverageNotice" class="d-none" role="status" aria-live="polite"></div>
+                        <input type="hidden" id="customerEditId" name="customerEditId" value="">
+                        <input type="hidden" id="customerLatitude" value="">
+                        <input type="hidden" id="customerLongitude" value="">
+                        <input type="hidden" id="customerLocationUrl" value="">
+                        <div class="card card-custom mb-4" id="customerPopAssignmentCard">
+                            <div class="card-custom-header"><i class="bi bi-diagram-3 text-success fs-5"></i><div><div class="fw-semibold">Network POP &amp; Zone Assignment</div><small class="text-muted fw-normal">Choose the POP sub-station and service coverage zone for this customer</small></div></div>
+                            <div class="card-body p-4">
+                                <div id="customerPopAdminControls" class="d-none">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label for="customerPopSelect" class="form-label">POP Sub-Station</label>
+                                            <input type="search" id="customerPopSearch" class="form-control form-control-sm mb-2" placeholder="Search POP name or area…" autocomplete="off">
+                                            <select id="customerPopSelect" class="form-select" aria-describedby="customerPopHelp"><option value="">Loading active POPs…</option></select>
+                                            <div id="customerPopHelp" class="form-text">Choose an Own or Reseller POP. Leave empty for the core/direct default.</div>
+                                            <div id="customerPopStatus" class="small mt-2" role="status" aria-live="polite"></div>
+                                            <button type="button" id="customerPopRetry" class="btn btn-sm btn-outline-secondary mt-2"><i class="bi bi-arrow-clockwise me-1"></i>Retry POP list</button>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                                <label for="customerZoneSelect" class="form-label mb-0">Zone / Area <span class="text-muted fw-normal">(Optional)</span></label>
+                                                <button type="button" id="customerQuickAddZoneBtn" class="btn btn-sm btn-link text-success p-0 text-decoration-none fw-semibold"><i class="bi bi-plus-circle me-1"></i>Quick Add Zone</button>
+                                            </div>
+                                            <select id="customerZoneSelect" class="form-select"><option value="">All / No zone assigned</option></select>
+                                            <div class="form-text">Selecting a POP filters its zones; picking a zone auto-selects its parent POP.</div>
+                                            <div id="customerQuickZoneBox" class="border rounded-3 p-2 mt-2 bg-light d-none">
+                                                <div class="small fw-semibold mb-1">New Zone (linked to selected POP)</div>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="text" id="customerQuickZoneName" class="form-control" maxlength="100" placeholder="e.g. Sector 10, Road 5">
+                                                    <button type="button" id="customerQuickZoneSave" class="btn btn-success">Add</button>
+                                                    <button type="button" id="customerQuickZoneCancel" class="btn btn-outline-secondary">Cancel</button>
+                                                </div>
+                                                <div id="customerQuickZoneStatus" class="small mt-1"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row g-3 mt-1">
+                                        <div class="col-md-6"><label for="subZone" class="form-label">Sub-Zone <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="subZone"><option value="">No sub-zone assigned</option></select></div>
+                                </div>
+                                <div id="customerPopResellerView" class="d-none">
+                                    <span class="small text-muted d-block mb-1">Assigned POP (locked)</span>
+                                    <span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis px-3 py-2" id="customerPopLockedLabel">Loading assigned POP…</span>
+                                    <div class="form-text">Resellers can update customer details but cannot change the assigned POP.</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card card-custom mb-4">
+                            <div class="card-custom-header"><i class="bi bi-person-vcard text-success fs-5"></i><div><div class="fw-semibold">Personal &amp; Account Details</div><small class="text-muted fw-normal">Required billing identity, contact email and connection date</small></div></div>
+                            <div class="card-body p-4">
+                                <div class="row g-4">
+                                    <div class="col-lg-5">
+                                        <label for="fullName" class="form-label">Full Name <span class="text-danger">*</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-person"></i></span><input type="text" class="form-control" id="fullName" placeholder="e.g. John Doe" autocomplete="name" required></div>
+                                        <div id="fullNameNidHint" class="form-text text-warning d-none"></div>
+                                    </div>
+                                    <div class="col-lg-4">
+                                        <label for="phoneNumber" class="form-label">Phone Number <span class="text-danger">*</span> <span id="phoneVerifiedBadge" class="badge badge-verified d-none">Verified</span> <span id="phoneUnverifiedBadge" class="badge text-bg-warning d-none">Unverified</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-telephone"></i></span><input type="tel" class="form-control" id="phoneNumber" placeholder="e.g. 01700000000" autocomplete="tel" required><button id="phoneVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="phoneDuplicateError" class="text-danger small mt-1 d-none"></div><div id="phoneVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="phoneVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="phoneVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="phoneVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="phoneVerifyStatus" class="form-text"></div></div>
+                                    </div>
+                                    <div class="col-lg-3">
+                                        <label for="connectionDate" class="form-label">Connection Date <span class="text-danger">*</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-calendar3"></i></span><input type="text" class="form-control" id="connectionDate" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" autocomplete="off" maxlength="10" aria-describedby="customerDateFormatHelp" required></div>
+                                    </div>
+                                </div>
+                                <div class="row g-4 mt-1">
+                                    <div class="col-lg-5"><label for="customerEmail" class="form-label">Email Address <span class="text-muted fw-normal">(Optional)</span> <span id="emailVerifiedBadge" class="badge badge-verified d-none">Verified</span> <span id="emailUnverifiedBadge" class="badge text-bg-warning d-none">Unverified</span></label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input type="email" class="form-control" id="customerEmail" maxlength="254" placeholder="customer@example.com (optional)" autocomplete="email"><button id="emailVerifyBtn" type="button" class="btn btn-outline-success">Verify</button></div><div id="emailVerifyBox" class="mt-2 d-none"><div class="input-group input-group-sm"><input id="emailVerifyCode" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit code"><button id="emailVerifyConfirmBtn" type="button" class="btn btn-success">Confirm</button><button id="emailVerifyResendBtn" type="button" class="btn btn-outline-secondary">Resend code</button></div><div id="emailVerifyStatus" class="form-text"></div></div></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card card-custom mb-4" id="customerIdentityCard">
+                            <div class="card-custom-header"><i class="bi bi-person-badge text-success fs-5"></i><div><div class="fw-semibold">Identity Verification</div><small class="text-muted fw-normal">Customer photo and NID front/back — upload from device or capture with camera</small></div></div>
+                            <div class="card-body p-4">
+                                <div class="row g-4">
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="photo">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-person me-1"></i>Customer Photo</div>
+                                            <div class="mb-2"><img id="identityPhotoPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="Customer photo"><span id="identityPhotoPlaceholder" class="text-muted d-block py-4"><i class="bi bi-person fs-1"></i><span class="d-block small">No photo yet</span></span></div>
+                                            <input type="file" id="identityPhotoInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="photo"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="photo"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="photo"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="nid_front">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-card-image me-1"></i>NID Front</div>
+                                            <div class="mb-2"><img id="identityNidFrontPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="NID front"><span id="identityNidFrontPlaceholder" class="text-muted d-block py-4"><i class="bi bi-card-image fs-1"></i><span class="d-block small">No NID front yet</span></span></div>
+                                            <input type="file" id="identityNidFrontInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="nid_front"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="nid_front"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="nid_front"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="border rounded-3 p-3 text-center h-100" data-identity-slot="nid_back">
+                                            <div class="fw-semibold mb-2"><i class="bi bi-card-image me-1"></i>NID Back</div>
+                                            <div class="mb-2"><img id="identityNidBackPreview" class="img-fluid rounded-3 d-none" style="max-height:160px;object-fit:cover" alt="NID back"><span id="identityNidBackPlaceholder" class="text-muted d-block py-4"><i class="bi bi-card-image fs-1"></i><span class="d-block small">No NID back yet</span></span></div>
+                                            <input type="file" id="identityNidBackInput" class="d-none" accept="image/*">
+                                            <div class="d-flex flex-wrap justify-content-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-upload="nid_back"><i class="bi bi-upload me-1"></i>Upload</button><button type="button" class="btn btn-sm btn-outline-secondary" data-identity-camera="nid_back"><i class="bi bi-camera me-1"></i>Camera</button><button type="button" class="btn btn-sm btn-outline-danger d-none" data-identity-remove="nid_back"><i class="bi bi-trash me-1"></i>Remove</button></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>JPG, PNG or WEBP, up to 2 MB each. Photos are saved with the customer when you press Save &amp; Provision Customer.</div>
+                                <div id="nidOcrStatus" class="form-text mt-2 d-none"></div>
+                            </div>
+                        </div>
+
+                        <div class="card card-custom mb-4">
+                            <div class="card-custom-header"><i class="bi bi-router text-success fs-5"></i><div><div class="fw-semibold">PPPoE Credentials &amp; Package</div><small class="text-muted fw-normal">Profile selection controls the preset monthly bill</small></div></div>
+                            <div class="card-body p-4">
+                                <div class="row g-4">
+                                    <div class="col-lg-6">
+                                        <label for="username" class="form-label">PPPoE Username <span class="text-danger">*</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-at"></i></span><input type="text" class="form-control" id="username" placeholder="Auto-filled next serial (editable)" autocomplete="username" required></div>
+                                    </div>
+                                    <div class="col-lg-6">
+                                        <label for="password" class="form-label">PPPoE Password <span class="text-danger">*</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-key"></i></span><input type="password" class="form-control" id="password" placeholder="Enter PPPoE password manually" autocomplete="new-password" required><button type="button" class="btn btn-outline-secondary" id="toggleCustomerPassword" title="Show password"><i class="bi bi-eye"></i></button></div>
+                                    </div>
+                                    <div class="col-lg-8">
+                                        <label for="packageSelect" class="form-label">Package / Profile <span class="text-danger">*</span></label>
+                                        <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-speedometer2"></i></span><select class="form-select" id="packageSelect" required><option value="">Loading packages...</option></select></div>
+                                        <div id="packagePriceHint" class="form-text mt-2"><i class="bi bi-info-circle me-1"></i>Select a package to load its preset price.</div>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <div class="billing-validity-panel">
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                                <div><div class="fw-semibold"><i class="bi bi-calendar-range text-success me-1"></i>Billing Duration &amp; Validity</div><small class="text-muted">Choose dates manually or use a calendar-month preset.</small></div>
+                                                <span id="customerStatusPreview" class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">Status: Active</span>
+                                            </div>
+                                            <div class="row g-3">
+                                                <div class="col-md-6">
+                                                    <label for="activationDate" class="form-label">Activation Date <span class="text-danger">*</span></label>
+                                                    <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-calendar-event"></i></span><input type="text" class="form-control" id="activationDate" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" autocomplete="off" maxlength="10" aria-describedby="customerDateFormatHelp" required></div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label for="expirationDate" class="form-label">Expiration Date <span class="text-danger">*</span></label>
+                                                    <div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-calendar-x"></i></span><input type="text" class="form-control" id="expirationDate" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" autocomplete="off" maxlength="10" aria-describedby="customerDateFormatHelp" required></div>
+                                                </div>
+                                                <div class="col-12">
+                                                    <div class="small text-muted mb-2">Quick Duration</div>
+                                                    <div class="billing-presets d-flex flex-wrap gap-2">
+                                                        <button type="button" class="billing-preset" data-months="1" data-label="1 Month">1 Month</button>
+                                                        <button type="button" class="billing-preset" data-months="3" data-label="3 Months">3 Months</button>
+                                                        <button type="button" class="billing-preset" data-months="6" data-label="6 Months">6 Months</button>
+                                                        <button type="button" class="billing-preset" data-months="12" data-label="1 Year">1 Year</button>
+                                                        <button type="button" class="billing-preset billing-preset-expired text-danger border-danger-subtle" data-preset="expired" data-label="Expired">Expired</button>
+                                                    </div>
+                                                    <div id="customerDateFormatHelp" class="form-text">Enter dates as DD/MM/YYYY (day/month/year). Example: 05/11/2026 = 5 November 2026.</div>
+                                                    <div class="form-text">Manual expiration date always takes precedence over presets.</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card card-custom mb-4">
+                            <div class="card-custom-header"><i class="bi bi-sliders text-success fs-5"></i><div><div class="fw-semibold">Billing &amp; Access Settings</div><small class="text-muted fw-normal">Optional settings available in Customer 360</small></div></div>
+                            <div class="card-body p-4"><div class="row g-3">
+                                <div class="col-md-4"><label for="customerBillingCycle" class="form-label">Billing Cycle</label><select id="customerBillingCycle" class="form-select"><option value="monthly">Monthly</option><option value="15_days">15 Days</option><option value="30_days">30 Days</option><option value="custom_days">Custom Days</option></select></div>
+                                <div class="col-md-4 d-none" id="customerBillingDaysWrap"><label for="customerBillingDays" class="form-label">Custom Duration (Days)</label><input type="number" id="customerBillingDays" class="form-control" min="1" max="3650" step="1" placeholder="Optional"></div>
+                                <div class="col-md-4"><label for="customerBillingStatus" class="form-label">Billing Status</label><select id="customerBillingStatus" class="form-select"><option value="unpaid">Unpaid</option><option value="paid">Paid</option></select></div>
+                                <div class="col-md-6"><div class="form-check form-switch border rounded-3 bg-white p-3 ps-5"><input id="customerAutoExpire" class="form-check-input" type="checkbox" checked><label class="form-check-label fw-semibold" for="customerAutoExpire">Automatically enforce expiry</label><div class="small text-muted">When enabled, expired customers are disabled / moved to the configured expiry profile.</div></div></div>
+                                <div class="col-md-6"><div class="form-check form-switch border rounded-3 bg-white p-3 ps-5"><input id="customerAccountEnabled" class="form-check-input" type="checkbox" checked><label class="form-check-label fw-semibold" for="customerAccountEnabled">PPPoE Account Enabled</label><div class="small text-muted">Turn off to create/update this account as disabled.</div></div></div>
+                            </div></div>
+                        </div>
+
+
+                        <div class="card card-custom mb-4">
+                            <div class="card-custom-header p-0">
+                                <button class="btn w-100 text-start px-4 py-3 d-flex align-items-center gap-2" type="button" data-bs-toggle="collapse" data-bs-target="#customerComplianceCollapse" aria-expanded="false" aria-controls="customerComplianceCollapse">
+                                    <i class="bi bi-file-earmark-text text-success fs-5"></i><span><span class="fw-semibold d-block">Optional Compliance &amp; Network Info</span><small class="text-muted fw-normal">NID, installation and network reference details</small></span><i class="bi bi-chevron-down ms-auto"></i>
+                                </button>
+                            </div>
+                            <div class="collapse" id="customerComplianceCollapse">
+                                <div class="card-body p-4">
+                                    <div class="row g-4">
+                                        <div class="col-md-6"><label for="nidNumber" class="form-label">NID / Smart Card Number</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-person-vcard"></i></span><input type="text" class="form-control" id="nidNumber" placeholder="Optional"></div></div>
+                                        <div class="col-md-6"><label for="alternativePhone" class="form-label">Alternative / Emergency Phone</label><input type="tel" class="form-control" id="alternativePhone" placeholder="Optional"></div>
+                                        <div class="col-md-6"><label for="installationAddress" class="form-label">Installation Address</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-geo-alt"></i></span><input type="text" class="form-control" id="installationAddress" placeholder="House, road, area or zone"><button type="button" class="btn btn-outline-success" id="installationMapBtn" title="Pick location on Google Maps"><i class="bi bi-geo-alt-fill"></i></button></div><div id="customerLocationStatus" class="form-text d-none"></div></div>
+                                        <div class="col-md-4"><label for="customerOltDevice" class="form-label">OLT Device <span class="text-muted fw-normal">(Optional)</span></label><select class="form-select" id="customerOltDevice"><option value="">Select registered OLT (optional)</option></select></div>
+                                        <div class="col-md-4"><label for="fiberBox" class="form-label">Distribution Box / Splitter</label><div class="input-group customer-input-group"><span class="input-group-text"><i class="bi bi-diagram-3"></i></span><input type="text" class="form-control" id="fiberBox" list="splitterBoxSuggestions" placeholder="Pick existing or type new (e.g. TJ-01)"><datalist id="splitterBoxSuggestions"></datalist></div></div>
+                                        <div class="col-md-4"><label for="fiberDropCore" class="form-label">Fiber Drop Core</label><input type="text" class="form-control" id="fiberDropCore" placeholder="Optional — Blue / Orange / Green"></div>
+                                        <div class="col-12"><label for="customerRemarks" class="form-label">Remarks / Note</label><textarea class="form-control customer-textarea" id="customerRemarks" rows="3" placeholder="Optional customer or installation notes"></textarea></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="customer-add-actions card-custom p-3 p-md-4 d-flex flex-column flex-sm-row justify-content-end gap-2">
+                            <button type="button" class="btn btn-secondary px-4" id="customerFormResetBtn"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Form</button>
+                            <button type="submit" class="btn btn-success px-4" id="saveCustomerBtn"><i class="bi bi-person-plus-fill me-1"></i><span>Save &amp; Provision Customer</span></button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- VIEW 3: ALL CUSTOMER -->
+            <section id="view-all-customer" class="admin-view" style="display:none">
+                <div class="card card-custom">
+                    <div class="card-custom-header"><i class="bi bi-people text-success fs-5"></i><span>PPPoE Customer Records</span><button id="customerPushSyncBtn" class="btn btn-success btn-sm" onclick="syncPanelCustomersToMikroTik(this)"><i class="bi bi-cloud-arrow-up"></i> Sync to MikroTik</button><button id="customerExpiryPushBtn" class="btn btn-primary btn-sm" onclick="syncCustomerExpiryDates(this)"><i class="bi bi-calendar-check"></i> Push EXP Dates</button></div>
+                    <div class="card-body p-0 table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Username</th><th>Profile</th><th>Phone</th><th>Status</th><th>Expiry Date</th><th>Action</th></tr></thead><tbody id="pppoeUserList"><tr><td colspan="6" class="text-center py-3 text-muted">Loading customer records...</td></tr></tbody></table></div>
+                </div>
+            </section>
+
+            <!-- VIEW 4: PAYMENTS -->
+            <section id="view-payments" class="admin-view" style="display:none">
+                <div class="card card-custom">
+                    <div class="card-custom-header"><i class="bi bi-credit-card text-success fs-5"></i><span>All Payments</span><span id="paymentFilterLabel" class="badge bg-light text-dark ms-2">All Gateways</span></div>
+                    <div class="card-body p-0 table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>TrxID</th><th>Gateway</th><th>Amount</th><th>Sender Phone</th><th>Status</th><th>Date</th></tr></thead><tbody id="paymentsBody"><tr><td colspan="6" class="text-center py-3 text-muted">Loading payments...</td></tr></tbody></table></div>
+                </div>
+            </section>
+        <section id="view-customer-filter" class="admin-view" style="display:none"></section>
+        </div>
+    </div>
+
