@@ -79,7 +79,7 @@ async function vatReturnReport(req, res) {
     if (String(req.query?.format || "") === "csv") {
       res.setHeader("Content-Type", "text/csv");
       res.setHeader("Content-Disposition", `attachment; filename="vat-return-${report.month}.csv"`);
-      return res.send(invoiceService.vatReturnCsv(report));
+      return res.send("\ufeff"+invoiceService.vatReturnCsv(report));
     }
     res.json({ success: true, report });
   } catch (e) {

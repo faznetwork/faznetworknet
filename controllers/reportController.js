@@ -138,31 +138,75 @@ async function expenses(req,res){try{
  db.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM transactions WHERE tenant_id=$1 AND LOWER(status) IN ('processed','paid') AND matched_username IS NOT NULL AND amount > 0 AND COALESCE(claim_flow,'') <> 'wallet' AND COALESCE(trx_id,'') NOT LIKE 'WALLET-%' AND created_at>=date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))::timestamp AT TIME ZONE 'Asia/Dhaka' AND created_at<(date_trunc('month',(NOW() AT TIME ZONE 'Asia/Dhaka'))+INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka'",[tid])]);
  res.json({success:true,filters:{from,to,category:category||"all"},rows:rows.rows,summary:{...summary.rows[0],month_collection:collection.rows[0].total,net_profit:Number((money(collection.rows[0].total)-money(summary.rows[0].month_expense)).toFixed(2))}});
  }catch(e){console.error("[Reports:expenses]",e);res.status(500).json({success:false,message:"Unable to load expense sheet."})}}
-async function addExpense(req,res){try{
- const tid=glTenantId(req);
- const title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),by=clean(req.session?.adminUser||"admin",100),vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100)),channel=clean(req.body.channel||"cash",20).toLowerCase();
- if(!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Title, category, positive amount and valid date are required."});
- if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const r=await db.query("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,channel,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,channel,tid]);
- void glService.postSafely(glService.expenseEntry({tenantId:tid,sourceId:"expense:"+r.rows[0].id,amount,category,entryDate:date,memo:title,postedBy:by,vatCents,channel}));
- clearGlCache();
- res.status(201).json({success:true,expense:r.rows[0]});
- }catch(e){console.error("[Reports:addExpense]",e);res.status(500).json({success:false,message:"Unable to save expense."})}}
-async function updateExpense(req,res){try{
- const tid=glTenantId(req);
- const id=Number(req.params.id),title=clean(req.body.title,160),category=clean(req.body.category,80),amount=Number(req.body.amount),date=dateOrNull(req.body.date),notes=clean(req.body.notes,2000),channel=clean(req.body.channel||"cash",20).toLowerCase();
- if(!Number.isSafeInteger(id)||id<1||!title||!category||!Number.isFinite(amount)||amount<=0||!date)return res.status(400).json({success:false,message:"Valid expense fields are required."});
- if(await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(date)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});
- const vatCents=Math.max(0,Math.round(Number(req.body.vatAmount||0)*100));const r=await db.query("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6,channel=$7 WHERE id=$8 AND tenant_id=$9 RETURNING *",[title,category,amount,date,notes||null,vatCents,channel,id,tid]);
- if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
- clearGlCache();
- void (async()=>{const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-edit"}).catch(()=>{});await glService.postSafely({...glService.expenseEntry({tenantId:tid,sourceId:"expense:"+id+":"+Date.now(),amount,category,entryDate:date,memo:title,postedBy:"expense-edit",vatCents,channel})});clearGlCache();})();
- res.json({success:true,expense:r.rows[0]});
- }catch(e){console.error("[Reports:updateExpense]",e);res.status(500).json({success:false,message:"Unable to update expense."})}}
-async function deleteExpense(req,res){try{const tid=glTenantId(req);const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({success:false,message:"Invalid expense ID."});const cur=await db.query("SELECT date, to_char(date,'YYYY-MM-DD') AS date_iso FROM expenses WHERE id=$1 AND tenant_id=$2",[id,tid]);if(!cur.rowCount)return res.status(404).json({success:false,message:"Expense not found."});const expDateIso=cur.rows[0].date_iso||toIsoDateDhaka(cur.rows[0].date);if(expDateIso&&await glService.isPeriodClosed(db.query.bind(db),tid,glService.periodKeyOf(expDateIso)).catch(()=>false))return res.status(409).json({success:false,message:"That accounting period is closed."});const r=await db.query("DELETE FROM expenses WHERE id=$1 AND tenant_id=$2 RETURNING id",[id,tid]);if(!r.rowCount)return res.status(404).json({success:false,message:"Expense not found."});
- clearGlCache();
- void (async()=>{const old=await db.query("SELECT id FROM gl_journal_entries WHERE tenant_id=$1 AND source_type='expense' AND source_id LIKE $2 ORDER BY id DESC LIMIT 1",[tid,"expense:"+id+"%"]).catch(()=>({rows:[]}));if(old.rows?.[0])await glService.reverseEntry(db.query.bind(db),tid,old.rows[0].id,{postedBy:"expense-delete"}).catch(()=>{});clearGlCache();})();
- res.json({success:true,id})}catch(e){console.error("[Reports:deleteExpense]",e);res.status(500).json({success:false,message:"Unable to delete expense."})}}
+function expenseError(status,message){
+ return Object.assign(new Error(message),{status,expense:true});
+}
+async function mutateExpense(req,res,action){
+ try{
+  const tid=Number(req.tenantId||req.tenant?.id||require("../services/tenantContext").requireTenantId());
+  if(!Number.isSafeInteger(tid)||tid<1) throw expenseError(403,"Missing tenant.");
+  const by=clean(req.session?.adminUser||req.user?.username||req.session?.userId||"admin",100);
+  const id=Number(req.params?.id);
+  if(action!=="create"&&(!Number.isSafeInteger(id)||id<1)) throw expenseError(400,"Invalid expense ID.");
+  const body=req.body||{};
+  const title=clean(body.title,160),category=clean(body.category,80),amount=Number(body.amount);
+  const date=dateOrNull(body.date),notes=clean(body.notes,2000),channel=clean(body.channel||"cash",20).toLowerCase();
+  const vatCents=Math.max(0,Math.round(Number(body.vatAmount||0)*100));
+  if(action!=="delete"&&(!title||!category||!Number.isFinite(amount)||amount<=0||!date))
+   throw expenseError(400,"Title, category, positive amount and valid date are required.");
+
+  const result=await db.withTransaction(async client=>{
+   const q=client.query.bind(client);
+   let originalDate;
+   if(action!=="create"){
+    const cur=await q("SELECT date, to_char(date,'YYYY-MM-DD') AS date_iso FROM expenses WHERE id=$1 AND tenant_id=$2 FOR UPDATE",[id,tid]);
+    if(!cur.rowCount) throw expenseError(404,"Expense not found.");
+    originalDate=cur.rows[0].date_iso||toIsoDateDhaka(cur.rows[0].date);
+   }
+   // Keep period closure from racing either side of a date change.
+   await q("LOCK TABLE gl_closed_periods IN SHARE MODE");
+   for(const d of new Set([originalDate,action==="delete"?null:date])){
+    if(d&&await glService.isPeriodClosed(q,tid,glService.periodKeyOf(d)))
+     throw expenseError(409,"That accounting period is closed.");
+   }
+   let r;
+   if(action==="create") r=await q("INSERT INTO expenses(title,category,amount,date,notes,created_by,vat_amount_cents,channel,tenant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",[title,category,amount,date,notes||null,by,vatCents,channel,tid]);
+   else if(action==="update") r=await q("UPDATE expenses SET title=$1,category=$2,amount=$3,date=$4,notes=$5,vat_amount_cents=$6,channel=$7 WHERE id=$8 AND tenant_id=$9 RETURNING *",[title,category,amount,date,notes||null,vatCents,channel,id,tid]);
+   else r=await q("DELETE FROM expenses WHERE id=$1 AND tenant_id=$2 RETURNING *",[id,tid]);
+   if(!r.rowCount) throw expenseError(404,"Expense not found.");
+   const row=r.rows[0],base="expense:"+row.id;
+   let sourceId=base;
+   if(originalDate){
+    const old=await q(`SELECT id FROM gl_journal_entries
+      WHERE tenant_id=$1 AND source_type='expense' AND (source_id=$2 OR source_id LIKE $3)
+      ORDER BY id DESC LIMIT 1 FOR UPDATE`,[tid,base,base+":%"]);
+    if(!old.rowCount) throw expenseError(409,"Expense journal missing. Reconcile before changing this expense.");
+    const reversal=await glService.reverseEntry(q,tid,old.rows[0].id,{postedBy:by,entryDate:originalDate});
+    if(!reversal.posted) throw expenseError(409,"Expense journal already reversed.");
+    sourceId=base+":"+require("node:crypto").randomUUID();
+   }
+   if(action==="delete"){
+    const snapshot={...row,date:originalDate,description:row.notes||row.title,actor:by};
+    const audit=await q("INSERT INTO audit_logs(tenant_id,admin_id,action,details,ip_address) VALUES($1,$2,'expense_delete',$3,$4)",
+     [tid,by,JSON.stringify(snapshot),req.ip||null]);
+    if(!audit.rowCount) throw new Error("Expense audit failed");
+    return {success:true,id};
+   }
+   const post=await glService.postEntry(q,glService.expenseEntry({tenantId:tid,sourceId,amount:row.amount,category,entryDate:date,memo:title,postedBy:by,vatCents,channel}));
+   if(!post.posted) throw expenseError(409,"Expense journal already exists.");
+   return {success:true,expense:row};
+  });
+  clearGlCache();
+  return res.status(action==="create"?201:200).json(result);
+ }catch(e){
+  if(e.expense||String(e.code).startsWith("GL_")) return res.status(e.status||409).json({success:false,message:e.message});
+  console.error("[Expense]",action,e.code||"transaction failed");
+  return res.status(500).json({success:false,message:"Unable to "+action+" expense."});
+ }
+}
+const addExpense=(req,res)=>mutateExpense(req,res,"create");
+const updateExpense=(req,res)=>mutateExpense(req,res,"update");
+const deleteExpense=(req,res)=>mutateExpense(req,res,"delete");
 
 async function ipdr(req,res){
  try{
@@ -629,7 +673,8 @@ function summarizeUsageRows(rows){
  };
 }
 function csvCell(v){
- const s=String(v??"");
+ let s=String(v??"");
+ if(/^[=+\-@\t\r]/.test(s)&&!/^-\d+(\.\d+)?$/.test(s))s="'"+s;
  return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
 }
 function buildUsageCsv(rows,type){

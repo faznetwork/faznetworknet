@@ -53,7 +53,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   const table = (head, rows, emptyMsg) =>
     '<div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr>' +
     head.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
-    (rows.length ? rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
+    (rows.length ? rows.map((r) => "<tr>" + r.map((c,i) => '<td data-label="' + esc(head[i] || "") + '">' + c + '</td>').join("") + "</tr>").join("")
       : '<tr><td class="text-secondary text-center py-3" colspan="' + head.length + '">' +
         esc(emptyMsg || t("accounts_no_data", "No accounting data yet. Entries post automatically from payments and expenses.")) + "</td></tr>") +
     "</tbody></table></div>";
@@ -71,10 +71,16 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
     const f = document.getElementById("accFrom")?.value, to = document.getElementById("accTo")?.value;
     return (f ? "&from=" + encodeURIComponent(f) : "") + (to ? "&to=" + encodeURIComponent(to) : "");
   };
+  function csvCell(value) {
+    let text = String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(text) && !/^-\d+(\.\d+)?$/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+
   function exportCsv(filename, tableEl) {
     const el = tableEl || content.querySelector("table");
     if (!el) return;
-    const csv = [...el.rows].map((r) => [...r.cells].map((c) => '"' + c.innerText.replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const csv = [...el.rows].map((r) => [...r.cells].map((c) => csvCell(c.innerText)).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
     a.download = filename;

@@ -203,7 +203,7 @@ async function vatReturn(tenantId, month, query = db.query, { includeHotspotVat 
 function vatReturnCsv(r) {
   const taka = (c) => (Number(c || 0) / 100).toFixed(2);
   return ["month,invoices,subtotal_bdt,vat_collected_bdt,total_bdt,paid_bdt,vat_paid_on_expenses_bdt,net_vat_payable_bdt",
-    [r.month, r.invoices, taka(r.subtotalCents), taka(r.vatCollectedCents), taka(r.totalCents), taka(r.paidCents), taka(r.vatPaidCents), taka(r.netPayableCents)].join(",")].join("\n") + "\n";
+    [/^\d{4}-\d{2}$/.test(r.month) ? r.month : "", Number(r.invoices)||0, taka(r.subtotalCents), taka(r.vatCollectedCents), taka(r.totalCents), taka(r.paidCents), taka(r.vatPaidCents), taka(r.netPayableCents)].join(",")].join("\n") + "\n";
 }
 
 

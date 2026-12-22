@@ -10,7 +10,13 @@
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 <script src="/js/i18n.js"></script>
 <script src="/js/date-format.js"></script>
-<style>.accounts-shell .metric strong{display:block;font-size:1.35rem}.accounts-shell .nav-pills .nav-link{border:1px solid var(--faz-border,#dce8e2);margin:0 6px 6px 0}.accounts-shell .nav-pills .nav-link.active{background:var(--faz-primary,#0a3d2e);color:#fff!important;border-color:var(--faz-primary,#0a3d2e)}@media print{#sidebar,#adminTopBar,#accTabs,#accFilters,.btn{display:none!important}.main-content{margin-left:0!important;padding:0!important}}</style>
+<style>.accounts-shell .metric strong{display:block;font-size:1.35rem}.accounts-shell .nav-pills .nav-link{border:1px solid var(--faz-border,#dce8e2);margin:0 6px 6px 0}.accounts-shell .nav-pills .nav-link.active{background:var(--faz-primary,#0a3d2e);color:#fff!important;border-color:var(--faz-primary,#0a3d2e)}@media print{#sidebar,#adminTopBar,#accTabs,#accFilters,.btn{display:none!important}.main-content{margin-left:0!important;padding:0!important}}@media(max-width:767px){.accounts-shell,.accounts-shell *{min-width:0}.accounts-shell{overflow-wrap:anywhere}.accounts-shell .table-responsive>.table{min-width:0!important;width:100%;table-layout:fixed}
+ .accounts-shell table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .accounts-shell table tbody,.accounts-shell table tr{display:block;width:100%}
+ .accounts-shell table tr+tr{border-top:2px solid var(--bs-border-color)}
+ .accounts-shell table td[data-label]{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;white-space:normal!important;padding:.5rem;font-size:.85rem}
+ .accounts-shell td[data-label]::before{content:attr(data-label);font-weight:600;flex:0 0 36%;margin-right:auto}
+ .accounts-shell .btn{white-space:normal}.accounts-shell .row{margin-inline:0}}</style>
 </head>
 <%- include('partials/admin-shell-open', { pageTitle: 'Accounts & Expenses', pageTitleKey: 'menu_accounts' }) %>
 <main class="accounts-shell py-2">
@@ -95,5 +101,5 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/js/admin-return.js?v=fix-admin-nav-20261214"></script>
 <script src="/js/save-state-helper.js?v=phase2-dirty-20261217"></script>
-<script src="/js/accounts.js?v=phase2-dirty-20261217"></script>
+<script src="/js/accounts.js?v=phase2-dirty-20261217-expense-sync-v1"></script>
 <%- include('partials/admin-shell-close') %>
