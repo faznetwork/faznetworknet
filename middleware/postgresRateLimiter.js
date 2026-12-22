@@ -5,8 +5,11 @@ const db = require('../db');
 
 function clientIdentity(req) {
   const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().slice(0, 128);
-  const actor = req.auth?.userId || req.session?.userId || 'anonymous';
-  return crypto.createHash('sha256').update(String(actor) + ':' + ip).digest('hex');
+  const actor = req.auth?.userId || req.session?.userId;
+  if (actor) return crypto.createHash('sha256').update('user:' + String(actor)).digest('hex');
+  const body = req.body || {};
+  const identifier = String(body.username || body.email || body.phone || body.customerId || body.customer_id || body.subscriberId || body.userId || '').trim().toLowerCase().slice(0, 160);
+  return crypto.createHash('sha256').update('anon:' + ip + ':' + identifier).digest('hex');
 }
 
 function createRateLimiter({ name, windowMs, max, message }) {
