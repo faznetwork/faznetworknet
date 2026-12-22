@@ -1628,25 +1628,79 @@ window.editHotspotUser=function(username,event){
             return run();
         }
 
-        function voucherCardHtml(v,index) {
-            const qrPayload=escapeHtml(JSON.stringify({pin:v.username}));
-            const name=escapeHtml(currentVoucherBranding.name||'FAZ NETWORK');
-            const brandText=name.toUpperCase().indexOf('HOTSPOT')!==-1?name:name+' HOTSPOT';
-            const logo=currentVoucherBranding.logoUrl?'<span class="voucher-logo-frame"><img src="'+escapeHtml(currentVoucherBranding.logoUrl)+'" alt="'+name+'" onerror="this.replaceWith(document.createTextNode(this.alt))"></span>':brandText;
-            const validity=escapeHtml(v.validity||'-'),profile=escapeHtml(v.profile||'-'),price=Number(v.price);
-            const quota=/gb/i.test(validity)?validity:'Unlimited';
-            const priceText=Number.isFinite(price)&&price>0?'৳ '+price.toFixed(2):'';
-            const wifiSvg='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.6 16.4a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.4" r="1.3" fill="currentColor" stroke="none"/></svg>';
-            return '<article class="voucher-card template-'+currentVoucherTemplate+'"><div class="voucher-band"><span class="voucher-band-price">'+priceText+'</span><span class="voucher-band-kind">ওয়াই-ফাই ভাউচার · '+String(index+1).padStart(2,'0')+'</span></div><div class="voucher-body"><div class="voucher-left"><span class="voucher-label">ভাউচার পিন</span><div class="voucher-credential">'+escapeHtml(v.username)+'</div><div class="voucher-qr" data-payload="'+qrPayload+'"></div></div><div class="voucher-right"><span class="voucher-wifi">'+wifiSvg+'</span><div class="voucher-brand">'+logo+'</div>'+(currentVoucherBranding.site?'<div class="voucher-site">'+escapeHtml(currentVoucherBranding.site)+'</div>':'')+'<div class="voucher-details"><span>Package <b>'+profile+'</b></span><span>Duration <b>'+validity+'</b></span><span>Validation <b>First login</b></span><span>Quota <b>'+quota+'</b></span><span>Shared <b>1 User</b></span></div>'+(currentVoucherBranding.phone?'<div class="voucher-cp">CP: '+escapeHtml(currentVoucherBranding.phone)+'</div>':'')+'</div></div><div class="voucher-instruction">' + (document.body.dataset.voucherBrand || 'FAZ NETWORK') + ' ওয়াই-ফাই কানেক্ট করে QR স্ক্যান করুন অথবা পিন দিন।</div></article>';
+        const voucherDesigns = {basic:'Basic', standard:'Standard', pro:'Pro'};
+        const voucherPlans = new Map();
+
+        function voucherDuration(raw) {
+            const value=String(raw||'').trim();
+            if(!value || /^(0m|unlimited|[\d.]+\s*[mg]i?b)$/i.test(value))return 'Unlimited';
+            const weeks=value.match(/^(\d+)w(?:(\d+)d)?$/i);
+            if(weeks)return (Number(weeks[1])*7+Number(weeks[2]||0))+' Days';
+            const match=value.match(/^(\d+)(m|h|d)$/i);
+            if(!match)return value;
+            return match[1]+' '+({m:'Min',h:'Hour',d:'Day'})[match[2].toLowerCase()]+(match[1]==='1'?'':'s');
+        }
+
+        function voucherQuota(raw) {
+            if(!raw)return 'Unlimited';
+            const bytes=Number(raw);
+            if(!Number.isFinite(bytes))return String(raw);
+            if(bytes<=0)return 'Unlimited';
+            const gb=bytes>=1073741824;
+            const amount=bytes/(gb?1073741824:1048576);
+            return amount<0.001?bytes+' B':Number(amount.toFixed(3))+(gb?' GB':' MB');
+        }
+
+        function voucherCardHtml(v,index,sample=false) {
+            const design=Object.hasOwn(voucherDesigns,currentVoucherTemplate)?currentVoucherTemplate:'standard';
+            const plan=voucherPlans.get(v.profile)||{};
+            const logo=currentVoucherBranding.logoUrl?'<img class="hs-ticket-logo" src="'+escapeHtml(currentVoucherBranding.logoUrl)+'" alt="" onerror="this.replaceWith(document.createTextNode(this.alt))">':'<i class="bi bi-wifi voucher-wifi"></i>';
+            const site=currentVoucherBranding.site?escapeHtml(currentVoucherBranding.site):'';
+            const phone=currentVoucherBranding.phone?escapeHtml(currentVoucherBranding.phone):'';
+            const duration=voucherDuration(v.time_limit||v.validity);
+            const oldQuota=/^[\d.]+\s*[mg]i?b$/i.test(v.validity||'')?v.validity:null;
+            const quota=voucherQuota(v.data_limit??oldQuota??(/^(0m)$/i.test(v.validity)?plan.limitBytesTotal:0));
+            const rate=String(plan.rateLimit||plan['rate-limit']||'').trim().split(/\s+/)[0];
+            const speed=rate.replace(/^(\d+(?:\.\d+)?)M(?:\/\1M)?$/i,'$1 Mbps');
+            const price=Number(v.price);
+            const pin=String(v.username||'');
+            const payload=escapeHtml(JSON.stringify({pin}));
+            const serial=sample?'':' &middot; #'+String(index+1).padStart(2,'0');
+            return `<article class="hs-ticket hs-ticket-${design}" aria-label="Hotspot voucher">
+              <img class="hs-ticket-art" src="/img/voucher-${design}.webp" alt="">
+              <div class="hs-ticket-brand">${logo}</div>
+              <div class="hs-ticket-access">
+                <div class="hs-ticket-code"><small>Hotspot Voucher${serial}</small>
+                  <strong style="font-size:${Math.min(6.7,59/Math.max(1,pin.length))}cqw">${escapeHtml(pin)}</strong></div>
+                <div class="hs-ticket-qr" data-payload="${payload}"></div>
+              </div>
+              <div class="hs-ticket-info">${[/^(basic|standard|premium|pro)$/i.test(String(v.profile||'').trim())?'':escapeHtml(v.profile||''),'First login',site,phone].filter(Boolean).join(' &middot; ')}</div>
+              <div class="hs-ticket-specs">
+                <span><i class="bi bi-speedometer2"></i>${escapeHtml(speed||(plan.name||plan.rateLimit?'Unlimited':'N/A'))}</span>
+                <span><i class="bi bi-calendar3"></i>${escapeHtml(duration)}</span>
+                <span><i class="bi bi-layers"></i>${escapeHtml(quota)}</span>
+                <span>${Number.isFinite(price)?'\u09f3'+Number(price.toFixed(2)):'&mdash;'}</span>
+              </div>
+            </article>`;
         }
 
         function renderVoucherCards(vouchers) {
             currentVoucherBatch=vouchers||[];
             const area=document.getElementById('voucherPrintArea') || document.getElementById('hotspotVoucherPrint');
-            if(area) { area.innerHTML='<div class="voucher-grid template-'+currentVoucherTemplate+'">'+currentVoucherBatch.map(voucherCardHtml).join('')+'</div>'; if(typeof QRCode!=='undefined') area.querySelectorAll('.voucher-qr').forEach(function(node){new QRCode(node,{text:node.dataset.payload,width:64,height:64,correctLevel:QRCode.CorrectLevel.M});}); else console.warn('[HOTSPOT VOUCHERS] QR library unavailable; QR codes were not rendered.'); }
+            if(!area)return;
+            const sample=!currentVoucherBatch.length;
+            const selected=voucherPlans.get(document.getElementById('voucherProfile')?.value)||voucherPlans.values().next().value;
+            if(sample&&!selected)return;
+            const rows=sample?[{username:'SAMPLE',profile:selected.name,price:selected.price,validity:selected.validityUnit==='unlimited'||selected.validityUnit==='gb'?'':selected.validity||selected.validityLabel?.split(' + ')[0]||selected.sessionTimeout,data_limit:selected.limitBytesTotal}]:currentVoucherBatch;
+            area.innerHTML='<div class="hs-ticket-grid'+(sample?' is-sample':'')+'">'+rows.map((v,i)=>voucherCardHtml(v,i,sample)).join('')+'</div>';
+            area.querySelectorAll('.hs-ticket-qr').forEach(node=>{
+                if(typeof QRCode==='undefined'){node.remove();return;}
+                new QRCode(node,{text:node.dataset.payload,width:160,height:160,correctLevel:QRCode.CorrectLevel.M});
+            });
         }
 
         window.loadVoucherGeneratorSection = async function loadVoucherGeneratorSection() {
+            currentVoucherBatch=[];voucherPlans.clear();
             currentHotspotMode='generator'; currentHotspotTitleKey='gen_print_vouchers'; setHotspotTitle('gen_print_vouchers');
             appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="row g-4"><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-ticket-perforated text-success fs-5"></i><span data-key="gen_print_vouchers">'+escapeHtml(hotspotTitle('gen_print_vouchers'))+'</span></div><div class="card-body"><form id="voucherGeneratorForm"><div class="row g-3"><div class="col-md-2"><label class="form-label" data-key="quantity">Quantity</label><input id="voucherQuantity" type="number" class="form-control" min="1" max="500" value="10" required></div><div class="col-md-2"><label class="form-label" data-key="user_prefix">User Prefix</label><input id="voucherPrefix" class="form-control" value="" maxlength="20"></div><div class="col-md-2"><label class="form-label" data-key="character_length">PIN Length</label><input id="voucherCharLength" type="number" class="form-control" min="4" max="16" value="6" required></div><div class="col-md-6"><label class="form-label" data-key="profile">Existing Hotspot Profile</label><select id="voucherProfile" class="form-select" required><option value="">Loading profiles...</option></select><small id="voucherProfileValidity" class="text-muted"></small></div><div class="col-12 d-flex justify-content-end gap-2 mt-3"><button type="submit" class="btn btn-theme"><i class="bi bi-magic me-1"></i> <span data-key="generate_batch_vouchers">Generate Batch Vouchers</span></button><button type="button" class="btn btn-outline-success" onclick="printVoucherCards()">🖨️ <span data-key="print_voucher_cards">Print Voucher Cards</span></button></div></div></form><div id="voucherGeneratorStatus" class="mt-3" role="status" aria-live="polite"></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-collection text-success fs-5"></i> Unused Voucher Batches</div><div class="card-body"><div id="unusedVoucherBatches"><div class="text-center py-3 text-muted">Loading saved batches...</div></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-printer text-success fs-5"></i> <span data-key="printable_voucher_cards">Printable Voucher Cards</span> <span id="voucherBatchCount" class="badge bg-success ms-2">0</span></div><div class="card-body"><div class="voucher-template-selector"><label for="adminVoucherTemplate" data-key="card_design">Card Design</label><select id="adminVoucherTemplate" aria-label="Voucher template"><option value="basic">Basic</option><option value="standard">Standard</option><option value="pro">Pro</option></select><button type="button" id="saveVoucherTemplate" data-key="save_preference">Save Preference</button><span class="voucher-template-status" id="voucherTemplateStatus" role="status" aria-live="polite"></span></div><div id="voucherPrintArea"><div class="text-center py-5 text-muted">No vouchers yet.</div></div></div></div></div></div></section>');
             const form=document.getElementById('voucherGeneratorForm');
@@ -1655,13 +1709,13 @@ window.editHotspotUser=function(username,event){
             if(prefixInput&&!prefixInput.value){const brand=String(document.body.dataset.voucherBrand||'').trim();const initials=brand.split(/[^A-Za-z0-9]+/).filter(Boolean).map(w=>w[0]).join('').slice(0,4).toUpperCase();prefixInput.value=(initials||'NET')+'-';}
             const status=document.getElementById('voucherGeneratorStatus');
             const templateSelect=document.getElementById('adminVoucherTemplate');const templateStatus=document.getElementById('voucherTemplateStatus');const saveTemplateButton=document.getElementById('saveVoucherTemplate');const templateBox=document.querySelector('.voucher-template-selector');
-            if(templateSelect){templateSelect.value=currentVoucherTemplate;templateSelect.addEventListener('change',function(){currentVoucherTemplate=['basic','standard','pro'].includes(templateSelect.value)?templateSelect.value:'standard';if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);});}
+            if(templateSelect){templateSelect.value=currentVoucherTemplate;templateSelect.addEventListener('change',function(){currentVoucherTemplate=['basic','standard','pro'].includes(templateSelect.value)?templateSelect.value:'standard';renderVoucherCards(currentVoucherBatch);});}
             const saveTemplatePref=async function(){
                 if(templateStatus){templateStatus.textContent='সংরক্ষণ হচ্ছে…';templateStatus.style.color='#64748b';}
                 const saved=await window.jsonFetchStrict('/api/settings/update',{method:'POST',body:JSON.stringify({settings:{voucher_template:currentVoucherTemplate}})});
                 currentVoucherTemplate=saved.settings&&saved.settings.voucher_template||currentVoucherTemplate;document.body.dataset.voucherTemplate=currentVoucherTemplate;
                 if(templateSelect)templateSelect.value=currentVoucherTemplate;
-                if(currentVoucherBatch.length)renderVoucherCards(currentVoucherBatch);
+                renderVoucherCards(currentVoucherBatch);
                 if(templateStatus){templateStatus.textContent=document.documentElement.lang==='bn'?'পছন্দ সংরক্ষিত হয়েছে':'Preference saved';templateStatus.style.color='#17634f';}
             };
             if(saveTemplateButton&&templateBox&&window.FazDirtySave){
@@ -1673,6 +1727,10 @@ window.editHotspotUser=function(username,event){
             try {
                 const data=await jsonFetch('/api/hotspot/profiles');
                 const profiles=(data.profiles||[]).filter(function(p){return p.name&&String(p.name).toLowerCase()!=='default';});
+                if(!select.isConnected)return;
+                profiles.forEach(p=>voucherPlans.set(p.name,p));
+                select.addEventListener('change',()=>{if(!currentVoucherBatch.length)renderVoucherCards([]);});
+                renderVoucherCards(currentVoucherBatch);
                 select.innerHTML='<option value="">Select a Hotspot profile</option>'+profiles.map(function(p){const validity=p.validityLabel||((p.validityValue&&p.validityUnit)?p.validityValue+' '+p.validityUnit:'Profile configured validity');const price=Number(p.price||0);return '<option value="'+escapeHtml(p.name)+'" data-validity="'+escapeHtml(validity)+'" data-price="'+price+'">'+escapeHtml(p.name)+' — ৳'+price+' ('+escapeHtml(validity)+')</option>';}).join('');
                 if(!profiles.length) select.innerHTML='<option value="">No saved panel profiles found</option>';if(data.routerAvailable===false&&status)status.innerHTML='<div class="alert alert-warning mb-0">MikroTik is offline — showing saved panel profiles.</div>';
                 const updateValidityLabel=function(){const selected=select.options[select.selectedIndex];const label=document.getElementById('voucherProfileValidity');if(label)label.textContent=selected&&selected.value?'Profile validity: '+(selected.dataset.validity||'Configured on the selected profile'):'Validity will come from the selected profile.';};
@@ -1739,6 +1797,7 @@ window.editHotspotUser=function(username,event){
             document.body.classList.add('hotspot-printing');
             try {
                 if(document.readyState!=='complete') await new Promise(done=>window.addEventListener('load',done,{once:true}));
+                await Promise.all(Array.from(document.querySelectorAll('#voucherPrintArea img'),img=>img.decode().catch(()=>{})));
                 await document.fonts?.ready;
                 await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
                 window.print();

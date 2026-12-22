@@ -99,6 +99,37 @@
         @media print{@page{size:A4 portrait;margin:7mm}body.hotspot-printing *{visibility:hidden!important}body.hotspot-printing #hotspotVoucherPrint,body.hotspot-printing #voucherPrintArea,body.hotspot-printing #voucherPrintArea *{visibility:visible!important}body.hotspot-printing #voucherPrintArea{position:absolute;left:0;top:0;width:100%}body.hotspot-printing .voucher-template-selector{display:none!important}body.hotspot-printing .voucher-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:3.5mm!important}body.hotspot-printing .voucher-card{min-height:32mm;box-shadow:none}body.hotspot-printing .voucher-band{min-height:7mm!important;padding:1.5mm 3mm!important}body.hotspot-printing .voucher-band-price{font-size:11pt}body.hotspot-printing .voucher-body{column-gap:2mm!important;padding:2mm 3mm!important}body.hotspot-printing .voucher-qr{width:15mm!important;height:15mm!important;padding:1mm!important}body.hotspot-printing .voucher-qr img,body.hotspot-printing .voucher-qr canvas{width:13mm!important;height:13mm!important;max-width:13mm!important;max-height:13mm!important}body.hotspot-printing .voucher-credential{font-size:11pt}body.hotspot-printing .voucher-instruction{font-size:7pt}body.hotspot-printing .voucher-card{break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
         @media print{#voucherPrintArea .voucher-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:3.5mm!important}#voucherPrintArea .voucher-card{min-height:32mm!important}#voucherPrintArea .voucher-band{min-height:7mm!important;padding:1.5mm 3mm!important}#voucherPrintArea .voucher-band-price{font-size:11pt!important}#voucherPrintArea .voucher-body{column-gap:2mm!important;padding:2mm 3mm!important}#voucherPrintArea .voucher-logo-frame{max-width:27mm;min-height:7mm;padding:1mm}#voucherPrintArea .voucher-brand img{max-width:25mm;max-height:5mm}#voucherPrintArea .voucher-qr{width:15mm!important;height:15mm!important;padding:1mm!important}#voucherPrintArea .voucher-qr img,#voucherPrintArea .voucher-qr canvas{width:13mm!important;height:13mm!important;max-width:13mm!important;max-height:13mm!important}}
         @media print{.voucher-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:3.5mm!important}.voucher-card{min-height:32mm!important}.voucher-band{min-height:7mm!important;padding:1.5mm 3mm!important}.voucher-band-price{font-size:11pt!important}.voucher-body{column-gap:2mm!important;padding:2mm 3mm!important}.voucher-qr{width:15mm!important;height:15mm!important;padding:1mm!important}.voucher-qr img,.voucher-qr canvas{width:13mm!important;min-width:13mm!important;max-width:13mm!important;height:13mm!important;min-height:13mm!important;max-height:13mm!important}.voucher-card .voucher-logo-frame{max-width:27mm;min-height:7mm;padding:1mm}.voucher-card .voucher-brand img{max-width:25mm!important;max-height:5mm!important}.voucher-instruction{font-size:7pt!important}}
+        /* Hotspot Generate & Print uses a shared layout for screen and paper. */
+        .hs-ticket-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px}
+        .hs-ticket-grid.is-sample{max-width:560px}
+        .hs-ticket{container-type:inline-size;position:relative;isolation:isolate;aspect-ratio:2/1.08;width:100%;max-width:610px;min-width:0;overflow:hidden;border-radius:12px;background:#04272c;color:white;font-family:Arial,sans-serif;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+        .hs-ticket-basic{--tag:#32e4da;--foot:#003e42}
+        .hs-ticket-standard{--tag:#ff8085;--foot:#61191c}
+        .hs-ticket-pro{--tag:#e993ff;--foot:#381952}
+        .hs-ticket .hs-ticket-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+        .hs-ticket::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0009,transparent 78%),linear-gradient(0deg,#000c,transparent 53%);z-index:-1}
+        .hs-ticket-brand{position:absolute;left:4%;top:5%;display:flex;align-items:center;gap:1.8cqw;width:53%;height:18%;font-size:4.3cqw;line-height:1.03;color:white}
+        .hs-ticket-brand strong{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:800}
+        .hs-ticket-logo{width:10cqw;height:9cqw;object-fit:contain;flex:none}
+        .hs-ticket-brand i{font-size:8cqw}
+        .hs-ticket-tier{position:absolute;left:4%;top:26%;border-radius:1cqw;padding:.6cqw 2cqw;background:var(--tag);color:#151312;font-size:3.15cqw;line-height:1.15;font-weight:800}
+        .hs-ticket-access{position:absolute;left:4%;top:39%;display:flex;height:13cqw;gap:1.4cqw}
+        .hs-ticket-code,.hs-ticket-qr{display:flex;align-items:center;justify-content:center;border-radius:1.4cqw;background:white;color:#161514}
+        .hs-ticket-code{width:41cqw;flex-direction:column;line-height:1.14;gap:.75cqw;text-align:center}
+        .hs-ticket-code small{font-weight:700;text-transform:uppercase;font-size:2.25cqw;letter-spacing:.04em;white-space:nowrap;line-height:1.1}
+        .hs-ticket-code strong{font-family:Consolas,monospace;font-weight:800;white-space:nowrap;line-height:1.02}
+        .hs-ticket-qr{width:13cqw;padding:1.35cqw;overflow:hidden}
+        .hs-ticket-qr :is(img,canvas){width:100%;height:auto;image-rendering:pixelated}
+        .hs-ticket-info{position:absolute;bottom:16.8%;left:4%;right:3%;font-size:2.42cqw;color:white;line-height:1.2;font-weight:600;text-shadow:0 1px 3px black;overflow-wrap:anywhere}
+        .hs-ticket-specs{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;background:var(--foot);color:white;height:14.5%;align-items:center;font-size:2.9cqw;font-weight:700;line-height:1.06}
+        .hs-ticket-specs span{display:flex;align-items:center;justify-content:center;gap:1cqw;min-width:0;overflow-wrap:anywhere;text-align:center;padding:0 .6cqw}
+        .hs-ticket-specs span+span{border-left:1px solid #ffffff80}
+        .hs-ticket-specs i{font-size:3.4cqw}
+        @media print{
+          body.hotspot-printing .hs-ticket-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:3mm}
+          .hs-ticket-grid.is-sample{display:none!important}
+          .hs-ticket{border-radius:0;page-break-inside:avoid}
+        }
         .customer-add-shell{max-width:1180px;margin:0 auto;padding-bottom:24px}
         .customer-add-hero{padding:22px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px;border:1px solid #e5e7eb}
         .customer-add-icon{width:42px;height:42px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:#ecfdf5;color:#059669;font-size:19px}

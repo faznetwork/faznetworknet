@@ -1187,7 +1187,7 @@ async function voucherBatch(req,res){
   const batchId=clean(req.params.batchId,64);
   if(!/^[0-9a-f-]{36}$/i.test(batchId))return res.status(400).json({success:false,message:"Invalid voucher batch id."});
   const result=await db.query(
-   "SELECT id,batch_id,username,password,profile,validity,price,status,created_at FROM hotspot_vouchers WHERE batch_id=$1 AND subscriber_type='scratch_voucher' AND status='unused' ORDER BY id ASC",
+   "SELECT id,batch_id,username,password,profile,validity,time_limit,data_limit,price,status,created_at FROM hotspot_vouchers WHERE batch_id=$1 AND subscriber_type='scratch_voucher' AND status='unused' ORDER BY id ASC",
    [batchId]
   );
   return res.json({success:true,batchId,count:result.rows.length,vouchers:result.rows});
