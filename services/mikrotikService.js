@@ -1251,12 +1251,12 @@ class MikroTikService {
   // MikroTik itself to fetch the customer router UI (the panel server in
   // the cloud cannot route to private PPPoE IPs directly). Resolves true
   // only when /tool/fetch completes; any trap/timeout means no answer.
-  async probeHttpViaFetch({ ip, port, protocol = "http", onTimeout, timeoutMs = 1500 }) {
+  async probeHttpViaFetch({ ip, port, protocol = "http", timeoutMs = 700 }) {
     const toPort = Number(port);
     if (!Number.isInteger(toPort) || toPort < 1 || toPort > 65535) return false;
     if (ipv4ToInt(ip) === null) return false;
     const proto = String(protocol).toLowerCase() === "https" ? "https" : "http";
-    const budgetMs = Math.max(1500, Math.min(Number(timeoutMs) || 1500, 5000) + 2000);
+    const budgetMs = Math.max(1500, Math.min(Number(timeoutMs) || 700, 5000) + 1500);
     try {
       return await this._withConnection("customer router fetch probe", async (connection) => {
         const params = {
@@ -1267,9 +1267,8 @@ class MikroTikService {
         if (proto === "https") params["check-certificate"] = "no";
         await connection.write("/tool/fetch", this._writeParams(params));
         return true;
-      }, undefined, budgetMs, Math.min(CONNECTION_TIMEOUT_MS, budgetMs));
-    } catch (error) {
-      if (/timeout|timed out/i.test(error.message)) onTimeout?.();
+      }, undefined, budgetMs, CONNECTION_TIMEOUT_MS);
+    } catch (_) {
       return false;
     }
   }

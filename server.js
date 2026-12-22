@@ -559,7 +559,6 @@ function startAllJobs(initResult){
   require("./jobs/rawSmsInboxCleanup").startRawSmsInboxCleanup();
   require("./jobs/dailyOwnerDigest").startDailyOwnerDigest();
   require("./jobs/customerStatusSnapshot").startCustomerStatusSnapshot();
-  require("./jobs/remoteSessionCleanup").start();
   require("./jobs/routerTempForwardCleanup").startRouterTempForwardCleanup();
   // WhatsApp restore has its own bounded PostgreSQL retry policy.
   // (Skipped on the PC: only Render autostarts the WhatsApp socket.)

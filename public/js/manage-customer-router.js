@@ -6,24 +6,22 @@
   function t(k, f) { if (window.FazI18n && window.FazI18n.t) { var v = window.FazI18n.t(k); if (v && v !== k) return v; } return f; }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   async function api(url, opts) {
-    var r = await fetch(url, Object.assign({ signal: !opts && window.AbortSignal?.timeout?.(12000) || undefined, credentials: "same-origin",
+    var r = await fetch(url, Object.assign({ credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": "application/json" } }, opts || {}));
     var d = await r.json().catch(function () { return {}; });
-    if (!r.ok || d.success !== true) throw new Error(d.message || "Request failed");
+    if (!r.ok || d.success === false) throw new Error(d.message || "Request failed");
     return d;
   }
   var mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
   var results = document.getElementById("mcrResults");
   var selected = document.getElementById("mcrSelected");
-  function renderMode() {
-    var app = mode === "app";
-    document.getElementById("mcrTitle").textContent = app ? t("faz_care_app", "FAZ Care App") : t("remote_management", "Remote Management");
-    document.getElementById("mcrSubtitle").textContent = app
-      ? t("mcr_app_subtitle", "Customer-assisted access with a 6-digit code — works offline or after reset.") : "";
-    document.getElementById("mcrIcon").className = "bi " + (app ? "bi-phone" : "bi-router");
-    document.getElementById("mcrCareRow").classList.toggle("d-none", !app);
-    document.getElementById("mcrOnlineSection").classList.toggle("d-none", app);
-  }
+  document.getElementById("mcrTitle").textContent = mode === "app" ? t("faz_care_app", "FAZ Care App") : t("remote_management", "Remote Management");
+  document.getElementById("mcrSubtitle").textContent = mode === "app"
+    ? t("mcr_app_subtitle", "Customer-assisted access with a 6-digit code — works offline or after reset.")
+    : t("mcr_remote_subtitle", "Direct access to online customer routers via live IP.");
+  document.getElementById("mcrIcon").className = "bi " + (mode === "app" ? "bi-phone" : "bi-router");
+  document.getElementById("mcrCareRow").classList.toggle("d-none", mode !== "app");
+  document.getElementById("mcrOnlineSection").classList.toggle("d-none", mode !== "remote");
   input.focus();
 
   function pill(c) {
@@ -38,13 +36,9 @@
     var run = async function () {
       var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
       try {
-        var target = await api("/api/customers/" + encodeURIComponent(c.id) + "/router-remote/access",
+        var target = await api("/api/customers/" + encodeURIComponent(c.username) + "/router-remote/access",
           { method: "POST", body: "{}" });
-        if (target.directUrl && win) {
-          win.location.href = target.directUrl;
-          var notice = document.getElementById("mcrDirect");
-          notice.textContent = "Detected " + target.directUrl + " · Opening directly from this browser.";
-        } else if (target.directUrl) alert("Router detected. Allow pop-ups to open " + target.directUrl);
+        if (target.directUrl && win) win.location.href = target.directUrl;
         else if (win) win.close();
       } catch (e) { if (win) win.close(); alert(e.message); }
     };
@@ -85,16 +79,14 @@
       if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(stopBtn, run, { busyLabel: t("stopping", "Stopping…") });
       return run();
     });
-    var ready = false, pending = false, failures = 0, retryAt = 0;
     var createFn = async function () {
       try {
         var d = await api(createUrl, { method: "POST", body: "{}" });
-        ready = true;
         sessionId = d.sessionId || (d.session && d.session.id) || null;
         if (d.code || d.code_6digit) codeEl.textContent = d.code || d.code_6digit;
         status.textContent = t("remote_waiting", "Waiting for customer...");
         loadSessions();
-      } catch (e) { status.textContent = e.message; if (box.parentNode === codePanel) clearInterval(poll); }
+      } catch (e) { status.textContent = e.message; }
     };
     if (triggerBtn && window.FazDirtySave && window.FazDirtySave.runAction) {
       window.FazDirtySave.runAction(triggerBtn, createFn, { busyLabel: t("remote_creating_code", "Creating…") });
@@ -102,28 +94,19 @@
       createFn();
     }
     poll = setInterval(async function () {
-      if (!ready || pending || Date.now() < retryAt) return;
       if (typeof statusUrl === "function" && !sessionId) return;
       try {
-        pending = true;
         var d = await api(urlOf(statusUrl));
-        if (box.parentNode !== codePanel) return;
-        failures = 0;
-        status.textContent = t("remote_waiting", "Waiting for customer...");
         var s = d.session; openPath = d.openPath;
         if (s && (s.code_6digit || d.code_6digit)) codeEl.textContent = s.code_6digit || d.code_6digit;
         openBtn.disabled = !(s && s.status === "active" && d.connected);
         if (s && s.status === "active") {
           var left = Math.max(0, Math.floor((new Date(s.expires_at) - Date.now()) / 1000));
-          status.textContent = (d.connected ? t("remote_connected", "Connected") : "Reconnecting") + " · " +
+          status.textContent = t("remote_connected", "Connected") + " · " +
             Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " " + t("remote_left", "left") +
             (s.gateway_ip ? " · " + s.gateway_ip : "");
         } else if (s && s.status !== "pending") { status.textContent = s.status; clearInterval(poll); loadSessions(); }
-      } catch (e) {
-        openBtn.disabled = true;
-        retryAt = Date.now() + Math.min(30000, 3000 * 2 ** Math.min(++failures, 4));
-        status.textContent = "Connection interrupted. Retrying… " + e.message;
-      } finally { pending = false; }
+      } catch (e) { /* keep polling */ }
     }, 3000);
   }
 
@@ -163,36 +146,14 @@
   }
 
   var timer = null, seq = 0;
-  function pager(box, data, load) {
-    if (!data.hasMore && !(data.page > 1)) return;
-    var nav = el("div", "d-flex justify-content-between align-items-center gap-2 p-2 small");
-    function button(label, delta, disabled) {
-      var b = el("button", "btn btn-sm btn-outline-secondary rounded-pill", label);
-      b.type = "button";
-      b.disabled = disabled;
-      b.addEventListener("click", function (event) {
-        event.stopPropagation();
-        load(data.page + delta);
-      });
-      return b;
-    }
-    nav.appendChild(button("Previous", -1, data.page <= 1));
-    nav.appendChild(el("span", null, data.page + " / " + Math.max(1, Math.ceil(data.total / data.limit))));
-    nav.appendChild(button("Next", 1, !data.hasMore));
-    box.appendChild(nav);
-  }
-
-  input.addEventListener("input", function () { search(1); });
-  function search(page) {
-    var my = ++seq;
+  input.addEventListener("input", function () {
     clearTimeout(timer);
-    if (page === 1) results.classList.add("d-none");
     var q = input.value.trim();
     if (q.length < 2) { results.classList.add("d-none"); return; }
     timer = setTimeout(async function () {
-
+      var my = ++seq;
       try {
-        var d = await api("/api/remote-router/admin/search?q=" + encodeURIComponent(q) + "&page=" + page);
+        var d = await api("/api/remote-router/admin/search?q=" + encodeURIComponent(q));
         if (my !== seq) return;
         results.replaceChildren();
         if (!d.customers.length)
@@ -207,35 +168,21 @@
           b.addEventListener("click", function () { results.classList.add("d-none"); select(c); });
           results.appendChild(b);
         });
-        pager(results, d, search);
-        results.scrollTop = 0;
         results.classList.remove("d-none");
-      } catch (e) {
-        if (my !== seq) return;
-        results.replaceChildren(el("div", "list-group-item text-danger", "Search failed. " + e.message));
-        results.classList.remove("d-none");
-      }
-    }, page === 1 ? 250 : 0);
-  }
+      } catch (e) { /* keep typing */ }
+    }, 250);
+  });
   document.addEventListener("click", function (e) {
-    if (!results.contains(e.target) && e.target !== input) { seq++; results.classList.add("d-none"); }
+    if (!results.contains(e.target) && e.target !== input) results.classList.add("d-none");
   });
 
-  var sessionPage = 1, onlinePage = 1;
-  var connection = document.getElementById("mcrConnection");
-  var updated = document.getElementById("mcrUpdated");
-  var refresh = document.getElementById("mcrRefresh");
-  var retries = 0, nextPoll = 0, loading = false;
-  async function loadSessions(page) {
-    if (mode !== "app" || loading) return;
-    loading = true;
+  async function loadSessions() {
+    if (mode !== "app") return;
     var box = document.getElementById("mcrSessions");
     try {
-      var d = await api("/api/remote-router/admin/sessions?page=" + (page || sessionPage));
-      sessionPage = d.page || 1;
-      success(connection, "Connected");
+      var d = await api("/api/remote-router/admin/sessions");
       box.replaceChildren();
-      if (!d.sessions.length) box.textContent = "—";
+      if (!d.sessions.length) { box.textContent = "—"; return; }
       d.sessions.forEach(function (s) {
         var row = el("div", "d-flex justify-content-between align-items-center gap-2 py-2 border-bottom");
         row.appendChild(el("span", null, "#" + s.id + " · " + (s.full_name || s.username || "New / Reset") +
@@ -260,23 +207,10 @@
         });
         actions.appendChild(stop); row.appendChild(actions); box.appendChild(row);
       });
-      pager(box, d, loadSessions);
-    } catch (e) { failure(connection, e); }
-    finally { loading = false; if (mode !== "app") refreshMode(); }
+    } catch (e) { box.textContent = e.message; }
   }
 
-  function success(label, text) {
-    retries = 0;
-    nextPoll = Date.now() + (mode === "app" ? 10000 : 30000);
-    label.className = "small text-body-secondary";
-    label.textContent = text;
-  }
-  function failure(label, error) {
-    nextPoll = Date.now() + Math.min(60000, 5000 * 2 ** Math.min(++retries, 4));
-    label.className = "small text-danger";
-    label.textContent = "Stale · Retrying… " + error.message;
-  }
-
+  if (mode === "app") {
     document.getElementById("mcrGuestCode").addEventListener("click", function (ev) {
       selected.replaceChildren();
       startCode(t("mcr_guest_code", "New / Reset Router Code"),
@@ -285,18 +219,14 @@
         function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/stop"; },
         ev.currentTarget);
     });
-
-  async function loadOnline(page) {
-      if (mode !== "remote" || loading) return;
-      loading = true;
-      refresh.disabled = true;
+    loadSessions(); setInterval(loadSessions, 10000);
+  } else {
+    (async function loadOnline() {
       var box = document.getElementById("mcrOnline");
       try {
-        var d = await api("/api/remote-router/admin/online?page=" + (page || onlinePage));
-        onlinePage = d.page || 1;
-        success(updated, "Updated " + new Date().toLocaleTimeString());
+        var d = await api("/api/remote-router/admin/online");
         box.replaceChildren();
-        if (!d.routers.length) box.textContent = "No online routers reported.";
+        if (!d.routers.length) { box.textContent = "—"; return; }
         d.routers.forEach(function (c) {
           var row = el("div", "d-flex justify-content-between align-items-center gap-2 py-2 border-bottom");
           var left = el("span");
@@ -310,50 +240,7 @@
           open.addEventListener("click", function () { openRemote(c, open); });
           row.appendChild(left); row.appendChild(open); box.appendChild(row);
         });
-        pager(box, d, loadOnline);
-      } catch (e) { failure(updated, e); }
-      finally { loading = false; refresh.disabled = false; if (mode !== "remote") refreshMode(); }
+      } catch (e) { box.textContent = e.message; }
+    })();
   }
-
-  function refreshMode() {
-    if (mode === "app") loadSessions();
-    else loadOnline();
-  }
-  function switchMode() {
-    mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
-    seq++;
-    clearTimeout(timer);
-    input.value = "";
-    results.classList.add("d-none");
-    selected.replaceChildren();
-    document.getElementById("mcrDirect").textContent = "";
-    codePanel.hidden = mode !== "app";
-    renderMode();
-    document.querySelectorAll('#sidebar a[href^="/admin/manage-customer-router?"]').forEach(function (link) {
-      var active = link.search === "?mode=" + mode;
-      link.classList.toggle("active", active);
-      if (active) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    });
-    retries = nextPoll = 0;
-    refreshMode();
-  }
-  document.addEventListener("click", function (event) {
-    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    var link = event.target.closest('#sidebar a[href^="/admin/manage-customer-router?mode="]');
-    if (!link) return;
-    event.preventDefault();
-    if (location.search !== link.search) {
-      history.pushState(null, "", link.href);
-      switchMode();
-    }
-    if (window.innerWidth <= 768 && document.getElementById("sidebar").classList.contains("show")) window.toggleSidebar();
-  });
-  window.addEventListener?.("popstate", switchMode);
-  refresh.addEventListener("click", function () { loadOnline(); });
-  renderMode();
-  refreshMode();
-  setInterval(function () {
-    if (!document.hidden && Date.now() >= nextPoll) refreshMode();
-  }, 1000);
 })();
