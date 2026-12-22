@@ -6,22 +6,29 @@
   function t(k, f) { if (window.FazI18n && window.FazI18n.t) { var v = window.FazI18n.t(k); if (v && v !== k) return v; } return f; }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   async function api(url, opts) {
-    var r = await fetch(url, Object.assign({ credentials: "same-origin",
+    var r = await fetch(url, Object.assign({ signal: !opts && window.AbortSignal?.timeout?.(12000) || undefined, credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": "application/json" } }, opts || {}));
     var d = await r.json().catch(function () { return {}; });
-    if (!r.ok || d.success === false) throw new Error(d.message || "Request failed");
+    if (!r.ok || d.success !== true) throw new Error(d.message || "Request failed");
     return d;
   }
   var mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
   var results = document.getElementById("mcrResults");
   var selected = document.getElementById("mcrSelected");
-  document.getElementById("mcrTitle").textContent = mode === "app" ? t("faz_care_app", "FAZ Care App") : t("remote_management", "Remote Management");
-  document.getElementById("mcrSubtitle").textContent = mode === "app"
-    ? t("mcr_app_subtitle", "Customer-assisted access with a 6-digit code — works offline or after reset.")
-    : t("mcr_remote_subtitle", "Direct access to online customer routers via live IP.");
-  document.getElementById("mcrIcon").className = "bi " + (mode === "app" ? "bi-phone" : "bi-router");
-  document.getElementById("mcrCareRow").classList.toggle("d-none", mode !== "app");
-  document.getElementById("mcrOnlineSection").classList.toggle("d-none", mode !== "remote");
+  function renderMode() {
+    var app = mode === "app";
+    document.getElementById("mcrRefreshGroup").classList.toggle("d-none", app);
+    document.getElementById("mcrFilters").classList.toggle("d-none", app);
+    document.querySelectorAll("[data-mcr-mode]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.mcrMode === mode));
+    });
+    document.getElementById("mcrTitle").textContent = app ? t("faz_care_app", "FAZ Care App") : t("remote_management", "Remote Management");
+    document.getElementById("mcrSubtitle").textContent = app
+      ? t("mcr_app_subtitle", "Customer-assisted access with a 6-digit code — works offline or after reset.") : "";
+    document.getElementById("mcrIcon").className = "bi " + (app ? "bi-phone" : "bi-router");
+    document.getElementById("mcrCareRow").classList.toggle("d-none", !app);
+    document.getElementById("mcrOnlineSection").classList.toggle("d-none", app);
+  }
   input.focus();
 
   function pill(c) {
@@ -36,11 +43,18 @@
     var run = async function () {
       var win = window.open("about:blank", "_blank"); if (win) win.opener = null;
       try {
-        var target = await api("/api/customers/" + encodeURIComponent(c.username) + "/router-remote/access",
+        var target = await api("/api/customers/" + encodeURIComponent(c.id) + "/router-remote/access",
           { method: "POST", body: "{}" });
-        if (target.directUrl && win) win.location.href = target.directUrl;
+        if (target.directUrl && win) {
+          win.location.href = target.directUrl;
+          var notice = document.getElementById("mcrDirect");
+          notice.textContent = "Detected " + target.directUrl + " · Opening directly from this browser.";
+        } else if (target.directUrl) alert("Router detected. Allow pop-ups to open " + target.directUrl);
         else if (win) win.close();
-      } catch (e) { if (win) win.close(); alert(e.message); }
+      } catch (e) {
+        if (win) win.close();
+        document.getElementById("mcrDirect").textContent = e.message;
+      } finally { loadOnline(); }
     };
     if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(btn, run, { busyLabel: t("opening", "Opening…") });
     if (btn) btn.disabled = true;
@@ -79,14 +93,16 @@
       if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(stopBtn, run, { busyLabel: t("stopping", "Stopping…") });
       return run();
     });
+    var ready = false, pending = false, failures = 0, retryAt = 0;
     var createFn = async function () {
       try {
         var d = await api(createUrl, { method: "POST", body: "{}" });
+        ready = true;
         sessionId = d.sessionId || (d.session && d.session.id) || null;
         if (d.code || d.code_6digit) codeEl.textContent = d.code || d.code_6digit;
         status.textContent = t("remote_waiting", "Waiting for customer...");
         loadSessions();
-      } catch (e) { status.textContent = e.message; }
+      } catch (e) { status.textContent = e.message; if (box.parentNode === codePanel) clearInterval(poll); }
     };
     if (triggerBtn && window.FazDirtySave && window.FazDirtySave.runAction) {
       window.FazDirtySave.runAction(triggerBtn, createFn, { busyLabel: t("remote_creating_code", "Creating…") });
@@ -94,19 +110,28 @@
       createFn();
     }
     poll = setInterval(async function () {
+      if (!ready || pending || Date.now() < retryAt) return;
       if (typeof statusUrl === "function" && !sessionId) return;
       try {
+        pending = true;
         var d = await api(urlOf(statusUrl));
+        if (box.parentNode !== codePanel) return;
+        failures = 0;
+        status.textContent = t("remote_waiting", "Waiting for customer...");
         var s = d.session; openPath = d.openPath;
         if (s && (s.code_6digit || d.code_6digit)) codeEl.textContent = s.code_6digit || d.code_6digit;
         openBtn.disabled = !(s && s.status === "active" && d.connected);
         if (s && s.status === "active") {
           var left = Math.max(0, Math.floor((new Date(s.expires_at) - Date.now()) / 1000));
-          status.textContent = t("remote_connected", "Connected") + " · " +
+          status.textContent = (d.connected ? t("remote_connected", "Connected") : "Reconnecting") + " · " +
             Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " " + t("remote_left", "left") +
             (s.gateway_ip ? " · " + s.gateway_ip : "");
         } else if (s && s.status !== "pending") { status.textContent = s.status; clearInterval(poll); loadSessions(); }
-      } catch (e) { /* keep polling */ }
+      } catch (e) {
+        openBtn.disabled = true;
+        retryAt = Date.now() + Math.min(30000, 3000 * 2 ** Math.min(++failures, 4));
+        status.textContent = "Connection interrupted. Retrying… " + e.message;
+      } finally { pending = false; }
     }, 3000);
   }
 
@@ -146,14 +171,36 @@
   }
 
   var timer = null, seq = 0;
-  input.addEventListener("input", function () {
+  function pager(box, data, load) {
+    if (!data.hasMore && !(data.page > 1)) return;
+    var nav = el("div", "d-flex justify-content-between align-items-center gap-2 p-2 small");
+    function button(label, delta, disabled) {
+      var b = el("button", "btn btn-sm btn-outline-secondary rounded-pill", label);
+      b.type = "button";
+      b.disabled = disabled;
+      b.addEventListener("click", function (event) {
+        event.stopPropagation();
+        load(data.page + delta);
+      });
+      return b;
+    }
+    nav.appendChild(button("Previous", -1, data.page <= 1));
+    nav.appendChild(el("span", null, data.page + " / " + Math.max(1, Math.ceil(data.total / data.limit))));
+    nav.appendChild(button("Next", 1, !data.hasMore));
+    box.appendChild(nav);
+  }
+
+  input.addEventListener("input", function () { search(1); });
+  function search(page) {
+    var my = ++seq;
     clearTimeout(timer);
+    if (page === 1) results.classList.add("d-none");
     var q = input.value.trim();
     if (q.length < 2) { results.classList.add("d-none"); return; }
     timer = setTimeout(async function () {
-      var my = ++seq;
+
       try {
-        var d = await api("/api/remote-router/admin/search?q=" + encodeURIComponent(q));
+        var d = await api("/api/remote-router/admin/search?q=" + encodeURIComponent(q) + "&page=" + page);
         if (my !== seq) return;
         results.replaceChildren();
         if (!d.customers.length)
@@ -168,21 +215,35 @@
           b.addEventListener("click", function () { results.classList.add("d-none"); select(c); });
           results.appendChild(b);
         });
+        pager(results, d, search);
+        results.scrollTop = 0;
         results.classList.remove("d-none");
-      } catch (e) { /* keep typing */ }
-    }, 250);
-  });
+      } catch (e) {
+        if (my !== seq) return;
+        results.replaceChildren(el("div", "list-group-item text-danger", "Search failed. " + e.message));
+        results.classList.remove("d-none");
+      }
+    }, page === 1 ? 250 : 0);
+  }
   document.addEventListener("click", function (e) {
-    if (!results.contains(e.target) && e.target !== input) results.classList.add("d-none");
+    if (!results.contains(e.target) && e.target !== input) { seq++; results.classList.add("d-none"); }
   });
 
-  async function loadSessions() {
-    if (mode !== "app") return;
+  var sessionPage = 1, onlinePage = 1;
+  var connection = document.getElementById("mcrConnection");
+  var updated = document.getElementById("mcrUpdated");
+  var refresh = document.getElementById("mcrRefresh");
+  var retries = 0, nextPoll = 0, loading = false;
+  async function loadSessions(page) {
+    if (mode !== "app" || loading) return;
+    loading = true;
     var box = document.getElementById("mcrSessions");
     try {
-      var d = await api("/api/remote-router/admin/sessions");
+      var d = await api("/api/remote-router/admin/sessions?page=" + (page || sessionPage));
+      sessionPage = d.page || 1;
+      success(connection, "Connected");
       box.replaceChildren();
-      if (!d.sessions.length) { box.textContent = "—"; return; }
+      if (!d.sessions.length) box.textContent = "—";
       d.sessions.forEach(function (s) {
         var row = el("div", "d-flex justify-content-between align-items-center gap-2 py-2 border-bottom");
         row.appendChild(el("span", null, "#" + s.id + " · " + (s.full_name || s.username || "New / Reset") +
@@ -207,10 +268,23 @@
         });
         actions.appendChild(stop); row.appendChild(actions); box.appendChild(row);
       });
-    } catch (e) { box.textContent = e.message; }
+      pager(box, d, loadSessions);
+    } catch (e) { failure(connection, e); }
+    finally { loading = false; if (mode !== "app") refreshMode(); }
   }
 
-  if (mode === "app") {
+  function success(label, text) {
+    retries = 0;
+    nextPoll = Date.now() + (mode === "app" ? 10000 : 30000);
+    label.className = "small text-body-secondary";
+    label.textContent = text;
+  }
+  function failure(label, error) {
+    nextPoll = Date.now() + Math.min(60000, 5000 * 2 ** Math.min(++retries, 4));
+    label.className = "small text-danger";
+    label.textContent = "Stale · Retrying… " + error.message;
+  }
+
     document.getElementById("mcrGuestCode").addEventListener("click", function (ev) {
       selected.replaceChildren();
       startCode(t("mcr_guest_code", "New / Reset Router Code"),
@@ -219,28 +293,245 @@
         function (id) { return "/api/remote-router/admin/code/" + encodeURIComponent(id) + "/stop"; },
         ev.currentTarget);
     });
-    loadSessions(); setInterval(loadSessions, 10000);
-  } else {
-    (async function loadOnline() {
-      var box = document.getElementById("mcrOnline");
-      try {
-        var d = await api("/api/remote-router/admin/online");
-        box.replaceChildren();
-        if (!d.routers.length) { box.textContent = "—"; return; }
-        d.routers.forEach(function (c) {
-          var row = el("div", "d-flex justify-content-between align-items-center gap-2 py-2 border-bottom");
-          var left = el("span");
-          var head = el("span", "d-flex align-items-center gap-2 flex-wrap");
-          head.appendChild(el("strong", null, (c.name || "") + " · " + c.username));
-          head.appendChild(pill(c));
-          left.appendChild(head);
-          left.appendChild(el("span", "text-body-secondary small d-block", meta(c)));
-          var open = el("button", "btn btn-sm btn-success rounded-pill px-3", t("mcr_open_router", "Open Router"));
-          open.type = "button";
-          open.addEventListener("click", function () { openRemote(c, open); });
-          row.appendChild(left); row.appendChild(open); box.appendChild(row);
-        });
-      } catch (e) { box.textContent = e.message; }
-    })();
+
+  var currentList, activeFilter = "all", feedbackTimer, pollTimer, attempts = 0, checkGen = 0;
+  var labels = { all: "All", open: "Open", closed: "Port Closed", checking: "Checking", unknown: "Unknown" };
+  var order = ["open", "checking", "closed", "unknown"];
+
+  function feedback(text) {
+    var note = document.getElementById("mcrFeedback");
+    note.textContent = text;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(function () { note.textContent = ""; }, 1800);
   }
+  function action(label, css, onClick) {
+    var b = el("button", css, label);
+    b.type = "button";
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+  function addressLine(cell, label, value) {
+    if (!value) return;
+    var line = el("div", "mcr-address");
+    line.appendChild(el("span", "", value));
+    var copy = action("", "mcr-copy", async function () {
+      try {
+        await navigator.clipboard.writeText(String(value));
+        feedback("Copied " + label);
+      } catch (err) { feedback("Copy unavailable. Select the address manually."); }
+    });
+    copy.title = "Copy " + label;
+    copy.setAttribute("aria-label", copy.title);
+    copy.appendChild(el("i", "bi bi-copy"));
+    line.appendChild(copy);
+    cell.appendChild(line);
+  }
+  async function setPort(c, button) {
+    var value = window.prompt("Management port for " + c.username + " (1–65535). Leave blank to clear.", c.customPort || "");
+    if (value === null) return;
+    var port = value.trim() ? Number(value) : null;
+    if (port !== null && (!/^[0-9]+$/.test(value.trim()) || port < 1 || port > 65535)) {
+      feedback("Enter a port between 1 and 65535.");
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api("/api/remote-router/admin/customers/" + encodeURIComponent(c.id) + "/mgmt-port",
+        { method: "PUT", body: JSON.stringify({ port: port }) });
+      feedback(port ? "Port saved" : "Port cleared");
+      await loadOnline();
+    } catch (err) { document.getElementById("mcrDirect").textContent = err.message; }
+    finally { button.disabled = false; }
+  }
+  function statusOf(c) {
+    return order.includes(c.portStatus) ? c.portStatus : "unknown";
+  }
+  function routerRow(c, index) {
+    var row = el("tr");
+    var status = statusOf(c);
+    row.appendChild(el("td", "text-body-secondary", index));
+    var customer = el("td");
+    customer.appendChild(el("strong", "", c.name || c.username));
+    customer.appendChild(el("small", "", [c.name && c.username, c.phone].filter(Boolean).join(" · ")));
+    row.appendChild(customer);
+    var plan = el("td");
+    plan.appendChild(el("span", "mcr-package", c.package || "—"));
+    row.appendChild(plan);
+    var address = el("td");
+    addressLine(address, "IP", c.liveIp);
+    addressLine(address, "MAC", c.mac);
+    row.appendChild(address);
+    var state = el("td");
+    var badge = el("span", "mcr-chip " + status, status === "open" ? ":" + c.detectedPort :
+      status === "checking" ? "Checking…" : labels[status]);
+    state.appendChild(badge);
+    if (status === "unknown" && c.customPort) state.appendChild(el("small", "", "Saved :" + c.customPort));
+    row.appendChild(state);
+    var actions = el("div", "mcr-actions");
+    var disabled = status === "checking" || status === "closed";
+    var open = action(status === "checking" ? "Checking…" : "Open Router" + (disabled ? "" : " ↗"),
+      "btn " + (status === "open" ? "mcr-open" : "btn-outline-secondary"),
+      disabled ? null : function () { openRemote(c, open); });
+    open.disabled = disabled;
+    open.setAttribute("aria-disabled", String(disabled));
+    if (status === "unknown") open.title = "Check availability on open";
+    actions.appendChild(open);
+    if (status !== "checking") {
+      var edit = action(status === "open" ? "" : "Set Port", "btn btn-outline-secondary", function () { setPort(c, edit); });
+      if (status === "open") {
+        edit.title = "Edit port";
+        edit.setAttribute("aria-label", edit.title);
+        edit.appendChild(el("i", "bi bi-pencil"));
+      }
+      actions.appendChild(edit);
+    }
+    var last = el("td");
+    last.appendChild(actions);
+    row.appendChild(last);
+    return row;
+  }
+  var expiryTimer;
+  function expireObservations() {
+    clearTimeout(expiryTimer);
+    var remaining = Infinity;
+    currentList.routers.forEach(function (c) {
+      if (!c.checkedAt || !["open", "closed"].includes(c.portStatus)) return;
+      var ms = c.checkedAt + 180000 - Date.now();
+      if (ms <= 0) c.portStatus = "unknown";
+      else remaining = Math.min(remaining, ms);
+    });
+    if (Number.isFinite(remaining)) expiryTimer = setTimeout(drawList, remaining + 10);
+  }
+  function drawList() {
+    expireObservations();
+    var box = document.getElementById("mcrOnline");
+    var filters = document.getElementById("mcrFilters");
+    var rows = currentList.routers;
+    var counts = { all: rows.length, open: 0, closed: 0, checking: 0, unknown: 0 };
+    rows.forEach(function (c) { counts[statusOf(c)]++; });
+    filters.replaceChildren();
+    Object.keys(labels).forEach(function (key) {
+      if (key === "unknown" && !counts.unknown && activeFilter !== key) return;
+      var b = action(labels[key] + " (" + counts[key] + ")", "", function () {
+        activeFilter = key;
+        drawList();
+        filters.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      });
+      b.setAttribute("aria-pressed", String(activeFilter === key));
+      filters.appendChild(b);
+    });
+    var visible = rows.filter(function (c) { return activeFilter === "all" || statusOf(c) === activeFilter; });
+    visible.sort(function (a,b) { return order.indexOf(statusOf(a)) - order.indexOf(statusOf(b)); });
+    var table = el("table", "mcr-table");
+    table.setAttribute("aria-label", "Online Routers");
+    var head = el("thead"), tr = el("tr"), body = el("tbody");
+    ["#", "Customer", "Package", "IP & MAC", "Port Status", "Action"].forEach(function (label) {
+      tr.appendChild(el("th", "", label));
+    });
+    head.appendChild(tr);
+    table.appendChild(head);
+    visible.forEach(function (c, i) { body.appendChild(routerRow(c, (onlinePage - 1) * currentList.limit + i + 1)); });
+    table.appendChild(body);
+    box.replaceChildren(visible.length ? table : el("div", "text-center py-4", rows.length ?
+      "No routers match this filter on this page." : "No online routers reported."));
+    pager(box, currentList, loadOnline);
+  }
+
+
+  async function autoCheck(force) {
+    var gen = ++checkGen;
+    var pending = currentList.routers.filter(function (c) { return force || statusOf(c) === "unknown"; });
+    for (var i = 0; i < pending.length; i += 5) {
+      if (gen !== checkGen || mode !== "remote") return;
+      var batch = pending.slice(i, i + 5);
+      batch.forEach(function (c) { c.portStatus = "checking"; });
+      drawList();
+      try {
+        var d = await api("/api/remote-router/admin/check-ports", { method: "POST",
+          signal: window.AbortSignal?.timeout?.(8000),
+          body: JSON.stringify({ ids: batch.map(function (c) { return c.id; }), force: !!force }) });
+        if (gen !== checkGen || mode !== "remote") return;
+        var byId = {}; (d.results || []).forEach(function (r) { byId[r.id] = r; });
+        batch.forEach(function (c) { var r = byId[c.id]; if (r) Object.assign(c, r); else c.portStatus = "unknown"; });
+      } catch (e) {
+        batch.forEach(function (c) { if (c.portStatus === "checking") c.portStatus = "unknown"; });
+      } finally {
+        batch.forEach(function (c) { if (c.portStatus === "checking") c.portStatus = "unknown"; });
+        if (gen === checkGen && mode === "remote") drawList();
+      }
+    }
+  }
+  async function loadOnline(page, repeat, force) {
+    if (mode !== "remote" || loading) return;
+    clearTimeout(pollTimer);
+    if (!repeat) attempts = 0;
+    loading = true;
+    refresh.disabled = true;
+    try {
+      var d = await api("/api/remote-router/admin/online?page=" + (page || onlinePage));
+      if (mode !== "remote") return;
+      onlinePage = d.page || 1;
+      currentList = d;
+      drawList();
+      success(updated, "Updated " + new Date().toLocaleTimeString());
+      autoCheck(force);
+    } catch (e) {
+      updated.className = "small text-danger";
+      updated.textContent = "Update failed. " + e.message;
+    } finally {
+      loading = false;
+      refresh.disabled = false;
+      if (mode !== "remote") refreshMode();
+    }
+  }
+
+  function refreshMode() {
+    if (mode === "app") loadSessions();
+    else loadOnline();
+  }
+  function switchMode() {
+    mode = new URLSearchParams(location.search).get("mode") === "app" ? "app" : "remote";
+    seq++; checkGen++;
+    clearTimeout(timer);
+    clearTimeout(pollTimer);
+    input.value = "";
+    results.classList.add("d-none");
+    selected.replaceChildren();
+    document.getElementById("mcrDirect").textContent = "";
+    codePanel.hidden = mode !== "app";
+    renderMode();
+    document.querySelectorAll('#sidebar a[href^="/admin/manage-customer-router?"]').forEach(function (link) {
+      var active = link.search === "?mode=" + mode;
+      link.classList.toggle("active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    retries = nextPoll = 0;
+    refreshMode();
+  }
+  document.addEventListener("click", function (event) {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    var link = event.target.closest('#sidebar a[href^="/admin/manage-customer-router?mode="]');
+    if (!link) return;
+    event.preventDefault();
+    if (location.search !== link.search) {
+      history.pushState(null, "", link.href);
+      switchMode();
+    }
+    if (window.innerWidth <= 768 && document.getElementById("sidebar").classList.contains("show")) window.toggleSidebar();
+  });
+  document.querySelectorAll("[data-mcr-mode]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      if (mode === button.dataset.mcrMode) return;
+      history.pushState(null, "", "?mode=" + button.dataset.mcrMode);
+      switchMode();
+    });
+  });
+  window.addEventListener?.("popstate", switchMode);
+  refresh.addEventListener("click", function () { loadOnline(null, false, true); });
+  renderMode();
+  refreshMode();
+  setInterval(function () {
+    if (mode === "app" && !document.hidden && Date.now() >= nextPoll) refreshMode();
+  }, 1000);
 })();

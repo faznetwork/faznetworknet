@@ -50,6 +50,9 @@ exports.accessRouter = async (req, res) => {
       customerId: customerKeyOf(req),
       mikrotik
     });
+    service.rememberAccess(tenantIdOf(req), target.customer.id, target.liveIp, {
+      portStatus: 'open', detectedPort: target.port, detectedProtocol: target.protocol
+    });
     if (target.detected) {
       await audit(req, {
         action: "ROUTER_REMOTE_PORT_DETECTED",
@@ -70,7 +73,12 @@ exports.accessRouter = async (req, res) => {
       method: target.method,
       detected: target.detected
     });
-  } catch (error) { return sendError(res, error); }
+  } catch (error) {
+    if (error.code === 'ROUTER_REMOTE_NO_PORT' && error.customerId && error.liveIp) {
+      service.rememberAccess(tenantIdOf(req), error.customerId, error.liveIp, { portStatus: 'closed' });
+    }
+    return sendError(res, error);
+  }
 };
 
 exports.updateSettings = async (req, res) => {

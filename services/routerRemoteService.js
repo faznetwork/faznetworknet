@@ -361,6 +361,7 @@ async function resolveAccessTarget({ query, tenantId, customerId, mikrotik, prob
       + "Enable remote management on the customer router, then try again.",
       409, "ROUTER_REMOTE_NO_PORT");
     error.liveIp = ip;
+    error.customerId = state.customer.id;
     throw error;
   }
   // Cache in dedicated detected columns; a manual port is never overwritten.
@@ -524,7 +525,31 @@ async function cleanupExpiredForTenant({ query, tenantId, mikrotik, now = new Da
   return { checked: (result.rows || []).length, removed, failed };
 }
 
+// Passive observations from explicit, authenticated access requests only.
+const observations = new Map();
+const observationKey = (tenant, customer, ip) => JSON.stringify([String(tenant), String(customer), ip]);
+function rememberAccess(tenant, customer, ip, result) {
+  const key = observationKey(tenant, customer, ip);
+  observations.delete(key);
+  if (observations.size >= 4096) observations.delete(observations.keys().next().value);
+  observations.set(key, { ...result, checkedAt: Date.now() });
+}
+function observedAccess(tenant, customer, ip) {
+  const key = observationKey(tenant, customer, ip);
+  const result = observations.get(key);
+  if (result && Date.now() - result.checkedAt < 180000) return result;
+  observations.delete(key);
+  return { portStatus: 'unknown', checkedAt: null };
+}
+function forgetAccess(tenant, customer) {
+  for (const key of observations.keys()) {
+    const [t, c] = JSON.parse(key);
+    if (t === String(tenant) && c === String(customer)) observations.delete(key);
+  }
+}
+
 module.exports = {
+  rememberAccess, observedAccess, forgetAccess,
   COMMENT_PREFIX,
   DEFAULT_REMOTE_PORT,
   MIN_TTL_MINUTES,
