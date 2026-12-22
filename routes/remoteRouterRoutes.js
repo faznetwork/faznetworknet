@@ -29,6 +29,26 @@ const adminOnly = requireRole(['super_admin', 'tenant_admin', 'admin']);
 const { requestTenantId: tenantOf } = require('../utils/customerIdentity');
 const fail = (res, e) => res.status(e.status || 500).json({ success: false, message: e.message });
 
+function paging(req, fallback) {
+  const positive = (value, otherwise) => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : otherwise;
+  };
+  const page = positive(req.query?.page, 1);
+  const limit = Math.min(100, positive(req.query?.limit, fallback));
+  return { page, limit, offset: (page - 1) * limit };
+}
+function pageResult(rows, { page, limit, offset }, field) {
+  return { success: true, page, limit, total: rows.length, hasMore: offset + limit < rows.length,
+    [field]: rows.slice(offset, offset + limit) };
+}
+function currentSession(row) {
+  if (!row) return null;
+  const until = row.status === 'active' ? row.expires_at : row.pair_expires_at;
+  return ['active', 'pending'].includes(row.status) && new Date(until).getTime() <= Date.now()
+    ? { ...row, status: 'expired' } : row;
+}
+
 // Customer pairing is always restricted to the current tenant, including super-admins.
 async function resolveReqCustomer(req) {
   return svc.resolveCustomer({ tenantId: tenantOf(req), customerKey: req.params.id });
@@ -46,16 +66,15 @@ router.get('/customers/:id/remote-app-code/status', adminOnly, async (req, res) 
   try {
     const cust = await resolveReqCustomer(req);
     if (!cust) return res.status(404).json({ success: false, message: 'Customer not found' });
-    await svc.cleanupExpired({tenantId:tenantOf(req)});
     const db = require('../db');
     const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
       FROM remote_router_sessions WHERE tenant_id=$1 AND customer_id=$2 ORDER BY id DESC LIMIT 1`, [tenantOf(req), cust.id]);
-    const s = r.rows[0] || null;
+    const s = currentSession(r.rows[0]);
     // sessionToken for Open Router is only exposed via a signed short path:
     // we return the proxy path using the stored hash lookup token the admin
     // received at creation is not kept, so status returns session id and the
     // UI opens /remote-router/session/:id which resolves server-side.
-    res.json({ success: true, session: s, connected: Boolean(s && svc.tunnels.get(s.id)?.socket),
+    res.json({ success: true, session: s, connected: Boolean(s && s.status === 'active' && svc.tunnels.get(s.id)?.socket),
       openPath: s && s.status === 'active' ? `/remote-router/session/${s.id}/` : null });
   } catch (e) { fail(res, e); }
 });
@@ -78,11 +97,12 @@ router.post('/customers/:id/remote-app-code/stop', adminOnly, async (req, res) =
 router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
   try {
     const q = String(req.query.q || '').trim().slice(0, 80);
-    if (q.length < 2) return res.json({ success: true, customers: [] });
+    const pagingInfo = paging(req, 15);
+    if (q.length < 2) return res.json(pageResult([], pagingInfo, 'customers'));
     const db = require('../db');
     const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
-    const r = await db.query(
-      `SELECT c.id, c.username, c.full_name, c.phone, c.package_name, c.profile,
+    const search = offset => db.query(
+      `SELECT COUNT(*) OVER() AS matches, c.id, c.username, c.full_name, c.phone, c.package_name, c.profile,
               c.onu_mac, c.status, c.router_remote_port, c.router_remote_protocol,
               c.router_remote_detected_port, c.router_remote_detected_protocol,
               ls.address AS live_ip, ls.received_at
@@ -95,10 +115,14 @@ router.get('/remote-router/admin/search', adminOnly, async (req, res) => {
         WHERE c.tenant_id=$1 AND (
               c.username ILIKE $2 OR c.full_name ILIKE $2 OR c.phone ILIKE $2
               OR COALESCE(c.onu_mac,'') ILIKE $2 OR COALESCE(ls.address,'') ILIKE $2)
-        ORDER BY (LOWER(c.username)=LOWER($3)) DESC, c.username ASC
-        LIMIT 15`, [tenantOf(req), like, q]);
+        ORDER BY (LOWER(c.username)=LOWER($3)) DESC, c.username ASC, c.id
+        LIMIT $4 OFFSET $5`, [tenantOf(req), like, q, pagingInfo.limit, offset]);
+    const r = await search(pagingInfo.offset);
+    const first = r.rows[0] || (pagingInfo.offset && (await search(0)).rows[0]);
+    const total = Number(first?.matches ?? r.rows.length);
     const snapshot = proberSnapshot();
-    res.json({ success: true, customers: r.rows.map((c) => customerOut(c, snapshot)) });
+    res.json({ success: true, total, page: pagingInfo.page, limit: pagingInfo.limit,
+      hasMore: pagingInfo.offset + pagingInfo.limit < total, customers: r.rows.map((c) => customerOut(c, snapshot)) });
   } catch (e) { fail(res, e); }
 });
 
@@ -124,14 +148,13 @@ router.get('/remote-router/admin/online', adminOnly, async (req, res) => {
         WHERE c.tenant_id=$1 AND (
               LOWER(c.username) = ANY($2::text[])
               OR ls.received_at > NOW() - INTERVAL '3 minutes')
-        ORDER BY c.username ASC LIMIT 100`, [tenantOf(req), proberUsers]);
+        ORDER BY c.username ASC, c.id`, [tenantOf(req), proberUsers]);
     const routers = r.rows.map((c) => customerOut(c, snapshot)).filter((c) => c.online);
-    res.json({ success: true, routers });
+    res.json(pageResult(routers, paging(req, 100), 'routers'));
   } catch (e) { fail(res, e); }
 });
 router.get('/remote-router/admin/sessions', adminOnly, async (req, res) => {
   try {
-    await svc.cleanupExpired();
     const db = require('../db');
     const r = await db.query(
       `SELECT s.id, s.customer_id, s.status, s.gateway_ip, s.wifi_ssid, s.device_name,
@@ -139,9 +162,11 @@ router.get('/remote-router/admin/sessions', adminOnly, async (req, res) => {
          FROM remote_router_sessions s
          LEFT JOIN customers c ON c.id=s.customer_id AND c.tenant_id=s.tenant_id
         WHERE s.tenant_id=$1 AND s.status IN ('pending','active')
-        ORDER BY s.id DESC LIMIT 30`, [tenantOf(req)]);
-    res.json({ success: true, sessions: r.rows.map((s) => ({ ...s,
-      connected: Boolean(svc.tunnels.get(s.id)?.socket),
+          AND CASE WHEN s.status='active' THEN s.expires_at ELSE s.pair_expires_at END > NOW()
+        ORDER BY s.id DESC`, [tenantOf(req)]);
+    const result = pageResult(r.rows, paging(req, 30), 'sessions');
+    res.json({ ...result, sessions: result.sessions.map((s) => ({ ...s,
+      connected: Boolean(s.status === 'active' && svc.tunnels.get(s.id)?.socket),
       openPath: s.status === 'active' ? `/remote-router/session/${s.id}/` : null })) });
   } catch (e) { fail(res, e); }
 });
@@ -159,14 +184,13 @@ router.get('/remote-router/admin/code/:sessionId/status', adminOnly, async (req,
   try {
     const sid = Number(req.params.sessionId);
     if (!Number.isSafeInteger(sid) || sid < 1) return res.status(400).json({ success: false, message: 'Invalid session ID' });
-    await svc.cleanupExpired();
     const db = require('../db');
     const r = await db.query(`SELECT id,customer_id,code_6digit,status,gateway_ip,wifi_ssid,device_name,expires_at,pair_expires_at,session_token IS NOT NULL AS has_token
       FROM remote_router_sessions WHERE tenant_id=$1 AND id=$2 LIMIT 1`, [tenantOf(req), sid]);
-    const s = r.rows[0] || null;
+    const s = currentSession(r.rows[0]);
     if (!s) return res.status(404).json({ success: false, message: 'Session not found' });
     res.json({ success: true, session: s, code: s.code_6digit, code_6digit: s.code_6digit,
-      connected: Boolean(svc.tunnels.get(s.id)?.socket),
+      connected: Boolean(s.status === 'active' && svc.tunnels.get(s.id)?.socket),
       openPath: s.status === 'active' ? `/remote-router/session/${s.id}/` : null });
   } catch (e) { fail(res, e); }
 });

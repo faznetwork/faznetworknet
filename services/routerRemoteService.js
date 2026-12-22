@@ -14,9 +14,9 @@ const COMMENT_PREFIX = "faz-temp-forward:";
 const MIN_TTL_MINUTES = 15;
 const MAX_TTL_MINUTES = 30;
 const DEFAULT_REMOTE_PORT = 8080; // legacy export only; never assumed anymore
-const CANDIDATE_PORTS = [80, 8080, 8888, 8081, 8000, 443, 8443, 88];
+const CANDIDATE_PORTS = [80, 8080, 8888, 8081, 8000, 443, 8443, 88, 9000];
 const SESSION_FRESH_MS = 3 * 60 * 1000;
-const PROBE_TIMEOUT_MS = 700;
+const PROBE_TIMEOUT_MS = 1500;
 
 function protocolForPort(port) {
   return [443, 8443].includes(Number(port)) ? "https" : "http";
@@ -161,38 +161,58 @@ function defaultProberSnapshot() {
   }
 }
 
-// One port probe from this server: HTTP HEAD for http ports, TLS handshake
-// for https ports. Resolves true only when a web UI actually answers.
-function probePort(ip, port, { timeoutMs = PROBE_TIMEOUT_MS, protocol } = {}) {
-  const proto = protocol || protocolForPort(port);
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (value) => { if (!done) { done = true; try { socket.destroy(); } catch (_) {} resolve(value); } };
-    const socket = proto === "https"
-      ? tls.connect({ host: ip, port, servername: ip, rejectUnauthorized: false, timeout: timeoutMs })
-      : net.connect({ host: ip, port, timeout: timeoutMs });
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-    if (proto === "https") {
-      socket.once("secureConnect", () => finish(true));
-    } else {
+// Some customer firmware accepts GET but drops HEAD. Never download the page.
+async function probePort(ip, port, { timeoutMs = PROBE_TIMEOUT_MS, protocol, onTimeout } = {}) {
+  const secure = (protocol || protocolForPort(port)) === "https";
+  function attempt(method) {
+    return new Promise(resolve => {
+      const socket = secure
+        ? tls.connect({ host: ip, port, rejectUnauthorized: false })
+        : net.connect({ host: ip, port });
+      let connected = false;
+      let done = false;
+      function finish(result) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        socket.destroy();
+        resolve(result);
+      }
+      const dropped = () => finish(connected && method === "HEAD" ? "retry" : false);
+      const timer = setTimeout(() => { onTimeout?.(); dropped(); }, timeoutMs);
+      socket.once("error", dropped);
+      socket.once("close", dropped);
+      if (secure) {
+        socket.once("secureConnect", () => finish(true));
+        return;
+      }
       socket.once("connect", () => {
-        socket.write(`HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n`);
+        connected = true;
+        const host = Number(port) === 80 ? ip : ip + ":" + port;
+        socket.write(method + " / HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
       });
-      socket.once("data", (chunk) => finish(/^HTTP\//.test(String(chunk))));
-      socket.once("close", () => finish(false));
-    }
-  });
+      let line = "";
+      socket.on("data", chunk => {
+        line += chunk.toString("latin1", 0, Math.min(chunk.length, 512 - line.length));
+        if (!line.includes("\n") && line.length < 512) return;
+        const status = Number(/^HTTP\/\d(?:\.\d)?\s+(\d{3})\b/i.exec(line)?.[1]);
+        if (method === "HEAD" && (!status || (status >= 400 && status !== 401))) finish("retry");
+        else finish(status >= 100 && status < 600);
+      });
+    });
+  }
+  const result = await attempt("HEAD");
+  return result === "retry" ? attempt("GET") : result;
 }
 
 // Auto-detect: parallel local probe first (fast on LAN/VPN), then serial
 // MikroTik /tool/fetch fallback (cloud, where private IPs are unroutable
 // from Node). Highest-priority candidate that answers wins locally.
-async function detectRemotePort({ ip, ports = CANDIDATE_PORTS, probeFn, mikrotik, timeoutMs = PROBE_TIMEOUT_MS }) {
+async function detectRemotePort({ ip, ports = CANDIDATE_PORTS, probeFn, mikrotik, onTimeout, timeoutMs = PROBE_TIMEOUT_MS }) {
   const probe = typeof probeFn === "function" ? probeFn : probePort;
   const candidates = [...new Set((ports || []).map(Number).filter((p) => p >= 1 && p <= 65535))];
   const results = await Promise.all(candidates.map(async (port) => {
-    try { return await probe(ip, port, { timeoutMs, protocol: protocolForPort(port) }); }
+    try { return await probe(ip, port, { timeoutMs, onTimeout, protocol: protocolForPort(port) }); }
     catch (_) { return false; }
   }));
   const localIndex = results.findIndex(Boolean);
@@ -203,7 +223,7 @@ async function detectRemotePort({ ip, ports = CANDIDATE_PORTS, probeFn, mikrotik
   if (mikrotik && typeof mikrotik.probeHttpViaFetch === "function") {
     for (const port of candidates) {
       try {
-        const ok = await mikrotik.probeHttpViaFetch({ ip, port, protocol: protocolForPort(port), timeoutMs });
+        const ok = await mikrotik.probeHttpViaFetch({ ip, port, onTimeout, protocol: protocolForPort(port), timeoutMs });
         if (ok) return { port, protocol: protocolForPort(port), method: "mikrotik-fetch" };
       } catch (_) { /* try next candidate */ }
     }
@@ -211,14 +231,14 @@ async function detectRemotePort({ ip, ports = CANDIDATE_PORTS, probeFn, mikrotik
   return null;
 }
 
-async function probeOnePort({ ip, port, protocol, probeFn, mikrotik, timeoutMs = PROBE_TIMEOUT_MS }) {
+async function probeOnePort({ ip, port, protocol, probeFn, mikrotik, onTimeout, timeoutMs = PROBE_TIMEOUT_MS }) {
   const probe = typeof probeFn === "function" ? probeFn : probePort;
   try {
-    if (await probe(ip, port, { timeoutMs, protocol })) return "local";
+    if (await probe(ip, port, { timeoutMs, onTimeout, protocol })) return "local";
   } catch (_) {}
   if (mikrotik && typeof mikrotik.probeHttpViaFetch === "function") {
     try {
-      if (await mikrotik.probeHttpViaFetch({ ip, port, protocol, timeoutMs })) return "mikrotik-fetch";
+      if (await mikrotik.probeHttpViaFetch({ ip, port, onTimeout, protocol, timeoutMs })) return "mikrotik-fetch";
     } catch (_) {}
   }
   return null;
@@ -343,10 +363,12 @@ async function resolveAccessTarget({ query, tenantId, customerId, mikrotik, prob
     throw fail("Customer is offline, so there is no live PPPoE IP to open.", 409, "CUSTOMER_OFFLINE");
   }
   const ip = state.liveIp;
+  let timedOut = false;
+  const onTimeout = () => { timedOut = true; };
   const knownPort = state.customer.effectiveRemotePort;
   const knownProtocol = state.customer.routerRemoteProtocol;
   if (knownPort) {
-    const method = await probeOnePort({ ip, port: knownPort, protocol: knownProtocol, probeFn, mikrotik, timeoutMs });
+    const method = await probeOnePort({ ip, port: knownPort, protocol: knownProtocol, probeFn, mikrotik, onTimeout, timeoutMs });
     if (method) {
       return { ...state, port: knownPort, protocol: knownProtocol,
         portSource: state.customer.portSource, method, detected: false,
@@ -354,12 +376,14 @@ async function resolveAccessTarget({ query, tenantId, customerId, mikrotik, prob
     }
   }
   const remaining = CANDIDATE_PORTS.filter((port) => port !== knownPort);
-  const found = await detectRemotePort({ ip, ports: remaining, probeFn, mikrotik, timeoutMs });
+  const found = await detectRemotePort({ ip, ports: remaining, probeFn, mikrotik, onTimeout, timeoutMs });
   if (!found) {
     const error = fail(
-      `Customer is online at ${ip}, but Remote Web Management is not responding on common ports. `
-      + "Enable remote management on the customer router, then try again.",
+      "Customer is online at " + ip + ", but Remote Web Management is not responding. " +
+      (timedOut ? "Probe timed out. Check reachability and try again."
+        : "WAN Remote Management may be disabled."),
       409, "ROUTER_REMOTE_NO_PORT");
+    error.diagnostic = timedOut ? "probe_timeout" : "no_open_mgmt_port";
     error.liveIp = ip;
     throw error;
   }

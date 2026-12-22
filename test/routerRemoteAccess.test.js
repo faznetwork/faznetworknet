@@ -268,7 +268,7 @@ test("live IP: prober wins over stale DB row; DB fallback needs <=3 min", async 
 });
 
 test("auto-detect: priority order, https mapping, cache write, manual wins", async () => {
-  assert.deepEqual(svc.CANDIDATE_PORTS, [80, 8080, 8888, 8081, 8000, 443, 8443, 88]);
+  assert.deepEqual(svc.CANDIDATE_PORTS, [80, 8080, 8888, 8081, 8000, 443, 8443, 88, 9000]);
   assert.equal(svc.protocolForPort(443), "https");
   assert.equal(svc.protocolForPort(8443), "https");
   assert.equal(svc.protocolForPort(8080), "http");

@@ -25,6 +25,7 @@ function sendError(res, error) {
   if (status >= 500) console.error("[RouterRemote]", error?.message || error);
   return res.status(status).json({
     success: false,
+    diagnostic: error?.diagnostic,
     code: error?.code || "ROUTER_REMOTE_ERROR",
     liveIp: error?.liveIp || null,
     message: status >= 500 ? "Router remote access request failed." : error.message
@@ -63,6 +64,8 @@ exports.accessRouter = async (req, res) => {
       online: true,
       liveIp: target.liveIp,
       liveIpSource: target.liveIpSource,
+      diagnostic: "detected_direct_url",
+      host: target.liveIp,
       directUrl: target.directUrl,
       port: target.port,
       protocol: target.protocol,
