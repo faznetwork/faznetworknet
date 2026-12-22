@@ -420,7 +420,7 @@
   function exportCsv() {
     const q=($("#freshHotspotSearch")?.value||"").trim().toLowerCase();
     const filtered=users.filter(u=>stateOf(u)!=="expired"&&(selectedFilter==="all"||selectedFilter==="online"&&stateOf(u)==="online"||selectedFilter==="active"&&isValidPackage(u)||selectedFilter==="offline"&&stateOf(u)==="offline"&&isValidPackage(u))&&[u.username,u.customer_name,u.phone,u.mac_address,u.macAddress,u.profile,u.ip,u.address].some(v=>String(v||"").toLowerCase().includes(q)));
-    const safe=v=>{let s=String(v??"");if(/^[\t\r\n ]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+    const safe=v=>{let s=String(v??"");if(/^(?:[\t\r]|[\t\r\n ]*[=+@-])/.test(s)&&!/^-\d+(?:\.\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
     const columns=["Name","Username","Phone","MAC","Package","Status","IP","Expiration"];
     const data=filtered.map(u=>[u.customer_name||u.name,u.username,u.phone,u.mac_address||u.macAddress,packageLabel(u),statusLabel(u),u.ip||u.address,expiryLabel(u.expires_at)]);
     const csv="\uFEFF"+[columns,...data].map(row=>row.map(safe).join(",")).join("\r\n");

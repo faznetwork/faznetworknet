@@ -37,6 +37,10 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
       throw new Error("Unexpected database query: "+sql);
     };
     db.withTransaction=async callback=>callback({query:async(sql,params=[])=>{
+    if(sql.startsWith("SELECT id FROM hotspot_vouchers WHERE id=$1 AND tenant_id"))return {rows:[{id:params[0]}]};
+    if(sql.includes("INSERT INTO gl_journal_entries"))return {rows:[{id:999}]};
+    if(sql.includes("INSERT INTO gl_journal_lines"))return {rowCount:1};
+    if(sql.includes("gl_accounts")||sql.includes("gl_closed_periods")||sql.includes("FROM gl_journal_entries"))return {rows:[]};
       if(sql.startsWith("INSERT INTO hotspot_vouchers")) {
         insertSql=sql;insertParams=params;
         return {rows:[{id:501,username:params[0],password:params[1],profile:params[2],validity:params[3],price:params[4],status:"unused",created_at:generatedAt,batch_id:params[7]}]};
@@ -65,7 +69,7 @@ test("Admin creates exactly one unused voucher and never provisions a direct Rou
     dispatcher.dispatchNotification=payload=>{smsPayload=payload;return {accepted:true,task:Promise.resolve({success:true})};};
 
     const res=responseRecorder();
-    await hotspotController.createUser({body:{phone:"01712345678",profile_id:"pkg-1-hour",customer_name:"New Customer"}},res);
+    await require("../services/tenantContext").runWithTenant(1,()=>hotspotController.createUser({body:{phone:"01712345678",profile_id:"pkg-1-hour",customer_name:"New Customer"}},res));
 
     assert.equal(res.statusCode,201,JSON.stringify(res.body));
     assert.equal(res.body.success,true);

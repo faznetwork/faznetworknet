@@ -16,6 +16,8 @@ function normalizeProfileValidity(value, unit) {
     if (!Number.isSafeInteger(bytes)) throw new Error("GB quota is too large.");
     return { value: n, unit: u, validity: "", validityLabel: n + " GB", limitBytesTotal: bytes };
   }
+  // RouterOS packages use fixed elapsed time: one month means 30 days,
+  // independent of calendar length or the day of first login.
   if (u === "months") return { value: n, unit: u, validity: String(n * 30) + "d", validityLabel: n + " Month" + (n === 1 ? "" : "s"), limitBytesTotal: 0 };
   const suffix = { minutes: "m", hours: "h", days: "d" }[u];
   const singular = { minutes: "Minute", hours: "Hour", days: "Day", months: "Month" }[u];

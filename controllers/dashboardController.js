@@ -199,11 +199,12 @@ exports.hotspotOverview=async(req,res)=>{
         ? db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT s.matched_username,s.profile,s.amount,s.channel,s.trx_id,s.created_at FROM sales s CROSS JOIN clock c WHERE "+periodSql[filter]+" ORDER BY s.created_at DESC,s.transaction_id DESC LIMIT 200")
         : db.query("WITH sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT matched_username,profile,amount,channel,trx_id,created_at FROM sales ORDER BY created_at DESC,transaction_id DESC LIMIT 8"),
       safe(()=>mikrotik.getHotspotUsers(),[]),
-      safe(()=>mikrotik.getActiveHotspotSessions(),[])
+      safe(()=>mikrotik.getActiveHotspotSessions(),null)
     ]);
     const totals=totalsResult.rows?.[0]||{};
     const voucherUsers=countsResult.rows||[];
-    const activeSessions=Array.isArray(activeSessionsResult)?activeSessionsResult:[];
+    const routerAvailable=Array.isArray(activeSessionsResult);
+    const activeSessions=routerAvailable?activeSessionsResult:[];
     const now=Date.now();
     const activeSubscribers=new Set();
     const expiredNames=new Set();
@@ -226,11 +227,12 @@ exports.hotspotOverview=async(req,res)=>{
     return res.json({
       success:true,
       generatedAt:new Date().toISOString(),
+      routerAvailable,
       counts:{
         totalUsers:activeSubscribers.size,
         activeSubscribers:activeSubscribers.size,
-        activeUsers:activeNames.size,
-        onlineNow:activeNames.size,
+        activeUsers:routerAvailable?activeNames.size:null,
+        onlineNow:routerAvailable?activeNames.size:null,
         unusedVouchers,
         expiredUsers:expiredNames.size
       },

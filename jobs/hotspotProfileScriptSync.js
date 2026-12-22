@@ -62,12 +62,13 @@ function validityForProfile(profile, metadata) {
  */
 async function syncHotspotProfileScriptsForTenant(deps = {}) {
   const database = deps.db || db;
-  const router = deps.mikrotikService || mikrotikService;
+  const router = deps.mikrotikService || await mikrotikService.getMikroTikService(deps.routerId);
   const logger = deps.logger || console;
   const timeouts = deps.timeouts;
   const settings = await database.query("SELECT value FROM app_settings WHERE key='hotspot_profile_metadata' LIMIT 1");
   const metadata = parseMetadata(settings.rows?.[0]?.value);
   const profiles = await router.getHotspotProfiles(timeouts);
+  const expected = new Map();
   let checked = 0, updated = 0, skipped = 0, unchanged = 0, ineligible = 0, failed = 0;
 
   for (const profile of profiles || []) {
@@ -100,28 +101,16 @@ async function syncHotspotProfileScriptsForTenant(deps = {}) {
       const nextScript = onLogin + (customHook
         ? '; :local fazCustomHookMarker "' + CUSTOM_HOOK_MARKER + '"; ' + customHook
         : "");
+      expected.set(name, nextScript);
       if (nextScript === oldLogin) { skipped++; unchanged++; continue; }
-      await router.updateHotspotProfile({ name, onLogin: nextScript }, timeouts);
+      const patch = { name, onLogin: nextScript };
+      // The router adapter defaults omitted shared-users to one.
+      if (profile.sharedUsers && String(profile.sharedUsers) !== "1") patch.sharedUsers = profile.sharedUsers;
+      await router.updateHotspotProfile(patch, timeouts);
       updated++;
     } catch (error) {
       failed++;
       logger.warn("[HOTSPOT PROFILE SYNC] Could not normalize " + name + ": " + (error?.message || error));
-    }
-  }
-
-  // Remove all legacy per-user expiry schedulers; PostgreSQL is the expiry authority.
-  const schedulerCleanup = { checked: 0, removed: 0, failed: 0 };
-  if (typeof router.cleanupHotspotExpirationSchedulers === "function") {
-    try {
-      const cleanup = await router.cleanupHotspotExpirationSchedulers(timeouts);
-      schedulerCleanup.checked = Number(cleanup?.checked) || 0;
-      schedulerCleanup.removed = Number(cleanup?.removed) || 0;
-      schedulerCleanup.failed = Number(cleanup?.failed) || 0;
-      failed += schedulerCleanup.failed;
-    } catch (error) {
-      schedulerCleanup.failed++;
-      failed++;
-      logger.warn("[HOTSPOT SCHEDULER CLEANUP] Could not remove legacy expiry schedulers:", error?.message || error);
     }
   }
 
@@ -153,6 +142,33 @@ async function syncHotspotProfileScriptsForTenant(deps = {}) {
   }
   logger.log("[HOTSPOT SERVER AUTH SYNC] Completed.", authResult);
 
+  // Only retire legacy timers after readback on the same router.
+  const schedulerCleanup = { checked: 0, removed: 0, failed: 0 };
+  if (typeof router.cleanupHotspotExpirationSchedulers === "function") {
+    try {
+      if (failed || !expected.size || profiles.some(p => !p?.name)) {
+        throw new Error("Profile migration incomplete; preserving legacy schedulers");
+      }
+      const observed = await router.getHotspotProfiles(timeouts);
+      if (observed.length !== profiles.length || observed.some(p => !profiles.some(old => old.name === p.name))) {
+        throw new Error("Profile inventory changed during verification");
+      }
+      const scripts = new Map(observed.map(p => [p.name, p.raw?.["on-login"]]));
+      for (const [name, script] of expected) {
+        if (scripts.get(name) !== script) throw new Error("Profile verification failed: " + name);
+      }
+      const cleanup = await router.cleanupHotspotExpirationSchedulers(timeouts);
+      schedulerCleanup.checked = Number(cleanup?.checked) || 0;
+      schedulerCleanup.removed = Number(cleanup?.removed) || 0;
+      schedulerCleanup.failed = Number(cleanup?.failed) || 0;
+      failed += schedulerCleanup.failed;
+    } catch (error) {
+      schedulerCleanup.failed++;
+      failed++;
+      logger.warn("[HOTSPOT SCHEDULER CLEANUP] Could not remove legacy expiry schedulers:", error?.message || error);
+    }
+  }
+
   const result = { checked, updated, skipped, unchanged, ineligible, failed, serverAuth: authResult, schedulerCleanup };
   logger.log("[HOTSPOT PROFILE SYNC] Completed.", result);
   return result;
@@ -171,9 +187,17 @@ async function syncHotspotProfileScripts(deps = {}) {
   await tenantContext.forEachActiveTenant(async () => {
     totals.tenants += 1;
     try {
-      const result = await syncHotspotProfileScriptsForTenant(deps);
-      for (const key of ["checked", "updated", "skipped", "unchanged", "ineligible", "failed"]) {
-        totals[key] += Number(result?.[key] || 0);
+      const { rows } = await db.query("SELECT id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id");
+      for (const {id} of rows) {
+        try {
+          const result = await syncHotspotProfileScriptsForTenant({...deps, routerId:id});
+          for (const key of ["checked","updated","skipped","unchanged","ineligible","failed"]) {
+            totals[key] += Number(result[key] || 0);
+          }
+        } catch (error) {
+          totals.failed++;
+          (deps.logger || console).warn("[HOTSPOT PROFILE SYNC] Router migration pending",id,error.code);
+        }
       }
     } catch (error) {
       totals.failed += 1;

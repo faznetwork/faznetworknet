@@ -38,7 +38,8 @@ async function collectHotspotUsage() {
         return { skipped: true, reason: 'lock-held' };
       }
     } catch (lockErr) {
-      console.warn('[HOTSPOT USAGE] Lease unavailable (' + lockErr.message + '); sampling without it.');
+      console.error('[HOTSPOT USAGE] Lease unavailable. Sampling skipped.', lockErr.code || 'lease-error');
+      return { skipped: true, reason: 'lease-unavailable' };
     }
 
     const [vouchersRes, routerUsers, activeSessions] = await Promise.all([

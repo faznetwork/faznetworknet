@@ -17,4 +17,54 @@
 .hotspot-voucher-desktop-wrap th,.hotspot-voucher-desktop-wrap td{vertical-align:middle;white-space:nowrap}
 .hotspot-voucher-desktop-wrap td:first-child{white-space:normal;max-width:180px;overflow-wrap:anywhere}
 @media(max-width:767.98px){.hotspot-subnav{margin-left:-.2rem;margin-right:-.2rem;border-radius:10px}.hotspot-subnav .hotspot-subnav-link{font-size:.76rem;padding:.5rem .68rem}.hotspot-voucher-row1{grid-template-columns:minmax(0,1fr) minmax(0,.7fr) auto}.hotspot-voucher-card{padding:.62rem}.hotspot-voucher-actions .btn{min-height:34px}.hotspot-dynamic-view .card-custom-header{gap:.5rem}.hotspot-dynamic-view .card-body{padding:.7rem}}
+#dynamicPageContent .hotspot-dynamic-view .hotspot-voucher-desktop-wrap .table {
+  width:100%; min-width:0!important; table-layout:fixed;
+}
+.hotspot-voucher-desktop-wrap .table :is(th,td,.badge,.btn,strong,span) {
+  white-space:normal!important; overflow-wrap:anywhere;
+}
+.hotspot-voucher-desktop-wrap .table :is(th,td) {padding:.55rem .35rem;font-size:.8rem}
+.hotspot-voucher-desktop-wrap th:first-child {width:36px}
+.hotspot-voucher-desktop-wrap th:last-child {width:88px}
+@media(max-width:767.98px){
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) {
+    display:block; width:100%; min-width:0!important;
+  }
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) thead {display:none}
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) :is(tbody,tr) {
+    display:block; min-width:0; width:100%;
+  }
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) tr+tr {border-top:2px solid #dedcd7}
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) td {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    gap:4px; padding:7px 12px; white-space:normal!important; overflow-wrap:anywhere;
+  }
+  :is(#view-hotspot-dashboard .dashboard-activity-table,#dynamicPageContent .hs-sessions .table,#portalPackageRows .table) td::before {
+    font-size:.78rem;font-weight:600;
+  }
+  #view-hotspot-dashboard .dashboard-secondary-cell {width:100%;text-align:right}
+  #dashboardRecentCustomers td:not([colspan]):nth-child(1)::before {content:"Username"}
+  #dashboardRecentCustomers td:not([colspan]):nth-child(2)::before {content:"Phone"}
+  #dashboardRecentCustomers td:not([colspan]):nth-child(3)::before {content:"Profile"}
+  #dashboardRecentCustomers td:not([colspan]):nth-child(4)::before {content:"Status"}
+  #dashboardRecentRecharges td:not([colspan]):nth-child(1)::before {content:"User"}
+  #dashboardRecentRecharges td:not([colspan]):nth-child(2)::before {content:"Profile"}
+  #dashboardRecentRecharges td:not([colspan]):nth-child(3)::before {content:"Amount"}
+  #dashboardRecentRecharges td:not([colspan]):nth-child(4)::before {content:"Date"}
+  .hs-sessions td:not([colspan]):nth-child(1)::before {content:"#"}
+  .hs-sessions td:not([colspan]):nth-child(2)::before {content:"Username"}
+  .hs-sessions td:not([colspan]):nth-child(3)::before {content:"IP"}
+  .hs-sessions td:not([colspan]):nth-child(4)::before {content:"MAC"}
+  .hs-sessions td:not([colspan]):nth-child(5)::before {content:"Uptime"}
+  .hs-sessions td:not([colspan]):nth-child(6)::before {content:"Traffic"}
+  .hs-sessions td:not([colspan]):nth-child(7)::before {content:"Action"}
+}
+
+@media(max-width:767.98px){
+  #portalPackageRows td:nth-child(1)::before {content:"Profile"}
+  #portalPackageRows td:nth-child(2)::before {content:"Price"}
+  #portalPackageRows td:nth-child(3)::before {content:"Validity"}
+  #portalPackageRows td:nth-child(4)::before {content:"Show on Portal"}
+  #portalPackageRows .table td {white-space:normal!important}
+}
 <style id="all-customers-desktop-typography">

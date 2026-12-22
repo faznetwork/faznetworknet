@@ -169,29 +169,15 @@ async function listServerProfiles(req,res){
    routerSyncWarning="MikroTik router is currently unreachable. Showing saved panel server profiles.";
    console.warn("[Hotspot Server Profiles] Router unreachable; serving panel DB rows:",routerErr?.message||routerErr);
   }
-  if(routerAvailable&&routerProfiles.length){
-   for(const rp of routerProfiles){
-    const rpName=clean(rp.name,100);
-    if(!rpName||rpName.toLowerCase()==="default")continue;
-    try{
-     await upsertServerProfileDb(tenantId,rpName,{
-      hotspotAddress:rp.hotspotAddress||"",dnsName:rp.dnsName||"",htmlDirectory:rp.htmlDirectory||"",
-      htmlDirectoryOverride:rp.htmlDirectoryOverride||"",loginBy:rp.loginBy||"mac,http-pap,http-chap,cookie",
-      httpCookieLifetime:rp.httpCookieLifetime||"3d",httpProxy:rp.httpProxy||"",smtpServer:rp.smtpServer||"",
-      macAuthPassword:rp.macAuthPassword||"",sslCertificate:rp.sslCertificate||"none",
-      trialUptimeLimit:rp.trialUptimeLimit||"",trialUptimeReset:rp.trialUptimeReset||"",trialUserProfile:rp.trialUserProfile||"",
-      splitUserDomain:Boolean(rp.splitUserDomain),useRadius:Boolean(rp.useRadius),radiusAccounting:Boolean(rp.radiusAccounting),
-      radiusDefaultDomain:rp.radiusDefaultDomain||"",radiusLocationId:rp.radiusLocationId||"",radiusLocationName:rp.radiusLocationName||"",
-      radiusMacFormat:rp.radiusMacFormat||"",radiusInterimUpdate:rp.radiusInterimUpdate||"received",nasPortType:rp.nasPortType||"",
-      rateLimit:rp.rateLimit||""
-     },{routerId:rp.id||null,syncStatus:"synced"});
-    }catch(dbErr){
-     console.warn("[Hotspot Server Profiles] Could not merge live profile into DB:",rpName,dbErr?.message||dbErr);
-    }
-   }
-  }
   const dbRowsRes=await db.query("SELECT * FROM hotspot_server_profiles WHERE tenant_id=$1 AND LOWER(name)<>'default' ORDER BY id ASC",[tenantId]);
-  const profiles=(dbRowsRes.rows||[]).map(maskServerProfileRow);
+  // Merge the live snapshot in memory. Only explicit profile writes persist changes.
+  const byName=new Map((dbRowsRes.rows||[]).map(row=>[row.name.toLowerCase(),maskServerProfileRow(row)]));
+  for(const live of routerProfiles){
+   const key=live.name.toLowerCase(),saved=byName.get(key);
+   const profile=maskServerProfileRow({...live,id:saved?.id??live.id,routerId:live.id});
+   byName.set(key,profile);
+  }
+  const profiles=Array.from(byName.values());
   return res.set("Cache-Control","no-store").json({
    success:true,
    routerAvailable,
@@ -567,8 +553,7 @@ let hotspotListCache={expiresAt:0,users:null,activeUsers:[]},hotspotListRefresh=
 async function refreshHotspotListCache(){
  if(hotspotListRefresh)return hotspotListRefresh;
  hotspotListRefresh=(async()=>{
-  // Persist expiry state first so both this response and downstream cleanup observe the same lifecycle state.
-  await db.query("UPDATE hotspot_vouchers SET status='expired',cleanup_status=CASE WHEN LOWER(COALESCE(cleanup_status,'')) IN ('completed','not_required') THEN cleanup_status ELSE 'pending' END,expired_at=COALESCE(expired_at,expires_at,NOW()),updated_at=NOW() WHERE expires_at < NOW() AND LOWER(COALESCE(status,'')) NOT IN ('archived','expired','deleted')");
+  // Derive expiry for display only. The worker persists transitions.
   // PostgreSQL is the subscriber source of truth. RouterOS contributes live-session telemetry only.
   const ledgerPromise=db.query("SELECT id,username,password,status,comment,expires_at,first_login_at,validity,customer_name,phone,mac_address,server,transaction_id,profile,price,mac_lock,subscriber_type,activation_type,profile_id,created_at,updated_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted') ORDER BY id DESC");
   const sessionsPromise=mikrotikService.getActiveHotspotSessions().catch(error=>{console.warn("[Hotspot API] Active-session lookup unavailable; returning database records as offline:",error.message);return [];});
@@ -699,6 +684,7 @@ async function list(req,res){try{const filter=normalizeFilter(req.query.filter);
 async function active(req,res){
  try{
   const sessions=await mikrotikService.getActiveHotspotSessions();
+  if(!Array.isArray(sessions))throw new Error("Session list unavailable");
   const users=(Array.isArray(sessions)?sessions:[]).filter(s=>{
     const name=String(s?.username||"").trim().toLowerCase();
     return name&&name!=="default-trial";
@@ -1151,7 +1137,7 @@ async function dashboardMetrics(req,res){
   try{
     const tenantId=requireTenantId();
     const [activeSessions,counts,salesRows]=await Promise.all([
-      mikrotikService.getActiveHotspotSessions().catch(()=>[]),
+      mikrotikService.getActiveHotspotSessions().catch(()=>null),
       db.query(`SELECT
         COUNT(*) FILTER (WHERE status='unused' AND subscriber_type='scratch_voucher')::int AS unused_vouchers,
         COUNT(DISTINCT COALESCE(NULLIF(mac_address,''),username)) FILTER (WHERE status='active' AND (expires_at IS NULL OR expires_at>NOW()))::int AS active_subscribers,
@@ -1161,9 +1147,10 @@ async function dashboardMetrics(req,res){
         FROM hotspot_vouchers WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')`,[tenantId]),
       db.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(t.amount),0)::numeric(12,2) AS total_amount FROM transactions t WHERE t.tenant_id=$1 AND LOWER(t.status) IN ('processed','paid') AND (EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id AND v.tenant_id=$1)) AND t.created_at >= (((NOW() AT TIME ZONE 'Asia/Dhaka')::date)::timestamp AT TIME ZONE 'Asia/Dhaka')",[tenantId])
     ]);
-    const onlineNow=(Array.isArray(activeSessions)?activeSessions:[]).filter(x=>String(x?.username||x?.user||"").trim().toLowerCase()!=="default-trial").length;
+    const routerAvailable=Array.isArray(activeSessions);
+    const onlineNow=!routerAvailable?null:activeSessions.filter(x=>String(x?.username||x?.user||"").trim().toLowerCase()!=="default-trial").length;
     const c=counts.rows?.[0]||{};
-    return res.json({success:true,onlineNow,activeUsers:onlineNow,activeSubscribers:Number(c.active_subscribers||0),totalUsers:Number(c.active_subscribers||0),unusedVouchers:Number(c.unused_vouchers||0),expiredVouchers:Number(c.expired_vouchers||0),cleanupPending:Number(c.cleanup_pending||0),expiringWithinHour:Number(c.expiring_soon||0),vouchersSoldToday:Number(salesRows.rows?.[0]?.count||0),todayRevenue:Number(salesRows.rows?.[0]?.total_amount||0)});
+    return res.json({success:true,routerAvailable,offline:!routerAvailable,onlineNow,activeUsers:onlineNow,activeSubscribers:Number(c.active_subscribers||0),totalUsers:Number(c.active_subscribers||0),unusedVouchers:Number(c.unused_vouchers||0),expiredVouchers:Number(c.expired_vouchers||0),cleanupPending:Number(c.cleanup_pending||0),expiringWithinHour:Number(c.expiring_soon||0),vouchersSoldToday:Number(salesRows.rows?.[0]?.count||0),todayRevenue:Number(salesRows.rows?.[0]?.total_amount||0)});
   }catch(e){return errorResponse(res,e);}
 }
 async function voucherStats(req,res){
@@ -1177,13 +1164,26 @@ async function voucherStats(req,res){
   return res.json({success:true,totalVouchers:Number(row.total_vouchers||0),unusedVouchers:Number(row.unused_vouchers||0),usedVouchers:Number(row.used_vouchers||0),activeVouchers:Number(row.active_vouchers||0),expiredVouchers:Number(row.expired_vouchers||0),cleanupPending:Number(row.cleanup_pending||0)});
  }catch(e){return errorResponse(res,e);}
 }
+function hotspotPage(query={},max){
+ const positive=(n,d)=>Number.isSafeInteger(Number(n))&&Number(n)>0?Number(n):d;
+ const page=Math.min(positive(query.page,1),2147483647);
+ const limit=Math.min(positive(query.limit??query.pageSize,max),max);
+ return {page,limit,offset:(page-1)*limit};
+}
 async function voucherBatches(req,res){
  try{
-  const result=await db.query(
-   "SELECT batch_id,MIN(created_at) AS created_at,MAX(profile) AS profile,MAX(validity) AS validity,MAX(price) AS price,COUNT(*)::int AS total_count,COUNT(*) FILTER (WHERE status='unused')::int AS unused_count FROM hotspot_vouchers WHERE subscriber_type='scratch_voucher' AND batch_id IS NOT NULL AND status='unused' GROUP BY batch_id ORDER BY MIN(created_at) DESC LIMIT 200",
-   []
-  );
-  return res.json({success:true,batches:result.rows||[]});
+  const {page,limit,offset}=hotspotPage(req.query,200);
+  const result=await db.query(`WITH batches AS (
+    SELECT batch_id,MIN(created_at) AS created_at,MAX(profile) AS profile,MAX(validity) AS validity,
+           MAX(price) AS price,COUNT(*)::int AS total_count,COUNT(*) FILTER (WHERE status='unused')::int AS unused_count
+    FROM hotspot_vouchers WHERE tenant_id=$1 AND subscriber_type='scratch_voucher' AND batch_id IS NOT NULL
+    GROUP BY batch_id HAVING COUNT(*) FILTER (WHERE status='unused')>0
+   ) SELECT (SELECT COUNT(*)::int FROM batches) AS total,
+     COALESCE(json_agg(b ORDER BY b.created_at DESC,b.batch_id),'[]') AS batches
+     FROM (SELECT * FROM batches ORDER BY created_at DESC,batch_id LIMIT $2 OFFSET $3) b`,
+   [requireTenantId(),limit,offset]);
+  const {total,batches}=result.rows[0];
+  return res.json({success:true,batches,page,limit,total,totalPages:Math.ceil(total/limit)});
  }catch(e){return errorResponse(res,e);}
 }
 async function voucherBatch(req,res){
@@ -1256,12 +1256,17 @@ async function voucherSales(req,res){
    "UNION ALL SELECT a.transaction_id,a.channel,a.trx_id,a.sender_phone,a.amount,a.status,a.matched_username,a.created_at,COALESCE(a.voucher_count,0)::int AS voucher_count,(a.voucher_count IS NOT NULL) AS voucher_count_known,"+
    "COALESCE(a.subscriber_type,CASE a.sale_type WHEN 'online_mfs' THEN 'mfs' WHEN 'scratch_card' THEN 'scratch_voucher' WHEN 'manual' THEN 'admin_voucher' ELSE 'other' END) AS subscriber_type "+
    "FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id))";
+  const {page,limit,offset}=hotspotPage(req.query,500);
+  const defaultPage=limit===500 && offset===0;
+  const order=defaultPage ? " ORDER BY created_at DESC,transaction_id DESC LIMIT 500"
+    : " ORDER BY created_at DESC,transaction_id DESC LIMIT $"+(params.length+1)+" OFFSET $"+(params.length+2);
   const [summary,rows]=await Promise.all([
    db.query(salesCte+" SELECT COALESCE(SUM(voucher_count),0)::int AS total_vouchers_sold,COUNT(*)::int AS matched_transactions,COALESCE(SUM(amount),0)::numeric(12,2) AS total_amount,BOOL_AND(voucher_count_known) AS voucher_count_complete FROM sales WHERE TRUE"+dateFilter+categoryFilter,params),
-   db.query(salesCte+" SELECT channel,trx_id,sender_phone,amount,status,matched_username,created_at,subscriber_type FROM sales WHERE TRUE"+dateFilter+categoryFilter+" ORDER BY created_at DESC,transaction_id DESC LIMIT 500",params)
+   db.query(salesCte+" SELECT channel,trx_id,sender_phone,amount,status,matched_username,created_at,subscriber_type FROM sales WHERE TRUE"+dateFilter+categoryFilter+order,defaultPage?params:[...params,limit,offset])
   ]);
   const summaryRow=summary.rows?.[0]||{};
-  return res.json({success:true,category,totalVouchersSold:Number(summaryRow.total_vouchers_sold||0),matchedTransactions:Number(summaryRow.matched_transactions||0),voucherCountComplete:summaryRow.voucher_count_complete===true,totalAmount:Number(summaryRow.total_amount||0),startDate:startDate||null,endDate:endDate||null,transactions:(rows.rows||[]).map(t=>({...t,amount:Number(t.amount||0)}))});
+  const total=Number(summaryRow.matched_transactions||0);
+  return res.json({success:true,page,limit,total,totalPages:Math.ceil(total/limit),category,totalVouchersSold:Number(summaryRow.total_vouchers_sold||0),matchedTransactions:Number(summaryRow.matched_transactions||0),voucherCountComplete:summaryRow.voucher_count_complete===true,totalAmount:Number(summaryRow.total_amount||0),startDate:startDate||null,endDate:endDate||null,transactions:(rows.rows||[]).map(t=>({...t,amount:Number(t.amount||0)}))});
  }catch(e){return errorResponse(res,e);}
 }
 async function kick(req,res){try{const username=clean(req.body.username,100),id=clean(req.body.id,100);if(!username&&!id)return res.status(400).json({success:false,error:"Username or session id is required."});const result=await mikrotikService.kickActiveHotspotUser(username,id);res.json({success:true,...result});}catch(e){return errorResponse(res,e);}}

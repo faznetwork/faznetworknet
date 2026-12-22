@@ -137,6 +137,7 @@
                     '/admin/payments/bkash': { view: 'payments', filter: 'bkash', title: 'bkash_payments' },
                     '/admin/payments/nagad': { view: 'payments', filter: 'nagad', title: 'nagad_payments' },
                     '/admin/payments/rocket': { view: 'payments', filter: 'rocket', title: 'rocket_payments' },
+                    '/admin/hotspot': { view: 'hotspot', section: 'dashboard' },
                     '/admin/hotspot/dashboard': { view: 'hotspot', section: 'dashboard' },
                     '/admin/hotspot/users/all': { view: 'hotspot', section: 'users', filter: 'all', title: 'all_user' },
                     '/admin/hotspot/users/active': { view: 'hotspot', section: 'users', filter: 'active', title: 'active_user' },
@@ -212,6 +213,7 @@
             }
             function readRoute() {
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
+                if (path === '/admin/hotspot') window.history.replaceState(window.history.state, '', '/admin/hotspot/dashboard' + location.search + location.hash);
                 const pathRoute = routeFromPath(path);
                 if (pathRoute && pathRoute.view === 'usage-analytics') {
                     const typeParam = new URLSearchParams(window.location.search).get('type');

@@ -34,8 +34,32 @@ async function withRetentionLock(fn) {
   return withJobLeaseLock(HOTSPOT_RETENTION_LOCK_KEY, "[HOTSPOT RETENTION]", "hotspot_retention_cleanup", HOTSPOT_RETENTION_LEASE_TTL_MS, fn);
 }
 
+async function repairMissingJournals(database, logger) {
+  const gl = require("../services/glService");
+  const missing = await database.query(`SELECT t.tenant_id,t.trx_id,t.channel,t.amount,
+      to_char(t.created_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD') AS sale_date
+    FROM hotspot_voucher_payments hp
+    JOIN transactions t ON t.id=hp.transaction_id AND t.tenant_id=hp.tenant_id
+    WHERE lower(t.status) IN ('paid','processed') AND t.amount>0 AND t.trx_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM gl_journal_entries g WHERE g.tenant_id=t.tenant_id
+        AND g.source_type='payment' AND g.source_id='trx:' || t.trx_id)
+    ORDER BY t.id LIMIT 25`);
+  for (const row of missing.rows) {
+    try {
+      await database.withTransaction(client => gl.postEntry(client.query.bind(client), gl.paymentEntry({
+        tenantId:row.tenant_id, sourceId:"trx:"+row.trx_id, amount:row.amount,
+        channel:row.channel, entryDate:row.sale_date, hotspot:true
+      })));
+    } catch (error) {
+      logger.warn("[Hotspot] Journal repair pending", error.code || "posting failed");
+    }
+  }
+}
+
 async function reconcileUnrecordedHotspotSales(database, logger = console) {
   try {
+    await repairMissingJournals(database, logger).catch(error =>
+      logger.warn("[Hotspot] Journal sweep failed", error.code || "database error"));
     const missing = await database.query(
       "SELECT v.id, v.username, v.phone, v.profile, v.price, v.mac_address, v.last_known_mac, v.subscriber_type, v.tenant_id " +
       "FROM hotspot_vouchers v " +
@@ -53,7 +77,7 @@ async function reconcileUnrecordedHotspotSales(database, logger = console) {
     let reconciled = 0;
     for (const v of rows) {
       try {
-        const res = await recordHotspotVoucherSale(database.query.bind(database), {
+        const res = await database.withTransaction(client => recordHotspotVoucherSale(client.query.bind(client), {
           voucherId: v.id,
           price: Number(v.price),
           phone: v.phone && v.phone !== "Unlinked" ? v.phone : "",
@@ -64,7 +88,7 @@ async function reconcileUnrecordedHotspotSales(database, logger = console) {
           claimedBy: "hotspot-sale-reconciler:" + v.id,
           channel: "cash",
           tenantId: v.tenant_id || undefined
-        });
+        }));
         if (res && res.recorded) reconciled++;
       } catch (err) {
         logger.warn("[HOTSPOT SALE RECONCILE] Failed for voucher " + v.id + ": " + (err?.message || err));
@@ -303,7 +327,7 @@ function createHotspotExpirationCleanup(deps = {}) {
           if (Number(voucher.price || 0) > 0 && String(voucher.subscriber_type || "").toLowerCase() !== "reseller_voucher") {
             try {
               const { recordHotspotVoucherSale } = require("../services/hotspotSaleRecorder");
-              await recordHotspotVoucherSale(database.query.bind(database), {
+              await database.withTransaction(client => recordHotspotVoucherSale(client.query.bind(client), {
                 voucherId: voucher.id,
                 saleType: String(voucher.subscriber_type || "").toLowerCase() === "admin_voucher" ? "manual" : "scratch_card",
                 price: Number(voucher.price),
@@ -313,7 +337,7 @@ function createHotspotExpirationCleanup(deps = {}) {
                 tenantId: voucher.tenant_id || undefined,
                 channel: "cash",
                 claimedBy: "hotspot-expiry-worker"
-              });
+              }));
             } catch (saleErr) {
               logger.warn("[HOTSPOT EXPIRY] Could not record first-login sale for " + username + ": " + (saleErr?.message || saleErr));
             }

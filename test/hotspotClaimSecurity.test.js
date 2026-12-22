@@ -429,13 +429,9 @@ function installClaimVoucherFakes({row}){
     queries.push({sql,params,scope:"pool"});
     if(sql.includes("FROM app_settings"))return {rows:[{value:JSON.stringify(METADATA)}]};
     if(sql.startsWith("UPDATE hotspot_vouchers SET status='active'"))return {rows:[{id:row.id,username:MAC,status:"active",first_login_at:new Date(),expires_at:new Date(Date.now()+30*24*3600*1000),transaction_id:9001}]};
-    if(sql.includes("FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1"))return {rows:[]};
-    if(sql.startsWith("INSERT INTO transactions"))return {rows:[{id:777}]};
-    if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[]};
-    if(sql.startsWith("UPDATE hotspot_vouchers SET transaction_id=$1"))return {rows:[{id:row.id}]};
     throw new Error("Unexpected claimVoucher pool query: "+sql);
   };
-  db.withTransaction=async(callback)=>callback({query:async(sql,params=[])=>{
+  db.withTransaction=async(callback)=>require("../services/tenantContext").runWithTenant(1,()=>callback({query:async(sql,params=[])=>{
     queries.push({sql,params,scope:"transaction"});
     if(sql.startsWith("SELECT pg_advisory_xact_lock"))return {rows:[]};
     if(sql.startsWith("SELECT id,username,password,status,mac_address,expires_at,comment,profile,price,phone,subscriber_type,activation_type,transaction_id FROM hotspot_vouchers")){
@@ -448,8 +444,16 @@ function installClaimVoucherFakes({row}){
       const locked={...boundRow,mac_address:params[0],first_login_at:params[1],expires_at:params[2],comment:params[3],phone:(boundRow.phone&&boundRow.phone!=="Unlinked")?boundRow.phone:(params[4]||"Unlinked"),customer_name:boundRow.customer_name||params[6]||null};
       return {rows:[locked]};
     }
+    if(sql.startsWith("SELECT id FROM hotspot_vouchers WHERE id=$1 AND tenant_id"))return {rows:[{id:params[0]}]};
+    if(sql.includes("INSERT INTO gl_journal_entries"))return {rows:[{id:999}]};
+    if(sql.includes("INSERT INTO gl_journal_lines"))return {rowCount:1};
+    if(sql.includes("gl_accounts")||sql.includes("gl_closed_periods")||sql.includes("FROM gl_journal_entries"))return {rows:[]};
+    if(sql.includes("FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1"))return {rows:[]};
+    if(sql.startsWith("INSERT INTO transactions"))return {rows:[{id:777}]};
+    if(sql.startsWith("INSERT INTO hotspot_voucher_payments"))return {rows:[{transaction_id:777}]};
+    if(sql.startsWith("UPDATE hotspot_vouchers SET transaction_id=$1"))return {rows:[{id:row.id}]};
     throw new Error("Unexpected claimVoucher transactional query: "+sql);
-  }});
+  }}));
   return {queries,routerCalls,restore(){
     db.query=originalQuery;db.withTransaction=originalTransaction;
     mikrotik.isDeviceOnNetwork=originalOnNetwork;mikrotik.getHotspotProfiles=originalProfiles;

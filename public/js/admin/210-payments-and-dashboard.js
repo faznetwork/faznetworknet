@@ -302,7 +302,9 @@ function updateDashboardKpiValues(payload){
     'recharge-last30days':{value:totals.last30days,format:dashboardMoney},
     'recharge-thisyear':{value:totals.thisyear,format:dashboardMoney}
   };
-  Object.entries(values).forEach(([id,item])=>{const card=document.querySelector('[data-kpi-id="'+id+'"]');if(!card)return;const value=card.querySelector('.dashboard-kpi-value');animateDashboardKpiValue(value,item.value,item.format);card.classList.remove('is-loading');card.setAttribute('aria-busy','false');});
+  Object.entries(values).forEach(([id,item])=>{const card=document.querySelector('[data-kpi-id="'+id+'"]');if(!card)return;const value=card.querySelector('.dashboard-kpi-value');if(id==='active-users' && payload.routerAvailable===false){
+    value.textContent='Unknown';
+  }else animateDashboardKpiValue(value,item.value,item.format);card.classList.remove('is-loading');card.setAttribute('aria-busy','false');});
   const grid=document.getElementById('dashboardKpiGrid');if(grid)grid.setAttribute('aria-busy','false');
 }
 function renderDashboardRecentCustomers(rows){

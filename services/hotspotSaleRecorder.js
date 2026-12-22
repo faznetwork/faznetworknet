@@ -51,15 +51,20 @@ async function recordHotspotVoucherSale(query, {
   if (complimentary || !Number.isFinite(amount) || amount <= 0) {
     return { recorded: false, reason: "free" };
   }
-  const tid = Number(tenantId) >= 1 ? Number(tenantId) : tenantContext.getCurrentTenantId();
+  const tid = Number(tenantId) >= 1 ? Number(tenantId) : tenantContext.requireTenantId();
   const trxId = saleTrxId(saleType, id);
+
+  // All callers supply a transaction-bound query. Serialize competing claims
+  // before checking either payment link.
+  const locked = await query("SELECT id FROM hotspot_vouchers WHERE id=$1 AND tenant_id=$2 FOR UPDATE", [id,tid]);
+  if (!locked.rows.length) throw new Error("Voucher unavailable for sale.");
 
   // Already paid for (MFS/PGW/reseller/admin/manual/scratch): the existing
   // ledger row is the sale; recording another would double-count.
   const existing = await query(
-    "SELECT hp.transaction_id FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1::bigint " +
-    "UNION ALL SELECT v.transaction_id FROM hotspot_vouchers v WHERE v.id=$1::bigint AND v.transaction_id IS NOT NULL LIMIT 1",
-    [id]
+    "SELECT hp.transaction_id FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1::bigint AND hp.tenant_id=$2 " +
+    "UNION ALL SELECT v.transaction_id FROM hotspot_vouchers v WHERE v.id=$1::bigint AND v.tenant_id=$2 AND v.transaction_id IS NOT NULL LIMIT 1",
+    [id,tid]
   );
   if (existing.rows?.length) {
     return { recorded: false, reason: "already_recorded", transactionId: existing.rows[0].transaction_id, trxId };
@@ -74,43 +79,30 @@ async function recordHotspotVoucherSale(query, {
   );
   let transactionId = inserted.rows?.[0]?.id || null;
   if (!transactionId) {
-    // A concurrent/earlier attempt already created this exact sale.
-    const found = await query("SELECT id FROM transactions WHERE trx_id=$1::text LIMIT 1", [trxId]);
-    transactionId = found.rows?.[0]?.id || null;
-    if (!transactionId) return { recorded: false, reason: "insert_conflict", trxId };
-    await query(
-      "INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type,tenant_id) " +
-      "VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,$6::text,$7::integer) " +
-      "ON CONFLICT(transaction_id) DO NOTHING",
-      [transactionId, id, phone || "", amount, profile || "", saleType, tid]
+    // Recover a legacy partial write only when its financial identity matches.
+    const prior = await query(
+      "SELECT id FROM transactions WHERE trx_id=$1 AND tenant_id=$2 AND amount=$3 AND channel=$4 AND LOWER(status) IN ('paid','processed') FOR UPDATE",
+      [trxId,tid,amount,normalizedChannel]
     );
-    return { recorded: false, reason: "already_recorded", transactionId, trxId };
+    transactionId = prior.rows[0]?.id;
+    if (!transactionId) throw new Error("Conflicting Hotspot transaction.");
   }
-
-  await query(
+  const link = await query(
     "INSERT INTO hotspot_voucher_payments(transaction_id,voucher_id,phone,amount,profile,sale_type,tenant_id) " +
-    "VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,$6::text,$7::integer) " +
-    "ON CONFLICT(transaction_id) DO NOTHING",
+    "VALUES($1::bigint,$2::bigint,COALESCE(NULLIF($3::text,''),'Unlinked'),$4::numeric,$5::text,$6::text,$7::integer) RETURNING transaction_id",
     [transactionId, id, phone || "", amount, profile || "", saleType, tid]
   );
-  await query(
-    "UPDATE hotspot_vouchers SET transaction_id=$1::bigint,updated_at=NOW() WHERE id=$2::bigint AND transaction_id IS NULL",
-    [transactionId, id]
+  const voucher = await query(
+    "UPDATE hotspot_vouchers SET transaction_id=$1::bigint,updated_at=NOW() WHERE id=$2::bigint AND tenant_id=$3 AND transaction_id IS NULL RETURNING id",
+    [transactionId,id,tid]
   );
-  let glPosted = false;
-  try {
-    const gl = require("./glService");
-    const glRes = await gl.postSafely(gl.paymentEntry({
-      tenantId: tid,
-      sourceId: "trx:" + trxId,
-      amount,
-      channel: normalizedChannel,
-      hotspot:true
-    }));
-    glPosted = Boolean(glRes);
-  } catch (glErr) {
-    console.error("[Hotspot Sale Recorder] GL posting failed for " + trxId + ":", glErr?.message || glErr);
-  }
+  if (!link.rows.length || !voucher.rows.length) throw new Error("Incomplete voucher payment link.");
+  const gl = require("./glService");
+  const journal = await gl.postEntry(query, gl.paymentEntry({
+    tenantId:tid, sourceId:"trx:"+trxId, amount, channel:normalizedChannel, hotspot:true
+  }));
+  if (!journal.entryId) throw new Error("Hotspot journal missing.");
+  const glPosted = true;
   return { recorded: true, reason: "recorded", transactionId, trxId, glPosted };
 }
 

@@ -10792,7 +10792,9 @@ function updateDashboardKpiValues(payload){
     'recharge-last30days':{value:totals.last30days,format:dashboardMoney},
     'recharge-thisyear':{value:totals.thisyear,format:dashboardMoney}
   };
-  Object.entries(values).forEach(([id,item])=>{const card=document.querySelector('[data-kpi-id="'+id+'"]');if(!card)return;const value=card.querySelector('.dashboard-kpi-value');animateDashboardKpiValue(value,item.value,item.format);card.classList.remove('is-loading');card.setAttribute('aria-busy','false');});
+  Object.entries(values).forEach(([id,item])=>{const card=document.querySelector('[data-kpi-id="'+id+'"]');if(!card)return;const value=card.querySelector('.dashboard-kpi-value');if(id==='active-users' && payload.routerAvailable===false){
+    value.textContent='Unknown';
+  }else animateDashboardKpiValue(value,item.value,item.format);card.classList.remove('is-loading');card.setAttribute('aria-busy','false');});
   const grid=document.getElementById('dashboardKpiGrid');if(grid)grid.setAttribute('aria-busy','false');
 }
 function renderDashboardRecentCustomers(rows){
@@ -11576,6 +11578,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                     '/admin/payments/bkash': { view: 'payments', filter: 'bkash', title: 'bkash_payments' },
                     '/admin/payments/nagad': { view: 'payments', filter: 'nagad', title: 'nagad_payments' },
                     '/admin/payments/rocket': { view: 'payments', filter: 'rocket', title: 'rocket_payments' },
+                    '/admin/hotspot': { view: 'hotspot', section: 'dashboard' },
                     '/admin/hotspot/dashboard': { view: 'hotspot', section: 'dashboard' },
                     '/admin/hotspot/users/all': { view: 'hotspot', section: 'users', filter: 'all', title: 'all_user' },
                     '/admin/hotspot/users/active': { view: 'hotspot', section: 'users', filter: 'active', title: 'active_user' },
@@ -11651,6 +11654,7 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
             }
             function readRoute() {
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
+                if (path === '/admin/hotspot') window.history.replaceState(window.history.state, '', '/admin/hotspot/dashboard' + location.search + location.hash);
                 const pathRoute = routeFromPath(path);
                 if (pathRoute && pathRoute.view === 'usage-analytics') {
                     const typeParam = new URLSearchParams(window.location.search).get('type');

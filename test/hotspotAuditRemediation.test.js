@@ -339,7 +339,8 @@ test("5. Audit fixes: portal-settings role guard, zero || 1 tenant fallbacks, aw
   assert.match(ctrlSrc, /function requireTenantId\(\)/);
 
   const saleRecorderSrc = read("services/hotspotSaleRecorder.js");
-  assert.match(saleRecorderSrc, /await gl\.postSafely\(/);
+  assert.match(saleRecorderSrc, /await gl\.postEntry\(query,/);
+  assert.doesNotMatch(saleRecorderSrc, /gl\.postSafely\(/);
   assert.doesNotMatch(saleRecorderSrc, /void \(\(\)=>\{try\{const gl=require\("\.\/glService"\)/);
 
   const authCtrlSrc = read("controllers/hotspotAuthController.js");

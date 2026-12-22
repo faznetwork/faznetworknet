@@ -222,17 +222,17 @@
             if(!container)return false;
             container.style.display='block';if(typeof closeSidebarMobile==='function')closeSidebarMobile();
             safeSetText('pageTitle',title||'Vouchers & Cleanup');
-            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong><div class="small text-muted mt-1">Calendar validity · First login starts the timer · Expired credentials are evicted</div></div><div class="d-flex flex-wrap gap-2 ms-auto"><a href="/admin/reports/usage?type=hotspot" class="btn btn-outline-success btn-sm" title="Hotspot data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type</th><th>Phone</th><th>Voucher PIN / Username</th><th>Password</th><th>MAC Address</th><th>Profile</th><th>Validity</th><th>First Login</th><th>Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>';
+            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong></div><div class="d-flex flex-wrap gap-2 ms-auto"><a href="/admin/reports/usage?type=hotspot" class="btn btn-outline-success btn-sm" title="Hotspot data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type / Phone</th><th>Voucher PIN / Username / Password</th><th>MAC Address</th><th>Profile / Validity</th><th>First Login / Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>';
             if(typeof window.markHotspotHubTab==='function')window.markHotspotHubTab(window.__hotspotVoucherFilter);
             try{
                 const data=await jsonFetch('/api/hotspot/voucher-records?status='+encodeURIComponent(filter||'all'));
                 const rows=Array.isArray(data.vouchers)?data.vouchers:[];
                 const body=document.getElementById('hsVoucherRecordsBody'),mobile=document.getElementById('hsVoucherMobileList'),head=document.getElementById('hsVoucherRecordsHead');
-                if(head&&String(filter||'all').toLowerCase()==='unused')head.innerHTML='<tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Voucher Type</th><th>Phone</th><th>Voucher PIN</th><th>Password</th><th>Profile</th><th>Validity</th><th>First Login</th><th>Expiry</th><th>Status</th><th>Account Type</th><th>Actions</th></tr>';
+                if(head&&String(filter||'all').toLowerCase()==='unused')head.innerHTML='<tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Voucher Type / Phone</th><th>Voucher PIN / Password</th><th>Profile / Validity</th><th>First Login / Expiry</th><th>Status</th><th>Account Type</th><th>Actions</th></tr>';
                 const fmt=function(value){if(!value)return 'Not activated';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('en-GB',{timeZone:'Asia/Dhaka',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});};
                 const badge=function(status){const st=String(status||'unused').toLowerCase();const cls=st.includes('online')?'bg-success':st.includes('expired')?'bg-danger':st.includes('active')?'bg-primary':st.includes('pending')?'bg-warning text-dark':'bg-secondary';return '<span class="badge hotspot-voucher-status '+cls+'">'+escapeHtml(status||'Offline')+'</span>';};
                 const enc=function(value){return encodeURIComponent(String(value||''));};
-                if(body)body.innerHTML=rows.map(function(v){const scratchUnused=Boolean(v.is_scratch_unused)||(String(v.subscriber_type||'').toLowerCase()==='scratch_voucher'&&String(v.db_status||v.status||'').toLowerCase()==='unused');return '<tr><td><input type="checkbox" class="form-check-input hotspot-voucher-select" data-username="'+enc(v.username)+'" aria-label="Select voucher" onchange="window.toggleHotspotVoucherSelection(this)"></td><td><strong>'+escapeHtml(scratchUnused?'Printable scratch card':(v.customer_name||v.subscriber_type||'Direct subscriber'))+'</strong></td><td>'+escapeHtml(v.phone||'—')+'</td><td><strong class="font-monospace">'+escapeHtml(v.username||'—')+'</strong></td><td><span class="font-monospace">'+escapeHtml(scratchUnused?(v.password||'—'):'—')+'</span></td>'+(String(filter||'all').toLowerCase()==='unused'?'':'<td>'+escapeHtml(scratchUnused?'—':(v.mac_address||'—'))+'</td>')+'<td>'+escapeHtml(v.profile||'—')+'</td><td>'+escapeHtml(v.validity||'—')+'</td><td>'+escapeHtml(fmt(v.first_login_at))+'</td><td>'+escapeHtml(fmt(v.expires_at))+'</td><td>'+badge(v.display_status||v.status)+'<div class="small text-muted mt-1">'+escapeHtml(v.session_ip||v.cleanup_status||'—')+'</div></td><td><span class="badge bg-light text-dark">'+escapeHtml(v.subscriber_type||'legacy')+'</span><div class="small text-muted">'+escapeHtml(v.activation_type||'legacy')+'</div></td><td><div class="d-flex gap-1">'+(scratchUnused?'<button class="btn btn-outline-success btn-sm" data-batch-id="'+enc(v.batch_id)+'" onclick="window.openSavedVoucherBatch(this.dataset.batchId)">Print batch</button>':'')+'<button class="btn btn-outline-danger btn-sm" data-username="'+enc(v.username)+'" onclick="window.deleteHotspotVoucher(this.dataset.username)">Delete</button></div></td></tr>';}).join('')||'<tr><td colspan="13" class="text-center py-5 text-muted">No Hotspot users found.</td></tr>';
+                if(body)body.innerHTML=rows.map(function(v){const scratchUnused=Boolean(v.is_scratch_unused)||(String(v.subscriber_type||'').toLowerCase()==='scratch_voucher'&&String(v.db_status||v.status||'').toLowerCase()==='unused');return '<tr><td><input type="checkbox" class="form-check-input hotspot-voucher-select" data-username="'+enc(v.username)+'" aria-label="Select voucher" onchange="window.toggleHotspotVoucherSelection(this)"></td><td><strong>'+escapeHtml(scratchUnused?'Printable scratch card':(v.customer_name||v.subscriber_type||'Direct subscriber'))+'</strong><br>'+escapeHtml(v.phone||'—')+'</td><td><strong class="font-monospace">'+escapeHtml(v.username||'—')+'</strong><br><span class="font-monospace">'+escapeHtml(scratchUnused?(v.password||'—'):'—')+'</span></td>'+(String(filter||'all').toLowerCase()==='unused'?'':'<td>'+escapeHtml(scratchUnused?'—':(v.mac_address||'—'))+'</td>')+'<td>'+escapeHtml(v.profile||'—')+'<br>'+escapeHtml(v.validity||'—')+'</td><td>'+escapeHtml(fmt(v.first_login_at))+'<br>→ '+escapeHtml(fmt(v.expires_at))+'</td><td>'+badge(v.display_status||v.status)+'<div class="small text-muted mt-1">'+escapeHtml(v.session_ip||v.cleanup_status||'—')+'</div></td><td><span class="badge bg-light text-dark">'+escapeHtml(v.subscriber_type||'legacy')+'</span><div class="small text-muted">'+escapeHtml(v.activation_type||'legacy')+'</div></td><td><div class="d-flex flex-wrap gap-1">'+(scratchUnused?'<button class="btn btn-outline-success btn-sm" data-batch-id="'+enc(v.batch_id)+'" onclick="window.openSavedVoucherBatch(this.dataset.batchId)">Print batch</button>':'')+'<button class="btn btn-outline-danger btn-sm" data-username="'+enc(v.username)+'" onclick="window.deleteHotspotVoucher(this.dataset.username)">Delete</button></div></td></tr>';}).join('')||'<tr><td colspan="13" class="text-center py-5 text-muted">No Hotspot users found.</td></tr>';
                 if(mobile)mobile.innerHTML=rows.map(function(v){const scratchUnused=Boolean(v.is_scratch_unused)||(String(v.subscriber_type||'').toLowerCase()==='scratch_voucher'&&String(v.db_status||v.status||'').toLowerCase()==='unused');return '<article class="hotspot-voucher-card"><div class="hotspot-voucher-row1"><input type="checkbox" class="form-check-input hotspot-voucher-select" data-username="'+enc(v.username)+'" aria-label="Select voucher" onchange="window.toggleHotspotVoucherSelection(this)"><div class="hotspot-voucher-user">'+escapeHtml(scratchUnused?'Unused Scratch Card':(v.customer_name||v.username||'—'))+'</div><div class="hotspot-voucher-profile">'+escapeHtml(v.profile||'—')+'</div>'+badge(v.display_status||v.status)+'</div><div class="small text-muted mt-1">'+escapeHtml(v.phone||'Phone not set')+'</div>'+(scratchUnused?'<div class="mt-2"><div>Voucher PIN: <strong class="font-monospace">'+escapeHtml(v.username||'—')+'</strong></div><div>Password: <strong class="font-monospace">'+escapeHtml(v.password||'—')+'</strong></div></div>':'<div class="mt-2">Username: <strong class="font-monospace">'+escapeHtml(v.username||'—')+'</strong><div>MAC Address: <strong class="font-monospace">'+escapeHtml(v.mac_address||'—')+'</strong></div></div>')+'<div class="hotspot-voucher-row2"><div>📅 Valid: <strong>'+escapeHtml(v.validity||'—')+'</strong><div class="small text-muted mt-1">First: '+escapeHtml(fmt(v.first_login_at))+'</div></div><div class="hotspot-voucher-expiry">Exp: <strong>'+escapeHtml(fmt(v.expires_at))+'</strong><div class="small text-muted mt-1">'+escapeHtml(v.subscriber_type||'legacy')+' / '+escapeHtml(v.activation_type||'legacy')+'</div></div><div class="hotspot-voucher-actions">'+(scratchUnused?'<button class="btn btn-outline-success btn-sm" data-batch-id="'+enc(v.batch_id)+'" onclick="window.openSavedVoucherBatch(this.dataset.batchId)">Print batch</button>':'')+'<button class="btn btn-outline-danger btn-sm" data-username="'+enc(v.username)+'" onclick="window.deleteHotspotVoucher(this.dataset.username)">Delete</button></div></div></article>';}).join('')||'<div class="text-center py-5 text-muted">No Hotspot users found.</div>';
                 safeSetText('hsVoucherRecordsNote','Showing '+rows.length+' vouchers');
                 if(window.__hotspotBulkResult){var noteEl=document.getElementById('hsVoucherRecordsNote');if(noteEl)noteEl.textContent+=' · '+window.__hotspotBulkResult;window.__hotspotBulkResult='';}
@@ -327,7 +327,23 @@
             if(window.FazDirtySave&&window.FazDirtySave.runAction&&btn)return window.FazDirtySave.runAction(btn,run,{busyLabel:'Deleting…'});
             return run();
         };
-        window.loadHotspotVoucherSales = async function(startDate,endDate){
+        function hotspotPager(parent,data,load){
+            if(!parent || !(data.totalPages>1))return;
+            const nav=document.createElement('div');
+            nav.className='d-flex gap-2 align-items-center justify-content-end p-2';
+            for(const step of [-1,1]){
+                const btn=document.createElement('button');
+                btn.type='button';
+                btn.className='btn btn-sm btn-outline-secondary';
+                btn.textContent=step<0?'Previous':'Next';
+                btn.disabled=data.page+step<1||data.page+step>data.totalPages;
+                btn.onclick=()=>load(data.page+step);
+                nav.append(btn);
+                if(step<0)nav.append(data.page+' / '+data.totalPages);
+            }
+            parent.after(nav);
+        }
+        window.loadHotspotVoucherSales = async function(startDate,endDate,page=1){
             const container=document.getElementById('dynamicPageContent');
             if(document.getElementById('view-main-dashboard'))document.getElementById('view-main-dashboard').style.display='none';
             if(document.getElementById('view-hotspot-dashboard'))document.getElementById('view-hotspot-dashboard').style.display='none';
@@ -352,6 +368,7 @@
                 if(start)params.set('startDate',start);
                 if(end)params.set('endDate',end);
                 if(category!=='all')params.set('category',category);
+                params.set('page',page);params.set('limit',50);
                 const data=await jsonFetch('/api/hotspot/voucher-sales'+(params.toString()?'?'+params.toString():''));
                 safeSetText('hsSalesVoucherCount',Number(data.totalVouchersSold||0).toLocaleString());
                 safeSetText('hsSalesCount',Number(data.matchedTransactions||0).toLocaleString());
@@ -361,6 +378,7 @@
                 const body=document.getElementById('hsVoucherSalesBody');
                 const fmt=function(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('en-GB',{timeZone:'Asia/Dhaka'});};
                 if(body)body.innerHTML=(data.transactions||[]).map(function(t){return '<tr><td>'+fmt(t.created_at)+'</td><td>'+escapeHtml(({mfs:'Online MFS',scratch_voucher:'Scratch Card',admin_voucher:'Admin Manual'}[t.subscriber_type]||'Other / legacy'))+'</td><td>'+escapeHtml(t.matched_username||'—')+'</td><td>'+escapeHtml(t.channel||'—')+'</td><td class="font-monospace">'+escapeHtml(t.trx_id||'—')+'</td><td>'+escapeHtml(t.sender_phone||'—')+'</td><td>৳ '+Number(t.amount||0).toFixed(2)+'</td><td><span class="badge bg-success">'+escapeHtml(t.status||'processed')+'</span></td></tr>';}).join('')||'<tr><td colspan="8" class="text-center py-5 text-muted">No processed payments matched to Hotspot vouchers yet.</td></tr>';
+                hotspotPager(body?.closest('.table-responsive'),data,n=>window.loadHotspotVoucherSales(start,end,n));
             }catch(error){
                 const body=document.getElementById('hsVoucherSalesBody');
                 if(body)body.innerHTML='<tr><td colspan="8" class="text-center text-danger py-4">'+escapeHtml(error.message||'Could not load voucher payment history')+'</td></tr>';
@@ -1108,10 +1126,11 @@
                 ]);
                 if(!metricsResponse.ok) throw new Error('Unable to load Hotspot dashboard metrics.');
                 const activeData=activeResponse.ok?(await activeResponse.json().catch(()=>({users:[],sessions:[],offline:true}))):{users:[],sessions:[],offline:true,routerSyncWarning:'MikroTik router is currently unreachable.'};
-                const routerOffline=activeData.offline===true||activeData.routerAvailable===false;
+                const d=await metricsResponse.json();
+                const routerOffline=d.routerAvailable===false||activeData.offline===true||activeData.routerAvailable===false;
                 safeSetText('hsTotalUsers',Number(d.totalUsers||0));
-                safeSetText('hsActiveUsers',Number(d.activeUsers||0));
-                safeSetText('hsOfflineUsers',Number(d.offlineUsers||0));
+                safeSetText('hsActiveUsers',routerOffline?'Unknown':Number(d.activeUsers||0));
+                safeSetText('hsOfflineUsers',routerOffline?'Unknown':Number(d.offlineUsers||0));
                 safeSetText('hsTodayRevenue',Number(d.activeRevenue??d.todayRevenue??0).toFixed(2));
                 safeSetText('hsVouchersSoldToday',Number(d.vouchersSoldToday||0).toLocaleString());
                 safeSetText('hsExpiredToday',Number(d.expiredToday||0).toLocaleString());
@@ -1119,8 +1138,8 @@
                 safeSetText('hsCleanupPending',Number(d.cleanupPending||0).toLocaleString());
                 safeSetText('hsEvictedToday',Number(d.evictedToday||0).toLocaleString()+' evicted today');
                 safeSetText('hsRoundTotalUsers',Number(d.totalUsers||0).toLocaleString());
-                safeSetText('hsRoundActiveUsers',Number(d.activeUsers||0).toLocaleString());
-                safeSetText('hsRoundOfflineUsers',Number(d.offlineUsers||0).toLocaleString());
+                safeSetText('hsRoundActiveUsers',routerOffline?'Unknown':Number(d.activeUsers||0).toLocaleString());
+                safeSetText('hsRoundOfflineUsers',routerOffline?'Unknown':Number(d.offlineUsers||0).toLocaleString());
                 safeSetText('hsRoundTodayRevenue','৳'+Number(d.todayRevenue||0).toFixed(2));
                 const rows=Array.isArray(activeData.sessions)?activeData.sessions:(Array.isArray(activeData.users)?activeData.users:[]);
                 body.innerHTML=routerOffline
@@ -1165,7 +1184,7 @@
   const badge=offline?'<span class="badge bg-warning text-dark ms-2">Router Offline</span>':'<span class="badge bg-success ms-2">'+users.length+'</span>';
   const emptyMsg=offline?'MikroTik router is offline — live active sessions are unavailable until the router reconnects.':'No active Hotspot sessions.';
   const rows=users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td><strong>'+escapeHtml(u.user||u.username||'-')+'</strong></td><td>'+escapeHtml(u.address||u.ip||'-')+'</td><td>'+escapeHtml(u.macAddress||u.mac_address||'-')+'</td><td>'+escapeHtml(u.uptime||'-')+'</td><td>'+formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)+'</td><td><button class="btn btn-sm btn-outline-danger" onclick="kickHotspotSession(\''+escapeHtml(u.id||u.sessionId||'')+'\',\''+escapeHtml(u.user||u.username||'')+'\')">Disconnect</button></td></tr>').join('');
-  appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+badge+'<button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div>'+offlineBanner+'<div class="table-responsive"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="text-center text-muted py-4">'+escapeHtml(emptyMsg)+'</td></tr>')+'</tbody></table></div></div></section>');
+  appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+badge+'<button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div>'+offlineBanner+'<div class="table-responsive hs-sessions"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="text-center text-muted py-4">'+escapeHtml(emptyMsg)+'</td></tr>')+'</tbody></table></div></div></section>');
   return;
  }
  appendHotspotView('<section class="hotspot-dynamic-view admin-view" id="freshHotspotLoading"><div class="card card-custom"><div class="card-body text-center py-4"><div class="spinner-border text-success" role="status"></div><span class="ms-2">Opening Subscriber 360…</span></div></div></section>');
@@ -1583,16 +1602,17 @@ window.editHotspotUser=function(username,event){
             await loadUnusedVoucherBatches();
         }
 
-        async function loadUnusedVoucherBatches(){
+        async function loadUnusedVoucherBatches(page=1){
             const target=document.getElementById('unusedVoucherBatches');if(!target)return;
             try{
-                const data=await jsonFetch('/api/hotspot/vouchers/batches');
+                const data=await jsonFetch('/api/hotspot/vouchers/batches?limit=20&page='+page);
                 const batches=Array.isArray(data.batches)?data.batches:[];
                 if(!batches.length){target.innerHTML='<div class="text-center py-4 text-muted">No unused batches. Newly generated batches will be saved here automatically.</div>';return;}
-                target.innerHTML='<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Generated</th><th>Batch ID</th><th>Profile</th><th>Unused</th><th>Price</th><th>Action</th></tr></thead><tbody>'+batches.map(function(b){
+                target.innerHTML='<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr><th>Generated</th><th>Batch ID</th><th>Profile</th><th>Unused / issued</th><th>Price</th><th>Action</th></tr></thead><tbody>'+batches.map(function(b){
                     const date=b.created_at?new Date(b.created_at).toLocaleString('en-GB',{timeZone:'Asia/Dhaka',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
-                    return '<tr><td>'+escapeHtml(date)+'</td><td><code>'+escapeHtml(String(b.batch_id||'').slice(0,8))+'</code></td><td>'+escapeHtml(b.profile||'—')+'</td><td><span class="badge bg-success">'+escapeHtml(b.unused_count||0)+'</span></td><td>৳'+escapeHtml(Number(b.price||0).toFixed(2))+'</td><td><button type="button" class="btn btn-outline-success btn-sm" data-batch-id="'+escapeHtml(b.batch_id||'')+'" onclick="window.openSavedVoucherBatch(this.dataset.batchId)"><i class="bi bi-printer me-1"></i>Re-open / Print</button></td></tr>';
+                    return '<tr><td>'+escapeHtml(date)+'</td><td><code>'+escapeHtml(String(b.batch_id||'').slice(0,8))+'</code></td><td>'+escapeHtml(b.profile||'—')+'</td><td><span class="badge bg-success">'+escapeHtml(b.unused_count||0)+' / '+escapeHtml(b.total_count||0)+'</span></td><td>৳'+escapeHtml(Number(b.price||0).toFixed(2))+'</td><td><button type="button" class="btn btn-outline-success btn-sm" data-batch-id="'+escapeHtml(b.batch_id||'')+'" onclick="window.openSavedVoucherBatch(this.dataset.batchId)"><i class="bi bi-printer me-1"></i>Re-open / Print</button></td></tr>';
                 }).join('')+'</tbody></table></div>';
+                hotspotPager(target.querySelector('.table-responsive'),data,n=>loadUnusedVoucherBatches(n));
             }catch(error){target.innerHTML='<div class="alert alert-warning mb-0">Could not load saved voucher batches: '+escapeHtml(error.message||'Request failed')+'</div>';}
         }
 
@@ -1631,11 +1651,15 @@ window.editHotspotUser=function(username,event){
             }
         }
 
-        function printVoucherCards() {
+        async function printVoucherCards() {
             if(!currentVoucherBatch.length){alert(hotspotTitle('generate_first'));return;}
             document.body.classList.add('hotspot-printing');
-            setTimeout(function(){window.print();},50);
-            setTimeout(function(){document.body.classList.remove('hotspot-printing');},1000);
+            try {
+                if(document.readyState!=='complete') await new Promise(done=>window.addEventListener('load',done,{once:true}));
+                await document.fonts?.ready;
+                await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+                window.print();
+            } finally { document.body.classList.remove('hotspot-printing'); }
         }
 
 

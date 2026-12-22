@@ -23,6 +23,9 @@ function installLedger(seed = {}) {
 
   async function query(sql, params = []) {
     const s = String(sql);
+    if (s.startsWith("SELECT id FROM hotspot_vouchers")) return { rows:vouchers.filter(v=>v.id===params[0]) };
+    if (s.includes("INSERT INTO gl_journal_entries")) return { rows:[{id:9000}] };
+    if (s.includes("INSERT INTO gl_journal_lines")) return { rowCount:1 };
     if (s.includes("FROM hotspot_voucher_payments hp WHERE hp.voucher_id=$1")) {
       const voucherId = params[0];
       const byPayment = payments.find((p) => p.voucher_id === voucherId);
@@ -174,6 +177,6 @@ test("admin create and scratch claim both go through the idempotent recorder", (
   const auth = fs.readFileSync(path.join(__dirname, "..", "controllers", "hotspotAuthController.js"), "utf8");
   assert.match(hotspot, /hotspotSaleRecorder"\)\.recordHotspotVoucherSale\(client\.query\.bind\(client\)/);
   assert.match(hotspot, /saleType: "manual"/);
-  assert.match(auth, /hotspotSaleRecorder"\)\.recordHotspotVoucherSale\(db\.query\.bind\(db\)/);
+  assert.match(auth, /db\.withTransaction\(client =>\s*require\("\.\.\/services\/hotspotSaleRecorder"\)\.recordHotspotVoucherSale\(client\.query\.bind\(client\)/);
   assert.doesNotMatch(auth, /SCRATCH-"\)\+claimed\.id\+"-"\+Date\.now\(\)/);
 });

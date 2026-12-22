@@ -353,7 +353,9 @@ async function claimVoucher(req,res){
           let recordedOk=false;
           for(let attempt=0;attempt<2&&!recordedOk;attempt++){
             try{
-              await require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(db.query.bind(db),salePayload);
+              await db.withTransaction(client =>
+                require("../services/hotspotSaleRecorder").recordHotspotVoucherSale(client.query.bind(client),salePayload)
+              );
               recordedOk=true;
             }catch(auditError){
               if(attempt===1){

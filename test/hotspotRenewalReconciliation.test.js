@@ -50,7 +50,7 @@ function fakeRenewalDb(rows){
       const client={query:async(sql,params=[])=>{
         seen.push({sql,params,scope:"transaction"});
         if(sql.startsWith("SELECT id,payload,router_applied FROM hotspot_renewal_operations")){
-          const due=rows.filter(r=>r.status==="pending"&&r.attempts<5&&r.next_attempt_at<=now).sort((a,b)=>a.created_at-b.created_at).slice(0,10);
+          const due=rows.filter(r=>r.status==="pending"&&r.next_attempt_at<=now).sort((a,b)=>a.created_at-b.created_at).slice(0,10);
           return {rows:due.map(r=>({id:r.id,payload:r.payload,router_applied:r.router_applied}))};
         }
         if(sql.startsWith("SELECT id FROM hotspot_vouchers WHERE id=$1 FOR UPDATE")){
@@ -115,7 +115,7 @@ test("H1: failRenewal backs off 5/10/15/20 minutes and is terminal at 5 attempts
 
 test("F10: reconciliation router-applies a due op and finalizes it; an already-applied op skips the router call",async()=>{
   now=new Date("2026-11-21T23:30:00+06:00");
-  const payload={voucherId:"101",mac:"AA:BB:CC:DD:EE:01",profile:"30-Day",validity:"30d"};
+  const payload={voucherId:"101",mac:"AA:BB:CC:DD:EE:01",profile:"30-Day",validity:"30d",expiresAt:"2026-12-21T17:30:00Z"};
   const rows=[
     {id:"op-new",status:"pending",attempts:0,router_applied:false,payload,next_attempt_at:new Date(now.getTime()-1000),created_at:new Date(now.getTime()-6*60*1000)},
     {id:"op-applied",status:"pending",attempts:1,router_applied:true,payload,next_attempt_at:new Date(now.getTime()-1000),created_at:new Date(now.getTime()-6*60*1000)}
@@ -128,9 +128,12 @@ test("F10: reconciliation router-applies a due op and finalizes it; an already-a
     async finalizeRenewal(client,id,p){calls.finalized.push(id);},
     async failRenewal(database,id,error){calls.failed.push(id);return ops.failRenewal(database,id,error);}
   };
-  const job=createHotspotRenewalReconciliation({db:fakeDb,operations,logger:{log(){},warn(){},error(){}}});
+  const router={async getHotspotUser(){
+    return calls.applied.length ? {username:payload.mac,macAddress:payload.mac,profile:payload.profile,comment:ops.routerExpiryFields(payload).comment} : null;
+  }};
+  const job=createHotspotRenewalReconciliation({db:fakeDb,operations,router,logger:{log(){},warn(){},error(){}}});
   const result=await job.runOnce();
-  assert.deepEqual(calls.cleaned,[1800],"reconciliation cleans up with the 30-minute past-due threshold");
+  assert.deepEqual(calls.cleaned,[],"pending work must not be expired before recovery");
   assert.equal(result.checked,2);
   assert.equal(result.reconciled,2);
   assert.equal(result.failed,0);
