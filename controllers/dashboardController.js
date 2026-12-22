@@ -191,15 +191,19 @@ exports.hotspotOverview=async(req,res)=>{
     thisyear:"s.created_at >= (date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')"
   };
   try{
-    const [countsResult,totalsResult,customersResult,rechargesResult,routerUsersResult,activeSessionsResult]=await Promise.all([
-      db.query("SELECT username,status,expires_at,mac_address,subscriber_type FROM hotspot_vouchers WHERE NULLIF(BTRIM(username),'') IS NOT NULL AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')"),
+    const tenantId=tenantContext.getTenantStore() ? tenantContext.requireTenantId() : null;
+    const [countsResult,totalsResult,customersResult,rechargesResult,routerUsersResult,activeSessionsResult,archive]=await Promise.all([
+      db.query("SELECT username,status,expires_at,mac_address,subscriber_type,profile FROM hotspot_vouchers WHERE tenant_id=$1 AND NULLIF(BTRIM(username),'') IS NOT NULL AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')",[tenantId]),
       db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.amount,t.created_at FROM transactions t WHERE LOWER(t.status) IN ('processed','paid','success') AND (COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot' OR EXISTS (SELECT 1 FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id) OR EXISTS (SELECT 1 FROM hotspot_vouchers v WHERE v.transaction_id=t.id)) UNION SELECT a.transaction_id,a.amount,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (c.today::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS today,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-1)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < (c.today::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS yesterday,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-6)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last7days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('month',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thismonth,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= ((c.today-29)::timestamp AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS last30days,COALESCE(SUM(s.amount) FILTER (WHERE s.created_at >= (date_trunc('year',c.today::timestamp) AT TIME ZONE 'Asia/Dhaka') AND s.created_at < ((c.today+1)::timestamp AT TIME ZONE 'Asia/Dhaka')),0)::numeric(12,2) AS thisyear FROM sales s CROSS JOIN clock c"),
       db.query("SELECT username,phone,profile,status,created_at FROM hotspot_vouchers WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted','unused') ORDER BY created_at DESC,id DESC LIMIT 8"),
       filter
         ? db.query("WITH clock AS (SELECT (NOW() AT TIME ZONE 'Asia/Dhaka')::date AS today),sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT s.matched_username,s.profile,s.amount,s.channel,s.trx_id,s.created_at FROM sales s CROSS JOIN clock c WHERE "+periodSql[filter]+" ORDER BY s.created_at DESC,s.transaction_id DESC LIMIT 200")
         : db.query("WITH sales AS (SELECT t.id AS transaction_id,t.matched_username,COALESCE(NULLIF(TRIM(hp.profile),''),NULLIF(TRIM(hv.profile),''),'Hotspot') AS profile,t.amount,t.channel,t.trx_id,t.created_at FROM transactions t LEFT JOIN LATERAL (SELECT hp.profile,hp.voucher_id FROM hotspot_voucher_payments hp WHERE hp.transaction_id=t.id LIMIT 1) hp ON TRUE LEFT JOIN LATERAL (SELECT v.profile FROM hotspot_vouchers v WHERE v.id=hp.voucher_id OR v.transaction_id=t.id ORDER BY CASE WHEN v.id=hp.voucher_id THEN 0 ELSE 1 END,v.id DESC LIMIT 1) hv ON TRUE WHERE LOWER(t.status) IN ('processed','paid','success') AND (hp.voucher_id IS NOT NULL OR hv.profile IS NOT NULL OR COALESCE(t.claim_flow,'') IN ('hotspot','manual_hotspot') OR LOWER(COALESCE(t.service_type,''))='hotspot') UNION ALL SELECT a.transaction_id,a.matched_username,COALESCE((SELECT v.profile FROM hotspot_vouchers v WHERE LOWER(v.username)=LOWER(a.matched_username) ORDER BY v.id DESC LIMIT 1),'Archived voucher') AS profile,a.amount,a.channel,a.trx_id,a.created_at FROM hotspot_voucher_sales_archive a WHERE LOWER(a.status) IN ('processed','paid','success') AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id=a.transaction_id)) SELECT matched_username,profile,amount,channel,trx_id,created_at FROM sales ORDER BY created_at DESC,transaction_id DESC LIMIT 8"),
       safe(()=>mikrotik.getHotspotUsers(),[]),
-      safe(()=>mikrotik.getActiveHotspotSessions(),null)
+      safe(()=>mikrotik.getActiveHotspotSessions(),null),
+      tenantId && !filter
+        ? db.query("SELECT COUNT(*)::int AS archived FROM hotspot_vouchers WHERE tenant_id=$1 AND status='archived'",[tenantId])
+        : null
     ]);
     const totals=totalsResult.rows?.[0]||{};
     const voucherUsers=countsResult.rows||[];
@@ -208,6 +212,10 @@ exports.hotspotOverview=async(req,res)=>{
     const now=Date.now();
     const activeSubscribers=new Set();
     const expiredNames=new Set();
+    const packages=new Map(), onlineKeys=new Set();
+    const live=new Set(activeSessions.flatMap(session=>[session.username,session.user,session.macAddress,session.mac_address])
+      .map(v=>String(v||"").trim().toLowerCase()).filter(Boolean));
+    let activeVouchers=0;
     let unusedVouchers=0;
     for(const user of voucherUsers){
       const status=String(user.status||'').toLowerCase();
@@ -220,7 +228,13 @@ exports.hotspotOverview=async(req,res)=>{
       const expiry=user.expires_at?new Date(user.expires_at).getTime():null;
       const isExpired=status==='expired'||(status==='active'&&expiry!==null&&Number.isFinite(expiry)&&expiry<=now);
       if(isExpired){expiredNames.add(key);continue;}
-      if(status==='active')activeSubscribers.add(key);
+      if(status==='active'){
+        activeVouchers++;
+        activeSubscribers.add(key);
+        if(live.has(username)||live.has(mac))onlineKeys.add(key);
+        const label=String(user.profile||'').trim()||'Unassigned';
+        packages.set(label,(packages.get(label)||0)+1);
+      }
     }
     const activeNames=new Set(activeSessions.map(session=>String(session?.username||'').trim().toLowerCase()).filter(username=>username&&username!=='default-trial'));
     const recentCustomers=customersResult.rows||[],filteredRecharges=rechargesResult.rows||[];
@@ -228,6 +242,11 @@ exports.hotspotOverview=async(req,res)=>{
       success:true,
       generatedAt:new Date().toISOString(),
       routerAvailable,
+      voucherSummary:{
+        active:activeVouchers, archived:archive?.rows?.[0]?.archived??null,
+        online:routerAvailable?onlineKeys.size:null,
+        packages:[...packages].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label))
+      },
       counts:{
         totalUsers:activeSubscribers.size,
         activeSubscribers:activeSubscribers.size,

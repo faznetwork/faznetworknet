@@ -21,6 +21,8 @@ function normalizeMac(value){
 }
 function durationMs(value){
   const source=String(value||"").trim().toLowerCase();
+  const months=source.match(/^(\d+)\s*(?:mo|months?)$/);
+  if(months)return Number(months[1])*30*86400000;
   const re=/(\d+(?:\.\d+)?)(w|d|h|m|s)/g;
   let match,consumed="",total=0;
   const factors={w:604800000,d:86400000,h:3600000,m:60000,s:1000};
@@ -29,8 +31,8 @@ function durationMs(value){
 }
 function parseQuota(value){
   if(Number.isFinite(Number(value))&&Number(value)>0)return Math.floor(Number(value));
-  const match=String(value||"").trim().match(/^(\d+(?:\.\d+)?)\s*(gb|gib)$/i);
-  return match?Math.floor(Number(match[1])*1073741824):0;
+  const match=String(value||"").trim().match(/^(\d+(?:\.\d+)?)\s*([mg]i?b)$/i);
+  return match?Math.round(Number(match[1])*(/^m/i.test(match[2])?1048576:1073741824)):0;
 }
 function parseCommentExpiry(comment){
   const match=String(comment||"").match(/(?:^|[|;\s])EXP:\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2}))?/i);
@@ -66,11 +68,21 @@ function cleanMetadata(value){try{const parsed=JSON.parse(value||"{}");return pa
 function getPackageDuration(row,metadata,profile){
   let validity=String(row.validity||row.time_limit||"").trim();
   let ms=durationMs(validity);
+  if(validity.toLowerCase()==="unlimited") {
+    const quota=parseQuota(row.data_limit);
+    return quota ? {validity:"",duration:0,quota} : {validity:"unlimited",duration:0,quota:0,unlimited:true};
+  }
   // Quota first: a GB/data package is data-only and its time duration is
   // always zero. The RouterOS session-timeout fallback below must never run
   // for a data package — that fallback is what stamped a hidden ~48h expiry
   // on 1GB vouchers (F5) when a router profile carried a session-timeout.
   let quota=parseQuota(row.data_limit)||Number(metadata.limitBytesTotal)||0;
+  if(!quota && metadata.quotaValue && metadata.quotaUnit) {
+    quota=parseQuota(metadata.quotaValue+" "+metadata.quotaUnit);
+  }
+  if(!validity && metadata.validityUnit==="unlimited" && !quota && !row.data_limit &&
+      (!metadata.quotaUnit || metadata.quotaUnit==="unlimited"))
+    return {validity:"unlimited",duration:0,quota:0,unlimited:true};
   if(!ms&&metadata.validityValue&&metadata.validityUnit){
     try{const normalized=normalizeProfileValidity(metadata.validityValue,metadata.validityUnit);validity=String(normalized.validity||"").trim();ms=durationMs(validity);quota=quota||Number(normalized.limitBytesTotal)||0;}catch(_){}
   }
@@ -200,7 +212,7 @@ async function activate(req,res){
       if(!profile)throw makeError("PROFILE_NOT_FOUND",503,"The saved Hotspot package profile is unavailable on RouterOS. Please contact support.");
       const profileMeta=metadata[String(profile.name||"")]||{};
       const packageInfo=getPackageDuration(row,profileMeta,profile);
-      if(!packageInfo.duration&&!packageInfo.quota)throw makeError("PROFILE_INVALID",409,"This Hotspot package has no valid time duration or data quota.");
+      if(!packageInfo.duration&&!packageInfo.quota&&!packageInfo.unlimited)throw makeError("PROFILE_INVALID",409,"This Hotspot package has no valid time duration or data quota.");
       // A data-only package has no time expiry, ever — even when the row
       // still carries a stale saved expires_at from before the F5 fix.
       const isDataOnly=!packageInfo.duration&&packageInfo.quota>0;

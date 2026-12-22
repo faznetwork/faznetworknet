@@ -214,6 +214,10 @@
 
         window.loadHotspotVoucherRecords = async function(filter,title){
             const container=document.getElementById('dynamicPageContent');
+            const requestView=window.hotspotViewSequence;
+            hideAdminViews();
+            container.hidden=false;
+            container.classList.remove('hidden');
             window.__hotspotVoucherFilter=String(filter||'all').toLowerCase();
             window.__hotspotVoucherTitle=title||'Vouchers & Cleanup';
             if(window.hotspotVoucherSelection)window.hotspotVoucherSelection.clear();
@@ -222,10 +226,13 @@
             if(!container)return false;
             container.style.display='block';if(typeof closeSidebarMobile==='function')closeSidebarMobile();
             safeSetText('pageTitle',title||'Vouchers & Cleanup');
-            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong></div><div class="d-flex flex-wrap gap-2 ms-auto"><a href="/admin/reports/usage?type=hotspot" class="btn btn-outline-success btn-sm" title="Hotspot data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type / Phone</th><th>Voucher PIN / Username / Password</th><th>MAC Address</th><th>Profile / Validity</th><th>First Login / Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>';
+            hideAdminViews();
+            removeHotspotView();
+            container.insertAdjacentHTML('beforeend', '<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header flex-wrap"><div><i class="bi bi-ticket-perforated-fill text-success me-2"></i><strong>'+escapeHtml(title||'Vouchers & Cleanup')+'</strong></div><div class="d-flex flex-wrap gap-2 ms-auto"><a href="/admin/reports/usage?type=hotspot" class="btn btn-outline-success btn-sm" title="Hotspot data usage report"><i class="bi bi-graph-up-arrow me-1"></i><span data-key="usage_report">Usage Report</span></a></div></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div id="hsBulkBar" class="hotspot-bulk-bar d-none align-items-center flex-wrap gap-2 px-3 pt-2" role="region" aria-label="Bulk voucher actions"><strong><span id="hsBulkCount">0</span> <span data-key="hotspot_bulk_selected">selected</span></strong><button type="button" class="btn btn-danger btn-sm" id="hsBulkDeleteBtn" data-key="hotspot_bulk_delete_selected" onclick="window.deleteSelectedHotspotVouchers()">Delete Selected</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hsBulkClearBtn" data-key="hotspot_bulk_clear" onclick="window.clearHotspotVoucherSelection()">Clear</button><span id="hsBulkStatus" class="small text-muted" role="status"></span></div><div class="card-body"><div class="hotspot-voucher-desktop-wrap d-none d-md-block table-responsive"><table class="table table-hover align-middle"><thead id="hsVoucherRecordsHead"><tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Customer / Type / Phone</th><th>Voucher PIN / Username / Password</th><th>MAC Address</th><th>Profile / Validity</th><th>First Login / Expiry</th><th>Live Status</th><th>Account Type</th><th>Actions</th></tr></thead><tbody id="hsVoucherRecordsBody"><tr><td colspan="13" class="text-center py-4">Loading voucher records...</td></tr></tbody></table></div><div id="hsVoucherMobileList" class="hotspot-voucher-mobile-list d-md-none"><div class="text-center py-4 text-muted">Loading voucher records...</div></div><div id="hsVoucherRecordsNote" class="small text-muted mt-2"></div></div></div></section>');
             if(typeof window.markHotspotHubTab==='function')window.markHotspotHubTab(window.__hotspotVoucherFilter);
             try{
                 const data=await jsonFetch('/api/hotspot/voucher-records?status='+encodeURIComponent(filter||'all'));
+                if(requestView!==window.hotspotViewSequence)return;
                 const rows=Array.isArray(data.vouchers)?data.vouchers:[];
                 const body=document.getElementById('hsVoucherRecordsBody'),mobile=document.getElementById('hsVoucherMobileList'),head=document.getElementById('hsVoucherRecordsHead');
                 if(head&&String(filter||'all').toLowerCase()==='unused')head.innerHTML='<tr><th><input type="checkbox" id="hotspotSelectAll" class="form-check-input" aria-label="Select all vouchers on this page" onchange="window.toggleHotspotSelectAll(this)"></th><th>Voucher Type / Phone</th><th>Voucher PIN / Password</th><th>Profile / Validity</th><th>First Login / Expiry</th><th>Status</th><th>Account Type</th><th>Actions</th></tr>';
@@ -238,6 +245,7 @@
                 if(window.__hotspotBulkResult){var noteEl=document.getElementById('hsVoucherRecordsNote');if(noteEl)noteEl.textContent+=' · '+window.__hotspotBulkResult;window.__hotspotBulkResult='';}
                 if(typeof window.refreshHotspotBulkBar==='function')window.refreshHotspotBulkBar();
             }catch(error){
+                if(requestView!==window.hotspotViewSequence)return;
                 const body=document.getElementById('hsVoucherRecordsBody'),mobile=document.getElementById('hsVoucherMobileList');
                 if(body)body.innerHTML='<tr><td colspan="13" class="text-center text-danger py-4">'+escapeHtml(error.message||'Could not load voucher records')+'</td></tr>';
                 if(mobile)mobile.innerHTML='<div class="text-center text-danger py-4">'+escapeHtml(error.message||'Could not load voucher records')+'</div>';
@@ -356,7 +364,9 @@
             container.style.display='block';
             if(typeof closeSidebarMobile==='function')closeSidebarMobile();
             safeSetText('pageTitle','Voucher Sales History');
-            container.innerHTML='<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-receipt-cutoff text-success me-2"></i><strong>Voucher Sales History</strong></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div class="card-body"><div class="alert alert-light border small">Only processed transactions matched to a known Hotspot voucher are counted as collected payments. Voucher list price alone is not treated as revenue.</div><div class="row g-3 mb-3 align-items-end"><div class="col-12 col-lg-3"><label class="form-label" for="hsSalesCategory">Sales Category</label><select class="form-select" id="hsSalesCategory"><option value="all">All categories</option><option value="mfs">Online MFS</option><option value="scratch_voucher">Scratch Card</option><option value="admin_voucher">Admin Manual</option></select></div><div class="col-6 col-lg-2"><label class="form-label" for="hsSalesStartDate">Start Date</label><input class="form-control" type="date" id="hsSalesStartDate"></div><div class="col-6 col-lg-3"><label class="form-label" for="hsSalesEndDate">End Date</label><input class="form-control" type="date" id="hsSalesEndDate"></div><div class="col-12 col-lg-2 d-flex gap-2"><button class="btn btn-success" type="button" id="hsSalesApplyRange">Apply</button><button class="btn btn-outline-secondary" type="button" id="hsSalesClearRange">Clear</button></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Total Vouchers Sold</div><strong class="fs-4" id="hsSalesVoucherCount">—</strong></div></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Matched Transactions</div><strong class="fs-4" id="hsSalesCount">—</strong></div></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Total Revenue Collected</div><strong class="fs-4 text-success">৳ <span id="hsSalesAmount">—</span></strong></div></div><div class="col-12"><div class="small text-warning d-none" id="hsSalesCountCoverage" role="status">Some legacy archived sales have no retained voucher-count evidence; total vouchers sold is a verified minimum for this range.</div></div></div><div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>Date</th><th>Category</th><th>Voucher</th><th>Channel</th><th>Transaction ID</th><th>Sender</th><th>Amount</th><th>Status</th></tr></thead><tbody id="hsVoucherSalesBody"><tr><td colspan="8" class="text-center py-4">Loading matched payment history...</td></tr></tbody></table></div></div></div></section>';
+            hideAdminViews();
+            removeHotspotView();
+            container.insertAdjacentHTML('beforeend', '<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-receipt-cutoff text-success me-2"></i><strong>Voucher Sales History</strong></div><div class="hotspot-hub-tabs d-flex flex-wrap gap-2 px-3 pt-3" role="tablist" aria-label="Hotspot voucher views"><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="all" data-key="hotspot_hub_all_vouchers" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">All Vouchers</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="unused" data-key="hotspot_hub_unused" onclick="window.loadHotspotVoucherRecords(\'unused\',\'Unused Vouchers\')">Unused</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="cleanup" data-key="expired_cleanup" onclick="window.loadHotspotVoucherRecords(\'cleanup\',\'Expired & Cleanup\')">Expired &amp; Cleanup</button><button type="button" class="btn btn-sm btn-outline-success hotspot-hub-tab" data-hub-filter="sales" data-key="hotspot_hub_sales_history" onclick="window.loadHotspotVoucherSales()">Sales History</button></div><div class="card-body"><div class="alert alert-light border small">Only processed transactions matched to a known Hotspot voucher are counted as collected payments. Voucher list price alone is not treated as revenue.</div><div class="row g-3 mb-3 align-items-end"><div class="col-12 col-lg-3"><label class="form-label" for="hsSalesCategory">Sales Category</label><select class="form-select" id="hsSalesCategory"><option value="all">All categories</option><option value="mfs">Online MFS</option><option value="scratch_voucher">Scratch Card</option><option value="admin_voucher">Admin Manual</option></select></div><div class="col-6 col-lg-2"><label class="form-label" for="hsSalesStartDate">Start Date</label><input class="form-control" type="date" id="hsSalesStartDate"></div><div class="col-6 col-lg-3"><label class="form-label" for="hsSalesEndDate">End Date</label><input class="form-control" type="date" id="hsSalesEndDate"></div><div class="col-12 col-lg-2 d-flex gap-2"><button class="btn btn-success" type="button" id="hsSalesApplyRange">Apply</button><button class="btn btn-outline-secondary" type="button" id="hsSalesClearRange">Clear</button></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Total Vouchers Sold</div><strong class="fs-4" id="hsSalesVoucherCount">—</strong></div></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Matched Transactions</div><strong class="fs-4" id="hsSalesCount">—</strong></div></div><div class="col-6 col-lg-2"><div class="card card-body"><div class="small text-muted">Total Revenue Collected</div><strong class="fs-4 text-success">৳ <span id="hsSalesAmount">—</span></strong></div></div><div class="col-12"><div class="small text-warning d-none" id="hsSalesCountCoverage" role="status">Some legacy archived sales have no retained voucher-count evidence; total vouchers sold is a verified minimum for this range.</div></div></div><div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>Date</th><th>Category</th><th>Voucher</th><th>Channel</th><th>Transaction ID</th><th>Sender</th><th>Amount</th><th>Status</th></tr></thead><tbody id="hsVoucherSalesBody"><tr><td colspan="8" class="text-center py-4">Loading matched payment history...</td></tr></tbody></table></div></div></div></section>');
             if(typeof window.markHotspotHubTab==='function')window.markHotspotHubTab('sales');
             const categoryControl=document.getElementById('hsSalesCategory'),startControl=document.getElementById('hsSalesStartDate'),endControl=document.getElementById('hsSalesEndDate');
             if(categoryControl)categoryControl.value=previousCategory;
@@ -413,7 +423,7 @@
 
         function hotspotTitle(key) {
             const lang = localStorage.getItem('faz_preferred_lang') || 'en';
-            return translations[lang]?.[key] || translations.en[key] || key;
+            return translations[lang]?.[key] || translations.en[key] || ({active_user:'Active Sessions',hotspot_profile:'Profiles & Packages'})[key] || key;
         }
 
         function hideAdminViews() {
@@ -424,36 +434,20 @@
             document.querySelectorAll('.hotspot-dynamic-view').forEach(function(view){ view.remove(); });
         }
 
-        function hotspotSubnavMarkup() {
-            return '<nav class="hotspot-subnav" aria-label="Hotspot sections">'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotDashboard()">▦ Dashboard</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotSection(\'all\',\'all_user\')">▤ All Hotspot Users</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotSection(\'active\',\'active_user\')">◉ Active Sessions</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotProfiles(\'hotspot_profile\')">⚙ Profiles &amp; Packages</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotServerProfiles()">☷ Server Profile</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadVoucherGeneratorSection()">＋ Generate / Print</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotVoucherRecords(\'all\',\'Vouchers & Cleanup\')">▤ Vouchers &amp; Cleanup</button>'+
-              '<button type="button" class="hotspot-subnav-link" onclick="window.loadHotspotVoucherSales()">৳ Sales History</button>'+
-            '</nav>';
-        }
-
         function appendHotspotView(html) {
-            purgeStuckBackdrops();
+            // The router closes the drawer on navigation. A late response must leave a reopened drawer alone.
             hideAdminViews();
             removeHotspotView();
             const dashboardView = document.getElementById('view-main-dashboard');
             if (dashboardView) dashboardView.style.display = 'none';
             const dynamic = document.getElementById('dynamicPageContent');
             if (!dynamic) return;
+            dynamic.hidden=false;
+            dynamic.classList.remove('hidden');
             dynamic.style.display = 'block';
-            dynamic.innerHTML = html;
-            if (!dynamic.querySelector('.hotspot-subnav')) dynamic.insertAdjacentHTML('afterbegin', hotspotSubnavMarkup());
+            dynamic.insertAdjacentHTML('beforeend', html);
             const view = dynamic.querySelector('.hotspot-dynamic-view');
             if (view) view.style.display = 'block';
-            if(window.innerWidth<=768) {
-                closeSidebarMobile();
-                purgeStuckBackdrops();
-            }
         }
 
         function setHotspotTitle(key) {
@@ -1181,10 +1175,50 @@
  if(mode==='active'){
   const offline=data.offline===true||data.routerAvailable===false;
   const offlineBanner=offline?'<div id="hsActiveSessionsOfflineBanner" class="alert alert-warning d-flex align-items-center gap-2 m-3 mb-0" role="alert"><i class="bi bi-wifi-off"></i><span>'+escapeHtml(data.routerSyncWarning||'MikroTik router is unreachable. Active Hotspot sessions cannot be loaded right now.')+'</span></div>':'';
-  const badge=offline?'<span class="badge bg-warning text-dark ms-2">Router Offline</span>':'<span class="badge bg-success ms-2">'+users.length+'</span>';
-  const emptyMsg=offline?'MikroTik router is offline — live active sessions are unavailable until the router reconnects.':'No active Hotspot sessions.';
-  const rows=users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td><strong>'+escapeHtml(u.user||u.username||'-')+'</strong></td><td>'+escapeHtml(u.address||u.ip||'-')+'</td><td>'+escapeHtml(u.macAddress||u.mac_address||'-')+'</td><td>'+escapeHtml(u.uptime||'-')+'</td><td>'+formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)+'</td><td><button class="btn btn-sm btn-outline-danger" onclick="kickHotspotSession(\''+escapeHtml(u.id||u.sessionId||'')+'\',\''+escapeHtml(u.user||u.username||'')+'\')">Disconnect</button></td></tr>').join('');
-  appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-custom-header">'+escapeHtml(hotspotTitle(titleKey))+badge+'<button class="btn btn-outline-success btn-sm ms-auto" onclick="refreshHotspotCurrent()">Refresh</button></div>'+offlineBanner+'<div class="table-responsive hs-sessions"><table class="table"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="text-center text-muted py-4">'+escapeHtml(emptyMsg)+'</td></tr>')+'</tbody></table></div></div></section>');
+  const emptyMsg=offline?'Live status unavailable':'No active Hotspot sessions.';
+  appendHotspotView(`<section class="hotspot-dynamic-view admin-view hs-session-panel">
+    <header><h2>Active Sessions</h2><span class="badge rounded-pill ${offline?'text-bg-warning':'text-bg-success'}">${offline?'Unknown':users.length+' online'}</span>
+    <button class="btn btn-outline-success btn-sm ms-auto" id="hsLiveRefresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button></header>
+    ${offlineBanner}
+    <div class="hs-session-tools"><div class="hs-session-filters" role="group" aria-label="Search by">
+      <button type="button" aria-pressed="true" data-field="all">All</button>
+      <button type="button" aria-pressed="false" data-field="name">Username</button>
+      <button type="button" aria-pressed="false" data-field="ip">IP</button>
+      <button type="button" aria-pressed="false" data-field="mac">MAC</button></div>
+      <input id="hsLiveSearch" type="search" class="form-control" aria-label="Search active sessions" placeholder="Search sessions…"></div>
+    <div class="table-responsive hs-sessions"><table class="table align-middle mb-0"><thead><tr><th>#</th><th>Username</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Traffic</th><th>Action</th></tr></thead><tbody></tbody></table></div></section>`);
+  const panel=document.querySelector('.hs-session-panel'), body=panel.querySelector('tbody');
+  const input=panel.querySelector('input');
+  let field='all';
+  function drawSessions(){
+    const q=input.value.trim().toLowerCase();
+    body.replaceChildren();
+    let count=0;
+    for(const u of users){
+      const fields={name:u.user||u.username||'',ip:u.address||u.ip||'',mac:u.macAddress||u.mac_address||''};
+      if(!(field==='all'?Object.values(fields):[fields[field]]).some(v=>String(v).toLowerCase().includes(q)))continue;
+      const row=body.insertRow();
+      for(const value of [++count,fields.name,fields.ip,fields.mac,u.uptime,formatBytes(u.bytesIn)+' / '+formatBytes(u.bytesOut)]){
+        const span=document.createElement('span');
+        span.textContent=value||'—';
+        row.insertCell().append(span);
+      }
+      const btn=document.createElement('button');
+      btn.className='btn btn-sm btn-outline-danger rounded-pill';
+      btn.textContent='Disconnect';
+      btn.onclick=()=>kickHotspotSession(u.id||u.sessionId||'',fields.name);
+      row.insertCell().append(btn);
+    }
+    if(!count)body.innerHTML='<tr><td colspan="7" class="text-center text-muted py-5">'+(q?'No matching sessions':emptyMsg)+'</td></tr>';
+  }
+  panel.querySelector('#hsLiveRefresh').onclick=refreshHotspotCurrent;
+  input.oninput=drawSessions;
+  panel.querySelectorAll('[data-field]').forEach(btn=>btn.onclick=()=>{
+    field=btn.dataset.field;
+    panel.querySelectorAll('[data-field]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+    drawSessions();
+  });
+  drawSessions();
   return;
  }
  appendHotspotView('<section class="hotspot-dynamic-view admin-view" id="freshHotspotLoading"><div class="card card-custom"><div class="card-body text-center py-4"><div class="spinner-border text-success" role="status"></div><span class="ms-2">Opening Subscriber 360…</span></div></div></section>');
@@ -1243,7 +1277,20 @@ window.editHotspotUser=function(username,event){
             if(typeof window.editHotspotUserProfile360==="function")return window.editHotspotUserProfile360(username,event);
             alert("Subscriber Profile 360 is still loading. Please try again.");
         };
-        async function loadHotspotSection(filter,titleKey){purgeStuckBackdrops();currentHotspotMode=filter;currentHotspotTitleKey=titleKey;setHotspotTitle(titleKey);appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card card-custom"><div class="card-body text-center py-5"><div class="spinner-border text-success"></div></div></div></section>');try{const ep=filter==='active'&&titleKey==='active_user'?'/api/hotspot/active':'/api/hotspot/users?filter='+encodeURIComponent(['all','online','active','offline','expired'].includes(filter)?filter:'all');const d=await jsonFetch(ep);renderHotspotTable(d,filter,titleKey);}catch(err){appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="alert alert-danger">'+escapeHtml(err.message)+'</div></section>');}}
+        async function loadHotspotSection(filter,titleKey){
+            const seq=window.hotspotViewSequence;
+            purgeStuckBackdrops();
+            currentHotspotMode=filter;
+            currentHotspotTitleKey=titleKey;
+            setHotspotTitle(titleKey);
+            try{
+                const ep=filter==='active'&&titleKey==='active_user'?'/api/hotspot/active':'/api/hotspot/users?filter='+encodeURIComponent(filter);
+                const data=await jsonFetch(ep);
+                if(seq===window.hotspotViewSequence)renderHotspotTable(data,filter,titleKey);
+            }catch(err){
+                if(seq===window.hotspotViewSequence)appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="alert alert-danger">'+escapeHtml(err.message)+'</div></section>');
+            }
+        }
         async function refreshHotspotCurrent(){await loadHotspotSection(currentHotspotMode,currentHotspotTitleKey);}
 
         function showHotspotSyncToast(message,success){
@@ -1292,10 +1339,11 @@ window.editHotspotUser=function(username,event){
             currentHotspotTitleKey = titleKey || 'hotspot_profile';
             setHotspotTitle(currentHotspotTitleKey);
 
-            appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="card border-0 shadow-sm"><div class="card-body text-center py-5"><div class="spinner-border text-success" role="status" aria-label="Loading"></div><div class="small text-muted mt-2">Loading Hotspot profiles…</div></div></div></section>');
+            const requestView=window.hotspotViewSequence;
 
             try {
                 const data = await jsonFetch('/api/hotspot/profiles');
+                if(requestView!==window.hotspotViewSequence)return;
                 currentHotspotProfiles = Array.isArray(data.profiles) ? data.profiles : [];
                 const routerOffline = data && data.routerAvailable === false;
 
@@ -1403,7 +1451,7 @@ window.editHotspotUser=function(username,event){
                         '</style>' +
                         '<div class="hp-profiles-shell">' +
                             '<header class="hp-profiles-header">' +
-                                '<div><h2 class="hp-profiles-heading"><i class="bi bi-wifi text-success" aria-hidden="true"></i>Hotspot Profiles <span class="hp-profiles-count">' + profileDetails.length + '</span></h2><p class="hp-profiles-subtitle">Manage package speeds, prices, and validity for MikroTik Hotspot.</p></div>' +
+                                '<div><h2 class="hp-profiles-heading"><i class="bi bi-wifi text-success" aria-hidden="true"></i>Hotspot Profiles <span class="hp-profiles-count">' + profileDetails.length + '</span></h2></div>' +
                                 '<div class="hp-profiles-actions"><button type="button" class="btn btn-outline-success" onclick="syncHotspotProfiles(this)"><i class="bi bi-cloud-upload me-1" aria-hidden="true"></i>Sync from Panel</button><button type="button" class="btn btn-success" onclick="openHotspotProfileModal()"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Create Profile</button></div>' +
                             '</header>' +
                             (routerOffline ? '<div id="hpRouterOfflineBanner" class="alert alert-warning d-flex align-items-center gap-2 rounded-3 mb-3" role="status"><i class="bi bi-wifi-off fs-5" aria-hidden="true"></i><div><strong>MikroTik router is currently unreachable.</strong> Showing saved panel profiles — you can still create, edit, delete profiles, and generate vouchers. Click <strong>Sync from Panel</strong> once MikroTik is back online.</div></div>' : '') +
@@ -1416,6 +1464,7 @@ window.editHotspotUser=function(username,event){
                 );
                 updateLanguage(localStorage.getItem('faz_preferred_lang') || 'en');
             } catch (error) {
+                if(requestView!==window.hotspotViewSequence)return;
                 appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="alert alert-danger" role="alert">' + escapeHtml(error.message || 'Unable to load profiles') + '</div></section>');
             }
         }
@@ -1425,17 +1474,41 @@ window.editHotspotUser=function(username,event){
             let modal=document.getElementById('hotspotProfileModal');
             if(!modal){
                 modal=document.createElement('div');modal.id='hotspotProfileModal';modal.className='modal fade';modal.tabIndex=-1;modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','hotspotProfileModalTitle');
-                modal.innerHTML='<div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content border-0 shadow-lg"><div class="modal-header bg-light"><div><h5 id="hotspotProfileModalTitle" class="modal-title fw-bold"><i class="bi bi-wifi text-success me-2"></i>Create Hotspot Profile</h5><div class="small text-muted">Set speed, price, and custom time or data validity.</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><form id="hotspotProfileForm"><div class="modal-body p-4"><input type="hidden" id="hotspotProfileOriginalName"><div class="row g-3"><div class="col-md-6"><label class="form-label fw-semibold">Profile Name</label><input id="hotspotProfileName" class="form-control" required maxlength="100" placeholder="Profile-1Day"></div><div class="col-md-6"><label class="form-label fw-semibold">Speed Limit / Rate Limit (RX/TX) (Optional)</label><input id="hotspotProfileRate" class="form-control" type="text" placeholder="e.g., 50M/50M (leave blank for Unlimited speed)" autocomplete="off"></div><div class="col-md-4"><label class="form-label fw-semibold">Price (৳ BDT)</label><input id="hotspotProfilePrice" type="number" min="0" step="0.01" class="form-control" value="20" required></div><div class="col-md-4"><label class="form-label fw-semibold">Shared Users</label><input id="hotspotProfileShared" type="number" min="1" step="1" class="form-control" value="1" required></div><div class="col-md-4"><label class="form-label fw-semibold">Validity Value</label><input id="hotspotProfileValidityValue" type="number" min="1" step="1" class="form-control" value="1" required></div><div class="col-md-6"><label class="form-label fw-semibold">Validity Unit</label><select id="hotspotProfileValidityUnit" class="form-select" required><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days" selected>Days</option><option value="months">Months</option><option value="gb">GB (data quota, no time limit)</option></select></div><div class="col-md-6"><label class="form-label fw-semibold">Resolved Validity</label><div id="hotspotProfileValidityPreview" class="form-control bg-light fw-semibold">1 Day</div></div><div class="col-12"><label class="form-label fw-semibold">RouterOS On-Login Policy Preview</label><textarea id="hotspotProfileOnLogin" class="form-control font-monospace small" rows="6" readonly></textarea><div class="form-text">This exact script is generated by the backend used by Save Profile and Sync All Profiles. Previewing is read-only; Save Profile or Sync All Profiles applies it to MikroTik.</div></div></div><div id="hotspotProfileFormResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-theme" id="hotspotProfileSave"><i class="bi bi-cloud-check me-1"></i>Save Profile to MikroTik</button></div></form></div></div>';
+                modal.innerHTML=`<div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content border-0 shadow-lg"><div class="modal-header bg-light"><div><h5 id="hotspotProfileModalTitle" class="modal-title fw-bold"><i class="bi bi-wifi text-success me-2"></i>Create Hotspot Profile</h5></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><form id="hotspotProfileForm"><div class="modal-body p-4"><input type="hidden" id="hotspotProfileOriginalName"><div class="row g-3"><div class="col-md-6"><label class="form-label fw-semibold">Profile Name</label><input id="hotspotProfileName" class="form-control" required maxlength="100" placeholder="Profile-1Day"></div><div class="col-md-6"><label class="form-label fw-semibold">Speed Limit / Rate Limit (RX/TX) (Optional)</label><input id="hotspotProfileRate" class="form-control" type="text" placeholder="e.g., 50M/50M (leave blank for Unlimited speed)" autocomplete="off"></div><div class="col-md-6"><label class="form-label fw-semibold">Price (৳ BDT)</label><input id="hotspotProfilePrice" type="number" min="0" step="0.01" class="form-control" value="20" required></div><div class="col-md-6"><label class="form-label fw-semibold">Shared Users</label><input id="hotspotProfileShared" type="number" min="1" step="1" class="form-control" value="1" required></div><div class="col-md-6"><label for="hotspotProfileValidityValue" class="form-label fw-semibold">Time Validity</label><div class="input-group"><input id="hotspotProfileValidityValue" type="number" min="1" step="1" class="form-control" value="1" required><select id="hotspotProfileValidityUnit" aria-label="Time unit" class="form-select w-50"><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days" selected>Days</option><option value="months">Months</option><option value="unlimited">Unlimited</option></select></div></div>
+<div class="col-md-6"><label for="hotspotProfileQuotaValue" class="form-label fw-semibold">Data Quota</label><div class="input-group"><input id="hotspotProfileQuotaValue" type="number" step="any" class="form-control" required disabled><select id="hotspotProfileQuotaUnit" aria-label="Quota unit" class="form-select w-50"><option value="unlimited">Unlimited</option><option value="mb">MB</option><option value="gb">GB</option></select></div></div>
+<div class="col-12"><div id="hotspotProfileValidityPreview" role="status" class="small fw-semibold"></div></div><div class="col-12"><label class="form-label fw-semibold">RouterOS On-Login Policy Preview</label><textarea id="hotspotProfileOnLogin" class="form-control font-monospace small" rows="3" readonly></textarea><div class="form-text">This exact script is generated by the backend used by Save Profile and Sync All Profiles. Previewing is read-only; Save Profile or Sync All Profiles applies it to MikroTik.</div></div></div><div id="hotspotProfileFormResult" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-theme" id="hotspotProfileSave"><i class="bi bi-cloud-check me-1"></i>Save Profile to MikroTik</button></div></form></div></div>`;
                 document.body.appendChild(modal);
                 let previewSequence=0,previewTimer=null;
                 function refreshPreview(){
-                    const value=Math.max(1,Math.floor(Number(document.getElementById('hotspotProfileValidityValue').value||1)));
-                    const unit=document.getElementById('hotspotProfileValidityUnit').value||'days';
-                    const suffix={minutes:'m',hours:'h',days:'d',gb:'GB'}[unit]||'d';
-                    const label={minutes:'Minute',hours:'Hour',days:'Day',gb:'GB'}[unit]||'Day';
-                    const resolved=unit==='gb'?value+' GB':value+' '+label+(value===1?'':'s');
+                    const time=document.getElementById('hotspotProfileValidityValue');
+                    const quota=document.getElementById('hotspotProfileQuotaValue');
+                    const unit=document.getElementById('hotspotProfileValidityUnit').value;
+                    const qUnit=document.getElementById('hotspotProfileQuotaUnit').value;
+                    time.disabled=unit==='unlimited';
+                    quota.disabled=qUnit==='unlimited';
+                    const value=time.disabled?0:Number(time.value);
+                    const amount=quota.disabled?0:Number(quota.value);
+                    const bytes=Math.round(amount*(qUnit==='gb'?1073741824:1048576));
+                    const max={minutes:5256000,hours:87600,days:3650,months:120}[unit];
+                    const error=!time.disabled && (!Number.isInteger(value)||value<1||value>max)
+                        ? 'Enter a whole number from 1 to '+max+' '+unit+'.'
+                        : !quota.disabled && (!Number.isSafeInteger(bytes)||bytes<1||bytes>10240*1073741824)
+                            ? 'Enter a positive quota from one byte to 10240 GB.' : '';
+                    const parts=[];
+                    if(!time.disabled){
+                        const label={minutes:'Minute',hours:'Hour',days:'Day',months:'Month'}[unit];
+                        const duration=unit==='months'?value*30+'d':value+unit[0];
+                        parts.push(value+' '+label+(value===1?'':'s')+' \u00b7 '+duration);
+                    }
+                    if(!quota.disabled)parts.push(amount+' '+qUnit.toUpperCase()+' \u00b7 '+bytes.toLocaleString('en-GB')+' bytes');
                     const preview=document.getElementById('hotspotProfileValidityPreview');
-                    if(preview)preview.textContent=resolved+(unit==='gb'?' · '+(value*1073741824).toLocaleString('en-GB')+' bytes':' · '+value+suffix);
+                    preview.textContent=error||parts.join(' + ')||'Unlimited';
+                    preview.classList.toggle('text-danger',Boolean(error));
+                    const button=document.getElementById('hotspotProfileSave');
+                    button.dataset.invalidLimits=error?'1':'0';
+                    if(error || !button._fazDirtySaveApi)button.disabled=Boolean(error);
+                    else button._fazDirtySaveApi.check();
+                    if(error){clearTimeout(previewTimer);previewSequence++;document.getElementById('hotspotProfileOnLogin').value='';return;}
                     const script=document.getElementById('hotspotProfileOnLogin');
                     if(!script)return;
                     const requestId=++previewSequence;
@@ -1459,17 +1532,21 @@ window.editHotspotUser=function(username,event){
                         }
                     },180);
                 }
-                ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileName'].forEach(function(id){const el=document.getElementById(id);el.addEventListener('input',refreshPreview);el.addEventListener('change',refreshPreview);});
+                ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileQuotaUnit','hotspotProfileQuotaValue','hotspotProfileShared','hotspotProfileName'].forEach(function(id){const el=document.getElementById(id);el.addEventListener('input',refreshPreview);el.addEventListener('change',refreshPreview);});
                 const saveHotspotProfileFn=async function(){
                     const result=document.getElementById('hotspotProfileFormResult');
-                    const original=document.getElementById('hotspotProfileOriginalName').value.trim(),name=document.getElementById('hotspotProfileName').value.trim(),rateLimit=document.getElementById('hotspotProfileRate').value.trim(),validityValue=Number(document.getElementById('hotspotProfileValidityValue').value),validityUnit=document.getElementById('hotspotProfileValidityUnit').value,price=Number(document.getElementById('hotspotProfilePrice').value),sharedUsers=Number(document.getElementById('hotspotProfileShared').value);
-                    if(!name||!Number.isSafeInteger(validityValue)||validityValue<1||!Number.isFinite(price)||price<0||!Number.isSafeInteger(sharedUsers)||sharedUsers<1){
+                    const original=document.getElementById('hotspotProfileOriginalName').value.trim(),name=document.getElementById('hotspotProfileName').value.trim(),rateLimit=document.getElementById('hotspotProfileRate').value.trim(),validityUnit=document.getElementById('hotspotProfileValidityUnit').value,
+                        validityValue=validityUnit==='unlimited'?0:Number(document.getElementById('hotspotProfileValidityValue').value),
+                        quotaUnit=document.getElementById('hotspotProfileQuotaUnit').value,
+                        quotaValue=quotaUnit==='unlimited'?0:Number(document.getElementById('hotspotProfileQuotaValue').value),price=Number(document.getElementById('hotspotProfilePrice').value),sharedUsers=Number(document.getElementById('hotspotProfileShared').value);
+                    if(hpBtn.dataset.invalidLimits==='1')throw new Error(document.getElementById('hotspotProfileValidityPreview').textContent);
+                    if(!name||!Number.isFinite(price)||price<0||!Number.isSafeInteger(sharedUsers)||sharedUsers<1){
                         const msg='Enter a profile name, non-negative price, and positive whole-number validity/shared users.';
                         if(result){result.className='small mt-3 text-danger fw-semibold';result.textContent=msg;}
                         throw new Error(msg);
                     }
                     if(result){result.className='small mt-3 text-muted';result.textContent='Saving profile and package metadata…';}
-                    const response=await fetch(original?'/api/hotspot/profiles/'+encodeURIComponent(original):'/api/hotspot/profiles/create',{method:original?'PUT':'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name,rateLimit,sharedUsers,validityValue,validityUnit,price})});
+                    const response=await fetch(original?'/api/hotspot/profiles/'+encodeURIComponent(original):'/api/hotspot/profiles/create',{method:original?'PUT':'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name,rateLimit,sharedUsers,validityValue,validityUnit,quotaValue,quotaUnit,price})});
                     const data=await response.json().catch(()=>({}));
                     if(!response.ok||data.success===false)throw new Error(data.message||data.error||'Unable to save profile.');
                     bootstrap.Modal.getInstance(modal)?.hide();
@@ -1477,7 +1554,7 @@ window.editHotspotUser=function(username,event){
                 };
                 const hpForm=document.getElementById('hotspotProfileForm'),hpBtn=document.getElementById('hotspotProfileSave');
                 if(window.FazDirtySave&&hpForm&&hpBtn){
-                    window.FazDirtySave.attach({container:hpForm,button:hpBtn,mode:'create',excludeIds:['hotspotProfileOnLogin'],errorElement:'#hotspotProfileFormResult',onSave:saveHotspotProfileFn});
+                    window.FazDirtySave.attach({container:hpForm,button:hpBtn,isDisabled:()=>hpBtn.dataset.invalidLimits==='1',mode:'create',excludeIds:['hotspotProfileOnLogin'],errorElement:'#hotspotProfileFormResult',onSave:saveHotspotProfileFn});
                 }else if(hpForm){
                     hpForm.onsubmit=async function(event){
                         event.preventDefault();
@@ -1492,13 +1569,19 @@ window.editHotspotUser=function(username,event){
             const set=function(id,value){const el=document.getElementById(id);if(el)el.value=value;};
             set('hotspotProfileOriginalName',existing?.name||'');set('hotspotProfileName',existing?.name||'');set('hotspotProfileRate',existing?.rateLimit||existing?.['rate-limit']||'');set('hotspotProfilePrice',Number(existing?.price||0).toFixed(2));set('hotspotProfileShared',Number(existing?.sharedUsers||existing?.['shared-users']||1));
             const match=String(existing?.sessionTimeout||existing?.['session-timeout']||'1d').match(/^(\d+)(m|h|d)$/i);
-            set('hotspotProfileValidityValue',existing?.validityValue||(match?Number(match[1]):1));
-            set('hotspotProfileValidityUnit',existing?.validityUnit||(match?({m:'minutes',h:'hours',d:'days'}[match[2].toLowerCase()]):'days'));
+            const bytes=Number(existing?.limitBytesTotal||0);
+            const legacy=['gb','mb'].includes(existing?.validityUnit);
+            const timeUnit=legacy?'unlimited':existing?.validityUnit||(match?({m:'minutes',h:'hours',d:'days'}[match[2].toLowerCase()]):'days');
+            const quotaUnit=existing?.quotaUnit||(legacy?existing.validityUnit:bytes?(bytes<1073741824?'mb':'gb'):'unlimited');
+            set('hotspotProfileValidityUnit',timeUnit);
+            set('hotspotProfileValidityValue',timeUnit==='unlimited'?'':existing?.validityValue??(match?Number(match[1]):1));
+            set('hotspotProfileQuotaUnit',quotaUnit);
+            set('hotspotProfileQuotaValue',quotaUnit==='unlimited'?'':existing?.quotaValue||bytes/(quotaUnit==='gb'?1073741824:1048576)||existing?.validityValue||'');
             const nameField=document.getElementById('hotspotProfileName');if(nameField){nameField.readOnly=Boolean(existing);nameField.disabled=false;}const modalTitle=document.getElementById('hotspotProfileModalTitle');if(modalTitle)modalTitle.innerHTML='<i class="bi bi-wifi text-success me-2"></i>'+(existing?'Edit Hotspot Profile':'Create Hotspot Profile');const saveButton=document.getElementById('hotspotProfileSave');
             if(saveButton&&saveButton._fazDirtySaveApi){saveButton._fazDirtySaveApi.setMode(existing?'edit':'create','<i class="bi bi-cloud-check me-1"></i>Save Profile to MikroTik');saveButton._fazDirtySaveApi.refreshBaseline();}
             else if(saveButton){saveButton.innerHTML='<i class="bi bi-cloud-check me-1"></i>'+(existing?'Update Profile':'Save Profile to MikroTik');}
             const result=document.getElementById('hotspotProfileFormResult');if(result){result.className='small mt-3';result.textContent='';}
-            ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileName'].forEach(function(id){document.getElementById(id)?.dispatchEvent(new Event('input'));});
+            ['hotspotProfileValidityValue','hotspotProfileValidityUnit','hotspotProfileQuotaUnit','hotspotProfileQuotaValue','hotspotProfileShared','hotspotProfileName'].forEach(function(id){document.getElementById(id)?.dispatchEvent(new Event('input'));});
             if(saveButton&&saveButton._fazDirtySaveApi&&existing)saveButton._fazDirtySaveApi.refreshBaseline();
             if(modal.parentElement!==document.body)document.body.appendChild(modal);
             document.querySelectorAll('.modal-backdrop').forEach(function(el){el.remove();});document.body.classList.remove('modal-open');
@@ -1565,7 +1648,7 @@ window.editHotspotUser=function(username,event){
 
         window.loadVoucherGeneratorSection = async function loadVoucherGeneratorSection() {
             currentHotspotMode='generator'; currentHotspotTitleKey='gen_print_vouchers'; setHotspotTitle('gen_print_vouchers');
-            appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="row g-4"><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-ticket-perforated text-success fs-5"></i><span data-key="gen_print_vouchers">'+escapeHtml(hotspotTitle('gen_print_vouchers'))+'</span></div><div class="card-body"><form id="voucherGeneratorForm"><div class="row g-3"><div class="col-md-2"><label class="form-label" data-key="quantity">Quantity</label><input id="voucherQuantity" type="number" class="form-control" min="1" max="500" value="10" required></div><div class="col-md-2"><label class="form-label" data-key="user_prefix">User Prefix</label><input id="voucherPrefix" class="form-control" value="" maxlength="20"></div><div class="col-md-2"><label class="form-label" data-key="character_length">PIN Length</label><input id="voucherCharLength" type="number" class="form-control" min="4" max="16" value="6" required></div><div class="col-md-6"><label class="form-label" data-key="profile">Existing Hotspot Profile</label><select id="voucherProfile" class="form-select" required><option value="">Loading profiles...</option></select><small id="voucherProfileValidity" class="text-muted">Validity is inherited from the selected profile.</small></div><div class="col-12 d-flex justify-content-end gap-2 mt-3"><button type="submit" class="btn btn-theme"><i class="bi bi-magic me-1"></i> <span data-key="generate_batch_vouchers">Generate Batch Vouchers</span></button><button type="button" class="btn btn-outline-success" onclick="printVoucherCards()">🖨️ <span data-key="print_voucher_cards">Print Voucher Cards</span></button></div></div></form><div id="voucherGeneratorStatus" class="mt-3" role="status" aria-live="polite"></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-collection text-success fs-5"></i> Unused Voucher Batches</div><div class="card-body"><div class="small text-muted mb-3">Generated scratch cards remain available here until claimed. Open any batch to preview or print the remaining unused cards.</div><div id="unusedVoucherBatches"><div class="text-center py-3 text-muted">Loading saved batches...</div></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-printer text-success fs-5"></i> <span data-key="printable_voucher_cards">Printable Voucher Cards</span> <span id="voucherBatchCount" class="badge bg-success ms-2">0</span></div><div class="card-body"><div class="voucher-template-selector"><label for="adminVoucherTemplate" data-key="card_design">Card Design</label><select id="adminVoucherTemplate" aria-label="Voucher template"><option value="basic">Basic</option><option value="standard">Standard</option><option value="pro">Pro</option></select><button type="button" id="saveVoucherTemplate" data-key="save_preference">Save Preference</button><span class="voucher-template-status" id="voucherTemplateStatus" role="status" aria-live="polite"></span></div><div id="voucherPrintArea"><div class="text-center py-5 text-muted">Generate a voucher batch to preview printable cards.</div></div></div></div></div></div></section>');
+            appendHotspotView('<section class="hotspot-dynamic-view admin-view"><div class="row g-4"><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-ticket-perforated text-success fs-5"></i><span data-key="gen_print_vouchers">'+escapeHtml(hotspotTitle('gen_print_vouchers'))+'</span></div><div class="card-body"><form id="voucherGeneratorForm"><div class="row g-3"><div class="col-md-2"><label class="form-label" data-key="quantity">Quantity</label><input id="voucherQuantity" type="number" class="form-control" min="1" max="500" value="10" required></div><div class="col-md-2"><label class="form-label" data-key="user_prefix">User Prefix</label><input id="voucherPrefix" class="form-control" value="" maxlength="20"></div><div class="col-md-2"><label class="form-label" data-key="character_length">PIN Length</label><input id="voucherCharLength" type="number" class="form-control" min="4" max="16" value="6" required></div><div class="col-md-6"><label class="form-label" data-key="profile">Existing Hotspot Profile</label><select id="voucherProfile" class="form-select" required><option value="">Loading profiles...</option></select><small id="voucherProfileValidity" class="text-muted"></small></div><div class="col-12 d-flex justify-content-end gap-2 mt-3"><button type="submit" class="btn btn-theme"><i class="bi bi-magic me-1"></i> <span data-key="generate_batch_vouchers">Generate Batch Vouchers</span></button><button type="button" class="btn btn-outline-success" onclick="printVoucherCards()">🖨️ <span data-key="print_voucher_cards">Print Voucher Cards</span></button></div></div></form><div id="voucherGeneratorStatus" class="mt-3" role="status" aria-live="polite"></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-collection text-success fs-5"></i> Unused Voucher Batches</div><div class="card-body"><div id="unusedVoucherBatches"><div class="text-center py-3 text-muted">Loading saved batches...</div></div></div></div></div><div class="col-12"><div class="card card-custom"><div class="card-custom-header"><i class="bi bi-printer text-success fs-5"></i> <span data-key="printable_voucher_cards">Printable Voucher Cards</span> <span id="voucherBatchCount" class="badge bg-success ms-2">0</span></div><div class="card-body"><div class="voucher-template-selector"><label for="adminVoucherTemplate" data-key="card_design">Card Design</label><select id="adminVoucherTemplate" aria-label="Voucher template"><option value="basic">Basic</option><option value="standard">Standard</option><option value="pro">Pro</option></select><button type="button" id="saveVoucherTemplate" data-key="save_preference">Save Preference</button><span class="voucher-template-status" id="voucherTemplateStatus" role="status" aria-live="polite"></span></div><div id="voucherPrintArea"><div class="text-center py-5 text-muted">No vouchers yet.</div></div></div></div></div></div></section>');
             const form=document.getElementById('voucherGeneratorForm');
             const select=document.getElementById('voucherProfile');
             const prefixInput=document.getElementById('voucherPrefix');

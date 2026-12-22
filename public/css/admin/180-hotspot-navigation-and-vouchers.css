@@ -67,4 +67,69 @@
   #portalPackageRows td:nth-child(4)::before {content:"Show on Portal"}
   #portalPackageRows .table td {white-space:normal!important}
 }
+
+/* Hotspot workspace: keep navigation outside the replaceable results. */
+@media(max-width:991.98px){body:has(#hotspotTabs:not([hidden])) :is(#sidebar,.sidebar-backdrop){transition:none!important}}
+#hotspotTabs[hidden]{display:none!important}
+#hotspotTabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px;padding:6px;border:1px solid var(--bs-border-color);border-radius:12px;background:var(--bs-body-bg)}
+#hotspotTabs .hotspot-subnav-link{font:600 13px/1.4 var(--font-ui);text-decoration:none;padding:8px 11px;border:0;color:var(--bs-body-color);background:transparent}
+#hotspotTabs .hotspot-subnav-link:hover{background:rgba(16,185,129,.1)}
+#hotspotTabs .active.hotspot-subnav-link,.hs-session-filters [aria-pressed=true]{color:white;background:#11654c}
+#hotspotTabs:not([hidden])~#dynamicPageContent{min-height:min(68vh,740px)}
+#dashboardKpiGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#view-hotspot-dashboard,#dynamicPageContent{
+ --hs-line:#dee2e6;--hs-tone:#11654c;--hs-muted:#596572;--hs-light:#fafaf9;
+}
+html[data-theme="dark"] :is(#view-hotspot-dashboard,#dynamicPageContent){
+ --hs-line:#44403c;--hs-tone:#6ee7b7;--hs-muted:#d6d3d1;--hs-light:#292524;
+}
+#dashboardKpiGrid .hs-ring-card,.hs-session-panel,#dynamicPageContent :is(.hs-server-profile-card,.hs-server-hero){
+ min-width:0;background:var(--bs-body-bg)!important;color:var(--bs-body-color);
+ border:1px solid var(--hs-line);box-shadow:0 .125rem .25rem rgba(0,0,0,.075);border-radius:8px;
+}
+.hs-ring-card{display:flex;flex-direction:column}
+.hs-ring-card h3,.hs-session-panel header{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--hs-line);font:600 16px/1.4 var(--font-ui)}
+.hs-ring-card h3 i,#dynamicPageContent .hs-server-hero-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--tone,var(--hs-tone))!important;background:color-mix(in srgb,var(--tone,var(--hs-tone)) 12%,transparent)!important;font-size:17px}
+.hs-ring-body{display:grid;grid-template-columns:clamp(112px,9vw,120px) minmax(0,1fr);gap:clamp(12px,1.4vw,22px);flex:1;align-items:center;padding:14px 16px;container-type:inline-size}
+.hs-ring{position:relative;display:grid;align-content:center;justify-items:center;aspect-ratio:1;font:500 11px/1.4 var(--font-ui);color:var(--hs-muted)}
+.hs-ring canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+.hs-ring strong{font:700 19px/1.2 var(--font-ui);letter-spacing:-.035em;color:var(--bs-body-color)}
+.hs-ring :is(strong,span,.ring-tip){pointer-events:none}
+.hs-ring .ring-tip{position:absolute;bottom:100%;left:-5px;width:max-content;max-width:min(260px,95cqi);overflow-wrap:anywhere;background:#252523;color:white;padding:6px 10px;border-radius:6px;z-index:5;font-size:12px}
+.hs-legend{max-height:190px;overflow:auto}
+.hs-ring-card :is(.hs-slice,footer button){display:flex;flex-wrap:wrap;align-items:center;text-align:left;width:100%;gap:4px 8px;background:transparent;color:inherit;font:500 13px/1.4 var(--font-ui);padding:9px 0;border:0;overflow-wrap:anywhere}
+.hs-ring-card .hs-slice+.hs-slice,.hs-ring-card footer{border-top:1px solid var(--hs-line)}
+.hs-ring-card footer button{padding:10px 16px}
+.hs-ring-card button:hover{color:var(--hs-tone);background:var(--hs-light)}
+.hs-ring-card b{margin-left:auto;font-weight:700}
+.hs-ring-card small{font:500 12px/1.4 var(--font-ui);color:var(--hs-muted)}
+.hs-ring-card .hs-slice i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+@container(max-width:385px){.hs-slice b{width:100%;padding-left:15px}}
+@media(max-width:991.98px){#dashboardKpiGrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:365px){.hs-ring-body{grid-template-columns:1fr}.hs-ring{width:112px;margin:auto}}
+.hs-session-panel h2,#dynamicPageContent .hs-server-hero h1{font:700 20px/1.25 var(--font-ui);margin:0!important}
+.hs-session-tools,.hs-session-filters{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.hs-session-tools{padding:14px 16px;justify-content:space-between;gap:10px}
+.hs-session-filters button{border:1px solid var(--hs-line);border-radius:24px;background:var(--hs-light);color:inherit;padding:6px 11px;font-size:13px;font-weight:600}
+.hs-session-tools input{max-width:300px}
+.hs-session-panel .hs-sessions th{background:var(--hs-light);font-size:12px;color:var(--hs-muted)}
+.hs-session-panel .hs-sessions :is(th,td){padding:12px 14px;overflow-wrap:anywhere}
+.hs-sessions td:nth-child(2) span{font-weight:700}
+.hs-sessions td:nth-child(3) span,.hs-sessions td:nth-child(5) span,#dynamicPageContent .hs-server-auth span{background:rgba(16,185,129,.12);color:var(--hs-tone);font-size:12px;padding:4px 9px;border-radius:20px;font-weight:600}
+#dynamicPageContent .hs-server-hero{padding:16px!important;margin-bottom:16px!important}
+#dynamicPageContent .hs-server-hero :is(p,.text-uppercase),.hs-server-profile-card .min-w-0>.small.text-muted{display:none}
+#dynamicPageContent .hs-server-profile-card{height:100%;padding:16px!important;overflow-wrap:anywhere}
+#dynamicPageContent .hs-server-profile-card>.d-flex:first-child{padding-bottom:12px;border-bottom:1px solid var(--hs-line);flex-wrap:wrap}
+#dynamicPageContent .hs-server-profile-card .col-6>div{background:var(--hs-light);border-radius:8px;padding:10px}
+#dynamicPageContent .hs-server-auth{display:flex;gap:6px;flex-wrap:wrap}
+#dynamicPageContent .hs-server-hero .btn{font-weight:600;border-radius:8px;font-size:13px}
+@media(max-width:767.98px){
+ #hotspotTabs .hotspot-subnav-link{font-size:12px;padding:7px 8px}
+ .hs-session-panel .hs-sessions tr{padding:8px 0}
+ .hs-session-panel .hs-sessions td{padding:7px 14px}
+ .hs-session-panel .hs-sessions td:first-child:not([colspan]){display:none}
+ .hs-session-tools input{max-width:100%}
+ #dynamicPageContent .hs-server-hero .d-flex{flex-wrap:wrap}
+ #dynamicPageContent .hs-server-hero .btn{flex:auto}
+}
 <style id="all-customers-desktop-typography">

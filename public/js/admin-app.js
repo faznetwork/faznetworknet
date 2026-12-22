@@ -10764,38 +10764,86 @@ function dashboardOverviewDate(value){
 function dashboardOverviewEmpty(icon,title,detail){
   return '<div class="dashboard-activity-empty" role="status"><i class="bi '+icon+'" aria-hidden="true"></i><strong>'+escapeHtml(title)+'</strong><span>'+escapeHtml(detail||'')+'</span></div>';
 }
+const hotspotCharts = [];
+let hotspotChartKey = '';
+window.clearHotspotCharts = function(){
+  while(hotspotCharts.length) hotspotCharts.pop().destroy();
+  hotspotChartKey = '';
+};
 function renderDashboardKpiCards(){
-  const grid=document.getElementById('dashboardKpiGrid');if(!grid)return;
-  grid.innerHTML=dashboardKpiConfig.map(card=>'<button type="button" class="dashboard-kpi-card '+card.gradientClass+' is-loading" data-kpi-id="'+card.id+'" data-target-route="'+card.targetRoute+'" aria-label="'+escapeHtml(card.title)+'. Open filtered records" aria-busy="true"><span class="dashboard-kpi-top"><span class="dashboard-kpi-icon" aria-hidden="true"><i class="bi '+card.icon+'"></i></span><i class="bi bi-arrow-up-right dashboard-kpi-open" aria-hidden="true"></i></span><span class="dashboard-kpi-value-wrap"><span class="dashboard-kpi-skeleton" aria-hidden="true"></span><span class="dashboard-kpi-value">—</span></span><span class="dashboard-kpi-copy"><span class="dashboard-kpi-title">'+escapeHtml(card.title)+'</span><span class="dashboard-kpi-subtitle">'+escapeHtml(card.subtitle)+'</span></span></button>').join('');
-  grid.setAttribute('aria-busy','true');
-}
-function animateDashboardKpiValue(element,nextValue,formatter){
-  if(!element)return;
-  const target=Number(nextValue||0),start=Number(element.dataset.numericValue||0),duration=420;
-  element.dataset.numericValue=String(target);
-  if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){element.textContent=formatter(target);return;}
-  if(typeof window.requestAnimationFrame!=='function'){element.textContent=formatter(target);return;}
-  const started=performance.now();
-  const tick=now=>{const progress=Math.min(1,(now-started)/duration),eased=1-Math.pow(1-progress,3);element.textContent=formatter(start+(target-start)*eased);if(progress<1)window.requestAnimationFrame(tick);};
-  window.requestAnimationFrame(tick);
+  const grid=document.getElementById('dashboardKpiGrid');
+  if(grid) grid.setAttribute('aria-busy','true');
 }
 function updateDashboardKpiValues(payload){
-  const counts=payload.counts||{},totals=payload.rechargeTotals||{};
-  const values={
-    'total-users':{value:counts.activeSubscribers??counts.totalUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
-    'active-users':{value:counts.onlineNow??counts.activeUsers,format:n=>Math.round(n).toLocaleString('en-BD')},
-    'expired-users':{value:counts.unusedVouchers??0,format:n=>Math.round(n).toLocaleString('en-BD')},
-    'recharge-today':{value:totals.today,format:dashboardMoney},
-    'recharge-yesterday':{value:totals.yesterday,format:dashboardMoney},
-    'recharge-last7days':{value:totals.last7days,format:dashboardMoney},
-    'recharge-thismonth':{value:totals.thismonth,format:dashboardMoney},
-    'recharge-last30days':{value:totals.last30days,format:dashboardMoney},
-    'recharge-thisyear':{value:totals.thisyear,format:dashboardMoney}
+  const grid=document.getElementById('dashboardKpiGrid');
+  if(!grid)return;
+  const counts=payload.counts||{},totals=payload.rechargeTotals||{},v=payload.voucherSummary||{};
+  const metrics={
+    'active-users':{value:counts.onlineNow??counts.activeUsers},
+    'total-users':{value:counts.activeSubscribers??counts.totalUsers},
+    'expired-users':{value:counts.unusedVouchers??0}
   };
-  Object.entries(values).forEach(([id,item])=>{const card=document.querySelector('[data-kpi-id="'+id+'"]');if(!card)return;const value=card.querySelector('.dashboard-kpi-value');if(id==='active-users' && payload.routerAvailable===false){
-    value.textContent='Unknown';
-  }else animateDashboardKpiValue(value,item.value,item.format);card.classList.remove('is-loading');card.setAttribute('aria-busy','false');});
-  const grid=document.getElementById('dashboardKpiGrid');if(grid)grid.setAttribute('aria-busy','false');
+  const signature=JSON.stringify([metrics,v,totals,payload.routerAvailable]);
+  if(signature===hotspotChartKey && hotspotCharts.length===4)return;
+  window.clearHotspotCharts();
+  const green='#10b981',red='#ef4444',blue='#3b82f6',purple='#8b5cf6',amber='#f59e0b';
+  const subscribers=metrics['total-users'].value;
+  const available=payload.routerAvailable!==false && v.online!=null;
+  const online=available?v.online:null;
+  const packages=(v.packages||[]).map(({label,count},i)=>[
+    label,count,[blue,purple,green,amber,red][i]||'hsl('+((i*137)%360)+' 65% 44%)'
+  ]);
+  const earlier=Math.round((totals.thismonth-totals.today)*100)/100;
+  const cards=[
+    ['Voucher status','ticket-perforated',[
+      ['Active',v.active,green,'total-users'],['Unused',metrics['expired-users'].value,blue,'expired-users'],
+      ['Archived',v.archived,'#78716c']
+    ],null,'Vouchers'],
+    ['Subscribers','people',[
+      ['Online',online,green,'active-users'],['Offline',available?subscribers-online:null,red]
+    ],available?(subscribers?Math.round(100*online/subscribers):0)+'%':'Unknown','Online','Active subscribers',subscribers],
+    ['Monthly recharge','wallet2',[
+      ['Today',totals.today,green,'recharge-today'],['Earlier this month',earlier,blue]
+    ],totals.thismonth?Math.round(100*totals.today/totals.thismonth)+'%':'0%','Today','This month',totals.thismonth,'recharge-thismonth'],
+    ['Active packages','layers',packages,null,'Active']
+  ];
+  const fragment=document.createDocumentFragment();
+  for(const [title,icon,rows,center,caption,footer,amount,action] of cards){
+    const money=icon==='wallet2';
+    const format=n=>n==null?'Unknown':money?dashboardMoney(n):Number(n).toLocaleString('en-BD');
+    const valid=rows.every(r=>r[1]!=null && Number.isFinite(r[1]) && r[1]>=0);
+    const total=valid?rows.reduce((sum,r)=>sum+r[1],0):0;
+    const colors=rows.map(r=>r[2]);
+    const details=[];
+    const card=document.createElement('article');
+    card.className='hs-ring-card';
+    card.style.setProperty('--tone',colors[0]||blue);
+    const legend=rows.map(([label,n,color,id])=>{
+      const percent=valid?'('+(total?100*n/total:0).toFixed(1)+'%)':'';
+      details.push(label+': '+format(n)+' '+percent);
+      const tag=id?'button':'div';
+      return '<'+tag+' class="hs-slice" '+(id?'type="button" data-kpi-id="'+id+'"':'')+'>'+
+        '<span><i style="background:'+color+'"></i>'+escapeHtml(label)+'</span><b>'+format(n)+' <small>'+percent+'</small></b></'+tag+'>';
+    }).join('');
+    card.innerHTML='<h3><i class="bi bi-'+icon+'"></i>'+title+'</h3>'+
+      '<div class="hs-ring-body"><div class="hs-ring"><canvas width="120" height="120" aria-label="'+title+'"></canvas>'+
+      '<strong>'+(center??(valid?total:'Unknown'))+'</strong><span>'+caption+'</span><div class="ring-tip" hidden></div></div>'+
+      '<div class="hs-legend">'+(legend||'No active packages')+'</div></div>'+
+      (footer?'<footer><button type="button" '+(action?'data-kpi-id="'+action+'"':'data-kpi-id="total-users"')+'>'+footer+'<b>'+format(amount)+'</b></button></footer>':'');
+    fragment.append(card);
+    if(window.Chart)hotspotCharts.push(new Chart(card.querySelector('canvas'),{
+      type:'doughnut',
+      data:{labels:total?rows.map(r=>r[0]):['No data'],datasets:[{
+        data:total?rows.map(r=>r[1]):[1],backgroundColor:total?colors:['#d6d3d1'],
+        hoverBackgroundColor:total?colors:['#d6d3d1'],borderWidth:0,details:total?details:[]
+      }]},
+      options:{responsive:false,animation:false,cutout:'68%',events:['mousemove','mouseout','click','touchstart','touchmove'],
+        plugins:{legend:{display:false},tooltip:{enabled:false,external:dashboardRingTooltip}}}
+    }));
+  }
+  grid.replaceChildren(fragment);
+  grid.setAttribute('aria-busy','false');
+  hotspotChartKey=signature;
 }
 function renderDashboardRecentCustomers(rows){
   const root=document.getElementById('dashboardRecentCustomers');if(!root)return;
@@ -10813,15 +10861,18 @@ function renderDashboardRecentRecharges(rows){
 async function pollHotspotOverview(){
   if(dashboardOverviewBusy||document.hidden)return;
   const view=document.getElementById('view-hotspot-dashboard');if(!view||view.style.display==='none'||view.classList.contains('hidden'))return;
+  if(dashboardOverviewData)updateDashboardKpiValues(dashboardOverviewData);
   dashboardOverviewBusy=true;
   try{
     const data=await jsonFetch('/api/dashboard/hotspot-overview',{cache:'no-store',timeout:10000});
     if(!data||data.success===false)throw new Error(data?.message||'Dashboard overview unavailable');
+    if(view.style.display==='none'||view.classList.contains('hidden'))return;
     dashboardOverviewData=data;updateDashboardKpiValues(data);
     renderDashboardRecentCustomers(data.recentCustomers||[]);renderDashboardRecentRecharges(data.recentRecharges||[]);
   }catch(error){
     console.warn('[Dashboard Overview]',error.message||error);
     const grid=document.getElementById('dashboardKpiGrid');
+    if(grid&&!grid.children.length)grid.textContent='Overview unavailable';
     if(grid&&grid.getAttribute('aria-busy')==='true'){grid.querySelectorAll('.dashboard-kpi-card').forEach(card=>{card.classList.remove('is-loading');card.querySelector('.dashboard-kpi-value').textContent='Unavailable';card.setAttribute('aria-busy','false');});grid.setAttribute('aria-busy','false');}
     const c=document.getElementById('dashboardRecentCustomers'),r=document.getElementById('dashboardRecentRecharges');
     if(c&&c.querySelector('.dashboard-activity-empty'))c.innerHTML=dashboardOverviewEmpty('bi-exclamation-circle','Unable to load customers','Refresh to retry.');
@@ -10867,7 +10918,7 @@ async function loadDashboardKpiTarget(card){
       if(typeof window.loadHotspotSection==='function') await window.loadHotspotSection('active','active_user');
       else if(typeof window.openHotspotKpiUsers==='function') await window.openHotspotKpiUsers('active');
     }else if(card.id==='expired-users'){
-      if(typeof window.loadHotspotVoucherRecords==='function') await window.loadHotspotVoucherRecords('cleanup','Expired & Cleanup');
+      if(typeof window.loadHotspotVoucherRecords==='function') await window.loadHotspotVoucherRecords('unused','Unused Vouchers');
       else if(typeof window.openHotspotKpiUsers==='function') await window.openHotspotKpiUsers('expired');
     }else if(card.id.startsWith('recharge-')){
       await loadDashboardRechargeFilter(card.period,card.apiEndpoint);
@@ -10880,7 +10931,7 @@ async function loadDashboardKpiTarget(card){
 }
 function bindDashboardKpiEvents(){
   const grid=document.getElementById('dashboardKpiGrid');if(!grid||grid.dataset.bound==='1')return;grid.dataset.bound='1';
-  grid.addEventListener('click',event=>{const button=event.target.closest('.dashboard-kpi-card');if(!button)return;dashboardKpiRipple(button,event);const card=dashboardKpiConfig.find(item=>item.id===button.dataset.kpiId);if(card)void loadDashboardKpiTarget(card);});
+  grid.addEventListener('click',event=>{const button=event.target.closest('[data-kpi-id]');if(!button)return;const card=dashboardKpiConfig.find(item=>item.id===button.dataset.kpiId);if(card)void loadDashboardKpiTarget(card);});
   const refresh=document.getElementById('refreshDashboardOverview');if(refresh)refresh.addEventListener('click',()=>void pollHotspotOverview());
   const allCustomers=document.getElementById('viewAllDashboardCustomers');if(allCustomers)allCustomers.addEventListener('click',()=>void window.loadHotspotVoucherRecords('all','All Hotspot Users'));
   const allRecharges=document.getElementById('viewAllDashboardRecharges');if(allRecharges)allRecharges.addEventListener('click',()=>void loadDashboardRechargeFilter('all'));
@@ -10973,7 +11024,7 @@ function dashboardRingTooltip({chart, tooltip}) {
 }
 
 document.addEventListener('pointerdown', event => {
-  document.querySelectorAll('#view-main-dashboard .ring-tip:not([hidden])').forEach(tip => {
+  document.querySelectorAll('#view-main-dashboard .ring-tip:not([hidden]), #dashboardKpiGrid .ring-tip:not([hidden])').forEach(tip => {
     if (!tip.parentElement.contains(event.target)) tip.hidden = true;
   });
 }, true);
@@ -11788,6 +11839,20 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 } else if (replace) {
                     window.history.replaceState({ fazAdminRoute: normalized }, '', url);
                 }
+                const tabs=document.getElementById('hotspotTabs');
+                if(tabs){
+                    const hotspot=normalized.view==='hotspot';
+                    tabs.hidden=!hotspot;
+                    const activePath=normalized.section==='vouchers'?'/admin/hotspot/vouchers/manage':url;
+                    for(const a of tabs.querySelectorAll('a')){
+                        const selected=hotspot && a.pathname===activePath;
+                        a.classList.toggle('active',selected);
+                        if(selected)a.setAttribute('aria-current','page');
+                        else a.removeAttribute('aria-current');
+                    }
+                    window.hotspotViewSequence=(window.hotspotViewSequence||0)+1;
+                    if(!hotspot || normalized.section!=='dashboard') window.clearHotspotCharts?.();
+                }
                 state.current = normalized;
                 return normalized;
             }
@@ -12039,6 +12104,24 @@ function startNocPolling(){if(window.nocStatsTimer)clearInterval(window.nocStats
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs', 'loadNetworkIncidents',
             ].forEach(wrapNavigation);
 
+            // Dynamic tools replace their host's innerHTML. Keep the Hotspot shell alive across swaps.
+            const dynamicHost = document.getElementById('dynamicPageContent');
+            for (const id of ['hotspotTabs', 'view-hotspot-dashboard']) {
+                const element = document.getElementById(id);
+                if (element && dynamicHost?.contains(element)) dynamicHost.before(element);
+            }
+
+            document.addEventListener('click',event=>{
+                if(event.button!==0||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+                const link=event.target.closest('#hotspotTabs a, #sidebar a[href^="/admin/hotspot/"], #sidebar a[href="/admin/settings/hotspot-portal"]');
+                if(!link)return;
+                const route=routeFromPath(link.pathname);
+                if(route?.view!=='hotspot' && route?.section!=='hotspot-portal')return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if(link.pathname!==location.pathname)restoreRoute(route,false);
+                closeDrawerAfterNavigation();
+            },true);
             window.__fazRestoreAdminRoute = function() {
                 restoreRoute(readRoute(), true);
             };

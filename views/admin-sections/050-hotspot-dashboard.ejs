@@ -1,19 +1,28 @@
+<nav id="hotspotTabs" class="hotspot-subnav" aria-label="Hotspot sections" hidden>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/dashboard"><i class="bi bi-speedometer2" aria-hidden="true"></i>Dashboard</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/users/all"><i class="bi bi-people" aria-hidden="true"></i>All Hotspot Users</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/users/active"><i class="bi bi-wifi" aria-hidden="true"></i>Active Sessions</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/profiles"><i class="bi bi-layers" aria-hidden="true"></i>Profiles &amp; Packages</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/server-profiles"><i class="bi bi-router" aria-hidden="true"></i>Server Profiles</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/vouchers/generate"><i class="bi bi-printer" aria-hidden="true"></i>Generate &amp; Print</a>
+  <a class="hotspot-subnav-link" href="/admin/hotspot/vouchers/manage"><i class="bi bi-ticket-perforated" aria-hidden="true"></i>Vouchers &amp; Cleanup</a>
+</nav>
             <!-- VIEW: HOTSPOT DASHBOARD (kept separate from the Main Dashboard) -->
             <section id="view-hotspot-dashboard" class="admin-view dashboard-view hidden" style="display:none" aria-labelledby="dashboardOverviewTitle">
               <section class="dashboard-overview mb-4" aria-labelledby="dashboardOverviewTitle">
                 <div class="dashboard-overview-heading">
-                  <div><div class="dashboard-overview-eyebrow"><%= brandName %> · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Overview Statistics</h2></div>
+                  <div><div hidden class="dashboard-overview-eyebrow"><%= brandName %> · Billing Snapshot</div><h2 id="dashboardOverviewTitle" class="h5 fw-bold mb-1 mt-1">Hotspot Dashboard</h2></div>
                   <button type="button" class="btn btn-sm btn-outline-success" id="refreshDashboardOverview"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh</button>
                 </div>
                 <div id="dashboardKpiGrid" class="dashboard-kpi-grid" aria-live="polite" aria-busy="true"></div>
-                <div class="dashboard-activity-section-heading"><h2 class="h6 fw-bold mb-1">Latest Activity</h2><p class="small text-muted mb-0">Recent saved Hotspot accounts and successful recharge records</p></div>
+                <div class="dashboard-activity-section-heading"><h2 class="h6 fw-bold mb-1">Latest Activity</h2></div>
                 <div class="dashboard-activity-grid">
                   <section class="dashboard-activity-panel" aria-labelledby="dashboardRecentCustomersTitle">
-                    <div class="dashboard-activity-heading"><div><h2 id="dashboardRecentCustomersTitle"><i class="bi bi-people-fill text-success me-2" aria-hidden="true"></i>Recent Hotspot Customers</h2><p>Recently created saved Hotspot accounts</p></div><button type="button" class="btn btn-sm btn-outline-success" id="viewAllDashboardCustomers">View all</button></div>
+                    <div class="dashboard-activity-heading"><div><h2 id="dashboardRecentCustomersTitle"><i class="bi bi-people-fill text-success me-2" aria-hidden="true"></i>Recent Hotspot Customers</h2></div><button type="button" class="btn btn-sm btn-outline-success" id="viewAllDashboardCustomers">View all</button></div>
                     <div id="dashboardRecentCustomers" class="dashboard-activity-table-wrap"><div class="dashboard-activity-empty" role="status"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><strong>Loading customers…</strong></div></div>
                   </section>
                   <section class="dashboard-activity-panel" aria-labelledby="dashboardRecentRechargesTitle">
-                    <div class="dashboard-activity-heading"><div><h2 id="dashboardRecentRechargesTitle"><i class="bi bi-wallet2 text-primary me-2" aria-hidden="true"></i>Recent Recharges</h2><p>Successful Hotspot recharge transactions</p></div><button type="button" class="btn btn-sm btn-outline-primary" id="viewAllDashboardRecharges">View all</button></div>
+                    <div class="dashboard-activity-heading"><div><h2 id="dashboardRecentRechargesTitle"><i class="bi bi-wallet2 text-primary me-2" aria-hidden="true"></i>Recent Recharges</h2></div><button type="button" class="btn btn-sm btn-outline-primary" id="viewAllDashboardRecharges">View all</button></div>
                     <div id="dashboardRecentRecharges" class="dashboard-activity-table-wrap"><div class="dashboard-activity-empty" role="status"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><strong>Loading recharges…</strong></div></div>
                   </section>
                 </div>

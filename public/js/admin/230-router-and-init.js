@@ -347,6 +347,20 @@
                 } else if (replace) {
                     window.history.replaceState({ fazAdminRoute: normalized }, '', url);
                 }
+                const tabs=document.getElementById('hotspotTabs');
+                if(tabs){
+                    const hotspot=normalized.view==='hotspot';
+                    tabs.hidden=!hotspot;
+                    const activePath=normalized.section==='vouchers'?'/admin/hotspot/vouchers/manage':url;
+                    for(const a of tabs.querySelectorAll('a')){
+                        const selected=hotspot && a.pathname===activePath;
+                        a.classList.toggle('active',selected);
+                        if(selected)a.setAttribute('aria-current','page');
+                        else a.removeAttribute('aria-current');
+                    }
+                    window.hotspotViewSequence=(window.hotspotViewSequence||0)+1;
+                    if(!hotspot || normalized.section!=='dashboard') window.clearHotspotCharts?.();
+                }
                 state.current = normalized;
                 return normalized;
             }
@@ -598,6 +612,24 @@
                 'loadOltManagement', 'loadStaffManagement', 'loadAuditLogs', 'loadNetworkIncidents',
             ].forEach(wrapNavigation);
 
+            // Dynamic tools replace their host's innerHTML. Keep the Hotspot shell alive across swaps.
+            const dynamicHost = document.getElementById('dynamicPageContent');
+            for (const id of ['hotspotTabs', 'view-hotspot-dashboard']) {
+                const element = document.getElementById(id);
+                if (element && dynamicHost?.contains(element)) dynamicHost.before(element);
+            }
+
+            document.addEventListener('click',event=>{
+                if(event.button!==0||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+                const link=event.target.closest('#hotspotTabs a, #sidebar a[href^="/admin/hotspot/"], #sidebar a[href="/admin/settings/hotspot-portal"]');
+                if(!link)return;
+                const route=routeFromPath(link.pathname);
+                if(route?.view!=='hotspot' && route?.section!=='hotspot-portal')return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if(link.pathname!==location.pathname)restoreRoute(route,false);
+                closeDrawerAfterNavigation();
+            },true);
             window.__fazRestoreAdminRoute = function() {
                 restoreRoute(readRoute(), true);
             };
