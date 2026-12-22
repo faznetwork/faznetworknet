@@ -44,7 +44,6 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   };
 
   const titleEl = document.getElementById("accSectionTitle");
-  const subtitleEl = document.getElementById("accSectionSubtitle");
   const tabsEl = document.getElementById("accTabs");
   const content = document.getElementById("accContent");
   const metricsEl = document.getElementById("accMetrics");
@@ -91,6 +90,68 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   let renderSeq = 0;
 
   /* 1. Unified Dashboard */
+  const rings = [];
+  function clearRings() {
+    while (rings.length) rings.pop().destroy();
+    metricsEl.classList.remove("acc-charts");
+  }
+
+  function drawAccounts(d) {
+    clearRings();
+    metricsEl.classList.add("acc-charts");
+    const green = "#10b981", blue = "#3b82f6", purple = "#8b5cf6", red = "#ef4444", amber = "#f59e0b";
+    const cards = [
+      [t("accounts_month_income","Month income"), "graph-up-arrow", [
+        ["PPPoE", d.monthPppoeIncomeCents, green], ["Hotspot", d.monthHotspotIncomeCents, purple]
+      ], d.monthIncomeCents, d.periodMonth, ["PPPoE","Hotspot"]],
+      [t("accounts_month_profit","This month net profit"), "cash-stack", [
+        [t("accounts_month_income","Month income"), d.monthIncomeCents, blue],
+        [t("accounts_month_expense","Month expense"), d.monthExpenseCents, red]
+      ], d.monthNetProfitCents, t("accounts_all_time_net","All-time net") + " " + money(d.allTimeNetProfitCents) + " · This month", ["Income","Expense"]],
+      [t("accounts_cash_bank_mfs","GL Cash / MFS / Bank Total"), "bank", [
+        ["Cash", d.cashOnlyCents, green], ["MFS", d.mfsCents, blue], ["Bank", d.bankCents, purple]
+      ], d.cashCents, "GL", ["Cash","MFS","Bank"]],
+      ["Receivable & payable", "journal-text", [
+        [t("accounts_receivable","Receivable (due)"), d.receivableCents, amber],
+        [t("accounts_payable","Payable + VAT"), d.payableCents, red]
+      ], Number(d.receivableCents) - Number(d.payableCents), "Net position", ["Due","Payable"]]
+    ];
+    metricsEl.replaceChildren();
+    for (const [title, icon, rows, value, caption, shortLabels] of cards) {
+      // Size by magnitude so a negative balance keeps its sign in the displayed amount.
+      const weights = rows.map(row => Math.abs(Number(row[1]) || 0));
+      const total = weights.reduce((a,b) => a+b,0);
+      const pct = i => (total ? 100*weights[i]/total : 0).toFixed(1)+"%";
+      const colors = total ? rows.map(row => row[2]) : ["#e7e5e4"];
+      const card = document.createElement("section");
+      card.className = "summary-card";
+      card.style.setProperty("--tone",rows[0][2]);
+      const leading = weights.indexOf(Math.max(...weights));
+      card.innerHTML = '<h2 class="summary-title"><i class="summary-icon bi bi-'+icon+'"></i>'+esc(title)+'</h2>'+
+        '<div class="overview-chart"><div class="overview-ring"><canvas width="120" height="120" aria-label="'+esc(title)+'"></canvas>'+
+        '<strong>'+pct(leading)+'</strong><span>'+esc(total ? shortLabels[leading] : "Total")+'</span>'+
+        '<div class="ring-tip" hidden></div></div><div>'+
+        rows.map(([label,cents,color],i) => '<div class="metric-line"><span><i style="--dot:'+color+'"></i>'+esc(label)+'</span>'+
+          '<b>'+esc(money(cents))+' <small>('+pct(i)+')</small></b></div>').join("")+
+        '</div></div><footer>'+esc(caption)+'<b>'+esc(money(value))+'</b></footer>';
+      metricsEl.append(card);
+      if (!window.Chart) continue;
+      const tip = card.querySelector(".ring-tip");
+      rings.push(new Chart(card.querySelector("canvas"), {
+        type:"doughnut",
+        data:{labels:rows.map(r=>r[0]),datasets:[{data:total?weights:[1],backgroundColor:colors,hoverBackgroundColor:colors,borderWidth:0}]},
+        options:{responsive:false,animation:false,cutout:"68%",
+          events:["mousemove","mouseout","click","touchstart","touchmove"],
+          plugins:{legend:{display:false},tooltip:{enabled:false,external({tooltip}) {
+            const i = tooltip.dataPoints?.[0]?.dataIndex;
+            tip.hidden = !total || !tooltip.opacity || i == null;
+            if (!tip.hidden) tip.textContent = rows[i][0]+": "+money(rows[i][1])+" ("+pct(i)+")";
+          }}}
+        }
+      }));
+    }
+  }
+
   async function dashboard(seq) {
     filtersEl.innerHTML =
       '<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" id="accBackfill">' +
@@ -110,15 +171,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
     };
     const { dashboard: d } = await api("/api/accounts/dashboard");
     if (seq !== renderSeq) return;
-    metricsEl.innerHTML =
-      metric(t("accounts_month_income", "Month income"), money(d.monthIncomeCents),
-        "PPPoE " + money(d.monthPppoeIncomeCents) + " · Hotspot " + money(d.monthHotspotIncomeCents)) +
-      metric(t("accounts_month_expense", "Month expense"), money(d.monthExpenseCents),
-        t("accounts_period", "Period") + ": " + (d.periodMonth || "")) +
-      metric(t("accounts_month_profit", "This month net profit"), money(d.monthNetProfitCents),
-        t("accounts_all_time_net", "All-time net") + ": " + money(d.allTimeNetProfitCents)) +
-      metric(t("accounts_receivable", "Receivable (due)"), money(d.receivableCents),
-        t("accounts_payable", "Payable + VAT") + ": " + money(d.payableCents));
+    drawAccounts(d);
     content.innerHTML =
       '<h2 class="h6 p-3 mb-0 border-bottom">' + esc(t("accounts_balances_summary", "Cash, Bank & MFS Balances & Ledger Summary")) + "</h2>" +
       table(
@@ -551,7 +604,6 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
         configHtml =
           '<div class="p-3 border-top">' +
             '<h2 class="h6 mb-1">' + esc(t("tax_settings", "Manual VAT Rate Configuration")) + "</h2>" +
-            '<p class="text-secondary small mb-3">' + esc(t("accounts_vat_manual_hint", "Manual rate only — 0% when unset. PPPoE revenue only unless Hotspot VAT is explicitly enabled.")) + "</p>" +
             '<form id="accTaxForm" class="row g-3 align-items-end">' +
               '<div class="col-6 col-md-2"><label class="form-label small mb-1" for="accTaxRate">' + esc(t("tax_rate_percent", "VAT rate (%)")) + '</label><input id="accTaxRate" type="number" min="0" max="50" step="0.01" class="form-control form-control-sm" value="' + esc(String(rateVal)) + '" required></div>' +
               '<div class="col-6 col-md-3"><label class="form-label small mb-1" for="accTaxMode">' + esc(t("tax_inclusive", "Calculation Mode")) + '</label><select id="accTaxMode" class="form-select form-select-sm"><option value="true"' + (isInc ? " selected" : "") + ">" + esc(t("tax_inclusive_yes", "Inclusive (Included in price)")) + '</option><option value="false"' + (!isInc ? " selected" : "") + ">" + esc(t("tax_inclusive_no", "Exclusive (Added on top)")) + "</option></select></div>" +
@@ -622,6 +674,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
 
   /* 5. Accounting Ledger sub-views (Journal / Chart / Financial Reports / Period Close) */
   async function journal(seq) {
+    clearRings();
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
       '<input class="form-control" style="max-width:220px" id="accSearch" placeholder="' + esc(t("accounts_search", "Search memo / source")) + '">';
@@ -671,6 +724,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   }
 
   async function reports(seq) {
+    clearRings();
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = dateInputs() +
       '<select class="form-select" style="max-width:180px" id="accKind">' +
@@ -712,6 +766,7 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   }
 
   async function period(seq) {
+    clearRings();
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = '<input type="month" class="form-control" style="max-width:180px" id="accPeriod">' +
       '<button type="button" class="btn btn-danger" id="accClose">' + esc(t("accounts_close_period", "Close period")) + "</button>" +
@@ -741,12 +796,12 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
   const ledgerViews = { journal, chart, reports, period };
   const topViews = { dashboard, revenue, expenses, handover, "vat-return": vatReturn };
   const sectionMeta = {
-    dashboard: ["accounts_dashboard", "Dashboard", "accounts_dashboard_hint", "Unified Asia/Dhaka tenant ledger: Income (PPPoE + Hotspot) vs Expenses, Cash/Bank/MFS balances & Receivable."],
-    revenue: ["accounts_revenue", "Income / Revenue", "accounts_revenue_hint", "Verified PPPoE & Hotspot collections grouped by actual purchased package."],
-    expenses: ["accounts_expenses", "Expenses", "accounts_expenses_hint", "Operating expense sheet with VAT preservation, GL posting, and CSV export."],
-    handover: ["cash_handover", "Staff Cash Handover", "accounts_handover_hint", "Track cash collected by staff/collectors vs verified handovers to office."],
-    "vat-return": ["vat_return", "VAT Return", "accounts_vat_return_hint", "Monthly Output vs Input VAT reconciled with GL 2100 (VAT Payable) and manual rate settings."],
-    ledger: ["accounts_ledger", "Accounting Ledger", "accounts_ledger_hint", "Double-entry Journal, Chart of Accounts, Financial Reports, and Period Close."]
+    dashboard: ["accounts_dashboard", "Dashboard"],
+    revenue: ["accounts_revenue", "Income / Revenue"],
+    expenses: ["accounts_expenses", "Expenses"],
+    handover: ["cash_handover", "Staff Cash Handover"],
+    "vat-return": ["vat_return", "VAT Return"],
+    ledger: ["accounts_ledger", "Accounting Ledger"]
   };
 
   let activeLedgerSub = "journal";
@@ -769,16 +824,11 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
     const isLedger = route.section === "ledger";
     if (isLedger) activeLedgerSub = route.sub || "journal";
 
-    const [titleKey, titleFallback, subKey, subFallback] = sectionMeta[route.section] || sectionMeta.dashboard;
+    const [titleKey, titleFallback] = sectionMeta[route.section] || sectionMeta.dashboard;
     const heading = t(titleKey, titleFallback);
-    const sub = t(subKey, subFallback);
     if (titleEl) {
       titleEl.setAttribute("data-key", titleKey);
       titleEl.textContent = heading;
-    }
-    if (subtitleEl) {
-      subtitleEl.setAttribute("data-key", subKey);
-      subtitleEl.textContent = sub;
     }
     if (tabsEl) {
       tabsEl.classList.toggle("d-none", !isLedger);
@@ -789,12 +839,13 @@ window.withSaveButtonState=async function(btn,fn){if(!btn)return fn();const orig
 
     if (push && location.hash !== "#" + tab) {
       history.pushState(null, "", "#" + tab);
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      return window.dispatchEvent(new HashChangeEvent("hashchange"));
     }
     if (typeof window.fazRestoreActiveSidebarMenu === "function") {
       window.fazRestoreActiveSidebarMenu();
     }
 
+    clearRings();
     metricsEl.innerHTML = "";
     filtersEl.innerHTML = "";
     content.innerHTML = '<div class="card-body text-secondary">Loading…</div>';
