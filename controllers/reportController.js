@@ -98,8 +98,8 @@ async function due(req,res){try{
  if(status==="expired")where.push("(c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date OR LOWER(COALESCE(c.billing_status,''))='expired')");
  if(status==="overdue")where.push("(LOWER(COALESCE(c.billing_status,'')) IN ('overdue','unpaid') OR c.expiration_date<=(NOW() AT TIME ZONE 'Asia/Dhaka')::date)");
  const [result,summary,packages]=await Promise.all([
- db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.pop_id,c.zone_id,CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,z.name AS zone_name,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))::numeric(14,2) due_amount,c.billing_status FROM customers c LEFT JOIN public.pops p ON p.id=c.pop_id LEFT JOIN public.zones z ON z.id=c.zone_id WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
- db.query(`SELECT COALESCE(SUM(GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0))),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
+ db.query(`SELECT c.id,c.full_name,c.username,c.phone,c.package_name,c.monthly_bill,c.pop_id,c.zone_id,CASE WHEN p.reseller_id IS NULL AND p.name='FAZ Main (Direct)' THEN 'Direct' ELSE p.name END AS pop_name,z.name AS zone_name,to_char(c.expiration_date,'YYYY-MM-DD') AS expiration_date,GREATEST(0,(NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int days_overdue,CASE WHEN c.expiration_date IS NOT NULL AND c.expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date THEN 0 ELSE GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND COALESCE(t.claim_flow,'') <> 'wallet' AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%' AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0)) END::numeric(14,2) due_amount,c.billing_status FROM customers c LEFT JOIN public.pops p ON p.id=c.pop_id LEFT JOIN public.zones z ON z.id=c.zone_id WHERE ${where.join(" AND ")} ORDER BY c.expiration_date ASC NULLS LAST,c.full_name ASC`,params),
+ db.query(`SELECT COALESCE(SUM(CASE WHEN c.expiration_date IS NOT NULL AND c.expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date THEN 0 ELSE GREATEST(0, CEIL(GREATEST(1,((NOW() AT TIME ZONE 'Asia/Dhaka')::date-COALESCE(c.expiration_date,(NOW() AT TIME ZONE 'Asia/Dhaka')::date))::numeric)/30)*COALESCE(c.monthly_bill,0) - COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.tenant_id=c.tenant_id AND LOWER(t.matched_username)=LOWER(c.username) AND LOWER(t.status) IN ('processed','paid') AND COALESCE(t.claim_flow,'') <> 'wallet' AND COALESCE(t.trx_id,'') NOT LIKE 'WALLET-%' AND c.expiration_date IS NOT NULL AND t.created_at>=(c.expiration_date::timestamp AT TIME ZONE 'Asia/Dhaka')),0)) END),0)::numeric(14,2) outstanding,COUNT(*)::int subscribers FROM customers c WHERE ${where.join(" AND ")}`,params),
  db.query("SELECT DISTINCT package_name FROM customers WHERE tenant_id=$1 AND package_name IS NOT NULL ORDER BY package_name",[glTenantId(req)])]);
  res.json({success:true,summary:summary.rows[0],packages:packages.rows.map(r=>r.package_name),rows:result.rows});
  }catch(e){console.error("[Reports:due]",e);res.status(500).json({success:false,message:"Unable to load due summary."})}}
@@ -212,8 +212,9 @@ async function ipdr(req,res){
  try{
   const ipdrService=require("../services/ipdrService");
   const appSettings=require("../services/appSettings");
+  const tenantId=glTenantId(req);
   const [result,brand]=await Promise.all([
-   ipdrService.searchIpdrLogs(req.query||{},{maxLimit:500}),
+   ipdrService.searchIpdrLogs(req.query||{},{maxLimit:500,tenantId}),
    appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
   ]);
   return res.json({
@@ -228,16 +229,19 @@ async function ipdrExport(req,res){
  try{
   const ipdrService=require("../services/ipdrService");
   const appSettings=require("../services/appSettings");
+  const tenantId=glTenantId(req);
   const brand=await appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}));
   const stamp=dhakaTodayIso();
   res.setHeader("Content-Type","text/csv; charset=utf-8");
   res.setHeader("Content-Disposition",`attachment; filename="ipdr-logs-${stamp}.csv"`);
-  await ipdrService.streamIpdrCsv(req.query||{},{write:(chunk)=>res.write(chunk),meta:{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""}});
+  await ipdrService.streamIpdrCsv(req.query||{},{tenantId,write:(chunk)=>res.write(chunk),meta:{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""}});
   return res.end();
  }catch(e){console.error("[Reports:ipdrExport]",e);return res.status(500).json({success:false,message:"Unable to export IPDR CSV."});}
 }
 
-async function computeBtrcSummary(){
+async function computeBtrcSummary(tenantId){
+ const tid=tenantId!==undefined&&tenantId!==null?Number(tenantId):Number(require("../services/tenantContext").getCurrentTenantId());
+ if(!(tid>=1))throw new Error("tenant_id is required");
  const [pppoeTotals,hotspotTotals,byPackageRes,byAreaRes,ipdrCounts]=await Promise.all([
   db.query(`
    SELECT 'PPPoE' AS service_type,
@@ -246,7 +250,8 @@ async function computeBtrcSummary(){
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','suspended') OR expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)::int AS expired,
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('inactive','left'))::int AS other
      FROM customers
-  `),
+    WHERE tenant_id=$1
+  `,[tid]),
   db.query(`
    SELECT 'Hotspot' AS service_type,
           COUNT(*)::int AS total,
@@ -254,8 +259,8 @@ async function computeBtrcSummary(){
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','disabled','suspended'))::int AS expired,
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) NOT IN ('active','used','online','expired','disabled','suspended'))::int AS other
      FROM hotspot_vouchers
-    WHERE LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')
-  `),
+    WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('archived','deleted')
+  `,[tid]),
   db.query(`
    SELECT COALESCE(NULLIF(TRIM(c.package_name),''), NULLIF(TRIM(c.profile),''), 'Unassigned') AS package_name,
           MAX(p.rate_limit) AS rate_limit,
@@ -264,26 +269,27 @@ async function computeBtrcSummary(){
           COUNT(*) FILTER (WHERE LOWER(COALESCE(c.status,''))='active' AND (c.expiration_date IS NULL OR c.expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int AS active,
           COUNT(*) FILTER (WHERE LOWER(COALESCE(c.status,'')) IN ('expired','suspended') OR c.expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)::int AS expired
      FROM customers c
-     LEFT JOIN packages p ON LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.profile)
-    WHERE LOWER(COALESCE(c.status,'')) NOT IN ('left')
+     LEFT JOIN packages p ON p.tenant_id=c.tenant_id AND (LOWER(p.plan_name)=LOWER(c.package_name) OR LOWER(p.profile_name)=LOWER(c.profile))
+    WHERE c.tenant_id=$1 AND LOWER(COALESCE(c.status,'')) NOT IN ('left')
     GROUP BY 1
     ORDER BY total DESC, package_name ASC
-  `),
+  `,[tid]),
   db.query(`
    SELECT COALESCE(NULLIF(TRIM(area_zone),''), 'Unspecified Area') AS area_zone,
           COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,''))='active' AND (expiration_date IS NULL OR expiration_date > (NOW() AT TIME ZONE 'Asia/Dhaka')::date))::int AS active,
           COUNT(*) FILTER (WHERE LOWER(COALESCE(status,'')) IN ('expired','suspended') OR expiration_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)::int AS expired
      FROM customers
-    WHERE LOWER(COALESCE(status,'')) NOT IN ('left')
+    WHERE tenant_id=$1 AND LOWER(COALESCE(status,'')) NOT IN ('left')
     GROUP BY 1
     ORDER BY total DESC, area_zone ASC
-  `),
+  `,[tid]),
   db.query(`
    SELECT COUNT(*)::int AS total_sessions,
           COUNT(*) FILTER (WHERE status='active')::int AS active_sessions
      FROM ipdr_session_logs
-  `).catch(()=>({rows:[{total_sessions:0,active_sessions:0}]}))
+    WHERE tenant_id=$1
+  `,[tid]).catch(()=>({rows:[{total_sessions:0,active_sessions:0}]}))
  ]);
  return {
   byService:[...(pppoeTotals.rows||[]),...(hotspotTotals.rows||[])],
@@ -296,8 +302,9 @@ async function computeBtrcSummary(){
 async function btrcSummary(req,res){
  try{
   const appSettings=require("../services/appSettings");
+  const tenantId=glTenantId(req);
   const [summary,brand]=await Promise.all([
-   computeBtrcSummary(),
+   computeBtrcSummary(tenantId),
    appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:"",office_address:""}))
   ]);
   return res.json({
@@ -312,8 +319,9 @@ async function btrcSummaryExport(req,res){
  try{
   const ipdrService=require("../services/ipdrService");
   const appSettings=require("../services/appSettings");
+  const tenantId=glTenantId(req);
   const [summary,brand]=await Promise.all([
-   computeBtrcSummary(),
+   computeBtrcSummary(tenantId),
    appSettings.getBrandSettings().catch(()=>({company_name:"",btrc_license_number:""}))
   ]);
   const csv=ipdrService.buildBtrcSummaryCsv(summary,{companyName:brand.company_name||"",btrcLicense:brand.btrc_license_number||""});
@@ -558,7 +566,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
                            ORDER BY b.pop_id ASC LIMIT 1) hb ON TRUE
        LEFT JOIN pops p ON p.id=hb.pop_id AND p.tenant_id=$1
       WHERE ${where.join(" AND ")}
-      GROUP BY v.id, hb.pop_id, p.name
+      GROUP BY v.id, hb.pop_id, p.name, p.reseller_id
       ORDER BY total_bytes ${dir}, v.username ASC`;
  }else{
   const where=["u.tenant_id=$1","u.usage_date BETWEEN $2::date AND $3::date"];
@@ -631,7 +639,7 @@ function buildUsageAnalyticsQuery(opts,{order="desc",limit=null,offset=0}={}){
                            WHERE cu.tenant_id=$1 AND cu.customer_id=c.id
                              AND cu.usage_date BETWEEN cyc.cycle_start_date AND cyc.cycle_end_date) cycu ON TRUE
       WHERE ${where.join(" AND ")}
-      GROUP BY c.id, p.name, pkg.plan_name, pkg.rate_limit, pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
+      GROUP BY c.id, p.name, p.reseller_id, pkg.plan_name, pkg.rate_limit, pkg.fup_enabled, pkg.fup_cap_bytes, pkg.fup_rate_limit, pkg.fup_warn_percent,
                cyc.cycle_start_date, cyc.cycle_end_date, cyc.cycle_start_source,
                cycu.cycle_download_bytes, cycu.cycle_upload_bytes, cycu.cycle_total_bytes
       ORDER BY total_bytes ${dir}, c.username ASC`;
@@ -806,4 +814,4 @@ async function growthChurn(req,res){
  }catch(e){console.error("[Reports:growthChurn]",e);return res.status(500).json({success:false,message:"Unable to load growth / churn report."});}
 }
 
-module.exports={growthChurn,collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline,buildCollectionQueries,dhakaTodayIso};
+module.exports={growthChurn,collection,due,hotspot,expenses,addExpense,updateExpense,deleteExpense,ipdr,ipdrExport,btrcSummary,btrcSummaryExport,computeBtrcSummary,listCashHandovers,createCashHandover,verifyCashHandover,computeCashHandoverSummary,usageAnalytics,resolveUsageRange,normalizeUsageQuery,buildUsageAnalyticsQuery,shapeUsageRow,summarizeUsageRows,buildUsageCsv,USAGE_POPS_SQL,fetchUsagePops,applyLiveOnlineStatus,enrichUsageOnline,buildCollectionQueries,dhakaTodayIso};

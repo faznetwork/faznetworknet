@@ -18,17 +18,17 @@
   }
   const money = (n) => "৳" + Number(n || 0).toLocaleString("en-BD", { maximumFractionDigits: 0 });
   const table = (head, rows) =>
-    '<div class="table-responsive"><table class="table table-hover mb-0"><thead><tr>' +
+    '<div class="table-responsive"><table class="table table-hover mb-0 reports-mobile-stack-table"><thead><tr>' +
     head.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
-    (rows.length ? rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
-      : '<tr><td class="text-secondary text-center py-3" colspan="' + head.length + '">' + esc(t("churn_no_data", "No data yet. History starts recording from now.")) + "</td></tr>") +
+    (rows.length ? rows.map((r) => "<tr>" + r.map((c, idx) => '<td data-label="' + esc(head[idx] || "") + '">' + c + "</td>").join("") + "</tr>").join("")
+      : '<tr><td class="text-secondary text-center py-3" colspan="' + head.length + '">' + esc(t("churn_no_data", "No records.")) + "</td></tr>") +
     "</tbody></table></div>";
   const section = (title, body) => '<h2 class="h6 p-3 mb-0 border-top">' + esc(title) + "</h2>" + body;
 
   async function render(opts) {
     const content = opts.content, metricsEl = opts.metrics, filtersEl = opts.filters;
     await loadDict();
-    if (filtersEl) filtersEl.innerHTML = '<span class="text-secondary small">' + esc(t("churn_no_data", "No data yet. History starts recording from now.")) + "</span>";
+    if (filtersEl) filtersEl.innerHTML = "";
     content.innerHTML = '<div class="empty">' + esc(t("churn_loading", "Loading growth / churn report…")) + "</div>";
     let d;
     try {
@@ -38,6 +38,21 @@
     } catch (e) {
       content.innerHTML = '<div class="empty text-danger">' + esc(t("churn_load_failed", "Unable to load growth / churn report.")) + "</div>";
       return;
+    }
+    const bdCheck = d.breakdown90d || {};
+    const hasAnyData = Boolean(
+      (d.months && d.months.length) ||
+      (d.cohort && d.cohort.length) ||
+      (d.atRisk && d.atRisk.length) ||
+      (bdCheck.byPop && bdCheck.byPop.length) ||
+      (bdCheck.byPackage && bdCheck.byPackage.length) ||
+      (bdCheck.byReseller && bdCheck.byReseller.length) ||
+      (bdCheck.byReason && bdCheck.byReason.length)
+    );
+    if (filtersEl) {
+      filtersEl.innerHTML = hasAnyData
+        ? ""
+        : '<span class="text-secondary small">' + esc(t("churn_no_data", "No data yet. History starts recording from now.")) + "</span>";
     }
     const cur = d.currentMonth || (d.months || [])[(d.months || []).length - 1] || {};
     if (metricsEl) {

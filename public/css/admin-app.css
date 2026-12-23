@@ -374,10 +374,17 @@
         }
         .form-select {
             padding-right: 2.25rem;
+            min-height: 38px;
+            line-height: 1.4;
+            appearance: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
         }
         .form-select.form-select-sm {
             padding: .25rem 2rem .25rem .6rem;
             font-size: .875rem;
+            min-height: 31px;
+            line-height: 1.35;
         }
         .form-control:focus, .form-select:focus {
             border-color: var(--accent-color);
@@ -1390,6 +1397,44 @@
         @media(prefers-reduced-motion:reduce){.olt-drawer{animation:none}}
 
 .noc-eyebrow{font-size:.68rem;font-weight:800;letter-spacing:.14em;color:#047857}.noc-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 0 4px #d1fae5;animation:nocPulse 1.8s infinite}@keyframes nocPulse{50%{box-shadow:0 0 0 7px #ecfdf5}}
+@media (max-width: 767.98px) {
+  .reports-mobile-stack-table { width: 100% !important; min-width: 0 !important; }
+  .reports-mobile-stack-table thead { display: none; }
+  .reports-mobile-stack-table tbody,
+  .reports-mobile-stack-table tr,
+  .reports-mobile-stack-table td { display: block; width: 100%; max-width: 100%; }
+  .reports-mobile-stack-table tr {
+    background: #fafaf9;
+    border: 1px solid #e7e5e4;
+    border-radius: 10px;
+    padding: .55rem .75rem;
+    margin-bottom: .55rem;
+  }
+  .reports-mobile-stack-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: .75rem;
+    padding: .25rem 0;
+    border: 0 !important;
+    text-align: right !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .reports-mobile-stack-table td::before {
+    content: attr(data-label);
+    font-size: .72rem;
+    font-weight: 600;
+    color: #78716c;
+    text-align: left;
+    flex-shrink: 0;
+  }
+  .reports-mobile-stack-table td[colspan] {
+    display: block;
+    text-align: center !important;
+  }
+  .reports-mobile-stack-table td[colspan]::before { display: none; }
+}
 /* Calm, accessible SaaS KPI system: semantic pastel accents on neutral cards. */
 .dashboard-overview{min-width:0;padding-bottom:24px}
 .dashboard-overview-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}

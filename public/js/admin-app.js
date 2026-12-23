@@ -5306,35 +5306,28 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
 
             dynamic.innerHTML = `<section class="admin-view p-3" id="ipdrReportsView">
               <style>
-                #ipdrReportsView input.form-control::placeholder { color: #94a3b8; opacity: 1; }
-                #ipdrReportsView input[type="date"]:invalid, #ipdrReportsView input[type="date"]:not(:focus):placeholder-shown { color: #64748b; }
+                #ipdrReportsView input.form-control::placeholder { color: #78716c; opacity: 1; }
+                #ipdrReportsView input[type="date"]:invalid, #ipdrReportsView input[type="date"]:not(:focus):placeholder-shown { color: #78716c; }
               </style>
-              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                  <div class="small text-success fw-bold">REGULATORY &amp; COMPLIANCE</div>
-                  <h3 class="mb-1">IPDR Session Logs &amp; BTRC Reports</h3>
-                  <div class="text-muted small">Historical PPPoE &amp; Hotspot IP/MAC session archive and dynamic BTRC subscriber compliance breakdown.</div>
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                  <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrPrintBtn"><i class="bi bi-printer me-1"></i>Print Report</button>
-                </div>
-              </div>
               <div id="ipdrErrorBanner" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
-              <ul class="nav nav-tabs mb-3" role="tablist">
-                <li class="nav-item"><button type="button" class="nav-link active" data-ipdr-tab="ipdr"><i class="bi bi-search me-1"></i>IPDR Lookup &amp; Export</button></li>
-                <li class="nav-item"><button type="button" class="nav-link" data-ipdr-tab="btrc"><i class="bi bi-file-earmark-spreadsheet me-1"></i>BTRC Subscriber Summary</button></li>
-              </ul>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <ul class="nav nav-tabs mb-0 border-bottom-0" role="tablist">
+                  <li class="nav-item"><button type="button" class="nav-link active" data-ipdr-tab="ipdr"><i class="bi bi-search me-1"></i>IPDR Lookup &amp; Export</button></li>
+                  <li class="nav-item"><button type="button" class="nav-link" data-ipdr-tab="btrc"><i class="bi bi-file-earmark-spreadsheet me-1"></i>BTRC Subscriber Summary</button></li>
+                </ul>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="ipdrPrintBtn"><i class="bi bi-printer me-1"></i>Print Report</button>
+              </div>
 
               <div id="ipdrTabPanel">
                 <div class="card border-0 shadow-sm mb-3"><div class="card-body">
                   <form id="ipdrFilterForm" class="row g-2 align-items-end">
-                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterIp">Framed IP</label><input id="ipdrFilterIp" class="form-control form-control-sm" placeholder="e.g. 103.x.x.x" autocomplete="off"></div>
-                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterMac">MAC Address</label><input id="ipdrFilterMac" class="form-control form-control-sm" placeholder="AA:BB:CC:..." autocomplete="off"></div>
-                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterUser">Username</label><input id="ipdrFilterUser" class="form-control form-control-sm" placeholder="PPPoE / Hotspot ID" autocomplete="off"></div>
-                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterService">Service</label><select id="ipdrFilterService" class="form-select form-select-sm"><option value="all">All</option><option value="pppoe">PPPoE</option><option value="hotspot">Hotspot</option></select></div>
-                    <div class="col-6 col-md-1"><label class="form-label small fw-semibold" for="ipdrFilterStatus">Status</label><select id="ipdrFilterStatus" class="form-select form-select-sm"><option value="all">All</option><option value="active">Active</option><option value="closed">Closed</option></select></div>
-                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterFrom">From</label><input id="ipdrFilterFrom" type="date" class="form-control form-control-sm"></div>
-                    <div class="col-6 col-md-2"><label class="form-label small fw-semibold" for="ipdrFilterTo">To</label><input id="ipdrFilterTo" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-6 col-md-4 col-xl-2"><label class="form-label small fw-semibold" for="ipdrFilterIp">Framed IP</label><input id="ipdrFilterIp" class="form-control form-control-sm" placeholder="e.g. 103.x.x.x" autocomplete="off"></div>
+                    <div class="col-6 col-md-4 col-xl-2"><label class="form-label small fw-semibold" for="ipdrFilterMac">MAC Address</label><input id="ipdrFilterMac" class="form-control form-control-sm" placeholder="AA:BB:CC:..." autocomplete="off"></div>
+                    <div class="col-6 col-md-4 col-xl-2"><label class="form-label small fw-semibold" for="ipdrFilterUser">Username</label><input id="ipdrFilterUser" class="form-control form-control-sm" placeholder="PPPoE / Hotspot ID" autocomplete="off"></div>
+                    <div class="col-6 col-md-3 col-xl-1"><label class="form-label small fw-semibold" for="ipdrFilterService">Service</label><select id="ipdrFilterService" class="form-select form-select-sm"><option value="all">All</option><option value="pppoe">PPPoE</option><option value="hotspot">Hotspot</option></select></div>
+                    <div class="col-6 col-md-3 col-xl-1"><label class="form-label small fw-semibold" for="ipdrFilterStatus">Status</label><select id="ipdrFilterStatus" class="form-select form-select-sm"><option value="all">All</option><option value="active">Active</option><option value="closed">Closed</option></select></div>
+                    <div class="col-6 col-md-3 col-xl-2"><label class="form-label small fw-semibold" for="ipdrFilterFrom">From</label><input id="ipdrFilterFrom" type="date" class="form-control form-control-sm"></div>
+                    <div class="col-6 col-md-3 col-xl-2"><label class="form-label small fw-semibold" for="ipdrFilterTo">To</label><input id="ipdrFilterTo" type="date" class="form-control form-control-sm"></div>
                     <div class="col-12 d-flex flex-wrap gap-2 justify-content-between align-items-center mt-2">
                       <div class="small text-muted" id="ipdrMetaSummary" aria-live="polite">Loading IPDR records…</div>
                       <div class="d-flex flex-wrap gap-2">
@@ -5346,7 +5339,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   </form>
                 </div></div>
                 <div class="card border-0 shadow-sm"><div class="table-responsive">
-                  <table class="table table-sm table-hover align-middle mb-0">
+                  <table class="table table-sm table-hover align-middle mb-0 reports-mobile-stack-table">
                     <thead class="table-light"><tr><th>Service</th><th>Username / Customer</th><th>Framed IP</th><th>MAC (Calling Station)</th><th>Status</th><th>Started</th><th>Ended / Last Seen</th><th>Data (↓ / ↑)</th></tr></thead>
                     <tbody id="ipdrRowsBody"><tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading IPDR sessions…</td></tr></tbody>
                   </table>
@@ -5373,8 +5366,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 </div></div>
                 <div class="row g-3 mb-3" id="btrcServiceCards"></div>
                 <div class="row g-3">
-                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div></div></div>
-                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div></div></div>
+                  <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Package / Bandwidth Tier</div><div class="table-responsive"><table class="table table-sm align-middle mb-0 reports-mobile-stack-table"><thead class="table-light"><tr><th>Package</th><th>Speed / Rate</th><th>Price</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcPackageBody"></tbody></table></div></div></div>
+                  <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white fw-bold small">Subscribers by Area / Zone</div><div class="table-responsive"><table class="table table-sm align-middle mb-0 reports-mobile-stack-table"><thead class="table-light"><tr><th>Area / Zone</th><th class="text-end">Total</th><th class="text-end">Active</th><th class="text-end">Expired</th></tr></thead><tbody id="btrcAreaBody"></tbody></table></div></div></div>
                 </div>
               </div>
             </section>`;
@@ -5478,14 +5471,14 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         return;
                     }
                     body.innerHTML = rows.map(r => `<tr>
-                      <td><span class="badge ${r.service_type === 'pppoe' ? 'text-bg-primary' : 'text-bg-info'}">${esc(String(r.service_type || '').toUpperCase())}</span></td>
-                      <td><div class="fw-semibold">${esc(r.username)}</div><div class="small text-muted">${esc(r.customer_name && r.customer_name !== r.username ? r.customer_name : (r.package_name || ''))}</div></td>
-                      <td><code>${esc(r.framed_ip || '—')}</code></td>
-                      <td><code class="small">${esc(r.calling_station_id || '—')}</code></td>
-                      <td><span class="badge ${r.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}">${esc(r.status)}</span></td>
-                      <td class="small">${esc(fmtTime(r.started_at))}</td>
-                      <td class="small">${esc(fmtTime(r.ended_at || r.last_seen_at))}</td>
-                      <td class="small">↓ ${esc(fmtBytes(r.rx_bytes))} · ↑ ${esc(fmtBytes(r.tx_bytes))}</td>
+                      <td data-label="Service"><span class="badge ${r.service_type === 'pppoe' ? 'text-bg-primary' : 'text-bg-info'}">${esc(String(r.service_type || '').toUpperCase())}</span></td>
+                      <td data-label="Username / Customer"><div class="fw-semibold">${esc(r.username)}</div><div class="small text-muted">${esc(r.customer_name && r.customer_name !== r.username ? r.customer_name : (r.package_name || ''))}</div></td>
+                      <td data-label="Framed IP"><code>${esc(r.framed_ip || '—')}</code></td>
+                      <td data-label="MAC"><code class="small">${esc(r.calling_station_id || '—')}</code></td>
+                      <td data-label="Status"><span class="badge ${r.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}">${esc(r.status)}</span></td>
+                      <td data-label="Started" class="small">${esc(fmtTime(r.started_at))}</td>
+                      <td data-label="Ended / Last Seen" class="small">${esc(fmtTime(r.ended_at || r.last_seen_at))}</td>
+                      <td data-label="Data (↓ / ↑)" class="small">↓ ${esc(fmtBytes(r.rx_bytes))} · ↑ ${esc(fmtBytes(r.tx_bytes))}</td>
                     </tr>`).join('');
                 } catch (err) {
                     const errMsg = err?.message || 'Failed to load IPDR logs';
@@ -5515,10 +5508,10 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     if (subEl) subEl.textContent = `Updated at ${nowClock()} · License: ${m.btrcLicense || 'Not set in Brand Identity'} · IPDR Archived Sessions: ${s.ipdrStats?.total_sessions || 0} (${s.ipdrStats?.active_sessions || 0} active)`;
                     document.getElementById('btrcServiceCards').innerHTML = (s.byService || []).map(row => `<div class="col-md-6"><div class="card border-0 shadow-sm"><div class="card-body d-flex justify-content-between align-items-center"><div><div class="small text-muted fw-semibold">${esc(row.service_type)} SUBSCRIBERS</div><div class="fs-3 fw-bold">${esc(row.total)}</div><div class="small"><span class="text-success fw-semibold">${esc(row.active)} Active</span> · <span class="text-danger">${esc(row.expired)} Expired</span></div></div><i class="bi ${row.service_type === 'PPPoE' ? 'bi-ethernet' : 'bi-wifi'} fs-1 text-success opacity-50"></i></div></div></div>`).join('');
                     pkgBody.innerHTML = (s.byPackage || []).length
-                        ? s.byPackage.map(p => `<tr><td class="fw-semibold">${esc(p.package_name)}</td><td class="small text-muted">${esc(p.rate_limit || '—')}</td><td class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td class="text-end fw-semibold">${esc(p.total)}</td><td class="text-end text-success">${esc(p.active)}</td><td class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
+                        ? s.byPackage.map(p => `<tr><td data-label="Package" class="fw-semibold">${esc(p.package_name)}</td><td data-label="Speed / Rate" class="small text-muted">${esc(p.rate_limit || '—')}</td><td data-label="Price" class="small">${p.price != null ? '৳' + esc(p.price) : '—'}</td><td data-label="Total" class="text-end fw-semibold">${esc(p.total)}</td><td data-label="Active" class="text-end text-success">${esc(p.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(p.expired)}</td></tr>`).join('')
                         : '<tr><td colspan="6" class="text-center text-muted py-3">No subscriber package data.</td></tr>';
                     areaBody.innerHTML = (s.byArea || []).length
-                        ? s.byArea.map(a => `<tr><td class="fw-semibold">${esc(a.area_zone)}</td><td class="text-end fw-semibold">${esc(a.total)}</td><td class="text-end text-success">${esc(a.active)}</td><td class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
+                        ? s.byArea.map(a => `<tr><td data-label="Area / Zone" class="fw-semibold">${esc(a.area_zone)}</td><td data-label="Total" class="text-end fw-semibold">${esc(a.total)}</td><td data-label="Active" class="text-end text-success">${esc(a.active)}</td><td data-label="Expired" class="text-end text-danger">${esc(a.expired)}</td></tr>`).join('')
                         : '<tr><td colspan="4" class="text-center text-muted py-3">No area data.</td></tr>';
                 } catch (err) {
                     const errMsg = err?.message || 'Failed to load BTRC summary';
@@ -5767,16 +5760,12 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             ];
             dynamic.innerHTML = `<section class="admin-view p-3" id="usageAnalyticsView">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                  <div class="small text-success fw-bold text-uppercase">${esc(tr('report', 'Report'))}</div>
-                  <h3 class="mb-1">${esc(tr('usage_analytics', 'Data Usage Report'))}</h3>
-                  <div class="text-muted small" id="uaRangeLabel"></div>
+                <div class="d-flex flex-wrap align-items-center gap-2" role="tablist" aria-label="Usage type">
+                  <button type="button" class="btn btn-sm" id="uaTabPppoe" role="tab"><i class="bi bi-router me-1"></i>${esc(tr('usage_pppoe', 'PPPoE Usage'))}</button>
+                  <button type="button" class="btn btn-sm" id="uaTabHotspot" role="tab"><i class="bi bi-wifi me-1"></i>${esc(tr('usage_hotspot', 'Hotspot Usage'))}</button>
+                  <span class="text-muted small ms-1" id="uaRangeLabel"></span>
                 </div>
                 <button type="button" class="btn btn-success btn-sm" id="uaExportBtn"><i class="bi bi-download me-1"></i>${esc(tr('usage_export_csv', 'Export CSV'))}</button>
-              </div>
-              <div class="d-flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Usage type">
-                <button type="button" class="btn btn-sm" id="uaTabPppoe" role="tab"><i class="bi bi-router me-1"></i>${esc(tr('usage_pppoe', 'PPPoE Usage'))}</button>
-                <button type="button" class="btn btn-sm" id="uaTabHotspot" role="tab"><i class="bi bi-wifi me-1"></i>${esc(tr('usage_hotspot', 'Hotspot Usage'))}</button>
               </div>
               <div class="card border-0 shadow-sm mb-3"><div class="card-body py-3">
                 <div class="d-flex flex-wrap align-items-end gap-2">
@@ -5801,7 +5790,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
               <div id="uaFeedback" class="small mb-2" role="status" aria-live="polite"></div>
               <div class="row g-3 mb-3" id="uaKpiRow"></div>
               <div class="card border-0 shadow-sm">
-                <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                <div class="table-responsive"><table class="table table-hover align-middle mb-0 reports-mobile-stack-table">
                   <thead class="table-light" id="uaTableHead"></thead>
                   <tbody id="uaTableBody"><tr><td class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</td></tr></tbody>
                 </table></div>
@@ -5885,14 +5874,14 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                                 ? `<span class="badge text-bg-success">${esc(tr('online', 'Online'))}</span>`
                                 : `<span class="badge text-bg-secondary">${esc(tr('offline', 'Offline'))}</span>`;
                             return `<tr>
-                              <td class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
-                              <td>${nameCell}<div class="small text-muted">${esc(row.username || '')}${row.phone ? ' · ' + esc(row.phone) : ''}</div></td>
-                              <td><span class="badge text-bg-light border">${esc(row.pop_name || '—')}</span><div class="small text-muted mt-1">${esc(row.package_name || row.profile || '')}</div></td>
-                              <td class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
-                              <td class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
-                              <td><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
+                              <td data-label="#" class="text-muted">${(state.page - 1) * state.limit + index + 1}</td>
+                              <td data-label="${esc(tr('customer', 'Customer'))}">${nameCell}<div class="small text-muted">${esc(row.username || '')}${row.phone ? ' · ' + esc(row.phone) : ''}</div></td>
+                              <td data-label="POP / ${esc(tr('package', 'Package'))}"><span class="badge text-bg-light border">${esc(row.pop_name || '—')}</span><div class="small text-muted mt-1">${esc(row.package_name || row.profile || '')}</div></td>
+                              <td data-label="${esc(tr('usage_download', 'Download'))}" class="text-end">${esc(fmtBytes(row.download_bytes))}</td>
+                              <td data-label="${esc(tr('usage_upload', 'Upload'))}" class="text-end">${esc(fmtBytes(row.upload_bytes))}</td>
+                              <td data-label="${esc(tr('usage_total_used', 'Total Used'))}"><div class="fw-semibold">${esc(fmtBytes(row.total_bytes))}</div><div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div></td>
                               ${quotaCell}${cycleCell}${fupCell}
-                              <td>${onlineBadge}</td>
+                              <td data-label="${esc(tr('status', 'Status'))}">${onlineBadge}</td>
                             </tr>`;
                         }).join('');
                     }
@@ -5958,8 +5947,43 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             document.getElementById('uaSort')?.addEventListener('change', (event) => { state.sort = event.target.value; state.page = 1; void loadData(); });
             document.getElementById('uaPrevPage')?.addEventListener('click', () => { if (state.page > 1) { state.page--; void loadData(); } });
             document.getElementById('uaNextPage')?.addEventListener('click', () => { state.page++; void loadData(); });
-            document.getElementById('uaExportBtn')?.addEventListener('click', () => {
-                window.location.assign('/api/reports/usage-analytics?' + params({ format: 'csv' }).toString());
+            document.getElementById('uaExportBtn')?.addEventListener('click', async () => {
+                const btn = document.getElementById('uaExportBtn');
+                const feedback = document.getElementById('uaFeedback');
+                if (feedback) feedback.textContent = '';
+                const origHtml = btn ? btn.innerHTML : '';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Exporting…';
+                }
+                try {
+                    const url = '/api/reports/usage-analytics?' + params({ format: 'csv' }).toString();
+                    const resp = await fetch(url, { credentials: 'same-origin' });
+                    if (!resp.ok) {
+                        let msg = 'Export failed (HTTP ' + resp.status + ')';
+                        try { const errJson = await resp.json(); if (errJson?.message) msg = errJson.message; } catch (_) {}
+                        throw new Error(msg);
+                    }
+                    const blob = await resp.blob();
+                    const disp = resp.headers.get('Content-Disposition') || '';
+                    const m = disp.match(/filename="([^"]+)"/i);
+                    const filename = m ? m[1] : `usage-analytics-${state.type}.csv`;
+                    const a = document.createElement('a');
+                    const objUrl = URL.createObjectURL(blob);
+                    a.href = objUrl;
+                    a.download = filename;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(objUrl);
+                } catch (err) {
+                    if (feedback) feedback.innerHTML = '<div class="alert alert-danger py-2 px-3 mb-0">' + esc(err?.message || 'Unable to export CSV.') + '</div>';
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                }
             });
             if (window.innerWidth <= 768 && typeof closeSidebarMobile === 'function') closeSidebarMobile();
             await loadData();

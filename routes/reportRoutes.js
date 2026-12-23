@@ -4,8 +4,8 @@ const reports=require("../controllers/reportController");
 const digest=require("../controllers/reportSubscriptionController");
 const {requireRole}=require("../middleware/rbac");
 
-const adminOnly=requireRole(["super_admin","admin"]);
-const staffReadable=requireRole(["super_admin","admin","staff"]);
+const adminOnly=requireRole(["super_admin","tenant_admin","admin"]);
+const staffReadable=requireRole(["super_admin","tenant_admin","admin","staff"]);
 const usageReadable=requireRole(["super_admin","tenant_admin","admin","staff"]);
 
 router.get("/usage-analytics",usageReadable,reports.usageAnalytics);

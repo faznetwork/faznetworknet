@@ -2,6 +2,7 @@
 
 const db = require("../db");
 const appSettings = require("./appSettings");
+const { getCurrentTenantId } = require("./tenantContext");
 
 const DEFAULT_RETENTION_DAYS = 180;
 const CLEANUP_BATCH_SIZE = 1000;
@@ -147,13 +148,17 @@ async function syncSessionSnapshot({
   return { serviceType: type, opened, updated, closed };
 }
 
-function buildSearchWhere(filters = {}) {
+function buildSearchWhere(filters = {}, { tenantId = null } = {}) {
   const where = [];
   const params = [];
   const push = (val) => {
     params.push(val);
     return "$" + params.length;
   };
+  const tid = Number(tenantId || filters.tenantId || 0);
+  if (tid >= 1) {
+    where.push(`l.tenant_id = ${push(tid)}`);
+  }
 
   const serviceType = String(filters.serviceType || filters.service_type || "all").trim().toLowerCase();
   if (serviceType === "pppoe" || serviceType === "hotspot") {
@@ -197,11 +202,12 @@ function buildSearchWhere(filters = {}) {
   return { whereSql: where.length ? "WHERE " + where.join(" AND ") : "", params };
 }
 
-async function searchIpdrLogs(filters = {}, { query = db.query.bind(db), maxLimit = 500 } = {}) {
+async function searchIpdrLogs(filters = {}, { query = db.query.bind(db), maxLimit = 500, tenantId = null } = {}) {
   const page = Math.max(1, Number.parseInt(String(filters.page || "1"), 10) || 1);
   const limit = Math.min(maxLimit, Math.max(1, Number.parseInt(String(filters.limit || "50"), 10) || 50));
   const offset = (page - 1) * limit;
-  const { whereSql, params } = buildSearchWhere(filters);
+  const resolvedTenantId = Number(tenantId || filters.tenantId || getCurrentTenantId() || 0);
+  const { whereSql, params } = buildSearchWhere(filters, { tenantId: resolvedTenantId });
 
   const countSql = `SELECT COUNT(*)::int AS total FROM ipdr_session_logs l ${whereSql}`;
   const dataSql = `
@@ -213,7 +219,7 @@ async function searchIpdrLogs(filters = {}, { query = db.query.bind(db), maxLimi
            l.started_at, l.last_seen_at, l.ended_at, l.status,
            l.rx_bytes, l.tx_bytes, l.total_bytes
       FROM ipdr_session_logs l
-      LEFT JOIN customers c ON c.id = l.customer_id
+      LEFT JOIN customers c ON c.id = l.customer_id AND c.tenant_id = l.tenant_id
       ${whereSql}
      ORDER BY l.started_at DESC, l.id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
@@ -263,13 +269,13 @@ function buildIpdrCsv(rows = [], meta = {}) {
 
 // Streamed BTRC/IPDR CSV export: chunked OFFSET pages written incrementally,
 // so large ranges never load into memory and are never silently capped.
-async function streamIpdrCsv(filters = {}, { query = db.query.bind(db), write, meta = {}, chunkSize = 1000 } = {}) {
+async function streamIpdrCsv(filters = {}, { query = db.query.bind(db), write, meta = {}, chunkSize = 1000, tenantId = null } = {}) {
   if (typeof write !== "function") throw new Error("streamIpdrCsv requires a write(chunk) function");
   const size = Math.min(5000, Math.max(100, Number(chunkSize) || 1000));
   write(buildIpdrCsv([], meta));
   let offset = 0, total = 0;
   for (;;) {
-    const { rows } = await searchIpdrLogs({ ...filters, page: Math.floor(offset / size) + 1, limit: size }, { query, maxLimit: size });
+    const { rows } = await searchIpdrLogs({ ...filters, page: Math.floor(offset / size) + 1, limit: size }, { query, maxLimit: size, tenantId });
     if (!rows.length) break;
     // Reuse row formatting: strip the 3 header lines buildIpdrCsv emits.
     write(buildIpdrCsv(rows, meta).split("\r\n").slice(3).join("\r\n"));
