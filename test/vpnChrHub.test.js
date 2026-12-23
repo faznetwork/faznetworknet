@@ -152,7 +152,7 @@ test('Pending CHR mode stages client + API/OLT port forwards with encrypted pass
 
   // 1. Create client while in Pending CHR mode
   const createRes = mockRes();
-  await vpnController.createClient({ body: { label: 'North POP', sstpUsername: 'north-pop', sstpPassword: 'MyPlainPassword99' } }, createRes);
+  await vpnController.createClient({ body: { label: 'North POP', provider: 'chr', autoApiPort: true, autoOltPort: true, sstpUsername: 'north-pop', sstpPassword: 'MyPlainPassword99' } }, createRes);
   assert.equal(createRes.statusCode, 201);
   assert.equal(createRes.payload.client.status, 'pending_chr');
   assert.equal(createRes.payload.client.staticIp, '10.99.0.10');

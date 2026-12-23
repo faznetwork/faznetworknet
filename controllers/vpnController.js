@@ -1,5 +1,6 @@
 'use strict';
 
+const { dispatch } = require('../services/vpn/linuxVpnRequests');
 const db = require('../db');
 const deviceCredentials = require('../services/deviceCredentials');
 const vpnChrService = require('../services/vpnChrService');
@@ -369,8 +370,8 @@ async function createClient(req, res) {
     const tenantId = parseId(b.tenantId ?? b.tenant_id);
     const resellerId = parseId(b.resellerId ?? b.reseller_id);
     const notes = clean(b.notes || '', 1000) || null;
-    const autoApiPort = b.autoApiPort !== false;
-    const autoOltPort = b.autoOltPort !== false;
+    const autoApiPort = b.autoApiPort === true;
+    const autoOltPort = b.autoOltPort === true;
     const apiTargetPort = Math.max(1, Math.min(65535, Number(b.apiTargetPort || 8728) || 8728));
     const oltTargetPort = Math.max(1, Math.min(65535, Number(b.oltTargetPort || 443) || 443));
 
@@ -389,8 +390,8 @@ async function createClient(req, res) {
     const createdClientRes = await db.query(
       `INSERT INTO vpn_clients
          (chr_config_id, tenant_id, reseller_id, label, sstp_username, encrypted_sstp_password,
-          static_ip, validity_days, activated_at, expires_at, auto_suspend, status, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$9,$10,'pending_chr',$11)
+          static_ip, validity_days, activated_at, expires_at, auto_suspend, status, notes, provider)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$9,$10,'pending_chr',$11,'chr')
        RETURNING *`,
       [
         config.id, tenantId, resellerId, label, sstpUsername, encryptedPassword,
@@ -792,15 +793,15 @@ module.exports = {
   testChr,
   bootstrapChr,
   provisionAllPending,
-  listClients,
-  createClient,
-  getClientScript,
-  renewClient,
-  suspendClient,
-  resumeClient,
-  deleteClient,
-  listPortForwards,
-  createPortForward,
+  listClients: dispatch('list', listClients),
+  createClient: dispatch('create', createClient),
+  getClientScript: dispatch('script', getClientScript),
+  renewClient: dispatch('renew', renewClient),
+  suspendClient: dispatch('suspend', suspendClient),
+  resumeClient: dispatch('resume', resumeClient),
+  deleteClient: dispatch('delete', deleteClient),
+  listPortForwards: dispatch('list', listPortForwards),
+  createPortForward: dispatch('forward', createPortForward),
   togglePortForward,
-  deletePortForward
+  deletePortForward: dispatch('removeForward', deletePortForward)
 };

@@ -6485,12 +6485,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             };
 
             try {
-                const [clientsData, routerVpnData] = await Promise.all([
+                const [clientsData, linuxData, routerVpnData] = await Promise.all([
                     window.jsonFetch('/api/vpn/clients'),
+                    window.jsonFetch('/api/vpn/clients?provider=linux_hybrid').catch(() => ({ clients: [], forwards: [] })),
                     window.jsonFetch('/api/router/vpn').catch(err => ({ degraded: true, error: err?.message || 'connection failed', sections: {}, warnings: [] }))
                 ]);
                 const cfg = clientsData?.config || {};
-                const clients = Array.isArray(clientsData?.clients) ? clientsData.clients : [];
+                const clients = [...(Array.isArray(linuxData?.clients) ? linuxData.clients.map(c => ({ ...c, provider: 'linux_hybrid', sstpUsername: c.username, portForwards: (linuxData.forwards || []).filter(f => String(f.vpn_client_id) === String(c.id)).map(f => ({ purpose: 'fwd', publicPort: f.public_port, targetIp: f.target_ip, targetPort: f.target_port })) })) : []), ...(Array.isArray(clientsData?.clients) ? clientsData.clients.map(c => ({ ...c, provider: 'chr', protocol: 'sstp' })) : [])];
                 const pendingCount = clients.filter(c => c.dbStatus === 'pending_chr').length;
                 const activeCount = clients.filter(c => ['online', 'provisioned', 'offline'].includes(c.status)).length;
                 const chrBadgeCls = badgeForStatus(cfg.status);
@@ -6504,14 +6505,14 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     const expDate = c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : '—';
                     return '<tr>'
                         + '<td><div class="fw-semibold">' + esc(c.label) + '</div><div class="small text-muted">' + (c.notes ? esc(c.notes) : 'Auto-suspend: ' + (c.autoSuspend ? 'On' : 'Off')) + '</div></td>'
-                        + '<td class="font-monospace">' + esc(c.sstpUsername) + '</td>'
-                        + '<td class="font-monospace fw-semibold">' + esc(c.staticIp) + '</td>'
+                        +  '<td><div class="font-monospace">' + esc(c.sstpUsername || '—') + '</div><div class="small text-muted">' + esc(c.provider === 'linux_hybrid' ? 'Linux Hybrid' : 'CHR Legacy') + ' · ' + esc(String(c.protocol || 'sstp').toUpperCase()) + '</div></td>'
+                        +  '<td class="font-monospace fw-semibold">' + esc(c.staticIp || '—') + (c.virtualOltIp ? '<div class="small fw-normal text-muted">OLT ' + esc(c.virtualOltIp) + (c.realOltIp ? ' → ' + esc(c.realOltIp) : '') + '</div>' : '') + '</td>'
                         + '<td>' + fwds + '</td>'
                         + '<td><div>' + esc(expDate) + '</div><div class="small ' + (fmtDaysLeft(c.expiresAt) === 'Expired' ? 'text-danger fw-semibold' : 'text-muted') + '">' + esc(fmtDaysLeft(c.expiresAt)) + '</div></td>'
                         + '<td><span class="badge ' + badgeForStatus(c.status) + '">' + esc(String(c.status || 'pending_chr').replace(/_/g, ' ')) + '</span></td>'
                         + '<td class="text-nowrap"><div class="d-flex flex-wrap gap-1">'
-                        + '<button type="button" class="btn btn-sm btn-outline-primary" data-vpn-action="script" data-vpn-id="' + esc(c.id) + '" title="Copy MikroTik SSTP client script">Copy Script</button>'
-                        + '<button type="button" class="btn btn-sm btn-outline-success" data-vpn-action="renew" data-vpn-id="' + esc(c.id) + '">Renew +30d</button>'
+                        + '<button type="button" class="btn btn-sm btn-outline-primary" data-vpn-action="script" data-vpn-id="' + esc(c.id) + '" title="Credentials and script">Credentials &amp; Script</button>'
+                        + '<button type="button" class="btn btn-sm btn-outline-secondary" data-vpn-action="renew" data-vpn-id="' + esc(c.id) + '">Renew +30d</button>'
                         + '<button type="button" class="btn btn-sm btn-outline-warning" data-vpn-action="' + (suspended ? 'resume' : 'suspend') + '" data-vpn-id="' + esc(c.id) + '">' + (suspended ? 'Resume' : 'Suspend') + '</button>'
                         + '<button type="button" class="btn btn-sm btn-outline-danger" data-vpn-action="delete" data-vpn-id="' + esc(c.id) + '">Delete</button>'
                         + '</div></td></tr>';
@@ -6540,13 +6541,11 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 root.innerHTML = `<section class="p-2 p-md-3" id="vpnChrHubSection">
                   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
-                      <div class="small text-success fw-bold text-uppercase">${(document.body.dataset.voucherBrand || 'FAZ NETWORK')} · Multi-Tenant SSTP Hub</div>
                       <h2 class="h4 fw-bold mb-1">VPN Server (MikroTik CHR Hub)</h2>
-                      <p class="small text-muted mb-0">Centralized SSTP tunnel hub, auto Static IP allocation, 30-day auto-expiry, and client script generator.</p>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
-                      <button type="button" class="btn btn-outline-success" id="vpnRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
-                      <button type="button" class="btn btn-success" id="vpnAddClientBtn"><i class="bi bi-plus-lg me-1"></i>Assign Tenant VPN</button>
+                      <button type="button" class="btn btn-outline-secondary" id="vpnRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                      <button type="button" class="btn btn-dark" id="vpnAddClientBtn"><i class="bi bi-plus-lg me-1"></i>Assign Tenant VPN</button>
                       <button type="button" class="btn btn-outline-primary" id="vpnProvisionAllBtn" ${cfg.configured ? '' : 'disabled'}><i class="bi bi-cloud-upload me-1"></i>Provision All Pending (${pendingCount})</button>
                     </div>
                   </div>
@@ -6557,15 +6556,15 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">CHR Status</div><div class="mt-1"><span class="badge ${chrBadgeCls} fs-6">${esc(chrStatusText)}</span></div><div class="small text-muted mt-1 font-monospace">${esc(cfg.publicHost ? cfg.publicHost + ':' + cfg.sstpPort : 'No Public IP set')}</div></div></div></div>
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Tenant VPN Accounts</div><div class="fs-3 fw-bold">${clients.length}</div><div class="small text-muted">${activeCount} active · ${pendingCount} pending CHR</div></div></div></div>
                     <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">Next Auto Static IP</div><div class="fs-5 fw-bold font-monospace mt-1">${esc(clientsData?.nextStaticIp || 'Pool full')}</div><div class="small text-muted">Next port: ${esc(clientsData?.nextPublicPort || '—')}</div></div></div></div>
-                    <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">30-Day Auto-Expiry</div><div class="fs-5 fw-bold text-success mt-1">Enabled</div><div class="small text-muted">Auto-disables expired SSTP secrets</div></div></div></div>
+                    <div class="col-6 col-xl-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><div class="small text-muted">30-Day Auto-Expiry</div><div class="fs-5 fw-bold text-secondary mt-1">Enabled</div><div class="small text-muted">Auto-disables expired SSTP secrets</div></div></div></div>
                   </div>
 
                   <div class="card border-0 shadow-sm rounded-4 mb-4">
                     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
-                      <strong><i class="bi bi-hdd-network text-success me-2"></i>CHR Hub Configuration &amp; SSTP Bootstrap</strong>
+                      <strong><i class="bi bi-hdd-network text-secondary me-2"></i>CHR Hub Configuration &amp; SSTP Bootstrap</strong>
                       <div class="d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-sm btn-outline-primary" id="vpnTestChrBtn">Test CHR Connection</button>
-                        <button type="button" class="btn btn-sm btn-outline-success" id="vpnBootstrapChrBtn">Bootstrap SSTP Server</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="vpnBootstrapChrBtn">Bootstrap SSTP Server</button>
                       </div>
                     </div>
                     <div class="card-body">
@@ -6587,13 +6586,13 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         </div>
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
                           <div id="vpnChrStatusMsg" class="small text-muted" role="status">${cfg.lastError ? '<span class="text-danger">' + esc(cfg.lastError) + '</span>' : ''}</div>
-                          <button type="submit" class="btn btn-sm btn-success" id="vpnChrConfigSaveBtn">Save CHR Configuration</button>
+                          <button type="submit" class="btn btn-sm btn-dark" id="vpnChrConfigSaveBtn">Save CHR Configuration</button>
                         </div>
                       </form>
                     </div>
                   </div>
 
-                  <div id="vpnAddClientDrawer" class="card border-success shadow-sm rounded-4 mb-4 d-none">
+                  <div id="vpnAddClientDrawer" class="card border shadow-sm rounded-4 mb-4 d-none">
                     <div class="card-header bg-white d-flex justify-content-between align-items-center"><strong>Assign New Tenant VPN Account</strong><button type="button" class="btn btn-sm btn-outline-secondary" id="vpnCloseDrawerBtn">Close</button></div>
                     <div class="card-body">
                       <form id="vpnCreateClientForm">
@@ -6601,11 +6600,16 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                           <div class="col-md-4"><label class="form-label small fw-semibold">Tenant / ISP Label *</label><input class="form-control form-control-sm" name="label" required maxlength="160" placeholder="e.g. Dhaka North POP"></div>
                           <div class="col-md-3"><label class="form-label small fw-semibold">SSTP Username <span class="text-muted fw-normal">(auto if blank)</span></label><input class="form-control form-control-sm font-monospace" name="sstpUsername" maxlength="80" placeholder="vpn-tenant-01"></div>
                           <div class="col-md-3"><label class="form-label small fw-semibold">SSTP Password <span class="text-muted fw-normal">(auto if blank)</span></label><input class="form-control form-control-sm font-monospace" name="sstpPassword" maxlength="120" placeholder="Auto-generated strong key"></div>
+                          <div class="col-md-3"><label class="form-label small fw-semibold">Provider</label><select class="form-select form-select-sm" name="provider" id="vpnProvider"><option value="linux_hybrid" selected>Linux Hybrid VPN</option><option value="chr">MikroTik CHR (Legacy)</option></select></div>
+                          <div class="col-md-3" data-vpn-linux><label class="form-label small fw-semibold">Protocol</label><select class="form-select form-select-sm" name="protocol" id="vpnProtocol"><option value="sstp" selected>SSTP (RouterOS v6 &amp; v7)</option><option value="wireguard">WireGuard (RouterOS v7)</option></select></div>
+                          <div class="col-md-2" data-vpn-linux><label class="form-label small fw-semibold">Tenant ID *</label><input class="form-control form-control-sm" type="number" name="tenantId" min="1" placeholder="1"></div>
+                          <div class="col-md-3" data-vpn-linux><label class="form-label small fw-semibold">Local OLT IP <span class="text-muted fw-normal">(optional)</span></label><input class="form-control form-control-sm font-monospace" name="realOltIp" placeholder="172.21.21.2"></div>
+                          <div class="col-md-6 d-none" id="vpnWgKeyWrap"><label class="form-label small fw-semibold">WireGuard Public Key *</label><input class="form-control form-control-sm font-monospace" name="wgPublicKey" maxlength="44" placeholder="RouterOS v7 wg-faz public key"></div>
                           <div class="col-md-2"><label class="form-label small fw-semibold">Validity (Days)</label><input class="form-control form-control-sm" type="number" name="validityDays" value="30" min="1" max="3650"></div>
-                          <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoApiPort" id="vpnAutoApiPort" checked><label class="form-check-label small" for="vpnAutoApiPort">Auto-allocate API port (8728)</label></div></div>
-                          <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoOltPort" id="vpnAutoOltPort" checked><label class="form-check-label small" for="vpnAutoOltPort">Auto-allocate OLT port (443)</label></div></div>
+                          <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoApiPort" id="vpnAutoApiPort"><label class="form-check-label small" for="vpnAutoApiPort">Auto-allocate API port (8728)</label></div></div>
+                          <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoOltPort" id="vpnAutoOltPort"><label class="form-check-label small" for="vpnAutoOltPort">Auto-allocate OLT port (443)</label></div></div>
                           <div class="col-md-3"><div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="autoSuspend" id="vpnAutoSuspend" checked><label class="form-check-label small" for="vpnAutoSuspend">30-day auto-suspend</label></div></div>
-                          <div class="col-md-3 text-end"><button type="submit" class="btn btn-sm btn-success" id="vpnCreateClientSaveBtn">Create Tenant VPN</button></div>
+                          <div class="col-md-3 text-end"><button type="submit" class="btn btn-sm btn-dark" id="vpnCreateClientSaveBtn">Create Tenant VPN</button></div>
                         </div>
                         <div id="vpnCreateClientMsg" class="small mt-2" role="status"></div>
                       </form>
@@ -6613,8 +6617,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   </div>
 
                   <div id="vpnScriptBox" class="card border-primary shadow-sm rounded-4 mb-4 d-none">
-                    <div class="card-header bg-white d-flex justify-content-between align-items-center"><strong><i class="bi bi-terminal me-2"></i>MikroTik SSTP Client Script</strong><div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-primary" id="vpnCopyScriptBtn">Copy to Clipboard</button><button type="button" class="btn btn-sm btn-outline-secondary" id="vpnCloseScriptBtn">Close</button></div></div>
-                    <div class="card-body"><pre id="vpnScriptPre" class="bg-dark text-light p-3 rounded-3 small mb-0" style="white-space:pre-wrap;word-break:break-all"></pre></div>
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center"><strong><i class="bi bi-terminal me-2"></i>Credentials &amp; Script</strong><div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-primary" id="vpnCopyScriptBtn">Copy to Clipboard</button><button type="button" class="btn btn-sm btn-outline-secondary" id="vpnCloseScriptBtn">Close</button></div></div>
+                    <div class="card-body"><div id="vpnCredBox" class="mb-3"></div><pre id="vpnScriptPre" class="bg-dark text-light p-3 rounded-3 small mb-0" style="white-space:pre-wrap;word-break:break-all"></pre></div>
                   </div>
 
                   <div class="card border-0 shadow-sm rounded-4 mb-4">
@@ -6623,7 +6627,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   </div>
 
                   <details class="card border-0 shadow-sm rounded-4">
-                    <summary class="card-header bg-white py-3 fw-bold" style="cursor:pointer"><i class="bi bi-shield-lock text-success me-2"></i>Connected Router VPN Inventory (Read-Only)</summary>
+                    <summary class="card-header bg-white py-3 fw-bold" style="cursor:pointer"><i class="bi bi-shield-lock text-secondary me-2"></i>Connected Router VPN Inventory (Read-Only)</summary>
                     <div class="card-body">
                       <div class="alert alert-warning small"><i class="bi bi-shield-lock me-2"></i>Read-only for production safety. VPN configuration changes are disabled here to avoid disconnecting remote users.</div>
                       ${routerVpnData.degraded ? '<div class="alert alert-danger">Router VPN inventory is unavailable: ' + esc(routerVpnData.error || 'connection failed') + '</div>' : ''}
@@ -6633,13 +6637,30 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   </details>
                 </section>`;
 
-                const showScript = text => {
+                const showScript = (text, manual) => {
                     const box = root.querySelector('#vpnScriptBox'), pre = root.querySelector('#vpnScriptPre');
-                    if (pre) pre.textContent = text;
+                    const cred = root.querySelector('#vpnCredBox');
+                    if (cred) {
+                        const m = manual || {};
+                        const rows = [['Server', (m.server || 'vpn.faznetwork.com') + ' / ' + (m.publicHost || '72.62.245.143')], ['Port', m.port || 443], ['Username', m.username], ['Password', m.password], ['VPN IP', m.staticIp], ['OLT IP', m.virtualOltIp ? m.virtualOltIp + (m.realOltIp ? ' → ' + m.realOltIp : '') : m.realOltIp]].filter(r => r[1]);
+                        cred.innerHTML = rows.map(r => '<div class="d-flex justify-content-between align-items-center gap-2 py-1 border-bottom"><span class="small text-muted">' + esc(r[0]) + '</span><span class="font-monospace small text-break">' + esc(r[1]) + '</span><button type="button" class="btn btn-sm btn-outline-secondary" data-copy-val="' + esc(r[1]) + '">Copy</button></div>').join('');
+                        cred.querySelectorAll('[data-copy-val]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.copyVal); b.textContent = 'Copied'; } catch (_) {} }));
+                    }
+                    if (pre) pre.textContent = text || 'Script unavailable yet — use manual credentials above.';
                     if (box) { box.classList.remove('d-none'); box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
                 };
 
                 root.querySelector('#vpnRefreshBtn')?.addEventListener('click', () => void window.loadVpnModule());
+                const syncVpnForm = () => {
+                    const prov = root.querySelector('#vpnProvider')?.value || 'linux_hybrid';
+                    const proto = root.querySelector('#vpnProtocol')?.value || 'sstp';
+                    root.querySelectorAll('[data-vpn-linux]').forEach(el => el.classList.toggle('d-none', prov !== 'linux_hybrid'));
+                    root.querySelector('#vpnWgKeyWrap')?.classList.toggle('d-none', !(prov === 'linux_hybrid' && proto === 'wireguard'));
+                    const pw = root.querySelector('input[name="sstpPassword"]'); if (pw) pw.closest('.col-md-3')?.classList.toggle('d-none', prov === 'linux_hybrid');
+                };
+                root.querySelector('#vpnProvider')?.addEventListener('change', syncVpnForm);
+                root.querySelector('#vpnProtocol')?.addEventListener('change', syncVpnForm);
+                syncVpnForm();
                 root.querySelector('#vpnAddClientBtn')?.addEventListener('click', () => root.querySelector('#vpnAddClientDrawer')?.classList.toggle('d-none'));
                 root.querySelector('#vpnCloseDrawerBtn')?.addEventListener('click', () => root.querySelector('#vpnAddClientDrawer')?.classList.add('d-none'));
                 root.querySelector('#vpnCloseScriptBtn')?.addEventListener('click', () => root.querySelector('#vpnScriptBox')?.classList.add('d-none'));
@@ -6657,7 +6678,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     if (msg) msg.textContent = 'Saving CHR Hub configuration…';
                     try {
                         const r = await window.jsonFetchStrict('/api/vpn/chr-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fd) });
-                        if (msg) msg.innerHTML = '<span class="text-success">' + esc(r.message || 'Saved.') + '</span>';
+                        if (msg) msg.innerHTML = '<span class="text-secondary">' + esc(r.message || 'Saved.') + '</span>';
                         await window.loadVpnModule();
                     } catch (err) {
                         if (msg) msg.innerHTML = '<span class="text-danger">' + esc(err.message || 'Save failed.') + '</span>';
@@ -6687,7 +6708,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                             const r = await window.jsonFetch('/api/vpn/chr-config/test', { method: 'POST' });
                             if (!r) throw new Error('CHR test failed.');
                             if (r.success === true) {
-                                if (msg) msg.innerHTML = '<span class="text-success">Connected to ' + esc(r.identity || 'CHR') + ' · SSTP ' + (r.sstpEnabled ? 'enabled' : 'disabled') + '</span>';
+                                if (msg) msg.innerHTML = '<span class="text-secondary">Connected to ' + esc(r.identity || 'CHR') + ' · SSTP ' + (r.sstpEnabled ? 'enabled' : 'disabled') + '</span>';
                             } else if (/pending/i.test(String(r.message || ''))) {
                                 if (msg) msg.innerHTML = '<span class="text-warning">' + esc(r.message) + '</span>';
                             } else {
@@ -6736,10 +6757,17 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                     e.preventDefault();
                     const form = e.currentTarget;
                     const btn = form.querySelector('#vpnCreateClientSaveBtn') || form.querySelector('button[type="submit"]');
+                    const isLinux = form.elements.provider.value === 'linux_hybrid';
                     const payload = {
                         label: form.elements.label.value.trim(),
-                        sstpUsername: form.elements.sstpUsername.value.trim(),
-                        sstpPassword: form.elements.sstpPassword.value.trim(),
+                        provider: form.elements.provider.value,
+                        protocol: isLinux ? form.elements.protocol.value : 'sstp',
+                        routerOsVersion: isLinux && form.elements.protocol.value === 'wireguard' ? 7 : 6,
+                        tenantId: isLinux ? Number(form.elements.tenantId.value) : undefined,
+                        realOltIp: isLinux ? (form.elements.realOltIp.value.trim() || undefined) : undefined,
+                        wgPublicKey: isLinux && form.elements.protocol.value === 'wireguard' ? form.elements.wgPublicKey.value.trim() : undefined,
+                        sstpUsername: form.elements.sstpUsername.value.trim() || undefined,
+                        sstpPassword: isLinux ? undefined : form.elements.sstpPassword.value.trim(),
                         validityDays: Number(form.elements.validityDays.value) || 30,
                         autoApiPort: form.elements.autoApiPort.checked,
                         autoOltPort: form.elements.autoOltPort.checked,
@@ -6750,10 +6778,11 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         if (msg) msg.textContent = 'Creating tenant VPN account…';
                         try {
                             const r = await window.jsonFetchStrict('/api/vpn/clients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                            const savedScript = r.script, savedManual = r.manual;
                             await window.loadVpnModule();
-                            if (r.script) {
+                            if (savedScript || savedManual) {
                                 const box = document.querySelector('#vpnScriptBox'), pre = document.querySelector('#vpnScriptPre');
-                                if (pre) pre.textContent = r.script;
+                                if (pre) pre.textContent = savedScript || '';
                                 if (box) box.classList.remove('d-none');
                             }
                         } catch (err) {
@@ -6771,8 +6800,10 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         const run = async () => {
                             try {
                                 if (action === 'script') {
-                                    const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/script');
-                                    showScript(r.script || '');
+                                    const c = clients.find(x => String(x.id) === String(id));
+                                    const qs = c && c.provider === 'linux_hybrid' ? '?provider=linux_hybrid&tenantId=' + encodeURIComponent(c.tenantId) : '';
+                                    const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/script' + qs);
+                                    showScript(r.script || '', r.manual);
                                 } else if (action === 'renew') {
                                     const r = await window.jsonFetchStrict('/api/vpn/clients/' + encodeURIComponent(id) + '/renew', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: 30 }) });
                                     alert(r.message || 'Renewed +30 days.');
@@ -6813,19 +6844,20 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             root.innerHTML = '<section class="p-2 p-md-3"><div class="text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading CHR Port Forwarding…</div></section>';
 
             try {
-                const [chrData, routerNatData] = await Promise.all([
+                const [chrData, linuxFwdData, routerNatData] = await Promise.all([
                     window.jsonFetch('/api/vpn/port-forwards'),
+                    window.jsonFetch('/api/vpn/clients?provider=linux_hybrid').catch(() => ({ clients: [], forwards: [] })),
                     window.jsonFetch('/api/router/port-forwarding').catch(err => ({ degraded: true, error: err?.message || 'connection failed', rules: [] }))
                 ]);
                 const cfg = chrData?.config || {};
-                const forwards = Array.isArray(chrData?.forwards) ? chrData.forwards : [];
+                const forwards = [...(Array.isArray(chrData?.forwards) ? chrData.forwards : []), ...(Array.isArray(linuxFwdData?.forwards) ? linuxFwdData.forwards.map(f => { const c = (linuxFwdData.clients || []).find(x => String(x.id) === String(f.vpn_client_id)); return { id: f.id, clientLabel: c?.label || 'Linux Hybrid', sstpUsername: c?.username || '', purpose: 'fwd', publicPort: f.public_port, targetIp: f.target_ip, targetPort: f.target_port, protocol: 'tcp', status: f.enabled ? 'provisioned' : 'disabled', enabled: !!f.enabled, provider: 'linux_hybrid' }; }) : [])];
                 const clients = Array.isArray(chrData?.clients) ? chrData.clients : [];
                 const rules = Array.isArray(routerNatData?.rules) ? routerNatData.rules : [];
 
                 const managedRows = forwards.length ? forwards.map(f => '<tr>'
                     + '<td><div class="fw-semibold">' + esc(f.clientLabel) + '</div><div class="small text-muted font-monospace">' + esc(f.sstpUsername) + '</div></td>'
                     + '<td><span class="badge text-bg-light border text-uppercase">' + esc(f.purpose) + '</span></td>'
-                    + '<td class="font-monospace fw-bold">' + esc(cfg.publicHost ? cfg.publicHost + ':' + f.publicPort : '<CHR_IP>:' + f.publicPort) + '</td>'
+                    + '<td class="font-monospace fw-bold">' + esc((f.provider === 'linux_hybrid' ? '72.62.245.143' : cfg.publicHost || '<CHR_IP>') + ':' + f.publicPort) + '</td>'
                     + '<td class="font-monospace">' + esc(f.targetIp + ':' + f.targetPort) + '</td>'
                     + '<td class="text-uppercase small">' + esc(f.protocol) + '</td>'
                     + '<td><span class="badge ' + (f.status === 'provisioned' ? 'text-bg-success' : f.status === 'pending_chr' ? 'text-bg-warning text-dark' : 'text-bg-secondary') + '">' + esc(String(f.status || '').replace(/_/g, ' ')) + '</span></td>'
@@ -6840,8 +6872,8 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                   <div class="card border-0 shadow-sm rounded-4 mb-4">
                     <div class="card-body p-3 p-md-4">
                       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                        <div><div class="small text-success fw-bold text-uppercase">${(document.body.dataset.voucherBrand || 'FAZ NETWORK')} · CHR Multi-Tenant NAT</div><h2 class="h5 fw-bold mb-1">Managed CHR Port Forwards</h2><p class="small text-muted mb-0">Map unique CHR public ports to each tenant&apos;s fixed SSTP VPN IP (API, OLT, Winbox, Custom).</p></div>
-                        <button type="button" class="btn btn-outline-success" onclick="window.loadPortForwarding()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                        <div><div class="small text-secondary fw-bold text-uppercase">${(document.body.dataset.voucherBrand || 'FAZ NETWORK')} · CHR Multi-Tenant NAT</div><h2 class="h5 fw-bold mb-1">Managed CHR Port Forwards</h2><p class="small text-muted mb-0">Map unique CHR public ports to each tenant&apos;s fixed SSTP VPN IP (API, OLT, Winbox, Custom).</p></div>
+                        <button type="button" class="btn btn-outline-secondary" onclick="window.loadPortForwarding()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
                       </div>
                       ${cfg.configured ? '' : '<div class="alert alert-warning small"><i class="bi bi-hourglass-split me-2"></i><strong>Pending CHR Mode:</strong> New port forwards are staged in PostgreSQL and will auto-provision to CHR once Public IP &amp; API credentials are saved in VPN Server.</div>'}
                       <form id="vpnAddForwardForm" class="row g-2 align-items-end mb-3">
@@ -6850,7 +6882,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                         <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Target Port *</label><input class="form-control form-control-sm" type="number" name="targetPort" value="8728" min="1" max="65535" required></div>
                         <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">Public Port (auto)</label><input class="form-control form-control-sm" type="number" name="publicPort" placeholder="${esc(chrData?.nextPublicPort || 10000)}" min="1" max="65535"></div>
                         <div class="col-6 col-md-1"><label class="form-label small fw-semibold mb-1">Proto</label><select class="form-select form-select-sm" name="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
-                        <div class="col-md-2"><button type="submit" class="btn btn-sm btn-success w-100" id="vpnAddForwardSaveBtn">Add Forward</button></div>
+                        <div class="col-md-2"><button type="submit" class="btn btn-sm btn-dark w-100" id="vpnAddForwardSaveBtn">Add Forward</button></div>
                       </form>
                       <div class="table-responsive border rounded-3"><table class="table table-hover align-middle mb-0"><thead class="table-light"><tr><th>Tenant</th><th>Purpose</th><th>Public Endpoint</th><th>Target IP:Port</th><th>Proto</th><th>Status</th><th>Actions</th></tr></thead><tbody>${managedRows}</tbody></table></div>
                     </div>
@@ -6858,7 +6890,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
 
                   <div class="card border-0 shadow-sm rounded-4"><div class="card-body p-3 p-md-4">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                      <div><div class="small text-success fw-bold text-uppercase">${(document.body.dataset.voucherBrand || 'FAZ NETWORK')} · Firewall NAT</div><h3 class="h6 fw-bold mb-0">Live Router dstnat Rules</h3></div>
+                      <div><div class="small text-secondary fw-bold text-uppercase">${(document.body.dataset.voucherBrand || 'FAZ NETWORK')} · Firewall NAT</div><h3 class="h6 fw-bold mb-0">Live Router dstnat Rules</h3></div>
                       <span class="badge text-bg-light border">${rules.length} rules</span>
                     </div>
                     <div class="alert alert-warning small"><i class="bi bi-shield-lock me-2"></i>Read-only view. Creating or changing firewall rules can interrupt production traffic and is not enabled here.</div>

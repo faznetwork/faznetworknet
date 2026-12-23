@@ -6,6 +6,7 @@
  * disables `/ppp/secret`, and drops any active SSTP session on the CHR hub.
  */
 const db = require('../db');
+const linuxProvider = require('../services/vpn/linuxVpnProvider');
 const vpnChrService = require('../services/vpnChrService');
 const { acquireJobLease } = require('../services/jobLeaseService');
 
@@ -13,7 +14,7 @@ const VPN_EXPIRY_LOCK_KEY = 20261212;
 const VPN_EXPIRY_LEASE_TTL_MS = 300000;
 let running = false;
 
-async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChrService, skipLock = false } = {}) {
+async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChrService, linux = linuxProvider, skipLock = false } = {}) {
   if (running) return { skipped: true };
   running = true;
   let lease = null;
@@ -27,9 +28,17 @@ async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChr
         if (!lease.acquired) return { skipped: true, reason: 'lock-held' };
       } catch (lockErr) {
         console.warn('[VPN EXPIRY] Lease unavailable:', lockErr.message);
+        return { skipped:true, reason:'lease-unavailable' };
       }
     }
 
+    try {
+      const hybrid = await query("SELECT 1 FROM vpn_clients WHERE provider='linux_hybrid' LIMIT 1");
+      if (hybrid.rows.length) expired += await linux.expire(query);
+    } catch {
+      failed++;
+      console.warn('[VPN EXPIRY] Linux gateway sync pending');
+    }
     const due = await query(
       `SELECT vc.*, cfg.public_host, cfg.api_port, cfg.api_username, cfg.encrypted_api_password,
               cfg.use_tls, cfg.ppp_profile_name

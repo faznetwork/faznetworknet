@@ -843,6 +843,39 @@ CREATE TABLE IF NOT EXISTS vpn_port_forwards (
   UNIQUE (chr_config_id, public_port, protocol)
 );
 CREATE INDEX IF NOT EXISTS idx_vpn_port_forwards_client ON vpn_port_forwards(vpn_client_id);
+-- BEGIN hybrid VPN migration
+-- Backfill existing rows as CHR in the same transaction before changing the default.
+ALTER TABLE vpn_clients
+  ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'chr',
+  ADD COLUMN IF NOT EXISTS protocol text NOT NULL DEFAULT 'sstp',
+  ADD COLUMN IF NOT EXISTS wg_public_key text,
+  ADD COLUMN IF NOT EXISTS virtual_olt_ip inet,
+  ADD COLUMN IF NOT EXISTS real_olt_ip inet,
+  ADD COLUMN IF NOT EXISTS sync_pending boolean NOT NULL DEFAULT false,
+  ALTER COLUMN chr_config_id DROP NOT NULL,
+  ALTER COLUMN encrypted_sstp_password DROP NOT NULL;
+ALTER TABLE vpn_clients ALTER COLUMN provider SET DEFAULT 'linux_hybrid';
+ALTER TABLE vpn_port_forwards ALTER COLUMN chr_config_id DROP NOT NULL;
+DO $vpn$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='vpn_clients'::regclass AND conname='vpn_client_provider_check') THEN
+  ALTER TABLE vpn_clients ADD CONSTRAINT vpn_client_provider_check CHECK (
+    (provider='chr' AND chr_config_id IS NOT NULL AND protocol='sstp' AND encrypted_sstp_password IS NOT NULL)
+    OR (provider='linux_hybrid' AND chr_config_id IS NULL AND tenant_id IS NOT NULL
+        AND static_ip::inet << inet '10.190.0.0/16' AND static_ip=host(static_ip::inet)
+        AND static_ip NOT IN ('10.190.0.0','10.190.0.1','10.190.0.11','10.190.255.255')
+        AND ((protocol='sstp' AND encrypted_sstp_password IS NOT NULL AND wg_public_key IS NULL)
+          OR (protocol='wireguard' AND wg_public_key IS NOT NULL AND encrypted_sstp_password IS NULL))
+        AND (virtual_olt_ip IS NULL)=(real_olt_ip IS NULL))
+  );
+ END IF;
+END $vpn$;
+CREATE UNIQUE INDEX IF NOT EXISTS vpn_linux_ip ON vpn_clients(static_ip) WHERE provider='linux_hybrid';
+CREATE UNIQUE INDEX IF NOT EXISTS vpn_linux_user ON vpn_clients(lower(sstp_username)) WHERE provider='linux_hybrid';
+CREATE UNIQUE INDEX IF NOT EXISTS vpn_linux_key ON vpn_clients(wg_public_key) WHERE wg_public_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS vpn_linux_olt ON vpn_clients(virtual_olt_ip) WHERE virtual_olt_ip IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS vpn_linux_port ON vpn_port_forwards(public_port,protocol) WHERE chr_config_id IS NULL;
+-- END hybrid VPN migration
 
 
 -- Reporting suite: expense tracking.

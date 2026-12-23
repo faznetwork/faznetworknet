@@ -71,7 +71,7 @@ function isChrConfigured(config) {
 }
 
 function escapeRouterOsString(value) {
-  return String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
+  return String(value ?? '').replace(/[\r\n]/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
 }
 
 /**
@@ -82,14 +82,15 @@ function buildSstpClientScript({ publicHost, sstpPort = 443, username, password,
   const host = String(publicHost || '').trim() || '<CHR_PUBLIC_IP>';
   const port = Number(sstpPort) || 443;
   const ifaceName = ('sstp-faz-' + String(username || 'client').replace(/[^a-zA-Z0-9_-]/g, '')).slice(0, 48);
+  if (!/^[a-zA-Z0-9.:-]+$/.test(host) && host !== '<CHR_PUBLIC_IP>') throw new Error('Invalid VPN host');
   const safeUser = escapeRouterOsString(username);
   const safePass = escapeRouterOsString(password);
   companyName = require('./tenantBrand').fallbackCompanyName(companyName);
   const safeComment = escapeRouterOsString(companyName + ' CHR Hub' + (label ? ' - ' + label : ''));
   return [
-    '# ' + companyName + ' — MikroTik SSTP Client Setup (' + (label || username) + ')',
+    '# MikroTik SSTP Client Setup',
     host === '<CHR_PUBLIC_IP>' ? '# NOTE: Replace <CHR_PUBLIC_IP> once the Cloud VPS Public IP is configured in VPN Server.' : '# Hub: ' + host + ':' + port,
-    `/interface sstp-client add name="${ifaceName}" connect-to="${host}:${port}" user="${safeUser}" password="${safePass}" authentication=mschap2 verify-server-certificate=no add-default-route=no disabled=no comment="${safeComment}"`
+    `/interface sstp-client add name="${ifaceName}" connect-to="${host}:${port}" user="${safeUser}" password="${safePass}" authentication=mschap2 verify-server-certificate=yes add-default-route=no disabled=no comment="${safeComment}"`
   ].join('\n');
 }
 

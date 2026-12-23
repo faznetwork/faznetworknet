@@ -364,6 +364,10 @@ async function syncVpnChrTables() {
       )
     `);
     await db.query("CREATE INDEX IF NOT EXISTS idx_vpn_port_forwards_client ON vpn_port_forwards(vpn_client_id)");
+    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+    const migration = schema.match(/-- BEGIN hybrid VPN migration[\s\S]*?-- END hybrid VPN migration/);
+    if (!migration) throw new Error('Missing hybrid VPN migration');
+    await db.query(migration[0]);
     result.created = true;
     return result;
   } catch (error) {
