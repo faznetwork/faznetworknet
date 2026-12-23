@@ -2,6 +2,7 @@
 const coordinator = require('../services/olt/coordinator');
 const endpointPolicy = require('../services/olt/endpointPolicy');
 const observation = require('../services/olt/observation');
+const signalHistory = require('../services/olt/signalHistory');
 
 /**
  * OLT management API.
@@ -57,7 +58,8 @@ const INVENTORY_COLUMNS = `
   learned_macs AS "learnedMacs",
   observed_at AS "observedAt", received_at AS "receivedAt",
   optical_observed_at AS "opticalObservedAt",
-  splitter_label AS "splitterLabel"`;
+  splitter_label AS "splitterLabel",
+  offline_reason AS "offlineReason"`;
 
 const CUSTOMER_MATCH_COLUMNS = `
   id, username, full_name AS "fullName", phone,
@@ -154,6 +156,7 @@ function normalizeIncomingReading(reading) {
     txPowerDbm: validPower(reading.txPowerDbm ?? reading.tx_power_dbm),
     learnedMacs: normalizeLearnedMacs(reading),
     pppoeUsername: String(reading.pppoeUsername || reading.pppoe_username || '').trim() || null,
+    offlineReason: observation.normalizeOfflineReason(reading.offlineReason ?? reading.lastDeregReason ?? reading.raw?.lastDeregReason ?? null, status),
     observedAt
   };
 }
@@ -283,6 +286,8 @@ function inventoryRowToOnu(row) {
     onuSerial: row.onuSerial,
     ponPort: row.ponPort,
     status: row.status,
+    offlineReason: row.offlineReason || observation.normalizeOfflineReason(null, row.status),
+    offline_reason: row.offlineReason || observation.normalizeOfflineReason(null, row.status),
     rxPowerDbm: row.rxPowerDbm === null || row.rxPowerDbm === undefined ? null : Number(row.rxPowerDbm),
     txPowerDbm: row.txPowerDbm === null || row.txPowerDbm === undefined ? null : Number(row.txPowerDbm),
     learnedMacs: Array.isArray(row.learnedMacs) ? row.learnedMacs : [],
@@ -314,16 +319,19 @@ async function upsertReadings(deviceId, readings, opts = {}) {
         `INSERT INTO olt_onu_inventory
            (olt_device_id, onu_id, pon_port, onu_mac, onu_serial, status,
             rx_power_dbm, tx_power_dbm, learned_macs, observed_at,
-            optical_observed_at, learned_macs_observed_at)
+            optical_observed_at, learned_macs_observed_at, offline_reason)
          VALUES ($1,$2,$3,$4::macaddr,$5,$6,$7,$8,$9::jsonb,$10,
                  CASE WHEN $7::numeric IS NOT NULL THEN $10::timestamptz END,
-                 CASE WHEN $9::jsonb <> '[]'::jsonb OR $11::boolean THEN $10::timestamptz END)
+                 CASE WHEN $9::jsonb <> '[]'::jsonb OR $11::boolean THEN $10::timestamptz END,
+                 $12)
          ON CONFLICT (olt_device_id, onu_id) DO UPDATE SET
             pon_port=EXCLUDED.pon_port, onu_mac=EXCLUDED.onu_mac,
             onu_serial=COALESCE(EXCLUDED.onu_serial, olt_onu_inventory.onu_serial),
             status=CASE WHEN EXCLUDED.status='unknown' AND olt_onu_inventory.status<>'unknown'
                          AND olt_onu_inventory.received_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
                         THEN olt_onu_inventory.status ELSE EXCLUDED.status END,
+            offline_reason=CASE WHEN EXCLUDED.status='online' THEN NULL
+                                ELSE COALESCE(EXCLUDED.offline_reason, olt_onu_inventory.offline_reason) END,
             rx_power_dbm=CASE WHEN EXCLUDED.rx_power_dbm IS NULL AND olt_onu_inventory.rx_power_dbm IS NOT NULL
                                AND olt_onu_inventory.optical_observed_at > NOW() - INTERVAL '${KEEP_MEASUREMENT_MINUTES} minutes'
                               THEN olt_onu_inventory.rx_power_dbm ELSE EXCLUDED.rx_power_dbm END,
@@ -346,7 +354,7 @@ async function upsertReadings(deviceId, readings, opts = {}) {
         [
           deviceId, row.onuId, row.ponPort, row.onuMac, row.onuSerial, row.status,
           row.rxPowerDbm, row.txPowerDbm, JSON.stringify(row.learnedMacs), row.observedAt,
-          authoritativeLearned
+          authoritativeLearned, row.offlineReason || null
         ]
       );
       if (saved.rowCount === 0) skipped += 1;
@@ -934,6 +942,119 @@ async function testOlt(req, res) {
   }
 }
 
+async function enrichOfflineReasons(device, readings = null) {
+  const caps = oltService.capabilities({ ...device, hasManagementPassword: Boolean(device.encryptedManagementPassword || device.hasManagementPassword) });
+  if (!caps.instant_reboot) return null;
+  try {
+    const byOnu = await transport(device, 'cli:status', 10000, (signal) =>
+      vsolCli.fetchOnuStatusReasons(deviceForPoll(device), { timeoutMs: 9000, signal }));
+    if (!(byOnu instanceof Map) || !byOnu.size) return null;
+    if (Array.isArray(readings)) {
+      for (const r of readings) {
+        const hit = byOnu.get(String(r.onuId || '').toUpperCase());
+        if (hit && hit.offlineReason) r.offlineReason = hit.offlineReason;
+      }
+    } else {
+      for (const [onuId, hit] of byOnu.entries()) {
+        if (hit.offlineReason) {
+          await db.query(
+            `UPDATE olt_onu_inventory SET offline_reason=$3 WHERE olt_device_id=$1 AND onu_id=$2 AND status<>'online'`,
+            [device.id, onuId, hit.offlineReason]
+          ).catch(() => {});
+        }
+      }
+    }
+    return byOnu;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function syncOneOltDevice(device) {
+  const checkedAt = new Date().toISOString();
+  if (collectorOnly(device)) {
+    const webui = await refreshFromWebui(device);
+    const rows = await loadLatestInventory(device.id);
+    if (!rows.length && !device.lastSeenAt && !webui.ok) {
+      const err = new Error('No collector telemetry received yet.');
+      err.statusCode = 409;
+      throw err;
+    }
+    const latest = rows.reduce((max, r) => Math.max(max, Date.parse(r.observedAt) || 0), 0);
+    const matched = webui.ok ? (await correlateInventory(device)).cache.matched : 0;
+    if (webui.ok && rows.length) {
+      await signalHistory.recordSignalHistory(device.tenantId, device.id, rows.map(inventoryRowToOnu)).catch(() => {});
+    }
+    return {
+      success: true, collectorPush: true, cached: !webui.ok, webui, checkedAt,
+      ...observation.state(latest, webui.ok ? 'webui' : 'inventory', webui.attempted && !webui.ok),
+      processed: webui.processed || 0, matched, counts: { onus: rows.length, matched }
+    };
+  }
+
+  const poll = await pollSnmp(device, 15000);
+  if (poll.supported === false) {
+    const err = new Error(poll.message || 'No live OLT readings available.');
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!poll.readings?.length) {
+    const webui = await refreshFromWebui(device);
+    if (!webui.ok) {
+      const err = new Error(webui.error || poll.message || 'No live OLT readings available.');
+      err.statusCode = 503;
+      throw err;
+    }
+    await enrichOfflineReasons(device);
+    const inventoryRows = await loadLatestInventory(device.id);
+    const correlated = inventoryRows.map(inventoryRowToOnu);
+    const readingsByOnuId = new Map(correlated.map((o) => [o.onuId, o]));
+    const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
+    const latest = correlated.reduce((max, r) => Math.max(max, r.observedAt ? new Date(r.observedAt).getTime() : 0), 0) || Date.now();
+    const health = observation.state(latest, 'webui', Boolean(webui.notes?.length));
+    await db.query('UPDATE network_devices SET last_seen_at=GREATEST(last_seen_at,$2) WHERE id=$1', [device.id, new Date(latest)]);
+    await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT Web UI observation: ' + health.connection_state);
+    await signalHistory.recordSignalHistory(device.tenantId, device.id, correlated).catch(() => {});
+    return {
+      success: true,
+      ...health,
+      processed: webui.processed || 0,
+      pruned: webui.pruned || { migrated: 0, removed: 0 },
+      webui,
+      matched: cache.matched,
+      counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
+      checkedAt
+    };
+  }
+
+  await enrichOfflineReasons(device, poll.readings);
+  const previous = await loadLatestInventory(device.id);
+  const { processed, skipped } = await upsertReadings(device.id, poll.readings);
+  const normalized = (poll.readings || []).map(normalizeIncomingReading).filter(Boolean);
+  const full = !skipped && observation.complete(poll.fullSnapshot === true, normalized, poll.readings.length, previous);
+  const pruned = await pruneStaleInventory(device.id, normalized, { full });
+  const webui = await refreshFromWebui(device);
+  const correlated = overlayInventory(normalized, await loadLatestInventory(device.id));
+  const readingsByOnuId = new Map(correlated.map(o => [o.onuId, o]));
+  const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
+  const degraded = !full || (webui.attempted && !webui.ok) || !!webui.notes?.length;
+  if (!degraded) await evaluateSnapshot(device, full, normalized, poll.readings.length, skipped);
+  const latest = normalized.reduce((max, r) => Math.max(max, r.observedAt.getTime()), 0);
+  const health = observation.state(latest, 'snmp', degraded);
+  await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT observation: ' + health.connection_state);
+  await signalHistory.recordSignalHistory(device.tenantId, device.id, correlated).catch(() => {});
+  return {
+    success: true,
+    ...health,
+    processed,
+    pruned,
+    webui,
+    matched: cache.matched,
+    counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
+    checkedAt
+  };
+}
+
 // POST /api/olt/:id/sync — admin only.
 async function syncOlt(req, res) {
   try {
@@ -941,76 +1062,10 @@ async function syncOlt(req, res) {
     if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
     const device = await loadOltDevice(id, requireOltTenantId(req));
     if (!device) return sendError(res, 404, 'OLT device not found.');
-    const checkedAt = new Date().toISOString();
-
-    if (collectorOnly(device)) {
-      const webui = await refreshFromWebui(device);
-      const rows = await loadLatestInventory(device.id);
-      if (!rows.length && !device.lastSeenAt && !webui.ok) {
-        return sendError(res, 409, 'No collector telemetry received yet.');
-      }
-      const latest = rows.reduce((max,r) => Math.max(max, Date.parse(r.observedAt) || 0), 0);
-      const matched = webui.ok ? (await correlateInventory(device)).cache.matched : 0;
-      return res.json({
-        success:true, collectorPush:true, cached:!webui.ok, webui, checkedAt,
-        ...observation.state(latest, webui.ok ? 'webui' : 'inventory', webui.attempted && !webui.ok),
-        processed:webui.processed || 0, matched, counts:{ onus:rows.length, matched }
-      });
-    }
-
-    const poll = await pollSnmp(device, 15000);
-    if (poll.supported === false) {
-      return sendError(res, 503, poll.message || 'No live OLT readings available.');
-    }
-    if (!poll.readings?.length) {
-      const webui = await refreshFromWebui(device);
-      if (!webui.ok) {
-        return sendError(res, 503, webui.error || poll.message || 'No live OLT readings available.');
-      }
-      const inventoryRows = await loadLatestInventory(device.id);
-      const correlated = inventoryRows.map(inventoryRowToOnu);
-      const readingsByOnuId = new Map(correlated.map((o) => [o.onuId, o]));
-      const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
-      const latest = correlated.reduce((max, r) => Math.max(max, r.observedAt ? new Date(r.observedAt).getTime() : 0), 0) || Date.now();
-      const health = observation.state(latest, 'webui', Boolean(webui.notes?.length));
-      await db.query('UPDATE network_devices SET last_seen_at=GREATEST(last_seen_at,$2) WHERE id=$1', [device.id, new Date(latest)]);
-      await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT Web UI observation: ' + health.connection_state);
-      return res.json({
-        success: true,
-        ...health,
-        processed: webui.processed || 0,
-        pruned: webui.pruned || { migrated: 0, removed: 0 },
-        webui,
-        matched: cache.matched,
-        counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
-        checkedAt
-      });
-    }
-    const previous = await loadLatestInventory(device.id);
-    const { processed, skipped } = await upsertReadings(device.id, poll.readings);
-    const normalized = (poll.readings || []).map(normalizeIncomingReading).filter(Boolean);
-    const full = !skipped && observation.complete(poll.fullSnapshot === true, normalized, poll.readings.length, previous);
-    const pruned = await pruneStaleInventory(device.id, normalized, { full });
-    const webui = await refreshFromWebui(device);
-    const correlated = overlayInventory(normalized, await loadLatestInventory(device.id));
-    const readingsByOnuId = new Map(correlated.map(o => [o.onuId, o]));
-    const cache = await rederiveCustomerCache(device, correlated, readingsByOnuId);
-    const degraded = !full || (webui.attempted && !webui.ok) || !!webui.notes?.length;
-    if (!degraded) await evaluateSnapshot(device, full, normalized, poll.readings.length, skipped);
-    const latest = normalized.reduce((max,r) => Math.max(max,r.observedAt.getTime()), 0);
-    const health = observation.state(latest, 'snmp', degraded);
-    await updateLastTest(device.id, health.connected ? 'ok' : 'degraded', 'Direct OLT observation: ' + health.connection_state);
-    return res.json({
-      success: true,
-      ...health,
-      processed,
-      pruned,
-      webui,
-      matched: cache.matched,
-      counts: { onus: correlated.length, matched: cache.matched, unmatched: cache.unmatched },
-      checkedAt
-    });
+    const payload = await syncOneOltDevice(device);
+    return res.json(payload);
   } catch (error) {
+    if (error?.statusCode === 409) return sendError(res, 409, error.message);
     console.error('[OLT sync]', error?.message || error);
     return sendError(res, 503, 'OLT sync failed: ' + String(error?.message || error).slice(0, 240));
   }
@@ -1474,6 +1529,8 @@ async function oltInventory(req, res) {
         onuMac: mac,
         onuSerial: row.onuSerial,
         status: row.status,
+        offlineReason: row.offlineReason || observation.normalizeOfflineReason(null, row.status),
+        offline_reason: row.offlineReason || observation.normalizeOfflineReason(null, row.status),
         rxPowerDbm,
         txPowerDbm,
         signalHealth: classifyOpticalSignal(rxPowerDbm, row.status),
@@ -1606,7 +1663,21 @@ async function oltOnuDetail(req, res) {
     const onuId = String(req.query.onuId || req.params.onuId || '').trim();
     if (!vsolWebui.onuParts(onuId)) return sendError(res, 400, 'Invalid ONU ID (expected EPON0/<pon>:<index>).');
     const detail = await hubCall(device, (d, o) => vsolWebui.getOnuDetails(d, onuId, o), 'onu:'+onuId);
-    return res.json({ success: true, capabilities:oltService.capabilities(device), onu: detail });
+    let offlineReason = null;
+    try {
+      const inv = await db.query(
+        'SELECT status, offline_reason AS "offlineReason" FROM olt_onu_inventory WHERE olt_device_id=$1 AND onu_id=$2 LIMIT 1',
+        [device.id, onuId]
+      );
+      if (inv.rows[0]) {
+        offlineReason = inv.rows[0].offlineReason || observation.normalizeOfflineReason(null, inv.rows[0].status);
+      }
+    } catch (_) { /* best-effort */ }
+    return res.json({
+      success: true,
+      capabilities: oltService.capabilities(device),
+      onu: { ...detail, offline_reason: offlineReason }
+    });
   } catch (error) {
     console.error('[OLT hub onu detail]', error?.message || error);
     return sendError(res, 503, String(error?.message || error).slice(0, 240));
@@ -1850,7 +1921,7 @@ async function oltOverview(req, res) {
         [tenantId]
       ),
       db.query(
-        `SELECT olt_device_id, status, rx_power_dbm,
+        `SELECT olt_device_id, status, rx_power_dbm, offline_reason,
                 COALESCE(optical_observed_at, observed_at) AS fetched_at
            FROM olt_onu_inventory
           WHERE tenant_id = $1`,
@@ -1881,13 +1952,18 @@ async function oltOverview(req, res) {
         statsByOlt.set(oltId, {
           total_onus: 0,
           last_fetched_at: null,
-          buckets: { best_rx: 0, good_rx: 0, low_rx: 0, offline: 0, high_rx: 0, unknown: 0 }
+          buckets: { best_rx: 0, good_rx: 0, low_rx: 0, offline: 0, high_rx: 0, unknown: 0 },
+          offline_reasons: { dying_gasp: 0, los: 0, offline: 0 }
         });
       }
       const st = statsByOlt.get(oltId);
       st.total_onus += 1;
       const bucket = classifyRxBucket(row.rx_power_dbm, row.status);
       st.buckets[bucket] = (st.buckets[bucket] || 0) + 1;
+      const reason = row.offline_reason || observation.normalizeOfflineReason(null, row.status);
+      if (reason && Object.hasOwn(st.offline_reasons, reason)) {
+        st.offline_reasons[reason] += 1;
+      }
       if (row.fetched_at) {
         const ts = new Date(row.fetched_at);
         if (!Number.isNaN(ts.getTime()) && (!st.last_fetched_at || ts > new Date(st.last_fetched_at))) {
@@ -1926,7 +2002,8 @@ async function oltOverview(req, res) {
         zone_name: dev.zone_name || null,
         pppoe_count: pppoeByOlt.get(oltId) || 0,
         total_onus: st.total_onus,
-        buckets: st.buckets
+        buckets: st.buckets,
+        offline_reasons: st.offline_reasons || { dying_gasp: 0, los: 0, offline: 0 }
       };
     });
 
@@ -2021,6 +2098,189 @@ async function oltSearch(req, res) {
   }
 }
 
+async function oltSignalHistory(req, res) {
+  try {
+    const tenantId = requireOltTenantId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id, tenantId);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const onuId = String(req.query.onu_id || req.query.onuId || '').trim();
+    if (!onuId) return sendError(res, 400, 'onu_id is required.');
+    const days = Number(req.query.days || 7);
+    const history = await signalHistory.getSignalHistory(tenantId, device.id, onuId, { days });
+    return res.json({ success: true, deviceId: device.id, onuId, ...history });
+  } catch (error) {
+    if (error?.statusCode === 400) return sendError(res, 400, error.message);
+    console.error('[OLT signal history]', error?.message || error);
+    return sendError(res, 503, 'Unable to load ONU signal history.');
+  }
+}
+
+async function oltUnconfiguredOnus(req, res) {
+  try {
+    const tenantId = requireOltTenantId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id, tenantId);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    let unauth = [];
+    const caps = oltService.capabilities(device);
+    if (caps.instant_reboot) {
+      try {
+        unauth = await transport(device, 'cli:autofind', 10000, (signal) =>
+          vsolCli.fetchUnauthOnus(deviceForPoll(device), { timeoutMs: 9000, signal }));
+      } catch (_) { unauth = []; }
+    }
+    const invRows = await loadLatestInventory(device.id);
+    const macs = invRows.map((r) => normalizeMac(r.onuMac)).filter(Boolean);
+    const boundMacs = new Set();
+    if (macs.length) {
+      const custRes = await db.query(
+        `SELECT LOWER(onu_mac::text) AS mac FROM customers WHERE tenant_id=$1 AND onu_mac IS NOT NULL`,
+        [tenantId]
+      );
+      for (const c of custRes.rows || []) {
+        const m = normalizeMac(c.mac);
+        if (m) boundMacs.add(m);
+      }
+    }
+    const unbound = invRows
+      .filter((r) => {
+        const m = normalizeMac(r.onuMac);
+        return !m || !boundMacs.has(m);
+      })
+      .map((r) => ({
+        id: r.id,
+        onu_id: r.onuId,
+        pon_port: r.ponPort,
+        onu_mac: normalizeMac(r.onuMac),
+        status: r.status,
+        rx_power_dbm: r.rxPowerDbm != null ? Number(r.rxPowerDbm) : null,
+        observed_at: r.observedAt ? new Date(r.observedAt).toISOString() : null
+      }));
+    return res.json({
+      success: true,
+      deviceId: device.id,
+      mode: unauth.length ? 'unauth' : 'unbound',
+      unauth,
+      unbound
+    });
+  } catch (error) {
+    if (error?.statusCode === 400) return sendError(res, 400, error.message);
+    console.error('[OLT unconfigured ONUs]', error?.message || error);
+    return sendError(res, 503, 'Unable to load unconfigured ONUs.');
+  }
+}
+
+async function oltProvisionOnu(req, res) {
+  try {
+    const tenantId = requireOltTenantId(req);
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 400, 'Invalid OLT device ID.');
+    const device = await loadOltDevice(id, tenantId);
+    if (!device) return sendError(res, 404, 'OLT device not found.');
+    const body = req.body || {};
+    const onuId = String(body.onu_id || body.onuId || '').trim() || null;
+    const ponPort = String(body.pon_port || body.ponPort || (onuId ? onuId.split(':')[0] : '')).trim();
+    const mac = body.mac ? normalizeMac(body.mac) : null;
+    const description = body.description != null ? String(body.description).trim() : '';
+    const vlanId = body.vlan_id != null && body.vlan_id !== '' ? Number(body.vlan_id) : null;
+    const customerKey = body.customer_id != null && body.customer_id !== '' ? String(body.customer_id).trim() : null;
+    if (!onuId && !mac) return sendError(res, 400, 'onu_id or mac is required.');
+    if (!ponPort || !/^(?:EPON)?\d+\/\d+$/i.test(ponPort)) return sendError(res, 400, 'Valid pon_port (e.g. EPON0/1) is required.');
+    if (vlanId !== null && (!Number.isInteger(vlanId) || vlanId < 0 || vlanId > 4094)) {
+      return sendError(res, 400, 'vlan_id must be between 0 and 4094.');
+    }
+
+    let customer = null;
+    if (customerKey) {
+      const custId = parseId(customerKey);
+      const custRes = await db.query(
+        `SELECT id, username, full_name AS "fullName", router_id AS "routerId"
+           FROM customers
+          WHERE tenant_id=$1 AND (($2::bigint IS NOT NULL AND id=$2) OR LOWER(username)=LOWER($3))
+          LIMIT 1`,
+        [tenantId, custId, customerKey]
+      );
+      customer = custRes.rows[0] || null;
+      if (!customer) return sendError(res, 404, 'Customer not found.');
+      if (device.routerId != null && customer.routerId != null && String(customer.routerId) !== String(device.routerId)) {
+        return routerMismatch(res);
+      }
+    }
+
+    const caps = oltService.capabilities(device);
+    let cliResult = null;
+    if (caps.instant_reboot && (description || body.authorize)) {
+      cliResult = await transport(device, undefined, 15000, (signal) =>
+        vsolCli.provisionOnuCli(deviceForPoll(device), {
+          onuId,
+          ponPort,
+          mac,
+          description: description || (customer ? customer.username : ''),
+          authorize: Boolean(body.authorize)
+        }, { timeoutMs: 12000, signal }));
+    }
+
+    let vlanResult = null;
+    if (vlanId !== null && vlanId > 0 && onuId && caps.scheduled_reboot) {
+      vlanResult = await hubCall(device, (d, o) => vsolWebui.setOnuVlan(d, onuId, {
+        vlanId,
+        vlanCos: 0,
+        mode: 'tag',
+        profileId: 1,
+        ethId: 1
+      }, o));
+    }
+
+    if (customer) {
+      await db.query(
+        `UPDATE customers
+            SET olt_device_id=$1,
+                olt_pon_port=$2,
+                onu_mac=COALESCE($3::macaddr, onu_mac),
+                onu_id=COALESCE($4, onu_id)
+          WHERE id=$5 AND tenant_id=$6`,
+        [device.id, ponPort, mac, onuId, customer.id, tenantId]
+      );
+    }
+
+    await logAuditAction({
+      adminId: getAdminId(req),
+      action: 'OLT_ONU_PROVISION',
+      details: {
+        oltDeviceId: device.id,
+        onuId,
+        ponPort,
+        onuMac: mac,
+        customerId: customer?.id || null,
+        vlanId: vlanId || null,
+        cliCommands: cliResult?.commands || []
+      },
+      ipAddress: getIpAddress(req)
+    });
+
+    return res.json({
+      success: true,
+      result: {
+        onuId,
+        ponPort,
+        mac,
+        cli: cliResult,
+        vlan: vlanResult,
+        customerBound: Boolean(customer),
+        message: 'ONU provisioning completed.'
+      }
+    });
+  } catch (error) {
+    if (error?.statusCode === 400) return sendError(res, 400, error.message);
+    if (error?.statusCode === 504) return sendError(res, 504, error.message);
+    console.error('[OLT provision]', error?.message || error);
+    return sendError(res, 503, 'ONU provisioning failed: ' + String(error?.message || error).slice(0, 240));
+  }
+}
+
 module.exports = {
   syncTelemetry,
   testOlt,
@@ -2045,6 +2305,10 @@ module.exports = {
   oltResetOnu,
   oltDeregisterOnu,
   oltUplinkTraffic,
+  oltSignalHistory,
+  oltUnconfiguredOnus,
+  oltProvisionOnu,
+  syncOneOltDevice,
   oltSetupOnuPppoe,
   oltVlans,
   oltOnuVlan,

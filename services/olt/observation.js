@@ -25,4 +25,16 @@ function complete(full, rows, expected, previous, now = Date.now()) {
       state(r.observedAt, 'inventory', false, now).connected);
 }
 
-module.exports = { state, complete };
+function normalizeOfflineReason(rawReason, status) {
+  const st = String(status || '').trim().toLowerCase();
+  if (st === 'online') return null;
+  const raw = String(rawReason || '').trim();
+  if (/power[\s_-]*off|dying[\s_-]*gasp/i.test(raw)) return 'dying_gasp';
+  if (/wire[\s_-]*down|\blos\b|fiber[\s_-]*cut|link[\s_-]*down|optical/i.test(raw)) return 'los';
+  if (st === 'power_off') return 'dying_gasp';
+  if (st === 'los') return 'los';
+  if (st === 'offline') return 'offline';
+  return raw ? 'offline' : null;
+}
+
+module.exports = { state, complete, normalizeOfflineReason };

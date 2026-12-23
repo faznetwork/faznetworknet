@@ -1,0 +1,192 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const db = require('../db');
+const ctl = require('../controllers/oltController');
+const observation = require('../services/olt/observation');
+const signalHistory = require('../services/olt/signalHistory');
+const vsolCli = require('../services/olt/vsolCli');
+const bgSync = require('../jobs/oltBackgroundSync');
+const tenants = require('../services/tenantContext');
+
+const pilot = {
+  id: 11,
+  tenantId: 1,
+  routerId: 3,
+  deviceType: 'olt',
+  name: 'V-SOL',
+  vendor: 'V-SOL',
+  technology: 'epon',
+  managementIp: '10.200.11.2',
+  managementPort: 161,
+  snmpPort: 161,
+  snmpVersion: 'v2c',
+  connectionMode: 'direct',
+  protocol: 'snmp',
+  managementUsername: 'rabbi',
+  hasManagementPassword: true,
+  hasSnmpCommunity: true,
+  oidOverrides: { webuiUrl: 'https://10.200.11.2' }
+};
+
+const res = () => ({
+  statusCode: 200,
+  status(code) { this.statusCode = code; return this; },
+  set() { return this; },
+  json(body) { this.body = body; return this; }
+});
+const req = { tenantId: 1, params: { id: '11' }, auth: { role: 'admin', id: 1 }, query: {} };
+
+test('offline reason normalization maps Power Off / Dying Gasp and Wire Down / LOS accurately', () => {
+  assert.equal(observation.normalizeOfflineReason('Power Off', 'offline'), 'dying_gasp');
+  assert.equal(observation.normalizeOfflineReason('Dying Gasp', 'offline'), 'dying_gasp');
+  assert.equal(observation.normalizeOfflineReason('Wire Down', 'offline'), 'los');
+  assert.equal(observation.normalizeOfflineReason('LOS', 'offline'), 'los');
+  assert.equal(observation.normalizeOfflineReason('Fiber Cut', 'offline'), 'los');
+  assert.equal(observation.normalizeOfflineReason('MPCP Timeout', 'offline'), 'offline');
+  assert.equal(observation.normalizeOfflineReason('Power Off', 'online'), null);
+
+  const parsed = vsolCli.parseOnuStatusOutput([
+    'EPON0/1:20  offline   4c:46:d1:81:0e:8e    347          308     2026/12/23 18:29:54     2026/12/23 20:14:57     Power Off         01:45:02     N/A',
+    'EPON0/1:2   offline   4c:f9:a6:48:2d:5d    454          373     2026/12/23 05:00:53     2026/12/23 05:00:19     Wire Down         20:54:16     N/A',
+    'EPON0/1:1   online    a2:3e:02:26:ed:40    1138         790     2026/12/24 00:19:40     2026/12/24 00:09:36     Power Off         01:35:28     N/A'
+  ].join('\n'));
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].offlineReason, 'dying_gasp');
+  assert.equal(parsed[1].offlineReason, 'los');
+  assert.equal(parsed[2].offlineReason, null);
+});
+
+test('oltOverview and oltInventory expose offline_reason counts and per-ONU offline_reason', async t => {
+  t.mock.method(db, 'query', async (sql) => {
+    if (sql.includes('SELECT d.id, d.tenant_id')) return { rows: [{ ...pilot, hasSnmpCommunity: true, last_test_status: 'ok' }] };
+    if (sql.includes('SELECT olt_device_id, status, rx_power_dbm, offline_reason')) {
+      return {
+        rows: [
+          { olt_device_id: 11, status: 'offline', offline_reason: 'dying_gasp', rx_power_dbm: null, fetched_at: new Date() },
+          { olt_device_id: 11, status: 'offline', offline_reason: 'los', rx_power_dbm: null, fetched_at: new Date() }
+        ]
+      };
+    }
+    return { rows: [] };
+  });
+  const out = res();
+  await ctl.oltOverview(req, out);
+  assert.equal(out.statusCode, 200);
+  assert.deepEqual(out.body.devices[0].offline_reasons, { dying_gasp: 1, los: 1, offline: 0 });
+});
+
+test('background OLT sync respects 5-min floor, skips active devices, and runs per-tenant', async t => {
+  const orig = process.env.OLT_BACKGROUND_SYNC_INTERVAL_MS;
+  process.env.OLT_BACKGROUND_SYNC_INTERVAL_MS = '60000';
+  assert.equal(bgSync.resolveIntervalMs(), bgSync.MIN_INTERVAL_MS);
+  delete process.env.OLT_BACKGROUND_SYNC_INTERVAL_MS;
+  assert.equal(bgSync.resolveIntervalMs(), bgSync.DEFAULT_INTERVAL_MS);
+  if (orig !== undefined) process.env.OLT_BACKGROUND_SYNC_INTERVAL_MS = orig;
+
+  t.mock.method(db, 'query', async () => ({
+    rows: [
+      { id: 11, tenantId: 1, managementIp: '10.200.11.2' },
+      { id: 22, tenantId: 2, managementIp: '10.200.22.2' }
+    ]
+  }));
+  bgSync.activeDeviceSyncs.add('1:11');
+  const seenTenants = [];
+  const summary = await bgSync.runOltBackgroundSyncOnce({
+    syncFn: async (d) => {
+      seenTenants.push({ id: d.id, tid: tenants.getCurrentTenantId() });
+    }
+  });
+  bgSync.activeDeviceSyncs.delete('1:11');
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.synced, 1);
+  assert.deepEqual(seenTenants, [{ id: 22, tid: 2 }]);
+});
+
+test('signalHistory records bulk snapshots, prunes >30d, and computes 7-day trend summary', async t => {
+  const sqls = [];
+  t.mock.method(db, 'query', async (sql) => {
+    sqls.push(sql);
+    if (sql.includes('INSERT INTO olt_onu_signal_history')) return { rowCount: 2 };
+    if (sql.includes('DELETE FROM olt_onu_signal_history')) return { rowCount: 1 };
+    if (sql.includes('SELECT rx_dbm')) {
+      return {
+        rows: [
+          { rxDbm: '-20.5', txDbm: '2.1', status: 'online', offlineReason: null, recordedAt: '2026-12-20T10:00:00Z' },
+          { rxDbm: '-19.0', txDbm: '2.2', status: 'online', offlineReason: null, recordedAt: '2026-12-23T10:00:00Z' }
+        ]
+      };
+    }
+    if (sql.includes('FROM network_devices')) return { rows: [pilot] };
+    return { rows: [] };
+  });
+
+  const rec = await signalHistory.recordSignalHistory(1, 11, [
+    { onuId: 'EPON0/1:1', rxPowerDbm: -19.5, txPowerDbm: 2.1, status: 'online' },
+    { onuId: 'EPON0/1:2', rxPowerDbm: null, txPowerDbm: null, status: 'offline', offlineReason: 'dying_gasp' }
+  ]);
+  assert.equal(rec.inserted, 2);
+  assert.ok(sqls.some((s) => s.includes('DELETE FROM olt_onu_signal_history')));
+
+  const out = res();
+  await ctl.oltSignalHistory({ ...req, query: { onu_id: 'EPON0/1:1', days: '7' } }, out);
+  assert.equal(out.statusCode, 200);
+  assert.equal(out.body.points.length, 2);
+  assert.deepEqual(out.body.summary, { min_rx: -20.5, max_rx: -19, latest_rx: -19, trend_delta_dbm: 1.5 });
+
+  const bad = res();
+  await ctl.oltSignalHistory({ ...req, query: {} }, bad);
+  assert.equal(bad.statusCode, 400);
+
+  const wrongTenant = res();
+  await ctl.oltSignalHistory({ ...req, tenantId: 2, query: { onu_id: 'EPON0/1:1' } }, wrongTenant);
+  assert.equal(wrongTenant.statusCode, 404);
+});
+
+test('unconfigured ONU discovery & 1-click provision validate, sanitize, and audit', async t => {
+  assert.deepEqual(vsolCli.parseAutoFindOutput('no unauthorized onu information!', 'EPON0/1'), []);
+  assert.deepEqual(
+    vsolCli.parseAutoFindOutput('1  aa:bb:cc:dd:ee:ff  auto-find', 'EPON0/1'),
+    [{ ponPort: 'EPON0/1', mac: 'aa:bb:cc:dd:ee:ff' }]
+  );
+
+  const updates = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    if (sql.includes('FROM network_devices')) return { rows: [pilot] };
+    if (sql.includes('FROM olt_onu_inventory')) {
+      return {
+        rows: [
+          { id: 1, onuId: 'EPON0/1:1', ponPort: 'EPON0/1', onuMac: 'a2:3e:02:26:ed:40', status: 'online', rxPowerDbm: -19 },
+          { id: 2, onuId: 'EPON0/1:2', ponPort: 'EPON0/1', onuMac: '4c:f9:a6:48:2d:5d', status: 'online', rxPowerDbm: -21 }
+        ]
+      };
+    }
+    if (sql.includes('SELECT LOWER(onu_mac::text)')) return { rows: [{ mac: 'a2:3e:02:26:ed:40' }] };
+    if (sql.includes('FROM customers')) return { rows: [{ id: 50, username: 'demo50', fullName: 'Demo', routerId: 3 }] };
+    if (sql.includes('UPDATE customers')) { updates.push(params); return { rowCount: 1 }; }
+    return { rows: [], rowCount: 1 };
+  });
+  t.mock.method(vsolCli, 'fetchUnauthOnus', async () => []);
+
+  const disc = res();
+  await ctl.oltUnconfiguredOnus(req, disc);
+  assert.equal(disc.statusCode, 200);
+  assert.equal(disc.body.mode, 'unbound');
+  assert.equal(disc.body.unbound.length, 1);
+  assert.equal(disc.body.unbound[0].onu_id, 'EPON0/1:2');
+
+  const cliProv = t.mock.method(vsolCli, 'provisionOnuCli', async () => ({ ok: true, commands: ['onu 2 description demo50'] }));
+  const prov = res();
+  await ctl.oltProvisionOnu({
+    ...req,
+    body: { onu_id: 'EPON0/1:2', pon_port: 'EPON0/1', mac: '4c:f9:a6:48:2d:5d', customer_id: 'demo50', description: 'demo50' }
+  }, prov);
+  assert.equal(prov.statusCode, 200);
+  assert.equal(cliProv.mock.calls.length, 1);
+  assert.equal(updates.length, 1);
+
+  const badVlan = res();
+  await ctl.oltProvisionOnu({ ...req, body: { onu_id: 'EPON0/1:2', pon_port: 'EPON0/1', vlan_id: 9999 } }, badVlan);
+  assert.equal(badVlan.statusCode, 400);
+});

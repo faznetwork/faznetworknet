@@ -63,6 +63,7 @@ const TENANT_SCOPED_TABLES = new Set([
   "notification_history",
   "notification_templates",
   "olt_onu_inventory",
+  "olt_onu_signal_history",
   "olt_outage_events",
   "package_change_requests",
   "packages",

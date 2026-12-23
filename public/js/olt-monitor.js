@@ -235,10 +235,16 @@
     const lowCount = Number(b.low_rx || 0);
     const offCount = Number(b.offline || 0);
     const highCount = Number(b.high_rx || 0);
+    const reasons = dev.offline_reasons || {};
+    const powerOffCount = Number(reasons.dying_gasp || 0);
+    const losCount = Number(reasons.los || 0);
     const totalOnus = Number(dev.total_onus || 0);
     const issueParts = [];
     if (lowCount > 0) issueParts.push(`${lowCount} Low RX`);
-    if (offCount > 0) issueParts.push(`${offCount} Offline`);
+    if (powerOffCount > 0) issueParts.push(`${powerOffCount} Power Off`);
+    if (losCount > 0) issueParts.push(`${losCount} LOS`);
+    const otherOff = Math.max(0, offCount - powerOffCount - losCount);
+    if (otherOff > 0) issueParts.push(`${otherOff} Offline`);
     if (highCount > 0) issueParts.push(`${highCount} High RX`);
     const verdictBadge = totalOnus === 0
       ? '<span class="badge bg-light text-muted border text-wrap">Awaiting ONUs</span>'
@@ -367,6 +373,7 @@
               <option value="60">Auto: 60s</option>
             </select>
             <button class="btn btn-outline-secondary btn-sm" id="oltRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+            <button class="btn btn-olt-stone btn-sm" id="oltUnconfiguredBtn"><i class="bi bi-hdd-network me-1"></i>New / Unbound ONUs</button>
             <button class="btn btn-olt-stone btn-sm" id="oltAddBtn"><i class="bi bi-plus-lg me-1"></i>Add OLT</button>
             <button class="btn btn-outline-secondary btn-sm" id="oltMikrotikBtn"><i class="bi bi-router me-1"></i>MikroTik Management</button>
           </div>
@@ -645,6 +652,9 @@
     });
 
     document.getElementById('oltRefreshBtn')?.addEventListener('click', opts.onRefresh || (() => renderOverview(dynamic, opts)));
+    document.getElementById('oltUnconfiguredBtn')?.addEventListener('click', () => {
+      if (typeof opts.onOpenUnconfigured === 'function') opts.onOpenUnconfigured(devices[0]?.id || null);
+    });
     document.getElementById('oltAddBtn')?.addEventListener('click', onAddOlt);
     document.getElementById('oltMikrotikBtn')?.addEventListener('click', onOpenMikrotik);
 

@@ -2039,6 +2039,7 @@
             wrap.innerHTML='<div class="offcanvas offcanvas-end" tabindex="-1" id="oltOnuDrawer" style="width:min(480px,100vw);--bs-offcanvas-width:min(480px,100vw)"><div class="offcanvas-header px-3 px-sm-4"><h5 class="offcanvas-title font-monospace text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(onuId)+'</h5><button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>'
                 +'<div class="offcanvas-body px-3 px-sm-4" style="overflow-x:hidden;word-break:break-word;overflow-wrap:anywhere"><div class="small text-muted mb-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(onuMac||'')+(customerLabel?' · '+escapeHtml(customerLabel):'')+'</div>'
                 +'<div id="oltOnuDrawerBody"><span class="spinner-border spinner-border-sm me-2"></span>'+escapeHtml(mt('olt_loading','Loading from OLT…'))+'</div>'
+                +'<div id="oltOnuSignalHistoryBox" class="mt-3 p-2.5 rounded-3 border" style="background:#fafaf9;border-color:#e7e5e4!important"><div class="d-flex justify-content-between align-items-center mb-1"><span class="small fw-semibold" style="color:#1c1917">7-Day RX Signal Trend</span><span class="small" style="color:#78716c" id="oltOnuSignalSummary">Loading…</span></div><div id="oltOnuSignalChartWrap" class="small" style="color:#78716c"></div></div>'
                 +'<hr><div class="d-flex flex-wrap gap-2">'
                 +'<button type="button" class="btn btn-sm btn-warning" id="oltOnuInstantRebootBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_instant_reboot','Instant Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn" disabled>'+escapeHtml(mt('olt_schedule_reboot','Schedule Reboot'))+'</button>'
@@ -2099,19 +2100,175 @@
                     if (caps.disable_onu === true) drawerEl.querySelector('#oltOnuDisableBtn').disabled=false;
                 }
                 const row=(label,value)=>'<div class="d-flex justify-content-between align-items-start gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">'+escapeHtml(label)+'</span><strong class="text-end text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
+                const offlineBadge=o.status&&String(o.status).toLowerCase()!=='online'?oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status):'';
                 const body=document.getElementById('oltOnuDrawerBody');
                 if(body)body.innerHTML=o.found===false
                     ?'<div class="alert alert-warning py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_onu_not_found','ONU not found in live OPM data.'))+'</div>'
-                    :row('PON',o.ponPort)+row('MAC',o.onuMac)+row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
+                    :row('PON',o.ponPort)+row('MAC',o.onuMac)
+                     +(offlineBadge?'<div class="d-flex justify-content-between align-items-center gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">State</span><span>'+offlineBadge+'</span></div>':'')
+                     +row(mt('olt_rx','RX Power'),o.rxPowerDbm!=null?o.rxPowerDbm+' dBm':null)
                      +row(mt('olt_tx','TX Power'),o.txPowerDbm!=null?o.txPowerDbm+' dBm':null)
                      +row(mt('olt_distance','Distance'),o.distanceM!=null?o.distanceM+' m':null)
                      +row(mt('olt_temperature','Temperature'),o.temperatureC!=null?o.temperatureC+' °C':null)
                      +row(mt('olt_voltage','Voltage'),o.voltageV!=null?o.voltageV+' V':null)
                      +row(mt('olt_bias','TX Bias'),o.biasMa!=null?o.biasMa+' mA':null);
+                void oltLoadSignalHistory(deviceId,onuId);
             }catch(error){
                 const body=document.getElementById('oltOnuDrawerBody');
                 if(body)body.innerHTML='<div class="alert alert-danger py-2 mb-0 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(error.message||'OLT request failed.')+'</div>';
+                void oltLoadSignalHistory(deviceId,onuId);
             }
+        }
+        function oltOfflineBadgeHtml(offlineReason,status){
+            const st=String(status||'unknown').toLowerCase();
+            if(st==='online')return '<span class="badge text-bg-success">Online</span>';
+            const r=String(offlineReason||'').toLowerCase();
+            if(r==='dying_gasp'||st==='power_off')return '<span class="badge border" style="background:#fef3c7;color:#92400e;border-color:#fde68a!important">Power Off</span>';
+            if(r==='los'||st==='los')return '<span class="badge text-bg-danger">LOS</span>';
+            return '<span class="badge text-bg-secondary">Offline</span>';
+        }
+        function oltSignalHistorySvg(points){
+            const valid=(Array.isArray(points)?points:[]).filter(p=>p&&p.rx_dbm!=null&&Number.isFinite(Number(p.rx_dbm)));
+            if(valid.length<2)return '<div class="py-2 text-center" style="color:#78716c">Collecting signal history — auto-syncs every 10 min</div>';
+            const vals=valid.map(p=>Number(p.rx_dbm));
+            let min=Math.min(...vals),max=Math.max(...vals);
+            if(max-min<1){max+=0.5;min-=0.5;}
+            const w=360,h=68,px=6,py=8;
+            const pts=vals.map((v,i)=>{
+                const x=px+(i/(vals.length-1))*(w-px*2);
+                const y=py+(1-(v-min)/(max-min))*(h-py*2);
+                return x.toFixed(1)+','+y.toFixed(1);
+            }).join(' ');
+            const last=pts.split(' ').pop().split(',');
+            return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="'+h+'" style="display:block;max-width:100%;overflow:hidden" aria-label="7-Day RX dBm Signal Chart">'
+                +'<polyline fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="'+pts+'"></polyline>'
+                +'<circle cx="'+last[0]+'" cy="'+last[1]+'" r="3" fill="#15803d"></circle>'
+                +'</svg>';
+        }
+        async function oltLoadSignalHistory(deviceId,onuId){
+            const sumEl=document.getElementById('oltOnuSignalSummary');
+            const wrapEl=document.getElementById('oltOnuSignalChartWrap');
+            if(!sumEl||!wrapEl)return;
+            try{
+                const res=await jsonFetch('/api/olt/'+encodeURIComponent(deviceId)+'/onu/signal-history?onu_id='+encodeURIComponent(onuId)+'&days=7',{timeout:10000});
+                const s=res?.summary||{};
+                const pts=Array.isArray(res?.points)?res.points:[];
+                if(s.latest_rx!=null){
+                    const d=s.trend_delta_dbm!=null?(s.trend_delta_dbm>=0?'+':'')+Number(s.trend_delta_dbm).toFixed(2)+' dB':'0.00 dB';
+                    sumEl.textContent='Min '+Number(s.min_rx).toFixed(1)+' · Max '+Number(s.max_rx).toFixed(1)+' · Now '+Number(s.latest_rx).toFixed(1)+' ('+d+')';
+                }else{
+                    sumEl.textContent=pts.length+' sample'+(pts.length===1?'':'s');
+                }
+                wrapEl.innerHTML=oltSignalHistorySvg(pts);
+            }catch(err){
+                sumEl.textContent='Unavailable';
+                wrapEl.innerHTML='<span style="color:#78716c">'+escapeHtml(err?.message||'Unable to load history')+'</span>';
+            }
+        }
+        async function oltOpenUnconfiguredModal(preselectedDeviceId){
+            document.getElementById('oltUnconfiguredModal')?.remove();
+            if(!oltInventoryCache.length){
+                try{const st=await jsonFetch('/api/olt/status',{timeout:10000});oltInventoryCache=Array.isArray(st?.devices)?st.devices:[];}catch{}
+            }
+            const olts=oltInventoryCache;
+            const activeId=preselectedDeviceId||olts[0]?.id||'';
+            const wrap=document.createElement('div');
+            wrap.innerHTML='<div class="modal fade" id="oltUnconfiguredModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered"><div class="modal-content border-0 shadow" style="background:#ffffff">'
+                +'<div class="modal-header border-bottom" style="background:#ffffff"><h5 class="modal-title fw-bold mb-0" style="color:#1c1917">New / Unbound ONUs</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>'
+                +'<div class="modal-body" style="background:#ffffff">'
+                +'<div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">'
+                +'<div class="d-flex align-items-center gap-2"><label class="small fw-semibold mb-0" for="oltUnconfSelect">OLT</label><select id="oltUnconfSelect" class="form-select form-select-sm" style="min-width:190px">'+(olts.length?olts.map(d=>'<option value="'+escapeHtml(d.id)+'"'+(String(d.id)===String(activeId)?' selected':'')+'>'+escapeHtml(d.name||('OLT #'+d.id))+'</option>').join(''):'<option value="">No OLTs</option>')+'</select></div>'
+                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltUnconfReloadBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>'
+                +'</div>'
+                +'<div id="oltUnconfAlert" class="d-none alert py-2 small mb-3"></div>'
+                +'<div id="oltUnconfBody"><div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Scanning OLT…</div></div>'
+                +'</div>'
+                +'<div class="modal-footer border-top" style="background:#ffffff"><button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button></div>'
+                +'</div></div></div>';
+            document.body.appendChild(wrap.firstElementChild);
+            const modalEl=document.getElementById('oltUnconfiguredModal');
+            const modal=window.bootstrap?window.bootstrap.Modal.getOrCreateInstance(modalEl):null;
+            modalEl?.addEventListener('hidden.bs.modal',()=>modalEl.remove(),{once:true});
+            modal?.show();
+
+            const setAlert=(ok,msg)=>{
+                const box=document.getElementById('oltUnconfAlert');
+                if(!box)return;
+                if(!msg){box.className='d-none alert py-2 small mb-3';box.textContent='';return;}
+                box.className='alert '+(ok?'alert-success':'alert-danger')+' py-2 small mb-3';
+                box.textContent=(ok?'Success: ':'Failed: ')+msg;
+            };
+            const loadList=async()=>{
+                const devId=document.getElementById('oltUnconfSelect')?.value||activeId;
+                const body=document.getElementById('oltUnconfBody');
+                if(!devId){if(body)body.innerHTML='<div class="text-muted small">No OLT selected.</div>';return;}
+                if(body)body.innerHTML='<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Loading unconfigured &amp; unbound ONUs…</div>';
+                try{
+                    const res=await jsonFetch('/api/olt/'+encodeURIComponent(devId)+'/unconfigured-onus',{timeout:15000});
+                    const unauth=Array.isArray(res?.unauth)?res.unauth:[];
+                    const unbound=Array.isArray(res?.unbound)?res.unbound:[];
+                    const items=[...unauth.map(u=>({...u,_kind:'unauth'})),...unbound.map(u=>({...u,_kind:'unbound'}))];
+                    if(!items.length){
+                        if(body)body.innerHTML='<div class="text-center py-4 small" style="color:#78716c">No unconfigured or unbound ONUs found on this OLT.</div>';
+                        return;
+                    }
+                    if(body)body.innerHTML='<div class="d-flex flex-column gap-2">'+items.map((item,idx)=>{
+                        const onuId=item.onuId||item.onu_id||'';
+                        const pon=item.ponPort||item.pon_port||'—';
+                        const mac=item.onuMac||item.onu_mac||item.mac||'—';
+                        const isUnauth=item._kind==='unauth';
+                        return '<div class="border rounded-3 p-2.5" style="border-color:#e7e5e4!important;background:#fafaf9" data-unconf-row="'+idx+'">'
+                            +'<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">'
+                            +'<div class="d-flex align-items-center gap-2 flex-wrap"><code class="fw-bold" style="color:#1c1917">'+escapeHtml(onuId||mac)+'</code><span class="badge bg-light text-dark border">'+escapeHtml(pon)+'</span><span class="badge '+(isUnauth?'text-bg-warning':'text-bg-secondary')+'">'+(isUnauth?'Unauth':'Unbound')+'</span><span class="small font-monospace" style="color:#78716c">'+escapeHtml(mac)+'</span></div>'
+                            +'</div>'
+                            +'<div class="row g-2 align-items-end">'
+                            +'<div class="col-12 col-md-4"><label class="form-label small mb-1" style="color:#57534e">Customer (optional)</label><input type="text" class="form-control form-control-sm" placeholder="Customer ID or username" data-prov-cust="'+idx+'"></div>'
+                            +'<div class="col-8 col-md-4"><label class="form-label small mb-1" style="color:#57534e">ONU Description (max 32)</label><input type="text" maxlength="32" class="form-control form-control-sm" placeholder="e.g. cust-01" data-prov-desc="'+idx+'"></div>'
+                            +'<div class="col-4 col-md-2"><label class="form-label small mb-1" style="color:#57534e">VLAN ID</label><input type="number" min="1" max="4094" value="500" class="form-control form-control-sm" data-prov-vlan="'+idx+'"></div>'
+                            +'<div class="col-12 col-md-2 d-grid"><button type="button" class="btn btn-sm text-white" style="background:#1c1917;border-color:#1c1917" data-prov-submit="'+idx+'" data-prov-onu-id="'+escapeHtml(onuId)+'" data-prov-pon="'+escapeHtml(pon==='—'?'':pon)+'" data-prov-mac="'+escapeHtml(mac==='—'?'':mac)+'" data-prov-unauth="'+(isUnauth?'1':'0')+'">Provision</button></div>'
+                            +'</div></div>';
+                    }).join('')+'</div>';
+
+                    body?.querySelectorAll('[data-prov-submit]').forEach(btn=>{
+                        btn.addEventListener('click',async()=>{
+                            const idx=btn.dataset.provSubmit;
+                            const custVal=body.querySelector('[data-prov-cust="'+idx+'"]')?.value.trim()||'';
+                            const descVal=body.querySelector('[data-prov-desc="'+idx+'"]')?.value.trim()||'';
+                            const vlanVal=Number(body.querySelector('[data-prov-vlan="'+idx+'"]')?.value||500);
+                            const payload={
+                                onu_id:btn.dataset.provOnuId||undefined,
+                                pon_port:btn.dataset.provPon||undefined,
+                                mac:btn.dataset.provMac||undefined,
+                                authorize:btn.dataset.provUnauth==='1',
+                                description:descVal||undefined,
+                                vlan_id:Number.isFinite(vlanVal)?vlanVal:500
+                            };
+                            if(custVal){
+                                if(/^\d+$/.test(custVal))payload.customer_id=Number(custVal);
+                                else payload.customer_username=custVal;
+                            }
+                            const orig=btn.innerHTML;
+                            btn.disabled=true;
+                            btn.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>Working';
+                            setAlert(true,'');
+                            try{
+                                const out=await jsonFetch('/api/olt/'+encodeURIComponent(devId)+'/onu/provision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),timeout:35000});
+                                setAlert(true,out?.message||'ONU provisioned.');
+                                await loadList();
+                            }catch(err){
+                                setAlert(false,err?.message||'Provisioning failed.');
+                                btn.disabled=false;
+                                btn.innerHTML=orig;
+                            }
+                        });
+                    });
+                }catch(err){
+                    if(body)body.innerHTML='<div class="alert alert-danger py-2 small mb-0">'+escapeHtml(err?.message||'Failed to load unconfigured ONUs.')+'</div>';
+                }
+            };
+            document.getElementById('oltUnconfSelect')?.addEventListener('change',()=>void loadList());
+            document.getElementById('oltUnconfReloadBtn')?.addEventListener('click',()=>void loadList());
+            void loadList();
         }
         function oltRxBadgeHtml(rxPowerDbm,status){
             const info=(window.OltSignalHealth&&typeof window.OltSignalHealth.classifyOpticalSignal==='function')
@@ -2383,6 +2540,7 @@
               <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
                 <div class="text-muted small">Live ONU / ONT inventory and 3-tier optical signal monitor across all registered OLTs.</div>
                 <div class="d-flex flex-wrap gap-2">
+                  <button class="btn btn-sm text-white" style="background:#1c1917;border-color:#1c1917" id="ontUnconfiguredBtn"><i class="bi bi-plug me-1"></i>New / Unbound ONUs</button>
                   <button class="btn btn-outline-success btn-sm" id="ontRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh ONTs</button>
                   <button class="btn btn-outline-secondary btn-sm" id="ontGoOltBtn"><i class="bi bi-diagram-3 me-1"></i>OLT Management</button>
                 </div>
@@ -2502,7 +2660,7 @@
                         +'<td class="ont-wrap-cell"><span class="font-monospace fw-semibold">'+esc(o.onuId||'—')+'</span><div class="small text-muted">'+esc([o.ponPort,o.oltDeviceName].filter(Boolean).join(' · '))+'</div></td>'
                         +'<td class="font-monospace small">'+esc(o.onuMac||'—')+'</td>'
                         +'<td class="ont-wrap-cell">'+custHtml+'</td>'
-                        +'<td><span class="badge '+stCls+'">'+esc(oltStatusLabel(o.status))+'</span></td>'
+                        +'<td>'+oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status)+'</td>'
                         +'<td>'+rxPill+'<div class="small text-muted mt-0.5">TX: '+esc(txText)+'</div></td>'
                         +'<td><span class="badge '+esc(h.badgeClass)+'" title="'+esc(h.hint||h.label)+'">'+esc(h.label)+'</span><div class="small text-muted mt-0.5" title="'+esc(o.observedAt?new Date(o.observedAt).toLocaleString():'')+'">'+esc(ageShort(o.observedAt))+'</div></td>'
                         +'<td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-olt-onu-detail data-olt-id="'+esc(String(o.oltDeviceId||''))+'" data-olt-onu-id="'+esc(o.onuId||'')+'" data-olt-onu-mac="'+esc(o.onuMac||'')+'" data-olt-customer="'+esc(o.customer?(o.customer.fullName||o.customer.username||''):'')+'" data-olt-customer-id="'+esc(o.customer?String(o.customer.id||''):'')+'" data-olt-customer-username="'+esc(o.customer?(o.customer.username||''):'')+'">'+esc(mt('olt_details','Details'))+'</button></td>'
@@ -2519,7 +2677,7 @@
                         const custLine=o.customer?oltCustomerProfileLink(o.customer,true):'<span class="text-muted small">Unbound ONU</span>';
                         return '<div class="ont-mobile-card p-2.5">'
                             +'<div class="d-flex align-items-center justify-content-between gap-2 mb-1">'
-                            +'<div class="d-flex align-items-center gap-1.5 min-w-0"><span class="rounded-circle flex-shrink-0" style="width:8px;height:8px;background:'+dotCls+'"></span><code class="fw-bold text-dark">'+esc(o.onuId||'—')+'</code><span class="badge bg-light text-dark border">'+esc(o.ponPort||'—')+'</span></div>'
+                            +'<div class="d-flex align-items-center gap-1.5 min-w-0 flex-wrap"><span class="rounded-circle flex-shrink-0" style="width:8px;height:8px;background:'+dotCls+'"></span><code class="fw-bold text-dark">'+esc(o.onuId||'—')+'</code><span class="badge bg-light text-dark border">'+esc(o.ponPort||'—')+'</span>'+oltOfflineBadgeHtml(o.offlineReason||o.offline_reason,o.status)+'</div>'
                             +'<span class="small text-muted flex-shrink-0">'+esc(ageShort(o.observedAt))+'</span>'
                             +'</div>'
                             +'<div class="small mb-1 text-break">'+custLine+'</div>'
@@ -2554,6 +2712,7 @@
             document.getElementById('ontFilterZone')?.addEventListener('change',()=>{syncOntSubZoneFilter();renderRows();});
             ['ontFilterOlt','ontFilterPon','ontFilterStatus','ontFilterHealth','ontFilterSubZone'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderRows));
             document.getElementById('ontSearch')?.addEventListener('input',renderRows);
+            document.getElementById('ontUnconfiguredBtn')?.addEventListener('click',()=>void oltOpenUnconfiguredModal(document.getElementById('ontFilterOlt')?.value||null));
             document.getElementById('ontRefreshBtn')?.addEventListener('click',()=>void loadOltManagement('onts'));
             document.getElementById('ontGoOltBtn')?.addEventListener('click',()=>void loadOltManagement('dashboard'));
             if(!dynamic.dataset.oltBound){dynamic.dataset.oltBound='1';dynamic.addEventListener('click',oltManagementClick);}
@@ -3002,6 +3161,7 @@
                     onOpenDetail:openOltDetail,
                     onOpenSystemInfo:oltOpenSystemInfoModal,
                     onEditOlt:id=>oltEditDevice(id),
+                    onOpenUnconfigured:id=>void oltOpenUnconfiguredModal(id),
                     onDeleteOlt:id=>void oltDeleteDevice(id),
                     onAddOlt:()=>{
                         const drawer=document.getElementById('oltCreateWrap');

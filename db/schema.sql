@@ -1183,6 +1183,21 @@ CREATE INDEX IF NOT EXISTS idx_olt_onu_inventory_tenant_id
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS optical_observed_at TIMESTAMPTZ;
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS learned_macs_observed_at TIMESTAMPTZ;
 ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS splitter_label VARCHAR(120);
+ALTER TABLE olt_onu_inventory ADD COLUMN IF NOT EXISTS offline_reason VARCHAR(32);
+
+CREATE TABLE IF NOT EXISTS olt_onu_signal_history (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id INTEGER NOT NULL DEFAULT 1,
+  device_id BIGINT NOT NULL REFERENCES network_devices(id) ON DELETE CASCADE,
+  onu_id VARCHAR(160) NOT NULL,
+  rx_dbm NUMERIC(6,2),
+  tx_dbm NUMERIC(6,2),
+  status VARCHAR(24) NOT NULL DEFAULT 'unknown',
+  offline_reason VARCHAR(32),
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_olt_signal_history_lookup
+  ON olt_onu_signal_history (tenant_id, device_id, onu_id, recorded_at DESC);
 
 CREATE TABLE IF NOT EXISTS olt_outage_events (
   id BIGSERIAL PRIMARY KEY,
