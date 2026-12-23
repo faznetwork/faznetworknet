@@ -7,16 +7,18 @@ const { allocate, integer, check } = require('./vpnAddressAllocator');
 async function inventory(res) {
   const live = await linux.helper({ op:'status' }).catch(() => null);
   const rows = (await db.query(`SELECT id, tenant_id, label, protocol, static_ip, virtual_olt_ip, real_olt_ip,
-    sstp_username, status, expires_at, sync_pending FROM vpn_clients WHERE provider='linux_hybrid' ORDER BY id DESC`)).rows;
-  const forwards = (await db.query(`SELECT f.id, f.vpn_client_id, f.public_port, f.target_port, f.target_ip, f.enabled
+    sstp_username, status, expires_at, auto_suspend, sync_failed, delete_pending, sync_pending FROM vpn_clients WHERE provider='linux_hybrid' ORDER BY id DESC`)).rows;
+  const forwards = (await db.query(`SELECT f.id, f.vpn_client_id, f.public_port, f.target_port, f.target_ip, f.protocol, f.purpose, f.enabled
     FROM vpn_port_forwards f JOIN vpn_clients c ON c.id=f.vpn_client_id
     WHERE f.chr_config_id IS NULL AND c.provider='linux_hybrid' ORDER BY public_port`)).rows;
   const clients = rows.map(r => ({
     id:r.id, tenantId:r.tenant_id, label:r.label, protocol:r.protocol, staticIp:r.static_ip,
     virtualOltIp:r.virtual_olt_ip, realOltIp:r.real_olt_ip, expiresAt:r.expires_at, dbStatus:r.status,
     username:r.protocol === 'sstp' ? r.sstp_username : null,
-    status:r.sync_pending ? 'pending' : ['suspended','expired'].includes(r.status) ? r.status :
-      !live ? 'unknown' : live.online.includes(r.static_ip) ? 'online' : 'offline'
+    autoSuspend:r.auto_suspend, deletePending:r.delete_pending,
+    online:live ? live.online.includes(r.static_ip) : null,
+    status:r.sync_failed ? 'sync_failed' : r.sync_pending ? 'sync_pending' :
+      ['suspended','expired'].includes(r.status) ? r.status : !live ? 'gateway_unavailable' : 'provisioned'
   }));
   let nextStaticIp = null;
   try { nextStaticIp = allocate(rows); } catch { /* pool full */ }
@@ -27,6 +29,8 @@ async function inventory(res) {
 function dispatch(action, legacy) {
   return async (req,res) => {
     const b = req.body || {};
+    if (req.method && action !== 'list' && action !== 'create' && !b.provider && !req.query?.provider)
+      return res.status(400).json({success:false,message:'VPN provider required.'});
     const provider = b.provider ?? req.query?.provider ?? (action === 'create' ? 'linux_hybrid' : 'chr');
     if (['chr','mikrotik_chr'].includes(provider)) {
       if (action === 'create' && b.protocol && b.protocol !== 'sstp')
@@ -45,14 +49,14 @@ function dispatch(action, legacy) {
         const live = row.protocol === 'wireguard' ? await linux.helper({ op:'status' }).catch(()=>null) : null;
         return res.json({ success:true,...linux.setup(row,live?.serverKey) });
       }
-      const forwarded = ['forward','removeForward'].includes(action);
+      const forwarded = ['forward','removeForward','toggle'].includes(action);
       const row = await linux.change(action,{ ...b, forwardId:req.params?.id },forwarded ? b.vpnClientId : req.params?.id);
-      const live = await linux.reconcile({ deleteId:action === 'delete' ? row.id : null }).catch(()=>null);
+      const live = await linux.reconcile().catch(()=>null);
       const setup = action === 'create' ? linux.setup(row,live?.serverKey) : {};
       return res.status(!live ? 202 : action === 'create' ? 201 : 200).json({
         success:true,clientId:row.id,pending:!live,...setup,
         message:live ? 'Gateway updated.' : action === 'delete' ?
-          'Revocation pending. Retry deletion after gateway sync.' : 'Gateway sync pending. Changes are not yet confirmed.'
+          'Revocation pending. Automatic retry scheduled.' : 'Gateway sync pending. Changes are not yet confirmed.'
       });
     } catch (err) {
       const duplicate = err.code === '23505';

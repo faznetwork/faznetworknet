@@ -23,5 +23,6 @@
   "220-mikrotik-telemetry.css",
   "230-zone-canvas.css",
   "240-customer-records-toolbar.css",
-  "250-dashboard-overrides.css"
+  "250-dashboard-overrides.css",
+  "260-vpn.css"
 ]

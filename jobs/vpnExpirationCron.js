@@ -44,7 +44,7 @@ async function runVpnExpiration({ query = db.query.bind(db), chrService = vpnChr
               cfg.use_tls, cfg.ppp_profile_name
          FROM vpn_clients vc
          JOIN vpn_chr_config cfg ON cfg.id = vc.chr_config_id
-        WHERE vc.auto_suspend = TRUE
+        WHERE vc.provider='chr' AND vc.auto_suspend = TRUE
           AND vc.expires_at <= NOW()
           AND vc.status NOT IN ('expired', 'suspended')
         ORDER BY vc.id ASC`

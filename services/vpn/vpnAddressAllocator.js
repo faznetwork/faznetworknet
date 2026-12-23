@@ -15,7 +15,8 @@ function integer(v, min, max) {
 }
 
 function port(v, external = false) {
-  const p = integer(v, 1024, 65535);
+  const p = integer(v, 1, 65535);
+  check(p >= 1024 || (!external && [22,80,161,443].includes(p)), 'Unsupported management port');
   check(!external || !reservedPorts.has(p), 'Public port reserved by gateway');
   return p;
 }
@@ -49,14 +50,15 @@ function validateClient(b) {
   const wg = protocol === 'wireguard';
   check(!b.staticIp && !b.virtualOltIp && !b.sstpPassword && (wg || !b.wgPublicKey), 'Unexpected VPN parameters');
   check(!b.autoOltPort || olt, 'Set the real OLT address first');
-  return { tenant: integer(b.tenantId, 1, Number.MAX_SAFE_INTEGER), label, username, olt, protocol,
+  check(b.autoSuspend === undefined || typeof b.autoSuspend === 'boolean', 'Invalid auto-suspend');
+  return { autoSuspend: b.autoSuspend !== false, tenant: integer(b.tenantId, 1, Number.MAX_SAFE_INTEGER), label, username, olt, protocol,
     days: integer(b.validityDays ?? 30, 1, 3650), key: wg ? publicKey(b.wgPublicKey) : null,
     autoApiPort: b.autoApiPort === true, autoOltPort: b.autoOltPort === true };
 }
 
 function allocate(rows, olt = false) {
   const used = new Set(rows.map(r => olt ? r.virtual_olt_ip : r.static_ip));
-  for (let n = 2; n < (olt ? 255 : 65535); n++) {
+  for (let n = olt ? 2 : 12; n < 255; n++) {
     if (n === 11) continue;
     const ip = olt ? '10.200.' + n + '.2' : '10.190.' + (n >> 8) + '.' + (n & 255);
     if (!used.has(ip)) return ip;
@@ -68,8 +70,9 @@ function validateForward(client, f) {
   const target = f.targetIp;
   check(isIPv4(target) && (target === client.static_ip || target === client.virtual_olt_ip),
     'Target must belong to this VPN client');
-  check(!f.protocol || f.protocol === 'tcp', 'Only TCP forwarding is supported');
-  return { target, port: port(f.publicPort, true), destination: port(f.targetPort) };
+  const protocol = f.protocol ?? 'tcp';
+  check(['tcp','udp'].includes(protocol) && (Number(f.targetPort) !== 161 || protocol === 'udp'), 'Use UDP for SNMP');
+  return { protocol, target, port: port(f.publicPort, true), destination: port(f.targetPort) };
 }
 
 module.exports = { check, integer, port, protocolFor, publicKey, validateClient, allocate, validateForward, reservedPorts };

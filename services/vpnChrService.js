@@ -78,10 +78,14 @@ function escapeRouterOsString(value) {
  * Generate a ready-to-paste RouterOS SSTP client script for a tenant router.
  * Uses `<CHR_PUBLIC_IP>` placeholder until the CHR Public IP is saved.
  */
+function sstpInterfaceName(username) {
+  return ('sstp-faz-' + String(username || 'client').replace(/[^a-zA-Z0-9_-]/g, '')).slice(0, 48);
+}
+
 function buildSstpClientScript({ publicHost, sstpPort = 443, username, password, label = '', companyName = '' } = {}) {
   const host = String(publicHost || '').trim() || '<CHR_PUBLIC_IP>';
   const port = Number(sstpPort) || 443;
-  const ifaceName = ('sstp-faz-' + String(username || 'client').replace(/[^a-zA-Z0-9_-]/g, '')).slice(0, 48);
+  const ifaceName = sstpInterfaceName(username);
   if (!/^[a-zA-Z0-9.:-]+$/.test(host) && host !== '<CHR_PUBLIC_IP>') throw new Error('Invalid VPN host');
   const safeUser = escapeRouterOsString(username);
   const safePass = escapeRouterOsString(password);
@@ -355,6 +359,7 @@ async function getActiveSstpSessions(config) {
 }
 
 module.exports = {
+  sstpInterfaceName,
   isValidIpv4,
   ipToInt,
   intToIp,

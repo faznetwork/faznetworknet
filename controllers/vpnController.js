@@ -36,6 +36,11 @@ function sanitizeConfig(row) {
   };
 }
 
+async function readChrConfig() {
+  const found = await db.query('SELECT * FROM vpn_chr_config ORDER BY id ASC LIMIT 1');
+  return found.rows?.[0] || {id:null,status:'pending_chr'};
+}
+
 async function ensureDefaultChrConfig() {
   const found = await db.query('SELECT * FROM vpn_chr_config ORDER BY id ASC LIMIT 1');
   if (found.rows?.[0]) return found.rows[0];
@@ -115,7 +120,7 @@ async function provisionPendingForConfig(config) {
 
 async function getChrConfig(req, res) {
   try {
-    const config = await ensureDefaultChrConfig();
+    const config = await readChrConfig();
     const [alloc, countsRes] = await Promise.all([
       computeNextAllocations(config),
       db.query(
@@ -281,7 +286,7 @@ async function provisionAllPending(req, res) {
 
 async function listClients(req, res) {
   try {
-    const config = await ensureDefaultChrConfig();
+    const config = await readChrConfig();
     const [clientsRes, forwardsRes, activeSessions] = await Promise.all([
       db.query('SELECT * FROM vpn_clients WHERE chr_config_id=$1 ORDER BY id DESC', [config.id]),
       db.query('SELECT * FROM vpn_port_forwards WHERE chr_config_id=$1 ORDER BY public_port ASC', [config.id]),
@@ -456,7 +461,7 @@ async function createClient(req, res) {
       companyName
     });
 
-    return res.status(201).json({
+    return res.set('Cache-Control','no-store').status(201).json({
       success: true,
       message: chrSync.synced
         ? 'Tenant VPN account created and provisioned on CHR.'
@@ -476,6 +481,7 @@ async function createClient(req, res) {
           id: f.id, purpose: f.purpose, publicPort: Number(f.public_port), targetIp: f.target_ip, targetPort: Number(f.target_port), protocol: f.protocol, status: f.status
         }))
       },
+      manual: {server:config.public_host, port:config.sstp_port, username:client.sstp_username, password:plainPassword, staticIp:client.static_ip},
       script,
       chrSync
     });
@@ -512,6 +518,7 @@ async function getClientScript(req, res) {
     });
     return res.set('Cache-Control', 'no-store').json({
       success: true,
+      manual: {server:row.public_host, port:row.sstp_port, username:row.sstp_username, password:plainPassword, staticIp:row.static_ip},
       clientId: row.id,
       username: row.sstp_username,
       staticIp: row.static_ip,
@@ -639,7 +646,7 @@ async function deleteClient(req, res) {
 
 async function listPortForwards(req, res) {
   try {
-    const config = await ensureDefaultChrConfig();
+    const config = await readChrConfig();
     const [fwdsRes, clientsRes] = await Promise.all([
       db.query(
         `SELECT f.*, vc.label AS client_label, vc.sstp_username
@@ -802,6 +809,6 @@ module.exports = {
   deleteClient: dispatch('delete', deleteClient),
   listPortForwards: dispatch('list', listPortForwards),
   createPortForward: dispatch('forward', createPortForward),
-  togglePortForward,
+  togglePortForward: dispatch('toggle', togglePortForward),
   deletePortForward: dispatch('removeForward', deletePortForward)
 };

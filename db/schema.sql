@@ -852,6 +852,8 @@ ALTER TABLE vpn_clients
   ADD COLUMN IF NOT EXISTS virtual_olt_ip inet,
   ADD COLUMN IF NOT EXISTS real_olt_ip inet,
   ADD COLUMN IF NOT EXISTS sync_pending boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS delete_pending boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS sync_failed boolean NOT NULL DEFAULT false,
   ALTER COLUMN chr_config_id DROP NOT NULL,
   ALTER COLUMN encrypted_sstp_password DROP NOT NULL;
 ALTER TABLE vpn_clients ALTER COLUMN provider SET DEFAULT 'linux_hybrid';

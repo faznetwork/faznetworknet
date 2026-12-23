@@ -1,0 +1,45 @@
+
+:is(#vpnChrHubSection,#vpnForwardHub) {
+  min-width: 0;
+  color: #1c1917;
+  overflow-wrap: anywhere;
+  & .card, & dialog {
+    border: 1px solid #e7e5e4 !important;
+    border-radius: 12px !important;
+    background: white;
+    box-shadow: 0 2px 5px #1c191709 !important;
+  }
+  & summary { padding: 12px; cursor: pointer; font-weight: 600; }
+  & .vpn-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin: 14px 0;
+    padding: 12px 16px;
+    background: #fafaf9;
+    border: 1px solid #e7e5e4;
+    border-radius: 10px;
+  }
+  & .btn-dark { background: #1c1917; border-color: #1c1917; }
+  & .btn-dark:hover { background: #44403c; }
+  & .table { width: 100%; table-layout: fixed; font-size: 13px; }
+  & .table :is(th,td,.badge,.btn) { white-space: normal !important; overflow-wrap: anywhere; }
+  & .table th { background: #f5f5f4; color: #57534e; }
+  & .table td > div { flex-wrap: wrap; }
+  & dialog { width: min(94vw, 580px); max-height: 88dvh; color: #1c1917; padding: 20px; }
+  & dialog::backdrop { background: #1c191766; }
+  & pre { white-space: pre-wrap; word-break: break-all; padding: 12px; background: #fafaf9; }
+  & .vpn-field { display: flex; gap: 6px; align-items: center; margin: 12px 0; font-size: 13px; }
+  & .vpn-field input { min-width: 0; flex: 1; }
+}
+@media (max-width: 1100px) {
+  :is(#vpnChrHubSection,#vpnForwardHub) {
+    & table, & tbody, & tr { display: block; width: 100%; min-width: 0; }
+    & thead { display: none; }
+    & tr { padding: 10px; border-bottom: 6px solid #f5f5f4; }
+    & td { display: block; padding: 6px; border: 0; }
+    & td[data-label] { display: grid; grid-template-columns: 32% minmax(0,1fr); gap: 4px; }
+    & td[data-label]::before { content: attr(data-label); color: #78716c; grid-row: 1 / span 5; }
+    & td[data-label] > * { grid-column: 2; }
+  }
+}
