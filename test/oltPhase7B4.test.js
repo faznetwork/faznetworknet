@@ -190,3 +190,37 @@ test('unconfigured ONU discovery & 1-click provision validate, sanitize, and aud
   await ctl.oltProvisionOnu({ ...req, body: { onu_id: 'EPON0/1:2', pon_port: 'EPON0/1', vlan_id: 9999 } }, badVlan);
   assert.equal(badVlan.statusCode, 400);
 });
+
+test('enrichOfflineReasons updates offline ONUs regardless of prior DB status or EPON prefix', async (t) => {
+  const parsed = vsolCli.parseOnuStatusOutput([
+    'EPON0/1:20  offline  aa:bb:cc:dd:ee:20  10  0  0  0  Power Off',
+    '0/1:22      offline  aa:bb:cc:dd:ee:22  10  0  0  0  Wire Down',
+    'EPON0/1:1   online   aa:bb:cc:dd:ee:01  10  0  0  0  N/A'
+  ].join('\n'));
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].offlineReason, 'dying_gasp');
+  assert.equal(parsed[1].onuId, 'EPON0/1:22');
+  assert.equal(parsed[1].offlineReason, 'los');
+
+  const updates = [];
+  t.mock.method(vsolCli, 'fetchOnuStatusReasons', async () => new Map([
+    ['EPON0/1:20', { onuId: 'EPON0/1:20', status: 'offline', offlineReason: 'dying_gasp' }],
+    ['0/1:22', { onuId: '0/1:22', status: 'offline', offlineReason: 'los' }],
+    ['EPON0/1:1', { onuId: 'EPON0/1:1', status: 'online', offlineReason: null }]
+  ]));
+  t.mock.method(db, 'query', async (sql, params) => {
+    if (sql.includes('UPDATE olt_onu_inventory')) updates.push({ sql, params });
+    return { rows: [], rowCount: 1 };
+  });
+
+  const dev = {
+    id: 11, tenantId: 1, vendor: 'VSOL', protocol: 'cli',
+    managementIp: '10.200.11.2', managementUsername: 'admin',
+    hasManagementPassword: true
+  };
+  await ctl.enrichOfflineReasons(dev);
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates[0].params, [11, 'EPON0/1:20', 'offline', 'dying_gasp', '0/1:20']);
+  assert.deepEqual(updates[1].params, [11, 'EPON0/1:22', 'offline', 'los', '0/1:22']);
+  assert.ok(!updates[0].sql.includes("status<>'online'"));
+});

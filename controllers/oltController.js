@@ -942,6 +942,11 @@ async function testOlt(req, res) {
   }
 }
 
+function normalizeOnuStatusKey(id) {
+  const s = String(id || '').trim().toUpperCase();
+  return /^\d+\/\d+:\d+$/.test(s) ? 'EPON' + s : s;
+}
+
 async function enrichOfflineReasons(device, readings = null) {
   const caps = oltService.capabilities({ ...device, hasManagementPassword: Boolean(device.encryptedManagementPassword || device.hasManagementPassword) });
   if (!caps.instant_reboot) return null;
@@ -951,17 +956,21 @@ async function enrichOfflineReasons(device, readings = null) {
     if (!(byOnu instanceof Map) || !byOnu.size) return null;
     if (Array.isArray(readings)) {
       for (const r of readings) {
-        const hit = byOnu.get(String(r.onuId || '').toUpperCase());
+        const key = normalizeOnuStatusKey(r.onuId);
+        const hit = byOnu.get(key) || byOnu.get(key.replace(/^EPON/, ''));
         if (hit && hit.offlineReason) r.offlineReason = hit.offlineReason;
       }
     } else {
-      for (const [onuId, hit] of byOnu.entries()) {
-        if (hit.offlineReason) {
-          await db.query(
-            `UPDATE olt_onu_inventory SET offline_reason=$3 WHERE olt_device_id=$1 AND onu_id=$2 AND status<>'online'`,
-            [device.id, onuId, hit.offlineReason]
-          ).catch(() => {});
-        }
+      for (const [rawKey, hit] of byOnu.entries()) {
+        if (!hit.status || hit.status === 'online') continue;
+        const normKey = normalizeOnuStatusKey(rawKey);
+        const shortKey = normKey.replace(/^EPON/, '');
+        await db.query(
+          `UPDATE olt_onu_inventory
+              SET status=$3, offline_reason=$4, observed_at=NOW(), received_at=NOW()
+            WHERE olt_device_id=$1 AND UPPER(onu_id) IN ($2, $5)`,
+          [device.id, normKey, hit.status, hit.offlineReason || 'offline', shortKey]
+        ).catch(() => {});
       }
     }
     return byOnu;
@@ -2328,5 +2337,6 @@ module.exports = {
   dedupeInventoryByMac,
   pruneStaleInventory,
   overlayInventory,
-  refreshFromWebui
+  refreshFromWebui,
+  enrichOfflineReasons
 };

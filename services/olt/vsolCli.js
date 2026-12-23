@@ -25,26 +25,15 @@ function parseOnuStatusOutput(output) {
   const rows = [];
   for (const rawLine of String(output || '').split(/\r?\n/)) {
     const line = rawLine.trim();
-    const m = line.match(/^(EPON\d+\/\d+:\d+)\s+(online|offline|los|power_off)\s+([0-9a-f:]{17})\s+\d+\s+\d+\s+\S+(?:\s+\S+)?\s+\S+(?:\s+\S+)?\s+(Power Off|Wire Down|Dying Gasp|LOS|Link Down|MPCP Timeout|N\/A|[A-Za-z][A-Za-z0-9 _/-]{1,24})/i);
-    if (m) {
-      const status = m[2].toLowerCase();
-      const lastDeregReason = m[4].trim();
-      rows.push({
-        onuId: m[1].toUpperCase(),
-        status,
-        lastDeregReason,
-        offlineReason: normalizeOfflineReason(lastDeregReason, status)
-      });
-      continue;
-    }
-    const simple = line.match(/^(EPON\d+\/\d+:\d+)\s+(online|offline|los|power_off)\s+([0-9a-f:]{17})\b(.*)$/i);
+    const simple = line.match(/^(?:EPON)?(\d+\/\d+:\d+)\s+(online|offline|los|power_off)\s+([0-9a-f:]{17})\b(.*)$/i);
     if (simple) {
       const status = simple[2].toLowerCase();
       const tail = simple[4] || '';
-      const reasonMatch = tail.match(/(Power Off|Wire Down|Dying Gasp|LOS|Link Down|MPCP Timeout)/i);
+      const reasonMatch = tail.match(/(Power Off|Wire Down|Dying Gasp|LOS|Link Down|MPCP Timeout)/i)
+        || tail.match(/\b(N\/A)\b/i);
       const lastDeregReason = reasonMatch ? reasonMatch[1] : null;
       rows.push({
-        onuId: simple[1].toUpperCase(),
+        onuId: 'EPON' + simple[1].toUpperCase(),
         status,
         lastDeregReason,
         offlineReason: normalizeOfflineReason(lastDeregReason, status)
