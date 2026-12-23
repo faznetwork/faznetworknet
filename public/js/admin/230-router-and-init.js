@@ -87,9 +87,9 @@
                     return { view: 'hr', section };
                 }
                 if (route.view === 'network-diagram') return { view: 'network-diagram' };
-                if (route.view === 'network-servers') return { view: 'network-servers' };
-                if (route.view === 'network-vlans-bridges') return { view: 'network-vlans-bridges' };
-                if (route.view === 'network-firewall') return { view: 'network-firewall' };
+                if (route.view === 'network-servers') return { view: route.view, routerId: route.routerId ?? null };
+                if (route.view === 'network-vlans-bridges') return { view: route.view, routerId: route.routerId ?? null };
+                if (route.view === 'network-firewall') return { view: route.view, routerId: route.routerId ?? null };
                 if (route.view === 'live-logs') {
                     return isSuperAdminRole(document.body.dataset.userRole)
                         ? { view: 'live-logs' }
@@ -215,6 +215,10 @@
                 const path = window.location.pathname.replace(/\/+$/, '') || '/admin';
                 if (path === '/admin/hotspot') window.history.replaceState(window.history.state, '', '/admin/hotspot/dashboard' + location.search + location.hash);
                 const pathRoute = routeFromPath(path);
+                if (['network-servers','network-vlans-bridges','network-firewall'].includes(pathRoute?.view)) {
+                    const ids = new URLSearchParams(window.location.search).getAll('routerId');
+                    return cleanRoute({ ...pathRoute, routerId: ids.length > 1 ? '' : ids[0] });
+                }
                 if (pathRoute && pathRoute.view === 'usage-analytics') {
                     const typeParam = new URLSearchParams(window.location.search).get('type');
                     return cleanRoute({ view: 'usage-analytics', type: typeParam === 'hotspot' ? 'hotspot' : 'pppoe' });
@@ -281,9 +285,9 @@
                     if (normalized.section === 'sales') return '/admin/hotspot/sales';
                 }
                 if (normalized.view === 'devices') return '/admin/network/mikrotik-devices';
-                if (normalized.view === 'network-servers') return '/admin/network/servers';
-                if (normalized.view === 'network-vlans-bridges') return '/admin/network/vlans-bridges';
-                if (normalized.view === 'network-firewall') return '/admin/network/firewall';
+                if (normalized.view === 'network-servers') return '/admin/network/servers' + (normalized.routerId == null ? '' : '?routerId=' + encodeURIComponent(normalized.routerId));
+                if (normalized.view === 'network-vlans-bridges') return '/admin/network/vlans-bridges' + (normalized.routerId == null ? '' : '?routerId=' + encodeURIComponent(normalized.routerId));
+                if (normalized.view === 'network-firewall') return '/admin/network/firewall' + (normalized.routerId == null ? '' : '?routerId=' + encodeURIComponent(normalized.routerId));
                 if (normalized.view === 'packages') return '/admin/packages';
                 if (normalized.view === 'ip-pools') return '/admin/network/ip-pools';
                 if (normalized.view === 'olt-devices') return '/admin/devices/olts';
@@ -401,9 +405,9 @@
                         if (r.section === 'sales') return callIfAvailable('loadHotspotVoucherSales');
                         break;
                     case 'devices': return callIfAvailable('loadDevices');
-                    case 'network-servers': return callIfAvailable('loadNetworkServers');
-                    case 'network-vlans-bridges': return callIfAvailable('loadNetworkVlansBridges');
-                    case 'network-firewall': return callIfAvailable('loadNetworkFirewall');
+                    case 'network-servers': return callIfAvailable('loadNetworkServers', [r.routerId]);
+                    case 'network-vlans-bridges': return callIfAvailable('loadNetworkVlansBridges', [r.routerId]);
+                    case 'network-firewall': return callIfAvailable('loadNetworkFirewall', [r.routerId]);
                     case 'packages': return callIfAvailable('loadPlanPackages');
                     case 'ip-pools': return callIfAvailable('loadIpPools');
                     case 'olt-devices': return callIfAvailable('loadOltDevicesList');

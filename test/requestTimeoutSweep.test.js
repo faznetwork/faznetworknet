@@ -105,8 +105,8 @@ test("frontend: PPPoE kick and toggle pass 120s",()=>{
   assert.equal(everyCallSiteHasTimeout("jsonFetch('/api/pppoe/toggle-user', {"),1);
 });
 
-test("frontend: both Test Connection aborts are 120s and the 15s aborts are gone",()=>{
-  assert.match(adminEjs,/setTimeout\(\(\) => controller\.abort\(\), 120000\)/);
+test("frontend: saved router test is 20s and onboarding is 120s and the 15s aborts are gone",()=>{
+  assert.match(adminEjs,/setTimeout\(\(\) => controller\.abort\(\), 20000\)/);
   assert.match(adminEjs,/setTimeout\(\(\)=>requestController\.abort\(\),120000\)/);
   assert.doesNotMatch(adminEjs,/abort\(\), ?15000/);
   // The add-router modal now offers a 30s handshake budget, not 5s.

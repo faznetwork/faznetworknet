@@ -123,7 +123,13 @@
     const resp = await api('/api/mikrotik/devices');
     state.routers = Array.isArray(resp.devices) ? resp.devices : [];
     const urlRouterId = new URLSearchParams(window.location.search).get('routerId');
-    const wanted = String(preferredRouterId || urlRouterId || state.selectedRouterId || '').trim();
+    const specified = preferredRouterId ?? urlRouterId;
+    const wanted = String(specified ?? state.selectedRouterId);
+    if (specified != null && (!/^[1-9]\d*$/.test(wanted) || !state.routers.some(r => String(r.id) === wanted))) {
+      state.selectedRouterId = '';
+      state.resources = null;
+      throw new Error('Selected router unavailable. Return to MikroTik Routers and choose another gateway.');
+    }
     if (wanted && state.routers.some(function (r) { return String(r.id) === wanted; })) {
       state.selectedRouterId = wanted;
     } else {
@@ -149,7 +155,7 @@
     state.warning = data.warning || null;
   }
 
-  function routerBarHtml(title, subtitle) {
+  function routerBarHtml(title) {
     const opts = state.routers.map(function (r) {
       const sel = String(r.id) === String(state.selectedRouterId) ? ' selected' : '';
       return '<option value="' + esc(r.id) + '"' + sel + '>' + esc(r.router_name) + ' (' + esc(r.host) + ':' + esc(r.api_port) + ')' + (r.is_active ? ' ★ Primary' : '') + '</option>';
@@ -162,7 +168,7 @@
     return '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">' +
         '<div><div class="small fw-bold text-success text-uppercase">MIKROTIK ROUTEROS MANAGEMENT</div>' +
         '<h3 class="h4 fw-bold mb-0">' + esc(title) + '</h3>' +
-        '<div class="small text-muted">' + esc(subtitle) + '</div></div>' +
+        '</div>' +
         '<div class="d-flex flex-wrap gap-2">' +
           '<a href="/admin/network/mikrotik-devices" class="btn btn-sm btn-outline-secondary"><i class="bi bi-hdd-network me-1"></i>Devices</a>' +
           '<a href="/admin/network/servers' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'servers' ? 'btn-dark' : 'btn-outline-secondary') + '">Servers</a>' +
@@ -500,16 +506,16 @@
     dynamic.style.display = 'block';
 
     const meta = state.currentView === 'servers'
-      ? { title: 'PPPoE & Hotspot Servers', subtitle: 'Manage RouterOS PPPoE and Hotspot servers directly from the panel (DB-cached with live sync).' }
+      ? { title: 'PPPoE & Hotspot Servers' }
       : state.currentView === 'vlans-bridges'
-        ? { title: 'VLANs & Bridges', subtitle: 'Manage RouterOS VLAN interfaces, bridges, and bridge member ports without opening Winbox.' }
-        : { title: 'Firewall & Mangle Rules', subtitle: 'Inspect and manage Filter, NAT, and Mangle rules in evaluation order with lockout protection.' };
+        ? { title: 'VLANs & Bridges' }
+        : { title: 'Firewall & Mangle Rules' };
 
     const bodyHtml = !state.selectedRouterId
       ? '<div class="alert alert-info">No MikroTik router is configured yet. Add a router under <a href="/admin/network/mikrotik-devices">MikroTik Devices</a> first.</div>'
       : (state.currentView === 'servers' ? renderServersContent() : state.currentView === 'vlans-bridges' ? renderVlansBridgesContent() : renderFirewallContent());
 
-    dynamic.innerHTML = '<section class="admin-view mk-net-wrap" id="view-mikrotik-network">' + routerBarHtml(meta.title, meta.subtitle) + bodyHtml + '</section>';
+    dynamic.innerHTML = '<section class="admin-view mk-net-wrap" id="view-mikrotik-network">' + routerBarHtml(meta.title) + bodyHtml + '</section>';
     dynamic.querySelectorAll('.mk-net-table').forEach(table => {
       const headings = Array.from(table.tHead.rows[0].cells, cell=>cell.textContent);
       table.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((cell,i)=>{
@@ -524,9 +530,9 @@
     const routerSelect = root.querySelector('#mkNetRouterSelect');
     if (routerSelect) {
       routerSelect.addEventListener('change', async function () {
-        state.selectedRouterId = routerSelect.value;
-        await loadRouterResources(false);
-        renderCurrentView();
+        const destination = new URL(window.location.href);
+        destination.searchParams.set('routerId', routerSelect.value);
+        window.location.assign(destination.href);
       });
     }
 

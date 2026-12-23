@@ -128,6 +128,7 @@
                     const setPrimaryMenuItem = active
                         ? ''
                         : '<li><button type="button" class="dropdown-item" data-router-activate="' + esc(router.id) + '"><i class="bi bi-broadcast-pin me-2 text-success"></i>' + esc(mt('mikrotik_activate', 'Set as Primary')) + '</button></li>';
+                    const canRecover = document.body.dataset.userRole === 'super_admin';
                     const deleteMenuItem = active
                         ? '<li><button type="button" class="dropdown-item text-danger disabled" data-router-delete="' + esc(router.id) + '" disabled title="Activate another router or deactivate this gateway first" aria-label="Cannot delete active gateway"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>'
                         : '<li><button type="button" class="dropdown-item text-danger" data-router-delete="' + esc(router.id) + '"><i class="bi bi-trash3 me-2"></i>' + esc(mt('mikrotik_delete', 'Delete Router')) + '</button></li>';
@@ -156,17 +157,19 @@
                                     '<ul class="dropdown-menu dropdown-menu-end shadow-sm mk-more-menu" role="menu" data-router-menu="' + esc(router.id) + '">' +
                                         '<li><button type="button" class="dropdown-item" data-router-discover="' + esc(router.id) + '"><i class="bi bi-diagram-3 me-2 text-success"></i><span data-key="mikrotik_discovery">MikroTik Discovery</span></button></li>' +
                                         '<li><button type="button" class="dropdown-item" data-router-sync="' + esc(router.id) + '"><i class="bi bi-arrow-repeat me-2 text-primary"></i>Sync Resources</button></li>' +
-                                        '<li><button type="button" class="dropdown-item" data-router-dr-sync="' + esc(router.id) + '"><i class="bi bi-cloud-upload me-2 text-success"></i>Sync from Panel (DR)</button></li>' +
-                                        '<li><button type="button" class="dropdown-item" data-router-backups="' + esc(router.id) + '"><i class="bi bi-cloud-download me-2 text-dark"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button></li>' +
+                                        (canRecover ? '<li><button type="button" class="dropdown-item" data-router-dr-sync="' + esc(router.id) + '"><i class="bi bi-cloud-upload me-2 text-success"></i>Sync from Panel (DR)</button></li>' +
+                                        '<li><button type="button" class="dropdown-item" data-router-backups="' + esc(router.id) + '"><i class="bi bi-cloud-download me-2 text-dark"></i>' + esc(mt('mikrotik_backups', 'Backups')) + '</button></li>' : '') +
                                         '<li><button type="button" class="dropdown-item" data-router-test="' + esc(router.id) + '" aria-busy="false"><i class="bi bi-plug me-2 text-info"></i>' + esc(mt('mikrotik_test', 'Test Connection')) + '</button></li>' +
                                         '<li><button type="button" class="dropdown-item" data-router-edit="' + esc(router.id) + '"><i class="bi bi-pencil-square me-2 text-secondary"></i>' + esc(mt('mikrotik_edit', 'Edit Router')) + '</button></li>' +
                                         setPrimaryMenuItem +
                                         '<li><hr class="dropdown-divider"></li>' +
                                         deleteMenuItem +
+                                        (active ? '<li class="small text-muted px-2 pb-1">Active gateway protected</li>' : '') +
                                     '</ul>' +
                                 '</div>' +
                             '</div>' +
                         '</div>' +
+                        '<div role="status" data-router-note></div>' +
                         '<div class="mk-router-card-body" data-router-telemetry="' + esc(router.id) + '">' +
                             renderMetricTiles(router, router.telemetry_json, false) +
                         '</div>' +
@@ -196,9 +199,45 @@
                             <div id="routerLifecycleFeedback" role="status" aria-live="polite"></div>` +
                             (routerCardsHtml || '<div class="mk-router-card p-5 text-center text-muted">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</div>') +
                         '</div>' +
-                        '<div id="mikrotikDiscoveryPanel" class="d-none"></div>' +
-                        '<div id="mikrotikBackupsPanel" class="d-none mt-3"></div>' +
                     '</section>';
+
+                function openRouterSheet(id, title, cleanup) {
+                    const sheet = document.createElement('div');
+                    sheet.className = 'modal mk-sheet';
+                    sheet.tabIndex = -1;
+                    sheet.setAttribute('aria-label', title);
+                    sheet.innerHTML = '<div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down"><div class="modal-content">' +
+                        '<header class="modal-header"><h2 class="h5 fw-bold mb-0">' + esc(title) + '</h2>' +
+                        '<button type="button" class="btn-close" aria-label="' + esc(mt('mikrotik_close', 'Close')) + '" data-bs-dismiss="modal"></button></header>' +
+                        '<div class="modal-body" id="' + id + '"></div></div></div>';
+                    document.body.appendChild(sheet);
+                    const modal = new bootstrap.Modal(sheet);
+                    sheet.addEventListener('hide.bs.modal', () => {
+                        if (sheet.contains(document.activeElement)) document.activeElement.blur();
+                    });
+                    sheet.addEventListener('hidden.bs.modal', () => {
+                        cleanup?.();
+                        modal.dispose();
+                        sheet.remove();
+                    }, {once:true});
+                    modal.show();
+                    return sheet.querySelector('.modal-body');
+                }
+
+                function labelTables(panel) {
+                    for (const table of panel.querySelectorAll('table')) {
+                        const headers = Array.from(table.querySelectorAll('thead th'), th => th.textContent);
+                        for (const cell of table.querySelectorAll('tbody td')) {
+                            if (cell.colSpan === 1) cell.dataset.label = headers[cell.cellIndex] || 'Action';
+                        }
+                    }
+                }
+
+                function cardNote(button, message, state) {
+                    const note = button.closest('[data-router-card]').querySelector('[data-router-note]');
+                    note.dataset.state = state;
+                    note.textContent = message;
+                }
 
                 const lifecyclePanel = dynamic.querySelector('#routerLifecycleHost');
                 if (typeof window.initMikrotikLiveCardsPolling === 'function') {
@@ -392,14 +431,12 @@
                         '<div class="card border shadow-sm rounded-4 mb-4">' +
                             '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">' +
                                 '<div>' +
-                                    '<div class="small text-success fw-bold text-uppercase">DIGITAL NETWORK FLOW &amp; A-TO-Z ROUTER DISCOVERY (READ-ONLY)</div>' +
                                     '<h4 class="h5 fw-bold mb-0">' + esc(router.router_name || sys.identity) + ' <span class="small fw-normal text-muted">(' + esc(router.host) + ':' + esc(router.api_port) + ')</span></h4>' +
                                     '<div class="small text-muted">' + esc(sys.boardName) + ' · RouterOS ' + esc(sys.version) + ' · Uptime: ' + esc(sys.uptime) + '</div>' +
                                 '</div>' +
                                 '<div class="d-flex flex-wrap align-items-center gap-2">' +
                                     '<div class="form-check form-switch mb-0 me-1"><input class="form-check-input" type="checkbox" id="mkDiscoveryAutoRefresh"' + (discoveryAutoRefresh ? ' checked' : '') + '><label class="form-check-label small fw-semibold" for="mkDiscoveryAutoRefresh">Auto-Refresh (10s)</label></div>' +
                                     '<button type="button" class="btn btn-sm btn-outline-success" id="mkDiscoveryRefreshBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Now</button>' +
-                                    '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkDiscoveryCloseBtn"><i class="bi bi-x-lg"></i></button>' +
                                 '</div>' +
                             '</div>' +
                             '<div class="card-body p-3 p-md-4">' +
@@ -447,6 +484,7 @@
                             '</div>' +
                         '</div>';
 
+                    labelTables(panel);
                     panel.querySelectorAll('[data-mk-tab]').forEach(btn => btn.addEventListener('click', () => {
                         discoveryActiveTab = btn.dataset.mkTab;
                         panel.querySelectorAll('[data-mk-tab]').forEach(b => b.classList.toggle('active', b === btn));
@@ -454,13 +492,6 @@
                         panel.querySelectorAll('[data-mk-pane]').forEach(p => p.classList.toggle('d-none', p.dataset.mkPane !== discoveryActiveTab));
                     }));
                     panel.querySelector('#mkDiscoveryRefreshBtn')?.addEventListener('click', () => { if (discoveryActiveRouter) openMikrotikDiscovery(discoveryActiveRouter, true); });
-                    panel.querySelector('#mkDiscoveryCloseBtn')?.addEventListener('click', () => {
-                        discoveryActiveRouter = null;
-                        discoveryAutoRefresh = false;
-                        if (window._mkDiscoveryTimer) { clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; }
-                        panel.classList.add('d-none');
-                        panel.innerHTML = '';
-                    });
                     panel.querySelector('#mkDiscoveryAutoRefresh')?.addEventListener('change', ev => {
                         discoveryAutoRefresh = Boolean(ev.target.checked);
                         if (window._mkDiscoveryTimer) { clearInterval(window._mkDiscoveryTimer); window._mkDiscoveryTimer = null; }
@@ -477,22 +508,30 @@
 
                 const openMikrotikDiscovery = async (router, silent = false) => {
                     discoveryActiveRouter = router;
-                    const panel = document.getElementById('mikrotikDiscoveryPanel');
-                    if (!panel) return;
+                    const panel = document.getElementById('mikrotikDiscoveryPanel') ||
+                        openRouterSheet('mikrotikDiscoveryPanel', 'Router Discovery', () => {
+                            discoveryActiveRouter = null;
+                            discoveryAutoRefresh = false;
+                            clearInterval(window._mkDiscoveryTimer);
+                            window._mkDiscoveryTimer = null;
+                        });
+                    if (panel.dataset.loading) return;
+                    panel.dataset.loading = '1';
                     if (!silent) {
                         panel.classList.remove('d-none');
                         panel.innerHTML = '<div class="card border shadow-sm rounded-4 mb-4"><div class="card-body py-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Discovering live interfaces, VLANs, bridges, routes, and services on <strong>' + esc(router.router_name) + '</strong>…</div></div>';
-                        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        panel.scrollTop = 0;
                     }
                     try {
-                        const data = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/discovery');
+                        const data = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/discovery', { timeout: 35000 });
+                        if (!panel.isConnected) return;
                         if (!data || data.success === false || !data.discovery) throw new Error(data?.message || 'Discovery returned no data.');
                         renderMikrotikDiscovery(data.router || router, data.discovery);
                     } catch (err) {
                         panel.classList.remove('d-none');
                         panel.innerHTML = '<div class="alert alert-danger d-flex justify-content-between align-items-center"><span><i class="bi bi-exclamation-triangle me-2"></i><strong>MikroTik Discovery failed:</strong> ' + esc(err.message || 'Unable to query router.') + '</span><button type="button" class="btn btn-sm btn-outline-danger" id="mkDiscoveryRetryBtn">Retry</button></div>';
                         panel.querySelector('#mkDiscoveryRetryBtn')?.addEventListener('click', () => openMikrotikDiscovery(router, false));
-                    }
+                    } finally { delete panel.dataset.loading; }
                 };
 
                 lifecyclePanel?.addEventListener('click', async event => {
@@ -541,14 +580,15 @@
                         const router = savedRouters.find(item => String(item.id) === String(syncBtn.dataset.routerSync));
                         if (!router) return;
                         const run = async () => {
+                            cardNote(syncBtn, 'Syncing resources...', 'busy');
                             const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/sync-resources', { method: 'POST', timeout: 35000 });
-                            showFeedback(data.message || ('Resources synced for ' + router.router_name + '.'), 'success');
+                            cardNote(syncBtn, 'Resources synced at ' + new Date().toLocaleTimeString(), 'ok');
                         };
                         try {
                             if (window.FazDirtySave && window.FazDirtySave.runAction) await window.FazDirtySave.runAction(syncBtn, run, { busyLabel: 'Syncing…' });
                             else await run();
                         } catch (err) {
-                            showFeedback(err.message || 'Resource sync failed.', 'danger');
+                            cardNote(syncBtn, err.message || 'Resource sync failed.', 'error');
                         }
                         return;
                     }
@@ -606,27 +646,20 @@
                             return;
                         }
                         const run = async () => {
-                            const badge = testButton.closest('[data-router-card]')?.querySelector('[data-router-status]');
-                            if (badge) { badge.className = 'badge rounded-pill text-bg-warning'; badge.textContent = 'Testing…'; }
-                            showFeedback('Checking ' + (router.router_name || 'MikroTik') + ' connection…', 'secondary');
+                            const start = performance.now();
+                            const result = (message, state) => cardNote(testButton, message + ' / ' + Math.round(performance.now() - start) + ' ms round trip', state);
+                            cardNote(testButton, 'Testing connection...', 'busy');
                             const controller = new AbortController();
-                            const timeoutId = setTimeout(() => controller.abort(), 120000);
+                            const timeoutId = setTimeout(() => controller.abort(), 20000);
                             try {
                                 const response = await fetch('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/test-connection', {
                                     method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal
                                 });
                                 const body = await response.json().catch(() => ({ message: 'The server returned an invalid response.' }));
-                                if (response.ok && body.success === true) {
-                                    if (badge) { badge.className = 'badge rounded-pill text-bg-success'; badge.textContent = 'Online'; }
-                                    showFeedback(body.message || 'Router connection verified successfully.', 'success');
-                                } else {
-                                    const authFailure = body.status === 'auth_failed';
-                                    if (badge) { badge.className = 'badge rounded-pill ' + (authFailure ? 'text-bg-warning' : 'text-bg-danger'); badge.textContent = authFailure ? 'Auth failed' : 'Unreachable'; }
-                                    showFeedback(body.message || 'Router connection could not be verified.', 'danger');
-                                }
+                                if (response.ok && body.success === true) result('Online', 'ok');
+                                else result(body.message || (body.status === 'auth_failed' ? 'Authentication failed' : 'Unreachable'), 'error');
                             } catch (error) {
-                                if (badge) { badge.className = 'badge rounded-pill text-bg-danger'; badge.textContent = 'Unreachable'; }
-                                showFeedback(error?.name === 'AbortError' ? 'Connection test timed out. Retry when the router endpoint is reachable.' : (error?.message || 'Connection test failed.'), 'danger');
+                                result(error?.name === 'AbortError' ? 'Connection test timed out' : 'Connection test failed', 'error');
                             } finally {
                                 clearTimeout(timeoutId);
                             }
@@ -682,7 +715,7 @@
                                             '<div class="modal-footer">' +
                                                 '<button type="button" class="btn btn-outline-secondary" id="mkDrSyncRePreviewBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Dry-Run</button>' +
                                                 '<button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>' +
-                                                '<button type="button" class="btn btn-dark fw-semibold" id="mkDrSyncApplyBtn" disabled><i class="bi bi-check2-circle me-1"></i>Apply Selected Phases</button>' +
+                                                '<button type="button" class="btn btn-dark fw-semibold" id="mkDrSyncApplyBtn" disabled><i class="bi bi-check2-circle me-1"></i>Review Selected Phases</button>' +
                                             '</div>' +
                                         '</div>' +
                                     '</div>' +
@@ -697,8 +730,22 @@
                         if (subEl) subEl.textContent = (target.router_name || 'MikroTik') + ' (' + target.host + ':' + target.api_port + ') · Step 1: Mandatory Dry-Run Preview';
                         if (window.bootstrap?.Modal) window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
 
+                        const reviewLabel = applyBtn.innerHTML;
+                        const previewOwner = Symbol();
+                        modalEl.previewOwner = previewOwner;
+                        let previewPhases = [];
+                        let pending = null;
+                        const clearReview = () => {
+                            pending = null;
+                            modalEl.querySelector('#mkFinalReview')?.remove();
+                            bodyEl.hidden = false;
+                            rePreviewBtn.hidden = false;
+                            applyBtn.innerHTML = reviewLabel;
+                        };
+                        modalEl.addEventListener('hidden.bs.modal', clearReview, {once:true});
                         const renderPreview = (data) => {
                             const phases = Array.isArray(data.phases) ? data.phases : [];
+                            previewPhases = phases;
                             const notices = Array.isArray(data.notices) ? data.notices : [];
                             const prot = Array.isArray(data.protectedInterfaces) ? data.protectedInterfaces : [];
                             const totals = data.totals || { create: 0, update: 0, skip: 0, blocked: 0 };
@@ -740,30 +787,55 @@
                                 '</div>' +
                                 '<div id="mkDrSyncResultArea"></div>' +
                                 rowsHtml;
-                            if (applyBtn) applyBtn.disabled = (Number(totals.create || 0) + Number(totals.update || 0)) === 0;
+                            applyBtn.disabled = !phases.length;
                         };
 
                         const runPreview = async () => {
                             if (applyBtn) applyBtn.disabled = true;
+                            rePreviewBtn.disabled = true;
                             bodyEl.innerHTML = '<div class="py-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Comparing Panel DB &amp; cached topology against live router <strong>' + esc(target.router_name) + '</strong> (strictly read-only)…</div>';
                             try {
                                 const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/sync-from-panel/preview', {
                                     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', timeout: 45000
                                 });
-                                renderPreview(data);
+                                if (modalEl.previewOwner === previewOwner) renderPreview(data);
                             } catch (err) {
+                                if (modalEl.previewOwner !== previewOwner) return;
                                 bodyEl.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-exclamation-triangle me-2"></i>' + esc(err.message || 'Dry-run preview failed.') + '</div>';
+                            } finally {
+                                if (modalEl.previewOwner === previewOwner) rePreviewBtn.disabled = false;
                             }
                         };
 
                         rePreviewBtn.onclick = () => runPreview();
-                        applyBtn.onclick = () => {
-                            const selected = Array.from(bodyEl.querySelectorAll('.mk-dr-phase-chk:checked')).map(el => el.value);
+                        applyBtn.onclick = async () => {
+                            const selected = pending || Array.from(bodyEl.querySelectorAll('.mk-dr-phase-chk:checked')).map(el => el.value);
                             if (!selected.length) {
                                 const resArea = bodyEl.querySelector('#mkDrSyncResultArea');
                                 if (resArea) resArea.innerHTML = '<div class="alert alert-warning py-2 small">Select at least one phase to apply.</div>';
                                 return;
                             }
+                            if (!pending) {
+                                const chosen = previewPhases.filter(ph => selected.includes(String(ph.id)));
+                                const count = key => chosen.reduce((sum, ph) => sum + Number(ph.counts?.[key] || 0), 0);
+                                const review = document.createElement('div');
+                                review.className = 'modal-body';
+                                review.id = 'mkFinalReview';
+                                review.innerHTML = '<h5>Confirm router changes</h5><strong>' + esc(target.router_name) + ' &middot; ' + esc(target.host) +
+                                    '</strong><ul class="my-3">' + chosen.map(ph => '<li>' + esc(ph.label) + '</li>').join('') +
+                                    '</ul><p>Create: ' + count('create') + ' &middot; Update: ' + count('update') +
+                                    '</p><button type="button" class="btn btn-outline-secondary">Back to preview</button>';
+                                review.querySelector('button').onclick = () => { clearReview(); applyBtn.disabled = false; };
+                                bodyEl.after(review);
+                                bodyEl.hidden = rePreviewBtn.hidden = true;
+                                pending = selected;
+                                applyBtn.textContent = 'Confirm and apply';
+                                applyBtn.disabled = !count('create') && !count('update');
+                                review.querySelector('button').focus();
+                                return;
+                            }
+                            clearReview();
+                            applyBtn.disabled = true;
                             const runApply = async () => {
                                 const resArea = bodyEl.querySelector('#mkDrSyncResultArea');
                                 if (resArea) resArea.innerHTML = '<div class="alert alert-info py-2 small"><span class="spinner-border spinner-border-sm me-2"></span>Applying selected phases in dependency order…</div>';
@@ -777,7 +849,7 @@
                                     const phaseLog = (out.phases || []).filter(p => !p.skippedPhase && (p.applied || p.failed)).map(p =>
                                         '<div class="small py-1 border-top"><strong>Phase ' + p.order + ' (' + esc(p.label) + '):</strong> <span class="text-success">' + p.applied + ' applied</span>' + (p.failed ? ', <span class="text-danger">' + p.failed + ' failed</span>' : '') + '</div>'
                                     ).join('');
-                                    if (resArea) {
+                                    if (modalEl.previewOwner === previewOwner && resArea) {
                                         resArea.innerHTML = '<div class="alert ' + (out.totalFailed ? 'alert-warning' : 'alert-success') + ' py-2 mb-3">' +
                                             '<div class="fw-semibold">' + esc(out.message || 'Sync from Panel finished.') + '</div>' +
                                             phaseLog +
@@ -788,8 +860,8 @@
                                     if (resArea) resArea.innerHTML = '<div class="alert alert-danger py-2 small">' + esc(err.message || 'Sync from Panel failed.') + '</div>';
                                 }
                             };
-                            if (window.FazDirtySave && window.FazDirtySave.runAction) return window.FazDirtySave.runAction(applyBtn, runApply, { busyLabel: 'Applying…' });
-                            return runApply();
+                            rePreviewBtn.disabled = true;
+                            try { await runApply(); } finally { if (modalEl.previewOwner === previewOwner) rePreviewBtn.disabled = false; }
                         };
                         await runPreview();
                         return;
@@ -799,7 +871,7 @@
                     if (backupsBtn) {
                         const target = savedRouters.find(item => String(item.id) === String(backupsBtn.dataset.routerBackups));
                         if (!target) return;
-                        const panel = document.getElementById('mikrotikBackupsPanel');
+                        const panel = openRouterSheet('mikrotikBackupsPanel', 'Backups & Config History');
                         if (!panel) return;
                         const loadRouterBackups = async () => {
                             panel.classList.remove('d-none');
@@ -807,10 +879,11 @@
                             try {
                                 const res = await jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(target.id) + '/backups');
                                 if (!res || res.success === false) throw new Error(res?.message || 'Unable to load backups');
+                                if (!panel.isConnected) return;
                                 const list = Array.isArray(res.backups) ? res.backups : [];
                                 panel.innerHTML = '<div class="card border-0 shadow-sm rounded-4">' +
                                     '<div class="card-header bg-white py-3 d-flex flex-wrap align-items-center gap-2">' +
-                                        '<div><strong><i class="bi bi-shield-lock text-success me-1"></i>' + esc(mt('mikrotik_backups_title', 'Encrypted Config & Binary Backups')) + ' — ' + esc(target.router_name) + '</strong><div class="small text-muted">' + esc(mt('mikrotik_backups_sub', 'AES-256-GCM encrypted at rest · .backup = exact same model restore; .rsc = portable across any MikroTik model')) + '</div></div>' +
+                                        '<strong>' + esc(target.router_name) + '</strong><span class="badge border text-dark" title="' + esc(mt('mikrotik_backups_title', 'Encrypted Config & Binary Backups')) + '">Encrypted &middot; AES-256-GCM</span>' +
                                         '<div class="ms-auto d-flex flex-wrap align-items-center gap-2">' +
                                             '<select id="mkBackupFormatSelect" class="form-select form-select-sm" style="width:auto" aria-label="Backup format">' +
                                                 '<option value="rsc">Script (.rsc)</option>' +
@@ -819,8 +892,7 @@
                                             '</select>' +
                                             '<input id="mkBackupPasswordInput" type="password" class="form-control form-control-sm" style="width:180px" placeholder="Optional .backup password" autocomplete="new-password">' +
                                             '<button type="button" class="btn btn-sm btn-dark" id="mkBackupNowBtn"><i class="bi bi-cloud-arrow-up me-1"></i>' + esc(mt('mikrotik_backup_now', 'Backup Now')) + '</button>' +
-                                            '<button type="button" class="btn btn-sm btn-outline-secondary" data-config-history="' + esc(target.id) + '">' + esc(mt('mikrotik_config_history', 'Config History')) + '</button>' +
-                                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkBackupsCloseBtn">' + esc(mt('mikrotik_close', 'Close')) + '</button>' +
+
                                         '</div>' +
                                     '</div>' +
                                     '<div id="mkBackupStatusMsg" class="px-3 pt-2 small"></div>' +
@@ -852,7 +924,22 @@
                                     fmtSelect.addEventListener('change', syncPassVisibility);
                                     syncPassVisibility();
                                 }
-                                panel.querySelector('#mkBackupsCloseBtn')?.addEventListener('click', () => panel.classList.add('d-none'));
+                                labelTables(panel);
+                                const listCard = panel.firstElementChild;
+                                const tabs = document.createElement('div');
+                                tabs.className = 'mk-sheet-tabs';
+                                tabs.innerHTML = '<button type="button" aria-pressed="true">' + esc(mt('mikrotik_backups', 'Backups')) + '</button>' +
+                                    '<button type="button" aria-pressed="false" data-config-history="' + esc(target.id) + '">' + esc(mt('mikrotik_config_history', 'Config History')) + '</button>';
+                                panel.prepend(tabs);
+                                tabs.addEventListener('click', event => {
+                                    const button = event.target.closest('button');
+                                    if (!button) return;
+                                    for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab === button));
+                                    listCard.hidden = button.hasAttribute('data-config-history');
+                                    const history = panel.querySelector('#mkConfigHistoryBox');
+                                    if (history) history.hidden = !listCard.hidden;
+                                    panel.scrollTop = 0;
+                                });
                                 panel.querySelector('#mkBackupNowBtn')?.addEventListener('click', (ev) => {
                                     const btn = ev.currentTarget;
                                     const run = async () => {
@@ -882,7 +969,6 @@
                             }
                         };
                         await loadRouterBackups();
-                        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                         return;
                     }
 

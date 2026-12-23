@@ -41,13 +41,21 @@
     if (diffBtn) {
       const box = document.getElementById("mkConfigDiffBox");
       if (!box) return;
-      box.innerHTML = "…";
+      box.innerHTML = 'Loading diff...';
+      box.scrollIntoView({block:'start'});
+      const request = box.request = Symbol();
       try {
         const d = await (await fetch("/api/mikrotik/config-history/" + encodeURIComponent(diffBtn.dataset.configDiff) + "/diff", { cache: "no-store" })).json();
+        if (box.request !== request) return;
         box.innerHTML = d.success
-          ? '<pre class="small p-3 rounded" style="max-height:420px;overflow:auto;background:var(--faz-surface,#111827);color:var(--faz-text,#e5e7eb)">' + esc(d.entry.diff) + "</pre>"
+          ? '<pre class="small p-3 rounded" style="max-height:420px;overflow:auto;background:var(--faz-surface,#111827);color:var(--faz-text,#e5e7eb)">' + esc(d.entry.diff) + '</pre><button type="button" class="btn btn-sm btn-light" data-close-diff>Close diff</button>'
           : '<div class="alert alert-danger small">' + esc(d.message || "Failed") + "</div>";
-      } catch (e) { box.innerHTML = '<div class="alert alert-danger small">' + esc(e.message) + "</div>"; }
+        box.querySelector('[data-close-diff]')?.addEventListener('click', () => {
+          box.replaceChildren();
+          diffBtn.focus();
+        });
+        box.scrollIntoView({block:'start'});
+      } catch (e) { if (box.request !== request) return; box.innerHTML = '<div class="alert alert-danger small">' + esc(e.message) + "</div>"; }
       return;
     }
     if (!histBtn) return;
@@ -58,6 +66,7 @@
     box.innerHTML = "…";
     try {
       const d = await (await fetch("/api/mikrotik/devices/" + encodeURIComponent(histBtn.dataset.configHistory) + "/config-history", { cache: "no-store" })).json();
+      if (!d.success) throw new Error(d.message || 'Unable to load history');
       const rows = d.history || [];
       box.innerHTML = '<div class="card border-0 shadow-sm"><div class="card-body p-3"><div class="fw-semibold mb-2">' +
         esc(t("config_history", "Config History")) + "</div>" +
@@ -69,6 +78,10 @@
           : '<div class="text-muted small">' + esc(t("backup_no_runs", "No runs recorded")) + "</div>") +
         '<div id="mkConfigDiffBox" class="mt-2"></div>' +
         '<div class="small text-muted mt-2">' + esc(t("restore_unavailable", "")) + "</div></div></div>";
+      for (const cell of box.querySelectorAll('tbody td')) {
+        cell.dataset.label = ['Time','Hash','Changes','Size','Action'][cell.cellIndex];
+      }
+      box.prepend(box.querySelector('#mkConfigDiffBox'));
     } catch (e) { box.innerHTML = '<div class="alert alert-danger small">' + esc(e.message) + "</div>"; }
   });
 

@@ -131,3 +131,37 @@ html[data-theme="dark"] .mk-fleet {
   .mk-fleet .mk-router-actions {justify-content:space-between}
   .mk-fleet .mk-router-icon {display:none}
 }
+
+ /* Router action sheets */
+.mk-sheet .modal-content {height:100%;background:#fafaf9;color:#1c1917;border:1px solid #d6d3d1}
+.mk-sheet .modal-header {background:white;border-bottom:1px solid #e7e5e4}
+.mk-sheet .modal-body,.mk-sheet .card,.mk-sheet .d-flex>*,
+#mkDrSyncModal .modal-body {min-width:0;overflow-wrap:anywhere}
+.mk-sheet .card {border-color:#e7e5e4!important;box-shadow:none!important}
+.mk-sheet .bg-light {background:#fafaf9!important}
+.mk-sheet .nav,.mk-sheet-tabs {display:flex;flex-wrap:wrap;gap:5px;background:#f5f5f4;padding:5px;border-radius:12px;border:none;margin-bottom:12px}
+.mk-sheet .nav .nav-link,.mk-sheet-tabs button {background:transparent;color:#57534e;font-size:.83rem;font-weight:600;padding:8px 12px;border:0;border-radius:8px}
+.mk-sheet .nav .nav-link.active,.mk-sheet-tabs [aria-pressed=true] {background:#1c1917;color:white}
+.mk-sheet table.table {table-layout:fixed;width:100%;min-width:0;font-size:13px}
+.mk-sheet .table :is(td,th),.mk-sheet :is(.badge,code,.btn,.text-nowrap) {white-space:normal!important;overflow-wrap:anywhere;max-width:100%}
+.mk-sheet .table :is(td,th) {padding:9px}
+.mk-sheet .table th {background:#f5f5f4;color:#57534e}
+.mk-sheet pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.mk-sheet #mkConfigDiffBox {scroll-margin-top:8px}
+.mk-fleet [data-router-note]:not(:empty) {padding:10px 20px;border-top:1px solid #e7e5e4;font-size:.84rem;overflow-wrap:anywhere}
+.mk-fleet [data-router-note][data-state=busy]::before {content:'';display:inline-block;width:12px;height:12px;border:2px solid #d6d3d1;border-top-color:#1c1917;border-radius:50%;margin-right:8px;animation:spinner-border 1s linear infinite}
+.mk-fleet [data-router-note][data-state=error] {color:#b91c1c}
+.mk-fleet [data-router-note][data-state=ok] {color:#047857}
+@media(max-width:767.98px){
+  .mk-sheet .modal-body {padding:10px}
+  .mk-sheet .nav li {flex:1 1 100%}
+  .mk-sheet .nav .nav-link {width:100%;text-align:left}
+  .mk-sheet .table,.mk-sheet tbody,.mk-sheet tr {display:block}
+  .mk-sheet thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  .mk-sheet tr {background:white;border:1px solid #e7e5e4;border-radius:12px;padding:8px;margin-bottom:10px}
+  .mk-sheet .table td {display:block;text-align:left!important;border:0;padding:5px;min-width:0}
+  .mk-sheet .table td[data-label] {display:grid;grid-template-columns:32% minmax(0,1fr);gap:6px;align-items:center}
+  .mk-sheet td[data-label]::before {content:attr(data-label);color:#78716c;font-size:12px;align-self:start}
+  .mk-sheet td[data-label]>* {grid-column:2;min-width:0}
+  .mk-sheet .form-control,.mk-sheet .form-select {max-width:100%}
+}
