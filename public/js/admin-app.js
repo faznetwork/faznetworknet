@@ -577,28 +577,29 @@
                     const uptime = t.uptime || '—';
                     const pppoeCount = t.pppoe_active != null ? Number(t.pppoe_active) : (t.activePppoeSessions != null ? Number(t.activePppoeSessions) : null);
                     const hsCount = t.hotspot_active != null ? Number(t.hotspot_active) : (t.activeHotspotSessions != null ? Number(t.activeHotspotSessions) : null);
-                    const rxMbps = t.rx_mbps != null ? Number(t.rx_mbps) : null;
-                    const txMbps = t.tx_mbps != null ? Number(t.tx_mbps) : null;
                     const sync = mkSyncLabel(t.checked_at || t.checkedAt || router.telemetry_cached_at || router.last_synced, offlineFlag);
-                    const cpuMeter = (value, warn) => {
-                        const color = value >= warn ? 'bg-danger' : value >= warn-20 ? 'bg-warning' : 'bg-success';
-                        return `<div class="progress"><div data-mk-cpu-bar="${rid}" class="progress-bar ${color}" style="width:${Math.max(0,Math.min(100,value || 0))}%"></div></div>`;
-                    };
+                    const gauge = (key, value) => `<div class="mk-ring">
+                        <svg viewBox="0 0 72 72" aria-hidden="true">
+                            <circle cx="36" cy="36" r="31"/>
+                            <circle data-ring="${key}" cx="36" cy="36" r="31" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100-Math.min(100,Math.max(0,value||0))}"/>
+                        </svg>
+                        <strong data-mk-${key}="${rid}">${value == null ? '—' : value+'%'}</strong>
+                    </div>`;
                     return `<div class="mk-strip">
-                        <div class="mk-metric-tile">
-                            <div class="mk-label"><i class="bi bi-cpu"></i>CPU</div>
-                            <strong data-mk-cpu="${rid}">${cpu == null ? '&mdash;' : cpu+'%'}</strong>
-                            ${cpuMeter(cpu,80)}
+                        <div class="mk-metric-tile mk-gauge">
+                            <div class="mk-label">CPU</div>
+                            ${gauge('cpu',cpu)}
                         </div>
-                        <div class="mk-metric-tile">
-                            <div class="mk-label"><i class="bi bi-memory"></i>Memory</div>
-                            <strong data-mk-ram="${rid}">${memPct == null ? '&mdash;' : memPct+'%'}</strong>
+                        <div class="mk-metric-tile mk-gauge">
+                            <div class="mk-label">Memory</div>
+                            ${gauge('ram',memPct)}
                             <small data-mk-ram-mb="${rid}">${memTotal && memUsed != null ? memUsed+' / '+memTotal+' MB' : ''}</small>
                         </div>
                         <div class="mk-metric-tile" data-router-bandwidth="${rid}">
-                            <div class="mk-label"><i class="bi bi-arrow-down-up"></i>Bandwidth</div>
-                            <div data-mk-rx="${rid}">${rxMbps == null ? '&mdash;' : '&darr; '+rxMbps.toFixed(2)+' Mbps'}</div>
-                            <div data-mk-tx="${rid}">${txMbps == null ? '&mdash;' : '&uarr; '+txMbps.toFixed(2)+' Mbps'}</div>
+                            <div class="mk-label"><i class="bi bi-arrow-down-up"></i>Live Bandwidth</div>
+                            <div data-mk-rx="${rid}">↓ RX — Mbps</div>
+                            <div data-mk-tx="${rid}">↑ TX — Mbps</div>
+                            <svg class="mk-trend" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
                         </div>
                         <div class="mk-metric-tile">
                             <div class="mk-label"><i class="bi bi-people"></i>Sessions</div>
@@ -674,15 +675,11 @@
                     `<section class="admin-view mk-fleet">
                         <header class="mk-toolbar">
                             <div>
-                                <div class="mk-eyebrow">Network operations</div>
-                                <div class="mk-title">
-                                    <h3>${esc(mt('mikrotik_management', 'MikroTik Management'))}</h3>
                                     <div class="mk-counts" role="group" aria-label="MikroTik gateway summary">
                                         <span title="${esc(mt('mikrotik_saved_routers','Saved routers'))}"><b>${savedRouters.length}</b> Saved</span>
                                         <span title="${esc(mt('mikrotik_active_gateway','Active gateway'))}"><b>${activeCount}</b> Active</span>
                                         <span title="${esc(mt('mikrotik_standby_routers','Standby routers'))}"><b>${savedRouters.length-activeCount}</b> Standby</span>
                                     </div>
-                                </div>
                             </div>
                             <div class="mk-tools">
                                 <button type="button" id="mkGlobalLiveToggle" class="btn btn-sm btn-dark">Live: ON</button>
@@ -762,22 +759,6 @@
                 };
                 document.addEventListener('click', window._mkRouterMenuDocClick);
                 document.addEventListener('keydown', window._mkRouterMenuDocKey);
-
-                // Non-blocking background live telemetry hydrate for the Primary router (short 15s TTL on server).
-                const primaryRouter = savedRouters.find(isActive);
-                if (primaryRouter && lifecyclePanel) {
-                    const cachedAt = primaryRouter.telemetry_cached_at ? new Date(primaryRouter.telemetry_cached_at).getTime() : 0;
-                    const hasTelemetry = primaryRouter.telemetry_json && Object.keys(primaryRouter.telemetry_json).length > 0;
-                    if (!hasTelemetry || !cachedAt || (Date.now() - cachedAt > 60000)) {
-                        jsonFetch('/api/mikrotik/devices/' + encodeURIComponent(primaryRouter.id) + '/telemetry', { timeout: 15000, silent: true }).then(data => {
-                            if (!data || data.success === false) return;
-                            const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + primaryRouter.id + '"]');
-                            if (cell && data.telemetry) cell.innerHTML = renderMetricTiles(data.router || primaryRouter, data.telemetry, Boolean(data.offline));
-                            const sub = lifecyclePanel.querySelector('[data-router-subtitle="' + primaryRouter.id + '"]');
-                            if (sub && data.telemetry) sub.innerHTML = buildRouterSubtitle(data.router || primaryRouter, data.telemetry);
-                        }).catch(() => {});
-                    }
-                }
 
                 document.getElementById('devicesAddBtn')?.addEventListener('click', () => {
                     const form = document.getElementById('mikrotikAddRouterForm');
@@ -1530,13 +1511,10 @@
             }
         }
 
-        const MK_NOC_STATE = { timer: null, live: true, ifacesByRouter: new Map(), inFlight: false, visBound: false };
+        const MK_NOC_STATE = { live:true, ifacesByRouter:new Map(), dispose:null };
         function stopMikrotikLivePolling() {
-            if (MK_NOC_STATE.timer) {
-                clearInterval(MK_NOC_STATE.timer);
-                MK_NOC_STATE.timer = null;
-            }
-            MK_NOC_STATE.inFlight = false;
+            MK_NOC_STATE.dispose?.();
+            MK_NOC_STATE.dispose = null;
         }
         window.stopMikrotikLivePolling = stopMikrotikLivePolling;
 
@@ -1565,21 +1543,9 @@
                 setText('[data-mk-cpu="' + rid + '"]', cpu != null ? cpu + '%' : '—');
                 setText('[data-mk-ram="' + rid + '"]', ramPct != null ? ramPct + '%' : '—');
                 setText('[data-mk-ram-mb="' + rid + '"]', t.memory_total_mb && t.memory_used_mb != null ? (t.memory_used_mb + ' / ' + t.memory_total_mb + ' MB') : '');
-                const cpuBar = card.querySelector('[data-mk-cpu-bar="' + rid + '"]');
-                if (cpuBar) {
-                    cpuBar.style.width = (cpu != null ? Math.min(100, Math.max(0, cpu)) : 0) + '%';
-                    cpuBar.className = 'progress-bar ' + (cpu != null ? (cpu >= 80 ? 'bg-danger' : cpu >= 55 ? 'bg-warning' : 'bg-success') : 'bg-secondary');
+                for (const [key, value] of [['cpu',cpu], ['ram',ramPct]]) {
+                    card.querySelector('[data-ring="'+key+'"]').style.strokeDashoffset = 100-Math.min(100,Math.max(0,value||0));
                 }
-                const ramBar = card.querySelector('[data-mk-ram-bar="' + rid + '"]');
-                if (ramBar) {
-                    ramBar.style.width = (ramPct != null ? Math.min(100, Math.max(0, ramPct)) : 0) + '%';
-                    ramBar.className = 'progress-bar ' + (ramPct != null ? (ramPct >= 85 ? 'bg-danger' : ramPct >= 65 ? 'bg-warning' : 'bg-primary') : 'bg-secondary');
-                }
-
-                const rxMbps = t.rx_mbps == null ? null : Number(t.rx_mbps);
-                const txMbps = t.tx_mbps == null ? null : Number(t.tx_mbps);
-                setText('[data-mk-rx="' + rid + '"]', rxMbps == null ? 'Unavailable' : '↓ ' + rxMbps.toFixed(2) + ' Mbps');
-                setText('[data-mk-tx="' + rid + '"]', txMbps == null ? 'Unavailable' : '↑ ' + txMbps.toFixed(2) + ' Mbps');
                 setText('[data-mk-pppoe="' + rid + '"]', t.pppoe_active != null ? String(t.pppoe_active) : '—');
                 setText('[data-mk-hotspot="' + rid + '"]', t.hotspot_active != null ? String(t.hotspot_active) : '—');
                 setText('[data-mk-uptime="' + rid + '"]', mkCompactUptime(t.uptime));
@@ -1593,7 +1559,8 @@
 
                 const ifaceSel = card.querySelector('[data-router-iface="' + rid + '"]');
                 if (ifaceSel && Array.isArray(t.interfaces) && t.interfaces.length) {
-                    const currentSel = MK_NOC_STATE.ifacesByRouter.get(rid) || t.selected_iface || '';
+                    const preferred = MK_NOC_STATE.ifacesByRouter.get(rid) || t.selected_iface;
+                    const currentSel = t.interfaces.some(i => i.name === preferred) ? preferred : t.interfaces[0].name;
                     const sig = t.interfaces.map(i => i.name).join('|');
                     if (ifaceSel.dataset.sig !== sig) {
                         ifaceSel.dataset.sig = sig;
@@ -1606,55 +1573,87 @@
                 }
             };
 
-            const pollOneRouter = async (rid, force = false) => {
-                const iface = MK_NOC_STATE.ifacesByRouter.get(rid) || '';
-                const qs = new URLSearchParams();
-                if (iface) qs.set('iface', iface);
-                if (force) qs.set('force', '1');
-                const url = '/api/devices/' + encodeURIComponent(rid) + '/live-telemetry' + (qs.toString() ? '?' + qs.toString() : '');
-                const data = await jsonFetch(url, {timeout: 35000, silent: true});
-                applyCardTelemetry(rid, data && data.success !== false ? data : {offline:true});
+            const lifetime = new AbortController();
+            const options = {signal:lifetime.signal};
+            const active = () => host.isConnected && isOnDevicesRoute() && MK_NOC_STATE.live &&
+                !document.hidden && document.visibilityState === 'visible' && !lifetime.signal.aborted;
+            const refreshers = [];
+            const refresh = () => refreshers.forEach(restart => restart());
+            MK_NOC_STATE.dispose = () => {
+                lifetime.abort();
+                refresh();
             };
 
-            const pollAllRouters = async (force = false) => {
-                if (!document.getElementById('routerLifecycleHost') || !isOnDevicesRoute()) {
-                    stopMikrotikLivePolling();
-                    return;
-                }
-                if (!force && (!MK_NOC_STATE.live || document.hidden)) return;
-                if (MK_NOC_STATE.inFlight) return;
-                MK_NOC_STATE.inFlight = true;
-                try {
-                    let next = 0;
-                    const worker = async () => {
-                        while (next < savedRouters.length && isOnDevicesRoute() && (force || MK_NOC_STATE.live)) {
-                            const rid = String(savedRouters[next++].id);
-                            await pollOneRouter(rid, force).catch(() => applyCardTelemetry(rid, {offline:true}));
+            for (const select of host.querySelectorAll('[data-router-iface]')) {
+                const rid = select.dataset.routerIface;
+                const base = '/api/devices/' + encodeURIComponent(rid);
+                const card = select.closest('[data-router-card]');
+                const samples = [];
+                const plot = rates => {
+                    if (!rates) samples.length = 0;
+                    else samples.push([rates.rx_mbps, rates.tx_mbps]);
+                    if (samples.length > 25) samples.shift();
+                    const peak = Math.max(.01, ...samples.flat());
+                    card.querySelectorAll('.mk-trend path').forEach((path, i) => {
+                        const key = i ? 'tx' : 'rx';
+                        const rate = samples.at(-1)?.[i];
+                        card.querySelector('[data-mk-'+key+']').textContent =
+                            (i ? '↑ TX ' : '↓ RX ') + (rate == null ? '—' : rate.toFixed(2)) + ' Mbps';
+                        const points = samples.map((pair,j) =>
+                            (240-(samples.length-1-j)*10)+' '+(38-36*pair[i]/peak).toFixed(2));
+                        path.setAttribute('d',points.length ? 'M'+points.join(' L') : '');
+                        if (points.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                            path.animate([{transform:'translateX(10px)'},{transform:'translateX(0)'}],{duration:420});
+                        }
+                    });
+                };
+
+                // One outstanding fetch per stream. Abort stale reads before restarting.
+                const stream = (delay, url, apply, ready = () => true) => {
+                    let timer, pending, restartRequested;
+                    const tick = async () => {
+                        if (!active() || pending || !ready()) return;
+                        const request = new AbortController();
+                        pending = request;
+                        const timeout = setTimeout(() => request.abort(), delay === 1000 ? 9000 : 35000);
+                        try {
+                            const response = await fetch(base+url(), {signal:request.signal, cache:'no-store'});
+                            const data = response.ok ? await response.json() : null;
+                            if (active() && !restartRequested) apply(data?.success ? data : null);
+                        } catch {
+                            if (active() && !restartRequested) apply(null);
+                        } finally {
+                            clearTimeout(timeout);
+                            pending = null;
+                            if (active()) timer = setTimeout(tick, restartRequested ? 0 : delay);
+                            restartRequested = false;
                         }
                     };
-                    await Promise.all(Array.from({length: Math.min(4, savedRouters.length)}, worker));
-                } finally {
-                    MK_NOC_STATE.inFlight = false;
-                }
-            };
-
-            const schedulePolling = () => {
-                if (MK_NOC_STATE.timer) {
-                    clearInterval(MK_NOC_STATE.timer);
-                    MK_NOC_STATE.timer = null;
-                }
-                if (MK_NOC_STATE.live && isOnDevicesRoute() && !document.hidden) {
-                    MK_NOC_STATE.timer = setInterval(() => pollAllRouters(false), 5000);
-                }
-            };
-
-            host.querySelectorAll('[data-router-iface]').forEach(sel => {
-                sel.addEventListener('change', () => {
-                    const rid = String(sel.getAttribute('data-router-iface') || '');
-                    MK_NOC_STATE.ifacesByRouter.set(rid, String(sel.value || ''));
-                    pollOneRouter(rid, true).catch(() => null);
+                    const restart = () => {
+                        clearTimeout(timer);
+                        if (pending) {
+                            restartRequested = true;
+                            pending.abort();
+                        } else tick();
+                    };
+                    refreshers.push(restart);
+                    return restart;
+                };
+                const restartTraffic = stream(1000, () => '/live-traffic?interface='+encodeURIComponent(select.value), plot, () => !!select.value);
+                stream(12000, () => '/live-telemetry?iface='+encodeURIComponent(select.value || MK_NOC_STATE.ifacesByRouter.get(rid) || ''), data => {
+                    const previous = select.value;
+                    applyCardTelemetry(rid, data || {offline:true});
+                    if (previous !== select.value) {
+                        plot(null);
+                        restartTraffic();
+                    }
                 });
-            });
+                select.addEventListener('change', () => {
+                    MK_NOC_STATE.ifacesByRouter.set(rid, select.value);
+                    plot(null);
+                    restartTraffic();
+                }, options);
+            }
 
             const liveToggle = document.getElementById('mkGlobalLiveToggle');
             if (liveToggle) {
@@ -1667,37 +1666,13 @@
                 liveToggle.addEventListener('click', () => {
                     MK_NOC_STATE.live = !MK_NOC_STATE.live;
                     syncToggleBtn();
-                    if (MK_NOC_STATE.live) {
-                        pollAllRouters(true);
-                        schedulePolling();
-                    } else {
-                        if (MK_NOC_STATE.timer) { clearInterval(MK_NOC_STATE.timer); MK_NOC_STATE.timer = null; }
-                        host.querySelectorAll('[data-mk-time]').forEach(el => {
-                            el.textContent = 'Paused';
-                            el.classList.remove('is-stale');
-                        });
-                    }
-                });
+                    refresh();
+                    if (!MK_NOC_STATE.live) host.querySelectorAll('[data-mk-time]').forEach(el => el.textContent = 'Paused');
+                }, options);
             }
-
-            if (!MK_NOC_STATE.visBound) {
-                MK_NOC_STATE.visBound = true;
-                document.addEventListener('visibilitychange', () => {
-                    if (!isOnDevicesRoute() || !document.getElementById('routerLifecycleHost')) {
-                        stopMikrotikLivePolling();
-                        return;
-                    }
-                    if (document.hidden) {
-                        if (MK_NOC_STATE.timer) { clearInterval(MK_NOC_STATE.timer); MK_NOC_STATE.timer = null; }
-                    } else if (MK_NOC_STATE.live) {
-                        pollAllRouters(false);
-                        schedulePolling();
-                    }
-                });
-            }
-
-            pollAllRouters(false);
-            schedulePolling();
+            document.addEventListener('visibilitychange', refresh, options);
+            window.addEventListener('pagehide', event => { if (!event.persisted) stopMikrotikLivePolling(); }, options);
+            refresh();
         }
         window.initMikrotikLiveCardsPolling = initMikrotikLiveCardsPolling;
 

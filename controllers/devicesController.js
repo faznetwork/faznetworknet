@@ -461,3 +461,22 @@ exports.getLiveTelemetry = async (req, res) => {
     });
   }
 };
+
+exports.getLiveTraffic = async (req, res) => {
+  const cache = require("../services/routerResourceCacheService");
+  const tenantId = cache.parseTenantId(req);
+  const routerId = cache.parseRouterId(req.params.id);
+  const iface = req.query?.interface;
+  res.set("Cache-Control", "no-store");
+  if (!tenantId || !routerId || typeof iface !== "string" || !iface.trim() ||
+      iface.length > 100 || /[,\x00-\x1f\x7f]/.test(iface) || /^all$/i.test(iface.trim())) {
+    return res.status(400).json({ success: false, code: "INVALID_TRAFFIC_REQUEST" });
+  }
+  try {
+    const rates = await cache.getLiveTraffic(tenantId, routerId, iface.trim());
+    return res.json({ success: true, ...rates });
+  } catch (error) {
+    const status = [400, 403, 404].includes(error.statusCode) ? error.statusCode : 502;
+    return res.status(status).json({ success: false, code: "TRAFFIC_UNAVAILABLE" });
+  }
+};

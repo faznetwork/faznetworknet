@@ -222,14 +222,25 @@ function findInterfaceReferences(interfaceName, cachedResources = {}) {
   return refs;
 }
 
-async function resolveTenantRouter(tenantId, routerId = null) {
+async function getLiveTraffic(tenantId, routerId, iface) {
+  const router = await resolveTenantRouter(tenantId, routerId, true);
+  const runtime = await mikrotikService.runtimePool.getRuntime(router);
+  const rates = await runtime.getInterfaceTraffic(iface, { operationTimeoutMs: 5000 });
+  return { rx_mbps: rates.rxBitsPerSecond / 1e6, tx_mbps: rates.txBitsPerSecond / 1e6 };
+}
+
+async function resolveTenantRouter(tenantId, routerId = null, connectionOnly = false) {
   const tid = tenantContext.parseValidTenantId(tenantId);
   if (!tid) throw Object.assign(new Error('Valid tenant context is required.'), { statusCode: 400, code: 'TENANT_REQUIRED' });
   const parsedId = routerId != null && String(routerId).trim() !== '' ? parseRouterId(routerId) : null;
   if (routerId != null && String(routerId).trim() !== '' && !parsedId) {
     throw Object.assign(new Error('A positive integer router ID is required.'), { statusCode: 400, code: 'INVALID_ROUTER_ID' });
   }
-  const sql = parsedId
+  const sql = connectionOnly
+    ? `SELECT id, tenant_id, router_name, host, vpn_client_id, api_type, api_port, username,
+              password_encrypted, use_ssl, timeout_ms, is_active
+       FROM router_devices WHERE id=$1 AND tenant_id=$2 LIMIT 1`
+    : parsedId
     ? `SELECT id, tenant_id, router_name, host, vpn_client_id, api_type, api_port, username, password_encrypted, use_ssl, timeout_ms,
               is_active, status, last_synced, board_model, ros_version, cpu_load, identity,
               COALESCE(to_jsonb(router_devices)->'resource_cache_json', '{}'::jsonb) AS resource_cache_json,
@@ -680,6 +691,7 @@ module.exports = {
   syncAndCacheResources,
   NOC_TELEMETRY_TTL_MS,
   getLiveTelemetry,
+  getLiveTraffic,
   getLiveNocTelemetry,
   logNetworkAudit,
   _clearTelemetryMemoryCache: () => {

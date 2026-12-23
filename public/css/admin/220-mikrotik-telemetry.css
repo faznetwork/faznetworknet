@@ -1,14 +1,14 @@
 /* MikroTik Live NOC Telemetry Panel */
-.mk-noc-panel{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 1px 3px rgba(15,23,42,.05);overflow:hidden}
+.mk-noc-panel{background:#ffffff;border:1px solid #e7e5e4;border-radius:16px;box-shadow:0 1px 3px rgba(28,25,23,.05);overflow:hidden}
 .mk-noc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid #eef0ee}
 .mk-noc-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:6px;animation:nocPulse 1.5s infinite}
-.mk-noc-live-dot.is-paused{background:#9ca3af;animation:none}
+.mk-noc-live-dot.is-paused{background:#a8a29e;animation:none}
 .mk-noc-body{padding:18px 20px}
 .mk-noc-chart-box{position:relative;height:230px;width:100%}
 .mk-noc-specs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .mk-noc-spec-item{background:#f6f7f5;border:1px solid #eef0ee;border-radius:10px;padding:9px 11px;min-width:0}
-.mk-noc-spec-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
-.mk-noc-spec-val{font-size:.84rem;font-weight:600;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
+.mk-noc-spec-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#78716c}
+.mk-noc-spec-val{font-size:.84rem;font-weight:600;color:#1c1917;margin-top:2px;overflow-wrap:anywhere}
 
 #view-mikrotik-network .mk-net-table {width:100%;table-layout:fixed}
 #view-mikrotik-network :is(th,td,code,.badge,.btn,.mk-net-head strong) {white-space:normal!important;overflow-wrap:anywhere;max-width:100%}
@@ -50,13 +50,10 @@ html[data-theme="dark"] .mk-fleet {
   --mk-tag:#373431;
   --mk-paper:#292524;
 }
-.mk-fleet :is(.mk-toolbar,.mk-title,.mk-counts,.mk-tools,.mk-router-card-head,.mk-label) {
+.mk-fleet :is(.mk-toolbar,.mk-counts,.mk-tools,.mk-router-card-head,.mk-label) {
   display:flex;align-items:center;gap:10px;
 }
 .mk-fleet .mk-toolbar {justify-content:space-between;margin-bottom:22px}
-.mk-fleet .mk-eyebrow {font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:750;color:var(--mk-muted);margin-bottom:5px}
-.mk-fleet .mk-title {flex-wrap:wrap;gap:8px 16px}
-.mk-fleet .mk-title h3 {font:700 clamp(21px,3cqi,28px)/1.15 Outfit,sans-serif;letter-spacing:-.025em;margin:0;color:var(--mk-ink)}
 .mk-counts {background:var(--mk-tag);border-radius:20px;padding:5px 12px;color:var(--mk-muted);font-size:12px;white-space:nowrap}
 .mk-counts b {color:var(--mk-ink)}
 .mk-counts span+span::before {content:"";display:inline-block;width:3px;height:3px;border-radius:50%;background:#a8a29e;vertical-align:middle;margin-right:10px}
@@ -85,7 +82,7 @@ html[data-theme="dark"] .mk-fleet {
 .mk-fleet .mk-more-menu {min-width:210px;border-radius:12px;border:1px solid var(--mk-line);padding:6px;z-index:1060}
 .mk-fleet .mk-more-menu.show {display:block;position:absolute;right:0;top:calc(100% + 6px)}
 .mk-fleet .mk-more-menu .dropdown-item {border-radius:8px;padding:7px 11px;font-size:13px}
-.mk-fleet .mk-strip {display:grid;grid-template-columns:.85fr 1.15fr 1.16fr .94fr 1fr;background:var(--mk-soft);border-top:1px solid var(--mk-line);border-radius:0 0 15px 15px;padding:20px 0}
+.mk-fleet .mk-strip {display:grid;grid-template-columns:1fr 1.35fr 2fr 1.15fr 1.4fr;background:var(--mk-soft);border-top:1px solid var(--mk-line);border-radius:0 0 15px 15px;padding:20px 0}
 .mk-fleet .mk-metric-tile {min-width:0;padding:0 clamp(14px,2cqi,28px);font-size:13px;line-height:1.65;color:var(--mk-muted);overflow-wrap:anywhere}
 .mk-fleet .mk-metric-tile+.mk-metric-tile {border-left:1px solid var(--mk-line)}
 .mk-fleet .mk-label {gap:7px;margin-bottom:9px;font-size:13px;font-weight:600}
@@ -93,8 +90,6 @@ html[data-theme="dark"] .mk-fleet {
 .mk-metric-tile :is(strong,b) {color:var(--mk-ink)}
 .mk-metric-tile strong {display:block;font:650 23px/1.15 Outfit,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .mk-metric-tile small {display:block;font-size:12px;line-height:1.4;margin-top:4px}
-.mk-metric-tile .progress {margin-top:12px;background:var(--mk-line);height:4px}
-.mk-metric-tile .progress-bar.bg-success {background:#0d9488!important}
 .mk-fleet [data-router-bandwidth] div[data-mk-rx],.mk-fleet [data-mk-tx] {font-weight:650;font-size:14px;color:var(--mk-ink)}
 .mk-fleet [data-mk-rx]::first-letter {color:#047857}
 .mk-fleet [data-mk-tx]::first-letter {color:#2563eb}
@@ -103,14 +98,16 @@ html[data-theme="dark"] .mk-fleet {
 .mk-fleet .is-stale {color:#b45309;font-weight:600}
 .mk-fleet #routerLifecycleFeedback:not(:empty) {position:fixed;z-index:1080;bottom:22px;right:18px;max-width:min(370px,90vw);border:1px solid var(--mk-line);background:var(--mk-paper);padding:12px 16px!important;box-shadow:0 6px 24px rgb(28 25 23 / 12%);border-radius:10px;font-size:13px;pointer-events:none;transition:opacity .25s}
 .mk-fleet .is-fading {opacity:0}
-@container routers (max-width:800px) {
+@container routers (max-width:900px) {
   .mk-fleet .mk-router-card-head {align-items:stretch;flex-direction:column;padding:16px}
   .mk-fleet .mk-router-iface-select {flex:1;min-width:0}
   .mk-fleet .mk-strip {grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
   .mk-fleet .mk-metric-tile {padding:14px 16px}
   .mk-fleet .mk-metric-tile:nth-child(odd) {border-left:0}
   .mk-fleet .mk-metric-tile:nth-child(n+3) {border-top:1px solid var(--mk-line)}
-  .mk-fleet .mk-uptime {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .mk-fleet [data-router-bandwidth] {grid-column:1/-1;grid-row:3}
+  .mk-fleet .mk-strip .mk-metric-tile:nth-child(4) {border-left:0}
+  .mk-fleet .mk-strip .mk-uptime {border-left:1px solid var(--mk-line)}
   .mk-fleet .mk-uptime :is(.mk-label,small) {margin:0}
 }
 @container routers (max-width:580px) {
@@ -165,3 +162,21 @@ html[data-theme="dark"] .mk-fleet {
   .mk-sheet td[data-label]>* {grid-column:2;min-width:0}
   .mk-sheet .form-control,.mk-sheet .form-select {max-width:100%}
 }
+
+.mk-fleet .mk-strip {font-variant-numeric:tabular-nums}
+.mk-fleet .mk-gauge {text-align:center;padding-inline:6px}
+.mk-gauge .mk-label {justify-content:center}
+.mk-ring {display:grid;width:70px;margin:auto}
+.mk-ring>* {grid-area:1/1;align-self:center}
+.mk-ring strong {font-size:15px}
+.mk-ring svg {width:100%;transform:rotate(-90deg);fill:none;stroke:var(--mk-line);stroke-width:6}
+.mk-ring [data-ring] {stroke:#047857;transition:stroke-dashoffset .45s}
+.mk-ring [data-ring=ram] {stroke:#2563eb}
+.mk-fleet .mk-strip small {font-size:11px}
+.mk-fleet [data-mk-time] {white-space:nowrap}
+.mk-fleet .mk-strip [data-mk-rx] {color:#047857}
+.mk-fleet .mk-strip [data-mk-tx] {color:#2563eb}
+.mk-trend {display:block;margin-top:6px;width:100%;height:40px;fill:none;stroke:#047857}
+.mk-trend path {stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.mk-trend path+path {stroke:#2563eb}
+.mk-strip :is([data-mk-pppoe],[data-mk-hotspot]) {display:inline-block;min-width:2ch;text-align:right;font-size:16px}
