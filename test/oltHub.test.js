@@ -279,7 +279,8 @@ test('enable/disable/deregister throw OLT_ACTION_UNSUPPORTED (no fake Done)', as
   const controller = read('controllers/oltController.js');
   assert.match(controller, /OLT_ACTION_UNSUPPORTED' \? 501/);
   const ui = read('public/js/admin-app.js');
-  assert.match(ui, /olt_unsupported_note/);
+  assert.match(ui, /oltOnuEnableBtn/);
+  assert.doesNotMatch(ui, /olt_unsupported_note/);
   assert.match(ui, /olt_reboot_onu_msg/);
 });
 

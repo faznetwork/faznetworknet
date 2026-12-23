@@ -1627,7 +1627,9 @@ function hubWrite({ action, confirmWord, run, validate, checkCustomer, auditDeta
           return sendError(res, 501, 'Instant ONU reboot is unavailable.');
         }
       } else if (action === 'OLT_ONU_SET_ENABLED') {
-        return sendError(res, 501, 'Requested ONU operation is unavailable.');
+        const wantEnable = body.enable !== false;
+        if (wantEnable && !caps.enable_onu) return sendError(res, 501, 'Enable ONU is unavailable.');
+        if (!wantEnable && !caps.disable_onu) return sendError(res, 501, 'Disable ONU is unavailable.');
       } else if (action === 'OLT_ONU_RESET' && !caps.reset_onu) {
         return sendError(res, 501, 'ONU reset is unavailable.');
       } else if (action === 'OLT_ONU_DEREGISTER' && !caps.deregister_onu) {
@@ -1682,7 +1684,12 @@ const oltRebootOnu = hubWrite({
 });
 const oltSetOnuEnabled = hubWrite({
   action: 'OLT_ONU_SET_ENABLED',
-  run: Object.assign((d, o, body, onuId) => vsolWebui.setOnuEnabled(d, onuId, body.onuMac, body.enable !== false, o), { needsOnu: true })
+  run: Object.assign((d, o, body, onuId) => (
+    body.enable === false
+      ? vsolCli.disableOnu(d, onuId, o)
+      : vsolCli.enableOnu(d, onuId, o)
+  ), { needsOnu: true }),
+  auditDetails: (body) => ({ enable: body.enable !== false })
 });
 const oltResetOnu = hubWrite({
   action: 'OLT_ONU_RESET',

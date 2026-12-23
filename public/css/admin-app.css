@@ -1377,6 +1377,10 @@
         #oltSystemInfoModal .modal-content,#oltCreateWrap .modal-content{background:#ffffff;opacity:1;border:1px solid #e7e5e4;box-shadow:0 20px 50px rgba(28,25,23,.22)}
         .modal-backdrop.show{background-color:#1c1917;opacity:.52}
         #oltCardsGrid .card,#oltCardsGrid .badge{max-width:100%;white-space:normal;text-align:left}
+        #oltOnuDrawer{width:min(480px,100%)!important;max-width:100%!important;box-sizing:border-box}
+        #oltOnuDrawer .offcanvas-header,#oltOnuDrawer .offcanvas-body{padding-left:16px!important;padding-right:16px!important;max-width:100%;box-sizing:border-box}
+        #oltOnuDrawer .btn-close{margin-right:0}
+        #oltOnuDrawerBody,#oltOnuDrawerBody>div{max-width:100%;min-width:0}
         @media(max-width:767.98px){
           nav[aria-label="OLT Management"],nav[aria-label="OLT Management"] ul{max-width:100%;overflow-x:hidden!important;flex-wrap:wrap!important}
           nav[aria-label="OLT Management"] a,nav[aria-label="OLT Management"] .nav-link{white-space:normal;word-break:break-word}

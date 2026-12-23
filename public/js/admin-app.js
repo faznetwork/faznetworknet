@@ -2044,19 +2044,19 @@
                 +'<button type="button" class="btn btn-sm btn-outline-warning" id="oltOnuRebootBtn" disabled>'+escapeHtml(mt('olt_schedule_reboot','Schedule Reboot'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuResetBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_reset_onu','Reset ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-danger" id="oltOnuDeregisterBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_deregister_onu','Deregister ONU'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuEnableBtn" disabled title="Not supported on this OLT firmware">'+escapeHtml(mt('olt_enable_onu','Enable ONU'))+'</button>'
-                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn" disabled title="Not supported on this OLT firmware">'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuEnableBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_enable_onu','Enable ONU'))+'</button>'
+                +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuDisableBtn"'+(hasSshCaps?'':' disabled')+'>'+escapeHtml(mt('olt_disable_onu','Disable ONU'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-primary" id="oltOnuSetupPppoeBtn">'+escapeHtml(mt('olt_setup_pppoe','Setup ONU PPPoE'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-info" id="oltOnuVlanBtn">'+escapeHtml(mt('olt_vlan_setup','ONU VLAN Setup'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-success" id="oltOnuAccessBtn" title="'+escapeHtml(customerId?'Open customer router remote web UI':'Bind a customer to use Access Router')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_access_router','Access Router'))+'</button>'
                 +'<button type="button" class="btn btn-sm btn-outline-secondary" id="oltOnuTempLinkBtn" title="'+escapeHtml(customerId?'Create temporary customer router link':'Bind a customer to use Router Temp Link')+'"'+(customerId?'':' disabled')+'>'+escapeHtml(mt('olt_router_temp_link','Router Temp Link'))+'</button>'
-                +'</div><div class="small text-muted mt-2 text-break" style="word-break:break-word;overflow-wrap:anywhere">'+escapeHtml(mt('olt_unsupported_note','Enable / Disable ONU is not supported on this OLT firmware. Instant Reboot, Reset, and Deregister run via SSH CLI when configured.'))+'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access Router.'))+'</div>')
+                +'</div>'+(customerId?'':'<div class="small text-muted mt-2">'+escapeHtml(mt('olt_access_needs_customer','Bind a customer to this ONU first to use Access Router.'))+'</div>')
                 +'<div id="oltOnuDrawerStatus" class="small mt-3 text-break" style="word-break:break-word;overflow-wrap:anywhere" role="status"></div></div></div>';
             document.body.appendChild(wrap.firstElementChild);
             const drawerEl=document.getElementById('oltOnuDrawer');
             if(window.bootstrap)new window.bootstrap.Offcanvas(drawerEl).show();
             const status=html=>{const el=document.getElementById('oltOnuDrawerStatus');if(el)el.innerHTML=html;};
-            const actionBtns=['#oltOnuInstantRebootBtn','#oltOnuRebootBtn','#oltOnuResetBtn','#oltOnuDeregisterBtn'].map(s=>drawerEl.querySelector(s)).filter(Boolean);
+            const actionBtns=['#oltOnuInstantRebootBtn','#oltOnuRebootBtn','#oltOnuResetBtn','#oltOnuDeregisterBtn','#oltOnuEnableBtn','#oltOnuDisableBtn'].map(s=>drawerEl.querySelector(s)).filter(Boolean);
             const write=async(path,body,opts)=>{
                 const confirm=await oltConfirmModal(opts);
                 if(confirm===null||confirm===false)return;
@@ -2095,6 +2095,8 @@
                     if (caps.scheduled_reboot === true) drawerEl.querySelector('#oltOnuRebootBtn').disabled=false;
                     if (caps.reset_onu === true) drawerEl.querySelector('#oltOnuResetBtn').disabled=false;
                     if (caps.deregister_onu === true) drawerEl.querySelector('#oltOnuDeregisterBtn').disabled=false;
+                    if (caps.enable_onu === true) drawerEl.querySelector('#oltOnuEnableBtn').disabled=false;
+                    if (caps.disable_onu === true) drawerEl.querySelector('#oltOnuDisableBtn').disabled=false;
                 }
                 const row=(label,value)=>'<div class="d-flex justify-content-between align-items-start gap-3 py-1 border-bottom"><span class="text-muted flex-shrink-0">'+escapeHtml(label)+'</span><strong class="text-end text-break" style="word-break:break-word;overflow-wrap:anywhere;min-width:0">'+escapeHtml(value==null||value===''?'—':String(value))+'</strong></div>';
                 const body=document.getElementById('oltOnuDrawerBody');

@@ -104,8 +104,8 @@ function capabilities(device) {
   return {
     instant_reboot: ssh,
     scheduled_reboot: verified,
-    enable_onu: false,
-    disable_onu: false,
+    enable_onu: ssh,
+    disable_onu: ssh,
     reset_onu: ssh,
     deregister_onu: ssh,
     live_uplink_traffic: snmp

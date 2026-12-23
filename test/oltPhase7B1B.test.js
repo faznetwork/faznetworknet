@@ -95,18 +95,20 @@ function makeFakeSshClient({ failCommand = null, hangOnCommand = null, destroyed
   return { FakeClient, sent };
 }
 
-test('capabilities unlock verified V-SOL EPON SSH/SNMP controls and keep enable/disable false', () => {
+test('capabilities unlock verified V-SOL EPON SSH/SNMP controls', () => {
   assert.deepEqual(olt.capabilities(pilot), {
     instant_reboot: true,
     scheduled_reboot: true,
-    enable_onu: false,
-    disable_onu: false,
+    enable_onu: true,
+    disable_onu: true,
     reset_onu: true,
     deregister_onu: true,
     live_uplink_traffic: true
   });
   const noCreds = olt.capabilities({ ...pilot, hasManagementPassword: false, hasSnmpCommunity: false });
   assert.equal(noCreds.instant_reboot, false);
+  assert.equal(noCreds.enable_onu, false);
+  assert.equal(noCreds.disable_onu, false);
   assert.equal(noCreds.reset_onu, false);
   assert.equal(noCreds.deregister_onu, false);
   assert.equal(noCreds.live_uplink_traffic, false);
@@ -165,6 +167,14 @@ test('vsolCli generates exact verified commands for instant reboot, reset, and d
   const f3 = makeFakeSshClient();
   const r3 = await vsolCli.deregisterOnu(device, 'EPON0/1:5', { Client: f3.FakeClient });
   assert.equal(r3.command, 'deregister onu auth onuid 5');
+
+  const f4 = makeFakeSshClient();
+  const r4 = await vsolCli.enableOnu(device, 'EPON0/1:6', { Client: f4.FakeClient });
+  assert.equal(r4.command, 'onu 6 ctc eth all phy_ctrl enable');
+
+  const f5 = makeFakeSshClient();
+  const r5 = await vsolCli.disableOnu(device, 'EPON0/1:6', { Client: f5.FakeClient });
+  assert.equal(r5.command, 'onu 6 ctc eth all phy_ctrl disable');
 });
 
 test('coordinator aborts hanging SSH session once with zero auto-retry', async () => {
@@ -181,7 +191,7 @@ test('coordinator aborts hanging SSH session once with zero auto-retry', async (
   assert.ok(destroyedRef.count >= 1);
 });
 
-test('oltController routes instant vs scheduled reboot, reset, deregister, and blocks enable/disable', async t => {
+test('oltController routes instant vs scheduled reboot, reset, deregister, and enable/disable', async t => {
   t.mock.method(db, 'query', async (sql) => {
     if (sql.includes('FROM network_devices')) return { rows: [{ ...pilot, managementUsername: 'rabbi' }] };
     return { rows: [], rowCount: 1 };
@@ -190,6 +200,8 @@ test('oltController routes instant vs scheduled reboot, reset, deregister, and b
   const webReboot = t.mock.method(vsolWebui, 'rebootOnu', async () => ({ ok: true, mode: 'scheduled' }));
   const cliReset = t.mock.method(vsolCli, 'resetOnu', async () => ({ ok: true }));
   const cliDereg = t.mock.method(vsolCli, 'deregisterOnu', async () => ({ ok: true }));
+  const cliEnable = t.mock.method(vsolCli, 'enableOnu', async () => ({ ok: true, enable: true }));
+  const cliDisable = t.mock.method(vsolCli, 'disableOnu', async () => ({ ok: true, enable: false }));
 
   const outInstant = res();
   await ctl.oltRebootOnu({ ...req, body: { onuId: 'EPON0/1:3', mode: 'instant' } }, outInstant);
@@ -214,7 +226,13 @@ test('oltController routes instant vs scheduled reboot, reset, deregister, and b
 
   const outEnable = res();
   await ctl.oltSetOnuEnabled({ ...req, body: { onuId: 'EPON0/1:3', enable: true } }, outEnable);
-  assert.equal(outEnable.statusCode, 501);
+  assert.equal(outEnable.statusCode, 200);
+  assert.equal(cliEnable.mock.calls.length, 1);
+
+  const outDisable = res();
+  await ctl.oltSetOnuEnabled({ ...req, body: { onuId: 'EPON0/1:3', enable: false } }, outDisable);
+  assert.equal(outDisable.statusCode, 200);
+  assert.equal(cliDisable.mock.calls.length, 1);
 });
 
 test('pollUplinkTraffic computes bps from IF-MIB counters and returns Unavailable on failure', async () => {

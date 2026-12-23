@@ -100,10 +100,38 @@ async function deregisterOnu(device, onuId, opts = {}) {
   };
 }
 
+async function enableOnu(device, onuId, opts = {}) {
+  const res = await runOnuCommand(device, onuId, (index) => `onu ${index} ctc eth all phy_ctrl enable`, opts);
+  return {
+    ok: true,
+    transport: 'ssh_cli',
+    onuId,
+    enable: true,
+    command: res.command,
+    verified: true,
+    message: 'ONU ETH ports enabled via SSH CLI.'
+  };
+}
+
+async function disableOnu(device, onuId, opts = {}) {
+  const res = await runOnuCommand(device, onuId, (index) => `onu ${index} ctc eth all phy_ctrl disable`, opts);
+  return {
+    ok: true,
+    transport: 'ssh_cli',
+    onuId,
+    enable: false,
+    command: res.command,
+    verified: true,
+    message: 'ONU ETH ports disabled via SSH CLI.'
+  };
+}
+
 module.exports = {
   parsePonOnu,
   cliConfig,
   instantRebootOnu,
   resetOnu,
-  deregisterOnu
+  deregisterOnu,
+  enableOnu,
+  disableOnu
 };
