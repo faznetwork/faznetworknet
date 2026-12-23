@@ -5,6 +5,7 @@ const tls = require('node:tls');
 const http = require('node:http');
 const https = require('node:https');
 
+const endpointPolicy = require('./routerEndpointPolicy');
 const DEFAULT_TIMEOUT_MS = 30000;
 
 function inputError(message) {
@@ -12,7 +13,7 @@ function inputError(message) {
 }
 
 function normalizeHost(value) {
-  const host = String(value || '').trim().replace(/^\[|\]$/g, '');
+  const host = String(value || '').trim();
   if (!host || host.length > 253 || /[\s/@?#]/.test(host) || host.includes('://')) {
     throw inputError('Enter an IPv4 address or hostname without a URL or port.');
   }
@@ -28,7 +29,7 @@ function validateConfig(input) {
   const username = String(input.username || '').trim();
   const password = String(input.password ?? '');
   const port = Number(input.api_port ?? input.port);
-  const timeout = Number(input.timeout || DEFAULT_TIMEOUT_MS);
+  const timeout = Number(input.timeout ?? DEFAULT_TIMEOUT_MS);
   if (!String(input.router_name || '').trim()) throw inputError('Router name is required.');
   if (!username || username.length > 160) throw inputError('RouterOS username is required.');
   if (!password || password.length > 1024) throw inputError('RouterOS password is required and must be at most 1024 characters.');
@@ -36,7 +37,7 @@ function validateConfig(input) {
   if (!Number.isInteger(timeout) || timeout < 500 || timeout > DEFAULT_TIMEOUT_MS) throw inputError('Timeout must be between 500 and 30000 ms.');
   const api_type = String(input.api_type || '').trim().toLowerCase();
   if (api_type && !['native_api', 'rest_api'].includes(api_type)) throw inputError('API type must be native_api or rest_api.');
-  return { host, username, password, port, timeout, api_type };
+  return { host, username, password, port, timeout, api_type, use_ssl: endpointPolicy.transport(input.use_ssl,port) };
 }
 
 function classifyError(error) {
@@ -170,12 +171,13 @@ function resolveRouterPassword(router) {
   return '';
 }
 
-function openRawRouterApiSession(router, { timeoutMs = 45000 } = {}) {
-  const host = String(router?.host || '').trim();
+async function openRawRouterApiSession(router, { timeoutMs = 45000 } = {}) {
+  const originalHost = String(router?.host || '').trim();
+  const host = await endpointPolicy.dialHost(originalHost);
   const port = Number(router?.api_port ?? router?.port);
   const username = String(router?.username || '').trim();
   const password = resolveRouterPassword(router);
-  const useSsl = Boolean(router?.use_ssl);
+  const useSsl = endpointPolicy.transport(router?.use_ssl,port);
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !username) {
     return Promise.reject(Object.assign(new Error('Valid router host, API port, and username are required.'), { statusCode: 400, code: 'INVALID_ROUTER_CONFIG' }));
   }
@@ -187,7 +189,7 @@ function openRawRouterApiSession(router, { timeoutMs = 45000 } = {}) {
     let pending = null;
 
     const sock = useSsl
-      ? tls.connect({ host, port, rejectUnauthorized: false, servername: net.isIP(host) ? undefined : host })
+      ? tls.connect({ host, port, rejectUnauthorized: process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED !== "true", servername: net.isIP(originalHost) ? undefined : originalHost })
       : net.createConnection({ host, port });
 
     const connectTimer = setTimeout(() => {
@@ -409,7 +411,7 @@ function nativeRequest(config, secure) {
     }
     const options = { host: config.host, port: config.port };
     socket = secure
-      ? tls.connect({ ...options, rejectUnauthorized: false, servername: net.isIP(config.host) ? undefined : config.host })
+      ? tls.connect({ ...options, rejectUnauthorized: process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED !== "true", servername: config.servername })
       : net.createConnection(options);
     socket.setTimeout(config.timeout, () => finish(Object.assign(new Error('RouterOS request timed out'), { code: 'ETIMEDOUT' })));
     socket.once('error', error => finish(error));
@@ -453,7 +455,7 @@ function requestRest(config, protocol, path = '/rest/system/resource') {
       method: 'GET',
       headers,
       timeout: config.timeout,
-      ...(protocol === 'https:' ? { rejectUnauthorized: false, servername: config.host } : {})
+      ...(protocol === 'https:' ? { rejectUnauthorized: process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED !== "true", servername: config.servername } : {})
     }, response => {
       let data = '';
       response.setEncoding('utf8');
@@ -502,6 +504,7 @@ async function testNativeWithApplicationClient(config, timeout) {
       port: config.port,
       user: config.username,
       password: config.password,
+      use_ssl: config.use_ssl, servername:config.servername,
       timeout
     }, { handshakeTimeoutMs: timeout, operationTimeoutMs: timeout });
     return {
@@ -515,7 +518,7 @@ async function testNativeWithApplicationClient(config, timeout) {
       host: config.host,
       api_port: config.port,
       api_type: 'native_api',
-      use_ssl: false
+      use_ssl: config.use_ssl
     };
   } finally {
     // A verification runtime is deliberately short lived and independent from
@@ -547,6 +550,9 @@ function normalizedConnectionError(error, protocol) {
 
 async function testConnection(input) {
   const config = validateConfig(input);
+  const originalHost = config.host;
+  config.host = await endpointPolicy.dialHost(originalHost);
+  config.servername = net.isIP(originalHost) ? undefined : originalHost;
   const attempts = [];
   const started=Date.now();
   const deadline=started+config.timeout;
@@ -560,7 +566,7 @@ async function testConnection(input) {
     const nativeTimeout=Math.min(remaining(),config.api_type==='native_api'?config.timeout:3500);
     try{
       const result=await testNativeWithApplicationClient(config,nativeTimeout);
-      return result;
+      return {...result,host:originalHost};
     }catch(error){
       if(config.api_type==='native_api')throw normalizedConnectionError(error,'Native API (application client)');
       attempts.push({protocol:'Native API (application client)',error});
@@ -568,12 +574,12 @@ async function testConnection(input) {
   }
 
   if(!nativePreferred||remaining()>0){
-    for(const protocol of ['https:','http:']){
+    for(const protocol of (input.use_ssl == null ? ['https:','http:'] : config.use_ssl ? ['https:'] : ['http:'])){
       const timeout=Math.min(remaining(),700);
       if(timeout<=0)break;
       try{
         const result=await testRest({...config,timeout},protocol);
-        return {...result,host:config.host,api_port:config.port};
+        return {...result,host:originalHost,api_port:config.port};
       }catch(error){
         attempts.push({protocol:protocol==='https:'?'HTTPS REST':'HTTP REST',error});
       }
@@ -584,13 +590,13 @@ async function testConnection(input) {
   // specify native_api/rest_api and the application client was not the selected
   // protocol. Every probe shares one overall deadline.
   if(!nativePreferred&&config.api_type!=='rest_api'){
-    for(const secure of [true,false]){
+    for(const secure of (input.use_ssl == null ? [true,false] : [config.use_ssl])){
       const timeout=Math.min(remaining(),1700);
       if(timeout<=0)break;
       const protocol=secure?'Native API over TLS':'Native API';
       try{
         const result=await nativeRequest({...config,timeout},secure);
-        return {...result,host:config.host,api_port:config.port,use_ssl:secure};
+        return {...result,host:originalHost,api_port:config.port,use_ssl:secure};
       }catch(error){attempts.push({protocol,error});}
     }
   }

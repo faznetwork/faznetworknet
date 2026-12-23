@@ -5,6 +5,27 @@ const tenantContext = require('./tenantContext');
 const mikrotikService = require('./mikrotikService');
 const topologyMapService = require('./routerTopologyMapService');
 
+// Bound simultaneous VPN reads across requests as well as within a single page.
+let runningReads = 0;
+const waiters = [];
+async function limitedRead(read) {
+  if (runningReads >= 4) {
+    if (waiters.length >= 32) throw Object.assign(new Error('Telemetry busy'),{statusCode:503});
+    await new Promise(resolve => waiters.push(resolve));
+  } else runningReads++;
+  try { return await read(); }
+  finally {
+    if (waiters.length) waiters.shift()();
+    else runningReads--;
+  }
+}
+
+function freshness(value, offline = false) {
+  const cachedAt = value || null;
+  const at = Date.parse(cachedAt);
+  return {cachedAt,lastSuccessfulSync:cachedAt,stale:offline || !Number.isFinite(at) || Date.now()-at > 300000};
+}
+
 const TELEMETRY_TTL_MS = 15 * 1000;
 const telemetryMemoryCache = new Map(); // key: `${tenantId}:${routerId}` -> { at, telemetry }
 const NOC_TELEMETRY_TTL_MS = 4500;
@@ -209,7 +230,7 @@ async function resolveTenantRouter(tenantId, routerId = null) {
     throw Object.assign(new Error('A positive integer router ID is required.'), { statusCode: 400, code: 'INVALID_ROUTER_ID' });
   }
   const sql = parsedId
-    ? `SELECT id, tenant_id, router_name, host, api_type, api_port, username, password_encrypted, use_ssl, timeout_ms,
+    ? `SELECT id, tenant_id, router_name, host, vpn_client_id, api_type, api_port, username, password_encrypted, use_ssl, timeout_ms,
               is_active, status, last_synced, board_model, ros_version, cpu_load, identity,
               COALESCE(to_jsonb(router_devices)->'resource_cache_json', '{}'::jsonb) AS resource_cache_json,
               (to_jsonb(router_devices)->>'resource_cached_at')::timestamptz AS resource_cached_at,
@@ -218,7 +239,7 @@ async function resolveTenantRouter(tenantId, routerId = null) {
        FROM router_devices
        WHERE id=$1 AND tenant_id=$2
        LIMIT 1`
-    : `SELECT id, tenant_id, router_name, host, api_type, api_port, username, password_encrypted, use_ssl, timeout_ms,
+    : `SELECT id, tenant_id, router_name, host, vpn_client_id, api_type, api_port, username, password_encrypted, use_ssl, timeout_ms,
               is_active, status, last_synced, board_model, ros_version, cpu_load, identity,
               COALESCE(to_jsonb(router_devices)->'resource_cache_json', '{}'::jsonb) AS resource_cache_json,
               (to_jsonb(router_devices)->>'resource_cached_at')::timestamptz AS resource_cached_at,
@@ -236,6 +257,7 @@ async function resolveTenantRouter(tenantId, routerId = null) {
       { statusCode: 404, code: 'ROUTER_NOT_FOUND' }
     );
   }
+  await require('./routerEndpointPolicy').verifySaved(router,tid,db);
   return router;
 }
 
@@ -321,13 +343,13 @@ async function persistResourceCache(tenantId, routerId, resources) {
       [JSON.stringify(resources), routerId, tenantId]
     );
   } catch (err) {
-    console.warn('[Router Cache] Could not persist resource cache:', err?.message || err);
+    throw Object.assign(new Error('Resource cache update failed.'), {statusCode:503});
   }
 }
 
 async function persistTelemetryCache(tenantId, routerId, telemetry) {
   try {
-    const cpu = Number.isFinite(Number(telemetry?.cpuLoad)) ? Math.max(0, Math.min(100, Math.round(Number(telemetry.cpuLoad)))) : null;
+    const cpu = telemetry?.cpuLoad != null && Number.isFinite(Number(telemetry?.cpuLoad)) ? Math.max(0, Math.min(100, Math.round(Number(telemetry.cpuLoad)))) : null;
     await db.query(
       `UPDATE router_devices
        SET telemetry_json=$1::jsonb, telemetry_cached_at=NOW(), status='online', last_synced=NOW(),
@@ -348,7 +370,7 @@ async function persistTelemetryCache(tenantId, routerId, telemetry) {
       ]
     );
   } catch (err) {
-    console.warn('[Router Cache] Could not persist telemetry cache:', err?.message || err);
+    throw Object.assign(new Error('Telemetry cache update failed.'), {statusCode:503});
   }
 }
 
@@ -365,14 +387,13 @@ async function getCachedResources({ tenantId, routerId = null, refresh = false }
       topology: topologyMapService.buildTopologyMap(annotated),
       cached: true,
       offline: false,
-      cachedAt: router.resource_cached_at || existing.syncedAt || null
+      ...freshness(router.resource_cached_at || existing.syncedAt)
     };
   }
 
   try {
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
-    const live = await runtime.collectManageableResources({ operationTimeoutMs: 25000, handshakeTimeoutMs: 12000 });
-    await persistResourceCache(router.tenant_id, router.id, live);
+    const live = await limitedRead(() => runtime.collectManageableResources({ operationTimeoutMs: 25000, handshakeTimeoutMs: 12000 }));
     const annotated = annotateFirewallRules(live, router);
     return {
       router: sanitizeRouterSummary({ ...router, status: 'online' }),
@@ -380,7 +401,7 @@ async function getCachedResources({ tenantId, routerId = null, refresh = false }
       topology: topologyMapService.buildTopologyMap(annotated),
       cached: false,
       offline: false,
-      cachedAt: live.syncedAt
+      ...freshness(live.syncedAt)
     };
   } catch (error) {
     const annotated = annotateFirewallRules(existing, router);
@@ -390,7 +411,7 @@ async function getCachedResources({ tenantId, routerId = null, refresh = false }
       topology: topologyMapService.buildTopologyMap(annotated),
       cached: true,
       offline: true,
-      cachedAt: router.resource_cached_at || existing.syncedAt || null,
+      ...freshness(router.resource_cached_at || existing.syncedAt,true),
       warning: error?.message || 'Router is unreachable; showing last cached resources.'
     };
   }
@@ -408,15 +429,15 @@ async function syncAndCacheResources({ tenantId, routerId }) {
     topology: topologyMapService.buildTopologyMap(annotated),
     cached: false,
     offline: false,
-    cachedAt: live.syncedAt
+    ...freshness(live.syncedAt)
   };
 }
 
-async function getLiveTelemetry({ tenantId, routerId, force = false } = {}) {
+async function getLiveTelemetry({ tenantId, routerId, force = false, persist = false } = {}) {
   const router = await resolveTenantRouter(tenantId, routerId);
   const cacheKey = `${router.tenant_id}:${router.id}`;
   const mem = telemetryMemoryCache.get(cacheKey);
-  if (!force && mem && Date.now() - mem.at < TELEMETRY_TTL_MS) {
+  if (!force && !persist && mem && Date.now() - mem.at < TELEMETRY_TTL_MS) {
     return {
       router: sanitizeRouterSummary(router),
       telemetry: mem.telemetry,
@@ -427,9 +448,9 @@ async function getLiveTelemetry({ tenantId, routerId, force = false } = {}) {
   }
   try {
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
-    const telemetry = await runtime.getLiveTelemetrySnapshot({ operationTimeoutMs: 15000, handshakeTimeoutMs: 10000 });
+    const telemetry = await limitedRead(() => runtime.getLiveTelemetrySnapshot({ operationTimeoutMs: 15000, handshakeTimeoutMs: 10000 }));
     telemetryMemoryCache.set(cacheKey, { at: Date.now(), telemetry });
-    await persistTelemetryCache(router.tenant_id, router.id, telemetry);
+    if (persist) await persistTelemetryCache(router.tenant_id, router.id, telemetry);
     return {
       router: sanitizeRouterSummary({
         ...router,
@@ -445,6 +466,7 @@ async function getLiveTelemetry({ tenantId, routerId, force = false } = {}) {
       cachedAt: telemetry.checkedAt
     };
   } catch (error) {
+    if (persist) throw error;
     const fallback = router.telemetry_json && Object.keys(router.telemetry_json).length ? router.telemetry_json : null;
     return {
       router: sanitizeRouterSummary({ ...router, status: 'offline' }),
@@ -488,17 +510,16 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
     const shared = await nocTelemetryInFlight.get(cacheKey);
     return { ...shared, cached: true };
   }
-  const task = (async () => {
+  const task = limitedRead(async () => {
     try {
       const runtime = await mikrotikService.runtimePool.getRuntime(router);
       const snapshot = await runtime.getLiveTelemetrySnapshot({ operationTimeoutMs: 12000, handshakeTimeoutMs: 8000 });
       const traffic = typeof runtime.getInterfaceTraffic === 'function'
         ? await runtime.getInterfaceTraffic(selectedIface, { operationTimeoutMs: 8000, handshakeTimeoutMs: 6000 }).catch(() => null)
         : null;
-      let rxBps = Number(traffic?.rxBitsPerSecond ?? traffic?.rxBps ?? traffic?.['rx-bits-per-second'] ?? 0);
-      let txBps = Number(traffic?.txBitsPerSecond ?? traffic?.txBps ?? traffic?.['tx-bits-per-second'] ?? 0);
-      if (!Number.isFinite(rxBps) || rxBps < 0) rxBps = 0;
-      if (!Number.isFinite(txBps) || txBps < 0) txBps = 0;
+      const rate = v => v != null && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+      let rxBps = rate(traffic?.rxBitsPerSecond ?? traffic?.rxBps ?? traffic?.['rx-bits-per-second']);
+      let txBps = rate(traffic?.txBitsPerSecond ?? traffic?.txBps ?? traffic?.['tx-bits-per-second']);
 
       // Safe read-only delta fallback using /interface/print rx-byte/tx-byte counters if monitor-traffic returned 0/null.
       let liveInterfaces = interfaces;
@@ -544,22 +565,22 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
       }
 
       const telemetry = {
-        cpu_load: snapshot.cpuLoad ?? 0,
-        memory_used_mb: snapshot.usedMemoryMb ?? 0,
-        memory_total_mb: snapshot.totalMemoryMb ?? 0,
-        memory_percent: snapshot.memoryUsagePercent ?? 0,
+        cpu_load: snapshot.cpuLoad ?? null,
+        memory_used_mb: snapshot.usedMemoryMb ?? null,
+        memory_total_mb: snapshot.totalMemoryMb ?? null,
+        memory_percent: snapshot.memoryUsagePercent ?? null,
         uptime: snapshot.uptime || '—',
         board_name: snapshot.boardName || router.board_model || '—',
         version: snapshot.version || router.ros_version || '—',
         identity: snapshot.identity || router.identity || router.router_name,
-        pppoe_active: snapshot.activePppoeSessions ?? 0,
-        hotspot_active: snapshot.activeHotspotSessions ?? 0,
+        pppoe_active: snapshot.activePppoeSessions ?? null,
+        hotspot_active: snapshot.activeHotspotSessions ?? null,
         interfaces: liveInterfaces,
         selected_iface: selectedIface,
         rx_bps: rxBps,
         tx_bps: txBps,
-        rx_mbps: Number((rxBps / 1e6).toFixed(2)),
-        tx_mbps: Number((txBps / 1e6).toFixed(2)),
+        rx_mbps: rxBps == null ? null : Number((rxBps / 1e6).toFixed(2)),
+        tx_mbps: txBps == null ? null : Number((txBps / 1e6).toFixed(2)),
         checked_at: snapshot.checkedAt || new Date().toISOString()
       };
       const payload = {
@@ -590,24 +611,22 @@ async function getLiveNocTelemetry({ tenantId, routerId, iface = '', force = fal
           board_name: router.board_model || fallback.boardName || '—',
           version: router.ros_version || fallback.version || '—',
           identity: router.identity || router.router_name,
-          pppoe_active: fallback.activePppoeSessions ?? 0,
-          hotspot_active: fallback.activeHotspotSessions ?? 0,
+          pppoe_active: fallback.activePppoeSessions ?? null,
+          hotspot_active: fallback.activeHotspotSessions ?? null,
           interfaces,
           selected_iface: selectedIface,
-          rx_bps: 0,
-          tx_bps: 0,
-          rx_mbps: 0,
-          tx_mbps: 0,
+          rx_bps: null,
+          tx_bps: null,
+          rx_mbps: null,
+          tx_mbps: null,
           checked_at: router.telemetry_cached_at || fallback.checkedAt || null
         },
         cached: true,
         offline: true,
         warning: error?.message || 'Router unreachable.'
       };
-    } finally {
-      nocTelemetryInFlight.delete(cacheKey);
     }
-  })();
+  }).finally(() => nocTelemetryInFlight.delete(cacheKey));
   nocTelemetryInFlight.set(cacheKey, task);
   return task;
 }

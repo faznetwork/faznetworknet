@@ -508,14 +508,14 @@ async function listBackupsForRouter(routerId, { limit = 30, query = db.query.bin
   return res.rows || [];
 }
 
-async function getDecryptedBackup(backupId, { query = db.query.bind(db), tenantId } = {}) {
+async function getDecryptedBackup(backupId, { query = db.query.bind(db), tenantId, routerId = null } = {}) {
   const tid = requireTenantId(tenantId);
   const res = await query(
     `SELECT id, router_device_id, router_name, backup_type, format, size_bytes, sha256_hash,
             encrypted_content, status, created_at
        FROM router_config_backups
-      WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
-    [backupId, tid]
+      WHERE id = $1 AND tenant_id = $2 AND ($3::bigint IS NULL OR router_device_id = $3) LIMIT 1`,
+    [backupId, tid, routerId]
   );
   const row = res.rows?.[0];
   if (!row) return null;

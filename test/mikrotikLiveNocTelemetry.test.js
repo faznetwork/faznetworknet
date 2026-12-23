@@ -167,8 +167,8 @@ test('GET /api/devices/:id/live-telemetry returns graceful offline fallback when
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
     assert.equal(res.body.offline, true);
-    assert.equal(res.body.telemetry.rx_mbps, 0);
-    assert.equal(res.body.telemetry.tx_mbps, 0);
+    assert.equal(res.body.telemetry.rx_mbps, null);
+    assert.equal(res.body.telemetry.tx_mbps, null);
     assert.equal(res.body.telemetry.cpu_load, 9);
   } finally {
     db.query = origQuery;

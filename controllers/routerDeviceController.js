@@ -1,4 +1,5 @@
 'use strict';
+const policy = require('../services/routerEndpointPolicy');
 const crypto = require('node:crypto');
 const db = require('../db');
 const credentials = require('../services/deviceCredentials');
@@ -20,7 +21,7 @@ function connectionFingerprint(input) {
     clean(input.username, 160),
     String(input.password ?? ''),
     clean(input.api_type, 20),
-    Math.min(Number(input.timeout) || 5000, 5000)
+    policy.timeout(input.timeout), input.routerId ?? null, input.use_ssl, input.vpnClientId ?? null
   ];
   return crypto.createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
@@ -33,7 +34,7 @@ function issueConnectionVerification(input, handshake, tenantId) {
   const token = crypto.randomBytes(32).toString('base64url');
   // P2-24: bind the token to the issuing tenant. A token issued in one
   // workspace must never authorize a device save in another.
-  const tid = Number(tenantId || require('../services/tenantContext').getCurrentTenantId());
+  const tid = Number(tenantId);
   if (!Number.isSafeInteger(tid) || tid < 1) throw Object.assign(new Error('tenant_id is required.'), { statusCode: 400 });
   connectionVerifications.set(token, {
     fingerprint: connectionFingerprint(input),
@@ -52,7 +53,7 @@ function consumeConnectionVerification(input, tokenValue, tenantId) {
   if (!token) return null;
   const verification = connectionVerifications.get(token);
   connectionVerifications.delete(token);
-  const tid = Number(tenantId || require('../services/tenantContext').getCurrentTenantId());
+  const tid = Number(tenantId);
   if (!verification || verification.expiresAt <= Date.now() ||
       verification.fingerprint !== connectionFingerprint(input) ||
       !Number.isSafeInteger(tid) || tid < 1 ||
@@ -125,12 +126,13 @@ function inputFrom(body) {
   const apiType = requestedApiType || ([80, 443].includes(port) ? '' : 'native_api');
   return {
     router_name: clean(body.router_name, 120),
-    host: clean(body.host, 253),
+    host: String(body.host ?? '').trim(),
     api_port: body.api_port ?? body.port,
-    username: clean(body.username, 160),
+    username: String(body.username ?? '').trim(),
     password: String(body.password ?? ''),
     api_type: apiType,
-    timeout: body.timeout
+    timeout: policy.timeout(body.timeout),
+    use_ssl: policy.transport(body.use_ssl ?? (port === 443 && apiType !== 'native_api' ? true : undefined),port)
   };
 }
 function assertValidInput(input) {
@@ -179,12 +181,53 @@ async function invalidateAfterSave(routerId, replaceRecord) {
   }
 }
 
+async function prepareConnection(req, id = null) {
+  const body = req.body || {};
+  const tenantId = policy.tenant(req);
+  let existing;
+  if (id) {
+    const result = await db.query(
+      "SELECT id,router_name,host,api_type,api_port,username,password_encrypted,use_ssl,timeout_ms,is_active,vpn_client_id,updated_at::text AS revision " +
+      "FROM router_devices WHERE id=$1 AND tenant_id=$2 LIMIT 2", [id,tenantId]);
+    existing = result.rows[0];
+    if (!existing) policy.invalid('Router not found.',404);
+    if (existing.api_type !== 'native_api' || (body.api_type && body.api_type !== existing.api_type))
+      policy.invalid('Only native API routers support Edit.',409);
+  }
+  const input = inputFrom(existing ? {
+    ...existing, ...body, api_type:existing.api_type, api_port:body.api_port ?? body.port ?? existing.api_port,
+    timeout:body.timeout ?? existing.timeout_ms ?? 30000,
+    use_ssl:body.use_ssl ?? (Number(body.api_port ?? body.port ?? existing.api_port) === Number(existing.api_port)
+      ? existing.use_ssl : undefined)
+  } : body);
+  input.routerId = id;
+  input.vpnClientId = await policy.binding(input.host,tenantId,db);
+  const preserve = Boolean(existing && !input.password);
+  if (preserve) {
+    if (!policy.sameEndpoint(existing,input) || String(existing.vpn_client_id ?? '') !== String(input.vpnClientId ?? ''))
+      policy.invalid('Enter a new password when changing the connection endpoint.');
+    input.password = credentials.decrypt(existing.password_encrypted);
+  }
+  assertValidInput(input);
+  return {input, existing, preserve, tenantId};
+}
+
+async function verifyBinding(client, input, tenantId) {
+  if (await policy.binding(input.host,tenantId,client,true) !== input.vpnClientId)
+    policy.invalid('VPN assignment changed. Retest the connection.',409);
+}
+
+async function saveRemote(client,tenantId,row,body) {
+  if (!('public_access_host' in body || 'temp_forward_port_range' in body)) return;
+  const {updateRouterPublicSettings} = require('../services/routerRemoteService');
+  await updateRouterPublicSettings(client.query.bind(client),tenantId,row.id,body);
+}
+
 exports.testConnection = async (req, res) => {
   try {
-    const input = inputFrom(req.body || {});
-    assertValidInput(input);
+    const {input,tenantId} = await prepareConnection(req,req.body?.router_id == null ? null : positiveId(req.body.router_id));
     const result = await routerDeviceService.testConnection(input);
-    const verificationToken = issueConnectionVerification(input, result, req.tenantId);
+    const verificationToken = issueConnectionVerification(input, result, tenantId);
     return res.set('Cache-Control', 'no-store').json({ success: true, status: 'online', ...result, verification_token: verificationToken, message: 'RouterOS handshake successful.' });
   } catch (error) {
     return connectionTestError(res, error);
@@ -197,20 +240,22 @@ exports.testSavedDevice = async (req, res) => {
     const id = positiveId(req.params.id);
     routerId = id;
     const result = await db.query(
-      "SELECT id,router_name,host,api_type,api_port,username,password_encrypted,timeout_ms FROM router_devices WHERE id=$1 LIMIT 2",
-      [id]
+      "SELECT id,router_name,host,api_type,api_port,username,password_encrypted,use_ssl,vpn_client_id,timeout_ms FROM router_devices WHERE id=$1 AND tenant_id=$2 LIMIT 2",
+      [id,policy.tenant(req)]
     );
     if ((result.rows || []).length !== 1) {
       throw Object.assign(new Error('Saved router was not found.'), { statusCode: 404, errorCode: 'ROUTER_NOT_FOUND' });
     }
     const router = result.rows[0];
+    await policy.verifySaved(router,policy.tenant(req),db);
     const handshake = await routerDeviceService.testConnection({
       router_name: router.router_name,
       host: router.host,
       api_port: router.api_port,
       username: router.username,
       password: credentials.decrypt(router.password_encrypted),
-      timeout: 30000,
+      ...(router.timeout_ms == null ? { timeout: 30000 } : { timeout: policy.timeout(router.timeout_ms) }),
+      use_ssl: policy.transport(router.use_ssl,router.api_port),
       api_type: router.api_type
     });
     await db.query("UPDATE router_devices SET status='online',last_synced=NOW(),updated_at=NOW() WHERE id=$1", [id])
@@ -220,7 +265,7 @@ exports.testSavedDevice = async (req, res) => {
       ...handshake, message: 'RouterOS handshake successful.'
     });
   } catch (error) {
-    if (routerId && error?.errorCode !== 'ROUTER_NOT_FOUND' && error?.errorCode !== 'INVALID_ROUTER_ID') {
+    if (routerId && error?.statusCode !== 403 && error?.errorCode !== 'ROUTER_NOT_FOUND' && error?.errorCode !== 'INVALID_ROUTER_ID') {
       const status = error?.routerStatus === 'auth_failed' || error?.errorCode === 'INVALID_CREDENTIALS' ? 'auth_failed' : 'offline';
       await db.query("UPDATE router_devices SET status=$1,updated_at=NOW() WHERE id=$2", [status, routerId])
         .catch(updateError => console.warn('[Router Device API] Could not persist failed connection check', { routerId, message: updateError?.message || String(updateError) }));
@@ -257,27 +302,27 @@ exports.listDevices = async (_req, res) => {
 exports.addDevice = async (req, res) => {
   try {
     const quota = await require('../services/tenantQuotaService').checkTenantQuota('routers', {
-      tenantId: req.tenantId
+      tenantId: policy.tenant(req)
     });
     if (!quota.allowed) {
       return res.status(403).json({ success: false, code: quota.code, message: quota.message });
     }
-    const input = inputFrom(req.body || {});
-    assertValidInput(input);
-    const handshake = consumeConnectionVerification(input, req.body?.verification_token, req.tenantId) || await routerDeviceService.testConnection(input);
+    const {input,tenantId} = await prepareConnection(req);
+    const handshake = consumeConnectionVerification(input, req.body?.verification_token, tenantId) || await routerDeviceService.testConnection(input);
     const encryptedPassword = credentials.encrypt(input.password);
     const apiType = handshake.api_type;
-    const ssl = Boolean(handshake.use_ssl);
-    const timeout = Number(input.timeout || 5000);
+    const ssl = handshake.api_type === 'native_api' ? input.use_ssl : Boolean(handshake.use_ssl);
+    const timeout = input.timeout;
 
     const saved = await db.withTransaction(async client => {
+      await verifyBinding(client,input,tenantId);
       const duplicate = await client.query(
         "SELECT id,is_active FROM router_devices " +
         "WHERE lower(router_name)=lower($1) OR (lower(host)=lower($2) AND api_type=$3) " +
         "ORDER BY id FOR UPDATE",
         [input.router_name, handshake.host, apiType]
       );
-      if (duplicate.rowCount > 1 || (duplicate.rowCount === 1 && duplicate.rows[0].is_active)) {
+      if (duplicate.rowCount > 0) {
         throw Object.assign(
           new Error('A router with this name or host already exists. Use Edit for an existing router.'),
           { statusCode: 409, errorCode: 'ROUTER_DUPLICATE' }
@@ -289,26 +334,17 @@ exports.addDevice = async (req, res) => {
         input.username, encryptedPassword, ssl, timeout,
         handshake.board_model, handshake.ros_version, handshake.cpu_load, handshake.identity
       ];
-      const routerResult = duplicate.rowCount === 1
-        ? await client.query(
-            "UPDATE router_devices SET router_name=$1,host=$2,api_type=$3,api_port=$4," +
-            "username=$5,password_encrypted=$6,use_ssl=$7,timeout_ms=$8,status='online'," +
-            "last_synced=NOW(),board_model=$9,ros_version=$10,cpu_load=$11,identity=$12," +
-            "is_active=FALSE,updated_at=NOW() WHERE id=$13 " +
-            "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
-            "last_synced,board_model,ros_version,cpu_load,identity,is_active,created_at",
-            [...values, duplicate.rows[0].id]
-          )
-        : await client.query(
+      const routerResult = await client.query(
             "INSERT INTO router_devices " +
-            "(router_name,host,api_type,api_port,username,password_encrypted,use_ssl,timeout_ms,status,last_synced,board_model,ros_version,cpu_load,identity,is_active) " +
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'online',NOW(),$9,$10,$11,$12,FALSE) " +
+            "(router_name,host,api_type,api_port,username,password_encrypted,use_ssl,timeout_ms,status,last_synced,board_model,ros_version,cpu_load,identity,is_active,vpn_client_id) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'online',NOW(),$9,$10,$11,$12,FALSE,$13) " +
             "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
             "last_synced,board_model,ros_version,cpu_load,identity,is_active,created_at",
-            values
+            [...values,input.vpnClientId]
           );
 
       const savedRouter = routerResult.rows[0];
+      await saveRemote(client,tenantId,savedRouter,req.body);
       const managementIp = isIPv4(handshake.host) ? handshake.host : null;
       const notes = 'RouterOS identity: ' + String(handshake.identity || input.router_name).slice(0, 240);
       const inventory = await client.query(
@@ -338,20 +374,9 @@ exports.addDevice = async (req, res) => {
       return {
         router: savedRouter,
         inventory_id: inventoryResult.rows[0]?.id || null,
-        reused_router_id: duplicate.rowCount === 1
       };
     });
 
-    const invalidated = saved.reused_router_id
-      ? await invalidateAfterSave(saved.router.id, null)
-      : true;
-    if (!invalidated) {
-      return res.status(503).json({
-        success: false, saved: true, reconnect: 'failed',
-        router: saved.router, inventory_id: saved.inventory_id,
-        message: 'Router details were saved, but the previous runtime could not be closed. Do not retry Add; inspect the service logs.'
-      });
-    }
     return res.status(201).json({
       success: true, router: saved.router, inventory_id: saved.inventory_id,
       message: 'MikroTik router saved after a successful handshake.'
@@ -365,10 +390,10 @@ exports.activateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const activated = await db.withTransaction(async client => {
-      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      const lockTid = policy.tenant(req);
       await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const target = await client.query(
-        "SELECT id,api_type FROM router_devices WHERE id=$1 FOR UPDATE",
+        "SELECT id,api_type,host,vpn_client_id FROM router_devices WHERE id=$1 FOR UPDATE",
         [id]
       );
       if ((target.rows || []).length !== 1) {
@@ -381,6 +406,7 @@ exports.activateDevice = async (req, res) => {
           statusCode: 409, errorCode: 'UNSUPPORTED_ROUTER_API_TYPE'
         });
       }
+      await policy.verifySaved(target.rows[0],lockTid,client);
       const previous = await client.query(
         "SELECT id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' AND id<>$1 FOR UPDATE",
         [id]
@@ -423,7 +449,7 @@ exports.deactivateDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const result = await db.withTransaction(async client => {
-      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      const lockTid = policy.tenant(req);
       await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const updated = await client.query(
         "UPDATE router_devices SET is_active=FALSE,updated_at=NOW() " +
@@ -463,7 +489,7 @@ exports.deleteDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const deleted = await db.withTransaction(async client => {
-      const lockTid = Number(req.tenantId || req.tenant?.id || require('../services/tenantContext').getCurrentTenantId());
+      const lockTid = policy.tenant(req);
       await client.query("SELECT pg_advisory_xact_lock(71420531, $1)", [lockTid]);
       const target = await client.query(
         "SELECT id,is_active FROM router_devices WHERE id=$1 FOR UPDATE",
@@ -512,53 +538,27 @@ exports.updateDevice = async (req, res) => {
   let persisted = false;
   try {
     const id = positiveId(req.params.id);
-    const existingResult = await db.query(
-      "SELECT id,router_name,host,api_type,api_port,username,password_encrypted,use_ssl,timeout_ms,is_active " +
-      "FROM router_devices WHERE id=$1 LIMIT 2",
-      [id]
-    );
-    if ((existingResult.rows || []).length !== 1) {
-      throw Object.assign(new Error('Active router was not found uniquely.'), {
-        statusCode: 404, errorCode: 'ROUTER_NOT_FOUND'
-      });
-    }
-    const existing = existingResult.rows[0];
-    if (existing.api_type !== 'native_api') {
-      throw Object.assign(new Error('This Edit endpoint currently supports native API routers only.'), {
-        statusCode: 409, errorCode: 'UNSUPPORTED_ROUTER_API_TYPE'
-      });
-    }
-
+    if (req.body?.router_id != null && positiveId(req.body.router_id) !== id) policy.invalid('Router ID mismatch.',409);
+    const {input,existing,preserve,tenantId} = await prepareConnection(req,id);
     const body = req.body || {};
-    const input = {
-      router_name: clean(body.router_name ?? existing.router_name, 120),
-      host: clean(body.host ?? existing.host, 253),
-      api_port: body.api_port ?? body.port ?? existing.api_port,
-      username: clean(body.username ?? existing.username, 160),
-      password: String(body.password || '') || credentials.decrypt(existing.password_encrypted),
-      timeout: body.timeout ?? Math.min(Number(existing.timeout_ms) || 5000, 5000),
-      // Editing is native API only; retain the saved protocol when the modal
-      // client omits api_type so verification fingerprints remain consistent.
-      api_type: clean(body.api_type || existing.api_type, 20)
-    };
-    assertValidInput(input);
-    const handshake = consumeConnectionVerification(input, body.verification_token, req.tenantId) || await routerDeviceService.testConnection(input);
+    const handshake = consumeConnectionVerification(input, body.verification_token, tenantId) || await routerDeviceService.testConnection(input);
     if (handshake.api_type !== 'native_api') {
       throw Object.assign(new Error('The selected endpoint did not negotiate a native RouterOS API connection.'), {
         statusCode: 409, errorCode: 'UNSUPPORTED_ROUTER_API_TYPE'
       });
     }
 
-    const encryptedPassword = credentials.encrypt(input.password);
-    const ssl = Boolean(handshake.use_ssl);
-    const timeout = Number(input.timeout || existing.timeout_ms || 5000);
+    const encryptedPassword = preserve ? existing.password_encrypted : credentials.encrypt(input.password);
+    const ssl = handshake.api_type === 'native_api' ? input.use_ssl : Boolean(handshake.use_ssl);
+    const timeout = input.timeout;
     const saved = await db.withTransaction(async client => {
+      await verifyBinding(client,input,tenantId);
       const locked = await client.query(
-        "SELECT id,router_name,host,api_type,api_port FROM router_devices " +
+        "SELECT id,router_name,host,api_type,api_port,updated_at::text AS revision FROM router_devices " +
         "WHERE id=$1 FOR UPDATE",
         [id]
       );
-      if ((locked.rows || []).length !== 1) {
+      if ((locked.rows || []).length !== 1 || locked.rows[0].revision !== existing.revision) {
         throw Object.assign(new Error('Router was removed or deactivated while the update was being verified.'), {
           statusCode: 409, errorCode: 'ROUTER_CHANGED_DURING_UPDATE'
         });
@@ -578,14 +578,14 @@ exports.updateDevice = async (req, res) => {
       const update = await client.query(
         "UPDATE router_devices SET router_name=$1,host=$2,api_type='native_api',api_port=$3," +
         "username=$4,password_encrypted=$5,use_ssl=$6,timeout_ms=$7,status='online'," +
-        "last_synced=NOW(),board_model=$8,ros_version=$9,cpu_load=$10,identity=$11,updated_at=NOW() " +
+        "last_synced=NOW(),board_model=$8,ros_version=$9,cpu_load=$10,identity=$11,vpn_client_id=$13,updated_at=NOW() " +
         "WHERE id=$12 " +
         "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
         "last_synced,board_model,ros_version,cpu_load,identity,is_active,created_at",
         [
           input.router_name, handshake.host, Number(handshake.api_port), input.username,
           encryptedPassword, ssl, timeout, handshake.board_model || null,
-          handshake.ros_version || null, handshake.cpu_load, handshake.identity || null, id
+          handshake.ros_version || null, handshake.cpu_load, handshake.identity || null, id,input.vpnClientId
         ]
       );
       if ((update.rows || []).length !== 1) {
@@ -593,6 +593,7 @@ exports.updateDevice = async (req, res) => {
           statusCode: 409, errorCode: 'ROUTER_UPDATE_CONFLICT'
         });
       }
+      await saveRemote(client,tenantId,update.rows[0],body);
       const inventory = await synchronizeExistingInventory(client, existing, handshake, input.router_name);
       return { router: update.rows[0], ...inventory };
     });
@@ -634,7 +635,7 @@ exports.discoverSavedDevice = async (req, res) => {
   try {
     const id = positiveId(req.params.id);
     const result = await db.query(
-      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model
+      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model, vpn_client_id
        FROM router_devices WHERE id = $1 LIMIT 1`,
       [id]
     );
@@ -642,6 +643,7 @@ exports.discoverSavedDevice = async (req, res) => {
     if (!router) {
       return res.status(404).json({ success: false, message: 'Saved MikroTik router not found.' });
     }
+    await policy.verifySaved(router,policy.tenant(req),db);
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
     const discoveryService = require('../services/mikrotikDiscoveryService');
     const discovery = await discoveryService.collectRouterDiscovery(runtime, router);
@@ -674,12 +676,13 @@ exports.backupSavedDevice = async (req, res) => {
     const tenantId = cacheService.parseTenantId(req);
     if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
     const result = await db.query(
-      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model
+      `SELECT id, router_name, host, api_port, username, password_encrypted, use_ssl, api_type, timeout_ms, is_active, status, identity, board_model, vpn_client_id
          FROM router_devices WHERE id = $1 LIMIT 1`,
       [id]
     );
     const router = result.rows[0];
     if (!router) return res.status(404).json({ success: false, message: 'Saved MikroTik router not found.' });
+    await policy.verifySaved(router,policy.tenant(req),db);
     const runtime = await mikrotikService.runtimePool.getRuntime(router);
     const backupService = require('../services/routerBackupService');
     const actor = req.session?.adminUser || req.session?.username || 'super_admin';
@@ -743,7 +746,7 @@ exports.downloadDeviceBackup = async (req, res) => {
     const tenantId = cacheService.parseTenantId(req);
     if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
     const backupService = require('../services/routerBackupService');
-    const file = await backupService.getDecryptedBackup(backupId, { tenantId });
+    const file = await backupService.getDecryptedBackup(backupId, { tenantId, routerId: req.params.id == null ? null : positiveId(req.params.id) });
     if (!file) return res.status(404).json({ success: false, message: 'Backup record not found.' });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', file.contentType || (file.format === 'backup' ? 'application/octet-stream' : 'text/plain; charset=utf-8'));
@@ -763,8 +766,9 @@ exports.getDeviceTelemetry = async (req, res) => {
     const cacheService = require('../services/routerResourceCacheService');
     const tenantId = cacheService.parseTenantId(req);
     if (!tenantId) return res.status(400).json({ success: false, code: 'TENANT_REQUIRED', message: 'Valid tenant context is required.' });
-    const force = req.query.force === '1' || req.query.force === 'true';
-    const data = await cacheService.getLiveTelemetry({ tenantId, routerId: id, force });
+    const force = req.query?.force === '1' || req.query?.force === 'true';
+    const persist = req.method === 'POST';
+    const data = await cacheService.getLiveTelemetry({ tenantId, routerId: id, force: force || persist, persist });
     return res.set('Cache-Control', 'no-store').json({ success: true, ...data });
   } catch (error) {
     return publicError(res, error);

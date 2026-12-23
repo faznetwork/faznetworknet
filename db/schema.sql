@@ -2146,6 +2146,7 @@ ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_router_remote_detected
 ALTER TABLE customers ADD CONSTRAINT customers_router_remote_detected_protocol_check
   CHECK (router_remote_detected_protocol IS NULL OR router_remote_detected_protocol IN ('http','https'));
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS router_remote_detected_at TIMESTAMPTZ;
+ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS vpn_client_id BIGINT;
 ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS public_access_host VARCHAR(253);
 ALTER TABLE router_devices ADD COLUMN IF NOT EXISTS temp_forward_port_range VARCHAR(20);
 CREATE TABLE IF NOT EXISTS router_temp_forwards (

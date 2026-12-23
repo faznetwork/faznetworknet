@@ -64,6 +64,14 @@ function normalizeFupRateLimit(value){
   return rate;
 }
 
+const endpointPolicy = require('./routerEndpointPolicy');
+
+async function connectionSettings(host,port,user,password,ssl,servername) {
+  const address = await endpointPolicy.dialHost(host);
+  const name = servername || (address !== host ? host : null);
+  return {host:address,port,user,password,use_ssl:endpointPolicy.transport(ssl,port),...(name ? {servername:name} : {})};
+}
+
 class MikroTikService {
   constructor(routerId = null) {
     this.routerId = routerId == null ? null : String(routerId);
@@ -88,7 +96,7 @@ class MikroTikService {
     const supplied = override && typeof override === 'object' ? override : {};
     const hasOverride = Object.keys(supplied).length > 0;
     const tenantCached = !hasOverride ? this._configCacheByTenant.get(tenantId) : null;
-    if (!hasOverride && tenantCached && Date.now() < tenantCached.until) return { ...tenantCached.config };
+    if (!hasOverride && tenantCached && !endpointPolicy.managed(tenantCached.config.host) && Date.now() < tenantCached.until) return { ...tenantCached.config };
     if (hasOverride) {
       const host = String(supplied.host ?? '').trim();
       const port = Number(supplied.port);
@@ -98,12 +106,12 @@ class MikroTikService {
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MikroTik test configuration requires a valid API port.');
       if (!user) throw new Error('MikroTik test configuration requires an API username.');
       if (!password) throw new Error('MikroTik test configuration requires an API password.');
-      return { host, port, user, password, use_ssl: Boolean(supplied.use_ssl) || port === 8729 };
+      return connectionSettings(host,port,user,password,supplied.use_ssl,supplied.servername);
     }
     const database = require('../db');
     const result = this.routerId
-      ? await database.query("SELECT id,host,api_type,api_port,username,password_encrypted,is_active,use_ssl FROM router_devices WHERE id=$1 AND is_active=TRUE AND api_type='native_api' LIMIT 2", [this.routerId])
-      : await database.query("SELECT id,host,api_type,api_port,username,password_encrypted,is_active,use_ssl FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC LIMIT 2");
+      ? await database.query("SELECT id,host,api_type,api_port,username,password_encrypted,is_active,use_ssl,vpn_client_id FROM router_devices WHERE id=$1 AND is_active=TRUE AND api_type='native_api' LIMIT 2", [this.routerId])
+      : await database.query("SELECT id,host,api_type,api_port,username,password_encrypted,is_active,use_ssl,vpn_client_id FROM router_devices WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC LIMIT 2");
     const rows = result.rows || [];
     if (rows.length !== 1) {
       const error = new Error(this.routerId
@@ -116,6 +124,7 @@ class MikroTikService {
       throw error;
     }
     const router = rows[0];
+    if (endpointPolicy.managed(router.host)) await endpointPolicy.verifySaved(router,tenantContext.requireTenantId(),database);
     const host = String(router.host || '').trim();
     const port = Number(router.api_port);
     const user = String(router.username || '').trim();
@@ -124,7 +133,7 @@ class MikroTikService {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('router_devices API port is invalid.');
     if (!user) throw new Error('router_devices API username is not configured.');
     if (!password) throw new Error('router_devices API password is not configured.');
-    const config = { host, port, user, password, use_ssl: Boolean(router.use_ssl) || port === 8729 };
+    const config = await connectionSettings(host,port,user,password,router.use_ssl);
     this._configCacheByTenant.set(tenantId, { config, until: Date.now() + 5000 });
     if (tenantId === 1) {
       this._configCache = config;
@@ -144,7 +153,7 @@ class MikroTikService {
       port: config.port,
       user: config.user,
       password: config.password,
-      ...(config.use_ssl ? { tls: { rejectUnauthorized: process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED === "true" ? false : true, ...(process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED === "true" ? { servername: config.host } : {}) } } : {}),
+      ...(config.use_ssl ? { tls: { rejectUnauthorized: process.env.MIKROTIK_TLS_ALLOW_SELF_SIGNED === "true" ? false : true, ...(config.servername ? { servername: config.servername } : {}) } } : {}),
       // node-routeros currently coerces timeout: 0 to its 10s default.
       // _getPersistentConnection() disables the underlying socket timer directly
       // immediately after connect() creates the socket; operation deadlines are
@@ -413,7 +422,7 @@ class MikroTikService {
   async testConnection(configOverride, timeoutOptions) {
     const requestedTimeout=Number(configOverride?.timeout);
     const timeoutMs=configOverride&&Number.isFinite(requestedTimeout)
-      ? Math.max(500,Math.min(requestedTimeout,5000))
+      ? Math.max(500,Math.min(requestedTimeout,30000))
       : OPERATION_TIMEOUT_MS;
     // An explicit timeoutOptions override (background prober) may ask for a
     // longer handshake/operation than the 10 s defaults; anything else keeps
@@ -2712,7 +2721,7 @@ class MikroTikService {
     return this._withConnection("live router telemetry", async (connection) => {
       const safe = async (cmd) => {
         try { const rows = await connection.write(cmd); return Array.isArray(rows) ? rows : []; }
-        catch (_) { return []; }
+        catch (_) { return null; }
       };
       const [resourceRows, identityRows, pppActiveRows, hotspotActiveRows] = await Promise.all([
         safe("/system/resource/print"),
@@ -2720,32 +2729,34 @@ class MikroTikService {
         safe("/ppp/active/print"),
         safe("/ip/hotspot/active/print")
       ]);
-      const resource = resourceRows[0] || {};
-      const identity = identityRows[0] || {};
+      if (![resourceRows,identityRows,pppActiveRows,hotspotActiveRows].some(Boolean)) throw new Error('Router telemetry unavailable');
+      const resource = resourceRows?.[0] || {};
+      const identity = identityRows?.[0] || {};
       const totalMemoryBytes = this._number(resource["total-memory"]);
       const freeMemoryBytes = this._number(resource["free-memory"]);
+      const memoryAvailable = totalMemoryBytes > 0 && resource['free-memory'] != null && Number.isFinite(Number(resource['free-memory']));
       const usedMemoryBytes = Math.max(0, totalMemoryBytes - freeMemoryBytes);
-      const pppoeActiveCount = pppActiveRows.filter(s => {
+      const pppoeActiveCount = (pppActiveRows || []).filter(s => {
         const svc = this._str(s.service || "pppoe").toLowerCase();
         return !svc || svc === "pppoe";
       }).length;
-      const vpnActiveCount = Math.max(0, pppActiveRows.length - pppoeActiveCount);
+      const vpnActiveCount = Math.max(0, (pppActiveRows || []).length - pppoeActiveCount);
       return {
         identity: this._str(identity.name) || "MikroTik",
         boardName: this._str(resource["board-name"] || resource.platform) || "RouterOS",
         version: this._str(resource.version) || "Unknown",
         architecture: this._str(resource["architecture-name"]) || "",
-        cpuLoad: this._number(resource["cpu-load"]),
-        cpuCount: this._number(resource["cpu-count"]) || 1,
+        cpuLoad: resource["cpu-load"] == null ? null : this._number(resource["cpu-load"]),
+        cpuCount: this._number(resource["cpu-count"]) || null,
         uptime: this._str(resource.uptime) || "unknown",
-        totalMemoryMb: Number((totalMemoryBytes / 1048576).toFixed(1)),
-        usedMemoryMb: Number((usedMemoryBytes / 1048576).toFixed(1)),
-        freeMemoryMb: Number((freeMemoryBytes / 1048576).toFixed(1)),
-        memoryUsagePercent: totalMemoryBytes > 0 ? Number(((usedMemoryBytes / totalMemoryBytes) * 100).toFixed(1)) : 0,
-        activePppoeSessions: pppoeActiveCount,
-        activeHotspotSessions: hotspotActiveRows.length,
-        activeVpnSessions: vpnActiveCount,
-        activeSessionsTotal: pppoeActiveCount + hotspotActiveRows.length,
+        totalMemoryMb: !memoryAvailable ? null : Number((totalMemoryBytes / 1048576).toFixed(1)),
+        usedMemoryMb: !memoryAvailable ? null : Number((usedMemoryBytes / 1048576).toFixed(1)),
+        freeMemoryMb: !memoryAvailable ? null : Number((freeMemoryBytes / 1048576).toFixed(1)),
+        memoryUsagePercent: memoryAvailable ? Number(((usedMemoryBytes / totalMemoryBytes) * 100).toFixed(1)) : null,
+        activePppoeSessions: pppActiveRows ? pppoeActiveCount : null,
+        activeHotspotSessions: hotspotActiveRows?.length ?? null,
+        activeVpnSessions: pppActiveRows ? vpnActiveCount : null,
+        activeSessionsTotal: pppActiveRows && hotspotActiveRows ? pppoeActiveCount + hotspotActiveRows.length : null,
         checkedAt: new Date().toISOString()
       };
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
@@ -3451,7 +3462,7 @@ async function resolveActiveRouter(routerId) {
 async function getAllActiveSessionsWithStatus() {
   const database = require('../db');
   const result = await database.query(
-    "SELECT id,router_name,host,api_port,username,password_encrypted,use_ssl FROM router_devices " +
+    "SELECT id,router_name,host,api_port,username,password_encrypted,use_ssl,vpn_client_id FROM router_devices " +
     "WHERE is_active=TRUE AND api_type='native_api' ORDER BY id ASC"
   );
   const routers = result.rows || [];
@@ -3459,13 +3470,16 @@ async function getAllActiveSessionsWithStatus() {
     const routerId = String(router.id);
     try {
       const runtime = await runtimePool.getRuntime(router);
+      if (endpointPolicy.managed(router.host)) {
+        await endpointPolicy.verifySaved(router,require('./tenantContext').requireTenantId(),database);
+      }
       // Reuse this fresh row for the poll instead of issuing a second DB lookup inside the API timeout window.
       const config = {
         host: String(router.host || '').trim(),
         port: Number(router.api_port),
         user: String(router.username || '').trim(),
         password: deviceCredentials.decrypt(router.password_encrypted),
-        use_ssl: Boolean(router.use_ssl) || Number(router.api_port) === 8729
+        use_ssl: endpointPolicy.transport(router.use_ssl,router.api_port)
       };
       const report = await runtime.getActiveSessionsSafe(config);
       if (report.reachable) {

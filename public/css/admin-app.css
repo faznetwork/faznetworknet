@@ -2325,6 +2325,24 @@ html[data-theme="dark"] .device-context-rail-link.active i{color:#34d399}
 .mk-noc-spec-item{background:#f6f7f5;border:1px solid #eef0ee;border-radius:10px;padding:9px 11px;min-width:0}
 .mk-noc-spec-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
 .mk-noc-spec-val{font-size:.84rem;font-weight:600;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
+
+#view-mikrotik-network .mk-net-table {width:100%;table-layout:fixed}
+#view-mikrotik-network :is(th,td,code,.badge,.btn,.mk-net-head strong) {white-space:normal!important;overflow-wrap:anywhere;max-width:100%}
+#view-mikrotik-network .mk-net-table .btn {margin-block:2px}
+#view-mikrotik-network .mk-net-bar>*,
+#view-mikrotik-network .mk-net-bar select {min-width:0!important;max-width:100%}
+:is(#view-mikrotik-network,#mikrotikAddRouterModal,.mk-router-manage-btn,#devicesAddBtn,#mkGlobalLiveToggle).btn-dark,
+:is(#view-mikrotik-network,#mikrotikAddRouterModal) .btn-dark {background:#1c1917;border-color:#1c1917;color:white}
+@media(max-width:768px){
+  #view-mikrotik-network .mk-net-table,
+  #view-mikrotik-network .mk-net-table :is(tbody,tr,td) {display:block;width:100%}
+  #view-mikrotik-network .mk-net-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #view-mikrotik-network .mk-net-table tbody {background:#fafaf9;padding:10px}
+  #view-mikrotik-network .mk-net-table tr {border:1px solid #e7e5e4;border-radius:10px;background:white;padding:6px 12px;margin-bottom:10px}
+  #view-mikrotik-network .mk-net-table td[data-label] {display:flow-root;text-align:right;padding:8px 0}
+  #view-mikrotik-network .mk-net-table td[data-label]::before {content:attr(data-label);float:left;max-width:42%;text-align:left;color:#57534e;font-weight:600;margin-right:8px}
+  #view-mikrotik-network .mk-net-table td:last-child {border:0}
+}
 /* Zones & Areas: modern, warm-stone network workspace. Scoped to the existing view. */
 #view-zones-areas .zc-view-toggle{display:inline-flex;align-items:center;gap:3px;padding:3px;background:var(--bs-tertiary-bg,#f5f5f4);border:1px solid var(--bs-border-color,#e7e5e4);border-radius:10px;max-width:100%}
 #view-zones-areas .zc-view-toggle button{display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;border:0;padding:8px 12px;border-radius:7px;background:transparent;color:var(--bs-secondary-color,#57534e);font-size:.85rem;font-weight:550}

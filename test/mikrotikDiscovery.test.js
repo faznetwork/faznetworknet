@@ -147,11 +147,11 @@ test('discoverSavedDevice queries router_devices (not mikrotik_routers), returns
   });
 
   const res404 = mockRes();
-  await routerDeviceController.discoverSavedDevice({ params: { id: '999' } }, res404);
+  await routerDeviceController.discoverSavedDevice({ tenantId: 1, params: { id: '999' } }, res404);
   assert.equal(res404.statusCode, 404);
 
   const res200 = mockRes();
-  await routerDeviceController.discoverSavedDevice({ params: { id: '3' } }, res200);
+  await routerDeviceController.discoverSavedDevice({ tenantId: 1, params: { id: '3' } }, res200);
   assert.equal(res200.statusCode, 200);
   assert.equal(res200.body.success, true);
   assert.equal(res200.body.readOnly, true);

@@ -50,7 +50,7 @@ test('unreachable RouterOS test returns structured JSON without a 503', async ()
   });
   routerService.testConnection = async () => { throw failure; };
   const res = response();
-  await controller.testConnection({ body: validInput }, res);
+  await controller.testConnection({ tenantId: 1, body: validInput }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, false);
   assert.equal(res.body.status, 'unreachable');
@@ -60,7 +60,7 @@ test('unreachable RouterOS test returns structured JSON without a 503', async ()
 
 test('invalid RouterOS test input remains a structured 400 response', async () => {
   const res = response();
-  await controller.testConnection({ body: { router_name: 'edge-router' } }, res);
+  await controller.testConnection({ tenantId: 1, body: { router_name: 'edge-router' } }, res);
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.success, false);
   assert.equal(res.body.status, 'invalid');
@@ -76,7 +76,7 @@ test('custom RouterOS API ports default to native_api when the modal omits api_t
     };
   };
   const res = response();
-  await controller.testConnection({ body: { ...validInput, api_port: 1039 } }, res);
+  await controller.testConnection({ tenantId: 1, body: { ...validInput, api_port: 1039 } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
   assert.equal(received.api_type, 'native_api');
@@ -88,7 +88,7 @@ test('successful RouterOS test returns a short-lived save verification token', a
     host: '192.0.2.10', api_port: 8728, use_ssl: false
   });
   const res = response();
-  await controller.testConnection({ body: validInput }, res);
+  await controller.testConnection({ tenantId: 1, body: validInput }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
   assert.equal(res.body.status, 'online');
@@ -107,20 +107,20 @@ test('editing reuses the successful tested handshake instead of opening a second
     };
   };
 
-  const testRes = response();
-  await controller.testConnection({ body: validInput }, testRes);
-  const token = testRes.body.verification_token;
-  assert.ok(token);
-
   const existing = {
     id: 3, router_name: 'edge-router', host: '192.0.2.10', api_type: 'native_api',
     api_port: 8728, username: 'api', password_encrypted: 'secret',
     use_ssl: false, timeout_ms: 5000, is_active: false
   };
   mockDb.query = async () => ({ rows: [existing], rowCount: 1 });
+  const testRes = response();
+  await controller.testConnection({ tenantId: 1, body: {...validInput, router_id:3} }, testRes);
+  const token = testRes.body.verification_token;
+  assert.ok(token);
+
   mockDb.withTransaction = async fn => fn({
     query: async sql => {
-      if (sql.includes('SELECT id,router_name,host,api_type,api_port FROM router_devices')) {
+      if (sql.includes('SELECT id,router_name,host,api_type,api_port,updated_at::text AS revision FROM router_devices')) {
         return { rows: [existing], rowCount: 1 };
       }
       if (sql.includes('SELECT id FROM router_devices WHERE id<>')) {
@@ -144,7 +144,7 @@ test('editing reuses the successful tested handshake instead of opening a second
 
   const saveRes = response();
   await controller.updateDevice({
-    params: { id: '3' },
+    params: { id: '3' }, tenantId: 1,
     body: { ...validInput, verification_token: token }
   }, saveRes);
 
@@ -159,8 +159,6 @@ test('a changed setting cannot consume a connection test result for the old sett
     status: 'online', identity: 'edge-router', api_type: 'native_api',
     host: '192.0.2.10', api_port: 8728, use_ssl: false
   });
-  const testRes = response();
-  await controller.testConnection({ body: validInput }, testRes);
   mockDb.query = async () => ({
     rows: [{
       id: 3, router_name: 'edge-router', host: '192.0.2.10', api_type: 'native_api',
@@ -169,9 +167,11 @@ test('a changed setting cannot consume a connection test result for the old sett
     }],
     rowCount: 1
   });
+  const testRes = response();
+  await controller.testConnection({ tenantId: 1, body: {...validInput, router_id:3} }, testRes);
   const saveRes = response();
   await controller.updateDevice({
-    params: { id: '3' },
+    params: { id: '3' }, tenantId: 1,
     body: { ...validInput, host: '192.0.2.11', verification_token: testRes.body.verification_token }
   }, saveRes);
   assert.equal(saveRes.statusCode, 409);

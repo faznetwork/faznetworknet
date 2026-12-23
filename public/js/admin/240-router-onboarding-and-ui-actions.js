@@ -6,15 +6,57 @@ document.addEventListener('DOMContentLoaded', function () {
       form.dataset.initialized='1';
       const $=id=>document.getElementById(id);
       const modalElement=$('mikrotikAddRouterModal');
+      const vpn=$('routerVpnClient'),host=$('routerDeviceHost'),port=$('routerDevicePort'),ssl=$('routerDeviceSsl');
+      const endpoint=()=>JSON.stringify([host.value.trim().toLowerCase(),Number(port.value),$('routerDeviceUsername').value.trim(),ssl.checked]);
+      let originalEndpoint='', vpnRequest=0;
+      function updatePassword(){
+        const keep=form.dataset.routerId && endpoint()===originalEndpoint;
+        $('routerDevicePassword').required=!keep;
+        $('routerPasswordHint').textContent=keep?'Leave blank to keep the existing password.':
+          form.dataset.routerId?'Enter a new password for the changed endpoint.':'Password required.';
+        $('routerDevicePassword').placeholder=keep?'Keep existing password':'RouterOS API password';
+      }
+      form.addEventListener('input',updatePassword);
+      ssl.addEventListener('change',()=>{
+        if(!port.value || [8728,8729].includes(Number(port.value))) port.value=ssl.checked?'8729':'8728';
+        updatePassword();
+        invalidateTest();
+      });
+      host.addEventListener('input',()=>{ if(vpn.value!==host.value.trim()) vpn.value=''; });
+      vpn.addEventListener('change',()=>{
+        if(!vpn.value) return;
+        host.value=vpn.value;
+        host.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      async function loadVpnClients(){
+        const seq=++vpnRequest;
+        vpn.replaceChildren(new Option('Manual host',''));
+        if(!vpn.dataset.tenant) return;
+        try{
+          const response=await fetch('/api/vpn/clients?provider=linux_hybrid',{cache:'no-store'});
+          if(!response.ok) throw new Error();
+          const data=await response.json();
+          if(seq!==vpnRequest) return;
+          for(const c of data.clients||[]){
+            if(String(c.tenantId)!==vpn.dataset.tenant || !c.staticIp?.startsWith('10.190.') || c.deletePending ||
+              !['provisioned','online','offline'].includes(c.dbStatus) || (c.autoSuspend && Date.parse(c.expiresAt)<=Date.now())) continue;
+            vpn.add(new Option(c.label+' - '+c.staticIp,c.staticIp));
+          }
+          vpn.value=Array.from(vpn.options).some(o=>o.value===host.value)?host.value:'';
+        }catch{if(seq===vpnRequest) vpn.options[0].text='Manual host (VPN list unavailable)';}
+      }
       let modalOpener=null;
       modalElement?.addEventListener('show.bs.modal',()=>{
         modalOpener=document.activeElement;
+        originalEndpoint=endpoint();
+        updatePassword();
+        loadVpnClients();
       });
       modalElement?.addEventListener('hide.bs.modal',()=>{
         if(modalElement.contains(document.activeElement)) document.activeElement.blur();
       });
       let testedFingerprint='',testedVerificationToken='',routerDirtyApi=null;
-      const fields=['routerDeviceName','routerDeviceHost','routerDevicePort','routerDeviceUsername','routerDevicePassword','routerDeviceTimeout'];
+      const fields=['routerDeviceName','routerDeviceHost','routerDevicePort','routerDeviceUsername','routerDevicePassword','routerDeviceTimeout','routerDeviceSsl'];
       function fingerprint(){return fields.map(id=>$(id).type==='checkbox'?String($(id).checked):String($(id).value||'')).join('|');}
       function isTestVerified(){return Boolean(testedFingerprint&&testedFingerprint===fingerprint()&&testedVerificationToken);}
       function invalidateTest(){testedFingerprint='';testedVerificationToken='';$('routerDeviceSaveBtn').disabled=true;$('routerDeviceTestDetails').classList.add('d-none');if(routerDirtyApi)routerDirtyApi.check();}
@@ -22,11 +64,17 @@ document.addEventListener('DOMContentLoaded', function () {
       fields.forEach(id=>$(id).addEventListener('input',invalidateTest));
       $('routerDeviceTogglePassword').addEventListener('click',()=>{const p=$('routerDevicePassword'),show=p.type==='password';p.type=show?'text':'password';$('routerDeviceTogglePassword').innerHTML='<i class="bi '+(show?'bi-eye-slash':'bi-eye')+'"></i>';$('routerDeviceTogglePassword').setAttribute('aria-label',show?'Hide password':'Show password');});
       function validHost(value){const h=String(value||'').trim();if(!h||/[\s/@?#]/.test(h)||h.includes('://'))return false;const ipv4=/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h);if(ipv4)return h.split('.').every(x=>Number(x)<=255);return /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*\.?$/.test(h);}
-      function payload(){return {router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
+      $('routerDevicePort').addEventListener('change',()=>{
+        const port=Number($('routerDevicePort').value);
+        if(port===8728 || port===8729) $('routerDeviceSsl').checked=port===8729;
+        updatePassword();
+        invalidateTest();
+      });
+      function payload(){return {router_id:form.dataset.routerId||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
       $('routerDeviceTestBtn').addEventListener('click',async()=>{
         invalidateTest();
         const data=payload();
-        if(!data.router_name||!validHost(data.host)||!data.username||!data.password){result('Enter a router name, valid IPv4/hostname, username and password.','warning','bi-exclamation-triangle');return;}
+        if(!data.router_name||!validHost(data.host)||!data.username||($('routerDevicePassword').required&&!data.password)){result('Enter a router name, valid IPv4/hostname, username and password.','warning','bi-exclamation-triangle');return;}
         if(!Number.isInteger(data.api_port)||data.api_port<1||data.api_port>65535){result('API port must be between 1 and 65535.','warning','bi-exclamation-triangle');return;}
         const button=$('routerDeviceTestBtn');
         const run=async()=>{
@@ -38,6 +86,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const body=await response.json().catch(()=>({message:'Invalid server response'}));
             if(!response.ok||!body.success){const message=body.message||'Connection failed.';result(((body.status==='unreachable'||body.code==='CONNECTION_REFUSED'||body.errorCode==='PORT_UNREACHABLE'||body.errorCode==='TIMEOUT')?'Router unreachable: ':(body.status==='auth_failed'||body.code==='AUTH_FAILED'||body.errorCode==='INVALID_CREDENTIALS')?'Invalid credentials: ':'')+message,body.status==='auth_failed'?'danger':'warning',body.status==='auth_failed'?'bi-shield-x':'bi-exclamation-triangle');return;}
             if(!body.verification_token){result('Connection succeeded but the save verification token was missing. Test again.','danger','bi-x-circle');return;}
+            if(JSON.stringify(payload())!==JSON.stringify(data) || !modalElement.classList.contains('show')) return;
             testedFingerprint=fingerprint();
             testedVerificationToken=body.verification_token;
             $('routerDeviceLatency').textContent=body.latency_ms+' ms';
@@ -64,15 +113,9 @@ document.addEventListener('DOMContentLoaded', function () {
         const routerId=String(form.dataset.routerId||'').trim();
         const editing=Boolean(routerId);
         const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
-        const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken})});
+        const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken,public_access_host:$('routerPublicAccessHost').value.trim(),temp_forward_port_range:$('routerTempForwardRange').value.trim()})});
         const body=await response.json().catch(()=>({message:'Invalid server response'}));
         if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
-        const savedRouterId=String(body.router?.id||routerId||'');
-        if(savedRouterId){
-          const remoteResponse=await fetch('/api/mikrotik/devices/'+encodeURIComponent(savedRouterId)+'/remote-access-settings',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({public_access_host:$('routerPublicAccessHost')?.value.trim()||'',temp_forward_port_range:$('routerTempForwardRange')?.value.trim()||''})});
-          const remoteBody=await remoteResponse.json().catch(()=>({message:'Invalid server response'}));
-          if(!remoteResponse.ok||!remoteBody.success)throw new Error(remoteBody.message||'Router saved, but public access settings could not be saved.');
-        }
         result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
         const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
         if(modal)modal.hide();
@@ -80,7 +123,7 @@ document.addEventListener('DOMContentLoaded', function () {
         delete form.dataset.routerId;
         invalidateTest();
         if(typeof window.loadDevices==='function')await window.loadDevices();
-        else window.location.reload();
+
       };
       if(window.FazDirtySave&&window.FazDirtySave.attach&&$('routerDeviceSaveBtn')){
         routerDirtyApi=window.FazDirtySave.attach({
@@ -119,6 +162,7 @@ document.addEventListener('DOMContentLoaded', function () {
         delete form.dataset.routerId;
         const title=$('mikrotikAddRouterTitle');
         if(title)title.textContent='Add MikroTik Router';
+        $('routerDevicePassword').type='password';
         $('routerDevicePassword').required=true;
         $('routerDevicePassword').placeholder='RouterOS API password';
         if(routerDirtyApi)routerDirtyApi.setMode('create','<i class="bi bi-check2-circle me-1"></i>Save Router');

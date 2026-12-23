@@ -28,10 +28,14 @@
               <div class="alert alert-light border small"><i class="bi bi-shield-lock text-success me-1"></i>Credentials are encrypted before storage. Saving requires a fresh successful RouterOS handshake. Existing shared MikroTik settings and customer/billing records are not changed.</div>
               <div class="row g-3">
                 <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceName">Router name *</label><input class="form-control" id="routerDeviceName" name="router_name" maxlength="120" required autocomplete="off" placeholder="e.g. Main RB4011"></div>
+                <div class="col-12"><label class="form-label" for="routerVpnClient">Linux Hybrid VPN (optional)</label>
+                  <select class="form-select" id="routerVpnClient" data-tenant="<%= typeof tenant !== 'undefined' && tenant ? tenant.id : (typeof isRootTenant !== 'undefined' && isRootTenant ? 1 : '') %>"><option value="">Manual host</option></select>
+                </div>
                 <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceHost">Host IP / hostname *</label><input class="form-control font-monospace" id="routerDeviceHost" name="host" maxlength="253" required autocomplete="off" placeholder="10.20.0.1 or router.example.net"><div class="form-text">Enter IPv4 or DNS hostname only. Do not include protocol or port.</div></div>
-                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePort">Port *</label><input class="form-control font-monospace" id="routerDevicePort" name="api_port" type="number" min="1" max="65535" step="1" inputmode="numeric" required placeholder="e.g. 1102"></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePort">Port *</label><input class="form-control font-monospace" id="routerDevicePort" name="api_port" type="number" min="1" max="65535" step="1" inputmode="numeric" required placeholder="8728" value="8728"></div>
+                <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" name="use_ssl" id="routerDeviceSsl"> API-SSL</label></div>
                 <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceUsername">Username *</label><input class="form-control" id="routerDeviceUsername" name="username" maxlength="160" required autocomplete="username" placeholder="RouterOS API user"></div>
-                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePassword">Password *</label><div class="input-group"><input class="form-control" id="routerDevicePassword" name="password" type="password" maxlength="1024" required autocomplete="new-password"><button class="btn btn-outline-secondary" type="button" id="routerDeviceTogglePassword" aria-label="Show password"><i class="bi bi-eye"></i></button></div></div>
+                <div class="col-12 col-md-6"><label class="form-label" for="routerDevicePassword">Password</label><div class="input-group"><input class="form-control" id="routerDevicePassword" name="password" type="password" maxlength="1024" required autocomplete="new-password"><button class="btn btn-outline-secondary" type="button" id="routerDeviceTogglePassword" aria-label="Show password"><i class="bi bi-eye"></i></button></div><div class="form-text" id="routerPasswordHint"></div></div>
                 <div class="col-12 col-md-6"><label class="form-label" for="routerDeviceTimeout">Handshake timeout</label><input class="form-control" id="routerDeviceTimeout" name="timeout" type="number" value="30000" readonly aria-readonly="true"><div class="form-text">Maximum handshake time: 30 seconds.</div></div>
                 <div class="col-12 col-md-6"><label class="form-label" for="routerPublicAccessHost" data-key="router_public_access_host">Public access host (optional)</label><input class="form-control font-monospace" id="routerPublicAccessHost" name="public_access_host" maxlength="253" autocomplete="off" placeholder="103.1.2.3 or vpn.example.net"></div>
                 <div class="col-12 col-md-6"><label class="form-label" for="routerTempForwardRange" data-key="router_temp_forward_range">Temp forward port range (optional)</label><input class="form-control font-monospace" id="routerTempForwardRange" name="temp_forward_port_range" maxlength="20" autocomplete="off" placeholder="1075-1090"><div class="form-text" data-key="router_public_access_hint">For temporary public links to customer routers. Leave both empty to disable.</div></div>
@@ -41,7 +45,7 @@
             </div>
             <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
               <button type="button" class="btn btn-outline-success" id="routerDeviceTestBtn"><i class="bi bi-plug me-1"></i>Test Connection</button>
-              <div class="d-flex gap-2"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="routerDeviceSaveBtn" disabled><i class="bi bi-check2-circle me-1"></i>Save Router</button></div>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="routerDeviceSaveBtn" disabled><i class="bi bi-check2-circle me-1"></i>Save Router</button></div>
             </div>
           </form>
         </div>
@@ -84,7 +88,7 @@
 <script src="/js/hotspot-portal-settings.js?v=dirty-save-20261217" defer></script>
 <script src="/js/zone-canvas.js?v=zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2"></script>
 <script src="/js/pop-reseller-admin.js?v=pop-reseller-wa-diag-20261218-subzone-20261220-zone-canvas-modern-v2-subzone-customers-v1-canvas-actions-v2"></script>
-<script src="/js/mikrotik-network.js?v=mikrotik-resilience-20261218"></script>
+<script src="/js/mikrotik-network.js?v=mikrotik-resilience-20261218-7a2"></script>
 <script src="/js/daily-digest-settings.js?v=dirty-save-20261217" defer></script>
 <script src="/js/backup-history.js?v=p07c-20261213" defer></script>
 <script src="/js/ipam-registry.js?v=fix-ipam-mt2-20261213" defer></script>

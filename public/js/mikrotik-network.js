@@ -104,18 +104,18 @@
     const style = document.createElement('style');
     style.id = 'mkNetStyles';
     style.textContent =
-      '.mk-net-wrap{padding:20px;color:#0f172a}' +
-      '.mk-net-bar{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:18px;box-shadow:0 1px 3px rgba(15,23,42,.04)}' +
-      '.mk-net-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.04)}' +
-      '.mk-net-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc}' +
+      '.mk-net-wrap{padding:20px;color:#1c1917}' +
+      '.mk-net-bar{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:14px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:18px;box-shadow:0 1px 3px rgba(15,23,42,.04)}' +
+      '.mk-net-card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.04)}' +
+      '.mk-net-head{padding:14px 18px;border-bottom:1px solid #e7e5e4;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#fafaf9}' +
       '.mk-net-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}' +
-      '.mk-net-tab{border:1px solid #e2e8f0;background:#fff;color:#475569;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}' +
-      '.mk-net-tab.active{background:#0f766e;color:#fff;border-color:#0f766e}' +
+      '.mk-net-tab{border:1px solid #e7e5e4;background:#fff;color:#57534e;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}' +
+      '.mk-net-tab.active{background:#1c1917;color:#fff;border-color:#1c1917}' +
       '.mk-net-table{margin:0;font-size:13px}' +
-      '.mk-net-table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;background:#f8fafc;white-space:nowrap}' +
+      '.mk-net-table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#78716c;background:#fafaf9;white-space:nowrap}' +
       '.mk-net-table td{vertical-align:middle}' +
       '.mk-pill-lock{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#fef3c7;color:#92400e;border:1px solid #fde68a}' +
-      '.mk-pill-dyn{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1}';
+      '.mk-pill-dyn{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#f5f5f4;color:#57534e;border:1px solid #d6d3d1}';
     document.head.appendChild(style);
   }
 
@@ -144,7 +144,8 @@
     state.topology = data.topology || null;
     state.cached = Boolean(data.cached);
     state.offline = Boolean(data.offline);
-    state.cachedAt = data.cachedAt || null;
+    state.cachedAt = data.lastSuccessfulSync || data.cachedAt || null;
+    state.stale = Boolean(data.stale);
     state.warning = data.warning || null;
   }
 
@@ -156,7 +157,7 @@
     const badge = state.offline
       ? '<span class="badge rounded-pill text-bg-warning"><i class="bi bi-wifi-off me-1"></i>Cached / Offline</span>'
       : (state.cached
-        ? '<span class="badge rounded-pill text-bg-light border text-secondary"><i class="bi bi-database-check me-1 text-success"></i>DB Cached · ' + esc(fmtTime(state.cachedAt)) + '</span>'
+        ? '<span class="badge rounded-pill text-bg-light border text-secondary"><i class="bi bi-database-check me-1 text-success"></i>' + (state.stale ? 'Stale cache' : 'DB Cached') + ' · ' + esc(fmtTime(state.cachedAt)) + '</span>'
         : '<span class="badge rounded-pill text-bg-success"><i class="bi bi-broadcast me-1"></i>Live Synced · ' + esc(fmtTime(state.cachedAt)) + '</span>');
     return '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">' +
         '<div><div class="small fw-bold text-success text-uppercase">MIKROTIK ROUTEROS MANAGEMENT</div>' +
@@ -164,9 +165,9 @@
         '<div class="small text-muted">' + esc(subtitle) + '</div></div>' +
         '<div class="d-flex flex-wrap gap-2">' +
           '<a href="/admin/network/mikrotik-devices" class="btn btn-sm btn-outline-secondary"><i class="bi bi-hdd-network me-1"></i>Devices</a>' +
-          '<a href="/admin/network/servers' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'servers' ? 'btn-success' : 'btn-outline-secondary') + '">Servers</a>' +
-          '<a href="/admin/network/vlans-bridges' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'vlans-bridges' ? 'btn-success' : 'btn-outline-secondary') + '">VLANs &amp; Bridges</a>' +
-          '<a href="/admin/network/firewall' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'firewall' ? 'btn-success' : 'btn-outline-secondary') + '">Firewall &amp; Mangle</a>' +
+          '<a href="/admin/network/servers' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'servers' ? 'btn-dark' : 'btn-outline-secondary') + '">Servers</a>' +
+          '<a href="/admin/network/vlans-bridges' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'vlans-bridges' ? 'btn-dark' : 'btn-outline-secondary') + '">VLANs &amp; Bridges</a>' +
+          '<a href="/admin/network/firewall' + (state.selectedRouterId ? '?routerId=' + encodeURIComponent(state.selectedRouterId) : '') + '" class="btn btn-sm ' + (state.currentView === 'firewall' ? 'btn-dark' : 'btn-outline-secondary') + '">Firewall &amp; Mangle</a>' +
         '</div>' +
       '</div>' +
       '<div class="mk-net-bar">' +
@@ -256,9 +257,9 @@
         '<button type="button" class="mk-net-tab ' + (tab === 'hotspot' ? 'active' : '') + '" data-mk-subtab="hotspot"><i class="bi bi-wifi me-1"></i>Hotspot Servers (' + hotspot.length + ')</button>' +
       '</div>' +
       (tab === 'pppoe'
-        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>PPPoE Servers (/interface/pppoe-server/server)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-pppoe"><i class="bi bi-plus-lg me-1"></i>Add PPPoE Server</button></div>' +
+        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>PPPoE Servers (/interface/pppoe-server/server)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-pppoe"><i class="bi bi-plus-lg me-1"></i>Add PPPoE Server</button></div>' +
           '<div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Service Name</th><th>Interface</th><th>Default Profile</th><th>One Session / Host</th><th>MTU / MRU</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + pppoeRows + '</tbody></table></div></div>'
-        : '<div class="mk-net-card"><div class="mk-net-head"><strong>Hotspot Servers (/ip/hotspot)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-hotspot"><i class="bi bi-plus-lg me-1"></i>Add Hotspot Server</button></div>' +
+        : '<div class="mk-net-card"><div class="mk-net-head"><strong>Hotspot Servers (/ip/hotspot)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-hotspot"><i class="bi bi-plus-lg me-1"></i>Add Hotspot Server</button></div>' +
           '<div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Server Name</th><th>Interface</th><th>Address Pool</th><th>Server Profile</th><th>Idle Timeout</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + hsRows + '</tbody></table></div></div>') +
       serversModalsHtml();
   }
@@ -274,7 +275,7 @@
         '<div class="row g-2 mb-3"><div class="col-6"><label class="form-label">Max MTU</label><input class="form-control" name="maxMtu" placeholder="1480"></div><div class="col-6"><label class="form-label">Max MRU</label><input class="form-control" name="maxMru" placeholder="1480"></div></div>' +
         '<div class="mb-3"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160"></div>' +
         '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="oneSessionPerHost" id="mkPppoeOneSess"><label class="form-check-label" for="mkPppoeOneSess">One Session Per Host</label></div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkPppoeSaveBtn">Save PPPoE Server</button></div></form></div></div></div>' +
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkPppoeSaveBtn">Save PPPoE Server</button></div></form></div></div></div>' +
 
       '<div class="modal fade" id="mkHotspotServerModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
       '<form id="mkHotspotServerForm" novalidate><div class="modal-header"><h5 class="modal-title fw-bold" id="mkHotspotModalTitle">Add Hotspot Server</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
@@ -285,7 +286,7 @@
         '<div class="mb-3"><label class="form-label">Server Profile</label><select class="form-select" name="profile" id="mkHsProfile">' + listOptionsHtml(r.hotspotServerProfiles, 'name', function (p) { return p.name; }, 'default', 'default') + '</select></div>' +
         '<div class="row g-2 mb-3"><div class="col-6"><label class="form-label">Idle Timeout</label><input class="form-control" name="idleTimeout" placeholder="5m"></div><div class="col-6"><label class="form-label">Addresses / MAC</label><input class="form-control" name="addressesPerMac" placeholder="2"></div></div>' +
         '<div class="mb-2"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160"></div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkHotspotSaveBtn">Save Hotspot Server</button></div></form></div></div></div>';
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkHotspotSaveBtn">Save Hotspot Server</button></div></form></div></div></div>';
   }
 
   // =========================================================================
@@ -344,7 +345,7 @@
         '<td>' + esc(p.pvid) + '</td>' +
         '<td>' + (p.disabled ? '<span class="badge text-bg-secondary">Disabled</span>' : '<span class="badge text-bg-success">Active</span>') + '</td>' +
         '<td class="text-end text-nowrap">' +
-          (p.dynamic ? '<span class="mk-pill-dyn">Dynamic</span>' : '<button type="button" class="btn btn-sm btn-outline-danger" data-mk-action="delete-bridge-port" data-id="' + esc(p.id) + '" data-label="' + esc(p.interface + ' from ' + p.bridge) + '">Remove</button>') +
+          (p.dynamic ? '<span class="mk-pill-dyn">Dynamic</span>' : '<button type="button" class="btn btn-sm btn-outline-secondary" data-mk-action="edit-bridge-port" data-id="' + esc(p.id) + '">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" data-mk-action="delete-bridge-port" data-id="' + esc(p.id) + '" data-label="' + esc(p.interface + ' from ' + p.bridge) + '">Remove</button>') +
         '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="text-center text-muted py-4">No bridge ports cached for this router.</td></tr>';
 
@@ -354,10 +355,10 @@
         '<button type="button" class="mk-net-tab ' + (tab === 'ports' ? 'active' : '') + '" data-mk-subtab="ports"><i class="bi bi-plug me-1"></i>Bridge Ports (' + ports.length + ')</button>' +
       '</div>' +
       (tab === 'vlans'
-        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>VLAN Interfaces (/interface/vlan)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-vlan"><i class="bi bi-plus-lg me-1"></i>Add VLAN</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>VLAN ID</th><th>Name</th><th>Parent Interface</th><th>Topology Mapping</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + vlanRows + '</tbody></table></div></div>'
+        ? '<div class="mk-net-card"><div class="mk-net-head"><strong>VLAN Interfaces (/interface/vlan)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-vlan"><i class="bi bi-plus-lg me-1"></i>Add VLAN</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>VLAN ID</th><th>Name</th><th>Parent Interface</th><th>Topology Mapping</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + vlanRows + '</tbody></table></div></div>'
         : tab === 'bridges'
-          ? '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridges (/interface/bridge)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-bridge"><i class="bi bi-plus-lg me-1"></i>Add Bridge</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge Name</th><th>Protocol</th><th>VLAN Filtering</th><th>Member Ports</th><th class="text-end">Actions</th></tr></thead><tbody>' + bridgeRows + '</tbody></table></div></div>'
-          : '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridge Ports (/interface/bridge/port)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-bridge-port"><i class="bi bi-plus-lg me-1"></i>Add Bridge Port</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge</th><th>Interface</th><th>PVID</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + portRows + '</tbody></table></div></div>') +
+          ? '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridges (/interface/bridge)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-bridge"><i class="bi bi-plus-lg me-1"></i>Add Bridge</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge Name</th><th>Protocol</th><th>VLAN Filtering</th><th>Member Ports</th><th class="text-end">Actions</th></tr></thead><tbody>' + bridgeRows + '</tbody></table></div></div>'
+          : '<div class="mk-net-card"><div class="mk-net-head"><strong>Bridge Ports (/interface/bridge/port)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-bridge-port"><i class="bi bi-plus-lg me-1"></i>Add Bridge Port</button></div><div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>Bridge</th><th>Interface</th><th>PVID</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>' + portRows + '</tbody></table></div></div>') +
       vlansBridgesModalsHtml();
   }
 
@@ -370,7 +371,7 @@
         '<div class="mb-3"><label class="form-label">VLAN ID (1–4094) *</label><input class="form-control" type="number" name="vlanId" min="1" max="4094" required placeholder="100"></div>' +
         '<div class="mb-3"><label class="form-label">Parent Interface *</label><select class="form-select" name="interface" id="mkVlanIface" required>' + ifaceOptionsHtml('') + '</select></div>' +
         '<div class="mb-2"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160"></div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkVlanSaveBtn">Save VLAN</button></div></form></div></div></div>' +
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkVlanSaveBtn">Save VLAN</button></div></form></div></div></div>' +
 
       '<div class="modal fade" id="mkBridgeModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
       '<form id="mkBridgeForm" novalidate><div class="modal-header"><h5 class="modal-title fw-bold" id="mkBridgeModalTitle">Add Bridge</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
@@ -380,7 +381,7 @@
         '<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="vlanFiltering" id="mkBridgeVlanFilter"><label class="form-check-label fw-semibold" for="mkBridgeVlanFilter">Enable VLAN Filtering</label></div>' +
         '<div class="alert alert-warning py-2 small d-none" id="mkBridgeVlanWarn"><div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Management Connectivity Warning</div>Enabling VLAN Filtering on a bridge carrying RouterOS API traffic can disconnect this router if the bridge CPU port is not tagged.<div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="mkBridgeVlanConfirm" name="confirmVlanFiltering"><label class="form-check-label" for="mkBridgeVlanConfirm">I understand and have verified bridge VLAN tagging</label></div></div>' +
         '<div class="mb-2"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160"></div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkBridgeSaveBtn">Save Bridge</button></div></form></div></div></div>' +
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkBridgeSaveBtn">Save Bridge</button></div></form></div></div></div>' +
 
       '<div class="modal fade" id="mkBridgePortModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
       '<form id="mkBridgePortForm" novalidate><div class="modal-header"><h5 class="modal-title fw-bold">Add Bridge Port</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
@@ -389,7 +390,7 @@
         '<div class="mb-3"><label class="form-label">Interface *</label><select class="form-select" name="interface" required>' + ifaceOptionsHtml('') + '</select></div>' +
         '<div class="mb-3"><label class="form-label">PVID</label><input class="form-control" type="number" name="pvid" min="1" max="4094" value="1"></div>' +
         '<div class="mb-2"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160"></div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkBridgePortSaveBtn">Add Port</button></div></form></div></div></div>';
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkBridgePortSaveBtn">Add Port</button></div></form></div></div></div>';
   }
 
   // =========================================================================
@@ -435,7 +436,8 @@
         '<td>' + (rule.disabled ? '<span class="badge rounded-pill text-bg-secondary">Disabled</span>' : '<span class="badge rounded-pill text-bg-success">Active</span>') + '</td>' +
         '<td class="text-end text-nowrap">' +
           (canMutate
-            ? '<button type="button" class="btn btn-sm ' + (rule.disabled ? 'btn-outline-success' : 'btn-outline-warning') + ' me-1" data-mk-action="toggle-fw" data-table="' + esc(tab) + '" data-id="' + esc(rule.id) + '" data-disabled="' + (!rule.disabled) + '">' + (rule.disabled ? 'Enable' : 'Disable') + '</button>' +
+            ? '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-mk-action="edit-fw" data-id="' + esc(rule.id) + '">Edit</button>' +
+              '<button type="button" class="btn btn-sm ' + (rule.disabled ? 'btn-outline-success' : 'btn-outline-warning') + ' me-1" data-mk-action="toggle-fw" data-table="' + esc(tab) + '" data-id="' + esc(rule.id) + '" data-disabled="' + (!rule.disabled) + '">' + (rule.disabled ? 'Enable' : 'Disable') + '</button>' +
               '<button type="button" class="btn btn-sm btn-outline-danger" data-mk-action="delete-fw" data-table="' + esc(tab) + '" data-id="' + esc(rule.id) + '" data-label="' + esc(rule.chain + ' / ' + rule.action) + '">Delete</button>'
             : '<span class="small text-muted" title="' + esc(lockReasons || 'Read-only rule') + '"><i class="bi bi-lock-fill me-1"></i>Locked</span>') +
         '</td></tr>';
@@ -447,7 +449,7 @@
         '<button type="button" class="mk-net-tab ' + (tab === 'nat' ? 'active' : '') + '" data-mk-subtab="nat"><i class="bi bi-arrow-left-right me-1"></i>NAT Rules (' + (fw.nat || []).length + ')</button>' +
         '<button type="button" class="mk-net-tab ' + (tab === 'mangle' ? 'active' : '') + '" data-mk-subtab="mangle"><i class="bi bi-tags me-1"></i>Mangle Rules (' + (fw.mangle || []).length + ')</button>' +
       '</div>' +
-      '<div class="mk-net-card"><div class="mk-net-head"><strong>/ip/firewall/' + esc(tab) + ' (Evaluation Order)</strong><button type="button" class="btn btn-sm btn-success" data-mk-action="new-fw" data-table="' + esc(tab) + '"><i class="bi bi-plus-lg me-1"></i>Add ' + esc(tab.toUpperCase()) + ' Rule</button></div>' +
+      '<div class="mk-net-card"><div class="mk-net-head"><strong>/ip/firewall/' + esc(tab) + ' (Evaluation Order)</strong><button type="button" class="btn btn-sm btn-dark" data-mk-action="new-fw" data-table="' + esc(tab) + '"><i class="bi bi-plus-lg me-1"></i>Add ' + esc(tab.toUpperCase()) + ' Rule</button></div>' +
       '<div class="table-responsive"><table class="table table-hover mk-net-table"><thead><tr><th>#</th><th>Chain</th><th>Action</th><th>Matchers &amp; Comment</th><th>Counters</th><th>State</th><th class="text-end">Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
       firewallModalHtml(tab, rules);
   }
@@ -485,7 +487,7 @@
           '<div class="col-md-6"><label class="form-label">Place Before (Rule Order)</label><select class="form-select" name="placeBefore">' + placeBeforeOpts + '</select></div>' +
           '<div class="col-md-6"><label class="form-label">Comment</label><input class="form-control" name="comment" maxlength="160" placeholder="Purpose of this rule"></div>' +
         '</div>' +
-      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="mkFwSaveBtn">Save Rule</button></div></form></div></div></div>';
+      '</div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark" id="mkFwSaveBtn">Save Rule</button></div></form></div></div></div>';
   }
 
   // =========================================================================
@@ -508,7 +510,14 @@
       : (state.currentView === 'servers' ? renderServersContent() : state.currentView === 'vlans-bridges' ? renderVlansBridgesContent() : renderFirewallContent());
 
     dynamic.innerHTML = '<section class="admin-view mk-net-wrap" id="view-mikrotik-network">' + routerBarHtml(meta.title, meta.subtitle) + bodyHtml + '</section>';
-    bindViewEvents(dynamic);
+    dynamic.querySelectorAll('.mk-net-table').forEach(table => {
+      const headings = Array.from(table.tHead.rows[0].cells, cell=>cell.textContent);
+      table.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((cell,i)=>{
+        if (cell.colSpan===1) cell.dataset.label=headings[i];
+      }));
+    });
+    // Scope delegated mutations to this render so switching tabs cannot multiply submissions.
+    bindViewEvents(dynamic.firstElementChild || dynamic);
   }
 
   function bindViewEvents(root) {
@@ -638,17 +647,35 @@
         return;
       }
 
-      if (action === 'new-bridge-port') {
-        const form = root.querySelector('#mkBridgePortForm');
-        if (form) form.reset();
-        showModal('mkBridgePortModal');
-        return;
-      }
-
-      if (action === 'new-fw') {
-        const form = root.querySelector('#mkFirewallForm');
-        if (form) form.reset();
-        showModal('mkFirewallModal');
+      if (['new-bridge-port','edit-bridge-port','new-fw','edit-fw'].includes(action)) {
+        const fw = action.endsWith('-fw');
+        const table = state.activeTab.firewall;
+        const form = root.querySelector(fw ? '#mkFirewallForm' : '#mkBridgePortForm');
+        const items = fw ? r.firewall?.[table] : r.bridgePorts;
+        const editing = action.startsWith('edit-');
+        const item = editing && items?.find(row => String(row.id) === id);
+        if (editing && (!item || item.dynamic || item.protected || !id)) return;
+        form.reset();
+        form.dataset.itemId = editing ? id : '';
+        form.querySelector('[id$="FormErr"]').textContent = '';
+        form.querySelector('.modal-title').textContent = (editing?'Edit ':'Add ') + (fw?'Firewall '+table.toUpperCase()+' Rule':'Bridge Port');
+        form.querySelector('[type="submit"]').textContent = editing?'Save changes':fw?'Add rule':'Add port';
+        if (fw) form.elements.placeBefore.parentElement.hidden = editing;
+        form.querySelectorAll('option[data-current]').forEach(option => option.remove());
+        for (const field of form.elements) {
+          if (!field.name || ['table','placeBefore'].includes(field.name)) continue;
+          if (editing) {
+            const value = String(item[field.name] ?? '');
+            if (field.options && !Array.from(field.options).some(opt=>opt.value===value)) {
+              const option = new Option(value || 'Any', value);
+              option.dataset.current = '1';
+              field.add(option);
+            }
+            field.value = value;
+          }
+          field.dataset.original = field.value;
+        }
+        showModal(fw?'mkFirewallModal':'mkBridgePortModal');
         return;
       }
 
@@ -771,16 +798,23 @@
           });
         });
       }
+      function saveNetworkItem(path, payload) {
+        const itemId = form.dataset.itemId;
+        if (itemId) {
+          for (const key of Object.keys(payload)) {
+            const field = form.elements.namedItem(key);
+            if (key === 'placeBefore' || field.value === field.dataset.original) delete payload[key];
+          }
+          if (!Object.keys(payload).length) throw new Error('No changes to save.');
+          path += '/' + encodeURIComponent(itemId);
+        }
+        return api('/api/mikrotik/network/devices/' + rid + path, {method:itemId?'PUT':'POST', body:payload});
+      }
       if (form.id === 'mkBridgePortForm') {
         return handleForm('mkBridgePortModal', '#mkBridgePortFormErr', '#mkBridgePortSaveBtn', function () {
-          return api('/api/mikrotik/network/devices/' + rid + '/bridge-ports', {
-            method: 'POST',
-            body: {
-              bridge: form.elements.bridge.value,
-              interface: form.elements.interface.value,
-              pvid: Number(form.elements.pvid.value || 1),
-              comment: form.elements.comment.value.trim()
-            }
+          return saveNetworkItem('/bridge-ports', {
+            bridge: form.elements.bridge.value, interface: form.elements.interface.value,
+            pvid: Number(form.elements.pvid.value || 1), comment: form.elements.comment.value.trim()
           });
         });
       }
@@ -804,7 +838,7 @@
           if (form.elements.newConnectionMark) payload.newConnectionMark = form.elements.newConnectionMark.value.trim();
           if (form.elements.newPacketMark) payload.newPacketMark = form.elements.newPacketMark.value.trim();
           if (form.elements.newRoutingMark) payload.newRoutingMark = form.elements.newRoutingMark.value.trim();
-          return api('/api/mikrotik/network/devices/' + rid + '/firewall/' + encodeURIComponent(table), { method: 'POST', body: payload });
+          return saveNetworkItem('/firewall/' + encodeURIComponent(table), payload);
         });
       }
     });

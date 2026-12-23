@@ -192,4 +192,15 @@ function requireStaffReadOnly(req, res, next) {
   return next();
 }
 
-module.exports = { ROLES, normalizeRole, currentRole, requireRole, requireStaffReadOnly, isResellerSession };
+// Apply after requireRole: tenant admin promotion does not grant these capabilities.
+const routerCapabilities = new Set(['backup.read','backup.create','backup.download','history.read','panel.sync','config.restore']);
+function requireRouterCapability(capability) {
+  if (!routerCapabilities.has(capability)) throw new TypeError('Unknown router capability');
+  return (req,res,next) => {
+    if (req.auth?.role !== 'super_admin' || !Number.isSafeInteger(Number(req.tenantId)) || Number(req.tenantId) < 1)
+      return res.status(403).json({success:false,code:'ROUTER_CAPABILITY_REQUIRED',message:'Router capability required.'});
+    return next();
+  };
+}
+
+module.exports = { requireRouterCapability, ROLES, normalizeRole, currentRole, requireRole, requireStaffReadOnly, isResellerSession };

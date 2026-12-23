@@ -512,7 +512,7 @@
             const dynamic = document.getElementById('dynamicPageContent');
             if (!dynamic) return;
             dynamic.style.display = 'block';
-            dynamic.innerHTML = '<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>' + esc(mt('mikrotik_loading', 'Loading saved MikroTik gateways…')) + '</div></section>';
+            if (!dynamic.querySelector('#devicesAddBtn')) dynamic.innerHTML = '<section class="admin-view p-3"><div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>' + esc(mt('mikrotik_loading', 'Loading saved MikroTik gateways…')) + '</div></section>';
 
             try {
                 const [routerResponse, oltOverviewRes] = await Promise.all([
@@ -557,7 +557,7 @@
                 const renderMetricTiles = (router, tel, offlineFlag) => {
                     const t = tel && typeof tel === 'object' ? tel : {};
                     const rid = esc(router.id);
-                    const cpu = t.cpu_load != null ? Number(t.cpu_load) : (t.cpuLoad != null ? Number(t.cpuLoad) : (router.cpu_load != null ? Number(router.cpu_load) : null));
+                    const cpu = t.cpu_load != null ? Number(t.cpu_load) : (t.cpuLoad != null ? Number(t.cpuLoad) : (!tel && router.cpu_load != null ? Number(router.cpu_load) : null));
                     const memPct = t.memory_percent != null ? Number(t.memory_percent) : (t.memoryUsagePercent != null ? Number(t.memoryUsagePercent) : null);
                     const memUsed = t.memory_used_mb != null ? Number(t.memory_used_mb) : (t.usedMemoryMb != null ? Number(t.usedMemoryMb) : null);
                     const memTotal = t.memory_total_mb != null ? Number(t.memory_total_mb) : (t.totalMemoryMb != null ? Number(t.totalMemoryMb) : null);
@@ -567,9 +567,11 @@
                     const rxMbps = t.rx_mbps != null ? Number(t.rx_mbps) : null;
                     const txMbps = t.tx_mbps != null ? Number(t.tx_mbps) : null;
                     const ifaceLabel = t.selected_iface || 'Auto WAN';
+                    const synced = t.checked_at || t.checkedAt || router.telemetry_cached_at || router.last_synced;
+                    const stale = offlineFlag || !synced || Date.now()-Date.parse(synced)>300000;
                     const syncBadge = offlineFlag
                         ? '<span class="badge rounded-pill text-bg-warning" data-mk-sync-badge="' + rid + '">Offline (Cached)</span>'
-                        : (t.checked_at
+                        : (!stale && (t.checked_at || t.checkedAt)
                             ? '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle" data-mk-sync-badge="' + rid + '"><span class="mk-noc-live-dot"></span>Live</span>'
                             : (router.resource_cached_at
                                 ? '<span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle" data-mk-sync-badge="' + rid + '"><i class="bi bi-check2-circle me-1"></i>Synced</span>'
@@ -586,7 +588,7 @@
                         '</div></div>' +
                         '<div class="col"><div class="mk-metric-tile">' +
                             '<div class="mk-metric-label"><i class="bi bi-memory me-1 text-primary"></i>Memory (RAM)</div>' +
-                            '<div class="d-flex align-items-baseline justify-content-between gap-2 mk-ram-row"><div class="mk-metric-value" data-mk-ram="' + rid + '">' + (memPct != null ? memPct + '%' : '—') + '</div><div class="small text-muted mk-ram-mb" data-mk-ram-mb="' + rid + '">' + (memTotal ? (memUsed + ' / ' + memTotal + ' MB') : '') + '</div></div>' +
+                            '<div class="d-flex align-items-baseline justify-content-between gap-2 mk-ram-row"><div class="mk-metric-value" data-mk-ram="' + rid + '">' + (memPct != null ? memPct + '%' : '—') + '</div><div class="small text-muted mk-ram-mb" data-mk-ram-mb="' + rid + '">' + (memTotal && memUsed != null ? (memUsed + ' / ' + memTotal + ' MB') : '') + '</div></div>' +
                             '<div class="progress mt-2" style="height:6px;border-radius:999px"><div data-mk-ram-bar="' + rid + '" class="progress-bar ' + ramBarClass + '" style="width:' + (memPct != null ? Math.min(100, Math.max(0, memPct)) : 0) + '%"></div></div>' +
                         '</div></div>' +
                         '<div class="col"><div class="mk-metric-tile" data-router-bandwidth="' + rid + '">' +
@@ -607,6 +609,7 @@
                             '<div class="mk-metric-label"><i class="bi bi-clock-history me-1 text-secondary"></i>Uptime &amp; Status</div>' +
                             '<div class="fw-bold text-dark mt-1 mk-uptime-value" style="font-size:1.05rem" data-mk-uptime="' + rid + '">' + esc(uptime) + '</div>' +
                             '<div class="mt-2 mk-uptime-badge">' + syncBadge + '</div>' +
+                            '<small class="text-muted" data-mk-time="' + rid + '">' + (stale?'Stale':'Updated') + ' &middot; ' + (synced ? esc(new Date(synced).toLocaleString()) : 'Unavailable') + '</small>' +
                         '</div></div>' +
                     '</div>';
                 };
@@ -645,7 +648,7 @@
                             '</div>' +
                             '<div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0 mk-router-actions" aria-label="' + esc(mt('mikrotik_col_actions', 'Actions')) + '">' +
                                 '<select class="form-select form-select-sm mk-router-iface-select" data-router-iface="' + esc(router.id) + '" aria-label="Select interface for ' + esc(router.router_name) + '"><option value="">Auto WAN</option></select>' +
-                                '<a class="btn btn-success btn-sm px-3 fw-semibold mk-router-manage-btn" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
+                                '<a class="btn btn-dark btn-sm px-3 fw-semibold mk-router-manage-btn" href="/admin/network/servers?routerId=' + encodeURIComponent(router.id) + '" title="Manage PPPoE, Hotspot, VLANs, Bridges &amp; Firewall"><i class="bi bi-sliders me-1"></i>Manage</a>' +
                                 '<button type="button" class="btn btn-outline-secondary btn-sm px-3 mk-router-refresh-btn" data-router-refresh-live="' + esc(router.id) + '" title="Refresh live CPU, RAM, Uptime, Sessions &amp; Sync"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>' +
                                 '<div class="mk-menu-wrap position-relative">' +
                                     '<button type="button" class="btn btn-outline-secondary btn-sm mk-more-btn" data-router-menu-toggle="' + esc(router.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More router actions"><i class="bi bi-three-dots-vertical"></i></button>' +
@@ -719,7 +722,7 @@
                         cardStyles +
                         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">' +
                             '<div class="me-auto"><div class="small text-success fw-bold">' + esc(mt('mikrotik_core_ops', 'CORE SYSTEM / NETWORK OPERATIONS')) + '</div><h3 class="mb-1">' + esc(mt('mikrotik_management', 'MikroTik Management')) + '</h3><div class="text-muted">' + esc(mt('mikrotik_manage_sub', 'Manage saved RouterOS connections and the single active core gateway.')) + '</div></div>' +
-                            '<button class="btn btn-success" id="devicesAddBtn" type="button"><i class="bi bi-router me-1"></i>' + esc(mt('mikrotik_add_router', 'Add Router')) + '</button>' +
+                            '<button class="btn btn-dark" id="devicesAddBtn" type="button"><i class="bi bi-router me-1"></i>' + esc(mt('mikrotik_add_router', 'Add Router')) + '</button>' +
                         '</div>' +
                         '<div class="row g-3 mb-4" aria-label="MikroTik gateway summary">' +
                             '<div class="col-12 col-md-4"><article class="card border shadow-sm h-100 rounded-4"><div class="card-body d-flex align-items-center gap-3"><div class="rounded-3 bg-primary-subtle text-primary p-3"><i class="bi bi-hdd-network fs-4"></i></div><div><div class="small text-muted">' + esc(mt('mikrotik_saved_routers', 'Saved routers')) + '</div><div class="h4 fw-bold mb-0">' + savedRouters.length + '</div><div class="small text-muted">' + esc(mt('mikrotik_configured_gateways', 'Configured RouterOS gateways')) + '</div></div></div></article></div>' +
@@ -729,7 +732,7 @@
                         '<div id="routerLifecycleHost" class="mb-3">' +
                             '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">' +
                                 '<div><h5 class="fw-bold mb-0">' + esc(mt('mikrotik_saved_gateways', 'Saved MikroTik Gateways')) + '</h5><span class="small text-muted">' + esc(mt('mikrotik_one_active_note', 'Exactly one router should be Active.')) + '</span></div>' +
-                                '<button type="button" id="mkGlobalLiveToggle" class="btn btn-sm btn-success"><i class="bi bi-broadcast me-1"></i>Live: ON</button>' +
+                                '<button type="button" id="mkGlobalLiveToggle" class="btn btn-sm btn-dark"><i class="bi bi-broadcast me-1"></i>Live: ON</button>' +
                             '</div>' +
                             '<div id="routerLifecycleFeedback" class="mb-2" role="status" aria-live="polite"></div>' +
                             (routerCardsHtml || '<div class="mk-router-card p-5 text-center text-muted">' + esc(mt('mikrotik_none_saved', 'No saved MikroTik routers. Add a router and complete a successful connection test before saving.')) + '</div>') +
@@ -806,6 +809,7 @@
                 let discoveryAutoRefresh = false;
 
                 const fmtBps = bps => {
+                    if (bps == null) return "Unavailable";
                     const n = Number(bps) || 0;
                     if (n >= 1e9) return (n / 1e9).toFixed(2) + ' Gbps';
                     if (n >= 1e6) return (n / 1e6).toFixed(2) + ' Mbps';
@@ -946,8 +950,8 @@
                                     '<div class="col-12 col-lg-4">' +
                                         '<div class="h-100 p-3 rounded-4 border bg-white">' +
                                             '<div class="d-flex align-items-center justify-content-between mb-2"><span class="badge text-bg-dark">2. ROUTER CORE &amp; VLANs</span><span class="small text-muted">' + esc(sys.identity) + '</span></div>' +
-                                            '<div class="small mb-2"><div class="d-flex justify-content-between"><span>CPU Load</span><strong>' + Number(sys.cpuLoad || 0) + '%</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.cpuLoad > 80 ? 'bg-danger' : 'bg-success') + '" style="width:' + Math.min(100, Number(sys.cpuLoad || 0)) + '%"></div></div></div>' +
-                                            '<div class="small mb-3"><div class="d-flex justify-content-between"><span>Memory (' + Number(sys.usedMemoryMb || 0) + '/' + Number(sys.totalMemoryMb || 0) + ' MB)</span><strong>' + Number(sys.memoryUsagePercent || 0) + '%</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.memoryUsagePercent > 85 ? 'bg-warning' : 'bg-primary') + '" style="width:' + Math.min(100, Number(sys.memoryUsagePercent || 0)) + '%"></div></div></div>' +
+                                            '<div class="small mb-2"><div class="d-flex justify-content-between"><span>CPU Load</span><strong>' + (sys.cpuLoad == null ? 'Unavailable' : Number(sys.cpuLoad)+'%') + '</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.cpuLoad > 80 ? 'bg-danger' : 'bg-success') + '" style="width:' + Math.min(100, Number(sys.cpuLoad || 0)) + '%"></div></div></div>' +
+                                            '<div class="small mb-3"><div class="d-flex justify-content-between"><span>Memory (' + (sys.usedMemoryMb ?? '-') + '/' + (sys.totalMemoryMb ?? '-') + ' MB)</span><strong>' + (sys.memoryUsagePercent == null ? 'Unavailable' : Number(sys.memoryUsagePercent)+'%') + '</strong></div><div class="progress" style="height:6px"><div class="progress-bar ' + (sys.memoryUsagePercent > 85 ? 'bg-warning' : 'bg-primary') + '" style="width:' + Math.min(100, Number(sys.memoryUsagePercent || 0)) + '%"></div></div></div>' +
                                             '<div class="mb-2"><div class="small fw-semibold text-secondary mb-1">Bridges (' + Number(core.bridgeCount || 0) + ')</div>' + coreBridgesHtml + '</div>' +
                                             '<div><div class="small fw-semibold text-secondary mb-1">VLANs (' + Number(core.vlanCount || 0) + ') · Subnets (' + Number(core.subnetCount || 0) + ')</div>' + coreVlansHtml + '</div>' +
                                         '</div>' +
@@ -1049,7 +1053,7 @@
                         const router = savedRouters.find(item => String(item.id) === String(refreshLiveBtn.dataset.routerRefreshLive));
                         if (!router) return;
                         const run = async () => {
-                            const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/telemetry?force=1', { timeout: 25000 });
+                            const data = await window.jsonFetchStrict('/api/mikrotik/devices/' + encodeURIComponent(router.id) + '/telemetry/refresh', { method: 'POST', timeout: 30000 });
                             const cell = lifecyclePanel.querySelector('[data-router-telemetry="' + router.id + '"]');
                             if (cell && data.telemetry) cell.innerHTML = renderMetricTiles(data.router || router, data.telemetry, Boolean(data.offline));
                             const sub = lifecyclePanel.querySelector('[data-router-subtitle="' + router.id + '"]');
@@ -1112,8 +1116,9 @@
                         form.elements.api_port.value = String(router.api_port || '');
                         form.elements.username.value = router.username || '';
                         form.elements.password.value = '';
-                        form.elements.password.required = true;
-                        form.elements.password.placeholder = 'Re-enter RouterOS API password to verify and save';
+                        form.elements.password.required = false;
+                        form.elements.use_ssl.checked = router.use_ssl ?? Number(router.api_port) === 8729;
+                        form.elements.password.placeholder = 'Leave blank to keep the password for this endpoint';
                         form.elements.timeout.value = String(Math.min(Number(router.timeout_ms) || 30000, 30000));
                         if (form.elements.public_access_host) form.elements.public_access_host.value = router.public_access_host || '';
                         if (form.elements.temp_forward_port_range) form.elements.temp_forward_port_range.value = router.temp_forward_port_range || '';
@@ -1213,7 +1218,7 @@
                                             '<div class="modal-footer">' +
                                                 '<button type="button" class="btn btn-outline-secondary" id="mkDrSyncRePreviewBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Dry-Run</button>' +
                                                 '<button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>' +
-                                                '<button type="button" class="btn btn-success fw-semibold" id="mkDrSyncApplyBtn" disabled><i class="bi bi-check2-circle me-1"></i>Apply Selected Phases</button>' +
+                                                '<button type="button" class="btn btn-dark fw-semibold" id="mkDrSyncApplyBtn" disabled><i class="bi bi-check2-circle me-1"></i>Apply Selected Phases</button>' +
                                             '</div>' +
                                         '</div>' +
                                     '</div>' +
@@ -1349,7 +1354,7 @@
                                                 '<option value="both" selected>Both (.rsc + .backup)</option>' +
                                             '</select>' +
                                             '<input id="mkBackupPasswordInput" type="password" class="form-control form-control-sm" style="width:180px" placeholder="Optional .backup password" autocomplete="new-password">' +
-                                            '<button type="button" class="btn btn-sm btn-success" id="mkBackupNowBtn"><i class="bi bi-cloud-arrow-up me-1"></i>' + esc(mt('mikrotik_backup_now', 'Backup Now')) + '</button>' +
+                                            '<button type="button" class="btn btn-sm btn-dark" id="mkBackupNowBtn"><i class="bi bi-cloud-arrow-up me-1"></i>' + esc(mt('mikrotik_backup_now', 'Backup Now')) + '</button>' +
                                             '<button type="button" class="btn btn-sm btn-outline-secondary" data-config-history="' + esc(target.id) + '">' + esc(mt('mikrotik_config_history', 'Config History')) + '</button>' +
                                             '<button type="button" class="btn btn-sm btn-outline-secondary" id="mkBackupsCloseBtn">' + esc(mt('mikrotik_close', 'Close')) + '</button>' +
                                         '</div>' +
@@ -1515,7 +1520,7 @@
                 const ramPct = t.memory_percent != null ? Number(t.memory_percent) : null;
                 setText('[data-mk-cpu="' + rid + '"]', cpu != null ? cpu + '%' : '—');
                 setText('[data-mk-ram="' + rid + '"]', ramPct != null ? ramPct + '%' : '—');
-                setText('[data-mk-ram-mb="' + rid + '"]', t.memory_total_mb ? (t.memory_used_mb + ' / ' + t.memory_total_mb + ' MB') : '');
+                setText('[data-mk-ram-mb="' + rid + '"]', t.memory_total_mb && t.memory_used_mb != null ? (t.memory_used_mb + ' / ' + t.memory_total_mb + ' MB') : '');
                 const cpuBar = card.querySelector('[data-mk-cpu-bar="' + rid + '"]');
                 if (cpuBar) {
                     cpuBar.style.width = (cpu != null ? Math.min(100, Math.max(0, cpu)) : 0) + '%';
@@ -1527,15 +1532,17 @@
                     ramBar.className = 'progress-bar ' + (ramPct != null ? (ramPct >= 85 ? 'bg-danger' : ramPct >= 65 ? 'bg-warning' : 'bg-primary') : 'bg-secondary');
                 }
 
-                const rxMbps = Number(t.rx_mbps || 0);
-                const txMbps = Number(t.tx_mbps || 0);
-                setText('[data-mk-rx="' + rid + '"]', '↓ ' + rxMbps.toFixed(2) + ' Mbps');
-                setText('[data-mk-tx="' + rid + '"]', '↑ ' + txMbps.toFixed(2) + ' Mbps');
+                const rxMbps = t.rx_mbps == null ? null : Number(t.rx_mbps);
+                const txMbps = t.tx_mbps == null ? null : Number(t.tx_mbps);
+                setText('[data-mk-rx="' + rid + '"]', rxMbps == null ? 'Unavailable' : '↓ ' + rxMbps.toFixed(2) + ' Mbps');
+                setText('[data-mk-tx="' + rid + '"]', txMbps == null ? 'Unavailable' : '↑ ' + txMbps.toFixed(2) + ' Mbps');
                 setText('[data-mk-iface-label="' + rid + '"]', t.selected_iface || MK_NOC_STATE.ifacesByRouter.get(rid) || 'Auto WAN');
                 setText('[data-mk-pppoe="' + rid + '"]', t.pppoe_active != null ? String(t.pppoe_active) : '—');
                 setText('[data-mk-hotspot="' + rid + '"]', t.hotspot_active != null ? String(t.hotspot_active) : '—');
                 setText('[data-mk-uptime="' + rid + '"]', t.uptime || '—');
 
+                const checked=t.checked_at || t.checkedAt;
+                if(checked) setText('[data-mk-time="'+rid+'"]', (offline || Date.now()-Date.parse(checked)>300000?'Stale':'Updated')+' - '+new Date(checked).toLocaleString());
                 const syncBadge = card.querySelector('[data-mk-sync-badge="' + rid + '"]');
                 if (syncBadge) {
                     if (offline) {
@@ -1571,8 +1578,8 @@
                 if (iface) qs.set('iface', iface);
                 if (force) qs.set('force', '1');
                 const url = '/api/devices/' + encodeURIComponent(rid) + '/live-telemetry' + (qs.toString() ? '?' + qs.toString() : '');
-                const data = await jsonFetch(url);
-                if (data && data.success !== false) applyCardTelemetry(rid, data);
+                const data = await jsonFetch(url, {timeout: 35000, silent: true});
+                applyCardTelemetry(rid, data && data.success !== false ? data : {offline:true});
             };
 
             const pollAllRouters = async (force = false) => {
@@ -1584,7 +1591,14 @@
                 if (MK_NOC_STATE.inFlight) return;
                 MK_NOC_STATE.inFlight = true;
                 try {
-                    await Promise.all(savedRouters.map(r => pollOneRouter(String(r.id), force).catch(() => null)));
+                    let next = 0;
+                    const worker = async () => {
+                        while (next < savedRouters.length && isOnDevicesRoute() && (force || MK_NOC_STATE.live)) {
+                            const rid = String(savedRouters[next++].id);
+                            await pollOneRouter(rid, force).catch(() => applyCardTelemetry(rid, {offline:true}));
+                        }
+                    };
+                    await Promise.all(Array.from({length: Math.min(4, savedRouters.length)}, worker));
                 } finally {
                     MK_NOC_STATE.inFlight = false;
                 }
@@ -1611,7 +1625,7 @@
             const liveToggle = document.getElementById('mkGlobalLiveToggle');
             if (liveToggle) {
                 const syncToggleBtn = () => {
-                    liveToggle.className = 'btn btn-sm ' + (MK_NOC_STATE.live ? 'btn-success' : 'btn-outline-secondary');
+                    liveToggle.className = 'btn btn-sm ' + (MK_NOC_STATE.live ? 'btn-dark' : 'btn-outline-secondary');
                     liveToggle.innerHTML = '<i class="bi bi-broadcast me-1"></i>' + (MK_NOC_STATE.live ? 'Live: ON' : 'Live: OFF');
                 };
                 syncToggleBtn();
@@ -12337,15 +12351,57 @@ document.addEventListener('DOMContentLoaded', function () {
       form.dataset.initialized='1';
       const $=id=>document.getElementById(id);
       const modalElement=$('mikrotikAddRouterModal');
+      const vpn=$('routerVpnClient'),host=$('routerDeviceHost'),port=$('routerDevicePort'),ssl=$('routerDeviceSsl');
+      const endpoint=()=>JSON.stringify([host.value.trim().toLowerCase(),Number(port.value),$('routerDeviceUsername').value.trim(),ssl.checked]);
+      let originalEndpoint='', vpnRequest=0;
+      function updatePassword(){
+        const keep=form.dataset.routerId && endpoint()===originalEndpoint;
+        $('routerDevicePassword').required=!keep;
+        $('routerPasswordHint').textContent=keep?'Leave blank to keep the existing password.':
+          form.dataset.routerId?'Enter a new password for the changed endpoint.':'Password required.';
+        $('routerDevicePassword').placeholder=keep?'Keep existing password':'RouterOS API password';
+      }
+      form.addEventListener('input',updatePassword);
+      ssl.addEventListener('change',()=>{
+        if(!port.value || [8728,8729].includes(Number(port.value))) port.value=ssl.checked?'8729':'8728';
+        updatePassword();
+        invalidateTest();
+      });
+      host.addEventListener('input',()=>{ if(vpn.value!==host.value.trim()) vpn.value=''; });
+      vpn.addEventListener('change',()=>{
+        if(!vpn.value) return;
+        host.value=vpn.value;
+        host.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      async function loadVpnClients(){
+        const seq=++vpnRequest;
+        vpn.replaceChildren(new Option('Manual host',''));
+        if(!vpn.dataset.tenant) return;
+        try{
+          const response=await fetch('/api/vpn/clients?provider=linux_hybrid',{cache:'no-store'});
+          if(!response.ok) throw new Error();
+          const data=await response.json();
+          if(seq!==vpnRequest) return;
+          for(const c of data.clients||[]){
+            if(String(c.tenantId)!==vpn.dataset.tenant || !c.staticIp?.startsWith('10.190.') || c.deletePending ||
+              !['provisioned','online','offline'].includes(c.dbStatus) || (c.autoSuspend && Date.parse(c.expiresAt)<=Date.now())) continue;
+            vpn.add(new Option(c.label+' - '+c.staticIp,c.staticIp));
+          }
+          vpn.value=Array.from(vpn.options).some(o=>o.value===host.value)?host.value:'';
+        }catch{if(seq===vpnRequest) vpn.options[0].text='Manual host (VPN list unavailable)';}
+      }
       let modalOpener=null;
       modalElement?.addEventListener('show.bs.modal',()=>{
         modalOpener=document.activeElement;
+        originalEndpoint=endpoint();
+        updatePassword();
+        loadVpnClients();
       });
       modalElement?.addEventListener('hide.bs.modal',()=>{
         if(modalElement.contains(document.activeElement)) document.activeElement.blur();
       });
       let testedFingerprint='',testedVerificationToken='',routerDirtyApi=null;
-      const fields=['routerDeviceName','routerDeviceHost','routerDevicePort','routerDeviceUsername','routerDevicePassword','routerDeviceTimeout'];
+      const fields=['routerDeviceName','routerDeviceHost','routerDevicePort','routerDeviceUsername','routerDevicePassword','routerDeviceTimeout','routerDeviceSsl'];
       function fingerprint(){return fields.map(id=>$(id).type==='checkbox'?String($(id).checked):String($(id).value||'')).join('|');}
       function isTestVerified(){return Boolean(testedFingerprint&&testedFingerprint===fingerprint()&&testedVerificationToken);}
       function invalidateTest(){testedFingerprint='';testedVerificationToken='';$('routerDeviceSaveBtn').disabled=true;$('routerDeviceTestDetails').classList.add('d-none');if(routerDirtyApi)routerDirtyApi.check();}
@@ -12353,11 +12409,17 @@ document.addEventListener('DOMContentLoaded', function () {
       fields.forEach(id=>$(id).addEventListener('input',invalidateTest));
       $('routerDeviceTogglePassword').addEventListener('click',()=>{const p=$('routerDevicePassword'),show=p.type==='password';p.type=show?'text':'password';$('routerDeviceTogglePassword').innerHTML='<i class="bi '+(show?'bi-eye-slash':'bi-eye')+'"></i>';$('routerDeviceTogglePassword').setAttribute('aria-label',show?'Hide password':'Show password');});
       function validHost(value){const h=String(value||'').trim();if(!h||/[\s/@?#]/.test(h)||h.includes('://'))return false;const ipv4=/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h);if(ipv4)return h.split('.').every(x=>Number(x)<=255);return /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*\.?$/.test(h);}
-      function payload(){return {router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
+      $('routerDevicePort').addEventListener('change',()=>{
+        const port=Number($('routerDevicePort').value);
+        if(port===8728 || port===8729) $('routerDeviceSsl').checked=port===8729;
+        updatePassword();
+        invalidateTest();
+      });
+      function payload(){return {router_id:form.dataset.routerId||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
       $('routerDeviceTestBtn').addEventListener('click',async()=>{
         invalidateTest();
         const data=payload();
-        if(!data.router_name||!validHost(data.host)||!data.username||!data.password){result('Enter a router name, valid IPv4/hostname, username and password.','warning','bi-exclamation-triangle');return;}
+        if(!data.router_name||!validHost(data.host)||!data.username||($('routerDevicePassword').required&&!data.password)){result('Enter a router name, valid IPv4/hostname, username and password.','warning','bi-exclamation-triangle');return;}
         if(!Number.isInteger(data.api_port)||data.api_port<1||data.api_port>65535){result('API port must be between 1 and 65535.','warning','bi-exclamation-triangle');return;}
         const button=$('routerDeviceTestBtn');
         const run=async()=>{
@@ -12369,6 +12431,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const body=await response.json().catch(()=>({message:'Invalid server response'}));
             if(!response.ok||!body.success){const message=body.message||'Connection failed.';result(((body.status==='unreachable'||body.code==='CONNECTION_REFUSED'||body.errorCode==='PORT_UNREACHABLE'||body.errorCode==='TIMEOUT')?'Router unreachable: ':(body.status==='auth_failed'||body.code==='AUTH_FAILED'||body.errorCode==='INVALID_CREDENTIALS')?'Invalid credentials: ':'')+message,body.status==='auth_failed'?'danger':'warning',body.status==='auth_failed'?'bi-shield-x':'bi-exclamation-triangle');return;}
             if(!body.verification_token){result('Connection succeeded but the save verification token was missing. Test again.','danger','bi-x-circle');return;}
+            if(JSON.stringify(payload())!==JSON.stringify(data) || !modalElement.classList.contains('show')) return;
             testedFingerprint=fingerprint();
             testedVerificationToken=body.verification_token;
             $('routerDeviceLatency').textContent=body.latency_ms+' ms';
@@ -12395,15 +12458,9 @@ document.addEventListener('DOMContentLoaded', function () {
         const routerId=String(form.dataset.routerId||'').trim();
         const editing=Boolean(routerId);
         const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
-        const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken})});
+        const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken,public_access_host:$('routerPublicAccessHost').value.trim(),temp_forward_port_range:$('routerTempForwardRange').value.trim()})});
         const body=await response.json().catch(()=>({message:'Invalid server response'}));
         if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
-        const savedRouterId=String(body.router?.id||routerId||'');
-        if(savedRouterId){
-          const remoteResponse=await fetch('/api/mikrotik/devices/'+encodeURIComponent(savedRouterId)+'/remote-access-settings',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({public_access_host:$('routerPublicAccessHost')?.value.trim()||'',temp_forward_port_range:$('routerTempForwardRange')?.value.trim()||''})});
-          const remoteBody=await remoteResponse.json().catch(()=>({message:'Invalid server response'}));
-          if(!remoteResponse.ok||!remoteBody.success)throw new Error(remoteBody.message||'Router saved, but public access settings could not be saved.');
-        }
         result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
         const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
         if(modal)modal.hide();
@@ -12411,7 +12468,7 @@ document.addEventListener('DOMContentLoaded', function () {
         delete form.dataset.routerId;
         invalidateTest();
         if(typeof window.loadDevices==='function')await window.loadDevices();
-        else window.location.reload();
+
       };
       if(window.FazDirtySave&&window.FazDirtySave.attach&&$('routerDeviceSaveBtn')){
         routerDirtyApi=window.FazDirtySave.attach({
@@ -12450,6 +12507,7 @@ document.addEventListener('DOMContentLoaded', function () {
         delete form.dataset.routerId;
         const title=$('mikrotikAddRouterTitle');
         if(title)title.textContent='Add MikroTik Router';
+        $('routerDevicePassword').type='password';
         $('routerDevicePassword').required=true;
         $('routerDevicePassword').placeholder='RouterOS API password';
         if(routerDirtyApi)routerDirtyApi.setMode('create','<i class="bi bi-check2-circle me-1"></i>Save Router');
