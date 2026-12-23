@@ -280,7 +280,8 @@ test('Part 2 GL Fix #1 & #2 & #3: glService entries post exact balanced DR/CR fo
   const financeSrc = read('services/resellerFinanceService.js');
   const settleIdx = financeSrc.indexOf('async function receivableSettlement');
   const creditIdx = financeSrc.indexOf('async function updateCreditLimit', settleIdx);
-  assert.ok(financeSrc.slice(settleIdx, creditIdx).includes('gl.resellerReceivableSettlementEntry'));
+  assert.match(financeSrc.slice(settleIdx, creditIdx), /return postStandalone\(input, 'postpaid'\)/);
+  assert.ok(financeSrc.includes("mode === 'prepaid' ? gl.resellerTopupEntry : gl.resellerReceivableSettlementEntry"));
   assert.ok(!financeSrc.slice(settleIdx, creditIdx).includes('gl.resellerTopupEntry'));
 });
 

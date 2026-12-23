@@ -242,7 +242,7 @@ test('admin routing canonicalizes legacy OLT links to the dashboard without the 
       addEventListener() {},
       loadOltManagement(selected) { calls.push(selected); }
     };
-    const document = {
+    const document = { addEventListener() {},
       documentElement: { classList: { remove() {} } },
       getElementById: id => id === 'dynamicPageContent' ? content : null,
       querySelectorAll: () => []

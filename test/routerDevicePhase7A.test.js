@@ -230,3 +230,65 @@ test('simultaneous live reads are bounded to four',async t=>{
   assert.equal(peak,4);
   assert.ok(result.every(r=>r.telemetry.cpuLoad===0));
 });
+
+test('dead heartbeat destroys half-open transport and next queued read reconnects without waiting for logout',async t=>{
+  const runtime=new mt.MikroTikService();
+  const config={host:'192.0.2.8',port:8728,user:'fixture'};
+  const timers=[];
+  t.mock.method(global,'setInterval',fn=>{timers.push(fn);return {unref(){}};});
+  t.mock.method(global,'clearInterval',()=>{});
+  const hanging=new Promise(()=>{});
+  let destroyed=0, connects=0;
+  runtime._getConfig=async()=>config;
+  runtime._createConnection=()=>{
+    const first=++connects===1;
+    return {connected:true,connect:async()=>{},connector:{socket:{setTimeout(){},destroy(){destroyed++;}}},
+      write:()=>first?hanging:Promise.resolve(['online']),close:()=>first?hanging:Promise.resolve()};
+  };
+  const timeout=runtime._executeWithTimeout.bind(runtime);
+  runtime._executeWithTimeout=(p,ms,label)=>timeout(p,/heartbeat|closing/.test(label)?10:ms,label);
+  const old=await runtime._getPersistentConnection(config);
+  await timers[0]();
+  assert.equal(old.__fazHeartbeatTimer,null);
+  assert.equal(destroyed,1);
+  assert.deepEqual(await runtime._withConnection('sessions',c=>c.write('/ppp/active/print')),['online']);
+  assert.equal(connects,2);
+  await runtime.close();
+});
+
+test('status probe releases a hung tenant slot and ignores late results after recovery',async t=>{
+  const tenants=require('../services/tenantContext');
+  const prober=require('../services/routerStatusProber');
+  t.mock.method(tenants,'forEachActiveTenant',async()=>{});
+  t.mock.method(require('../services/routerHealthAlertService'),'evaluateRouterHealth',async()=>{});
+  let finish, expire, hung=true;
+  const fake={getSystemResources:async()=>({}),getInterfaces:async()=>[],testConnection:async()=>({}),
+    getActiveSessions:()=>hung?new Promise(resolve=>{finish=resolve;}):Promise.resolve([])};
+  const schedule=global.setTimeout;
+  t.mock.method(global,'setTimeout',(fn,ms,...args)=>ms===7000?(expire=fn,schedule(fn,ms)):schedule(fn,ms,...args));
+  prober.startRouterStatusProber({client:fake,timeoutMs:1000});
+  try {
+    await tenants.run(7,async()=>{
+      const pending=prober.probeOnce();
+      expire();
+      await pending;
+      assert.equal(prober.getRouterStatusSnapshot().state,'offline');
+      hung=false;
+      await prober.probeOnce();
+      finish(null);
+      await new Promise(resolve=>setImmediate(resolve));
+      const recovered=prober.getRouterStatusSnapshot();
+      assert.equal(recovered.state,'online');
+      assert.deepEqual(recovered.data.sessions,[]);
+    });
+  } finally {await prober.stopRouterStatusProber();}
+});
+
+test('explicit VPN selection must agree with the authoritative tenant IP binding',async t=>{
+  mockConnection(t);
+  db.query.mock.mockImplementation(async()=>rows({id:82}));
+  const res=response();
+  await devices.testConnection(req({...row,host:'10.190.0.12',vpn_client_id:83,password:'fixture'}),res);
+  assert.equal(res.statusCode,403);
+  assert.equal(service.testConnection.mock.callCount(),0);
+});

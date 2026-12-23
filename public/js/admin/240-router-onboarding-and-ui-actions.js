@@ -22,10 +22,10 @@ document.addEventListener('DOMContentLoaded', function () {
         updatePassword();
         invalidateTest();
       });
-      host.addEventListener('input',()=>{ if(vpn.value!==host.value.trim()) vpn.value=''; });
+      host.addEventListener('input',()=>{ if(vpn.selectedOptions[0]?.dataset.ip!==host.value.trim()) vpn.value=''; });
       vpn.addEventListener('change',()=>{
         if(!vpn.value) return;
-        host.value=vpn.value;
+        host.value=vpn.selectedOptions[0].dataset.ip;
         host.dispatchEvent(new Event('input',{bubbles:true}));
       });
       async function loadVpnClients(){
@@ -40,9 +40,12 @@ document.addEventListener('DOMContentLoaded', function () {
           for(const c of data.clients||[]){
             if(String(c.tenantId)!==vpn.dataset.tenant || !c.staticIp?.startsWith('10.190.') || c.deletePending ||
               !['provisioned','online','offline'].includes(c.dbStatus) || (c.autoSuspend && Date.parse(c.expiresAt)<=Date.now())) continue;
-            vpn.add(new Option(c.label+' - '+c.staticIp,c.staticIp));
+            const option=new Option(c.label+' - '+c.staticIp,String(c.id));
+            option.dataset.ip=c.staticIp;
+            vpn.add(option);
           }
-          vpn.value=Array.from(vpn.options).some(o=>o.value===host.value)?host.value:'';
+          const saved=Array.from(vpn.options).find(o=>o.value===form.dataset.vpnClientId && o.dataset.ip===host.value.trim());
+          vpn.value=saved?.value || '';
         }catch{if(seq===vpnRequest) vpn.options[0].text='Manual host (VPN list unavailable)';}
       }
       let modalOpener=null;
@@ -70,7 +73,7 @@ document.addEventListener('DOMContentLoaded', function () {
         updatePassword();
         invalidateTest();
       });
-      function payload(){return {router_id:form.dataset.routerId||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
+      function payload(){return {router_id:form.dataset.routerId||undefined,vpn_client_id:vpn.value||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
       $('routerDeviceTestBtn').addEventListener('click',async()=>{
         invalidateTest();
         const data=payload();
@@ -115,6 +118,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
         const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken,public_access_host:$('routerPublicAccessHost').value.trim(),temp_forward_port_range:$('routerTempForwardRange').value.trim()})});
         const body=await response.json().catch(()=>({message:'Invalid server response'}));
+        if(response.status===409){
+          invalidateTest();
+          throw new Error(body.message || 'Router conflict. Check the name and host, then test again.');
+        }
         if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
         result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
         const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
@@ -158,6 +165,8 @@ document.addEventListener('DOMContentLoaded', function () {
       $('mikrotikAddRouterModal').addEventListener('hidden.bs.modal',()=>{
         if(modalOpener?.isConnected) modalOpener.focus({preventScroll:true});
         modalOpener=null;
+        ++vpnRequest;
+        delete form.dataset.vpnClientId;
         form.reset();
         delete form.dataset.routerId;
         const title=$('mikrotikAddRouterTitle');

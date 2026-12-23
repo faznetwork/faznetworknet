@@ -202,6 +202,8 @@ async function prepareConnection(req, id = null) {
   } : body);
   input.routerId = id;
   input.vpnClientId = await policy.binding(input.host,tenantId,db);
+  if (body.vpn_client_id != null && String(body.vpn_client_id) !== input.vpnClientId)
+    policy.invalid('The selected VPN client does not own this endpoint.',403);
   const preserve = Boolean(existing && !input.password);
   if (preserve) {
     if (!policy.sameEndpoint(existing,input) || String(existing.vpn_client_id ?? '') !== String(input.vpnClientId ?? ''))
@@ -277,7 +279,7 @@ exports.testSavedDevice = async (req, res) => {
 exports.listDevices = async (_req, res) => {
   try {
     const result = await db.query(
-      "SELECT id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
+      "SELECT id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status,vpn_client_id," +
       "last_synced,board_model,ros_version,cpu_load,identity,is_active,public_access_host,temp_forward_port_range," +
       "COALESCE(to_jsonb(router_devices)->'telemetry_json','{}'::jsonb) AS telemetry_json," +
       "(to_jsonb(router_devices)->>'telemetry_cached_at')::timestamptz AS telemetry_cached_at," +
@@ -338,7 +340,7 @@ exports.addDevice = async (req, res) => {
             "INSERT INTO router_devices " +
             "(router_name,host,api_type,api_port,username,password_encrypted,use_ssl,timeout_ms,status,last_synced,board_model,ros_version,cpu_load,identity,is_active,vpn_client_id) " +
             "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'online',NOW(),$9,$10,$11,$12,FALSE,$13) " +
-            "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
+            "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status,vpn_client_id," +
             "last_synced,board_model,ros_version,cpu_load,identity,is_active,created_at",
             [...values,input.vpnClientId]
           );
@@ -417,7 +419,7 @@ exports.activateDevice = async (req, res) => {
       );
       const result = await client.query(
         "UPDATE router_devices SET is_active=TRUE,updated_at=NOW() WHERE id=$1 " +
-        "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status,is_active",
+        "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status,vpn_client_id,is_active",
         [id]
       );
       return { router: result.rows[0], previousIds: (previous.rows || []).map(row => String(row.id)) };
@@ -580,7 +582,7 @@ exports.updateDevice = async (req, res) => {
         "username=$4,password_encrypted=$5,use_ssl=$6,timeout_ms=$7,status='online'," +
         "last_synced=NOW(),board_model=$8,ros_version=$9,cpu_load=$10,identity=$11,vpn_client_id=$13,updated_at=NOW() " +
         "WHERE id=$12 " +
-        "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status," +
+        "RETURNING id,router_name,host,api_type,api_port,username,use_ssl,timeout_ms,status,vpn_client_id," +
         "last_synced,board_model,ros_version,cpu_load,identity,is_active,created_at",
         [
           input.router_name, handshake.host, Number(handshake.api_port), input.username,

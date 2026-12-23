@@ -279,10 +279,15 @@ class MikroTikService {
       this._connection = null;
       this._connectionKey = null;
     }
+    // A half-open transport may never acknowledge RouterOS logout.
+    // Detach first, then tear down only this generation of the socket.
+    const socket = connection.connector?.socket;
+    if (socket && !socket.destroyed && typeof socket.destroy === 'function') socket.destroy();
     await this._safeClose(connection);
   }
 
   async _getPersistentConnection(config, handshakeTimeoutMs = CONNECTION_TIMEOUT_MS) {
+    if (this._probeRetired) throw new Error('Probe client retired');
     const key = JSON.stringify({ host: config.host, port: config.port, user: config.user, password: config.password, use_ssl: Boolean(config.use_ssl) });
     if (this._connectionPromise) {
       if (this._connectionPromiseKey === key) return this._connectionPromise;
@@ -302,6 +307,7 @@ class MikroTikService {
         const connect = connection.connect();
         this._disableSocketInactivityTimeout(connection, 'initial connect');
         await this._executeWithTimeout(connect, Math.min(Number(handshakeTimeoutMs) || CONNECTION_TIMEOUT_MS, MAX_ROUTER_TIMEOUT_MS), 'MikroTik connection handshake');
+        if (this._probeRetired || this._connection !== connection) throw new Error('Connection closed during handshake');
         this._disableSocketInactivityTimeout(connection, 'after handshake');
         this._startHeartbeat(connection);
         console.log('[MikroTik Connection] persistent session established', {
@@ -404,7 +410,9 @@ class MikroTikService {
       connection.connector.socket.destroy();
       return;
     } else throw new TypeError('RouterOS connection does not expose a supported close operation.');
-    if (closeResult && typeof closeResult.then === 'function') await closeResult;
+    if (closeResult && typeof closeResult.then === 'function') {
+      await this._executeWithTimeout(closeResult, 1500, 'closing persistent session');
+    }
   }
 
   _firstRow(rows, operationName) { if (!Array.isArray(rows) || rows.length === 0) throw new Error("MikroTik " + operationName + " returned no data."); return rows[0]; }
@@ -3394,6 +3402,12 @@ class MikroTikService {
       await connection.write(base + "/remove", ["=.id=" + id]);
       return { id, deleted: true };
     }, undefined, timeouts.operationTimeoutMs, timeouts.handshakeTimeoutMs);
+  }
+
+  // Used only by the status prober for a discarded, dedicated read client.
+  retireProbeClient() {
+    this._probeRetired = true;
+    this._resetPersistentConnection(this._connection, 'probe deadline').catch(() => {});
   }
 
   async close() {

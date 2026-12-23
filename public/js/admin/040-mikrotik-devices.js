@@ -294,6 +294,7 @@
                     const form = document.getElementById('mikrotikAddRouterForm');
                     if (form) {
                         delete form.dataset.routerId;
+                        delete form.dataset.vpnClientId;
                         form.reset();
                         form.querySelectorAll('input').forEach(input => input.dispatchEvent(new Event('input', { bubbles: true })));
                         const title = document.getElementById('mikrotikAddRouterTitle');
@@ -617,6 +618,7 @@
                         }
                         form.reset();
                         form.dataset.routerId = String(router.id);
+                        form.dataset.vpnClientId = String(router.vpn_client_id ?? "");
                         form.elements.router_name.value = router.router_name || '';
                         form.elements.host.value = router.host || '';
                         form.elements.api_port.value = String(router.api_port || '');

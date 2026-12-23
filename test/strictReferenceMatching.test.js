@@ -53,6 +53,10 @@ test("strict reference rules are present in the payment sources and UI", () => {
 });
 
 function installWebhookMocks(calls) {
+  const customers = require('../controllers/customerController');
+  const resolveRouter = customers.getCustomerRouterService;
+  customers.getCustomerRouterService = async () => mikrotik;
+  let pending;
   const oldQuery = db.query, oldTransaction = db.withTransaction;
   const oldUpdate = mikrotik.updateSecret, oldKick = mikrotik.kickActiveUser;
   const oldGet = webhookSettings.get, oldDispatch = notifications.dispatchNotification, oldDispatchNow = notifications.dispatchNow;
@@ -60,6 +64,18 @@ function installWebhookMocks(calls) {
   db.withTransaction = async callback => callback({
     query: async (sql, params = []) => {
       calls.push({ sql, params, transactional: true });
+      if (sql.includes('FOR UPDATE OF c') && sql.includes('SELECT c.*')) {
+        assert.deepEqual(params,[10006,1,'customer-10006']);
+        return db.query(sql.replace(/\s+/g,' '),params);
+      }
+      if (sql.startsWith('UPDATE customers SET package_name=')) pending=params[6];
+      if (sql.includes('SELECT c.id,c.tenant_id,c.username,c.password,c.profile')) {
+        assert.ok(pending);
+        assert.deepEqual(params,[1,10006,pending]);
+        return {rows:[{id:10006,tenant_id:1,username:'customer-10006',profile:'HOME-500',expiration_date:'2027-01-01',pending_pgw_sync:pending}]};
+      }
+      if (sql.startsWith('UPDATE customers SET pending_pgw_sync=NULL')) return {rowCount:1,rows:[]};
+      if (/^(UPDATE mfs_sms_inbox|INSERT INTO transactions)/.test(sql)) return db.query(sql,params);
       if (sql.startsWith("UPDATE customers SET package_name=")) return { rows: [{ id: 10006 }], rowCount: 1 };
       if (sql.startsWith("UPDATE pppoe_users SET profile=")) return { rows: [{ username: "customer-10006" }], rowCount: 1 };
       if (sql.startsWith("UPDATE transactions SET status='PAID'")) return { rows: [{ id: 702 }], rowCount: 1 };
@@ -71,6 +87,7 @@ function installWebhookMocks(calls) {
   notifications.dispatchNow = async () => ({ success: true, results: [] });
   notifications.dispatchNotification = () => ({ task: Promise.resolve({ success: true }) });
   return () => {
+    customers.getCustomerRouterService = resolveRouter;
     db.query = oldQuery; db.withTransaction = oldTransaction;
     mikrotik.updateSecret = oldUpdate; mikrotik.kickActiveUser = oldKick;
     webhookSettings.get = oldGet; notifications.dispatchNotification = oldDispatch; notifications.dispatchNow = oldDispatchNow;
@@ -104,7 +121,7 @@ test("webhook: valid reference + exact amount still auto-renews PPPoE", async ()
       throw new Error("Unexpected database query: " + sql);
     };
     const res = responseRecorder();
-    await paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 Ref 10006 TrxID ABC123456"), res);
+    await require("../services/tenantContext").runWithTenant({tenantId:1}, () => paymentController.webhook(webhookReq("bKash Payment Received Tk 500.00 from 01712345678 Ref 10006 TrxID ABC123456"), res));
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.equal(res.body.status, "PAID");
     assert.equal(res.body.customerRef, "10006");

@@ -412,8 +412,7 @@
             filterCustomerRows(document.getElementById('customerLiveSearch')?.value || '');
             const byId = new Map(currentCustomerUsers.map(user => [String(user.customer_id || user.id || user.username), user]));
             const users = Array.from(document.querySelectorAll('#customerFilterBody tr[data-customer-row]'))
-                .filter(row => !row.hidden && row.style.display !== 'none')
-                .map(row => byId.get(row.dataset.customerId || row.dataset.username)).filter(Boolean);
+                .filter(row => !row.hidden && row.style.display !== 'none').map(row => byId.get(row.dataset.customerId || row.dataset.username)).filter(Boolean);
             if (!Array.isArray(users) || !users.length) {
                 alert('There are no customer records to export.');
                 return;

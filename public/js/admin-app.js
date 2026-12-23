@@ -788,6 +788,7 @@
                     const form = document.getElementById('mikrotikAddRouterForm');
                     if (form) {
                         delete form.dataset.routerId;
+                        delete form.dataset.vpnClientId;
                         form.reset();
                         form.querySelectorAll('input').forEach(input => input.dispatchEvent(new Event('input', { bubbles: true })));
                         const title = document.getElementById('mikrotikAddRouterTitle');
@@ -1111,6 +1112,7 @@
                         }
                         form.reset();
                         form.dataset.routerId = String(router.id);
+                        form.dataset.vpnClientId = String(router.vpn_client_id ?? "");
                         form.elements.router_name.value = router.router_name || '';
                         form.elements.host.value = router.host || '';
                         form.elements.api_port.value = String(router.api_port || '');
@@ -7981,8 +7983,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
             filterCustomerRows(document.getElementById('customerLiveSearch')?.value || '');
             const byId = new Map(currentCustomerUsers.map(user => [String(user.customer_id || user.id || user.username), user]));
             const users = Array.from(document.querySelectorAll('#customerFilterBody tr[data-customer-row]'))
-                .filter(row => !row.hidden && row.style.display !== 'none')
-                .map(row => byId.get(row.dataset.customerId || row.dataset.username)).filter(Boolean);
+                .filter(row => !row.hidden && row.style.display !== 'none').map(row => byId.get(row.dataset.customerId || row.dataset.username)).filter(Boolean);
             if (!Array.isArray(users) || !users.length) {
                 alert('There are no customer records to export.');
                 return;
@@ -8906,8 +8907,7 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
 
                 let liveSync = data.liveSync;
                 if (filterType === 'online' || filterType === 'offline') {
-                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 })
-                        .catch(() => null);
+                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 }).catch(() => null);
                     liveSync = liveData?.success !== false && Array.isArray(liveData?.sessions)
                         ? liveData.liveSync : 'unavailable';
                     users = filterLiveCustomers(users, liveData?.sessions, liveSync, filterType);
@@ -8963,6 +8963,20 @@ document.getElementById('setThemeColor')?.addEventListener('input',e=>{const p=d
                 if (isCustomerAdmin) { try { await Promise.all([ensureCustomerFilterPopOptions(), ensureCustomerZoneOptions().catch(()=>[])]); } catch (popError) { console.warn('[Customer POP Filter]', popError?.message || popError); } }
                 if (requestId !== window.__customerSectionRequestId) return;
                 renderCustomerTable(users, liveSync);
+                if (liveSync === 'unavailable' || liveSync === 'partial') {
+                    const retry = async () => {
+                        const current = () => requestId === window.__customerSectionRequestId && customerView.getClientRects().length > 0;
+                        if (!current()) return;
+                        if (!document.hidden && !document.querySelector('.modal.show') && !customerView.contains(document.activeElement)) {
+                            const url = ['online','offline'].includes(filterType) ? '/api/pppoe/active' : '/api/customers?' + customerQuery.toString();
+                            const check = await jsonFetch(url,{cache:'no-store',timeout:20000,silent:true}).catch(()=>null);
+                            if (check?.liveSync === 'ok' && current() && !document.querySelector('.modal.show') && !customerView.contains(document.activeElement))
+                                return loadCustomerSection(filterType,titleKey);
+                        }
+                        if (current()) setTimeout(retry,30000);
+                    };
+                    setTimeout(retry,30000);
+                }
             } catch (error) {
                 if (requestId !== window.__customerSectionRequestId) return;
                 customerView.style.display = 'block';
@@ -12367,10 +12381,10 @@ document.addEventListener('DOMContentLoaded', function () {
         updatePassword();
         invalidateTest();
       });
-      host.addEventListener('input',()=>{ if(vpn.value!==host.value.trim()) vpn.value=''; });
+      host.addEventListener('input',()=>{ if(vpn.selectedOptions[0]?.dataset.ip!==host.value.trim()) vpn.value=''; });
       vpn.addEventListener('change',()=>{
         if(!vpn.value) return;
-        host.value=vpn.value;
+        host.value=vpn.selectedOptions[0].dataset.ip;
         host.dispatchEvent(new Event('input',{bubbles:true}));
       });
       async function loadVpnClients(){
@@ -12385,9 +12399,12 @@ document.addEventListener('DOMContentLoaded', function () {
           for(const c of data.clients||[]){
             if(String(c.tenantId)!==vpn.dataset.tenant || !c.staticIp?.startsWith('10.190.') || c.deletePending ||
               !['provisioned','online','offline'].includes(c.dbStatus) || (c.autoSuspend && Date.parse(c.expiresAt)<=Date.now())) continue;
-            vpn.add(new Option(c.label+' - '+c.staticIp,c.staticIp));
+            const option=new Option(c.label+' - '+c.staticIp,String(c.id));
+            option.dataset.ip=c.staticIp;
+            vpn.add(option);
           }
-          vpn.value=Array.from(vpn.options).some(o=>o.value===host.value)?host.value:'';
+          const saved=Array.from(vpn.options).find(o=>o.value===form.dataset.vpnClientId && o.dataset.ip===host.value.trim());
+          vpn.value=saved?.value || '';
         }catch{if(seq===vpnRequest) vpn.options[0].text='Manual host (VPN list unavailable)';}
       }
       let modalOpener=null;
@@ -12415,7 +12432,7 @@ document.addEventListener('DOMContentLoaded', function () {
         updatePassword();
         invalidateTest();
       });
-      function payload(){return {router_id:form.dataset.routerId||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
+      function payload(){return {router_id:form.dataset.routerId||undefined,vpn_client_id:vpn.value||undefined,use_ssl:$('routerDeviceSsl').checked,router_name:$('routerDeviceName').value.trim(),host:$('routerDeviceHost').value.trim(),api_port:Number($('routerDevicePort').value),username:$('routerDeviceUsername').value.trim(),password:$('routerDevicePassword').value,timeout:Math.min(Number($('routerDeviceTimeout').value)||30000,30000)};}
       $('routerDeviceTestBtn').addEventListener('click',async()=>{
         invalidateTest();
         const data=payload();
@@ -12460,6 +12477,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const url=editing?'/api/mikrotik/devices/'+encodeURIComponent(routerId):'/api/mikrotik/add-device';
         const response=await fetch(url,{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({...payload(),verification_token:testedVerificationToken,public_access_host:$('routerPublicAccessHost').value.trim(),temp_forward_port_range:$('routerTempForwardRange').value.trim()})});
         const body=await response.json().catch(()=>({message:'Invalid server response'}));
+        if(response.status===409){
+          invalidateTest();
+          throw new Error(body.message || 'Router conflict. Check the name and host, then test again.');
+        }
         if(!response.ok||!body.success)throw new Error(body.message||'Router could not be saved.');
         result(editing?'Router updated successfully. Its current Active / Inactive state was preserved.':'Router saved successfully as Inactive. The live gateway was not changed.','success','bi-check-circle-fill');
         const modal=bootstrap.Modal.getInstance($('mikrotikAddRouterModal'));
@@ -12503,6 +12524,8 @@ document.addEventListener('DOMContentLoaded', function () {
       $('mikrotikAddRouterModal').addEventListener('hidden.bs.modal',()=>{
         if(modalOpener?.isConnected) modalOpener.focus({preventScroll:true});
         modalOpener=null;
+        ++vpnRequest;
+        delete form.dataset.vpnClientId;
         form.reset();
         delete form.dataset.routerId;
         const title=$('mikrotikAddRouterTitle');

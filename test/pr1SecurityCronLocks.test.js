@@ -27,7 +27,7 @@ test("sync-sessions stays token-guarded and tenant fail-closed (not public)", ()
 
 test("dynamicWebhook caches path, never 503s or shadows on DB failure", () => {
   const src = read("controllers/paymentController.js");
-  const fn = src.slice(src.indexOf("async function dynamicWebhook"), src.indexOf("async function list"));
+  const fn = src.slice(src.indexOf("async function dynamicWebhook"), src.indexOf("async function matchAmount"));
   assert.match(fn, /configuredWebhookPath/);
   assert.match(src, /dynamicWebhookPathCache/);
   assert.match(fn, /return next\(\);/);

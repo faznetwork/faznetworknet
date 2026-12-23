@@ -22,7 +22,7 @@ test("persistCustomerRenewal updates billing_status, paid_until, last_paid_at, a
   await paymentController.persistCustomerRenewal(
     fakeQuery,
     { id: 42, username: "User1001", plan_name: "20 Mbps", price: 500 },
-    { profile: "20M", pool: "pppoe-pool", expiration: "2027-01-17", comment: "EXP: 2027-01-17" }
+    { token: "renewal-fixture", profile: "20M", pool: "pppoe-pool", expiration: "2027-01-17", comment: "EXP: 2027-01-17" }
   );
   assert.equal(queries.length, 2);
   assert.match(queries[0].sql, /billing_status='paid'/);

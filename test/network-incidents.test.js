@@ -28,7 +28,7 @@ test('Network Incidents URL dispatches the dedicated view and survives refresh/b
     loadSupportTickets() { calls.push('tickets'); }
   };
   const highlights = [];
-  const document = { getElementById: () => null, documentElement: { classList: { remove() {} } } };
+  const document = { addEventListener() {}, getElementById: () => null, documentElement: { classList: { remove() {} } } };
   vm.runInNewContext(source.slice(start, end), { window, document, console, URLSearchParams, restoreActiveSidebarMenu() { highlights.push(location.pathname); } });
   window.__fazRestoreAdminRoute();
   assert.equal(location.pathname, '/admin/support/incidents');

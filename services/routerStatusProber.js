@@ -194,7 +194,7 @@ async function stampCustomerLastSeen(usernames, dbOverride) {
   }
 }
 
-async function probeTenant(tenantId) {
+async function probeTenant(tenantId, signal) {
   const state = stateForTenant(tenantId);
   const client = clientForTenant(tenantId);
   state.lastAttemptAt = Date.now();
@@ -209,6 +209,7 @@ async function probeTenant(tenantId) {
       client.getActiveSessions(timeoutOpts),
       client.testConnection(undefined, timeoutOpts)
     ]);
+    if (signal.aborted) return;
     const resources = resourcesResult.status === 'fulfilled' ? resourcesResult.value : null;
     const interfaces = interfacesResult.status === 'fulfilled' && Array.isArray(interfacesResult.value)
       ? interfacesResult.value
@@ -248,6 +249,7 @@ async function probeTenant(tenantId) {
         // Keep the previous value for this interface.
       }
     }));
+    if (signal.aborted) return;
     state.data = {
       resources,
       interfaces: interfaces || (state.data ? state.data.interfaces || [] : []),
@@ -276,6 +278,7 @@ async function probeTenant(tenantId) {
       void require('./routerHealthAlertService').evaluateRouterHealth(state.data, { tenantId }).catch(() => {});
     } catch (_) {}
   } catch (error) {
+    if (signal.aborted) return;
     state.lastFailureAt = Date.now();
     state.lastError = error && error.message ? error.message : String(error);
     state.consecutiveFailures += 1;
@@ -288,11 +291,30 @@ async function probeOnce() {
   const tenantId = currentTenantId();
   const existing = inFlightByTenant.get(tenantId);
   if (existing) return existing;
-  const run = probeTenant(tenantId);
+  // Keep a hung probe from owning this tenant's polling slot indefinitely.
+  const controller = new AbortController();
+  let deadline;
+  const run = Promise.race([
+    probeTenant(tenantId, controller.signal),
+    new Promise(resolve => {
+      deadline = setTimeout(() => {
+        controller.abort();
+        const state = stateForTenant(tenantId);
+        state.lastFailureAt = Date.now();
+        state.lastError = 'Router status probe timed out';
+        state.consecutiveFailures++;
+        const client = clientsByTenant.get(tenantId);
+        clientsByTenant.delete(tenantId);
+        client?.retireProbeClient?.();
+        resolve();
+      }, Math.min(staleWindowMs, 2 * probeTimeoutMs + 5000));
+    })
+  ]);
   inFlightByTenant.set(tenantId, run);
   try {
     return await run;
   } finally {
+    clearTimeout(deadline);
     if (inFlightByTenant.get(tenantId) === run) inFlightByTenant.delete(tenantId);
   }
 }

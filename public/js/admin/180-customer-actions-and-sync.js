@@ -70,8 +70,7 @@
 
                 let liveSync = data.liveSync;
                 if (filterType === 'online' || filterType === 'offline') {
-                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 })
-                        .catch(() => null);
+                    const liveData = await jsonFetch('/api/pppoe/active', { cache: 'no-store', timeout: 20000 }).catch(() => null);
                     liveSync = liveData?.success !== false && Array.isArray(liveData?.sessions)
                         ? liveData.liveSync : 'unavailable';
                     users = filterLiveCustomers(users, liveData?.sessions, liveSync, filterType);
@@ -127,6 +126,20 @@
                 if (isCustomerAdmin) { try { await Promise.all([ensureCustomerFilterPopOptions(), ensureCustomerZoneOptions().catch(()=>[])]); } catch (popError) { console.warn('[Customer POP Filter]', popError?.message || popError); } }
                 if (requestId !== window.__customerSectionRequestId) return;
                 renderCustomerTable(users, liveSync);
+                if (liveSync === 'unavailable' || liveSync === 'partial') {
+                    const retry = async () => {
+                        const current = () => requestId === window.__customerSectionRequestId && customerView.getClientRects().length > 0;
+                        if (!current()) return;
+                        if (!document.hidden && !document.querySelector('.modal.show') && !customerView.contains(document.activeElement)) {
+                            const url = ['online','offline'].includes(filterType) ? '/api/pppoe/active' : '/api/customers?' + customerQuery.toString();
+                            const check = await jsonFetch(url,{cache:'no-store',timeout:20000,silent:true}).catch(()=>null);
+                            if (check?.liveSync === 'ok' && current() && !document.querySelector('.modal.show') && !customerView.contains(document.activeElement))
+                                return loadCustomerSection(filterType,titleKey);
+                        }
+                        if (current()) setTimeout(retry,30000);
+                    };
+                    setTimeout(retry,30000);
+                }
             } catch (error) {
                 if (requestId !== window.__customerSectionRequestId) return;
                 customerView.style.display = 'block';
